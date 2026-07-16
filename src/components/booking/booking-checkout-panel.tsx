@@ -41,6 +41,7 @@ export function BookingCheckoutPanel({
   formatPrice,
   accentBadgeStyle,
   primaryColor,
+  hasUsableBookingCredits = false,
   accentTextStyle,
   onChoose,
   selectedSubscriptionOffer,
@@ -75,6 +76,7 @@ export function BookingCheckoutPanel({
   formatPrice: (amount: number) => string
   accentBadgeStyle: React.CSSProperties
   primaryColor: string
+  hasUsableBookingCredits?: boolean
   accentTextStyle: React.CSSProperties
   onChoose: (args: ChooseArgs) => void
   selectedSubscriptionOffer: BookingFlowSubscriptionOffer | null
@@ -158,6 +160,7 @@ export function BookingCheckoutPanel({
           formatPrice={formatPrice}
           accentBadgeStyle={accentBadgeStyle}
           primaryColor={primaryColor}
+          hasUsableBookingCredits={hasUsableBookingCredits}
           onChoose={onChoose}
           creditsOnly={creditsOnly}
           reservedClassCount={reservedClassCount}

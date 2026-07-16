@@ -59,6 +59,10 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
     public let locationName: String
     public let tone: NativeStatusTone
     public let actionLabel: String
+    public let bookingActionDescription: String?
+    public let availableCredits: Int?
+    public let useCredit: Bool
+    public let futureMembershipPlanId: String?
     public let actionKind: NativeBookingActionKind?
 
     public init(
@@ -70,6 +74,10 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         locationName: String,
         tone: NativeStatusTone,
         actionLabel: String,
+        bookingActionDescription: String? = nil,
+        availableCredits: Int? = nil,
+        useCredit: Bool = false,
+        futureMembershipPlanId: String? = nil,
         actionKind: NativeBookingActionKind? = nil
     ) {
         self.id = id
@@ -80,6 +88,10 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         self.locationName = locationName
         self.tone = tone
         self.actionLabel = actionLabel
+        self.bookingActionDescription = bookingActionDescription
+        self.availableCredits = availableCredits
+        self.useCredit = useCredit
+        self.futureMembershipPlanId = futureMembershipPlanId
         self.actionKind = actionKind
     }
 }

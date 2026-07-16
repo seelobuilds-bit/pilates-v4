@@ -478,7 +478,11 @@ struct ClientBookingsLiveScreen: View {
                         Task {
                             switch card.actionKind {
                             case .book:
-                                _ = await store.book(classSessionId: card.id)
+                                _ = await store.book(
+                                    classSessionId: card.id,
+                                    useCredit: card.useCredit,
+                                    futureMembershipPlanId: card.futureMembershipPlanId
+                                )
                                 if let pendingPaymentSheet = store.pendingPaymentSheet {
                                     paymentSheetPayload = pendingPaymentSheet
                                 }

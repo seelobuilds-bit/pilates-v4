@@ -773,6 +773,13 @@ struct NativeBookingCardView: View {
                 }
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                if let bookingActionDescription = card.bookingActionDescription,
+                   !bookingActionDescription.isEmpty {
+                    Text(bookingActionDescription)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
             }
 
             Spacer(minLength: 0)

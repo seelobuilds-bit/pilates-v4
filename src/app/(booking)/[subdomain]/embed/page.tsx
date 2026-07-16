@@ -1786,7 +1786,7 @@ export default function BookingPage() {
       mode === "single" &&
       (bookingType === "single"
         ? effectiveUseCredit
-        : selectedLocationCredits > 0 || (selectedScheduleSlots.length === 0 && canUseAnyMembershipCredit))
+        : canUseAnyMembershipCredit)
     if (mode === "single" && selectedScheduleSlots.length > 0) {
       const creditsApplied = shouldApplySingleCredits
         ? selectedFutureMembershipPlan
@@ -2786,6 +2786,7 @@ export default function BookingPage() {
               formatPrice={formatPrice}
               accentBadgeStyle={accentBadgeStyle}
               primaryColor={primaryColor}
+              hasUsableBookingCredits={canUseAnyMembershipCredit}
               accentTextStyle={accentTextStyle}
               onChoose={({ mode, offerId, packSize: nextPackSize }) => {
                 setBookingType(mode)

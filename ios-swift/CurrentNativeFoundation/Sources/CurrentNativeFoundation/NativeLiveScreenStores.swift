@@ -411,11 +411,22 @@ public final class ClientBookingsStore: ObservableObject {
         }
     }
 
-    public func book(classSessionId: String) async -> Bool {
+    public func book(
+        classSessionId: String,
+        useCredit: Bool,
+        futureMembershipPlanId: String?
+    ) async -> Bool {
         mutatingCardId = classSessionId
         defer { mutatingCardId = nil }
+        pendingPaymentSheet = nil
         do {
-            let response = try await client.bookClass(baseURL: baseURL, bearerToken: token, classSessionId: classSessionId)
+            let response = try await client.bookClass(
+                baseURL: baseURL,
+                bearerToken: token,
+                classSessionId: classSessionId,
+                useCredit: useCredit,
+                futureMembershipPlanId: useCredit ? futureMembershipPlanId : nil
+            )
             if response.requiresPaymentSheet == true, let paymentSheet = response.paymentSheet {
                 pendingPaymentSheet = paymentSheet
                 errorMessage = nil
@@ -1193,7 +1204,14 @@ enum NativeLiveMapper {
             )
         }
         let availableCards = available.items.filter { $0.bookingId == nil }.prefix(4).map {
-            NativeBookingCard(
+            let hasCurrentCredit = ($0.availableCredits ?? 0) > 0
+            let hasExactFutureMembershipCredit = !($0.futureMembershipPlanId ?? "").isEmpty
+            let useCredit =
+                $0.classType.price > 0 &&
+                $0.canBook == true &&
+                (hasCurrentCredit || hasExactFutureMembershipCredit)
+
+            return NativeBookingCard(
                 id: $0.id,
                 sessionId: $0.id,
                 title: $0.classType.name,
@@ -1201,7 +1219,11 @@ enum NativeLiveMapper {
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
                 locationName: $0.location.name,
                 tone: .calm,
-                actionLabel: "Book",
+                actionLabel: useCredit ? "Use Credits" : ($0.bookingActionLabel ?? "Book"),
+                bookingActionDescription: $0.bookingActionDescription,
+                availableCredits: $0.availableCredits,
+                useCredit: useCredit,
+                futureMembershipPlanId: useCredit ? $0.futureMembershipPlanId : nil,
                 actionKind: .book
             )
         }

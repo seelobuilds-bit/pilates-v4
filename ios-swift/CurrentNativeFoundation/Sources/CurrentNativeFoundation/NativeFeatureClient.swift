@@ -13,6 +13,13 @@ public struct MobileScheduleItem: Decodable, Sendable, Identifiable {
     public let id: String
     public let bookingId: String?
     public let bookingStatus: String?
+    public let availableCredits: Int?
+    public let futureMembershipCreditAvailable: Bool?
+    public let futureMembershipPlanId: String?
+    public let canBook: Bool?
+    public let canCheckoutOnWeb: Bool?
+    public let bookingActionLabel: String?
+    public let bookingActionDescription: String?
     public let startTime: String
     public let endTime: String
     public let capacity: Int
@@ -44,8 +51,13 @@ public struct MobileScheduleDetailResponse: Decodable, Sendable {
     public let studio: StudioSessionStudio
     public let session: MobileScheduleDetailSession
     public let clientBooking: MobileScheduleDetailClientBooking?
+    public let availableCredits: Int?
+    public let futureMembershipCreditAvailable: Bool?
+    public let futureMembershipPlanId: String?
     public let canBook: Bool?
     public let canCheckoutOnWeb: Bool?
+    public let bookingActionLabel: String?
+    public let bookingActionDescription: String?
     public let recentBookings: [MobileScheduleDetailRecentBooking]?
 }
 
@@ -1642,7 +1654,13 @@ public protocol NativeFeatureClientProtocol: Sendable {
         action: String,
         adminNotes: String?
     ) async throws -> MobileTimeOffMutationResponse
-    func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse
+    func bookClass(
+        baseURL: URL,
+        bearerToken: String,
+        classSessionId: String,
+        useCredit: Bool,
+        futureMembershipPlanId: String?
+    ) async throws -> MobileBookingMutationResponse
     func confirmPaymentSheetBooking(baseURL: URL, bearerToken: String, paymentIntentId: String, paymentId: String) async throws -> MobileBookingMutationResponse
     func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
@@ -1784,9 +1802,21 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         return try await send(url: url, method: "PATCH", bearerToken: bearerToken, body: body)
     }
 
-    public func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse {
+    public func bookClass(
+        baseURL: URL,
+        bearerToken: String,
+        classSessionId: String,
+        useCredit: Bool,
+        futureMembershipPlanId: String?
+    ) async throws -> MobileBookingMutationResponse {
         let url = baseURL.appending(path: "/api/mobile/schedule/book")
-        let body = try JSONEncoder().encode(["classSessionId": classSessionId])
+        let body = try JSONEncoder().encode(
+            BookingCreatePayload(
+                classSessionId: classSessionId,
+                useCredit: useCredit,
+                futureMembershipPlanId: futureMembershipPlanId
+            )
+        )
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
     }
 
@@ -1989,5 +2019,11 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
     private struct TimeOffUpdatePayload: Encodable {
         let action: String
         let adminNotes: String?
+    }
+
+    private struct BookingCreatePayload: Encodable {
+        let classSessionId: String
+        let useCredit: Bool
+        let futureMembershipPlanId: String?
     }
 }

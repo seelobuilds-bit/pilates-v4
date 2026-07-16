@@ -1,0 +1,154 @@
+import XCTest
+@testable import CurrentNativeFoundation
+
+final class MobileBookingCreditTests: XCTestCase {
+    func testCreditBookingActionsDecodeAndMapWithoutChangingFreeOrCardPayments() throws {
+        let response = try decodeSchedule(
+            itemsJSON: """
+            [
+              {
+                "id": "current-credit",
+                "availableCredits": 2,
+                "futureMembershipCreditAvailable": false,
+                "futureMembershipPlanId": null,
+                "canBook": true,
+                "canCheckoutOnWeb": false,
+                "bookingActionLabel": "Use 1 credit",
+                "bookingActionDescription": "2 class credits available. This booking will use 1 credit.",
+                "startTime": "2026-08-01T09:00:00.000Z",
+                "endTime": "2026-08-01T10:00:00.000Z",
+                "capacity": 10,
+                "bookedCount": 2,
+                "classType": { "id": "paid", "name": "Paid class", "price": 18 },
+                "teacher": { "id": "teacher", "firstName": "Tess", "lastName": "Trainer" },
+                "location": { "id": "location", "name": "Studio" }
+              },
+              {
+                "id": "future-credit",
+                "availableCredits": 0,
+                "futureMembershipCreditAvailable": true,
+                "futureMembershipPlanId": "membership-plan-1",
+                "canBook": true,
+                "canCheckoutOnWeb": false,
+                "bookingActionLabel": "Use 1 credit",
+                "bookingActionDescription": "This class can use 1 credit from your next membership period.",
+                "startTime": "2026-08-02T09:00:00.000Z",
+                "endTime": "2026-08-02T10:00:00.000Z",
+                "capacity": 10,
+                "bookedCount": 2,
+                "classType": { "id": "paid", "name": "Future class", "price": 18 },
+                "teacher": { "id": "teacher", "firstName": "Tess", "lastName": "Trainer" },
+                "location": { "id": "location", "name": "Studio" }
+              },
+              {
+                "id": "free-class",
+                "availableCredits": 2,
+                "futureMembershipCreditAvailable": false,
+                "futureMembershipPlanId": null,
+                "canBook": true,
+                "canCheckoutOnWeb": false,
+                "bookingActionLabel": "Book now",
+                "bookingActionDescription": null,
+                "startTime": "2026-08-03T09:00:00.000Z",
+                "endTime": "2026-08-03T10:00:00.000Z",
+                "capacity": 10,
+                "bookedCount": 2,
+                "classType": { "id": "free", "name": "Free class", "price": 0 },
+                "teacher": { "id": "teacher", "firstName": "Tess", "lastName": "Trainer" },
+                "location": { "id": "location", "name": "Studio" }
+              },
+              {
+                "id": "card-payment",
+                "availableCredits": 0,
+                "futureMembershipCreditAvailable": false,
+                "futureMembershipPlanId": null,
+                "canBook": false,
+                "canCheckoutOnWeb": true,
+                "bookingActionLabel": "Pay by card",
+                "bookingActionDescription": "No class credits available. Continue to payment to book.",
+                "startTime": "2026-08-04T09:00:00.000Z",
+                "endTime": "2026-08-04T10:00:00.000Z",
+                "capacity": 10,
+                "bookedCount": 2,
+                "classType": { "id": "paid", "name": "Card class", "price": 18 },
+                "teacher": { "id": "teacher", "firstName": "Tess", "lastName": "Trainer" },
+                "location": { "id": "location", "name": "Studio" }
+              }
+            ]
+            """
+        )
+
+        XCTAssertEqual(response.items[0].availableCredits, 2)
+        XCTAssertEqual(response.items[1].futureMembershipPlanId, "membership-plan-1")
+        XCTAssertEqual(response.items[0].bookingActionLabel, "Use 1 credit")
+        XCTAssertEqual(
+            response.items[0].bookingActionDescription,
+            "2 class credits available. This booking will use 1 credit."
+        )
+
+        let snapshot = NativeLiveMapper.clientBookings(
+            upcoming: try decodeSchedule(itemsJSON: "[]"),
+            available: response
+        )
+
+        XCTAssertEqual(snapshot.bookNext.map(\.actionLabel), ["Use Credits", "Use Credits", "Book now", "Pay by card"])
+        XCTAssertEqual(snapshot.bookNext.map(\.useCredit), [true, true, false, false])
+        XCTAssertNil(snapshot.bookNext[0].futureMembershipPlanId)
+        XCTAssertEqual(snapshot.bookNext[1].futureMembershipPlanId, "membership-plan-1")
+        XCTAssertNil(snapshot.bookNext[2].futureMembershipPlanId)
+        XCTAssertNil(snapshot.bookNext[3].futureMembershipPlanId)
+        XCTAssertEqual(
+            snapshot.bookNext[0].bookingActionDescription,
+            "2 class credits available. This booking will use 1 credit."
+        )
+    }
+
+    func testLegacySchedulePayloadStillMapsToTheExistingBookAction() throws {
+        let response = try decodeSchedule(
+            itemsJSON: """
+            [
+              {
+                "id": "legacy-class",
+                "startTime": "2026-08-01T09:00:00.000Z",
+                "endTime": "2026-08-01T10:00:00.000Z",
+                "capacity": 10,
+                "bookedCount": 2,
+                "classType": { "id": "paid", "name": "Legacy class", "price": 18 },
+                "teacher": { "id": "teacher", "firstName": "Tess", "lastName": "Trainer" },
+                "location": { "id": "location", "name": "Studio" }
+              }
+            ]
+            """
+        )
+
+        let snapshot = NativeLiveMapper.clientBookings(
+            upcoming: try decodeSchedule(itemsJSON: "[]"),
+            available: response
+        )
+
+        XCTAssertEqual(snapshot.bookNext.first?.actionLabel, "Book")
+        XCTAssertEqual(snapshot.bookNext.first?.useCredit, false)
+        XCTAssertNil(snapshot.bookNext.first?.futureMembershipPlanId)
+    }
+
+    private func decodeSchedule(itemsJSON: String) throws -> MobileScheduleResponse {
+        let data = """
+        {
+          "role": "CLIENT",
+          "studio": {
+            "id": "studio",
+            "name": "Test Studio",
+            "subdomain": "test-studio",
+            "primaryColor": "#111111",
+            "currency": "GBP"
+          },
+          "from": "2026-08-01T00:00:00.000Z",
+          "to": "2026-08-05T00:00:00.000Z",
+          "mode": "all",
+          "items": \(itemsJSON)
+        }
+        """.data(using: .utf8)!
+
+        return try JSONDecoder().decode(MobileScheduleResponse.self, from: data)
+    }
+}

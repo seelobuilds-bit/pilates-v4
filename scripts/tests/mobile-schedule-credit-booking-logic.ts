@@ -104,15 +104,40 @@ function run() {
   assert.match(nativeClient, /requiresPaymentSheet: Bool\?/)
   assert.match(nativeClient, /MobileBookingPaymentSheet/)
   assert.match(nativeClient, /confirmPaymentSheetBooking/)
+  assert.match(nativeClient, /availableCredits: Int\?/)
+  assert.match(nativeClient, /futureMembershipPlanId: String\?/)
+  assert.match(nativeClient, /bookingActionLabel: String\?/)
+  assert.match(nativeClient, /bookingActionDescription: String\?/)
+  assert.match(
+    nativeClient,
+    /func bookClass\([\s\S]*classSessionId: String,[\s\S]*useCredit: Bool,[\s\S]*futureMembershipPlanId: String\?[\s\S]*?\) async throws -> MobileBookingMutationResponse/,
+  )
+  assert.match(nativeClient, /BookingCreatePayload\([\s\S]*classSessionId: classSessionId,[\s\S]*useCredit: useCredit,[\s\S]*futureMembershipPlanId: futureMembershipPlanId/)
 
   const nativeBookingsStore = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveScreenStores.swift")
   assert.match(nativeBookingsStore, /pendingPaymentSheet/)
   assert.match(nativeBookingsStore, /confirmPaymentSheet/)
+  assert.match(nativeBookingsStore, /actionLabel: useCredit \? "Use Credits"/)
+  assert.match(nativeBookingsStore, /\$0\.classType\.price > 0/)
+  assert.match(nativeBookingsStore, /hasCurrentCredit \|\| hasExactFutureMembershipCredit/)
+  assert.match(nativeBookingsStore, /futureMembershipPlanId: useCredit \? \$0\.futureMembershipPlanId : nil/)
+  assert.match(nativeBookingsStore, /useCredit: useCredit,[\s\S]*futureMembershipPlanId: useCredit \? futureMembershipPlanId : nil/)
+
+  const nativeBookingModels = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeScheduleModels.swift")
+  assert.match(nativeBookingModels, /bookingActionDescription: String\?/)
+  assert.match(nativeBookingModels, /availableCredits: Int\?/)
+  assert.match(nativeBookingModels, /useCredit: Bool/)
+  assert.match(nativeBookingModels, /futureMembershipPlanId: String\?/)
 
   const nativeBookingsScreen = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift")
   assert.match(nativeBookingsScreen, /StripePaymentSheet/)
   assert.match(nativeBookingsScreen, /PaymentSheet\([\s\S]*paymentIntentClientSecret/)
   assert.match(nativeBookingsScreen, /\.sheet\(item: \$paymentSheetPayload/)
+  assert.match(nativeBookingsScreen, /useCredit: card\.useCredit/)
+  assert.match(nativeBookingsScreen, /futureMembershipPlanId: card\.futureMembershipPlanId/)
+
+  const nativeRootScreens = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeRootScreens.swift")
+  assert.match(nativeRootScreens, /card\.bookingActionDescription/)
 
   console.log("Mobile schedule credit booking logic passed")
 }

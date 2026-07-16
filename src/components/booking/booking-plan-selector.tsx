@@ -37,6 +37,7 @@ export function BookingPlanSelector({
   onChoose,
   accentBadgeStyle,
   primaryColor,
+  hasUsableBookingCredits = false,
   creditsOnly = false,
   reservedClassCount = 1,
   getTotalPrice,
@@ -49,6 +50,7 @@ export function BookingPlanSelector({
   onChoose: (args: ChooseArgs) => void
   accentBadgeStyle: React.CSSProperties
   primaryColor: string
+  hasUsableBookingCredits?: boolean
   creditsOnly?: boolean
   reservedClassCount?: number
   getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
@@ -166,6 +168,8 @@ export function BookingPlanSelector({
   const singleHeadline =
     creditsOnly
       ? normalizedSingleOffer?.label ?? "Single Credit"
+      : hasUsableBookingCredits
+        ? "Use Credits"
       : isMultiClassSelection
         ? "Drop-in Classes"
       : normalizedSingleOffer?.pricingMode === "classPrice" &&
@@ -176,6 +180,8 @@ export function BookingPlanSelector({
   const singleDescription =
     creditsOnly
       ? "Buy one class credit to use later."
+      : hasUsableBookingCredits
+        ? "Apply your available credits to this booking."
       : isMultiClassSelection
         ? "Pay for just these classes"
       : normalizedSingleOffer?.pricingMode === "classPrice" &&
