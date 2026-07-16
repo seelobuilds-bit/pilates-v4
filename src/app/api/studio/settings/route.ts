@@ -61,6 +61,7 @@ export async function GET() {
           logoUrl: true,
           logoScale: true,
           stripeCurrency: true,
+          locationScopedCreditsEnabled: true,
           requiresClassSwapApproval: true,
           invoicesEnabled: true,
           employeesEnabled: true,

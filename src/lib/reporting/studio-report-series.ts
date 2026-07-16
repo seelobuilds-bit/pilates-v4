@@ -13,10 +13,11 @@ import {
 } from "./store-revenue"
 import {
   standalonePaymentDate,
-  standalonePaymentRevenue,
+  standalonePaymentRevenueSlices,
   type StandaloneReportPayment,
 } from "./standalone-payments"
 import { convertReportCurrency } from "./currency-conversion"
+import { getDatePartsInTimeZone } from "../timezone"
 
 type SeriesBookingLike = {
   status: string
@@ -76,14 +77,14 @@ export type StudioReportSeriesPoint = {
   lateCancellationRevenueKept: number
 }
 
-function startOfDay(value: Date) {
-  const next = new Date(value)
-  next.setUTCHours(0, 0, 0, 0)
-  return next
+function shiftDateOnly(value: string, days: number) {
+  const [year, month, day] = value.split("-").map(Number)
+  const shifted = new Date(Date.UTC(year, month - 1, day + days, 12))
+  return shifted.toISOString().slice(0, 10)
 }
 
-function toKey(value: Date) {
-  return startOfDay(value).toISOString().slice(0, 10)
+function toKey(value: Date, timeZone: string) {
+  return getDatePartsInTimeZone(value, timeZone).date
 }
 
 function createSeriesPoint(date: string): StudioReportSeriesPoint {
@@ -119,26 +120,28 @@ export function buildStudioReportSeries(args: {
   reportEndDate: Date
   refundMode?: RevenueRefundMode
   displayCurrency?: string
+  locationId?: string
+  timeZone?: string
 }) {
-  const { bookings, storeOrders = [], standalonePayments = [], classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate, refundMode = "net", displayCurrency } = args
+  const { bookings, storeOrders = [], standalonePayments = [], classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate, refundMode = "net", displayCurrency, locationId, timeZone = "UTC" } = args
   const map = new Map<string, StudioReportSeriesPoint>()
   const uniqueClientsByDate = new Map<string, Set<string>>()
   const attendanceByDate = new Map<string, { attendance: number; capacity: number }>()
 
-  const cursor = startOfDay(startDate)
-  const end = startOfDay(reportEndDate)
-  while (cursor < end) {
-    const key = toKey(cursor)
+  const startKey = toKey(startDate, timeZone)
+  const endKey = toKey(reportEndDate, timeZone)
+  let key = startKey
+  while (key < endKey) {
     map.set(key, createSeriesPoint(key))
-    cursor.setUTCDate(cursor.getUTCDate() + 1)
+    key = shiftDateOnly(key, 1)
   }
 
   const ensurePoint = (date: Date) => {
-    const key = toKey(date)
-    const existing = map.get(key)
+    const dateKey = toKey(date, timeZone)
+    const existing = map.get(dateKey)
     if (existing) return existing
-    const next = createSeriesPoint(key)
-    map.set(key, next)
+    const next = createSeriesPoint(dateKey)
+    map.set(dateKey, next)
     return next
   }
 
@@ -165,7 +168,9 @@ export function buildStudioReportSeries(args: {
   }
 
   for (const payment of standalonePayments) {
-    const amount = standalonePaymentRevenue(payment, refundMode)
+    const amount = standalonePaymentRevenueSlices(payment, refundMode, {
+      locationId,
+    }).reduce((sum, slice) => sum + slice.amount, 0)
     if (amount <= 0) continue
     const point = ensurePoint(standalonePaymentDate(payment))
     point.revenue += displayCurrency ? convertReportCurrency(amount, payment.currency, displayCurrency) : amount
@@ -183,9 +188,9 @@ export function buildStudioReportSeries(args: {
   }
 
   for (const client of studioClients) {
-    const createdAt = startOfDay(client.createdAt)
-    if (createdAt < startOfDay(startDate) || createdAt >= startOfDay(reportEndDate)) continue
-    const point = ensurePoint(createdAt)
+    const createdAtKey = toKey(client.createdAt, timeZone)
+    if (createdAtKey < startKey || createdAtKey >= endKey) continue
+    const point = ensurePoint(client.createdAt)
     point.newClients += 1
   }
 

@@ -25,6 +25,7 @@ type StudioReportResponseArgs = {
   refundMode?: RevenueRefundMode
   reportVersion?: number
   fastMode?: boolean
+  timeZone?: string
 }
 
 function reportDataCacheKey(args: {
@@ -54,7 +55,7 @@ async function buildFullStudioReportResponse(
   timer: ReturnType<typeof createReportPerformanceTimer>,
   labels = { load: "load", build: "build" }
 ) {
-  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency, displayCurrency, refundMode, reportVersion, fastMode } = args
+  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency, displayCurrency, refundMode, reportVersion, fastMode, timeZone } = args
 
   const dataKey = reportDataCacheKey({ studioId, reportVersion, fastMode, startDate, reportEndDate, previousStartDate, locationId, currency })
   const cachedData = reportDataCache.get(dataKey)
@@ -85,13 +86,14 @@ async function buildFullStudioReportResponse(
       displayCurrency,
       refundMode,
       fastMode,
+      timeZone: timeZone || "UTC",
       data,
     })
   )
 }
 
 export async function buildStudioReportResponse(args: StudioReportResponseArgs) {
-  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, displayCurrency, refundMode, fastMode } = args
+  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency, displayCurrency, refundMode, fastMode, timeZone } = args
   const timer = createReportPerformanceTimer()
 
   try {
@@ -104,8 +106,10 @@ export async function buildStudioReportResponse(args: StudioReportResponseArgs) 
           reportEndDate,
           previousStartDate,
           locationId,
+          currency,
           displayCurrency,
           refundMode,
+          timeZone: timeZone || "UTC",
         })
       )
       applyReportPerformanceHeaders(response, timer)

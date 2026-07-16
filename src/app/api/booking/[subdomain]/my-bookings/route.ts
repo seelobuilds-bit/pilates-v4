@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import {
@@ -18,6 +18,7 @@ import {
 } from "@/lib/booking-cash-allocation"
 import { isPaymentSafelySettledForCancellation } from "@/lib/customer-booking-cancellation-safety"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
+import { privateJson } from "@/lib/private-api-response"
 
 export async function GET(
   request: NextRequest,
@@ -59,17 +60,17 @@ export async function GET(
     })
 
     if (!studio) {
-      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+      return privateJson({ error: "Studio not found" }, { status: 404 })
     }
 
     const decoded = await verifyClientTokenFromRequest(request, subdomain)
 
     if (!decoded) {
-      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+      return privateJson({ error: "Not authenticated" }, { status: 401 })
     }
 
     if (decoded.studioId !== studio.id) {
-      return NextResponse.json({ error: "Invalid token" }, { status: 401 })
+      return privateJson({ error: "Invalid token" }, { status: 401 })
     }
 
     const bookings = await db.booking.findMany({
@@ -264,8 +265,8 @@ export async function GET(
                 bookingCreatedAt: booking.createdAt,
               })
             : false
-        const isSpentCreditBooking =
-          funding.hasSpentCreditLedger ||
+        const isCreditBooking =
+          funding.isCreditFundedBooking ||
           hasRestorableUntrackedCreditBooking ||
           // Preserve the legacy imported-booking behaviour: a paidAmount with
           // no Payment row is not safe evidence of a refundable Stripe charge.
@@ -314,20 +315,21 @@ export async function GET(
           hoursUntilClass,
           nonRefundableCancellationHours,
           paidAmount: policyPaidAmount,
-          isCreditBooking: isSpentCreditBooking,
+          isCreditBooking,
           formattedRefundAmount: formatCurrency(previewRefundAmount, refundCurrency),
           preview: true,
         })
         const originalCreditCannotBeRestored =
-          funding.hasSpentCreditLedger &&
           outcome.shouldRestoreCredit &&
-          !spentCreditCanBeRestored
+          ((funding.hasSpentCreditLedger && !spentCreditCanBeRestored) ||
+            funding.kind === "LEGACY_IMPORTED_CREDIT" ||
+            hasRestorableUntrackedCreditBooking)
 
         canCancel = true
         cancellationInfo = isUnsettledFutureReservation
           ? "You can cancel this reserved next-period membership booking. No credit has been used yet."
           : originalCreditCannotBeRestored
-            ? "If you cancel this booking, no credit will be restored because the original credit entitlement is no longer valid."
+            ? "If you cancel this booking, no credit will be restored because the original credit entitlement cannot be safely verified."
             : outcome.message
         cancellationPolicy = {
           type: outcome.cancellationType,
@@ -340,7 +342,7 @@ export async function GET(
           creditRestored:
             !isUnsettledFutureReservation &&
             outcome.shouldRestoreCredit &&
-            (!funding.hasSpentCreditLedger || spentCreditCanBeRestored),
+            !originalCreditCannotBeRestored,
         }
       }
 
@@ -354,8 +356,8 @@ export async function GET(
       }
     }))
 
-    return NextResponse.json(bookingsWithPolicy)
+    return privateJson(bookingsWithPolicy)
   } catch {
-    return NextResponse.json({ error: "Failed to fetch bookings" }, { status: 500 })
+    return privateJson({ error: "Failed to fetch bookings" }, { status: 500 })
   }
 }

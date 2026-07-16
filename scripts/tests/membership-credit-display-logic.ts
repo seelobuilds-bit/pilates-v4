@@ -263,8 +263,8 @@ assert.match(
 )
 assert.match(
   accountSource,
-  /\{client\.credits \|\| 0\}/,
-  "the aggregate account credit card should remain unchanged"
+  /client\.creditSnapshot\.totalUsableCredits/,
+  "the aggregate account credit card should use the canonical usable-credit snapshot"
 )
 assert.match(
   mobilePlansSource,

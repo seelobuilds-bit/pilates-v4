@@ -10,6 +10,8 @@ type CreditTx = Pick<
   | "payment"
 >
 
+type CreditSummaryTx = CreditTx & Pick<Prisma.TransactionClient, "location">
+
 type BookingCreditReversalTx = CreditTx & Pick<Prisma.TransactionClient, "$queryRaw">
 type RefundedPaymentCreditTx = CreditTx & Pick<Prisma.TransactionClient, "$queryRaw">
 type CreditSpendTx = CreditTx &
@@ -115,21 +117,43 @@ export function isCreditPaymentSnapshotEligible(
  */
 export function creditGrantPaymentEligibilityWhere(): Prisma.ClientCreditGrantWhereInput {
   return {
-    OR: [
-      { paymentId: null },
+    AND: [
+      creditGrantLineageEligibilityWhere(),
       {
-        payment: {
-          is: {
-            status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] },
-            // Keep credits temporarily unavailable while a refund is being
-            // decided by Stripe. A succeeded partial refund remains usable;
-            // a full refund changes the Payment status to REFUNDED.
-            refunds: {
-              none: { status: { in: ["REQUESTING", "PENDING", "REQUIRES_ACTION"] } },
+        OR: [
+          { paymentId: null },
+          {
+            payment: {
+              is: {
+                status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] },
+                // Keep credits temporarily unavailable while a refund is being
+                // decided by Stripe. A succeeded partial refund remains usable;
+                // a full refund changes the Payment status to REFUNDED.
+                refunds: {
+                  none: { status: { in: ["REQUESTING", "PENDING", "REQUIRES_ACTION"] } },
+                },
+              },
             },
           },
-        },
+        ],
       },
+    ],
+  }
+}
+
+/**
+ * REFUND grants created by the old cancellation fallback had no exact payment
+ * or plan lineage and no expiry. Treating those rows as spendable is what made
+ * unrelated/expired membership value appear as permanent credit. Deliberate
+ * staff compensation uses MANUAL; an exact cancellation reverses the original
+ * grant. A REFUND row therefore needs at least one durable lineage link.
+ */
+export function creditGrantLineageEligibilityWhere(): Prisma.ClientCreditGrantWhereInput {
+  return {
+    OR: [
+      { kind: { not: ClientCreditGrantKind.REFUND } },
+      { paymentId: { not: null } },
+      { clientBookingPlanId: { not: null } },
     ],
   }
 }
@@ -145,10 +169,10 @@ export function getCreditNotRestoredReason(input: {
   payment?: { status: string } | null
   expiresAt?: Date | null
 } | null, now = new Date()): CreditNotRestoredReason | null {
-  // Older debit rows can predate exact grant attribution and remain restorable
-  // through their original cached balance. Exact grants must still be valid,
-  // and payment-backed grants must come from a settled, non-refunded purchase.
-  if (!input) return null
+  // Without an exact grant there is no reliable way to recover the original
+  // location, purchase status, or expiry. Fail closed and leave a durable
+  // manual-review marker instead of manufacturing permanent credit.
+  if (!input) return "LEGACY_SCOPE_UNPROVABLE"
   if (input.status === "REFUNDED" || input.status === "VOID") {
     return "GRANT_REFUNDED_OR_VOID"
   }
@@ -218,6 +242,7 @@ function activeGrantBalanceWhere(input: {
     remainingCredits: { gt: 0 },
     startsAt: { lte: now },
     OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+    AND: [creditGrantLineageEligibilityWhere()],
     ...(input.locationScoped ? { locationId: input.locationId || null } : {}),
   }
 }
@@ -501,7 +526,7 @@ function creditLocationKey(clientId: string, locationId: string) {
  * never had grant history.
  */
 export async function getClientCreditSummaries(
-  tx: CreditTx,
+  tx: CreditSummaryTx,
   input: {
     studio: StudioCreditMode
     studioId: string
@@ -524,7 +549,7 @@ export async function getClientCreditSummaries(
   }))
 
   if (locationScoped) {
-    const [grantHistoryRows, activeGrantRows, cachedBalances] = await Promise.all([
+    const [grantHistoryRows, activeGrantRows, cachedBalances, studioLocations] = await Promise.all([
       tx.clientCreditGrant.groupBy({
         by: ["clientId", "locationId"],
         where: { studioId: input.studioId, clientId: { in: clientIds } },
@@ -544,6 +569,11 @@ export async function getClientCreditSummaries(
           location: { select: { id: true, name: true } },
         },
       }),
+      tx.location.findMany({
+        where: { studioId: input.studioId, isActive: true },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+        select: { id: true, name: true },
+      }),
     ])
 
     const grantHistory = new Set(
@@ -559,12 +589,12 @@ export async function getClientCreditSummaries(
           Math.max(0, row._sum.remainingCredits || 0),
         ])
     )
-    const locationNames = new Map(
-      cachedBalances.map((row) => [
-        creditLocationKey(row.clientId, row.locationId),
-        row.location.name,
-      ])
-    )
+    const activeLocationIds = new Set(studioLocations.map((location) => location.id))
+    const locationNames = new Map(studioLocations.map((location) => [location.id, location.name]))
+    for (const cached of cachedBalances) {
+      if (!activeLocationIds.has(cached.locationId)) continue
+      locationNames.set(cached.locationId, cached.location.name)
+    }
     const locationsByClient = new Map<
       string,
       Map<string, { locationId: string; locationName: string; credits: number }>
@@ -580,12 +610,29 @@ export async function getClientCreditSummaries(
       return created
     }
 
+    // A zero at the selected location is meaningful in a location-scoped
+    // studio. Include every active location so account and booking screens can
+    // explain why credits from another location cannot be used here.
+    for (const clientId of clientIds) {
+      const locations = clientLocations(clientId)
+      for (const location of studioLocations) {
+        locations.set(location.id, {
+          locationId: location.id,
+          locationName: location.name,
+          credits: 0,
+        })
+      }
+    }
+
     for (const cached of cachedBalances) {
+      // Credits tied to a retired location remain in their historical grant
+      // and ledger records, but they are not currently usable and therefore
+      // must not inflate the account total or current location breakdown.
+      if (!activeLocationIds.has(cached.locationId)) continue
       const key = creditLocationKey(cached.clientId, cached.locationId)
       const credits = grantHistory.has(key)
         ? activeCredits.get(key) || 0
         : Math.max(0, cached.credits)
-      if (credits <= 0) continue
       clientLocations(cached.clientId).set(cached.locationId, {
         locationId: cached.locationId,
         locationName: cached.location.name,
@@ -595,12 +642,11 @@ export async function getClientCreditSummaries(
 
     for (const active of activeGrantRows) {
       if (!active.locationId) continue
+      if (!activeLocationIds.has(active.locationId)) continue
       const credits = Math.max(0, active._sum.remainingCredits || 0)
-      if (credits <= 0) continue
-      const key = creditLocationKey(active.clientId, active.locationId)
       clientLocations(active.clientId).set(active.locationId, {
         locationId: active.locationId,
-        locationName: locationNames.get(key) || "Location",
+        locationName: locationNames.get(active.locationId) || "Location",
         credits,
       })
     }
@@ -658,7 +704,7 @@ export async function getClientCreditSummaries(
 }
 
 export async function getClientCreditSummary(
-  tx: CreditTx,
+  tx: CreditSummaryTx,
   input: {
     studio: StudioCreditMode
     studioId: string
@@ -964,6 +1010,7 @@ export async function decrementClientCreditGrant(
     locationId?: string | null
     grantId: string
     ledger: CreditLedgerInput
+    reconcileFastBalanceWithGrants?: boolean
   }
 ) {
   const locationScoped = usesLocationScopedCredits(input.studio)
@@ -1011,7 +1058,10 @@ export async function decrementClientCreditGrant(
   })
   await markGrantStatusAfterUse(tx, grant.id, updatedGrant.remainingCredits)
 
-  const balanceAfter = await updateFastBalance(tx, { ...input, delta: -1 })
+  const fastBalanceAfter = await updateFastBalance(tx, { ...input, delta: -1 })
+  const balanceAfter = input.reconcileFastBalanceWithGrants
+    ? await reconcileFastBalanceWithActiveGrants(tx, input)
+    : fastBalanceAfter
 
   if (grant.clientBookingPlanId) {
     await tx.clientBookingPlan.update({
@@ -1230,98 +1280,19 @@ export async function reverseClientCreditDebitForBooking(
       })
     }
   } else {
-    // Older debit rows predate exact grant attribution. The raw cache remains
-    // authoritative only while this client/location has no grant history. Once
-    // grant-backed authority applies, materialize the proven debit reversal as
-    // a payment-independent LEGACY grant so profile and booking cannot disagree.
-    const locationScoped = usesLocationScopedCredits(input.studio)
-    if (locationScoped && !locationId) {
-      restoredAmount = 0
-      creditNotRestoredReason = "LEGACY_SCOPE_UNPROVABLE"
-      balanceAfter = 0
-    } else {
-      // Lock the fast-balance authority row before deciding whether this scope
-      // has transitioned to grants. Grant writers insert their new grant before
-      // touching this row. If one is concurrently waiting here, migrating the
-      // complete cached balance below preserves all legacy value; that writer's
-      // later increment/reconciliation then composes with the migrated grant.
-      const cachedBalance = locationScoped
-        ? (
-            await tx.clientLocationCreditBalance.upsert({
-              where: {
-                clientId_locationId: {
-                  clientId: input.clientId,
-                  locationId: locationId!,
-                },
-              },
-              create: {
-                studioId: input.studioId,
-                clientId: input.clientId,
-                locationId: locationId!,
-                credits: 0,
-              },
-              update: { credits: { increment: 0 } },
-              select: { credits: true },
-            })
-          ).credits
-        : (
-            await tx.client.update({
-              where: { id: input.clientId },
-              data: { credits: { increment: 0 } },
-              select: { credits: true },
-            })
-          ).credits
-      const grantHistoryWhere: Prisma.ClientCreditGrantWhereInput = {
-        studioId: input.studioId,
-        clientId: input.clientId,
-        ...(locationScoped ? { locationId } : {}),
-      }
-      const grantHistory = await tx.clientCreditGrant.count({
-        where: grantHistoryWhere,
-      })
-      const migratedLegacyCredits = grantHistory === 0
-        ? Math.max(0, cachedBalance)
-        : 0
-      const materializedCredits = restoredAmount + migratedLegacyCredits
-      const materializeLegacyRestore = async () => {
-        const restoredGrant = await tx.clientCreditGrant.create({
-          data: {
-            studioId: input.studioId,
-            clientId: input.clientId,
-            locationId,
-            paymentId: null,
-            // A transition grant may include unrelated cached legacy value, so
-            // retain the exact plan on the reversal ledger rather than making
-            // every migrated credit mutate one membership's usage counter.
-            clientBookingPlanId: migratedLegacyCredits > 0 ? null : clientBookingPlanId,
-            kind: ClientCreditGrantKind.LEGACY,
-            title: "Restored legacy booking credit",
-            totalCredits: materializedCredits,
-            remainingCredits: materializedCredits,
-            startsAt: now,
-            expiresAt: null,
-            source: input.source,
-            metadata: {
-              legacyDebitRestoration: true,
-              reversalOfLedgerId: debit.id,
-              originalBookingId: input.bookingId,
-              originalDebitReason: debit.reason,
-              ...(migratedLegacyCredits > 0 ? { migratedLegacyCredits } : {}),
-              ...(debit.paymentId ? { originalDebitPaymentId: debit.paymentId } : {}),
-            },
-          },
-          select: { id: true },
-        })
-        grantId = restoredGrant.id
-      }
-      await materializeLegacyRestore()
-      balanceAfter = await reconcileFastBalanceWithActiveGrants(tx, {
-        studio: input.studio,
-        studioId: input.studioId,
-        clientId: input.clientId,
-        locationId,
-      })
-    }
+    // A debit row without clientCreditGrantId does not prove which entitlement
+    // funded the booking. It may belong to an ended/refunded membership, and
+    // its cached balance may contain unrelated value. Record a zero-delta
+    // idempotency marker and require staff review; never migrate the cache or
+    // mint a payment-independent, no-expiry replacement grant.
+    restoredAmount = 0
+    creditNotRestoredReason = "LEGACY_SCOPE_UNPROVABLE"
+    balanceAfter = await getClientCreditBalance(tx, {
+      studio: input.studio,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId,
+    })
   }
 
   if (clientBookingPlanId && restoredAmount > 0) {
@@ -1409,31 +1380,14 @@ export async function hasRestorableCreditForUntrackedBooking(
     bookingCreatedAt: Date
   }
 ) {
-  const locationScoped = usesLocationScopedCredits(input.studio)
-  if (locationScoped && !input.locationId) return false
-
-  const grant = await tx.clientCreditGrant.findFirst({
-    where: {
-      studioId: input.studioId,
-      clientId: input.clientId,
-      status: "ACTIVE",
-      startsAt: { lte: input.classStartTime },
-      AND: [
-        {
-          OR: [
-            { expiresAt: null },
-            { expiresAt: { gt: input.classStartTime } },
-          ],
-        },
-        creditGrantPaymentEligibilityWhere(),
-      ],
-      createdAt: { gt: input.bookingCreatedAt },
-      ...(locationScoped ? { locationId: input.locationId || null } : {}),
-    },
-    select: { id: true },
-  })
-
-  return Boolean(grant)
+  // There is no safe way to infer the grant consumed by an old booking merely
+  // because a later active grant exists. That heuristic created detached,
+  // non-expiring cancellation credits (including Debra's). Only an exact debit
+  // ledger can currently prove lineage, so untracked bookings fail closed and
+  // are left for explicit staff reconciliation.
+  void tx
+  void input
+  return false
 }
 
 /**

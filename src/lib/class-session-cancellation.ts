@@ -2,7 +2,11 @@ import { ClientCreditGrantKind, Prisma, PrismaClient } from "@prisma/client"
 import { classifyBookingFunding } from "@/lib/cancellation-policy"
 import { lockClassSession } from "@/lib/db-locks"
 import { sendSystemTemplateEmail } from "@/lib/email"
-import { grantClientCredits, reverseClientCreditDebitForBooking } from "@/lib/location-scoped-credits"
+import {
+  grantClientCredits,
+  isCreditPaymentSnapshotEligible,
+  reverseClientCreditDebitForBooking,
+} from "@/lib/location-scoped-credits"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
 
 const ACTIVE_BOOKING_STATUSES = ["PENDING", "CONFIRMED"] as const
@@ -15,8 +19,11 @@ function appendAuditNote(existingNotes: string | null | undefined, audit: string
 function shouldGrantReplacementCredit(booking: {
   paidAmount: number | null
   paymentId: string | null
-}) {
-  return Boolean(booking.paymentId) || (booking.paidAmount || 0) > 0
+}, eligiblePaymentIds: ReadonlySet<string>) {
+  // A replacement credit must remain attached to the exact Payment so a later
+  // cash refund can revoke it. Legacy paidAmount-only rows have no safe
+  // processor/payment lineage and require an explicit manual adjustment.
+  return Boolean(booking.paymentId && eligiblePaymentIds.has(booking.paymentId))
 }
 
 export async function cancelClassSessionsForStudio(
@@ -129,6 +136,42 @@ export async function cancelClassSessionsForStudio(
     )
     const foundIds = new Set(sessions.map((session) => session.id))
     const missingClassSessionIds = uniqueClassSessionIds.filter((id) => !foundIds.has(id))
+    const directPaymentIds = Array.from(
+      new Set(
+        sessions.flatMap((session) =>
+          session.bookings
+            .map((booking) => booking.paymentId)
+            .filter((paymentId): paymentId is string => Boolean(paymentId))
+        )
+      )
+    ).sort()
+    // Keep class cancellation on the same global order as refund and credit
+    // flows: ClassSession/Booking -> Payment -> Grant -> Client balance. The
+    // eligibility read below is authoritative under these Payment locks.
+    for (const paymentId of directPaymentIds) {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`
+      )
+    }
+    const directPayments = directPaymentIds.length > 0
+      ? await tx.payment.findMany({
+          where: { id: { in: directPaymentIds }, studioId: args.studioId },
+          select: {
+            id: true,
+            amount: true,
+            currency: true,
+            status: true,
+            refunds: {
+              select: { amountMinor: true, currency: true, status: true },
+            },
+          },
+        })
+      : []
+    const eligibleDirectPaymentIds = new Set(
+      directPayments
+        .filter((payment) => isCreditPaymentSnapshotEligible(payment))
+        .map((payment) => payment.id)
+    )
     const notifiableBookings: Array<{
       bookingId: string
       clientId: string
@@ -229,7 +272,7 @@ export async function cancelClassSessionsForStudio(
         } else if (
           !clientRefundClaim &&
           !funding.isUnsettledFutureCreditReservation &&
-          shouldGrantReplacementCredit(booking)
+          shouldGrantReplacementCredit(booking, eligibleDirectPaymentIds)
         ) {
           await grantClientCredits(tx, {
             studio: session.studio,
@@ -241,6 +284,7 @@ export async function cancelClassSessionsForStudio(
               reason: "studio_class_cancellation_restore",
               source: "owner_class_cancellation",
               bookingId: booking.id,
+              paymentId: booking.paymentId,
             },
             grant: {
               kind: ClientCreditGrantKind.REFUND,
@@ -251,11 +295,7 @@ export async function cancelClassSessionsForStudio(
                 originalBookingId: booking.id,
                 originalPaymentId: booking.paymentId,
                 classSessionId: session.id,
-                legacyImportedCredit: funding.kind === "LEGACY_IMPORTED_CREDIT",
-                // This is compensation issued by the studio, not remaining
-                // value from the original purchase. Keep the payment only as
-                // audit metadata so a later/full refund cannot invalidate it.
-                independentReplacementCredit: true,
+                paymentLinkedCompensation: true,
               },
             },
           })

@@ -24,4 +24,12 @@ if (source.includes('new Date(`${startDateISO}T00:00:00.000Z`)')) {
   throw new Error("Studio dashboard must not rebuild selected ranges from date-only UTC midnight values")
 }
 
+if (!source.includes("fetchStandalonePaymentsWindow") || !source.includes("standalonePaymentRevenueSlices")) {
+  throw new Error("Studio dashboard revenue must use the same canonical Payment slices as Reports")
+}
+
+if (source.includes("paymentLocationFilter")) {
+  throw new Error("Studio dashboard must not include a whole Payment merely because one linked booking matches a location")
+}
+
 console.log("Dashboard default range logic passed")

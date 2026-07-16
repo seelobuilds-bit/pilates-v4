@@ -28,5 +28,6 @@ export function buildStudioReportRequestArgs(
     displayCurrency,
     refundMode,
     fastMode,
+    timeZone: options.timeZone || "UTC",
   }
 }

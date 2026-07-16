@@ -4,6 +4,11 @@ import bcrypt from "bcryptjs"
 import { cookies } from "next/headers"
 import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import {
+  clientCreditResponseFields,
+  createClientCreditSnapshot,
+} from "@/lib/client-credit-snapshot"
+import { privateJson } from "@/lib/private-api-response"
 import { getMembershipIntervalEnd } from "@/lib/client-booking-plans"
 import {
   isTemporaryClientPasswordHash,
@@ -121,7 +126,7 @@ export async function POST(
     })
 
     if (!client || !client.password) {
-      return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
+      return privateJson({ error: "Invalid email or password" }, { status: 401 })
     }
 
     const hasTemporaryPassword = isTemporaryClientPasswordHash(client.password)
@@ -129,12 +134,12 @@ export async function POST(
     const isValid = await bcrypt.compare(password, passwordHash)
 
     if (!isValid) {
-      return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
+      return privateJson({ error: "Invalid email or password" }, { status: 401 })
     }
 
     if (hasTemporaryPassword) {
       if (!client.resetToken || !client.resetTokenExpiry || client.resetTokenExpiry <= new Date()) {
-        return NextResponse.json(
+        return privateJson(
           { error: "This one-time password has expired. Please ask the studio for a new one." },
           { status: 401 }
         )
@@ -145,13 +150,33 @@ export async function POST(
         data: { password: null },
       })
 
-      return NextResponse.json({
+      return privateJson({
         requiresPasswordReset: true,
         message: "Please create a new password to finish signing in.",
         redirectTo: `/${subdomain}/reset-password?token=${encodeURIComponent(client.resetToken)}&mode=setup`,
       })
     }
 
+    let creditSummary: Awaited<ReturnType<typeof getClientCreditSummary>>
+    let activeMemberships: Awaited<ReturnType<typeof getActiveMemberships>>
+    try {
+      ;[creditSummary, activeMemberships] = await Promise.all([
+        getClientCreditSummary(db, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+        }),
+        getActiveMemberships(studio.id, client.id),
+      ])
+    } catch (profileError) {
+      console.error("[BOOKING] Login credentials succeeded but canonical profile loading failed:", profileError)
+      return privateJson(
+        { error: "Your account is available, but your current credits could not be loaded. Please try again." },
+        { status: 503 }
+      )
+    }
+
+    const creditSnapshot = createClientCreditSnapshot(creditSummary)
     const token = createClientToken({
       clientId: client.id,
       studioId: studio.id,
@@ -170,27 +195,7 @@ export async function POST(
       maxAge: 60 * 60 * 24 * 7
     })
 
-    let creditSummary: Awaited<ReturnType<typeof getClientCreditSummary>> = {
-      locationScoped: false,
-      total: client.credits || 0,
-      balances: [],
-    }
-    let activeMemberships: Awaited<ReturnType<typeof getActiveMemberships>> = []
-
-    try {
-      ;[creditSummary, activeMemberships] = await Promise.all([
-        getClientCreditSummary(db, {
-          studio,
-          studioId: studio.id,
-          clientId: client.id,
-        }),
-        getActiveMemberships(studio.id, client.id),
-      ])
-    } catch (profileError) {
-      console.error("[BOOKING] Login succeeded but client profile enrichment failed:", profileError)
-    }
-
-    return NextResponse.json({
+    return privateJson({
       id: client.id,
       firstName: client.firstName,
       lastName: client.lastName,
@@ -198,9 +203,7 @@ export async function POST(
       phone: client.phone,
       marketingEmailOptIn: client.marketingEmailOptIn,
       marketingSmsOptIn: client.marketingSmsOptIn,
-      credits: creditSummary.total,
-      locationScopedCreditsEnabled: creditSummary.locationScoped,
-      creditBalances: creditSummary.balances,
+      ...clientCreditResponseFields(creditSnapshot),
       activeMemberships,
       token,
     })

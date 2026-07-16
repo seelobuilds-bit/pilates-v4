@@ -1,0 +1,1438 @@
+import { createHash } from "node:crypto"
+import { ClientCreditGrantKind, Prisma } from "@prisma/client"
+import { db } from "./db"
+import { lockClassSession } from "./db-locks"
+import { normalizeCurrencyCode, toMajorCurrencyAmount } from "./currency-minor-units"
+import {
+  creditGrantPaymentEligibilityWhere,
+  decrementClientCredit,
+  decrementClientCreditGrant,
+  getClientCreditBalance,
+  grantClientCredits,
+  isCreditPaymentSnapshotEligible,
+} from "./location-scoped-credits"
+import {
+  PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+  executeReservedPaymentRefund,
+  reservePaymentRefundAttempt,
+  syncPaymentBackedClientPlanInTransaction,
+} from "./payment-refund-service"
+import {
+  expireWaitlistHolds,
+  getClassAvailabilityWithWaitlist,
+  getValidWaitlistClaim,
+} from "./waitlist"
+import type { StripeProcessor } from "./stripe-payment-processor"
+import {
+  resyncClientBookingPlanAutomationsForClient,
+  upsertClientPackAutoRenewPlan,
+  upsertClientRecurringBookingPlan,
+} from "./client-booking-plans"
+
+const COMMITTED_REFUND_STATUSES = [
+  "REQUESTING",
+  "PENDING",
+  "REQUIRES_ACTION",
+  "SUCCEEDED",
+] as const
+
+export const BOOKING_SETTLEMENT_PLAN_VERSION = 1 as const
+
+export type BookingSettlementCreditFunding = "NONE" | "EXISTING" | "PURCHASED"
+export type BookingSettlementBookingType = "single" | "intro" | "pack" | "recurring"
+
+export type BookingSettlementSeat = {
+  classSessionId: string
+  seatNumber: number
+  cashAmountMinor: number
+  creditFunding: BookingSettlementCreditFunding
+  existingCreditGrantId: string | null
+}
+
+export type BookingSettlementBenefit = {
+  kind: "PACK" | "MEMBERSHIP"
+  title: string
+  creditsPurchased: number
+  startsAt: string
+  expiresAt: string | null
+  amountPaidMajor: number
+}
+
+export type BookingSettlementRenewal =
+  | {
+      kind: "PACK"
+      creditsPerRenewal: number
+      pricePerCycleMajor: number
+      expiresAfterDays: number | null
+    }
+  | {
+      kind: "MEMBERSHIP"
+      title: string
+      description: string
+      pricePerCycleMajor: number
+      billingInterval: "week" | "month"
+      billingIntervalCount: number
+      creditsPerInterval: number
+      currentIntervalStart: string
+      currentIntervalEnd: string
+      nextChargeAt: string | null
+    }
+
+export type BookingSettlementPlanV1 = {
+  version: typeof BOOKING_SETTLEMENT_PLAN_VERSION
+  studioId: string
+  clientId: string
+  locationId: string
+  currency: string
+  paymentAmountMinor: number
+  bookingType: BookingSettlementBookingType
+  seats: BookingSettlementSeat[]
+  waitlistClaimId: string | null
+  introEligibilityRequired: boolean
+  benefit: BookingSettlementBenefit | null
+  renewal: BookingSettlementRenewal | null
+}
+
+export type BookingSettlementProviderSnapshot = {
+  paymentIntentId: string
+  status: string
+  amountMinor: number
+  amountReceivedMinor: number
+  currency: string
+  chargeId: string
+  receiptUrl?: string | null
+  processor: StripeProcessor
+  accountScopeId: string
+  settlementPlanHash: string | null
+  paymentMethodId: string | null
+  customerId: string | null
+}
+
+const SETTLEMENT_BOOKING_INCLUDE = {
+  client: true,
+  classSession: {
+    include: {
+      classType: true,
+      teacher: { include: { user: true } },
+      location: true,
+    },
+  },
+} satisfies Prisma.BookingInclude
+
+export type SettledBooking = Prisma.BookingGetPayload<{
+  include: typeof SETTLEMENT_BOOKING_INCLUDE
+}>
+
+function requireString(value: unknown, label: string) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`${label} is required`)
+  }
+  return value.trim()
+}
+
+function requirePositiveInteger(value: unknown, label: string) {
+  const number = Number(value)
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new Error(`${label} must be a positive integer`)
+  }
+  return number
+}
+
+function requireNonNegativeInteger(value: unknown, label: string) {
+  const number = Number(value)
+  if (!Number.isSafeInteger(number) || number < 0) {
+    throw new Error(`${label} must be a non-negative integer`)
+  }
+  return number
+}
+
+function requireNonNegativeNumber(value: unknown, label: string) {
+  const number = Number(value)
+  if (!Number.isFinite(number) || number < 0) {
+    throw new Error(`${label} must be a non-negative number`)
+  }
+  return number
+}
+
+function normalizeIsoDate(value: unknown, label: string) {
+  const text = requireString(value, label)
+  const date = new Date(text)
+  if (Number.isNaN(date.getTime())) throw new Error(`${label} is invalid`)
+  return date.toISOString()
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
+  const record = value as Record<string, unknown>
+  return `{${Object.keys(record)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+    .join(",")}}`
+}
+
+export function hashBookingSettlementPlan(plan: BookingSettlementPlanV1) {
+  return createHash("sha256").update(canonicalJson(plan)).digest("hex")
+}
+
+export function parseBookingSettlementPlan(value: unknown): BookingSettlementPlanV1 {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Booking settlement plan is missing or invalid")
+  }
+  const record = value as Record<string, unknown>
+  if (record.version !== BOOKING_SETTLEMENT_PLAN_VERSION) {
+    throw new Error("Booking settlement plan version is unsupported")
+  }
+
+  const bookingType = requireString(record.bookingType, "bookingType")
+  if (!["single", "intro", "pack", "recurring"].includes(bookingType)) {
+    throw new Error("Booking settlement plan bookingType is invalid")
+  }
+  const currency = normalizeCurrencyCode(requireString(record.currency, "currency"))
+  const paymentAmountMinor = requirePositiveInteger(
+    record.paymentAmountMinor,
+    "paymentAmountMinor"
+  )
+  if (!Array.isArray(record.seats) || record.seats.length === 0 || record.seats.length > 120) {
+    throw new Error("Booking settlement plan must contain between 1 and 120 seats")
+  }
+
+  const seenSeats = new Set<string>()
+  const seats = record.seats.map((rawSeat, index): BookingSettlementSeat => {
+    if (!rawSeat || typeof rawSeat !== "object" || Array.isArray(rawSeat)) {
+      throw new Error(`Booking settlement seat ${index + 1} is invalid`)
+    }
+    const seat = rawSeat as Record<string, unknown>
+    const classSessionId = requireString(seat.classSessionId, "classSessionId")
+    const seatNumber = requirePositiveInteger(seat.seatNumber, "seatNumber")
+    const cashAmountMinor = requireNonNegativeInteger(seat.cashAmountMinor, "cashAmountMinor")
+    const creditFunding = requireString(seat.creditFunding, "creditFunding")
+    if (!["NONE", "EXISTING", "PURCHASED"].includes(creditFunding)) {
+      throw new Error("Booking settlement seat creditFunding is invalid")
+    }
+    const identity = `${classSessionId}:${seatNumber}`
+    if (seenSeats.has(identity)) throw new Error("Booking settlement plan has a duplicate seat")
+    seenSeats.add(identity)
+    const existingCreditGrantId =
+      seat.existingCreditGrantId === null || seat.existingCreditGrantId === undefined
+        ? null
+        : requireString(seat.existingCreditGrantId, "existingCreditGrantId")
+    if (creditFunding !== "EXISTING" && existingCreditGrantId) {
+      throw new Error("Only existing-credit seats may pin an existing credit grant")
+    }
+    return {
+      classSessionId,
+      seatNumber,
+      cashAmountMinor,
+      creditFunding: creditFunding as BookingSettlementCreditFunding,
+      existingCreditGrantId,
+    }
+  })
+
+  const seatNumbersBySession = new Map<string, number[]>()
+  for (const seat of seats) {
+    const numbers = seatNumbersBySession.get(seat.classSessionId) || []
+    numbers.push(seat.seatNumber)
+    seatNumbersBySession.set(seat.classSessionId, numbers)
+  }
+  for (const numbers of seatNumbersBySession.values()) {
+    numbers.sort((left, right) => left - right)
+    if (numbers.some((number, index) => number !== index + 1)) {
+      throw new Error("Booking settlement seat numbers must be contiguous within each class")
+    }
+  }
+
+  let benefit: BookingSettlementBenefit | null = null
+  if (record.benefit !== null && record.benefit !== undefined) {
+    if (typeof record.benefit !== "object" || Array.isArray(record.benefit)) {
+      throw new Error("Booking settlement benefit is invalid")
+    }
+    const rawBenefit = record.benefit as Record<string, unknown>
+    const kind = requireString(rawBenefit.kind, "benefit.kind")
+    if (kind !== "PACK" && kind !== "MEMBERSHIP") {
+      throw new Error("Booking settlement benefit kind is invalid")
+    }
+    benefit = {
+      kind,
+      title: requireString(rawBenefit.title, "benefit.title"),
+      creditsPurchased: requirePositiveInteger(
+        rawBenefit.creditsPurchased,
+        "benefit.creditsPurchased"
+      ),
+      startsAt: normalizeIsoDate(rawBenefit.startsAt, "benefit.startsAt"),
+      expiresAt:
+        rawBenefit.expiresAt === null || rawBenefit.expiresAt === undefined
+          ? null
+          : normalizeIsoDate(rawBenefit.expiresAt, "benefit.expiresAt"),
+      amountPaidMajor: requireNonNegativeNumber(
+        rawBenefit.amountPaidMajor,
+        "benefit.amountPaidMajor"
+      ),
+    }
+  }
+
+  const purchasedSeatCount = seats.filter((seat) => seat.creditFunding === "PURCHASED").length
+  if ((purchasedSeatCount > 0) !== Boolean(benefit)) {
+    throw new Error("Purchased-credit seats must have one matching settlement benefit")
+  }
+  if (benefit && purchasedSeatCount > benefit.creditsPurchased) {
+    throw new Error("Settlement benefit does not contain enough credits for its booked seats")
+  }
+  if (bookingType === "single" && benefit) {
+    throw new Error("Single bookings cannot create a settlement benefit")
+  }
+  if (bookingType !== "single" && !benefit) {
+    throw new Error("Pack, intro, and recurring settlements require a benefit")
+  }
+
+  let renewal: BookingSettlementRenewal | null = null
+  if (record.renewal !== null && record.renewal !== undefined) {
+    if (typeof record.renewal !== "object" || Array.isArray(record.renewal)) {
+      throw new Error("Booking settlement renewal is invalid")
+    }
+    const rawRenewal = record.renewal as Record<string, unknown>
+    const renewalKind = requireString(rawRenewal.kind, "renewal.kind")
+    if (renewalKind === "PACK") {
+      renewal = {
+        kind: "PACK",
+        creditsPerRenewal: requirePositiveInteger(
+          rawRenewal.creditsPerRenewal,
+          "renewal.creditsPerRenewal"
+        ),
+        pricePerCycleMajor: requireNonNegativeNumber(
+          rawRenewal.pricePerCycleMajor,
+          "renewal.pricePerCycleMajor"
+        ),
+        expiresAfterDays:
+          rawRenewal.expiresAfterDays === null || rawRenewal.expiresAfterDays === undefined
+            ? null
+            : requirePositiveInteger(rawRenewal.expiresAfterDays, "renewal.expiresAfterDays"),
+      }
+    } else if (renewalKind === "MEMBERSHIP") {
+      const billingInterval = requireString(
+        rawRenewal.billingInterval,
+        "renewal.billingInterval"
+      )
+      if (billingInterval !== "week" && billingInterval !== "month") {
+        throw new Error("Booking settlement renewal billing interval is invalid")
+      }
+      renewal = {
+        kind: "MEMBERSHIP",
+        title: requireString(rawRenewal.title, "renewal.title"),
+        description: requireString(rawRenewal.description, "renewal.description"),
+        pricePerCycleMajor: requireNonNegativeNumber(
+          rawRenewal.pricePerCycleMajor,
+          "renewal.pricePerCycleMajor"
+        ),
+        billingInterval,
+        billingIntervalCount: requirePositiveInteger(
+          rawRenewal.billingIntervalCount,
+          "renewal.billingIntervalCount"
+        ),
+        creditsPerInterval: requirePositiveInteger(
+          rawRenewal.creditsPerInterval,
+          "renewal.creditsPerInterval"
+        ),
+        currentIntervalStart: normalizeIsoDate(
+          rawRenewal.currentIntervalStart,
+          "renewal.currentIntervalStart"
+        ),
+        currentIntervalEnd: normalizeIsoDate(
+          rawRenewal.currentIntervalEnd,
+          "renewal.currentIntervalEnd"
+        ),
+        nextChargeAt:
+          rawRenewal.nextChargeAt === null || rawRenewal.nextChargeAt === undefined
+            ? null
+            : normalizeIsoDate(rawRenewal.nextChargeAt, "renewal.nextChargeAt"),
+      }
+    } else {
+      throw new Error("Booking settlement renewal kind is invalid")
+    }
+  }
+  if (renewal?.kind === "PACK" && bookingType !== "pack") {
+    throw new Error("Only pack settlements can create a pack renewal")
+  }
+  if (renewal?.kind === "MEMBERSHIP" && bookingType !== "recurring") {
+    throw new Error("Only recurring settlements can create a membership renewal")
+  }
+  if (bookingType === "recurring" && renewal?.kind !== "MEMBERSHIP") {
+    throw new Error("Recurring settlements require a membership renewal snapshot")
+  }
+
+  const waitlistClaimId =
+    record.waitlistClaimId === null || record.waitlistClaimId === undefined
+      ? null
+      : requireString(record.waitlistClaimId, "waitlistClaimId")
+  if (waitlistClaimId && (seats.length !== 1 || seatNumbersBySession.size !== 1)) {
+    throw new Error("Waitlist settlement plans may contain only one seat")
+  }
+
+  return {
+    version: BOOKING_SETTLEMENT_PLAN_VERSION,
+    studioId: requireString(record.studioId, "studioId"),
+    clientId: requireString(record.clientId, "clientId"),
+    locationId: requireString(record.locationId, "locationId"),
+    currency,
+    paymentAmountMinor,
+    bookingType: bookingType as BookingSettlementBookingType,
+    seats,
+    waitlistClaimId,
+    introEligibilityRequired: record.introEligibilityRequired === true,
+    benefit,
+    renewal,
+  }
+}
+
+export function buildBookingSettlementPlan(
+  input: Omit<BookingSettlementPlanV1, "version">
+) {
+  return parseBookingSettlementPlan({
+    version: BOOKING_SETTLEMENT_PLAN_VERSION,
+    ...input,
+  })
+}
+
+/**
+ * Capture the exact grant order used by the live credit calculation before a
+ * PaymentIntent is exposed to the browser. A null id is permitted only for a
+ * genuinely legacy balance with no grant history.
+ */
+export async function resolveExistingCreditFundingSnapshot(
+  tx: Prisma.TransactionClient,
+  input: {
+    studio: { locationScopedCreditsEnabled: boolean }
+    studioId: string
+    clientId: string
+    locationId: string
+    maxCredits: number
+  }
+) {
+  const balance = await getClientCreditBalance(tx, input)
+  const requested = Math.min(
+    Math.max(0, Math.trunc(input.maxCredits)),
+    Math.max(0, Math.trunc(balance))
+  )
+  if (requested === 0) return { balance, grantIds: [] as Array<string | null> }
+
+  const now = new Date()
+  const locationScoped = input.studio.locationScopedCreditsEnabled
+  const grants = await tx.clientCreditGrant.findMany({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      status: "ACTIVE",
+      remainingCredits: { gt: 0 },
+      startsAt: { lte: now },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      AND: [creditGrantPaymentEligibilityWhere()],
+      ...(locationScoped ? { locationId: input.locationId } : {}),
+    },
+    orderBy: [{ expiresAt: "asc" }, { grantedAt: "asc" }, { id: "asc" }],
+    select: { id: true, remainingCredits: true },
+  })
+  const grantIds = grants.flatMap((grant) =>
+    Array.from({ length: grant.remainingCredits }, () => grant.id)
+  ).slice(0, requested)
+  if (grantIds.length === requested) return { balance, grantIds }
+
+  const grantHistory = await tx.clientCreditGrant.count({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      ...(locationScoped ? { locationId: input.locationId } : {}),
+    },
+  })
+  if (grantHistory === 0) {
+    return {
+      balance,
+      grantIds: Array.from({ length: requested }, () => null),
+    }
+  }
+  throw new Error("Usable credit balance could not be pinned to exact credit grants")
+}
+
+export function hasSufficientPlannedExistingCredits(input: {
+  plan: BookingSettlementPlanV1
+  availableByGrantId: ReadonlyMap<string, number>
+  legacyAvailable: number
+}) {
+  const requiredByGrantId = new Map<string, number>()
+  let requiredLegacy = 0
+  for (const seat of input.plan.seats) {
+    if (seat.creditFunding !== "EXISTING") continue
+    if (!seat.existingCreditGrantId) {
+      requiredLegacy += 1
+      continue
+    }
+    requiredByGrantId.set(
+      seat.existingCreditGrantId,
+      (requiredByGrantId.get(seat.existingCreditGrantId) || 0) + 1
+    )
+  }
+  if (requiredLegacy > Math.max(0, Math.trunc(input.legacyAvailable))) return false
+  return [...requiredByGrantId].every(
+    ([grantId, required]) =>
+      (input.availableByGrantId.get(grantId) || 0) >= required
+  )
+}
+
+function bookingIdentity(classSessionId: string, seatNumber: number | null) {
+  return `${classSessionId}:${seatNumber || 0}`
+}
+
+function rollbackOperationKey(paymentId: string) {
+  return `booking-confirm:${paymentId}:rollback:v2`
+}
+
+function reasonForCreditSpend(plan: BookingSettlementPlanV1) {
+  return plan.bookingType === "recurring" ? "membership_booking" : plan.bookingType === "single" ? "booking" : "pack_booking"
+}
+
+async function syncSettlementRenewalPlan(input: {
+  tx: Prisma.TransactionClient
+  plan: BookingSettlementPlanV1
+  paymentId: string
+  creditGrantId: string
+  booking: SettledBooking
+  provider: BookingSettlementProviderSnapshot
+}) {
+  const renewal = input.plan.renewal
+  const benefit = input.plan.benefit
+  if (!renewal || !benefit) return
+  if (!input.provider.paymentMethodId || !input.provider.customerId) {
+    throw new Error("Renewing settlement has no exact Stripe customer/payment method")
+  }
+
+  const expectedGrant = {
+    kind: benefit.kind,
+    title: benefit.title,
+    locationId: input.plan.locationId,
+    bookingId: input.booking.id,
+  }
+  const teacherName = `${input.booking.classSession.teacher.user.firstName} ${input.booking.classSession.teacher.user.lastName}`.trim()
+
+  if (renewal.kind === "PACK") {
+    await syncPaymentBackedClientPlanInTransaction(input.tx, {
+      paymentId: input.paymentId,
+      creditGrantId: input.creditGrantId,
+      expectedGrant,
+      syncPlan: (tx) =>
+        upsertClientPackAutoRenewPlan(
+          {
+            studioId: input.plan.studioId,
+            clientId: input.plan.clientId,
+            classTypeName: input.booking.classSession.classType.name,
+            teacherName,
+            locationName: input.booking.classSession.location.name,
+            locationId: input.plan.locationId,
+            creditsPerRenewal: renewal.creditsPerRenewal,
+            pricePerCycle: renewal.pricePerCycleMajor,
+            currency: input.plan.currency,
+            stripePaymentMethodId: input.provider.paymentMethodId!,
+            stripeConnectedAccountId: input.provider.accountScopeId,
+            stripeProcessor: input.provider.processor,
+            stripeCustomerId: input.provider.customerId,
+            expiresAfterDays: renewal.expiresAfterDays,
+          },
+          { tx }
+        ),
+    })
+    return
+  }
+
+  await syncPaymentBackedClientPlanInTransaction(input.tx, {
+    paymentId: input.paymentId,
+    creditGrantId: input.creditGrantId,
+    expectedGrant,
+    syncPlan: (tx) =>
+      upsertClientRecurringBookingPlan(
+        {
+          studioId: input.plan.studioId,
+          clientId: input.plan.clientId,
+          classTypeName: input.booking.classSession.classType.name,
+          teacherName,
+          locationName: input.booking.classSession.location.name,
+          locationId: input.plan.locationId,
+          pricePerCycle: renewal.pricePerCycleMajor,
+          currency: input.plan.currency,
+          stripePaymentMethodId: input.provider.paymentMethodId,
+          stripeConnectedAccountId: input.provider.accountScopeId,
+          stripeProcessor: input.provider.processor,
+          stripeCustomerId: input.provider.customerId,
+          nextChargeAt: renewal.nextChargeAt ? new Date(renewal.nextChargeAt) : null,
+          title: renewal.title,
+          description: renewal.description,
+          billingInterval: renewal.billingInterval,
+          billingIntervalCount: renewal.billingIntervalCount,
+          creditsPerInterval: renewal.creditsPerInterval,
+          currentIntervalStart: new Date(renewal.currentIntervalStart),
+          currentIntervalEnd: new Date(renewal.currentIntervalEnd),
+        },
+        { tx }
+      ),
+  })
+}
+
+function validateProviderSnapshot(
+  provider: BookingSettlementProviderSnapshot,
+  payment: {
+    amount: number
+    currency: string
+    stripePaymentIntentId: string | null
+    stripeChargeId: string | null
+    stripeProcessor: string
+    stripeConnectedAccountId: string | null
+    bookingSettlementPlanHash: string | null
+  }
+) {
+  if (provider.status !== "succeeded") throw new Error("Stripe PaymentIntent is not succeeded")
+  if (
+    !Number.isSafeInteger(provider.amountMinor) ||
+    provider.amountMinor <= 0 ||
+    provider.amountMinor !== payment.amount ||
+    provider.amountReceivedMinor !== payment.amount
+  ) {
+    throw new Error("Stripe PaymentIntent amount does not match the Payment record")
+  }
+  if (normalizeCurrencyCode(provider.currency) !== normalizeCurrencyCode(payment.currency)) {
+    throw new Error("Stripe PaymentIntent currency does not match the Payment record")
+  }
+  if (payment.stripePaymentIntentId !== provider.paymentIntentId) {
+    throw new Error("Stripe PaymentIntent identity does not match the Payment record")
+  }
+  if (!provider.chargeId || (payment.stripeChargeId && payment.stripeChargeId !== provider.chargeId)) {
+    throw new Error("Stripe charge identity does not match the Payment record")
+  }
+  if (
+    payment.stripeProcessor !== provider.processor ||
+    payment.stripeConnectedAccountId !== provider.accountScopeId
+  ) {
+    throw new Error("Stripe processor/account scope does not match the Payment record")
+  }
+  if (
+    !payment.bookingSettlementPlanHash ||
+    provider.settlementPlanHash !== payment.bookingSettlementPlanHash
+  ) {
+    throw new Error("Stripe settlement-plan hash does not match the Payment record")
+  }
+}
+
+type SettlementTransactionResult =
+  | {
+      kind: "BOOKED" | "ALREADY_SETTLED"
+      booking: SettledBooking
+      bookings: SettledBooking[]
+      creditGrantId: string | null
+    }
+  | { kind: "ROLLBACK_RESERVED"; refundAttemptId: string; reason: string }
+  | { kind: "PARTIAL_SETTLEMENT_CONFLICT"; bookingIds: string[] }
+  | { kind: "PAYMENT_STATE_CONFLICT"; reason: string }
+
+export type BookingPaymentSettlementResult =
+  | Extract<SettlementTransactionResult, { kind: "BOOKED" | "ALREADY_SETTLED" }>
+  | { kind: "ROLLBACK"; refundAttemptId: string; reason: string; refundStatus: string }
+  | { kind: "ROLLBACK_RETRY_REQUIRED"; refundAttemptId: string; reason: string; error: string }
+  | Exclude<SettlementTransactionResult, { kind: "BOOKED" | "ALREADY_SETTLED" | "ROLLBACK_RESERVED" }>
+
+class ExistingCreditUnavailableAfterPreflightError extends Error {
+  constructor() {
+    super("A planned existing credit became unavailable during settlement")
+    this.name = "ExistingCreditUnavailableAfterPreflightError"
+  }
+}
+
+async function reserveExistingCreditRaceRollback(input: {
+  paymentId: string
+  provider: BookingSettlementProviderSnapshot
+  expectedPlanHash: string
+  classSessionIds: string[]
+  fundingPaymentIds: string[]
+}): Promise<SettlementTransactionResult> {
+  return db.$transaction(
+    async (tx): Promise<SettlementTransactionResult> => {
+      // Use the same lock-order prefix as normal settlement. A second finalizer
+      // cannot create seats between the failed transaction and this durable
+      // rollback reservation.
+      for (const classSessionId of input.classSessionIds) {
+        await lockClassSession(tx, classSessionId)
+      }
+      for (const paymentId of input.fundingPaymentIds) {
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`
+        )
+      }
+
+      const [payment, paymentBookings, committedRefunds, rollbackAttempt] =
+        await Promise.all([
+          tx.payment.findUnique({ where: { id: input.paymentId } }),
+          tx.booking.findMany({
+            where: { paymentId: input.paymentId },
+            include: SETTLEMENT_BOOKING_INCLUDE,
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          }),
+          tx.paymentRefund.findMany({
+            where: {
+              paymentId: input.paymentId,
+              status: { in: [...COMMITTED_REFUND_STATUSES] },
+            },
+            select: { id: true },
+          }),
+          tx.paymentRefund.findFirst({
+            where: {
+              paymentId: input.paymentId,
+              source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+            },
+            orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+          }),
+        ])
+      if (!payment) {
+        return { kind: "PAYMENT_STATE_CONFLICT", reason: "PAYMENT_NOT_FOUND" }
+      }
+      validateProviderSnapshot(input.provider, payment)
+      const currentPlan = parseBookingSettlementPlan(payment.bookingSettlementPlan)
+      if (
+        hashBookingSettlementPlan(currentPlan) !== input.expectedPlanHash ||
+        payment.bookingSettlementPlanHash !== input.expectedPlanHash
+      ) {
+        return { kind: "PAYMENT_STATE_CONFLICT", reason: "SETTLEMENT_PLAN_CHANGED" }
+      }
+      const expectedIdentities = new Set(
+        currentPlan.seats.map((seat) =>
+          bookingIdentity(seat.classSessionId, seat.seatNumber)
+        )
+      )
+      const actualIdentities = new Set(
+        paymentBookings.map((booking) =>
+          bookingIdentity(booking.classSessionId, booking.seatNumber)
+        )
+      )
+      const exactReplay =
+        paymentBookings.length === currentPlan.seats.length &&
+        actualIdentities.size === expectedIdentities.size &&
+        paymentBookings.every(
+          (booking) =>
+            booking.studioId === currentPlan.studioId &&
+            booking.clientId === currentPlan.clientId
+        ) &&
+        [...expectedIdentities].every((identity) => actualIdentities.has(identity))
+      if (exactReplay) {
+        const creditGrant = currentPlan.benefit
+          ? await tx.clientCreditGrant.findFirst({
+              where: {
+                paymentId: payment.id,
+                studioId: currentPlan.studioId,
+                clientId: currentPlan.clientId,
+                kind: currentPlan.benefit.kind,
+                title: currentPlan.benefit.title,
+              },
+              orderBy: [{ grantedAt: "asc" }, { id: "asc" }],
+              select: { id: true },
+            })
+          : null
+        if (currentPlan.benefit && !creditGrant) {
+          return { kind: "PAYMENT_STATE_CONFLICT", reason: "BENEFIT_GRANT_MISSING" }
+        }
+        return {
+          kind: "ALREADY_SETTLED",
+          booking: paymentBookings[0],
+          bookings: paymentBookings,
+          creditGrantId: creditGrant?.id || null,
+        }
+      }
+      if (paymentBookings.length > 0) {
+        return {
+          kind: "PARTIAL_SETTLEMENT_CONFLICT",
+          bookingIds: paymentBookings.map((booking) => booking.id),
+        }
+      }
+      if (rollbackAttempt) {
+        const conflictingRefund = committedRefunds.some(
+          (refund) => refund.id !== rollbackAttempt.id
+        )
+        if (conflictingRefund) {
+          return { kind: "PAYMENT_STATE_CONFLICT", reason: "REFUND_ALREADY_COMMITTED" }
+        }
+        const reservation = await reservePaymentRefundAttempt(tx, {
+          paymentId: payment.id,
+          amountMinor: rollbackAttempt.amountMinor,
+          operationKey: rollbackAttempt.operationKey,
+          source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+          reason: rollbackAttempt.reason,
+        })
+        return {
+          kind: "ROLLBACK_RESERVED",
+          refundAttemptId: reservation.attempt.id,
+          reason: rollbackAttempt.reason || "EXISTING_CREDIT_UNAVAILABLE",
+        }
+      }
+      if (
+        committedRefunds.length > 0 ||
+        payment.status === "REFUNDED" ||
+        payment.status === "PARTIALLY_REFUNDED"
+      ) {
+        return { kind: "PAYMENT_STATE_CONFLICT", reason: "REFUND_ALREADY_COMMITTED" }
+      }
+
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: "SUCCEEDED",
+          stripePaymentIntentId: input.provider.paymentIntentId,
+          stripeChargeId: input.provider.chargeId,
+          netAmount: input.provider.amountReceivedMinor,
+          receiptUrl: input.provider.receiptUrl || payment.receiptUrl,
+          stripeConnectedAccountId: input.provider.accountScopeId,
+          stripeProcessor: input.provider.processor,
+        },
+      })
+      const reservation = await reservePaymentRefundAttempt(tx, {
+        paymentId: payment.id,
+        amountMinor: payment.amount,
+        operationKey: rollbackOperationKey(payment.id),
+        source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+        reason: "EXISTING_CREDIT_UNAVAILABLE",
+      })
+      return {
+        kind: "ROLLBACK_RESERVED",
+        refundAttemptId: reservation.attempt.id,
+        reason: "EXISTING_CREDIT_UNAVAILABLE",
+      }
+    },
+    { maxWait: 10_000, timeout: 30_000 }
+  )
+}
+
+/**
+ * Finalize a planned class payment exactly once. Every expected ClassSession is
+ * locked in stable id order, then every involved Payment and CreditGrant in
+ * stable id order, and only then the Client. All seats, grants, and credit
+ * debits commit together or roll back together.
+ */
+export async function finalizeBookingPaymentSettlement(input: {
+  paymentId: string
+  provider: BookingSettlementProviderSnapshot
+}): Promise<BookingPaymentSettlementResult> {
+  const seed = await db.payment.findUnique({
+    where: { id: input.paymentId },
+    select: {
+      bookingSettlementPlan: true,
+      bookingSettlementPlanHash: true,
+    },
+  })
+  if (!seed?.bookingSettlementPlan || !seed.bookingSettlementPlanHash) {
+    throw new Error("Payment does not have a durable booking settlement plan")
+  }
+  const seedPlan = parseBookingSettlementPlan(seed.bookingSettlementPlan)
+  if (hashBookingSettlementPlan(seedPlan) !== seed.bookingSettlementPlanHash) {
+    throw new Error("Stored booking settlement plan hash is invalid")
+  }
+  const classSessionIds = Array.from(
+    new Set(seedPlan.seats.map((seat) => seat.classSessionId))
+  ).sort()
+  const existingCreditGrantIds = Array.from(
+    new Set(
+      seedPlan.seats
+        .map((seat) => seat.existingCreditGrantId)
+        .filter((grantId): grantId is string => Boolean(grantId))
+    )
+  ).sort()
+  const seedBenefitGrants = seedPlan.benefit
+    ? await db.clientCreditGrant.findMany({
+        where: {
+          paymentId: input.paymentId,
+          studioId: seedPlan.studioId,
+          clientId: seedPlan.clientId,
+          kind: seedPlan.benefit.kind,
+          title: seedPlan.benefit.title,
+        },
+        select: { id: true, paymentId: true },
+      })
+    : []
+  const settlementGrantIds = Array.from(
+    new Set([
+      ...existingCreditGrantIds,
+      ...seedBenefitGrants.map((grant) => grant.id),
+    ])
+  ).sort()
+  const seedFundingGrants =
+    existingCreditGrantIds.length > 0
+      ? await db.clientCreditGrant.findMany({
+          where: { id: { in: existingCreditGrantIds } },
+          select: { id: true, paymentId: true },
+        })
+      : []
+  const seedFundingPaymentByGrantId = new Map(
+    seedFundingGrants.map((grant) => [grant.id, grant.paymentId] as const)
+  )
+  const fundingPaymentIds = Array.from(
+    new Set([
+      input.paymentId,
+      ...seedFundingGrants
+        .map((grant) => grant.paymentId)
+        .filter((paymentId): paymentId is string => Boolean(paymentId)),
+      ...seedBenefitGrants
+        .map((grant) => grant.paymentId)
+        .filter((paymentId): paymentId is string => Boolean(paymentId)),
+    ])
+  ).sort()
+
+  let transactionResult: SettlementTransactionResult
+  try {
+    transactionResult = await db.$transaction(
+      async (tx): Promise<SettlementTransactionResult> => {
+      // Global order shared with refund/credit flows:
+      // ClassSession ids (sorted) -> every involved Payment id (sorted) ->
+      // known CreditGrant ids (sorted) -> Client -> location balance/Plan.
+      // Never take Client before Payment/Grant: refund reconciliation locks a
+      // Payment and its grants before updating the client's fast balance.
+      for (const classSessionId of classSessionIds) {
+        await lockClassSession(tx, classSessionId)
+      }
+      for (const paymentId of fundingPaymentIds) {
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`
+        )
+      }
+      for (const grantId of settlementGrantIds) {
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM "ClientCreditGrant" WHERE id = ${grantId} FOR UPDATE`
+        )
+      }
+      const lockedClients = await tx.$queryRaw<Array<{ id: string }>>(
+        Prisma.sql`SELECT id FROM "Client" WHERE id = ${seedPlan.clientId} AND "studioId" = ${seedPlan.studioId} FOR UPDATE`
+      )
+      if (lockedClients.length !== 1) {
+        return { kind: "PAYMENT_STATE_CONFLICT", reason: "CLIENT_NOT_FOUND" }
+      }
+      const [payment, paymentBookings, committedRefunds, rollbackAttempt, studio] =
+        await Promise.all([
+          tx.payment.findUnique({ where: { id: input.paymentId } }),
+          tx.booking.findMany({
+            where: { paymentId: input.paymentId },
+            include: SETTLEMENT_BOOKING_INCLUDE,
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          }),
+          tx.paymentRefund.findMany({
+            where: {
+              paymentId: input.paymentId,
+              status: { in: [...COMMITTED_REFUND_STATUSES] },
+            },
+            select: { id: true, source: true },
+          }),
+          tx.paymentRefund.findFirst({
+            where: {
+              paymentId: input.paymentId,
+              source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+            },
+            orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+          }),
+          tx.studio.findUnique({
+            where: { id: seedPlan.studioId },
+            select: { id: true, locationScopedCreditsEnabled: true },
+          }),
+        ])
+      if (!payment || !studio) {
+        return { kind: "PAYMENT_STATE_CONFLICT", reason: "PAYMENT_OR_STUDIO_NOT_FOUND" }
+      }
+      validateProviderSnapshot(input.provider, payment)
+      const currentPlan = parseBookingSettlementPlan(payment.bookingSettlementPlan)
+      const currentPlanHash = hashBookingSettlementPlan(currentPlan)
+      if (
+        currentPlanHash !== payment.bookingSettlementPlanHash ||
+        currentPlanHash !== seed.bookingSettlementPlanHash ||
+        currentPlan.studioId !== payment.studioId ||
+        currentPlan.clientId !== payment.clientId ||
+        currentPlan.paymentAmountMinor !== payment.amount ||
+        currentPlan.currency !== normalizeCurrencyCode(payment.currency)
+      ) {
+        return { kind: "PAYMENT_STATE_CONFLICT", reason: "SETTLEMENT_PLAN_CHANGED" }
+      }
+
+      const expectedIdentities = new Set(
+        currentPlan.seats.map((seat) => bookingIdentity(seat.classSessionId, seat.seatNumber))
+      )
+      const actualIdentities = new Set<string>()
+      let invalidBooking = false
+      for (const booking of paymentBookings) {
+        const identity = bookingIdentity(booking.classSessionId, booking.seatNumber)
+        if (
+          booking.studioId !== currentPlan.studioId ||
+          booking.clientId !== currentPlan.clientId ||
+          !expectedIdentities.has(identity) ||
+          actualIdentities.has(identity)
+        ) {
+          invalidBooking = true
+        }
+        actualIdentities.add(identity)
+      }
+      const exactReplay =
+        !invalidBooking &&
+        paymentBookings.length === currentPlan.seats.length &&
+        expectedIdentities.size === actualIdentities.size &&
+        [...expectedIdentities].every((identity) => actualIdentities.has(identity))
+      if (exactReplay) {
+        const creditGrant = currentPlan.benefit
+          ? await tx.clientCreditGrant.findFirst({
+              where: {
+                paymentId: payment.id,
+                studioId: currentPlan.studioId,
+                clientId: currentPlan.clientId,
+                kind: currentPlan.benefit.kind,
+                title: currentPlan.benefit.title,
+              },
+              orderBy: [{ grantedAt: "asc" }, { id: "asc" }],
+              select: { id: true },
+            })
+          : null
+        if (currentPlan.benefit && !creditGrant) {
+          return {
+            kind: "PAYMENT_STATE_CONFLICT",
+            reason: "BENEFIT_GRANT_MISSING",
+          }
+        }
+        if (currentPlan.renewal && creditGrant) {
+          await syncSettlementRenewalPlan({
+            tx,
+            plan: currentPlan,
+            paymentId: payment.id,
+            creditGrantId: creditGrant.id,
+            booking: paymentBookings[0],
+            provider: input.provider,
+          })
+        }
+        return {
+          kind: "ALREADY_SETTLED",
+          booking: paymentBookings[0],
+          bookings: paymentBookings,
+          creditGrantId: creditGrant?.id || null,
+        }
+      }
+      if (paymentBookings.length > 0) {
+        return {
+          kind: "PARTIAL_SETTLEMENT_CONFLICT",
+          bookingIds: paymentBookings.map((booking) => booking.id),
+        }
+      }
+      if (committedRefunds.length > 0 || rollbackAttempt) {
+        if (
+          rollbackAttempt &&
+          committedRefunds.every((refund) => refund.id === rollbackAttempt.id)
+        ) {
+          const reservation = await reservePaymentRefundAttempt(tx, {
+            paymentId: payment.id,
+            amountMinor: rollbackAttempt.amountMinor,
+            operationKey: rollbackAttempt.operationKey,
+            source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+            reason: rollbackAttempt.reason,
+          })
+          return {
+            kind: "ROLLBACK_RESERVED",
+            refundAttemptId: reservation.attempt.id,
+            reason: rollbackAttempt.reason || "BOOKING_NOT_SETTLED",
+          }
+        }
+        return { kind: "PAYMENT_STATE_CONFLICT", reason: "REFUND_ALREADY_COMMITTED" }
+      }
+      if (payment.status === "REFUNDED" || payment.status === "PARTIALLY_REFUNDED") {
+        return { kind: "PAYMENT_STATE_CONFLICT", reason: "PAYMENT_ALREADY_REFUNDED" }
+      }
+
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: "SUCCEEDED",
+          stripePaymentIntentId: input.provider.paymentIntentId,
+          stripeChargeId: input.provider.chargeId,
+          netAmount: input.provider.amountReceivedMinor,
+          receiptUrl: input.provider.receiptUrl || payment.receiptUrl,
+          stripeConnectedAccountId: input.provider.accountScopeId,
+          stripeProcessor: input.provider.processor,
+        },
+      })
+
+      const reserveRollback = async (reason: string): Promise<SettlementTransactionResult> => {
+        const reservation = await reservePaymentRefundAttempt(tx, {
+          paymentId: payment.id,
+          amountMinor: payment.amount,
+          operationKey: rollbackOperationKey(payment.id),
+          source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+          reason,
+        })
+        return {
+          kind: "ROLLBACK_RESERVED",
+          refundAttemptId: reservation.attempt.id,
+          reason,
+        }
+      }
+
+      const plannedExistingSeats = currentPlan.seats.filter(
+        (seat) => seat.creditFunding === "EXISTING"
+      )
+      if (plannedExistingSeats.length > 0) {
+        const now = new Date()
+        const pinnedGrantIds = Array.from(
+          new Set(
+            plannedExistingSeats
+              .map((seat) => seat.existingCreditGrantId)
+              .filter((grantId): grantId is string => Boolean(grantId))
+          )
+        )
+        const pinnedGrants =
+          pinnedGrantIds.length > 0
+            ? await tx.clientCreditGrant.findMany({
+                where: { id: { in: pinnedGrantIds } },
+                select: {
+                  id: true,
+                  paymentId: true,
+                  studioId: true,
+                  clientId: true,
+                  locationId: true,
+                  status: true,
+                  remainingCredits: true,
+                  startsAt: true,
+                  expiresAt: true,
+                  payment: {
+                    select: {
+                      amount: true,
+                      currency: true,
+                      status: true,
+                      refunds: {
+                        select: { amountMinor: true, currency: true, status: true },
+                      },
+                    },
+                  },
+                },
+              })
+            : []
+        const availableByGrantId = new Map<string, number>()
+        for (const grant of pinnedGrants) {
+          const exactScope =
+            grant.paymentId === seedFundingPaymentByGrantId.get(grant.id) &&
+            grant.studioId === currentPlan.studioId &&
+            grant.clientId === currentPlan.clientId &&
+            (!studio.locationScopedCreditsEnabled ||
+              grant.locationId === currentPlan.locationId)
+          const activeNow =
+            grant.status === "ACTIVE" &&
+            grant.remainingCredits > 0 &&
+            grant.startsAt <= now &&
+            (!grant.expiresAt || grant.expiresAt > now)
+          const paymentEligible =
+            !grant.payment || isCreditPaymentSnapshotEligible(grant.payment)
+          if (exactScope && activeNow && paymentEligible) {
+            availableByGrantId.set(grant.id, grant.remainingCredits)
+          }
+        }
+
+        const legacyRequired = plannedExistingSeats.filter(
+          (seat) => !seat.existingCreditGrantId
+        ).length
+        let legacyAvailable = 0
+        if (legacyRequired > 0) {
+          const grantHistory = await tx.clientCreditGrant.count({
+            where: {
+              studioId: currentPlan.studioId,
+              clientId: currentPlan.clientId,
+              ...(studio.locationScopedCreditsEnabled
+                ? { locationId: currentPlan.locationId }
+                : {}),
+            },
+          })
+          if (grantHistory === 0) {
+            if (studio.locationScopedCreditsEnabled) {
+              await tx.$queryRaw(
+                Prisma.sql`SELECT id FROM "ClientLocationCreditBalance" WHERE "clientId" = ${currentPlan.clientId} AND "locationId" = ${currentPlan.locationId} FOR UPDATE`
+              )
+              const balance = await tx.clientLocationCreditBalance.findUnique({
+                where: {
+                  clientId_locationId: {
+                    clientId: currentPlan.clientId,
+                    locationId: currentPlan.locationId,
+                  },
+                },
+                select: { credits: true },
+              })
+              legacyAvailable = balance?.credits || 0
+            } else {
+              const client = await tx.client.findUnique({
+                where: { id: currentPlan.clientId },
+                select: { credits: true },
+              })
+              legacyAvailable = client?.credits || 0
+            }
+          }
+        }
+
+        if (
+          !hasSufficientPlannedExistingCredits({
+            plan: currentPlan,
+            availableByGrantId,
+            legacyAvailable,
+          })
+        ) {
+          return reserveRollback("EXISTING_CREDIT_UNAVAILABLE")
+        }
+      }
+
+      const sessions = await tx.classSession.findMany({
+        where: { id: { in: classSessionIds }, studioId: currentPlan.studioId },
+        include: {
+          classType: true,
+          teacher: { include: { user: true } },
+          location: true,
+        },
+      })
+      if (sessions.length !== classSessionIds.length) return reserveRollback("NOT_FOUND")
+      const sessionById = new Map(sessions.map((session) => [session.id, session]))
+      if (sessions.some((session) => session.locationId !== currentPlan.locationId)) {
+        return { kind: "PAYMENT_STATE_CONFLICT", reason: "CLASS_LOCATION_CHANGED" }
+      }
+      if (sessions.some((session) => session.startTime < new Date())) {
+        return reserveRollback("STARTED")
+      }
+
+      for (const classSessionId of classSessionIds) {
+        await expireWaitlistHolds(tx, classSessionId)
+      }
+      const primarySessionId = currentPlan.seats[0].classSessionId
+      const validWaitlistClaim = currentPlan.waitlistClaimId
+        ? await getValidWaitlistClaim(tx, {
+            waitlistId: currentPlan.waitlistClaimId,
+            clientId: currentPlan.clientId,
+            studioId: currentPlan.studioId,
+            classSessionId: primarySessionId,
+          })
+        : null
+      if (currentPlan.waitlistClaimId && !validWaitlistClaim) {
+        return reserveRollback("CLAIM_INVALID")
+      }
+
+      const existingActiveBooking = await tx.booking.findFirst({
+        where: {
+          clientId: currentPlan.clientId,
+          classSessionId: { in: classSessionIds },
+          paymentId: { not: payment.id },
+          status: { in: ["CONFIRMED", "PENDING"] },
+        },
+        select: { id: true },
+      })
+      if (existingActiveBooking && (classSessionIds.length > 1 || currentPlan.seats.length === 1)) {
+        return reserveRollback("DUPLICATE")
+      }
+      if (currentPlan.introEligibilityRequired) {
+        const previousBooking = await tx.booking.findFirst({
+          where: {
+            clientId: currentPlan.clientId,
+            studioId: currentPlan.studioId,
+            paymentId: { not: payment.id },
+            status: { not: "CANCELLED" },
+          },
+          select: { id: true },
+        })
+        if (previousBooking) return reserveRollback("INTRO_INELIGIBLE")
+      }
+
+      for (const classSessionId of classSessionIds) {
+        const quantity = currentPlan.seats.filter(
+          (seat) => seat.classSessionId === classSessionId
+        ).length
+        const availability = await getClassAvailabilityWithWaitlist(tx, classSessionId, {
+          ignoreWaitlistId: validWaitlistClaim?.id || null,
+        })
+        if (!availability || availability.spotsLeft < quantity) {
+          return reserveRollback("FULL")
+        }
+      }
+
+      if (
+        currentPlan.renewal &&
+        (!input.provider.paymentMethodId || !input.provider.customerId)
+      ) {
+        return reserveRollback("RENEWAL_PAYMENT_IDENTITY_MISSING")
+      }
+
+      const bookingGroupId = currentPlan.seats.length > 1 ? `bg_${payment.id}` : null
+      const unitBookingAmount = toMajorCurrencyAmount(
+        payment.amount,
+        payment.currency
+      ) / currentPlan.seats.length
+      const bookings: SettledBooking[] = []
+      for (const [index, seat] of currentPlan.seats.entries()) {
+        const session = sessionById.get(seat.classSessionId)
+        if (!session) throw new Error("Locked class session disappeared")
+        const booking = await tx.booking.create({
+          data: {
+            clientId: currentPlan.clientId,
+            classSessionId: seat.classSessionId,
+            studioId: currentPlan.studioId,
+            status: "CONFIRMED",
+            paymentId: payment.id,
+            paidAmount: unitBookingAmount,
+            cashPaidAmountMinor: seat.cashAmountMinor,
+            bookingGroupId,
+            seatNumber: seat.seatNumber,
+            attendeeName: seat.seatNumber === 1 ? null : `Guest ${seat.seatNumber}`,
+            isPrimarySeat: index === 0,
+          },
+          include: SETTLEMENT_BOOKING_INCLUDE,
+        })
+        bookings.push(booking)
+      }
+
+      let creditGrantId: string | null = null
+      if (currentPlan.benefit) {
+        const grantResult = await grantClientCredits(tx, {
+          studio,
+          studioId: currentPlan.studioId,
+          clientId: currentPlan.clientId,
+          locationId: currentPlan.locationId,
+          amount: currentPlan.benefit.creditsPurchased,
+          ledger: {
+            reason:
+              currentPlan.bookingType === "recurring"
+                ? "membership_initial_grant"
+                : "pack_purchase",
+            source: "stripe",
+            bookingId: bookings[0].id,
+            paymentId: payment.id,
+          },
+          grant: {
+            kind:
+              currentPlan.benefit.kind === "MEMBERSHIP"
+                ? ClientCreditGrantKind.MEMBERSHIP
+                : ClientCreditGrantKind.PACK,
+            title: currentPlan.benefit.title,
+            startsAt: new Date(currentPlan.benefit.startsAt),
+            expiresAt: currentPlan.benefit.expiresAt
+              ? new Date(currentPlan.benefit.expiresAt)
+              : null,
+            amountPaid: currentPlan.benefit.amountPaidMajor,
+            currency: currentPlan.currency,
+          },
+        })
+        creditGrantId = grantResult.grantId
+        if (!creditGrantId) throw new Error("Purchased credit grant was not created")
+      }
+
+      if (currentPlan.renewal && creditGrantId) {
+        await syncSettlementRenewalPlan({
+          tx,
+          plan: currentPlan,
+          paymentId: payment.id,
+          creditGrantId,
+          booking: bookings[0],
+          provider: input.provider,
+        })
+      }
+
+      const creditReason = reasonForCreditSpend(currentPlan)
+      for (const [index, seat] of currentPlan.seats.entries()) {
+        if (seat.creditFunding === "NONE") continue
+        const bookedSeat = bookings[index]
+        const ledger = {
+          reason: creditReason,
+          source: seat.creditFunding === "PURCHASED" ? "stripe" : "existing_credit",
+          bookingId: bookedSeat.id,
+          paymentId: payment.id,
+        }
+        const debit =
+          seat.creditFunding === "PURCHASED" && creditGrantId
+            ? await decrementClientCreditGrant(tx, {
+                studio,
+                studioId: currentPlan.studioId,
+                clientId: currentPlan.clientId,
+                locationId: currentPlan.locationId,
+                grantId: creditGrantId,
+                ledger,
+              })
+            : seat.creditFunding === "EXISTING" && seat.existingCreditGrantId
+              ? await decrementClientCreditGrant(tx, {
+                  studio,
+                  studioId: currentPlan.studioId,
+                  clientId: currentPlan.clientId,
+                  locationId: currentPlan.locationId,
+                  grantId: seat.existingCreditGrantId,
+                  ledger,
+                })
+            : await decrementClientCredit(
+                tx,
+                {
+                  studio,
+                  studioId: currentPlan.studioId,
+                  clientId: currentPlan.clientId,
+                  locationId: currentPlan.locationId,
+                  ledger,
+                },
+                creditGrantId ? [creditGrantId] : []
+              )
+        if (!debit.ok) {
+          if (seat.creditFunding === "EXISTING") {
+            throw new ExistingCreditUnavailableAfterPreflightError()
+          }
+          throw new Error("Unable to apply the planned class credit")
+        }
+      }
+
+      if (validWaitlistClaim) {
+        await tx.waitlist.update({
+          where: { id: validWaitlistClaim.id },
+          data: { status: "CLAIMED", expiresAt: null },
+        })
+      }
+
+      return {
+        kind: "BOOKED",
+        booking: bookings[0],
+        bookings,
+        creditGrantId,
+      }
+      },
+      { maxWait: 10_000, timeout: 30_000 }
+    )
+  } catch (error) {
+    if (!(error instanceof ExistingCreditUnavailableAfterPreflightError)) throw error
+    transactionResult = await reserveExistingCreditRaceRollback({
+      paymentId: input.paymentId,
+      provider: input.provider,
+      expectedPlanHash: seed.bookingSettlementPlanHash,
+      classSessionIds,
+      fundingPaymentIds,
+    })
+  }
+
+  if (transactionResult.kind !== "ROLLBACK_RESERVED") {
+    if (
+      (transactionResult.kind === "BOOKED" ||
+        transactionResult.kind === "ALREADY_SETTLED") &&
+      seedPlan.renewal
+    ) {
+      await resyncClientBookingPlanAutomationsForClient(
+        seedPlan.studioId,
+        seedPlan.clientId
+      ).catch((error) => {
+        console.error(
+          "[BOOKING] Settlement completed but plan automation resync failed:",
+          error
+        )
+      })
+    }
+    return transactionResult
+  }
+  try {
+    const refund = await executeReservedPaymentRefund(transactionResult.refundAttemptId)
+    return {
+      kind: "ROLLBACK",
+      refundAttemptId: transactionResult.refundAttemptId,
+      reason: transactionResult.reason,
+      refundStatus: refund.attempt.status,
+    }
+  } catch (error) {
+    return {
+      kind: "ROLLBACK_RETRY_REQUIRED",
+      refundAttemptId: transactionResult.refundAttemptId,
+      reason: transactionResult.reason,
+      error: error instanceof Error ? error.message : "Unknown refund error",
+    }
+  }
+}

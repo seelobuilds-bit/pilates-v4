@@ -147,7 +147,12 @@ function run() {
   )
   assert.match(
     myBookingsRoute,
-    /creditRestored:\s*!isUnsettledFutureReservation\s*&&\s*outcome\.shouldRestoreCredit\s*&&\s*\(!funding\.hasSpentCreditLedger \|\| spentCreditCanBeRestored\)/
+    /creditRestored:\s*!isUnsettledFutureReservation\s*&&\s*outcome\.shouldRestoreCredit\s*&&\s*!originalCreditCannotBeRestored/
+  )
+  assert.match(
+    myBookingsRoute,
+    /originalCreditCannotBeRestored[\s\S]*funding\.kind === "LEGACY_IMPORTED_CREDIT"/,
+    "legacy imported credits must never be promised an automatic restoration without exact lineage"
   )
   assert.match(
     myBookingsRoute,
@@ -191,7 +196,11 @@ function run() {
   const accountPage = readFileSync(join(repoRoot, "src/app/(booking)/[subdomain]/account/page.tsx"), "utf8")
   assert.match(accountPage, /bookingsError/, "client account should track booking load failures separately")
   assert.match(accountPage, /We couldn't load your bookings/, "client account should not render booking load failures as an empty state")
-  assert.match(accountPage, /onClick=\{fetchBookings\}/, "client account should let clients retry loading bookings")
+  assert.match(
+    accountPage,
+    /onClick=\{\(\) => void fetchBookings\(\)\}/,
+    "client account should let clients retry loading bookings without passing the click event as a request version"
+  )
   assert.match(accountPage, /setCancelBookingError\(error instanceof Error/, "client cancellation should surface API errors in the modal")
   assert.match(accountPage, /refundCurrency: string/)
   assert.match(

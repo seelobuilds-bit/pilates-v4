@@ -31,13 +31,18 @@ for (const [label, relativePath] of bookingPages) {
     `${label} authentication`,
   )
   const passwordResetGuard = authentication.indexOf("data?.requiresPasswordReset")
-  const clientPublication = authentication.indexOf("setClient(data)")
+  const clientPublication = authentication.indexOf("setClient(profile)")
   assert.ok(passwordResetGuard >= 0, `${label} should handle a required password reset`)
   assert.ok(clientPublication > passwordResetGuard, `${label} should redirect before publishing the client`)
   assert.match(
     authentication.slice(passwordResetGuard, clientPublication),
     /router\.push\(data\.redirectTo\)[\s\S]*return/,
     `${label} should follow the password-reset redirect instead of treating it as a completed login`,
+  )
+  assert.match(
+    authentication,
+    /fetchFreshClientProfile\(subdomain, data\.token\)[\s\S]*setClient\(profile\)/,
+    `${label} should publish a fresh canonical profile rather than the login payload`,
   )
 
   const paymentInitialization = sourceBetween(
@@ -80,7 +85,7 @@ const embedAuthentication = sourceBetween(
 )
 assert.match(
   embedAuthentication,
-  /localStorage\.setItem\(`embed_client_token:\$\{subdomain\}`,\s*data\.token\)/,
+  /storeClientToken\(subdomain, data\.token\)/,
   "booking embed should persist the exact token returned by authentication",
 )
 

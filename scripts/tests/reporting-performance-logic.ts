@@ -79,14 +79,15 @@ async function main() {
   )
 
   const fastReport = readFileSync("src/lib/reporting/studio-report-fast-response.ts", "utf8")
-  const byLocationQuery = fastReport.slice(
-    fastReport.indexOf("db.$queryRaw<NamedAmountRow[]>`"),
-    fastReport.indexOf("db.$queryRaw<NamedAmountRow[]>`", fastReport.indexOf("db.$queryRaw<NamedAmountRow[]>`") + 1)
+  assert.match(
+    fastReport,
+    /fetchStandalonePaymentsWindow\([\s\S]*buildRevenueSummary\(/,
+    "Fast custom reports should reuse the canonical Payment query and aggregation path"
   )
-  assert.equal(
-    (byLocationQuery.match(/JOIN "ClassType" ct/g) || []).length,
-    1,
-    "Fast custom report by-location revenue query should join ClassType only once"
+  assert.doesNotMatch(
+    fastReport,
+    /bookingRevenueRows|previousBookingRevenueRows|revenueByLocationRows|revenueByClassRows/,
+    "Fast custom reports should not retain the four superseded revenue queries"
   )
 
   console.log("Reporting performance logic passed")

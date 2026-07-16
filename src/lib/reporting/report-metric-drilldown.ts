@@ -17,7 +17,7 @@ import {
 import {
   standalonePaymentDate,
   standalonePaymentLabel,
-  standalonePaymentRevenue,
+  standalonePaymentRevenueSlices,
   type StandaloneReportPayment,
 } from "./standalone-payments"
 import { convertReportCurrency } from "./currency-conversion"
@@ -191,8 +191,9 @@ function buildRows(args: {
   reportEndDate: Date
   refundMode?: RevenueRefundMode
   displayCurrency?: string
+  locationId?: string
 }) {
-  const { metricId, data, startDate, reportEndDate, refundMode = "net", displayCurrency } = args
+  const { metricId, data, startDate, reportEndDate, refundMode = "net", displayCurrency, locationId } = args
 
   if (metricId === "revenue" || metricId === "bookings") {
     const bookingRows = liveBookings(data).map((booking, index) => {
@@ -243,7 +244,9 @@ function buildRows(args: {
 
     const standaloneRows: StudioReportMetricDrilldownRow[] = []
     for (const payment of data.standalonePayments || []) {
-      const value = standalonePaymentRevenue(payment, refundMode)
+      const value = standalonePaymentRevenueSlices(payment, refundMode, {
+        locationId,
+      }).reduce((sum, slice) => sum + slice.amount, 0)
       if (value <= 0) continue
       standaloneRows.push({
         id: `revenue-payment-${payment.id}`,
@@ -376,9 +379,10 @@ export function buildStudioReportMetricDrilldown(args: {
   rowLimit?: number
   refundMode?: RevenueRefundMode
   displayCurrency?: string
+  timeZone?: string
 }) {
-  const { metricId, data, startDate, reportEndDate, locationId, rowLimit = 100, refundMode = "net", displayCurrency } = args
-  const rows = buildRows({ metricId, data, startDate, reportEndDate, refundMode, displayCurrency })
+  const { metricId, data, startDate, reportEndDate, locationId, rowLimit = 100, refundMode = "net", displayCurrency, timeZone = "UTC" } = args
+  const rows = buildRows({ metricId, data, startDate, reportEndDate, refundMode, displayCurrency, locationId })
   const series = buildStudioReportSeries({
     bookings: data.bookings,
     storeOrders: data.storeOrders,
@@ -390,6 +394,8 @@ export function buildStudioReportMetricDrilldown(args: {
     reportEndDate,
     refundMode,
     displayCurrency,
+    locationId,
+    timeZone,
   })
 
   return {

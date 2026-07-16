@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { cookies } from "next/headers"
+import { privateJson } from "@/lib/private-api-response"
 
 export async function POST(
   request: NextRequest,
@@ -17,5 +18,5 @@ export async function POST(
     cookieStore.delete(`client_token_${subdomain}`)
   }
 
-  return NextResponse.json({ success: true })
+  return privateJson({ success: true })
 }

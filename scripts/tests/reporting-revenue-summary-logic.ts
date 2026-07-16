@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { buildRevenueSummary } from "../../src/lib/reporting/revenue-summary"
+import { resolveDescriptionLinkedPaymentLocation } from "../../src/lib/reporting/standalone-payments"
 
 const revenueInput = {
   bookings: [
@@ -364,39 +365,206 @@ const mixedCurrencyPayments = buildRevenueSummary({
 assert.equal(mixedCurrencyPayments.total, 43.53)
 assert.equal(mixedCurrencyPayments.displayCurrency, "eur")
 
+const multiSeatPayment = {
+  id: "payment-three-seats",
+  amount: 6_300,
+  currency: "eur",
+  status: "SUCCEEDED",
+  refundedAmount: 0,
+  description: "Three Reformer places",
+  createdAt: new Date("2026-07-10T09:00:00.000Z"),
+  bookingCashAllocations: [
+    { classSessionId: "session-donegal", seatNumber: 1, amountMinor: 2_100 },
+    { classSessionId: "session-donegal", seatNumber: 2, amountMinor: 2_100 },
+    { classSessionId: "session-donegal", seatNumber: 3, amountMinor: 2_100 },
+  ],
+  bookings: [1, 2, 3].map((seatNumber) => ({
+    id: `booking-${seatNumber}`,
+    status: "CONFIRMED",
+    paidAmount: 21,
+    cashPaidAmountMinor: 2_100,
+    classSessionId: "session-donegal",
+    seatNumber,
+    classSession: {
+      classType: { name: "Reformer Beginner" },
+      location: { id: "loc-donegal", name: "Donegal" },
+    },
+  })),
+}
+const multiSeatSummary = buildRevenueSummary({
+  bookings: [],
+  previousBookings: [],
+  monthlyBookings: [],
+  standalonePayments: [multiSeatPayment],
+  previousStandalonePayments: [],
+  monthlyStandalonePayments: [],
+  displayCurrency: "eur",
+})
+assert.equal(multiSeatSummary.total, 63)
+assert.deepEqual(multiSeatSummary.byLocation, [
+  { name: "Donegal", amount: 63 },
+])
+assert.deepEqual(multiSeatSummary.byClassType, [
+  { name: "Reformer Beginner", amount: 63 },
+])
+assert.equal(
+  multiSeatSummary.byLocation.reduce((sum, row) => sum + row.amount, 0),
+  multiSeatSummary.total,
+  "a three-seat Payment must be attributed once, not once per Booking"
+)
+
+const multiLocationPayment = {
+  id: "payment-two-locations",
+  amount: 3_000,
+  currency: "gbp",
+  status: "SUCCEEDED",
+  refundedAmount: 0,
+  description: "Two classes",
+  createdAt: new Date("2026-07-10T10:00:00.000Z"),
+  bookingCashAllocations: [
+    { classSessionId: "session-enniskillen", seatNumber: 1, amountMinor: 1_000 },
+    { classSessionId: "session-belfast", seatNumber: 1, amountMinor: 2_000 },
+  ],
+  bookings: [
+    {
+      id: "booking-enniskillen",
+      status: "CONFIRMED",
+      paidAmount: 10,
+      cashPaidAmountMinor: 1_000,
+      classSessionId: "session-enniskillen",
+      seatNumber: 1,
+      classSession: {
+        classType: { name: "Reformer" },
+        location: { id: "loc-enniskillen", name: "Enniskillen" },
+      },
+    },
+    {
+      id: "booking-belfast",
+      status: "CONFIRMED",
+      paidAmount: 20,
+      cashPaidAmountMinor: 2_000,
+      classSessionId: "session-belfast",
+      seatNumber: 1,
+      classSession: {
+        classType: { name: "Tower" },
+        location: { id: "loc-belfast", name: "Belfast" },
+      },
+    },
+  ],
+}
+const belfastOnlySummary = buildRevenueSummary({
+  bookings: [],
+  previousBookings: [],
+  monthlyBookings: [],
+  standalonePayments: [multiLocationPayment],
+  previousStandalonePayments: [],
+  monthlyStandalonePayments: [],
+  displayCurrency: "gbp",
+  locationId: "loc-belfast",
+})
+assert.equal(belfastOnlySummary.total, 20)
+assert.deepEqual(belfastOnlySummary.byLocation, [
+  { name: "Belfast", amount: 20 },
+])
+assert.deepEqual(belfastOnlySummary.byClassType, [
+  { name: "Tower", amount: 20 },
+])
+
+const bookingScopedRefundPayment = {
+  ...multiLocationPayment,
+  status: "PARTIALLY_REFUNDED",
+  refundedAmount: 5,
+  refunds: [
+    {
+      amountMinor: 500,
+      status: "SUCCEEDED",
+      bookingId: "booking-enniskillen",
+    },
+  ],
+}
+const bookingScopedRefundSummary = buildRevenueSummary({
+  bookings: [],
+  previousBookings: [],
+  monthlyBookings: [],
+  standalonePayments: [bookingScopedRefundPayment],
+  previousStandalonePayments: [],
+  monthlyStandalonePayments: [],
+  displayCurrency: "gbp",
+})
+assert.equal(bookingScopedRefundSummary.total, 25)
+assert.deepEqual(bookingScopedRefundSummary.byLocation, [
+  { name: "Enniskillen", amount: 5 },
+  { name: "Belfast", amount: 20 },
+])
+assert.deepEqual(bookingScopedRefundSummary.byClassType, [
+  { name: "Reformer", amount: 5 },
+  { name: "Tower", amount: 20 },
+])
+
+const scopedRefundLocationSummary = buildRevenueSummary({
+  bookings: [],
+  previousBookings: [],
+  monthlyBookings: [],
+  standalonePayments: [bookingScopedRefundPayment],
+  previousStandalonePayments: [],
+  monthlyStandalonePayments: [],
+  displayCurrency: "gbp",
+  locationId: "loc-enniskillen",
+})
+assert.equal(scopedRefundLocationSummary.total, 5)
+assert.deepEqual(scopedRefundLocationSummary.byLocation, [
+  { name: "Enniskillen", amount: 5 },
+])
+
+const unscopedRefundSummary = buildRevenueSummary({
+  bookings: [],
+  previousBookings: [],
+  monthlyBookings: [],
+  standalonePayments: [
+    {
+      ...multiLocationPayment,
+      status: "PARTIALLY_REFUNDED",
+      refundedAmount: 5,
+      refunds: [
+        { amountMinor: 500, status: "SUCCEEDED", bookingId: null },
+      ],
+    },
+  ],
+  previousStandalonePayments: [],
+  monthlyStandalonePayments: [],
+  displayCurrency: "gbp",
+})
+assert.deepEqual(unscopedRefundSummary.byLocation, [
+  { name: "Enniskillen", amount: 8.33 },
+  { name: "Belfast", amount: 16.67 },
+])
+
+const studioLocations = [
+  { id: "loc-belfast", name: "Belfast" },
+  { id: "loc-enniskillen", name: "Enniskillen" },
+]
+assert.deepEqual(
+  resolveDescriptionLinkedPaymentLocation(
+    "LegitFit Package: 5 Credits (Enniskillen)",
+    studioLocations
+  ),
+  studioLocations[1],
+  "legacy descriptions must resolve against all studio locations even without a location filter"
+)
+
 const fastReportSource = readFileSync(
   "src/lib/reporting/studio-report-fast-response.ts",
   "utf8"
 )
 assert.match(
   fastReportSource,
-  /WHEN EXISTS \([\s\S]*FROM "PaymentRefund" pr_any[\s\S]*SUM\(pr_succeeded\."amountMinor"\)[\s\S]*pr_succeeded\."status" = 'SUCCEEDED'/,
-  "Fast reporting must prefer the canonical succeeded PaymentRefund ledger"
-)
-assert.match(
-  fastReportSource,
-  /WHEN p\."refundedAmount" <=[\s\S]*COALESCE\(p\."amount", 0\) \/ \$\{paymentMinorUnitMultiplierSql\}[\s\S]*p\."refundedAmount" = TRUNC\(p\."refundedAmount"\)[\s\S]*THEN p\."refundedAmount" \/ \$\{paymentMinorUnitMultiplierSql\}/,
-  "Fast reporting must normalize current major-unit and historic minor-unit refund fields before subtraction"
-)
-assert.match(
-  fastReportSource,
-  /ZERO_DECIMAL_CURRENCY_CODES[\s\S]*paymentMinorUnitMultiplierSql[\s\S]*THEN 1\.0[\s\S]*ELSE 100\.0/,
-  "Fast reporting must use the payment currency's minor-unit multiplier"
+  /fetchStandalonePaymentsWindow\([\s\S]*buildRevenueSummary\(/,
+  "Fast reporting must use the same canonical Payment loader and revenue builder as full reports"
 )
 assert.doesNotMatch(
   fastReportSource,
-  /COALESCE\(p\."amount", 0\) \/ 100\.0/,
-  "Fast reporting must not assume every payment currency has two decimal places"
-)
-assert.doesNotMatch(
-  fastReportSource,
-  /COALESCE\(p\."amount", 0\) - \$\{paymentRefundSql\}/,
-  "Fast reporting must not subtract a major-unit refund directly from a minor-unit payment"
-)
-assert.match(
-  fastReportSource,
-  /p\."currency" AS currency,[\s\S]*GROUP BY DATE_TRUNC\('day', p\."createdAt"\), p\."currency"/,
-  "Fast daily revenue must preserve source currency until conversion"
+  /bookingRevenueRows|previousBookingRevenueRows|revenueByLocationRows|revenueByClassRows/,
+  "Fast reporting must not run superseded Payment aggregate queries alongside the canonical loader"
 )
 
 console.log("Reporting revenue summary logic passed")

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { ClientCreditGrantKind, Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
@@ -17,8 +17,6 @@ import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import {
   type CreditNotRestoredReason,
-  grantClientCredits,
-  hasRestorableCreditForUntrackedBooking,
   reverseClientCreditDebitForBooking,
 } from "@/lib/location-scoped-credits"
 import {
@@ -38,6 +36,7 @@ import {
   hasCommittedUnmappedRefund,
   isPaymentSafelySettledForCancellation,
 } from "@/lib/customer-booking-cancellation-safety"
+import { resolveKnownStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -75,6 +74,28 @@ export async function POST(request: NextRequest) {
         subdomain: true,
         ownerId: true,
         stripeAccountId: true,
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+        stripeOnboardingComplete: true,
+        stripeCurrency: true,
+        multiStripeAccountsAllowed: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            label: true,
+            stripeAccountId: true,
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+            status: true,
+          },
+        },
         nonRefundableCancellationHours: true,
         locationScopedCreditsEnabled: true,
       },
@@ -201,6 +222,20 @@ export async function POST(request: NextRequest) {
       paidAmount: booking.paidAmount,
       creditLedger: booking.creditLedger,
     })
+    const bookingCurrency = resolveKnownStripeCurrencyFromStudio(studio, {
+      locationId: booking.classSession.location.id,
+      paymentCurrency: booking.payment?.currency,
+    })
+    if (!bookingCurrency) {
+      return NextResponse.json(
+        {
+          error:
+            "The booking currency could not be verified, so cancellation cannot continue safely. Please contact the studio.",
+          code: "CURRENCY_UNRESOLVED",
+        },
+        { status: 409 }
+      )
+    }
     const hasAmbiguousLegacyBenefitPayment = Boolean(
       booking.payment &&
         isLegacyBenefitPaymentAllocationAmbiguous({
@@ -223,29 +258,11 @@ export async function POST(request: NextRequest) {
       )
     }
     const isUnsettledFutureReservation = funding.isUnsettledFutureCreditReservation
-    const hasRestorableUntrackedCreditBooking =
-      !booking.paymentId &&
-      !booking.payment &&
-      !funding.hasSpentCreditLedger &&
-      !isUnsettledFutureReservation &&
-      (booking.paidAmount || 0) <= 0
-        ? await hasRestorableCreditForUntrackedBooking(db, {
-            studio,
-            studioId: studio.id,
-            clientId,
-            locationId: booking.classSession.location.id,
-            classStartTime: booking.classSession.startTime,
-            bookingCreatedAt: booking.createdAt,
-          })
-        : false
+    const hasRestorableUntrackedCreditBooking = false
     const isLegacyPaidAmountCredit =
       !funding.hasLinkedPayment && (booking.paidAmount || 0) > 0
     const isCreditBooking =
       funding.isCreditFundedBooking ||
-      isLegacyPaidAmountCredit ||
-      hasRestorableUntrackedCreditBooking
-    const isSpentCreditBooking =
-      funding.hasSpentCreditLedger ||
       isLegacyPaidAmountCredit ||
       hasRestorableUntrackedCreditBooking
     const refundableCashMinor =
@@ -268,13 +285,13 @@ export async function POST(request: NextRequest) {
     }
     const policyPaidAmount =
       funding.kind === "DIRECT_PAYMENT"
-        ? toMajorCurrencyAmount(refundableCashMinor || 0, booking.payment?.currency || "usd")
+        ? toMajorCurrencyAmount(refundableCashMinor || 0, bookingCurrency)
         : booking.paidAmount
     const outcome = resolveBookingCancellationOutcome({
       hoursUntilClass,
       nonRefundableCancellationHours,
       paidAmount: policyPaidAmount,
-      isCreditBooking: isSpentCreditBooking,
+      isCreditBooking,
     })
 
     let cancellationType = outcome.cancellationType
@@ -291,7 +308,7 @@ export async function POST(request: NextRequest) {
     if (!isCreditBooking && cancellationType === "LATE") {
       message = `Late cancellation. A 50% cancellation fee applies. You will be refunded ${formatCurrency(
         refundAmount,
-        booking.payment?.currency || "usd"
+        bookingCurrency
       )}.`
     }
 
@@ -720,15 +737,14 @@ export async function POST(request: NextRequest) {
         paidAmount: currentBooking.paidAmount,
         creditLedger: currentBooking.creditLedger,
       })
-      const currentIsSpentCreditBooking =
-        currentFunding.hasSpentCreditLedger ||
-        currentFunding.kind === "LEGACY_IMPORTED_CREDIT" ||
+      const currentIsCreditBooking =
+        currentFunding.isCreditFundedBooking ||
         hasRestorableUntrackedCreditBooking
       const currentOutcome = resolveBookingCancellationOutcome({
         hoursUntilClass,
         nonRefundableCancellationHours,
         paidAmount: currentBooking.paidAmount,
-        isCreditBooking: currentIsSpentCreditBooking,
+        isCreditBooking: currentIsCreditBooking,
       })
       const currentShouldRestoreCredit =
         !currentFunding.isUnsettledFutureCreditReservation &&
@@ -778,29 +794,7 @@ export async function POST(request: NextRequest) {
             creditNotRestoredReason = reversal.reason
           }
         } else {
-          await grantClientCredits(tx, {
-            studio,
-            studioId: studio.id,
-            clientId,
-            locationId: booking.classSession.location.id,
-            amount: 1,
-            ledger: {
-              reason: "booking_cancellation_restore",
-              source: "mobile_client_cancellation",
-              bookingId: booking.id,
-            },
-            grant: {
-              kind: ClientCreditGrantKind.REFUND,
-              title: "Cancelled booking credit",
-              startsAt: new Date(),
-              expiresAt: null,
-              metadata: {
-                originalBookingId: booking.id,
-                cancellationType,
-              },
-            },
-          })
-          creditRestored = true
+          creditNotRestoredReason = "LEGACY_SCOPE_UNPROVABLE"
         }
       }
 
@@ -830,7 +824,7 @@ export async function POST(request: NextRequest) {
     } else if (cancellationResult.creditNotRestoredReason) {
       refundStatus = "CREDIT_FORFEITED"
       message =
-        "Booking cancelled successfully. No credit was restored because the original credit entitlement is no longer valid."
+        "Booking cancelled successfully. No credit was restored because the original credit entitlement could not be safely verified."
     }
 
     if (cancellationResult.newlyCancelled) {
@@ -850,7 +844,7 @@ export async function POST(request: NextRequest) {
           status: cancelled.status,
         },
         refundAmount,
-        refundCurrency: booking.payment?.currency || "usd",
+        refundCurrency: bookingCurrency,
         cancellationType,
       }).catch((emailError) => {
         console.error("Failed to send mobile cancellation email:", emailError)

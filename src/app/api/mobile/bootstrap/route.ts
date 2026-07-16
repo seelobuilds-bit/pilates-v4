@@ -6,6 +6,8 @@ import { buildStudioAppBootstrap } from "@/lib/studio-app-bootstrap"
 import { getPlatformSettings } from "@/lib/platform-settings"
 import { isDemoStudioId } from "@/lib/demo-studio"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import { createClientCreditSnapshot } from "@/lib/client-credit-snapshot"
+import { privateJson } from "@/lib/private-api-response"
 
 export async function GET(request: NextRequest) {
   try {
@@ -134,7 +136,7 @@ export async function GET(request: NextRequest) {
         }),
       ])
 
-      return NextResponse.json({
+      return privateJson({
         role: "OWNER",
         studio: studioSummary,
         brandingFoundation: sharedBootstrap.brandingFoundation,
@@ -178,7 +180,7 @@ export async function GET(request: NextRequest) {
         }),
       ])
 
-      return NextResponse.json({
+      return privateJson({
         role: "TEACHER",
         studio: studioSummary,
         brandingFoundation: sharedBootstrap.brandingFoundation,
@@ -223,7 +225,8 @@ export async function GET(request: NextRequest) {
       }),
     ])
 
-    return NextResponse.json({
+    const creditSnapshot = createClientCreditSnapshot(creditSummary)
+    return privateJson({
       role: "CLIENT",
       studio: studioSummary,
       brandingFoundation: sharedBootstrap.brandingFoundation,
@@ -232,9 +235,14 @@ export async function GET(request: NextRequest) {
       metrics: {
         upcomingBookings,
         completedBookings,
-        availableCredits: creditSummary.total,
-        locationScopedCreditsEnabled: creditSummary.locationScoped,
-        creditBalances: creditSummary.balances,
+        availableCredits: creditSnapshot.totalUsableCredits,
+        locationScopedCreditsEnabled: creditSnapshot.locationScoped,
+        creditBalances: creditSnapshot.locations.map((location) => ({
+          locationId: location.locationId,
+          locationName: location.locationName,
+          credits: location.usableCredits,
+        })),
+        creditSnapshot,
         activeClassPlans,
       },
     })

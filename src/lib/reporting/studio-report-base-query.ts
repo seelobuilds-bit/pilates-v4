@@ -2,6 +2,7 @@ import { db } from "@/lib/db"
 import { runDbQueries } from "@/lib/db-query-mode"
 import { mapClientSummaryCountResults } from "./client-summary-counts"
 import { buildClientSummaryCountQueries } from "./client-summary-query"
+import { resolveDescriptionLinkedPaymentLocation } from "./standalone-payments"
 
 const LOCATION_CURRENCY_CONTEXT_TTL_MS = 10 * 60_000
 const locationCurrencyContextCache = new Map<string, { expiresAt: number; data: Map<string, string> }>()
@@ -189,7 +190,7 @@ async function fetchLocationCurrencyContext(studioId: string) {
   return locationCurrencyById
 }
 
-async function fetchPaidStoreOrdersWindow(args: {
+export async function fetchPaidStoreOrdersWindow(args: {
   studioId: string
   startDate: Date
   endDate: Date
@@ -274,14 +275,15 @@ export async function fetchStandalonePaymentsWindow(args: {
   currency?: string
 }) {
   const { studioId, startDate, endDate, locationId, currency } = args
+  const locations = await db.location.findMany({
+    where: { studioId },
+    select: { id: true, name: true },
+  })
   const location = locationId
-    ? await db.location.findFirst({
-        where: { id: locationId, studioId },
-        select: { name: true },
-      })
+    ? locations.find((candidate) => candidate.id === locationId) || null
     : null
 
-  return db.payment.findMany({
+  const payments = await db.payment.findMany({
     where: {
       studioId,
       ...(currency ? { currency } : {}),
@@ -300,6 +302,13 @@ export async function fetchStandalonePaymentsWindow(args: {
                     classSession: {
                       locationId,
                     },
+                  },
+                },
+              },
+              {
+                creditGrants: {
+                  some: {
+                    locationId,
                   },
                 },
               },
@@ -324,16 +333,54 @@ export async function fetchStandalonePaymentsWindow(args: {
       currency: true,
       status: true,
       refundedAmount: true,
+      bookingCashAllocations: true,
       refunds: {
         select: {
           amountMinor: true,
           status: true,
+          bookingId: true,
         },
+      },
+      bookings: {
+        select: {
+          id: true,
+          status: true,
+          paidAmount: true,
+          cashPaidAmountMinor: true,
+          classSessionId: true,
+          seatNumber: true,
+          classSession: {
+            select: {
+              classType: { select: { name: true } },
+              location: { select: { id: true, name: true } },
+            },
+          },
+        },
+        orderBy: [{ classSessionId: "asc" }, { seatNumber: "asc" }, { id: "asc" }],
+      },
+      creditGrants: {
+        select: {
+          id: true,
+          title: true,
+          totalCredits: true,
+          locationId: true,
+          location: { select: { id: true, name: true } },
+        },
+        orderBy: { id: "asc" },
       },
       description: true,
       createdAt: true,
     },
   })
+
+  return payments.map((payment) => ({
+    ...payment,
+    reportingLocationFallback:
+      payment.bookings.length === 0 &&
+      payment.creditGrants.every((grant) => !grant.locationId)
+        ? resolveDescriptionLinkedPaymentLocation(payment.description, locations)
+        : null,
+  }))
 }
 
 async function fetchStudioPaymentCurrencies(studioId: string) {

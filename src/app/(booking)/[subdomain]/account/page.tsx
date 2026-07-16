@@ -20,6 +20,14 @@ import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
 import { formatCurrency } from "@/lib/utils"
+import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
+import {
+  clearExpiredClientSession,
+  clearStoredClientToken,
+  fetchFreshClientProfile,
+  readStoredClientToken,
+  storeClientToken,
+} from "@/lib/client-browser-session"
 import { 
   Calendar, 
   MapPin, 
@@ -752,6 +760,7 @@ interface ClientInfo {
   marketingEmailOptIn: boolean
   marketingSmsOptIn: boolean
   credits?: number
+  creditSnapshot: ClientCreditSnapshot
 }
 
 interface Booking {
@@ -962,6 +971,7 @@ export default function AccountPage() {
   })
   const [authError, setAuthError] = useState<string | null>(null)
   const [authLoading, setAuthLoading] = useState(false)
+  const authRequestVersionRef = useRef(0)
 
   // Edit profile state
   const [editingProfile, setEditingProfile] = useState(false)
@@ -1065,13 +1075,14 @@ export default function AccountPage() {
     return getStoredClientAuthHeaders(subdomain)
   }
 
-  async function fetchBookings() {
+  async function fetchBookings(requestVersion?: number) {
     setBookingsLoading(true)
     setBookingsError(null)
 
     try {
       const res = await fetch(`/api/booking/${subdomain}/my-bookings`, {
         headers: getClientAuthHeaders(),
+        cache: "no-store",
       })
       const data = await res.json().catch(() => null)
 
@@ -1083,7 +1094,9 @@ export default function AccountPage() {
         throw new Error("We couldn't read your bookings.")
       }
 
-      setBookings(data)
+      if (requestVersion === undefined || requestVersion === authRequestVersionRef.current) {
+        setBookings(data)
+      }
     } catch (error) {
       console.error("Failed to fetch bookings:", error)
       setBookingsError(error instanceof Error ? error.message : "We couldn't load your bookings.")
@@ -1092,7 +1105,8 @@ export default function AccountPage() {
     }
   }
 
-  async function fetchData() {
+  async function fetchData(token?: string | null) {
+    const requestVersion = ++authRequestVersionRef.current
     try {
       // Get studio info
       const studioRes = await fetch(`/api/booking/${subdomain}/data`)
@@ -1104,11 +1118,19 @@ export default function AccountPage() {
       setStudio(studioData)
 
       // Check if logged in
-      const meRes = await fetch(`/api/booking/${subdomain}/me`, {
-        headers: getClientAuthHeaders(),
-      })
+      const hadStoredToken = Boolean(token || readStoredClientToken(subdomain))
+      const meRes = await fetchFreshClientProfile(subdomain, token)
+      if (meRes.status === 401) {
+        await clearExpiredClientSession(subdomain)
+        if (requestVersion !== authRequestVersionRef.current) return
+        setClient(null)
+        if (hadStoredToken) setAuthError("Your session expired. Please sign in again.")
+        setLoading(false)
+        return
+      }
       if (meRes.ok) {
         const clientData = await meRes.json()
+        if (requestVersion !== authRequestVersionRef.current) return
         setClient(clientData)
         setProfileForm({
           firstName: clientData.firstName,
@@ -1119,16 +1141,29 @@ export default function AccountPage() {
         })
 
         // Fetch all client data in parallel
-        const bookingsPromise = fetchBookings()
+        const bookingsPromise = fetchBookings(requestVersion)
         const clientAuthHeaders = getClientAuthHeaders()
         const [subscriptionsRes, coursesRes, plansRes, ordersRes, waitlistRes] = await Promise.allSettled([
-          fetch(`/api/booking/${subdomain}/my-subscriptions`, { headers: clientAuthHeaders }),
-          fetch(`/api/booking/${subdomain}/my-courses`, { headers: clientAuthHeaders }),
+          fetch(`/api/booking/${subdomain}/my-subscriptions`, {
+            headers: clientAuthHeaders,
+            cache: "no-store",
+          }),
+          fetch(`/api/booking/${subdomain}/my-courses`, {
+            headers: clientAuthHeaders,
+            cache: "no-store",
+          }),
           fetch(`/api/booking/${subdomain}/subscription-plans`),
-          fetch(`/api/booking/${subdomain}/my-orders`, { headers: clientAuthHeaders }),
-          fetch(`/api/booking/${subdomain}/waitlist`, { headers: clientAuthHeaders })
+          fetch(`/api/booking/${subdomain}/my-orders`, {
+            headers: clientAuthHeaders,
+            cache: "no-store",
+          }),
+          fetch(`/api/booking/${subdomain}/waitlist`, {
+            headers: clientAuthHeaders,
+            cache: "no-store",
+          })
         ])
         await bookingsPromise
+        if (requestVersion !== authRequestVersionRef.current) return
 
         if (subscriptionsRes.status === "fulfilled" && subscriptionsRes.value.ok) {
           const data = await subscriptionsRes.value.json()
@@ -1155,6 +1190,8 @@ export default function AccountPage() {
           const data = await waitlistRes.value.json()
           setWaitlistEntries(Array.isArray(data) ? data : [])
         }
+      } else if (requestVersion === authRequestVersionRef.current) {
+        setAuthError("Your current account and credits could not be loaded. Please try again.")
       }
     } catch (err) {
       console.error("Error loading account:", err)
@@ -1188,24 +1225,23 @@ export default function AccountPage() {
         return
       }
 
-      if (typeof data?.token === "string" && typeof window !== "undefined") {
-        window.localStorage.setItem(`embed_client_token:${subdomain}`, data.token)
-      }
+      if (typeof data?.token !== "string") throw new Error("Failed to create session")
+      storeClientToken(subdomain, data.token)
 
-      // Reload data after login
-      setAuthLoading(false)
-      fetchData()
+      // Reload the authoritative account with the exact returned token. The
+      // login payload itself is never used as a credit balance cache.
+      await fetchData(data.token)
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Authentication failed")
+    } finally {
       setAuthLoading(false)
     }
   }
 
   async function handleLogout() {
+    authRequestVersionRef.current += 1
     await fetch(`/api/booking/${subdomain}/logout`, { method: "POST" })
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(`embed_client_token:${subdomain}`)
-    }
+    clearStoredClientToken(subdomain)
     setClient(null)
     setBookings([])
     setBookingsError(null)
@@ -1870,8 +1906,21 @@ export default function AccountPage() {
                   <Wallet className="h-5 w-5 text-indigo-600" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold text-gray-900">{client.credits || 0}</p>
-                  <p className="text-xs text-gray-500">Class Credits</p>
+                  <p className="text-2xl font-bold text-gray-900">{client.creditSnapshot.totalUsableCredits}</p>
+                  <p className="text-xs text-gray-500">Usable Class Credits</p>
+                  {client.creditSnapshot.locationScoped ? (
+                    <div className="mt-2 space-y-1 border-t border-gray-100 pt-2">
+                      {client.creditSnapshot.locations.map((location) => (
+                        <p key={location.locationId} className="flex justify-between gap-3 text-xs text-gray-600">
+                          <span>{location.locationName}</span>
+                          <span className="font-medium text-gray-900">{location.usableCredits}</span>
+                        </p>
+                      ))}
+                      <p className="pt-1 text-[11px] leading-4 text-gray-500">
+                        Credits can only be used at the location shown.
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </CardContent>
@@ -1975,7 +2024,7 @@ export default function AccountPage() {
                         variant="outline"
                         size="sm"
                         className="border-red-200 text-red-700 hover:bg-red-100"
-                        onClick={fetchBookings}
+                        onClick={() => void fetchBookings()}
                       >
                         <RefreshCw className="mr-2 h-4 w-4" />
                         Retry

@@ -13,6 +13,11 @@ import {
   STRIPE_PROCESSOR_PRIMARY,
 } from "../../src/lib/stripe-payment-processor"
 import { resolvePaymentBackedPlanRenewalPolicy } from "../../src/lib/payment-backed-plan-renewal-policy"
+import { classifyBackupSubscriptionForFailback } from "../../src/lib/backup-stripe-failback"
+import {
+  resolveExpectedBackupWalletDomains,
+  summarizeStripeWalletDomains,
+} from "../../src/lib/stripe-wallet-readiness"
 
 const root = process.cwd()
 const ENV_KEYS = [
@@ -25,6 +30,10 @@ const ENV_KEYS = [
   "STRIPE_BACKUP_SECRET_KEY",
   "STRIPE_BACKUP_PUBLISHABLE_KEY",
   "STRIPE_BACKUP_WEBHOOK_SECRET",
+  "STRIPE_BACKUP_PAYMENT_METHOD_DOMAINS",
+  "NEXTAUTH_URL",
+  "NEXT_PUBLIC_APP_URL",
+  "APP_BASE_URL",
 ] as const
 
 type EnvKey = (typeof ENV_KEYS)[number]
@@ -262,6 +271,56 @@ try {
   assert.equal(primaryMembershipRenewalPolicy.autoRenew, true)
   assert.equal(primaryMembershipRenewalPolicy.nextChargeAt, nextChargeAt)
   assert.equal(primaryMembershipRenewalPolicy.source, undefined)
+
+  assert.equal(
+    classifyBackupSubscriptionForFailback({
+      status: "canceled",
+      canceled_at: 1_700_000_000,
+    }).terminal,
+    true
+  )
+  assert.equal(
+    classifyBackupSubscriptionForFailback({
+      status: "incomplete_expired",
+      canceled_at: null,
+    }).terminal,
+    true
+  )
+  assert.equal(
+    classifyBackupSubscriptionForFailback({
+      status: "active",
+      canceled_at: null,
+    }).terminal,
+    false,
+    "cancelable/live provider billing must block failback"
+  )
+
+  setTestEnv({
+    ...validBackupEnv(),
+    STRIPE_BACKUP_PAYMENT_METHOD_DOMAINS:
+      "www.thecurrent.app, https://reformed.ie/booking",
+    NEXTAUTH_URL: "https://www.thecurrent.app",
+  })
+  assert.deepEqual(
+    resolveExpectedBackupWalletDomains("https://staging.thecurrent.app/reformed/book"),
+    ["reformed.ie", "staging.thecurrent.app", "www.thecurrent.app"]
+  )
+  const walletSummary = summarizeStripeWalletDomains(
+    ["reformed.ie", "www.thecurrent.app"],
+    [
+      {
+        domain_name: "www.thecurrent.app",
+        enabled: true,
+        apple_pay: { status: "active" },
+        google_pay: { status: "active" },
+      },
+    ]
+  )
+  assert.equal(walletSummary.ready, false)
+  assert.deepEqual(walletSummary.missingDomains, ["reformed.ie"])
+  assert.deepEqual(walletSummary.inactiveApplePayDomains, [])
+
+  setTestEnv(validBackupEnv())
 
   const gbpBackupRoute = resolveStripePaymentRoute(restrictedMultiCurrencyStudio, {
     locationId: "loc_ni",
@@ -839,6 +898,13 @@ try {
     /status: "cancelled"[\s\S]*autoRenew: false[\s\S]*nextChargeAt: null/,
     "safe HQ disable should retire every local backup renewal path"
   )
+  assert.match(
+    hqToggleRoute,
+    /subscriptions\.retrieve\([\s\S]*classifyBackupSubscriptionForFailback/,
+    "HQ failback must retrieve provider state and allow only terminal subscriptions"
+  )
+  assert.match(hqToggleRoute, /verifyConfiguredWalletDomains/)
+  assert.match(hqToggleRoute, /paymentMethodDomains\.list/)
 
   const hqStudioPage = readFileSync(
     join(root, "src/app/(dashboard)/hq/studios/[studioId]/page.tsx"),

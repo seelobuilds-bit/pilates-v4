@@ -1740,6 +1740,13 @@ model Payment {
   // This prevents averaged multi-seat/pack totals from being refunded per seat.
   bookingCashAllocations Json?
 
+  // Versioned, immutable description of every class seat and credit action the
+  // Payment is expected to settle. Browser confirmation and Stripe webhooks
+  // both use this same snapshot, so a partial set of bookings can never count
+  // as a completed multi-seat payment.
+  bookingSettlementPlan     Json?
+  bookingSettlementPlanHash String?
+
   // Refund tracking
   refundedAmount           Float?
   refundedAt               DateTime?

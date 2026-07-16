@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import { 
   Plus, 
   Search, 
@@ -36,6 +37,7 @@ interface Client {
   email: string
   phone?: string | null
   credits: number
+  creditSnapshot: ClientCreditSnapshot
   locationScopedCreditsEnabled?: boolean
   creditBalances?: Array<{
     id: string
@@ -95,20 +97,23 @@ function formatCreditCount(credits: number) {
 }
 
 function getClientCreditBalances(client: Client) {
-  return client.creditBalances?.filter((balance) => balance.credits !== 0) || []
+  return client.creditSnapshot.locations.map((location) => ({
+    id: `credit-snapshot-${client.id}-${location.locationId}`,
+    locationId: location.locationId,
+    locationName: location.locationName,
+    credits: location.usableCredits,
+  }))
 }
 
 function getClientCreditTotal(client: Client) {
-  if (!client.locationScopedCreditsEnabled) return client.credits
-
-  return client.creditBalances?.reduce((total, balance) => total + balance.credits, 0) || 0
+  return client.creditSnapshot.totalUsableCredits
 }
 
 function ClientCredits({ client, compact = false }: { client: Client; compact?: boolean }) {
   const totalCredits = getClientCreditTotal(client)
   const balances = getClientCreditBalances(client)
 
-  if (!client.locationScopedCreditsEnabled) {
+  if (!client.creditSnapshot.locationScoped) {
     return <span>{compact ? formatCreditCount(totalCredits) : totalCredits}</span>
   }
 

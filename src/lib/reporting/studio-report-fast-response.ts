@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { formatCurrency } from "@/lib/utils"
 import { ZERO_DECIMAL_CURRENCY_CODES } from "@/lib/currency-minor-units"
+import { getDatePartsInTimeZone } from "@/lib/timezone"
 import {
   convertReportCurrency,
   roundReportCurrency,
@@ -11,11 +12,21 @@ import {
 import { buildClientSummary } from "./retention"
 import { buildStudioReportPayload } from "./studio-report-payload"
 import { ratioPercentage } from "./metrics"
-import type { RevenueRefundMode } from "./store-revenue"
+import { buildRevenueSummary } from "./revenue-summary"
+import {
+  standalonePaymentRevenueSlices,
+} from "./standalone-payments"
+import {
+  fetchPaidStoreOrdersWindow,
+  fetchStandalonePaymentsWindow,
+} from "./studio-report-base-query"
+import {
+  resolveStoreOrderRevenue,
+  storeRevenueDate,
+  type RevenueRefundMode,
+} from "./store-revenue"
 
 type CountRow = { count: bigint | number | null }
-type RevenueRow = { amount: number | null; currency: string | null }
-type NamedAmountRow = { name: string | null; amount: number | null; currency: string | null }
 type BookingStatusRow = { status: string; count: bigint | number | null }
 type ClassSummaryRow = { total: bigint | number | null; capacity: number | null; attendance: bigint | number | null }
 type NamedCountRow = { name: string | null; count: bigint | number | null }
@@ -33,8 +44,6 @@ type InstructorRow = {
 }
 type SeriesRow = {
   date: Date | string
-  revenue: number | null
-  currency: string | null
   bookings: bigint | number | null
   classes: bigint | number | null
   attendance: bigint | number | null
@@ -49,7 +58,16 @@ function toNumber(value: bigint | number | null | undefined) {
 }
 
 function toDateKey(value: Date | string) {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return value
+  }
   return new Date(value).toISOString().slice(0, 10)
+}
+
+function shiftDateOnly(value: string, days: number) {
+  const [year, month, day] = value.split("-").map(Number)
+  const shifted = new Date(Date.UTC(year, month - 1, day + days, 12))
+  return shifted.toISOString().slice(0, 10)
 }
 
 function emptyMarketing() {
@@ -91,7 +109,7 @@ function emptyRetention(churnedClients: number, totalClients: number) {
   }
 }
 
-function makeDateSeries(startDate: Date, reportEndDate: Date) {
+function makeDateSeries(startDate: Date, reportEndDate: Date, timeZone: string) {
   const map = new Map<string, {
     date: string
     revenue: number
@@ -104,12 +122,9 @@ function makeDateSeries(startDate: Date, reportEndDate: Date) {
     lateCancellationCount: number
     lateCancellationRevenueKept: number
   }>()
-  const cursor = new Date(startDate)
-  cursor.setUTCHours(0, 0, 0, 0)
-  const end = new Date(reportEndDate)
-  end.setUTCHours(0, 0, 0, 0)
-  while (cursor < end) {
-    const key = cursor.toISOString().slice(0, 10)
+  let key = getDatePartsInTimeZone(startDate, timeZone).date
+  const endKey = getDatePartsInTimeZone(reportEndDate, timeZone).date
+  while (key < endKey) {
     map.set(key, {
       date: key,
       revenue: 0,
@@ -122,40 +137,9 @@ function makeDateSeries(startDate: Date, reportEndDate: Date) {
       lateCancellationCount: 0,
       lateCancellationRevenueKept: 0,
     })
-    cursor.setUTCDate(cursor.getUTCDate() + 1)
+    key = shiftDateOnly(key, 1)
   }
   return map
-}
-
-function convertRevenueRows(rows: RevenueRow[], displayCurrency: string) {
-  let total = 0
-  const byCurrency = new Map<string, number>()
-  for (const row of rows) {
-    const amount = row.amount ?? 0
-    const currency = (row.currency || displayCurrency).toLowerCase()
-    if (amount <= 0) continue
-    byCurrency.set(currency, roundReportCurrency((byCurrency.get(currency) || 0) + amount))
-    total += convertReportCurrency(amount, currency, displayCurrency)
-  }
-  return {
-    total: roundReportCurrency(total),
-    byCurrency: Array.from(byCurrency.entries())
-      .map(([currency, amount]) => ({ currency, amount }))
-      .sort((left, right) => left.currency.localeCompare(right.currency)),
-    estimated: Array.from(byCurrency.keys()).some((currency) => currency !== displayCurrency),
-  }
-}
-
-function convertNamedRevenueRows(rows: NamedAmountRow[], displayCurrency: string) {
-  const totals = new Map<string, number>()
-  for (const row of rows) {
-    const amount = row.amount ?? 0
-    if (amount <= 0) continue
-    const name = row.name || "Unknown"
-    const currency = (row.currency || displayCurrency).toLowerCase()
-    totals.set(name, (totals.get(name) || 0) + convertReportCurrency(amount, currency, displayCurrency))
-  }
-  return Array.from(totals.entries()).map(([name, amount]) => ({ name, amount: roundReportCurrency(amount) }))
 }
 
 export async function buildFastStudioReportResponse(args: {
@@ -165,10 +149,23 @@ export async function buildFastStudioReportResponse(args: {
   reportEndDate: Date
   previousStartDate: Date
   locationId?: string
+  currency?: string
   displayCurrency?: string
   refundMode?: RevenueRefundMode
+  timeZone: string
 }) {
-  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, displayCurrency, refundMode = "net" } = args
+  const {
+    studioId,
+    days,
+    startDate,
+    reportEndDate,
+    previousStartDate,
+    locationId,
+    currency,
+    displayCurrency,
+    refundMode = "net",
+    timeZone,
+  } = args
   const locationClause = locationId ? Prisma.sql`AND cs."locationId" = ${locationId}` : Prisma.empty
   const paymentMinorUnitMultiplierSql = Prisma.sql`
     CASE
@@ -227,23 +224,6 @@ export async function buildFastStudioReportResponse(args: {
   const bookingRevenueSql = Prisma.sql`
     GREATEST(0, ${paidBookingAmountSql} - ${normalizedRefundAmountMajorSql})
   `
-  const paymentRevenueSql = refundMode === "gross"
-    ? Prisma.sql`
-        CASE
-          WHEN p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
-          THEN ${paymentAmountMajorSql}
-          ELSE 0
-        END
-      `
-    : Prisma.sql`
-        CASE
-          WHEN p."status" = 'REFUNDED' THEN 0
-          WHEN p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
-          THEN GREATEST(0, ${paymentAmountMajorSql} - ${normalizedRefundAmountMajorSql})
-          ELSE 0
-        END
-      `
-
   const [studio, locations, paymentCurrencyRows, stripeAccountCurrencyRows] = await Promise.all([
     db.studio.findUnique({
       where: { id: studioId },
@@ -266,6 +246,72 @@ export async function buildFastStudioReportResponse(args: {
     }),
   ])
   const reportDisplayCurrency = (displayCurrency || studio?.stripeCurrency || "usd").toLowerCase()
+  const [
+    canonicalPayments,
+    previousCanonicalPayments,
+    canonicalStoreOrders,
+    previousCanonicalStoreOrders,
+  ] = await Promise.all([
+    fetchStandalonePaymentsWindow({
+      studioId,
+      startDate,
+      endDate: reportEndDate,
+      locationId,
+      currency,
+    }),
+    fetchStandalonePaymentsWindow({
+      studioId,
+      startDate: previousStartDate,
+      endDate: startDate,
+      locationId,
+      currency,
+    }),
+    fetchPaidStoreOrdersWindow({
+      studioId,
+      startDate,
+      endDate: reportEndDate,
+      locationId,
+      currency,
+    }),
+    fetchPaidStoreOrdersWindow({
+      studioId,
+      startDate: previousStartDate,
+      endDate: startDate,
+      locationId,
+      currency,
+    }),
+  ])
+  const canonicalRevenue = buildRevenueSummary({
+    bookings: [],
+    previousBookings: [],
+    monthlyBookings: [],
+    storeOrders: canonicalStoreOrders,
+    previousStoreOrders: previousCanonicalStoreOrders,
+    monthlyStoreOrders: [],
+    standalonePayments: canonicalPayments,
+    previousStandalonePayments: previousCanonicalPayments,
+    monthlyStandalonePayments: [],
+    refundMode,
+    displayCurrency: reportDisplayCurrency,
+    locationId,
+  })
+  const canonicalGrossRevenue =
+    refundMode === "gross"
+      ? canonicalRevenue
+      : buildRevenueSummary({
+          bookings: [],
+          previousBookings: [],
+          monthlyBookings: [],
+          storeOrders: canonicalStoreOrders,
+          previousStoreOrders: previousCanonicalStoreOrders,
+          monthlyStoreOrders: [],
+          standalonePayments: canonicalPayments,
+          previousStandalonePayments: previousCanonicalPayments,
+          monthlyStandalonePayments: [],
+          refundMode: "gross",
+          displayCurrency: reportDisplayCurrency,
+          locationId,
+        })
   const paymentCurrencies = Array.from(
     new Set([
       studio?.stripeCurrency?.toLowerCase() || "usd",
@@ -273,36 +319,7 @@ export async function buildFastStudioReportResponse(args: {
       ...stripeAccountCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
     ])
   ).sort()
-  const selectedLocationName = locationId
-    ? locations.find((location) => location.id === locationId)?.name || null
-    : null
-  const selectedLocationPaymentDescription = selectedLocationName ? `%(${selectedLocationName})%` : null
-  const linkedPaymentLocationExistsSql = Prisma.sql`
-    EXISTS (
-      SELECT 1
-      FROM "Booking" bp
-      JOIN "ClassSession" csp ON csp."id" = bp."classSessionId"
-      WHERE bp."paymentId" = p."id"
-        AND csp."locationId" = ${locationId}
-    )
-  `
-  const paymentLocationClause = locationId
-    ? selectedLocationPaymentDescription
-      ? Prisma.sql`AND (
-          ${linkedPaymentLocationExistsSql}
-          OR (
-            NOT EXISTS (SELECT 1 FROM "Booking" bp WHERE bp."paymentId" = p."id")
-            AND p."description" ILIKE ${selectedLocationPaymentDescription}
-          )
-        )`
-      : Prisma.sql`AND ${linkedPaymentLocationExistsSql}`
-    : Prisma.empty
-
   const [
-    bookingRevenueRows,
-    previousBookingRevenueRows,
-    revenueByLocationRows,
-    revenueByClassRows,
     bookingStatusRows,
     uniqueClientRows,
     newClientBookingRows,
@@ -319,71 +336,6 @@ export async function buildFastStudioReportResponse(args: {
     instructorRows,
     seriesRows,
   ] = await Promise.all([
-    db.$queryRaw<RevenueRow[]>`
-      SELECT
-        p."currency" AS currency,
-        SUM(${paymentRevenueSql})::float AS amount
-      FROM "Payment" p
-      WHERE p."studioId" = ${studioId}
-        AND p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
-        AND p."createdAt" >= ${startDate}
-        AND p."createdAt" < ${reportEndDate}
-        AND NOT EXISTS (SELECT 1 FROM "MerchOrder" mo WHERE mo."paymentId" = p."id")
-        ${paymentLocationClause}
-      GROUP BY p."currency"
-    `,
-    db.$queryRaw<RevenueRow[]>`
-      SELECT
-        p."currency" AS currency,
-        SUM(${paymentRevenueSql})::float AS amount
-      FROM "Payment" p
-      WHERE p."studioId" = ${studioId}
-        AND p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
-        AND p."createdAt" >= ${previousStartDate}
-        AND p."createdAt" < ${startDate}
-        AND NOT EXISTS (SELECT 1 FROM "MerchOrder" mo WHERE mo."paymentId" = p."id")
-        ${paymentLocationClause}
-      GROUP BY p."currency"
-    `,
-    db.$queryRaw<NamedAmountRow[]>`
-      SELECT
-        COALESCE(linked_location."name", 'Imported payments') AS name,
-        p."currency",
-        SUM(${paymentRevenueSql})::float AS amount
-      FROM "Payment" p
-      LEFT JOIN LATERAL (
-        SELECT l."name"
-        FROM "Booking" b
-        JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
-        JOIN "Location" l ON l."id" = cs."locationId"
-        WHERE b."paymentId" = p."id"
-        ORDER BY cs."startTime" ASC
-        LIMIT 1
-      ) linked_location ON true
-      WHERE p."studioId" = ${studioId}
-        AND p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
-        AND p."createdAt" >= ${startDate}
-        AND p."createdAt" < ${reportEndDate}
-        AND NOT EXISTS (SELECT 1 FROM "MerchOrder" mo WHERE mo."paymentId" = p."id")
-        ${paymentLocationClause}
-      GROUP BY COALESCE(linked_location."name", 'Imported payments'), p."currency"
-    `,
-    db.$queryRaw<NamedAmountRow[]>`
-      SELECT
-        ct."name",
-        p."currency" AS currency,
-        SUM(${bookingRevenueSql})::float AS amount
-      FROM "Booking" b
-      JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
-      JOIN "ClassType" ct ON ct."id" = cs."classTypeId"
-      LEFT JOIN "Payment" p ON p."id" = b."paymentId"
-      WHERE b."studioId" = ${studioId}
-        AND b."status" <> 'CANCELLED'
-        AND cs."startTime" >= ${startDate}
-        AND cs."startTime" < ${reportEndDate}
-        ${locationClause}
-      GROUP BY ct."name", p."currency"
-    `,
     db.$queryRaw<BookingStatusRow[]>`
       SELECT b."status", COUNT(*) AS count
       FROM "Booking" b
@@ -628,34 +580,18 @@ export async function buildFastStudioReportResponse(args: {
       LIMIT 20
     `,
     db.$queryRaw<SeriesRow[]>`
-      WITH payment_days AS (
+      WITH booking_days AS (
         SELECT
-          DATE_TRUNC('day', p."createdAt") AS date,
-          p."currency" AS currency,
-          SUM(${paymentRevenueSql})::float AS revenue
-        FROM "Payment" p
-        WHERE p."studioId" = ${studioId}
-          AND p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
-          AND p."createdAt" >= ${startDate}
-          AND p."createdAt" < ${reportEndDate}
-          AND NOT EXISTS (SELECT 1 FROM "MerchOrder" mo WHERE mo."paymentId" = p."id")
-          ${paymentLocationClause}
-        GROUP BY DATE_TRUNC('day', p."createdAt"), p."currency"
-      ),
-      booking_days AS (
-        SELECT
-          DATE_TRUNC('day', cs."startTime") AS date,
+          DATE_TRUNC('day', cs."startTime" AT TIME ZONE ${timeZone}) AS date,
           COUNT(b."id") FILTER (WHERE b."status" <> 'CANCELLED') AS bookings,
           COUNT(DISTINCT b."clientId") FILTER (WHERE b."status" <> 'CANCELLED') AS "uniqueClients"
         FROM "Booking" b
         JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
-        JOIN "ClassType" ct ON ct."id" = cs."classTypeId"
-        LEFT JOIN "Payment" p ON p."id" = b."paymentId"
         WHERE b."studioId" = ${studioId}
           AND cs."startTime" >= ${startDate}
           AND cs."startTime" < ${reportEndDate}
           ${locationClause}
-        GROUP BY DATE_TRUNC('day', cs."startTime")
+        GROUP BY DATE_TRUNC('day', cs."startTime" AT TIME ZONE ${timeZone})
       ),
 	      class_days AS (
 	        SELECT
@@ -666,7 +602,7 @@ export async function buildFastStudioReportResponse(args: {
 	        FROM (
 	          SELECT
 	            cs."id",
-	            DATE_TRUNC('day', cs."startTime") AS date,
+	            DATE_TRUNC('day', cs."startTime" AT TIME ZONE ${timeZone}) AS date,
 	            cs."capacity",
 	            COUNT(b."id") FILTER (WHERE b."status" IN ('CONFIRMED', 'COMPLETED', 'NO_SHOW')) AS attendance
 	          FROM "ClassSession" cs
@@ -678,37 +614,36 @@ export async function buildFastStudioReportResponse(args: {
 	          GROUP BY cs."id", cs."startTime", cs."capacity"
 	        ) class_rollups
 	        GROUP BY date
-	      ),
+      ),
       client_days AS (
-        SELECT DATE_TRUNC('day', c."createdAt") AS date, COUNT(*) AS "newClients"
+        SELECT
+          DATE_TRUNC('day', c."createdAt" AT TIME ZONE ${timeZone}) AS date,
+          COUNT(*) AS "newClients"
         FROM "Client" c
         WHERE c."studioId" = ${studioId}
           AND c."createdAt" >= ${startDate}
           AND c."createdAt" < ${reportEndDate}
-        GROUP BY DATE_TRUNC('day', c."createdAt")
+        GROUP BY DATE_TRUNC('day', c."createdAt" AT TIME ZONE ${timeZone})
       )
       SELECT
-        COALESCE(pd.date, bd.date, cd.date, nd.date) AS date,
-        COALESCE(pd.revenue, 0)::float AS revenue,
-        pd.currency AS currency,
+        COALESCE(bd.date, cd.date, nd.date) AS date,
         COALESCE(bd.bookings, 0) AS bookings,
         COALESCE(cd.classes, 0) AS classes,
         COALESCE(cd.attendance, 0) AS attendance,
         COALESCE(cd.capacity, 0)::float AS capacity,
         COALESCE(bd."uniqueClients", 0) AS "uniqueClients",
         COALESCE(nd."newClients", 0) AS "newClients"
-      FROM payment_days pd
-      FULL OUTER JOIN booking_days bd ON bd.date = pd.date
-      FULL OUTER JOIN class_days cd ON cd.date = COALESCE(pd.date, bd.date)
-      FULL OUTER JOIN client_days nd ON nd.date = COALESCE(pd.date, bd.date, cd.date)
+      FROM booking_days bd
+      FULL OUTER JOIN class_days cd ON cd.date = bd.date
+      FULL OUTER JOIN client_days nd ON nd.date = COALESCE(bd.date, cd.date)
       ORDER BY date ASC
     `,
   ])
 
-  const currentRevenue = convertRevenueRows(bookingRevenueRows, reportDisplayCurrency)
-  const previousRevenue = convertRevenueRows(previousBookingRevenueRows, reportDisplayCurrency)
-  const totalRevenue = currentRevenue.total
-  const previousTotalRevenue = previousRevenue.total
+  // Payment rows are the one canonical cash source, so a multi-seat Payment
+  // cannot be multiplied by its Booking rows.
+  const totalRevenue = canonicalRevenue.total
+  const previousTotalRevenue = canonicalRevenue.previousTotal
 
   const classSummary = classSummaryRows[0]
   const totalClasses = toNumber(classSummary?.total)
@@ -722,23 +657,43 @@ export async function buildFastStudioReportResponse(args: {
   const churnedClients = toNumber(churnedClientRows[0]?.count)
   const newClients = toNumber(newClientRows[0]?.count)
 
-  const seriesMap = makeDateSeries(startDate, reportEndDate)
+  const seriesMap = makeDateSeries(startDate, reportEndDate, timeZone)
   for (const row of seriesRows) {
     const key = toDateKey(row.date)
     const point = seriesMap.get(key)
     if (!point) continue
     const capacity = toNumber(row.capacity)
-    point.revenue += convertReportCurrency(
-      row.revenue ?? 0,
-      row.currency || reportDisplayCurrency,
-      reportDisplayCurrency
-    )
     point.bookings = toNumber(row.bookings)
     point.classes = toNumber(row.classes)
     point.attendance = toNumber(row.attendance)
     point.fillRate = ratioPercentage(point.attendance, capacity, 1)
     point.uniqueClients = toNumber(row.uniqueClients)
     point.newClients = toNumber(row.newClients)
+  }
+
+  for (const payment of canonicalPayments) {
+    const key = getDatePartsInTimeZone(payment.createdAt, timeZone).date
+    const point = seriesMap.get(key)
+    if (!point) continue
+    const amount = standalonePaymentRevenueSlices(payment, refundMode, {
+      locationId,
+    }).reduce((sum, slice) => sum + slice.amount, 0)
+    point.revenue += convertReportCurrency(
+      amount,
+      payment.currency,
+      reportDisplayCurrency
+    )
+  }
+
+  for (const order of canonicalStoreOrders) {
+    const key = getDatePartsInTimeZone(storeRevenueDate(order), timeZone).date
+    const point = seriesMap.get(key)
+    if (!point) continue
+    point.revenue += convertReportCurrency(
+      resolveStoreOrderRevenue(order, { refundMode }),
+      order.payment?.currency || reportDisplayCurrency,
+      reportDisplayCurrency
+    )
   }
 
   const seriesPoints = Array.from(seriesMap.values())
@@ -760,16 +715,13 @@ export async function buildFastStudioReportResponse(args: {
       revenue: {
         total: totalRevenue,
         previousTotal: previousTotalRevenue,
-        grossTotal: totalRevenue,
-        grossPreviousTotal: previousTotalRevenue,
+        grossTotal: canonicalGrossRevenue.total,
+        grossPreviousTotal: canonicalGrossRevenue.previousTotal,
         displayCurrency: reportDisplayCurrency,
-        byCurrency: currentRevenue.byCurrency,
-        conversion: {
-          estimated: currentRevenue.estimated,
-          source: "Configured reporting estimate",
-        },
-        byLocation: convertNamedRevenueRows(revenueByLocationRows, reportDisplayCurrency),
-        byClassType: convertNamedRevenueRows(revenueByClassRows, reportDisplayCurrency),
+        byCurrency: canonicalRevenue.byCurrency,
+        conversion: canonicalRevenue.conversion,
+        byLocation: canonicalRevenue.byLocation,
+        byClassType: canonicalRevenue.byClassType,
         monthly: seriesPoints.map((point) => ({
           month: point.date,
           amount: point.revenue,

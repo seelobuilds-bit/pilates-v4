@@ -4,6 +4,11 @@ import { db } from "@/lib/db"
 import { getMobileTokenTtlSeconds, isMobileAuthConfigured, signMobileToken } from "@/lib/mobile-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import {
+  clientCreditResponseFields,
+  createClientCreditSnapshot,
+} from "@/lib/client-credit-snapshot"
+import { privateJson } from "@/lib/private-api-response"
+import {
   isTemporaryClientPasswordHash,
   unwrapTemporaryClientPasswordHash,
 } from "@/lib/client-one-time-password"
@@ -81,7 +86,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: "Failed to create session" }, { status: 500 })
         }
 
-        return NextResponse.json({
+        return privateJson({
           token,
           expiresIn: getMobileTokenTtlSeconds(),
           user: {
@@ -172,8 +177,9 @@ export async function POST(request: NextRequest) {
       studioId: studio.id,
       clientId: client.id,
     })
+    const creditSnapshot = createClientCreditSnapshot(creditSummary)
 
-    return NextResponse.json({
+    return privateJson({
       token,
       expiresIn: getMobileTokenTtlSeconds(),
       user: {
@@ -182,9 +188,7 @@ export async function POST(request: NextRequest) {
         email: client.email,
         firstName: client.firstName,
         lastName: client.lastName,
-        credits: creditSummary.total,
-        locationScopedCreditsEnabled: creditSummary.locationScoped,
-        creditBalances: creditSummary.balances,
+        ...clientCreditResponseFields(creditSnapshot),
         studio: {
           id: studio.id,
           name: studio.name,

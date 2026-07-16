@@ -73,6 +73,7 @@ export async function GET(
           locationId: args.locationId,
           refundMode: args.refundMode,
           displayCurrency: args.displayCurrency || args.currency,
+          timeZone: args.timeZone,
         })
       )
       .then((payload) => {

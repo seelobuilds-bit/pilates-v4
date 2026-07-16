@@ -5,6 +5,12 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { roundCurrency } from "@/lib/reporting/metrics"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import {
+  clientCreditResponseFields,
+  createClientCreditSnapshot,
+} from "@/lib/client-credit-snapshot"
+import { privateJson } from "@/lib/private-api-response"
 
 const NON_CANCELLED_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
 
@@ -50,7 +56,6 @@ export async function GET(
         lastName: true,
         email: true,
         phone: true,
-        credits: true,
         isActive: true,
         createdAt: true,
       },
@@ -133,8 +138,15 @@ export async function GET(
     const noShowBookings = bookings.filter((booking) => booking.status === "NO_SHOW")
 
     const totalSpent = roundCurrency(nonCancelledBookings.reduce((sum, booking) => sum + bookingValue(booking), 0))
+    const creditSnapshot = createClientCreditSnapshot(
+      await getClientCreditSummary(db, {
+        studio,
+        studioId: studio.id,
+        clientId: client.id,
+      })
+    )
 
-    return NextResponse.json({
+    return privateJson({
       role: decoded.role,
       studio: studioSummary,
       teacherInboxEnabled: moduleAccess?.teacherInboxEnabled ?? true,
@@ -144,7 +156,7 @@ export async function GET(
         lastName: client.lastName,
         email: decoded.role === "TEACHER" && moduleAccess?.teacherInboxEnabled === false ? null : client.email,
         phone: decoded.role === "TEACHER" && moduleAccess?.teacherInboxEnabled === false ? null : client.phone,
-        credits: client.credits,
+        ...clientCreditResponseFields(creditSnapshot),
         isActive: client.isActive,
         createdAt: client.createdAt.toISOString(),
         lastBookingAt: bookings[0]?.createdAt?.toISOString() || null,

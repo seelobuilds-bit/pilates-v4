@@ -7,7 +7,8 @@ import { DashboardView } from "@/components/studio"
 import type { DashboardData } from "@/components/studio"
 import { unstable_cache } from "next/cache"
 import { convertReportCurrency } from "@/lib/reporting/currency-conversion"
-import { standalonePaymentRevenue } from "@/lib/reporting/standalone-payments"
+import { standalonePaymentRevenueSlices } from "@/lib/reporting/standalone-payments"
+import { fetchStandalonePaymentsWindow } from "@/lib/reporting/studio-report-base-query"
 import { resolveStudioReportTimeZone } from "@/lib/reporting/studio-report-timezone"
 import { getDatePartsInTimeZone, normalizeTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 import type { BookingStatus } from "@prisma/client"
@@ -254,17 +255,6 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
     const currencyOptions = detectedCurrencies.map((value) => ({ value, label: value.toUpperCase() }))
     const displayCurrency = selectedCurrency || studioCurrency
     const classSessionLocationFilter = selectedLocation ? { locationId: selectedLocation.id } : {}
-    const standaloneLocationDescriptionFilter = selectedLocation
-      ? { description: { contains: `(${selectedLocation.name})`, mode: "insensitive" as const } }
-      : {}
-    const paymentLocationFilter = selectedLocation
-      ? {
-          OR: [
-            { bookings: { some: { classSession: classSessionLocationFilter } } },
-            { bookings: { none: {} }, ...standaloneLocationDescriptionFilter },
-          ],
-        }
-      : {}
     const startOfToday = new Date(currentDayStartISO)
     const endOfToday = new Date(currentDayEndISO)
     const thirtyDaysAgo = new Date(now.getTime() - 30 * DAY_IN_MS)
@@ -482,54 +472,18 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
       }),
       () => runDbQueries([
         () =>
-          db.payment.findMany({
-            where: {
-              studioId,
-              createdAt: { gte: selectedRangeStart, lt: selectedRangeEnd },
-              status: { notIn: ["FAILED", "PENDING", "PROCESSING"] },
-              merchOrder: null,
-              ...paymentLocationFilter,
-            },
-            select: {
-              id: true,
-              amount: true,
-              currency: true,
-              status: true,
-              refundedAmount: true,
-              refunds: {
-                select: {
-                  amountMinor: true,
-                  status: true,
-                },
-              },
-              description: true,
-              createdAt: true,
-            },
+          fetchStandalonePaymentsWindow({
+            studioId,
+            startDate: selectedRangeStart,
+            endDate: selectedRangeEnd,
+            locationId: selectedLocation?.id,
           }),
         () =>
-          db.payment.findMany({
-            where: {
-              studioId,
-              createdAt: { gte: previousPeriodStart, lt: previousPeriodEnd },
-              status: { notIn: ["FAILED", "PENDING", "PROCESSING"] },
-              merchOrder: null,
-              ...paymentLocationFilter,
-            },
-            select: {
-              id: true,
-              amount: true,
-              currency: true,
-              status: true,
-              refundedAmount: true,
-              refunds: {
-                select: {
-                  amountMinor: true,
-                  status: true,
-                },
-              },
-              description: true,
-              createdAt: true,
-            },
+          fetchStandalonePaymentsWindow({
+            studioId,
+            startDate: previousPeriodStart,
+            endDate: previousPeriodEnd,
+            locationId: selectedLocation?.id,
           }),
       ]),
     ])
@@ -540,12 +494,16 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
     ] = revenueInputs
 
     const standaloneRevenue = thisPeriodStandalonePayments.reduce((sum, payment) => {
-      const amount = standalonePaymentRevenue(payment, "net")
+      const amount = standalonePaymentRevenueSlices(payment, "net", {
+        locationId: selectedLocation?.id,
+      }).reduce((paymentSum, slice) => paymentSum + slice.amount, 0)
       return sum + convertReportCurrency(amount, payment.currency, displayCurrency)
     }, 0)
 
     const previousStandaloneRevenue = previousPeriodStandalonePayments.reduce((sum, payment) => {
-      const amount = standalonePaymentRevenue(payment, "net")
+      const amount = standalonePaymentRevenueSlices(payment, "net", {
+        locationId: selectedLocation?.id,
+      }).reduce((paymentSum, slice) => paymentSum + slice.amount, 0)
       return sum + convertReportCurrency(amount, payment.currency, displayCurrency)
     }, 0)
 

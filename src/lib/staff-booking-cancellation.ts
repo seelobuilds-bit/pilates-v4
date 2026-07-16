@@ -1,12 +1,10 @@
-import { ClientCreditGrantKind, Prisma, type BookingStatus } from "@prisma/client"
+import { Prisma, type BookingStatus } from "@prisma/client"
 import { db } from "@/lib/db"
 import { lockClassSession } from "@/lib/db-locks"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
 import { classifyBookingFunding } from "@/lib/cancellation-policy"
 import {
   type CreditNotRestoredReason,
-  grantClientCredits,
-  hasRestorableCreditForUntrackedBooking,
   reverseClientCreditDebitForBooking,
 } from "@/lib/location-scoped-credits"
 import { finalizeSucceededBookingCancellationRefund } from "@/lib/refunded-booking-cancellation"
@@ -170,29 +168,9 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
       paidAmount: booking.paidAmount,
       creditLedger: booking.creditLedger,
     })
-    const isStaffCompBooking = booking.notes?.includes("Booked by staff without charge") === true
-    const hasRestorableUntrackedCreditBooking =
-      !booking.paymentId &&
-      !booking.payment &&
-      !funding.hasSpentCreditLedger &&
-      !funding.isUnsettledFutureCreditReservation &&
-      funding.kind !== "LEGACY_IMPORTED_CREDIT" &&
-      !isStaffCompBooking &&
-      (booking.paidAmount || 0) <= 0
-        ? await hasRestorableCreditForUntrackedBooking(tx, {
-            studio,
-            studioId: input.studioId,
-            clientId: booking.clientId,
-            locationId: booking.classSession.locationId,
-            classStartTime: booking.classSession.startTime,
-            bookingCreatedAt: booking.createdAt,
-          })
-        : false
     const shouldRestoreCredit =
       !funding.isUnsettledFutureCreditReservation &&
-      (funding.hasSpentCreditLedger ||
-        funding.kind === "LEGACY_IMPORTED_CREDIT" ||
-        hasRestorableUntrackedCreditBooking)
+      funding.hasSpentCreditLedger
     const cancelledAt = new Date()
     let restoredCredit = false
     let creditNotRestoredReason: CreditNotRestoredReason | null = null
@@ -217,31 +195,6 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
       if (reversal.kind === "NOT_RESTORED") {
         creditNotRestoredReason = reversal.reason
       }
-    } else if (shouldRestoreCredit) {
-      await grantClientCredits(tx, {
-        studio,
-        studioId: input.studioId,
-        clientId: booking.clientId,
-        locationId: booking.classSession.locationId,
-        amount: 1,
-        ledger: {
-          reason: "staff_booking_cancellation_restore",
-          source: input.source,
-          bookingId: booking.id,
-        },
-        grant: {
-          kind: ClientCreditGrantKind.REFUND,
-          title: "Staff cancelled booking credit",
-          startsAt: cancelledAt,
-          expiresAt: null,
-          metadata: {
-            originalBookingId: booking.id,
-            source: input.source,
-            legacyImportedCredit: funding.kind === "LEGACY_IMPORTED_CREDIT",
-          },
-        },
-      })
-      restoredCredit = true
     }
 
     const cancellationReason = [

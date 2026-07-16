@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { ClientCreditGrantKind, Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/lib/email"
@@ -16,8 +16,6 @@ import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
 import {
   type CreditNotRestoredReason,
-  grantClientCredits,
-  hasRestorableCreditForUntrackedBooking,
   reverseClientCreditDebitForBooking,
 } from "@/lib/location-scoped-credits"
 import {
@@ -199,29 +197,11 @@ export async function DELETE(
       )
     }
     const isUnsettledFutureReservation = funding.isUnsettledFutureCreditReservation
-    const hasRestorableUntrackedCreditBooking =
-      !booking.paymentId &&
-      !booking.payment &&
-      !funding.hasSpentCreditLedger &&
-      !isUnsettledFutureReservation &&
-      (booking.paidAmount || 0) <= 0
-        ? await hasRestorableCreditForUntrackedBooking(db, {
-            studio,
-            studioId: studio.id,
-            clientId: booking.clientId,
-            locationId: booking.classSession.location.id,
-            classStartTime: booking.classSession.startTime,
-            bookingCreatedAt: booking.createdAt,
-          })
-        : false
+    const hasRestorableUntrackedCreditBooking = false
     const isLegacyPaidAmountCredit =
       !funding.hasLinkedPayment && (booking.paidAmount || 0) > 0
     const isCreditBooking =
       funding.isCreditFundedBooking ||
-      isLegacyPaidAmountCredit ||
-      hasRestorableUntrackedCreditBooking
-    const isSpentCreditBooking =
-      funding.hasSpentCreditLedger ||
       isLegacyPaidAmountCredit ||
       hasRestorableUntrackedCreditBooking
     const refundableCashMinor =
@@ -250,7 +230,7 @@ export async function DELETE(
       hoursUntilClass,
       nonRefundableCancellationHours,
       paidAmount: policyPaidAmount,
-      isCreditBooking: isSpentCreditBooking,
+      isCreditBooking,
     })
     let cancellationType = outcome.cancellationType
     let refundAmount = outcome.refundAmount
@@ -697,15 +677,14 @@ export async function DELETE(
         paidAmount: currentBooking.paidAmount,
         creditLedger: currentBooking.creditLedger,
       })
-      const currentIsSpentCreditBooking =
-        currentFunding.hasSpentCreditLedger ||
-        currentFunding.kind === "LEGACY_IMPORTED_CREDIT" ||
+      const currentIsCreditBooking =
+        currentFunding.isCreditFundedBooking ||
         hasRestorableUntrackedCreditBooking
       const currentOutcome = resolveBookingCancellationOutcome({
         hoursUntilClass,
         nonRefundableCancellationHours,
         paidAmount: currentBooking.paidAmount,
-        isCreditBooking: currentIsSpentCreditBooking,
+        isCreditBooking: currentIsCreditBooking,
       })
       const currentShouldRestoreCredit =
         !currentFunding.isUnsettledFutureCreditReservation &&
@@ -761,29 +740,7 @@ export async function DELETE(
             creditNotRestoredReason = reversal.reason
           }
         } else {
-          await grantClientCredits(tx, {
-            studio,
-            studioId: studio.id,
-            clientId: booking.clientId,
-            locationId: nextBooking.classSession.location.id,
-            amount: 1,
-            ledger: {
-              reason: "booking_cancellation_restore",
-              source: "client_cancellation",
-              bookingId: nextBooking.id,
-            },
-            grant: {
-              kind: ClientCreditGrantKind.REFUND,
-              title: "Cancelled booking credit",
-              startsAt: new Date(),
-              expiresAt: null,
-              metadata: {
-                originalBookingId: nextBooking.id,
-                cancellationType,
-              },
-            },
-          })
-          creditRestored = true
+          creditNotRestoredReason = "LEGACY_SCOPE_UNPROVABLE"
         }
       }
 
@@ -813,7 +770,7 @@ export async function DELETE(
     } else if (cancellationResult.creditNotRestoredReason) {
       refundStatus = "CREDIT_FORFEITED"
       message =
-        "Booking cancelled successfully. No credit was restored because the original credit entitlement is no longer valid."
+        "Booking cancelled successfully. No credit was restored because the original credit entitlement could not be safely verified."
     }
 
     // Send cancellation confirmation email (don't await)

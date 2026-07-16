@@ -1,8 +1,8 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { useParams, useSearchParams } from "next/navigation"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -12,6 +12,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
 import { startEmbedAutoResize } from "@/lib/embed-resize"
+import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
+import {
+  clearExpiredClientSession,
+  clearStoredClientToken,
+  fetchFreshClientProfile,
+  readStoredClientToken,
+  storeClientToken,
+} from "@/lib/client-browser-session"
 import {
   Calendar,
   MapPin,
@@ -60,6 +68,7 @@ interface Client {
   lastName: string
   email: string
   credits?: number
+  creditSnapshot: ClientCreditSnapshot
   token?: string
 }
 
@@ -93,6 +102,7 @@ interface WaitlistEntry {
 
 export default function EmbedAccountPage() {
   const params = useParams()
+  const router = useRouter()
   const searchParams = useSearchParams()
   const subdomain = params.subdomain as string
   const queryFontParam = searchParams.get("font")
@@ -120,6 +130,7 @@ export default function EmbedAccountPage() {
   })
   const [authLoading, setAuthLoading] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
+  const authRequestVersionRef = useRef(0)
 
   const embedFontKey = useMemo(
     () =>
@@ -178,28 +189,46 @@ export default function EmbedAccountPage() {
     }
   }
 
-  const fetchClientAndBookings = useCallback(async () => {
+  const fetchClientAndBookings = useCallback(async (tokenOverride?: string | null) => {
+    const requestVersion = ++authRequestVersionRef.current
+    const activeToken = tokenOverride || embedClientToken
+    const authHeaders: Record<string, string> = activeToken
+      ? { Authorization: `Bearer ${activeToken}` }
+      : {}
     try {
-      const meRes = await fetch(`/api/booking/${subdomain}/me`, {
-        headers: embedAuthHeaders,
-      })
-      if (!meRes.ok) {
+      const hadStoredToken = Boolean(activeToken || readStoredClientToken(subdomain))
+      const meRes = await fetchFreshClientProfile(subdomain, activeToken)
+      if (meRes.status === 401) {
+        await clearExpiredClientSession(subdomain)
+        if (requestVersion !== authRequestVersionRef.current) return
+        setEmbedClientToken(null)
         setClient(null)
         setBookings([])
         setWaitlistEntries([])
+        if (hadStoredToken) setAuthError("Your session expired. Please sign in again.")
+        return
+      }
+      if (!meRes.ok) {
+        if (requestVersion === authRequestVersionRef.current) {
+          setAuthError("Your current account and credits could not be loaded. Please try again.")
+        }
         return
       }
       const meData = await meRes.json()
+      if (requestVersion !== authRequestVersionRef.current) return
       setClient(meData)
 
       const [bookingsRes, waitlistRes] = await Promise.all([
         fetch(`/api/booking/${subdomain}/my-bookings`, {
-          headers: embedAuthHeaders,
+          headers: authHeaders,
+          cache: "no-store",
         }),
         fetch(`/api/booking/${subdomain}/waitlist`, {
-          headers: embedAuthHeaders,
+          headers: authHeaders,
+          cache: "no-store",
         }),
       ])
+      if (requestVersion !== authRequestVersionRef.current) return
       if (bookingsRes.ok) {
         const bookingsData = await bookingsRes.json()
         setBookings(bookingsData)
@@ -213,7 +242,7 @@ export default function EmbedAccountPage() {
     } finally {
       setLoading(false)
     }
-  }, [embedAuthHeaders, subdomain])
+  }, [embedClientToken, subdomain])
 
   const fetchInbox = useCallback(async () => {
     if (!embedClientToken) {
@@ -277,10 +306,13 @@ export default function EmbedAccountPage() {
       }
 
       const data = await res.json()
-      if (typeof data?.token === "string" && typeof window !== "undefined") {
-        window.localStorage.setItem(`embed_client_token:${subdomain}`, data.token)
-        setEmbedClientToken(data.token)
+      if (authMode === "login" && data?.requiresPasswordReset && data?.redirectTo) {
+        router.push(data.redirectTo)
+        return
       }
+      if (typeof data?.token !== "string") throw new Error("Failed to create session")
+      storeClientToken(subdomain, data.token)
+      setEmbedClientToken(data.token)
 
       setAuthForm({
         email: "",
@@ -290,8 +322,7 @@ export default function EmbedAccountPage() {
         healthIssues: "",
         classNotes: "",
       })
-      setClient(data)
-      await fetchClientAndBookings()
+      await fetchClientAndBookings(data.token)
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Authentication failed")
     } finally {
@@ -323,10 +354,9 @@ export default function EmbedAccountPage() {
   }
 
   async function handleLogout() {
+    authRequestVersionRef.current += 1
     await fetch(`/api/booking/${subdomain}/logout`, { method: "POST" })
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(`embed_client_token:${subdomain}`)
-    }
+    clearStoredClientToken(subdomain)
     setEmbedClientToken(null)
     setClient(null)
     setBookings([])
@@ -558,9 +588,20 @@ export default function EmbedAccountPage() {
                 <p className="text-sm break-all" style={{ color: primaryColor }}>{client.email}</p>
               </div>
               <Badge variant="outline" className="w-fit text-xs">
-                {client.credits ?? 0} credit{(client.credits ?? 0) === 1 ? "" : "s"}
+                {client.creditSnapshot.totalUsableCredits} usable credit{client.creditSnapshot.totalUsableCredits === 1 ? "" : "s"}
               </Badge>
             </div>
+            {client.creditSnapshot.locationScoped ? (
+              <div className="mt-3 space-y-1 border-t border-gray-100 pt-3">
+                {client.creditSnapshot.locations.map((location) => (
+                  <p key={location.locationId} className="flex justify-between gap-3 text-xs text-gray-600">
+                    <span>{location.locationName}</span>
+                    <span className="font-medium text-gray-900">{location.usableCredits}</span>
+                  </p>
+                ))}
+                <p className="pt-1 text-[11px] text-gray-500">Credits can only be used at the location shown.</p>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 

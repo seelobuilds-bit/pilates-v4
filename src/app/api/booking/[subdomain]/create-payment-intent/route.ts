@@ -31,9 +31,13 @@ import {
   isInstantWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
-import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 import { buildBookingCashAllocations } from "@/lib/booking-cash-allocation"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import {
+  buildBookingSettlementPlan,
+  hashBookingSettlementPlan,
+  resolveExistingCreditFundingSnapshot,
+} from "@/lib/booking-payment-settlement"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -478,16 +482,20 @@ export async function POST(
       }))
     })
     const singleSeatPrices = bookingSeatPrices.map((entry) => entry.priceMajor)
-    const existingCreditBalance = bookingType === "single" && rawUseCredit !== true
-      ? 0
-      : await db.$transaction((tx) =>
-          getClientCreditBalance(tx, {
-            studio,
-            studioId: studio.id,
-            clientId: client.id,
-            locationId: classSession.location.id,
-          })
-        )
+    const existingCreditSnapshot =
+      bookingType === "single" && rawUseCredit !== true
+        ? { balance: 0, grantIds: [] as Array<string | null> }
+        : await db.$transaction((tx) =>
+            resolveExistingCreditFundingSnapshot(tx, {
+              studio,
+              studioId: studio.id,
+              clientId: client.id,
+              locationId: classSession.location.id,
+              maxCredits: singleSeatPrices.length,
+            })
+          )
+    const existingCreditBalance = existingCreditSnapshot.balance
+    const existingCreditGrantIds = existingCreditSnapshot.grantIds
     const existingCreditsAppliedFor = (includedCredits: number) =>
       Math.min(existingCreditBalance, Math.max(0, singleSeatPrices.length - includedCredits))
     const extraDropInAmountAfterExistingCredits = (includedCredits: number) => {
@@ -534,6 +542,11 @@ export async function POST(
       }
       const recurringLabel = bookingOffer.label
       const creditsPerInterval = bookingOffer.creditsPerInterval || 1
+      const recurringDescription = `${creditsPerInterval} class credit${
+        creditsPerInterval === 1 ? "" : "s"
+      } every ${bookingOffer.intervalCount} ${bookingOffer.billingInterval}${
+        bookingOffer.intervalCount === 1 ? "" : "s"
+      }.`
       const existingCreditsApplied = existingCreditsAppliedFor(creditsPerInterval)
       const recurringTotalAmount = recurringBaseAmount + extraDropInAmountAfterExistingCredits(creditsPerInterval)
       const recurringAmountMinor = toMinorCurrencyAmount(recurringTotalAmount, currency)
@@ -542,6 +555,53 @@ export async function POST(
         creditFundedSeatCount: creditsPerInterval + existingCreditsApplied,
         currency,
       })
+      const bookingSettlementPlan = buildBookingSettlementPlan({
+        studioId: studio.id,
+        clientId: client.id,
+        locationId: classSession.location.id,
+        currency,
+        paymentAmountMinor: recurringAmountMinor,
+        bookingType: "recurring",
+        seats: bookingCashAllocations.map((allocation, index) => ({
+          classSessionId: allocation.classSessionId,
+          seatNumber: allocation.seatNumber,
+          cashAmountMinor: allocation.amountMinor,
+          creditFunding:
+            index < creditsPerInterval
+              ? ("PURCHASED" as const)
+              : index < creditsPerInterval + existingCreditsApplied
+                ? ("EXISTING" as const)
+                : ("NONE" as const),
+          existingCreditGrantId:
+            index >= creditsPerInterval &&
+            index < creditsPerInterval + existingCreditsApplied
+              ? existingCreditGrantIds[index - creditsPerInterval] || null
+              : null,
+        })),
+        waitlistClaimId: validWaitlistClaimId,
+        introEligibilityRequired: false,
+        benefit: {
+          kind: "MEMBERSHIP",
+          title: recurringLabel,
+          creditsPurchased: creditsPerInterval,
+          startsAt: intervalStart.toISOString(),
+          expiresAt: intervalEnd.toISOString(),
+          amountPaidMajor: recurringBaseAmount,
+        },
+        renewal: {
+          kind: "MEMBERSHIP",
+          title: recurringLabel,
+          description: recurringDescription,
+          pricePerCycleMajor: recurringBaseAmount,
+          billingInterval: bookingOffer.billingInterval,
+          billingIntervalCount: bookingOffer.intervalCount,
+          creditsPerInterval,
+          currentIntervalStart: intervalStart.toISOString(),
+          currentIntervalEnd: intervalEnd.toISOString(),
+          nextChargeAt: intervalEnd.toISOString(),
+        },
+      })
+      const bookingSettlementPlanHash = hashBookingSettlementPlan(bookingSettlementPlan)
       const paymentIntent = await stripe.paymentIntents.create(
         {
           amount: recurringAmountMinor,
@@ -584,6 +644,8 @@ export async function POST(
             currentIntervalEnd: intervalEnd.toISOString(),
             nextChargeAt: intervalEnd.toISOString(),
             waitlistClaimId: validWaitlistClaimId || "",
+            bookingSettlementPlanVersion: String(bookingSettlementPlan.version),
+            bookingSettlementPlanHash,
             ...getStripeMetadata(paymentRoute.processor),
             ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
           },
@@ -601,6 +663,8 @@ export async function POST(
           stripeProcessor: paymentRoute.processor,
           description: `${classSession.classType.name} - ${recurringLabel}`,
           bookingCashAllocations,
+          bookingSettlementPlan,
+          bookingSettlementPlanHash,
           studioId: studio.id,
           clientId: client.id,
         },
@@ -640,6 +704,12 @@ export async function POST(
       ? singleSeatPrices.slice(existingCreditsApplied).reduce((sum, price) => sum + price, 0)
       : baseTotalAmount + extraDropInAmountAfterExistingCredits(creditsPurchased)
     const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
+    if (amountMinor <= 0) {
+      return NextResponse.json(
+        { error: "No payment is required for this booking. Please confirm with credits instead." },
+        { status: 400 }
+      )
+    }
     const bookingCashAllocations = buildBookingCashAllocations({
       seats: bookingSeatPrices,
       creditFundedSeatCount:
@@ -648,13 +718,74 @@ export async function POST(
           : creditsPurchased + existingCreditsApplied,
       currency,
     })
-
-    if (amountMinor <= 0) {
-      return NextResponse.json(
-        { error: "No payment is required for this booking. Please confirm with credits instead." },
-        { status: 400 }
-      )
-    }
+    const benefitStartsAt = new Date()
+    const benefitExpiresAt =
+      (bookingType === "pack" || bookingType === "intro") &&
+      "expiresAfterDays" in bookingOffer &&
+      bookingOffer.expiresAfterDays
+        ? new Date(
+            benefitStartsAt.getTime() +
+              bookingOffer.expiresAfterDays * 24 * 60 * 60 * 1000
+          )
+        : null
+    const bookingSettlementPlan = buildBookingSettlementPlan({
+      studioId: studio.id,
+      clientId: client.id,
+      locationId: classSession.location.id,
+      currency,
+      paymentAmountMinor: amountMinor,
+      bookingType,
+      seats: bookingCashAllocations.map((allocation, index) => ({
+        classSessionId: allocation.classSessionId,
+        seatNumber: allocation.seatNumber,
+        cashAmountMinor: allocation.amountMinor,
+        creditFunding:
+          bookingType === "single"
+            ? index < existingCreditsApplied
+              ? ("EXISTING" as const)
+              : ("NONE" as const)
+            : index < creditsPurchased
+              ? ("PURCHASED" as const)
+              : index < creditsPurchased + existingCreditsApplied
+                ? ("EXISTING" as const)
+                : ("NONE" as const),
+        existingCreditGrantId:
+          bookingType === "single"
+            ? index < existingCreditsApplied
+              ? existingCreditGrantIds[index] || null
+              : null
+            : index >= creditsPurchased &&
+                index < creditsPurchased + existingCreditsApplied
+              ? existingCreditGrantIds[index - creditsPurchased] || null
+              : null,
+      })),
+      waitlistClaimId: validWaitlistClaimId,
+      introEligibilityRequired: bookingType === "intro",
+      benefit:
+        bookingType === "single"
+          ? null
+          : {
+              kind: "PACK",
+              title: bookingOffer.label,
+              creditsPurchased,
+              startsAt: benefitStartsAt.toISOString(),
+              expiresAt: benefitExpiresAt?.toISOString() || null,
+              amountPaidMajor: baseTotalAmount,
+            },
+      renewal:
+        bookingType === "pack" && autoRenew
+          ? {
+              kind: "PACK",
+              creditsPerRenewal: creditsPurchased,
+              pricePerCycleMajor: baseTotalAmount,
+              expiresAfterDays:
+                "expiresAfterDays" in bookingOffer && bookingOffer.expiresAfterDays
+                  ? bookingOffer.expiresAfterDays
+                  : null,
+            }
+          : null,
+    })
+    const bookingSettlementPlanHash = hashBookingSettlementPlan(bookingSettlementPlan)
 
     const paymentIntent = await stripe.paymentIntents.create(
       {
@@ -696,6 +827,8 @@ export async function POST(
           unitClassPriceCents: String(unitClassPriceMinor),
           unitClassPriceMinor: String(unitClassPriceMinor),
           waitlistClaimId: validWaitlistClaimId || "",
+          bookingSettlementPlanVersion: String(bookingSettlementPlan.version),
+          bookingSettlementPlanHash,
           ...getStripeMetadata(paymentRoute.processor),
           ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
         },
@@ -713,6 +846,8 @@ export async function POST(
         stripeProcessor: paymentRoute.processor,
         description: `${classSession.classType.name} - ${bookingOffer.label}`,
         bookingCashAllocations,
+        bookingSettlementPlan,
+        bookingSettlementPlanHash,
         studioId: studio.id,
         clientId: client.id,
       },

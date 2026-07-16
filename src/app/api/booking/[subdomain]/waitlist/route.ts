@@ -17,6 +17,7 @@ import {
   isInstantWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
+import { privateJson } from "@/lib/private-api-response"
 
 async function notifyPromotedWaitlistClient(args: {
   subdomain: string
@@ -362,13 +363,17 @@ export async function GET(
     })
 
     if (!studio) {
-      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+      return privateJson({ error: "Studio not found" }, { status: 404 })
     }
 
     const decoded = await verifyClientTokenFromRequest(request, subdomain)
 
     if (!decoded) {
-      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+      return privateJson({ error: "Not authenticated" }, { status: 401 })
+    }
+
+    if (decoded.studioId !== studio.id) {
+      return privateJson({ error: "Invalid token" }, { status: 401 })
     }
 
     const currentEntries = await db.waitlist.findMany({
@@ -418,7 +423,7 @@ export async function GET(
       orderBy: { createdAt: "desc" },
     })
 
-    return NextResponse.json(
+    return privateJson(
       waitlistEntries.map((entry) => ({
         id: entry.id,
         position: entry.position,
@@ -439,7 +444,7 @@ export async function GET(
     )
   } catch (error) {
     console.error("Waitlist fetch error:", error)
-    return NextResponse.json({ error: "Failed to fetch waitlist" }, { status: 500 })
+    return privateJson({ error: "Failed to fetch waitlist" }, { status: 500 })
   }
 }
 

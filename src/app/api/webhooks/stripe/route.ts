@@ -47,6 +47,10 @@ import {
   lockVaultProviderTransition,
   resolveVaultProviderLocalStatus,
 } from "@/lib/vault-subscription-safety"
+import {
+  finalizeBookingPaymentSettlement,
+  type SettledBooking,
+} from "@/lib/booking-payment-settlement"
 
 // Disable body parsing, we need the raw body for webhook verification
 export const runtime = "nodejs"
@@ -175,6 +179,63 @@ async function executeBookingConfirmationRollback(attemptId: string, source: str
     stripeRefundId: result.attempt.stripeRefundId,
     status: result.attempt.status,
     paymentId: result.paymentId,
+  })
+}
+
+async function runRecoveredBookingSideEffects(input: {
+  studioId: string
+  paymentId: string
+  paymentIntentId: string
+  paymentAmount: number
+  booking: SettledBooking
+  bookings: SettledBooking[]
+}) {
+  const studio = await db.studio.findUnique({
+    where: { id: input.studioId },
+    select: { name: true, subdomain: true },
+  })
+  const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
+  const manageBookingUrl = studio?.subdomain
+    ? `${baseUrl}/${studio.subdomain}/account`
+    : `${baseUrl}/account`
+
+  try {
+    await sendBookingConfirmationEmail({
+      studioId: input.studioId,
+      studioName: studio?.name || "Studio",
+      clientEmail: input.booking.client.email,
+      clientName: input.booking.client.firstName,
+      booking: {
+        bookingId: input.booking.id,
+        className: input.booking.classSession.classType.name,
+        teacherName: `${input.booking.classSession.teacher.user.firstName} ${input.booking.classSession.teacher.user.lastName}`,
+        locationName: input.booking.classSession.location.name,
+        locationAddress: input.booking.classSession.location.address || undefined,
+        startTime: input.booking.classSession.startTime,
+        endTime: input.booking.classSession.endTime,
+        timeZone:
+          input.booking.classSession.timezone ||
+          input.booking.classSession.location.timezone ||
+          undefined,
+        amount: input.paymentAmount,
+        status: input.booking.status,
+      },
+      manageBookingUrl,
+    })
+  } catch (error) {
+    console.error("[WEBHOOK] Failed to send recovered booking confirmation:", error)
+  }
+
+  for (const booking of input.bookings) {
+    void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
+      console.error("[WEBHOOK] Failed to schedule recovered booking automation jobs:", automationError)
+    })
+  }
+
+  console.log("[WEBHOOK] Recovered booking from succeeded payment intent", {
+    paymentId: input.paymentId,
+    paymentIntentId: input.paymentIntentId,
+    bookingIds: input.bookings.map((booking) => booking.id),
   })
 }
 
@@ -1048,6 +1109,77 @@ async function recoverSucceededBookingPaymentIntent(
   if (payment.clientId !== clientId || payment.studioId !== studioId) {
     throw new Error("Booking recovery metadata does not match the Payment record")
   }
+  if (payment.bookingSettlementPlan) {
+    if (!context.accountScopeId) {
+      throw new Error("Planned booking recovery has no exact Stripe account scope")
+    }
+    const plannedChargeId = stripeObjectId(paymentIntent.latest_charge)
+    if (!plannedChargeId) {
+      throw new Error("Planned booking recovery has no Stripe charge identity")
+    }
+    const latestCharge =
+      typeof paymentIntent.latest_charge === "object" && paymentIntent.latest_charge
+        ? paymentIntent.latest_charge
+        : null
+    const plannedSettlement = await finalizeBookingPaymentSettlement({
+      paymentId: payment.id,
+      provider: {
+        paymentIntentId: paymentIntent.id,
+        status: paymentIntent.status,
+        amountMinor: paymentIntent.amount,
+        amountReceivedMinor: paymentIntent.amount_received,
+        currency: paymentIntent.currency,
+        chargeId: plannedChargeId,
+        receiptUrl: latestCharge?.receipt_url || null,
+        processor: context.processor,
+        accountScopeId: context.accountScopeId,
+        settlementPlanHash:
+          paymentIntent.metadata?.bookingSettlementPlanHash || null,
+        paymentMethodId: stripeObjectId(paymentIntent.payment_method),
+        customerId: stripeObjectId(paymentIntent.customer),
+      },
+    })
+
+    if (plannedSettlement.kind === "BOOKED") {
+      await runRecoveredBookingSideEffects({
+        studioId,
+        paymentId: payment.id,
+        paymentIntentId: paymentIntent.id,
+        paymentAmount: toMajorCurrencyAmount(payment.amount, payment.currency),
+        booking: plannedSettlement.booking,
+        bookings: plannedSettlement.bookings,
+      })
+      return
+    }
+    if (plannedSettlement.kind === "ALREADY_SETTLED") {
+      console.log("[WEBHOOK] Planned booking payment replay matched the complete seat set", {
+        paymentId: payment.id,
+        bookingIds: plannedSettlement.bookings.map((booking) => booking.id),
+      })
+      return
+    }
+    if (
+      plannedSettlement.kind === "ROLLBACK" ||
+      plannedSettlement.kind === "ROLLBACK_RETRY_REQUIRED"
+    ) {
+      console.log("[WEBHOOK] Planned booking payment could not settle and entered rollback", {
+        paymentId: payment.id,
+        reason: plannedSettlement.reason,
+        paymentRefundId: plannedSettlement.refundAttemptId,
+        refundStatus:
+          plannedSettlement.kind === "ROLLBACK"
+            ? plannedSettlement.refundStatus
+            : "RETRY_REQUIRED",
+      })
+      return
+    }
+    console.error("[WEBHOOK] Planned booking settlement requires manual review", {
+      paymentId: payment.id,
+      outcome: plannedSettlement.kind,
+      details: plannedSettlement,
+    })
+    return
+  }
   const bookingType = paymentIntent.metadata?.bookingType || "single"
   const seatQuantity = normalizeSeatQuantity(paymentIntent.metadata?.quantity)
   const rawClassSessionIds = paymentIntent.metadata?.classSessionIds
@@ -1325,49 +1457,13 @@ async function recoverSucceededBookingPaymentIntent(
     return
   }
 
-  const studio = await db.studio.findUnique({
-    where: { id: studioId },
-    select: { name: true, subdomain: true },
-  })
-  const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
-  const manageBookingUrl = studio?.subdomain
-    ? `${baseUrl}/${studio.subdomain}/account`
-    : `${baseUrl}/account`
-
-  try {
-    await sendBookingConfirmationEmail({
-      studioId,
-      studioName: studio?.name || "Studio",
-      clientEmail: result.booking.client.email,
-      clientName: result.booking.client.firstName,
-      booking: {
-        bookingId: result.booking.id,
-        className: result.booking.classSession.classType.name,
-        teacherName: `${result.booking.classSession.teacher.user.firstName} ${result.booking.classSession.teacher.user.lastName}`,
-        locationName: result.booking.classSession.location.name,
-        locationAddress: result.booking.classSession.location.address || undefined,
-        startTime: result.booking.classSession.startTime,
-        endTime: result.booking.classSession.endTime,
-        timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
-        amount: paymentAmount,
-        status: result.booking.status,
-      },
-      manageBookingUrl,
-    })
-  } catch (error) {
-    console.error("[WEBHOOK] Failed to send recovered booking confirmation:", error)
-  }
-
-  for (const booking of result.bookings) {
-    void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
-      console.error("[WEBHOOK] Failed to schedule recovered booking automation jobs:", automationError)
-    })
-  }
-
-  console.log("[WEBHOOK] Recovered booking from succeeded payment intent", {
+  await runRecoveredBookingSideEffects({
+    studioId,
     paymentId: payment.id,
     paymentIntentId: paymentIntent.id,
-    bookingIds: result.bookings.map((booking) => booking.id),
+    paymentAmount,
+    booking: result.booking,
+    bookings: result.bookings,
   })
 }
 

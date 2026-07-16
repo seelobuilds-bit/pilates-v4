@@ -112,6 +112,7 @@ const data = {
       refundedAmount: 0,
       description: "Reformer booking",
       createdAt: new Date("2026-03-01T09:00:00.000Z"),
+      reportingLocationFallback: { id: "loc-1", name: "Dublin" },
     },
     {
       id: "payment-booking-2",
@@ -121,6 +122,7 @@ const data = {
       refundedAmount: 0,
       description: "Reformer booking",
       createdAt: new Date("2026-03-01T09:00:00.000Z"),
+      reportingLocationFallback: { id: "loc-1", name: "Dublin" },
     },
   ],
   classSessions,

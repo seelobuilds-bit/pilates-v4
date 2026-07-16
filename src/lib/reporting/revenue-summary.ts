@@ -13,14 +13,14 @@ import {
 } from "./store-revenue"
 import {
   standalonePaymentDate,
-  standalonePaymentLabel,
-  standalonePaymentRevenue,
+  standalonePaymentRevenueSlices,
   type StandaloneReportPayment,
 } from "./standalone-payments"
 import {
   convertReportCurrency,
   type RevenueCurrencyBreakdown,
   roundReportCurrency,
+  roundReportCurrencyBucketsToAggregate,
 } from "./currency-conversion"
 
 type RevenueBookingLike = {
@@ -84,6 +84,7 @@ export function buildRevenueSummary({
   referenceDate = new Date(),
   refundMode = "net",
   displayCurrency,
+  locationId,
 }: {
   bookings: RevenueBookingLike[]
   previousBookings: RevenueBookingLike[]
@@ -97,6 +98,7 @@ export function buildRevenueSummary({
   referenceDate?: Date
   refundMode?: RevenueRefundMode
   displayCurrency: string
+  locationId?: string
 }): RevenueSummary {
   const revenueByLocation: Record<string, number> = {}
   const revenueByClassType: Record<string, number> = {}
@@ -139,15 +141,11 @@ export function buildRevenueSummary({
     const convertedAmount = addRevenue(amount, booking.payment?.currency || booking.currency)
     if (convertedAmount <= 0) continue
 
-    const locationName = booking.classSession.location?.name
-    if (locationName) {
-      revenueByLocation[locationName] = (revenueByLocation[locationName] || 0) + convertedAmount
-    }
+    const locationName = booking.classSession.location?.name || "Unattributed payments"
+    revenueByLocation[locationName] = (revenueByLocation[locationName] || 0) + convertedAmount
 
-    const className = booking.classSession.classType.name
-    if (className) {
-      revenueByClassType[className] = (revenueByClassType[className] || 0) + convertedAmount
-    }
+    const className = booking.classSession.classType.name || "Class payment"
+    revenueByClassType[className] = (revenueByClassType[className] || 0) + convertedAmount
   }
 
   for (const order of storeOrders) {
@@ -161,13 +159,22 @@ export function buildRevenueSummary({
   }
 
   for (const payment of standalonePayments) {
-    const amount = standalonePaymentRevenue(payment, refundMode)
+    const slices = standalonePaymentRevenueSlices(payment, refundMode, { locationId })
+    const amount = slices.reduce((sum, slice) => sum + slice.amount, 0)
     if (amount <= 0) continue
-    const convertedAmount = addRevenue(amount, payment.currency)
+    addRevenue(amount, payment.currency)
 
-    const sourceName = standalonePaymentLabel(payment)
-    revenueByClassType[sourceName] = (revenueByClassType[sourceName] || 0) + convertedAmount
-    revenueByLocation["Imported payments"] = (revenueByLocation["Imported payments"] || 0) + convertedAmount
+    for (const slice of slices) {
+      const convertedAmount = convertReportCurrency(
+        slice.amount,
+        payment.currency,
+        resolvedDisplayCurrency
+      )
+      revenueByClassType[slice.classTypeName] =
+        (revenueByClassType[slice.classTypeName] || 0) + convertedAmount
+      revenueByLocation[slice.locationName] =
+        (revenueByLocation[slice.locationName] || 0) + convertedAmount
+    }
   }
 
   const previousBookingRevenue = previousBookings.reduce((sum, booking) => {
@@ -180,7 +187,15 @@ export function buildRevenueSummary({
     0
   )
   const previousStandaloneRevenue = previousStandalonePayments.reduce(
-    (sum, payment) => sum + addPreviousRevenue(standalonePaymentRevenue(payment, refundMode), payment.currency),
+    (sum, payment) =>
+      sum +
+      addPreviousRevenue(
+        standalonePaymentRevenueSlices(payment, refundMode, { locationId }).reduce(
+          (paymentSum, slice) => paymentSum + slice.amount,
+          0
+        ),
+        payment.currency
+      ),
     0
   )
   const previousTotalRevenue = previousBookingRevenue + previousStoreRevenue + previousStandaloneRevenue
@@ -202,12 +217,20 @@ export function buildRevenueSummary({
   }
 
   for (const payment of monthlyStandalonePayments) {
-    const amount = standalonePaymentRevenue(payment, refundMode)
+    const amount = standalonePaymentRevenueSlices(payment, refundMode, {
+      locationId,
+    }).reduce((sum, slice) => sum + slice.amount, 0)
     if (amount <= 0) continue
     addMonthlyRevenue(standalonePaymentDate(payment), amount, payment.currency)
   }
 
   const outputCurrency = resolvedDisplayCurrency || Object.keys(revenueByCurrency)[0] || "usd"
+  const roundedLocationAmounts = roundReportCurrencyBucketsToAggregate(
+    Object.values(revenueByLocation)
+  )
+  const roundedClassTypeAmounts = roundReportCurrencyBucketsToAggregate(
+    Object.values(revenueByClassType)
+  )
 
   return {
     total: roundReportCurrency(totalRevenue),
@@ -220,8 +243,14 @@ export function buildRevenueSummary({
       estimated: Boolean(resolvedDisplayCurrency && Object.keys(revenueByCurrency).some((currency) => currency !== resolvedDisplayCurrency)),
       source: "Configured reporting estimate",
     },
-    byLocation: Object.entries(revenueByLocation).map(([name, amount]) => ({ name, amount: roundReportCurrency(amount) })),
-    byClassType: Object.entries(revenueByClassType).map(([name, amount]) => ({ name, amount: roundReportCurrency(amount) })),
+    byLocation: Object.keys(revenueByLocation).map((name, index) => ({
+      name,
+      amount: roundedLocationAmounts[index],
+    })),
+    byClassType: Object.keys(revenueByClassType).map((name, index) => ({
+      name,
+      amount: roundedClassTypeAmounts[index],
+    })),
     monthly: monthlyRevenueBuckets.map((bucket) => ({
       month: bucket.month,
       amount: roundReportCurrency(bucket.revenue),

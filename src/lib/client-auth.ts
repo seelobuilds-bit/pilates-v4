@@ -66,8 +66,10 @@ export async function verifyClientTokenFromRequest(
       : null
 
   if (bearerToken) {
-    const decodedBearer = verifyClientTokenValue(bearerToken)
-    if (decodedBearer) return decodedBearer
+    // An explicit bearer token is the browser's chosen identity. Never fall
+    // back to a cookie when that token is expired or invalid: doing so can
+    // silently switch accounts in embedded/in-app browser flows.
+    return verifyClientTokenValue(bearerToken)
   }
 
   return verifyClientToken(subdomain)

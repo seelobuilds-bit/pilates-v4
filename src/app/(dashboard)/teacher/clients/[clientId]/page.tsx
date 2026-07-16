@@ -33,6 +33,7 @@ import {
   Gift,
   X,
 } from "lucide-react"
+import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 
 const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 type TeacherProfileBookingMode = "existing_external" | "existing_card" | "existing_credit" | "existing_comp"
@@ -47,6 +48,7 @@ interface ClientDetail {
   classNotes: string | null
   staffNotes: string | null
   credits: number
+  creditSnapshot: ClientCreditSnapshot
   createdAt: string
   bookingsCount: number
   lastBooking: string | null
@@ -107,6 +109,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   const [loading, setLoading] = useState(true)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
+  const [creditAdjustLocationId, setCreditAdjustLocationId] = useState("")
   const [savingHealthNotes, setSavingHealthNotes] = useState(false)
   const [showBookClientModal, setShowBookClientModal] = useState(false)
   const [profileBookingMode, setProfileBookingMode] = useState<TeacherProfileBookingMode>("existing_external")
@@ -137,6 +140,12 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       if (res.ok) {
         const data = await res.json()
         setClient(data.client)
+        setCreditAdjustLocationId((current) => {
+          const snapshot = data.client?.creditSnapshot as ClientCreditSnapshot | undefined
+          if (!snapshot?.locationScoped) return ""
+          if (snapshot.locations.some((location) => location.locationId === current)) return current
+          return snapshot.locations[0]?.locationId || ""
+        })
         setMessages(data.messages || [])
         setNotes(data.notes || [])
         setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
@@ -193,12 +202,19 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   }
 
   const adjustCredits = async (delta: number) => {
+    if (client?.creditSnapshot.locationScoped && !creditAdjustLocationId) return
     setUpdatingCredits(true)
     try {
       const res = await fetch(`/api/teacher/clients/${clientId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ creditDelta: delta }),
+        body: JSON.stringify({
+          creditDelta: delta,
+          operationId: crypto.randomUUID(),
+          ...(client?.creditSnapshot.locationScoped
+            ? { locationId: creditAdjustLocationId }
+            : {}),
+        }),
       })
 
       if (!res.ok) {
@@ -206,10 +222,10 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
         throw new Error(data?.error || "Failed to update credits")
       }
 
-      const data = await res.json()
-      setClient((prev) => (prev ? { ...prev, credits: data.credits } : prev))
+      await fetchClient()
     } catch (error) {
       console.error("Failed to adjust credits:", error)
+      window.alert(error instanceof Error ? error.message : "Failed to update credits")
     } finally {
       setUpdatingCredits(false)
     }
@@ -382,6 +398,15 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       </div>
     )
   }
+
+  const selectedLocationCredits = client.creditSnapshot.locationScoped
+    ? client.creditSnapshot.locations.find(
+        (location) => location.locationId === creditAdjustLocationId
+      )?.usableCredits || 0
+    : client.creditSnapshot.totalUsableCredits
+  const creditAdjustmentUnavailable =
+    updatingCredits ||
+    (client.creditSnapshot.locationScoped && !creditAdjustLocationId)
 
   return (
     <div className="h-full min-h-0 flex flex-col">
@@ -639,7 +664,14 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
                 <div>
                   <p className="text-gray-500">Credits</p>
-                  <p className="font-medium text-gray-900">{client.credits}</p>
+                  <p className="font-medium text-gray-900">{client.creditSnapshot.totalUsableCredits}</p>
+                  {client.creditSnapshot.locationScoped ? (
+                    <div className="mt-1 space-y-0.5 text-xs text-gray-500">
+                      {client.creditSnapshot.locations.map((location) => (
+                        <p key={location.locationId}>{location.locationName}: {location.usableCredits}</p>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 <div>
                   <p className="text-gray-500">Member since</p>
@@ -660,6 +692,23 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               </div>
             )}
             <div className="mt-3 flex flex-col items-center gap-3">
+              {client.creditSnapshot.locationScoped ? (
+                <div className="w-full max-w-[240px]">
+                  <Label htmlFor="teacherCreditLocationMobile" className="text-xs text-gray-500">Credit location</Label>
+                  <Select value={creditAdjustLocationId} onValueChange={setCreditAdjustLocationId}>
+                    <SelectTrigger id="teacherCreditLocationMobile" className="mt-1 h-9">
+                      <SelectValue placeholder="Select location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {client.creditSnapshot.locations.map((location) => (
+                        <SelectItem key={location.locationId} value={location.locationId}>
+                          {location.locationName} ({location.usableCredits})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
               <div className="w-full max-w-[180px]">
                 <Label htmlFor="teacherCreditAdjustMobile" className="text-xs text-gray-500">Adjust credits by</Label>
                 <Input
@@ -675,7 +724,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               <Button
                 size="sm"
                 variant="outline"
-                disabled={updatingCredits}
+                disabled={creditAdjustmentUnavailable}
                 onClick={() => void adjustCredits(Math.max(1, parseInt(creditAdjustAmount, 10) || 1))}
               >
                 Add
@@ -683,7 +732,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               <Button
                 size="sm"
                 variant="outline"
-                disabled={updatingCredits || client.credits <= 0}
+                disabled={creditAdjustmentUnavailable || selectedLocationCredits <= 0}
                 onClick={() => void adjustCredits(-Math.max(1, parseInt(creditAdjustAmount, 10) || 1))}
               >
                 Remove
@@ -897,9 +946,33 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 </div>
                 <div>
                   <Label className="text-xs text-gray-500">Credits</Label>
-                  <p>{client.credits}</p>
+                  <p>{client.creditSnapshot.totalUsableCredits}</p>
+                  {client.creditSnapshot.locationScoped ? (
+                    <div className="mt-1 space-y-0.5 text-xs text-gray-500">
+                      {client.creditSnapshot.locations.map((location) => (
+                        <p key={location.locationId}>{location.locationName}: {location.usableCredits}</p>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="space-y-3 pt-2">
+                  {client.creditSnapshot.locationScoped ? (
+                    <div>
+                      <Label htmlFor="teacherCreditLocationDesktop" className="text-xs text-gray-500">Credit location</Label>
+                      <Select value={creditAdjustLocationId} onValueChange={setCreditAdjustLocationId}>
+                        <SelectTrigger id="teacherCreditLocationDesktop" className="mt-1">
+                          <SelectValue placeholder="Select location" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {client.creditSnapshot.locations.map((location) => (
+                            <SelectItem key={location.locationId} value={location.locationId}>
+                              {location.locationName} ({location.usableCredits})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
                   <div>
                     <Label htmlFor="teacherCreditAdjustDesktop" className="text-xs text-gray-500">Adjust credits by</Label>
                     <Input
@@ -916,7 +989,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                       size="sm"
                       variant="outline"
                       className="flex-1"
-                      disabled={updatingCredits}
+                      disabled={creditAdjustmentUnavailable}
                       onClick={() => void adjustCredits(Math.max(1, parseInt(creditAdjustAmount, 10) || 1))}
                     >
                       Add
@@ -925,7 +998,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                       size="sm"
                       variant="outline"
                       className="flex-1"
-                      disabled={updatingCredits || client.credits <= 0}
+                      disabled={creditAdjustmentUnavailable || selectedLocationCredits <= 0}
                       onClick={() => void adjustCredits(-Math.max(1, parseInt(creditAdjustAmount, 10) || 1))}
                     >
                       Remove

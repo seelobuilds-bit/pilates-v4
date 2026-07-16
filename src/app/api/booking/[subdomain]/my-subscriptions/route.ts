@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { getMembershipIntervalEnd, readMembershipPauseState } from "@/lib/client-booking-plans"
@@ -11,6 +11,7 @@ import {
 } from "@/lib/stripe-payment-processor"
 import { resolveMembershipRemainingCredits } from "./membership-credit-projection"
 import { creditGrantPaymentEligibilityWhere } from "@/lib/location-scoped-credits"
+import { privateJson } from "@/lib/private-api-response"
 
 function wasPlanRevokedForFullRefund(metadata: unknown) {
   return Boolean(
@@ -33,16 +34,16 @@ export async function GET(
     })
 
     if (!studio) {
-      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+      return privateJson({ error: "Studio not found" }, { status: 404 })
     }
 
     const decoded = await verifyClientTokenFromRequest(request, subdomain)
     if (!decoded) {
-      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+      return privateJson({ error: "Not authenticated" }, { status: 401 })
     }
 
     if (decoded.studioId !== studio.id) {
-      return NextResponse.json({ error: "Invalid token" }, { status: 401 })
+      return privateJson({ error: "Invalid token" }, { status: 401 })
     }
 
     const client = await db.client.findUnique({
@@ -50,7 +51,7 @@ export async function GET(
     })
 
     if (!client) {
-      return NextResponse.json({ error: "Client not found" }, { status: 404 })
+      return privateJson({ error: "Client not found" }, { status: 404 })
     }
 
     const stripeAccountRecords = studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
@@ -422,9 +423,9 @@ export async function GET(
       })
     )
 
-    return NextResponse.json({ subscriptions, bookingPlans: bookingPlansWithReservations })
+    return privateJson({ subscriptions, bookingPlans: bookingPlansWithReservations })
   } catch (error) {
     console.error("Failed to fetch subscriptions:", error)
-    return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 })
+    return privateJson({ error: "Failed to fetch subscriptions" }, { status: 500 })
   }
 }

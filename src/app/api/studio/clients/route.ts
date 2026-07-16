@@ -1,13 +1,33 @@
 import { NextRequest, NextResponse } from "next/server"
-import { Prisma } from "@prisma/client"
+import { randomUUID } from "node:crypto"
+import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import bcrypt from "bcryptjs"
 import { marketingConsentCreateData } from "@/lib/marketing/consent"
 import {
+  getClientCreditSummary,
   getClientCreditSummaries,
+  incrementClientCredit,
   type ClientCreditSummary,
 } from "@/lib/location-scoped-credits"
+import {
+  clientCreditResponseFields,
+  createClientCreditSnapshot,
+} from "@/lib/client-credit-snapshot"
+import { privateJson } from "@/lib/private-api-response"
+import {
+  parseManualCreditOperationId,
+  runSerializableManualCreditTransaction,
+} from "@/lib/manual-credit-adjustment"
+
+function parseStartingCredits(value: unknown) {
+  const parsed = Number(value ?? 0)
+  if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 0 || parsed > 500) {
+    return null
+  }
+  return parsed
+}
 
 export async function GET() {
   const session = await getSession()
@@ -98,7 +118,7 @@ export async function GET() {
     }
   }
 
-  return NextResponse.json(
+  return privateJson(
     clients.map((client) => {
       const creditSummary = creditSummaries.get(client.id) || {
         locationScoped: locationScopedCreditsEnabled,
@@ -125,6 +145,7 @@ export async function GET() {
 
       return {
         ...clientFields,
+        creditSnapshot: createClientCreditSnapshot(creditSummary),
         credits: creditSummary.total,
         locationScopedCreditsEnabled,
         creditBalances,
@@ -155,6 +176,46 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { email, firstName, lastName, phone, credits } = body
     const parsedPhone = typeof phone === "string" ? phone.trim() : null
+    const startingCredits = parseStartingCredits(credits)
+    if (startingCredits === null) {
+      return NextResponse.json({ error: "Enter a valid starting credit amount" }, { status: 400 })
+    }
+
+    const studio = await db.studio.findUnique({
+      where: { id: session.user.studioId },
+      select: { id: true, locationScopedCreditsEnabled: true },
+    })
+    if (!studio) {
+      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+
+    const requestedLocationId =
+      typeof body.locationId === "string" ? body.locationId.trim() || null : null
+    let location: { id: string; name: string } | null = null
+    if (startingCredits > 0 && studio.locationScopedCreditsEnabled) {
+      if (!requestedLocationId) {
+        return NextResponse.json({ error: "Location is required for starting credits" }, { status: 400 })
+      }
+      location = await db.location.findFirst({
+        where: { id: requestedLocationId, studioId: studio.id, isActive: true },
+        select: { id: true, name: true },
+      })
+      if (!location) {
+        return NextResponse.json({ error: "Location not found" }, { status: 404 })
+      }
+    } else if (startingCredits > 0 && requestedLocationId) {
+      return NextResponse.json(
+        { error: "Location credits are not enabled for this studio" },
+        { status: 400 }
+      )
+    }
+
+    const suppliedOperationId = body.operationId
+    const parsedOperationId = parseManualCreditOperationId(suppliedOperationId)
+    if (suppliedOperationId !== undefined && !parsedOperationId) {
+      return NextResponse.json({ error: "Invalid manual credit operation id" }, { status: 400 })
+    }
+    const operationId = parsedOperationId || randomUUID()
 
     // Check if client already exists at this studio
     const existingClient = await db.client.findFirst({
@@ -171,27 +232,72 @@ export async function POST(request: NextRequest) {
     // Create a temporary password
     const tempPassword = await bcrypt.hash("client123", 10)
 
-    const client = await db.client.create({
-      data: {
-        email,
-        firstName,
-        lastName,
-        phone: parsedPhone || null,
-        credits: credits || 0,
-        password: tempPassword,
-        ...marketingConsentCreateData({
-          emailOptIn: body.marketingEmailOptIn,
-          smsOptIn: body.marketingSmsOptIn,
-          phone: parsedPhone,
-          source: "OWNER",
-        }),
-        studioId: session.user.studioId
+    const result = await runSerializableManualCreditTransaction(async (tx) => {
+      const client = await tx.client.create({
+        data: {
+          email,
+          firstName,
+          lastName,
+          phone: parsedPhone || null,
+          credits: 0,
+          password: tempPassword,
+          ...marketingConsentCreateData({
+            emailOptIn: body.marketingEmailOptIn,
+            smsOptIn: body.marketingSmsOptIn,
+            phone: parsedPhone,
+            source: "OWNER",
+          }),
+          studioId: studio.id,
+        },
+      })
+
+      if (startingCredits > 0) {
+        const metadata: Prisma.InputJsonObject = {
+          manualCreditOperationId: operationId,
+          requestedDelta: startingCredits,
+          adjustedByUserId: session.user.id,
+          adjustedByRole: session.user.role,
+          initialClientCredit: true,
+          ...(location ? { locationName: location.name } : {}),
+        }
+        await incrementClientCredit(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: location?.id,
+          amount: startingCredits,
+          reconcileFastBalanceWithGrants: true,
+          ledger: {
+            reason: `Initial manual credit allocation: +${startingCredits}${location ? ` ${location.name}` : ""}`,
+            source: "studio_initial_manual_credit",
+            metadata,
+          },
+          grant: {
+            kind: ClientCreditGrantKind.MANUAL,
+            title: location
+              ? `Initial ${location.name} credit allocation`
+              : "Initial credit allocation",
+            metadata,
+          },
+        })
       }
+
+      const snapshot = createClientCreditSnapshot(
+        await getClientCreditSummary(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+        })
+      )
+      return { ...client, ...clientCreditResponseFields(snapshot) }
     })
 
-    return NextResponse.json(client)
+    return privateJson(result)
   } catch (error) {
     console.error("Failed to create client:", error)
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "Client with this email already exists" }, { status: 400 })
+    }
     return NextResponse.json({ error: "Failed to create client" }, { status: 500 })
   }
 }

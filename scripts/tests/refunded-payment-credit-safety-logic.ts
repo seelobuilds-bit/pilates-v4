@@ -11,19 +11,30 @@ import {
 import { syncPaymentBackedClientPlanInTransaction } from "../../src/lib/payment-refund-service"
 
 assert.deepEqual(creditGrantPaymentEligibilityWhere(), {
-  OR: [
-    { paymentId: null },
+  AND: [
     {
-      payment: {
-        is: {
-          status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] },
-          refunds: {
-            none: {
-              status: { in: ["REQUESTING", "PENDING", "REQUIRES_ACTION"] },
+      OR: [
+        { kind: { not: "REFUND" } },
+        { paymentId: { not: null } },
+        { clientBookingPlanId: { not: null } },
+      ],
+    },
+    {
+      OR: [
+        { paymentId: null },
+        {
+          payment: {
+            is: {
+              status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] },
+              refunds: {
+                none: {
+                  status: { in: ["REQUESTING", "PENDING", "REQUIRES_ACTION"] },
+                },
+              },
             },
           },
         },
-      },
+      ],
     },
   ],
 })
@@ -931,16 +942,17 @@ function testRefundSafetyWiring() {
     classReplacementStart,
     classReplacementEnd
   )
-  assert.doesNotMatch(
+  assert.match(
     classReplacement,
-    /ledger:[\s\S]*paymentId:/,
-    "a studio-issued replacement credit must not inherit the refunded purchase relation"
+    /paymentId: booking\.paymentId/,
+    "a studio-issued replacement credit must remain linked to the exact purchase"
   )
   assert.match(
     classReplacement,
-    /originalPaymentId: booking\.paymentId[\s\S]*independentReplacementCredit: true/,
-    "the original payment should remain available as audit-only metadata"
+    /originalPaymentId: booking\.paymentId[\s\S]*paymentLinkedCompensation: true/,
+    "a later full cash refund must make the linked replacement credit ineligible"
   )
+  assert.doesNotMatch(classReplacement, /independentReplacementCredit: true/)
 
   assert.match(
     futureReservationCleanupSource,

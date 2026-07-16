@@ -29,6 +29,7 @@ import {
   syncPaymentBackedClientPlan,
 } from "@/lib/payment-refund-service"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { finalizeBookingPaymentSettlement } from "@/lib/booking-payment-settlement"
 
 function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
@@ -430,6 +431,171 @@ export async function POST(
         // transactional, so a sync failure cannot leave a newly active orphan.
         console.error("[BOOKING] Failed to sync client booking plan:", planError)
       }
+    }
+
+    if (payment.bookingSettlementPlan) {
+      const settlement = await finalizeBookingPaymentSettlement({
+        paymentId: payment.id,
+        provider: {
+          paymentIntentId: paymentIntent.id,
+          status: paymentIntent.status,
+          amountMinor: paymentIntent.amount,
+          amountReceivedMinor: paymentIntent.amount_received,
+          currency: paymentIntent.currency,
+          chargeId: latestChargeId,
+          processor: runtime.processor,
+          accountScopeId,
+          settlementPlanHash:
+            paymentIntent.metadata?.bookingSettlementPlanHash || null,
+          paymentMethodId: stripePaymentMethodId,
+          customerId: stripeCustomerId,
+        },
+      })
+
+      if (
+        settlement.kind === "PARTIAL_SETTLEMENT_CONFLICT" ||
+        settlement.kind === "PAYMENT_STATE_CONFLICT"
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              settlement.kind === "PARTIAL_SETTLEMENT_CONFLICT"
+                ? "This payment has only part of its expected booking set. No seats or refunds were changed; the studio must review it."
+                : "This payment has conflicting booking or refund records. No new booking or refund was created.",
+            code: settlement.kind,
+          },
+          { status: 409 }
+        )
+      }
+
+      if (
+        settlement.kind === "ROLLBACK" ||
+        settlement.kind === "ROLLBACK_RETRY_REQUIRED"
+      ) {
+        const messageByReason: Record<string, string> = {
+          DUPLICATE: "You have already booked this class",
+          FULL: "Class is full",
+          CLAIM_INVALID: "Waitlist claim is no longer available",
+          INTRO_INELIGIBLE:
+            "Sorry, intro offers are only available for your first booking.",
+          STARTED: "This class has already started",
+          NOT_FOUND: "Class not found",
+          EXISTING_CREDIT_UNAVAILABLE:
+            "A class credit selected at checkout is no longer available, so no places were booked",
+          RENEWAL_PAYMENT_IDENTITY_MISSING:
+            "Stripe did not return the saved-payment details required for this plan, so no places were booked",
+        }
+        const domainMessage =
+          messageByReason[settlement.reason] || "The complete booking could not be created"
+        if (settlement.kind === "ROLLBACK_RETRY_REQUIRED") {
+          console.error("[BOOKING] Planned settlement rollback needs retry", {
+            paymentId: payment.id,
+            paymentRefundId: settlement.refundAttemptId,
+            reason: settlement.reason,
+            error: settlement.error,
+          })
+          return NextResponse.json(
+            {
+              error: `${domainMessage}. The refund is recorded but still needs Stripe confirmation.`,
+              code: "ROLLBACK_REFUND_RETRY_REQUIRED",
+              refundStatus: "REQUESTING",
+            },
+            { status: 502 }
+          )
+        }
+        const refundMessage =
+          settlement.refundStatus === "SUCCEEDED"
+            ? "The payment has been refunded."
+            : settlement.refundStatus === "PENDING" ||
+                settlement.refundStatus === "REQUESTING"
+              ? "The refund is pending with Stripe."
+              : "The refund requires studio attention."
+        return NextResponse.json(
+          {
+            error: `${domainMessage}. ${refundMessage}`,
+            code: "BOOKING_SETTLEMENT_ROLLED_BACK",
+            refundStatus: settlement.refundStatus,
+          },
+          { status: settlement.reason === "NOT_FOUND" ? 404 : 400 }
+        )
+      }
+
+      const booking = settlement.booking
+      await syncPaymentBackedPlanForBooking(booking, settlement.creditGrantId)
+
+      if (settlement.kind === "BOOKED") {
+        const trackingCode = paymentIntent.metadata?.trackingCode || null
+        if (trackingCode) {
+          const forwardedFor =
+            request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || ""
+          const userAgent = request.headers.get("user-agent") || ""
+          const fingerprint = `${forwardedFor}|${userAgent}|${payment.id}`
+          void trackSocialLinkConversion({
+            studioId: studio.id,
+            trackingCode,
+            bookingId: booking.id,
+            revenue: paymentAmount,
+            fingerprint,
+          }).catch((trackingError) => {
+            console.error("[BOOKING] Failed to track social conversion:", trackingError)
+          })
+        }
+
+        try {
+          await sendBookingConfirmationEmail({
+            studioId: studio.id,
+            studioName: studio.name,
+            clientEmail: booking.client.email,
+            clientName: booking.client.firstName,
+            booking: {
+              bookingId: booking.id,
+              className: booking.classSession.classType.name,
+              teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+              locationName: booking.classSession.location.name,
+              locationAddress: booking.classSession.location.address || undefined,
+              startTime: booking.classSession.startTime,
+              endTime: booking.classSession.endTime,
+              timeZone:
+                booking.classSession.timezone ||
+                booking.classSession.location.timezone ||
+                undefined,
+              amount: paymentAmount,
+              status: booking.status,
+            },
+            manageBookingUrl: buildStudioAccountUrl({
+              subdomain,
+              requestOrigin: request.nextUrl.origin,
+            }),
+          })
+        } catch (emailError) {
+          console.error("[BOOKING] Failed to send planned booking confirmation:", emailError)
+        }
+
+        for (const bookedSeat of settlement.bookings) {
+          void scheduleAutomationJobsForBookingCreated(bookedSeat.id).catch(
+            (automationError) => {
+              console.error(
+                "[BOOKING] Failed to schedule planned booking automation jobs:",
+                automationError
+              )
+            }
+          )
+        }
+      }
+
+      return NextResponse.json({
+        success: true,
+        booking: {
+          id: booking.id,
+          ids: settlement.bookings.map((bookedSeat) => bookedSeat.id),
+          quantity: settlement.bookings.length,
+          className: booking.classSession.classType.name,
+          date: booking.classSession.startTime,
+          location: booking.classSession.location.name,
+          teacher: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+          price: paymentAmount,
+        },
+      })
     }
 
     let decision

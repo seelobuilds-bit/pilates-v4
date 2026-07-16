@@ -107,6 +107,11 @@ async function runBehavioralChecks() {
               locationId: "enniskillen",
               _sum: { remainingCredits: 3 },
             },
+            {
+              clientId: "client_1",
+              locationId: "legacy_location",
+              _sum: { remainingCredits: 4 },
+            },
           ]
         }
         return [
@@ -148,6 +153,12 @@ async function runBehavioralChecks() {
         },
       ],
     },
+    location: {
+      findMany: async () => [
+        { id: "donegal", name: "Donegal" },
+        { id: "enniskillen", name: "Enniskillen" },
+      ],
+    },
     client: {},
     clientCreditLedger: {},
     clientBookingPlan: {},
@@ -164,12 +175,12 @@ async function runBehavioralChecks() {
   )
   assert.deepEqual(summaries.get("client_1"), {
     locationScoped: true,
-    total: 5,
+    total: 3,
     balances: [
+      { locationId: "donegal", locationName: "Donegal", credits: 0 },
       { locationId: "enniskillen", locationName: "Enniskillen", credits: 3 },
-      { locationId: "legacy_location", locationName: "Legacy Location", credits: 2 },
     ],
-  })
+  }, "inactive locations must not inflate usable totals or current location displays")
   assert.deepEqual(
     (activeWhere as {
       AND: Array<{ paymentId?: { notIn?: string[] } }>

@@ -29,14 +29,13 @@ export function roundReportCurrency(amount: number) {
 
 /**
  * Round chart buckets to currency precision without letting the displayed
- * bucket sum drift from the rounded aggregate. Revenue is non-negative, so a
- * largest-remainder allocation can distribute the aggregate's remaining cents
- * deterministically across the buckets with the largest fractional cents.
+ * bucket sum drift from the rounded aggregate. Signed buckets are supported so
+ * an explicitly unattributed refund can still reconcile to the headline.
  */
 export function roundReportCurrencyBucketsToAggregate(values: number[]) {
   if (values.length === 0) return []
 
-  const exactMinor = values.map((value) => Math.max(0, value) * 100)
+  const exactMinor = values.map((value) => value * 100)
   const roundedMinor = exactMinor.map((value) => Math.floor(value + 1e-9))
   const targetMinor = Math.round(
     exactMinor.reduce((sum, value) => sum + value, 0)

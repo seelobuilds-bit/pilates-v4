@@ -139,6 +139,54 @@ export function resolveStripeCurrencyFromStudio(
   return requestedCurrency
 }
 
+function normalizeKnownCurrencyCode(value: string | null | undefined) {
+  const normalized = value?.trim().toLowerCase()
+  return normalized || null
+}
+
+/**
+ * Resolve a currency only from durable payment or studio routing data. Unlike
+ * normalizeCurrencyCode, this deliberately returns null when no currency is
+ * configured so cancellation/refund messaging cannot silently become USD.
+ * A recorded Payment is authoritative even if the studio routing later
+ * changes; otherwise a location account takes precedence over studio default.
+ */
+export function resolveKnownStripeCurrencyFromStudio(
+  studio: StudioStripeRoutingSource,
+  options: {
+    locationId?: string | null
+    paymentCurrency?: string | null
+  } = {}
+) {
+  const paymentCurrency = normalizeKnownCurrencyCode(options.paymentCurrency)
+  if (paymentCurrency) return paymentCurrency
+
+  const studioCurrency = normalizeKnownCurrencyCode(studio.stripeCurrency)
+  const accounts = (studio.stripeAccounts || []).filter(
+    (account) => account.disabledAt == null && account.status !== "DISABLED"
+  )
+
+  if (studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled && accounts.length > 0) {
+    const locationMatch = options.locationId
+      ? accounts.find((account) => account.locationId === options.locationId)
+      : null
+    const locationCurrency = normalizeKnownCurrencyCode(locationMatch?.currency)
+    if (locationCurrency) return locationCurrency
+
+    const currencyMatch = studioCurrency
+      ? accounts.find(
+          (account) => normalizeKnownCurrencyCode(account.currency) === studioCurrency
+        )
+      : null
+    const selectedAccount =
+      currencyMatch || accounts.find((account) => account.isDefault) || accounts[0]
+    const accountCurrency = normalizeKnownCurrencyCode(selectedAccount?.currency)
+    if (accountCurrency) return accountCurrency
+  }
+
+  return studioCurrency
+}
+
 export async function resolveStudioStripeAccount(
   studioId: string,
   options: { locationId?: string | null; currency?: string | null } = {}

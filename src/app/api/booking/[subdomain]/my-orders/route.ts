@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
-import { verifyClientToken } from "@/lib/client-auth"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { privateJson } from "@/lib/private-api-response"
 
 export async function GET(
   request: NextRequest,
@@ -14,16 +15,16 @@ export async function GET(
     })
 
     if (!studio) {
-      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+      return privateJson({ error: "Studio not found" }, { status: 404 })
     }
 
-    const decoded = await verifyClientToken(subdomain)
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
     if (!decoded) {
-      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+      return privateJson({ error: "Not authenticated" }, { status: 401 })
     }
 
     if (decoded.studioId !== studio.id) {
-      return NextResponse.json({ error: "Invalid token" }, { status: 401 })
+      return privateJson({ error: "Invalid token" }, { status: 401 })
     }
 
     const client = await db.client.findUnique({
@@ -31,7 +32,7 @@ export async function GET(
     })
 
     if (!client) {
-      return NextResponse.json({ error: "Client not found" }, { status: 404 })
+      return privateJson({ error: "Client not found" }, { status: 404 })
     }
 
     // Get client's merch orders
@@ -68,13 +69,12 @@ export async function GET(
       })),
     }))
 
-    return NextResponse.json({ orders: formattedOrders })
+    return privateJson({ orders: formattedOrders })
   } catch (error) {
     console.error("Failed to fetch orders:", error)
-    return NextResponse.json({ error: "Failed to fetch orders" }, { status: 500 })
+    return privateJson({ error: "Failed to fetch orders" }, { status: 500 })
   }
 }
-
 
 
 

@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import {
+  clientCreditResponseFields,
+  createClientCreditSnapshot,
+} from "@/lib/client-credit-snapshot"
+import { privateJson } from "@/lib/private-api-response"
 
 export async function GET(request: NextRequest) {
   try {
@@ -37,7 +43,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: "Unauthorized for studio" }, { status: 401 })
       }
 
-      return NextResponse.json({
+      return privateJson({
         id: user.id,
         role: decoded.role,
         email: user.email,
@@ -56,7 +62,6 @@ export async function GET(request: NextRequest) {
         firstName: true,
         lastName: true,
         studioId: true,
-        credits: true,
       },
     })
 
@@ -64,14 +69,22 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Client not found" }, { status: 401 })
     }
 
-    return NextResponse.json({
+    const creditSnapshot = createClientCreditSnapshot(
+      await getClientCreditSummary(db, {
+        studio,
+        studioId: studio.id,
+        clientId: client.id,
+      })
+    )
+
+    return privateJson({
       id: client.id,
       role: "CLIENT",
       email: client.email,
       firstName: client.firstName,
       lastName: client.lastName,
       clientId: client.id,
-      credits: client.credits,
+      ...clientCreditResponseFields(creditSnapshot),
       studio: studioSummary,
     })
   } catch (error) {

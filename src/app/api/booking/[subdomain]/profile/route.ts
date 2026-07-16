@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { verifyClientToken } from "@/lib/client-auth"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { resyncClientBirthdayAutomationJobs } from "@/lib/automation-jobs"
 import { marketingConsentUpdateData } from "@/lib/marketing/consent"
+import { privateJson } from "@/lib/private-api-response"
 
 function parseOptionalBirthday(value: unknown, fallback: Date | null) {
   if (value === undefined) return fallback
@@ -26,13 +27,19 @@ export async function PUT(
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const decoded = await verifyClientToken(subdomain)
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
     if (!decoded) {
-      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+      return privateJson(
+        { error: "Your session has expired. Please sign in again.", code: "CLIENT_SESSION_INVALID" },
+        { status: 401 }
+      )
     }
 
     if (decoded.studioId !== studio.id) {
-      return NextResponse.json({ error: "Invalid token" }, { status: 401 })
+      return privateJson(
+        { error: "Your session has expired. Please sign in again.", code: "CLIENT_SESSION_INVALID" },
+        { status: 401 }
+      )
     }
 
     const client = await db.client.findUnique({
@@ -79,7 +86,7 @@ export async function PUT(
       })
     }
 
-    return NextResponse.json(updatedClient)
+    return privateJson(updatedClient)
   } catch (error) {
     console.error("Failed to update profile:", error)
     return NextResponse.json({ error: "Failed to update profile" }, { status: 500 })

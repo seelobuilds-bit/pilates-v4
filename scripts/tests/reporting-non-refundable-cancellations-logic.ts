@@ -89,6 +89,39 @@ assert.equal(march2?.lateCancellationRevenueKept, 40.5)
 assert.equal(march3?.lateCancellationCount, 0)
 assert.equal(march3?.lateCancellationRevenueKept, 0)
 
+const londonSeries = buildStudioReportSeries({
+  bookings: [],
+  storeOrders: [],
+  standalonePayments: [
+    {
+      id: "payment-after-utc-midnight",
+      amount: 1_000,
+      currency: "gbp",
+      status: "SUCCEEDED",
+      refundedAmount: 0,
+      description: "Late evening payment",
+      createdAt: new Date("2026-07-01T23:30:00.000Z"),
+    },
+  ],
+  classSessions: [],
+  studioClients: [],
+  cancelledBookingsInPeriod: [],
+  startDate: new Date("2026-06-30T23:00:00.000Z"),
+  reportEndDate: new Date("2026-07-02T23:00:00.000Z"),
+  timeZone: "Europe/London",
+})
+assert.deepEqual(
+  londonSeries.map((point) => point.date),
+  ["2026-07-01", "2026-07-02"],
+  "full report series must create buckets in the studio timezone"
+)
+assert.equal(londonSeries[0]?.revenue, 0)
+assert.equal(
+  londonSeries[1]?.revenue,
+  10,
+  "a payment after UTC midnight must land on its Europe/London calendar day"
+)
+
 const drilldownData = {
   bookings: [],
   storeOrders: [],

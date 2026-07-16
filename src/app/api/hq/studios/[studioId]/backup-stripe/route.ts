@@ -4,10 +4,21 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import {
   getBackupStripeConfiguration,
+  getStripeRequestOptions,
+  getStripeRuntime,
   isBackupStripeMasterEnabled,
   STRIPE_PROCESSOR_BACKUP,
   verifyStripeProcessorCanCharge,
 } from "@/lib/stripe-payment-processor"
+import {
+  classifyBackupSubscriptionForFailback,
+  isExactStripeSubscriptionId,
+} from "@/lib/backup-stripe-failback"
+import {
+  resolveExpectedBackupWalletDomains,
+  summarizeStripeWalletDomains,
+  type StripeWalletDomainStatus,
+} from "@/lib/stripe-wallet-readiness"
 
 type BackupStripeStudio = {
   id: string
@@ -19,6 +30,121 @@ type BackupStripeStudio = {
 type AccountVerification = {
   accountVerified: boolean
   accountVerificationError: string | null
+}
+
+type WalletVerification = {
+  checked: boolean
+  ready: boolean
+  domains: StripeWalletDomainStatus[]
+  missingDomains: string[]
+  inactiveApplePayDomains: string[]
+  error: string | null
+}
+
+type ProviderManagedBackupPlan = {
+  id: string
+  studioId: string
+  clientId: string
+  stripeSubscriptionId: string | null
+  stripeConnectedAccountId: string | null
+}
+
+type VerifiedTerminalBackupPlan = {
+  id: string
+  stripeSubscriptionId: string
+  stripeConnectedAccountId: string | null
+}
+
+function providerPlanFingerprint(plan: VerifiedTerminalBackupPlan) {
+  return `${plan.id}:${plan.stripeSubscriptionId}:${plan.stripeConnectedAccountId || "direct"}`
+}
+
+async function inspectProviderManagedBackupPlans(studioId: string) {
+  const plans = await db.clientBookingPlan.findMany({
+    where: {
+      studioId,
+      stripeProcessor: STRIPE_PROCESSOR_BACKUP,
+      kind: { in: ["PACK", "MEMBERSHIP"] },
+      stripeSubscriptionId: { not: null },
+    },
+    select: {
+      id: true,
+      studioId: true,
+      clientId: true,
+      stripeSubscriptionId: true,
+      stripeConnectedAccountId: true,
+    },
+    orderBy: { id: "asc" },
+  })
+
+  const terminalPlans: VerifiedTerminalBackupPlan[] = []
+  let livePlans = 0
+  let unverifiablePlans = 0
+
+  for (const plan of plans satisfies ProviderManagedBackupPlan[]) {
+    if (!isExactStripeSubscriptionId(plan.stripeSubscriptionId)) {
+      unverifiablePlans += 1
+      continue
+    }
+
+    try {
+      const runtime = getStripeRuntime(
+        STRIPE_PROCESSOR_BACKUP,
+        plan.stripeConnectedAccountId
+      )
+      if (
+        runtime.processor !== STRIPE_PROCESSOR_BACKUP ||
+        (plan.stripeConnectedAccountId &&
+          runtime.accountScopeId !== plan.stripeConnectedAccountId)
+      ) {
+        unverifiablePlans += 1
+        continue
+      }
+
+      const subscription = await runtime.stripe.subscriptions.retrieve(
+        plan.stripeSubscriptionId,
+        getStripeRequestOptions(runtime)
+      )
+      if (
+        subscription.id !== plan.stripeSubscriptionId ||
+        (subscription.metadata?.bookingPlanId &&
+          subscription.metadata.bookingPlanId !== plan.id) ||
+        (subscription.metadata?.studioId &&
+          subscription.metadata.studioId !== plan.studioId) ||
+        (subscription.metadata?.clientId &&
+          subscription.metadata.clientId !== plan.clientId)
+      ) {
+        unverifiablePlans += 1
+        continue
+      }
+
+      const state = classifyBackupSubscriptionForFailback(subscription)
+      if (!state.terminal) {
+        livePlans += 1
+        continue
+      }
+
+      terminalPlans.push({
+        id: plan.id,
+        stripeSubscriptionId: plan.stripeSubscriptionId,
+        stripeConnectedAccountId: plan.stripeConnectedAccountId,
+      })
+    } catch (error) {
+      console.warn("[HQ_BACKUP_STRIPE] Unable to verify backup subscription for failback", {
+        studioId,
+        planId: plan.id,
+        error: error instanceof Error ? error.message : "Unknown Stripe error",
+      })
+      unverifiablePlans += 1
+    }
+  }
+
+  return {
+    inspectedPlans: plans.length,
+    terminalPlans,
+    livePlans,
+    unverifiablePlans,
+  }
 }
 
 async function verifyConfiguredBackupAccount(): Promise<AccountVerification> {
@@ -39,7 +165,68 @@ async function verifyConfiguredBackupAccount(): Promise<AccountVerification> {
   }
 }
 
-function buildControlStatus(studio: BackupStripeStudio, verification: AccountVerification) {
+async function verifyConfiguredWalletDomains(
+  requestOrigin: string | null | undefined
+): Promise<WalletVerification> {
+  const expectedDomains = resolveExpectedBackupWalletDomains(requestOrigin)
+  const configuration = getBackupStripeConfiguration()
+  if (!configuration.chargeReady || expectedDomains.length === 0) {
+    return {
+      checked: false,
+      ready: false,
+      domains: [],
+      missingDomains: expectedDomains,
+      inactiveApplePayDomains: [],
+      error:
+        expectedDomains.length === 0
+          ? "No backup Stripe payment-method domains are configured."
+          : null,
+    }
+  }
+
+  try {
+    const runtime = getStripeRuntime(
+      STRIPE_PROCESSOR_BACKUP,
+      configuration.accountId
+    )
+    const registered = await Promise.all(
+      expectedDomains.map(async (domain) => {
+        const response = await runtime.stripe.paymentMethodDomains.list(
+          { domain_name: domain, limit: 1 },
+          getStripeRequestOptions(runtime)
+        )
+        return response.data
+      })
+    )
+    const summary = summarizeStripeWalletDomains(
+      expectedDomains,
+      registered.flat()
+    )
+    return {
+      checked: true,
+      ...summary,
+      error: null,
+    }
+  } catch (error) {
+    console.warn("[HQ_BACKUP_STRIPE] Unable to verify wallet domains", {
+      error: error instanceof Error ? error.message : "Unknown Stripe error",
+    })
+    return {
+      checked: false,
+      ready: false,
+      domains: [],
+      missingDomains: expectedDomains,
+      inactiveApplePayDomains: [],
+      error: "Unable to verify Apple Pay domains in the backup Stripe account.",
+    }
+  }
+}
+
+function buildControlStatus(
+  studio: BackupStripeStudio,
+  verification: AccountVerification,
+  walletVerification: WalletVerification
+) {
   const configuration = getBackupStripeConfiguration()
   const masterEnabled = isBackupStripeMasterEnabled()
   const blockingReasons = [
@@ -50,6 +237,19 @@ function buildControlStatus(studio: BackupStripeStudio, verification: AccountVer
     ...configuration.chargeErrors,
     ...(verification.accountVerificationError
       ? [verification.accountVerificationError]
+      : []),
+  ]
+  const walletWarnings = [
+    ...(walletVerification.error ? [walletVerification.error] : []),
+    ...(walletVerification.missingDomains.length > 0
+      ? [
+          `Register these domains in the backup Stripe account to show Apple Pay: ${walletVerification.missingDomains.join(", ")}.`,
+        ]
+      : []),
+    ...(walletVerification.inactiveApplePayDomains.length > 0
+      ? [
+          `Apple Pay is inactive for: ${walletVerification.inactiveApplePayDomains.join(", ")}.`,
+        ]
       : []),
   ]
 
@@ -72,6 +272,8 @@ function buildControlStatus(studio: BackupStripeStudio, verification: AccountVer
       ? configuration.accountId.slice(-4)
       : null,
     blockingReasons,
+    wallet: walletVerification,
+    walletWarnings,
   }
 }
 
@@ -95,7 +297,7 @@ function noStoreJson(body: unknown, init?: { status?: number }) {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ studioId: string }> }
 ) {
   const session = await getSession()
@@ -110,7 +312,12 @@ export async function GET(
   }
 
   const verification = await verifyConfiguredBackupAccount()
-  return noStoreJson(buildControlStatus(studio, verification))
+  const walletVerification = await verifyConfiguredWalletDomains(
+    request.nextUrl.origin
+  )
+  return noStoreJson(
+    buildControlStatus(studio, verification, walletVerification)
+  )
 }
 
 export async function PATCH(
@@ -178,15 +385,46 @@ export async function PATCH(
     }
   }
 
+  const providerInspection = enabled
+    ? null
+    : await inspectProviderManagedBackupPlans(studio.id)
+  if (
+    providerInspection &&
+    (providerInspection.livePlans > 0 || providerInspection.unverifiablePlans > 0)
+  ) {
+    return noStoreJson(
+      {
+        error:
+          providerInspection.livePlans > 0
+            ? "Backup Stripe cannot be disabled while provider-managed backup billing is still live. Cancel those subscriptions in the backup account first, then retry."
+            : "Backup Stripe cannot be disabled because provider-managed backup billing could not be verified safely.",
+        providerManagedBackupPlans: providerInspection.inspectedPlans,
+        liveProviderManagedBackupPlans: providerInspection.livePlans,
+        unverifiableProviderManagedBackupPlans: providerInspection.unverifiablePlans,
+      },
+      { status: 409 }
+    )
+  }
+
+  const verifiedTerminalPlanFingerprints = new Set(
+    (providerInspection?.terminalPlans || []).map(providerPlanFingerprint)
+  )
+
   const transition = await db.$transaction(async (tx) => {
     await tx.$queryRaw(
       Prisma.sql`SELECT id FROM "Studio" WHERE id = ${studio.id} FOR UPDATE`
     )
 
     if (!enabled) {
-      const providerManagedBackupPlans = await tx.$queryRaw<Array<{ id: string }>>(
+      const providerManagedBackupPlans = await tx.$queryRaw<
+        Array<{
+          id: string
+          stripeSubscriptionId: string
+          stripeConnectedAccountId: string | null
+        }>
+      >(
         Prisma.sql`
-          SELECT id
+          SELECT id, "stripeSubscriptionId", "stripeConnectedAccountId"
           FROM "ClientBookingPlan"
           WHERE "studioId" = ${studio.id}
             AND "stripeProcessor" = ${STRIPE_PROCESSOR_BACKUP}
@@ -196,10 +434,20 @@ export async function PATCH(
           FOR UPDATE
         `
       )
-      if (providerManagedBackupPlans.length > 0) {
+      const unsafeProviderManagedPlans = providerManagedBackupPlans.filter(
+        (plan) =>
+          !verifiedTerminalPlanFingerprints.has(
+            providerPlanFingerprint({
+              id: plan.id,
+              stripeSubscriptionId: plan.stripeSubscriptionId,
+              stripeConnectedAccountId: plan.stripeConnectedAccountId,
+            })
+          )
+      )
+      if (unsafeProviderManagedPlans.length > 0) {
         return {
           kind: "PROVIDER_BILLING_BLOCKED" as const,
-          providerManagedBackupPlans: providerManagedBackupPlans.length,
+          providerManagedBackupPlans: unsafeProviderManagedPlans.length,
         }
       }
     }
@@ -273,8 +521,11 @@ export async function PATCH(
   const verification = enabled
     ? { accountVerified: true, accountVerificationError: null }
     : await verifyConfiguredBackupAccount()
+  const walletVerification = await verifyConfiguredWalletDomains(
+    request.nextUrl.origin
+  )
   return noStoreJson({
-    ...buildControlStatus(updatedStudio, verification),
+    ...buildControlStatus(updatedStudio, verification, walletVerification),
     retiredBackupPlans,
   })
 }

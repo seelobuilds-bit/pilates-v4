@@ -147,8 +147,18 @@ for (const [label, source, pastGate] of [
   )
   assert.match(
     source,
-    /reversal\.kind === "NOT_RESTORED"[\s\S]*No credit was restored because the original credit entitlement is no longer valid/,
+    /reversal\.kind === "NOT_RESTORED"[\s\S]*No credit was restored because the original credit entitlement could not be safely verified/,
     `${label} cancellation must not claim that an invalid entitlement restored credit`
+  )
+  assert.match(
+    source,
+    /const isCreditBooking =[\s\S]*funding\.isCreditFundedBooking[\s\S]*resolveBookingCancellationOutcome\([\s\S]*isCreditBooking,/,
+    `${label} cancellation must classify legacy paidAmount/no-Payment bookings as credit-funded rather than attempting a cash refund`
+  )
+  assert.match(
+    source,
+    /const currentIsCreditBooking =[\s\S]*currentFunding\.isCreditFundedBooking[\s\S]*isCreditBooking: currentIsCreditBooking/,
+    `${label} locked execution must preserve the same legacy-credit classification as its preview`
   )
   assert.match(
     source,
@@ -166,6 +176,11 @@ assert.match(
   bookingPreview,
   /clientCreditGrant:[\s\S]*expiresAt: true[\s\S]*payment: \{ select: \{ status: true \} \}[\s\S]*getCreditNotRestoredReason[\s\S]*creditRestored:/,
   "booking preview must not promise restoration for a grant backed by an ineligible payment"
+)
+assert.match(
+  bookingPreview,
+  /funding\.kind === "LEGACY_IMPORTED_CREDIT"[\s\S]*CREDIT_FORFEITED[\s\S]*!originalCreditCannotBeRestored/,
+  "legacy paidAmount/no-Payment preview must say that no automatic credit can be restored"
 )
 assert.match(
   bookingPreview,

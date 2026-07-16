@@ -1,7 +1,21 @@
 import { NextResponse } from "next/server"
+import { randomUUID } from "node:crypto"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import {
+  clientCreditResponseFields,
+  createClientCreditSnapshot,
+} from "@/lib/client-credit-snapshot"
+import { privateJson } from "@/lib/private-api-response"
+import {
+  applyManualCreditAdjustment,
+  ManualCreditAdjustmentError,
+  parseManualCreditDelta,
+  parseManualCreditOperationId,
+  runSerializableManualCreditTransaction,
+} from "@/lib/manual-credit-adjustment"
 
 export async function GET(
   request: Request,
@@ -42,7 +56,23 @@ export async function GET(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
-    const moduleAccess = await getStudioModuleAccess(client.studioId)
+    const [moduleAccess, studio] = await Promise.all([
+      getStudioModuleAccess(client.studioId),
+      db.studio.findUnique({
+        where: { id: client.studioId },
+        select: { id: true, locationScopedCreditsEnabled: true },
+      }),
+    ])
+    if (!studio) {
+      return privateJson({ error: "Studio not found" }, { status: 404 })
+    }
+    const creditSnapshot = createClientCreditSnapshot(
+      await getClientCreditSummary(db, {
+        studio,
+        studioId: studio.id,
+        clientId: client.id,
+      })
+    )
 
     // Get booking stats for this teacher
     const bookings = await db.booking.findMany({
@@ -155,7 +185,7 @@ export async function GET(
       } : null
     }))
 
-    return NextResponse.json({
+    return privateJson({
       client: {
         id: client.id,
         firstName: client.firstName,
@@ -165,7 +195,7 @@ export async function GET(
         healthIssues: client.healthIssues,
         classNotes: client.classNotes,
         staffNotes: client.staffNotes,
-        credits: client.credits,
+        ...clientCreditResponseFields(creditSnapshot),
         createdAt: client.createdAt.toISOString(),
         bookingsCount,
         lastBooking: lastBooking?.toISOString() || null,
@@ -210,29 +240,47 @@ export async function PATCH(
     const body = await request.json()
     const rawCreditDelta = body?.creditDelta
     const hasCreditDelta = rawCreditDelta !== undefined && rawCreditDelta !== null && rawCreditDelta !== ""
-    const creditDeltaRaw = Number(rawCreditDelta)
-    const hasValidCreditDelta =
-      hasCreditDelta && Number.isFinite(creditDeltaRaw) && Number.isInteger(creditDeltaRaw) && creditDeltaRaw !== 0
+    const creditDelta = hasCreditDelta ? parseManualCreditDelta(rawCreditDelta) : null
     const hasStaffNotesField = typeof body?.staffNotes === "string"
     const hasHealthIssuesField = typeof body?.healthIssues === "string"
     const hasClassNotesField = typeof body?.classNotes === "string"
 
-    if (!hasValidCreditDelta && !hasStaffNotesField && !hasHealthIssuesField && !hasClassNotesField) {
+    if (hasCreditDelta && creditDelta === null) {
+      return NextResponse.json({ error: "Enter a valid credit amount" }, { status: 400 })
+    }
+    if (!hasCreditDelta && !hasStaffNotesField && !hasHealthIssuesField && !hasClassNotesField) {
       return NextResponse.json(
         { error: "Provide a non-zero integer creditDelta or editable note fields" },
         { status: 400 }
       )
     }
 
-    const hasBooking = await db.booking.findFirst({
-      where: {
-        clientId,
-        classSession: {
-          teacherId,
+    const teacher = await db.teacher.findUnique({
+      where: { id: teacherId },
+      select: {
+        studio: {
+          select: { id: true, locationScopedCreditsEnabled: true },
         },
       },
-      select: { id: true },
     })
+    if (!teacher) {
+      return NextResponse.json({ error: "Teacher not found" }, { status: 404 })
+    }
+
+    const [hasBooking, existingClient] = await Promise.all([
+      db.booking.findFirst({
+        where: {
+          clientId,
+          studioId: teacher.studio.id,
+          classSession: { teacherId },
+        },
+        select: { id: true },
+      }),
+      db.client.findFirst({
+        where: { id: clientId, studioId: teacher.studio.id },
+        select: { id: true },
+      }),
+    ])
 
     if (!hasBooking) {
       return NextResponse.json({
@@ -240,54 +288,90 @@ export async function PATCH(
       }, { status: 403 })
     }
 
-    const existingClient = await db.client.findUnique({
-      where: { id: clientId },
-      select: { id: true, credits: true, staffNotes: true, healthIssues: true, classNotes: true },
-    })
-
     if (!existingClient) {
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
-    const nextCredits = hasValidCreditDelta
-      ? Math.max(0, existingClient.credits + creditDeltaRaw)
-      : existingClient.credits
+    const requestedLocationId =
+      typeof body?.locationId === "string" ? body.locationId.trim() || null : null
+    let location: { id: string; name: string } | null = null
+    if (hasCreditDelta && teacher.studio.locationScopedCreditsEnabled) {
+      if (!requestedLocationId) {
+        return NextResponse.json({ error: "Location is required" }, { status: 400 })
+      }
+      location = await db.location.findFirst({
+        where: { id: requestedLocationId, studioId: teacher.studio.id },
+        select: { id: true, name: true },
+      })
+      if (!location) {
+        return NextResponse.json({ error: "Location not found" }, { status: 404 })
+      }
+    } else if (hasCreditDelta && requestedLocationId) {
+      return NextResponse.json(
+        { error: "Location credits are not enabled for this studio" },
+        { status: 400 }
+      )
+    }
 
-    const updatedClient = await db.client.update({
-      where: { id: clientId },
-      data: {
-        credits: nextCredits,
-        ...(hasStaffNotesField
-          ? {
-              staffNotes: typeof body.staffNotes === "string" ? body.staffNotes.trim() || null : null,
-            }
-          : {}),
-        ...(hasHealthIssuesField
-          ? {
-              healthIssues: typeof body.healthIssues === "string" ? body.healthIssues.trim() || null : null,
-            }
-          : {}),
-        ...(hasClassNotesField
-          ? {
-              classNotes: typeof body.classNotes === "string" ? body.classNotes.trim() || null : null,
-            }
-          : {}),
-      },
-      select: {
-        id: true,
-        credits: true,
-        staffNotes: true,
-        healthIssues: true,
-        classNotes: true,
-      },
+    const suppliedOperationId = body?.operationId
+    const parsedOperationId = parseManualCreditOperationId(suppliedOperationId)
+    if (hasCreditDelta && suppliedOperationId !== undefined && !parsedOperationId) {
+      return NextResponse.json({ error: "Invalid manual credit operation id" }, { status: 400 })
+    }
+    const operationId = parsedOperationId || randomUUID()
+
+    const updatedClient = await runSerializableManualCreditTransaction(async (tx) => {
+      const creditSummary = hasCreditDelta && creditDelta !== null
+        ? await applyManualCreditAdjustment(tx, {
+            studio: teacher.studio,
+            clientId,
+            delta: creditDelta,
+            operationId,
+            source: "teacher_manual_credit_adjustment",
+            actor: {
+              userId: session.user.id,
+              role: session.user.role,
+              teacherId,
+            },
+            location,
+          })
+        : await getClientCreditSummary(tx, {
+            studio: teacher.studio,
+            studioId: teacher.studio.id,
+            clientId,
+          })
+
+      const updated = await tx.client.update({
+        where: { id: clientId },
+        data: {
+          ...(hasStaffNotesField
+            ? { staffNotes: body.staffNotes.trim() || null }
+            : {}),
+          ...(hasHealthIssuesField
+            ? { healthIssues: body.healthIssues.trim() || null }
+            : {}),
+          ...(hasClassNotesField
+            ? { classNotes: body.classNotes.trim() || null }
+            : {}),
+        },
+        select: {
+          id: true,
+          staffNotes: true,
+          healthIssues: true,
+          classNotes: true,
+        },
+      })
+      const snapshot = createClientCreditSnapshot(creditSummary)
+      return { ...updated, ...clientCreditResponseFields(snapshot) }
     })
 
-    return NextResponse.json(updatedClient)
+    return privateJson(updatedClient)
   } catch (error) {
     console.error("Failed to update client credits:", error)
+    if (error instanceof ManualCreditAdjustmentError) {
+      return NextResponse.json({ error: error.message }, { status: error.status })
+    }
     return NextResponse.json({ error: "Failed to update credits" }, { status: 500 })
   }
 }
-
-
 

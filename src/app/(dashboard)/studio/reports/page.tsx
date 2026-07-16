@@ -394,10 +394,12 @@ export default function ReportsPage() {
 
       try {
         const requestedDisplayCurrency = displayCurrencyRef.current || undefined
+        // Currency is a presentation choice. Keep the expensive report query
+        // keyed only by period/location, then convert the returned report in
+        // the browser so switching GBP/EUR does not trigger another full load.
         const query = buildReportsQuery(
           requestedPeriod,
-          requestedLocationId,
-          requestedDisplayCurrency
+          requestedLocationId
         )
         const fetchOnce = async (attempt: number): Promise<Response> => {
           const response = await fetch(`/api/studio/reports?${query}${query ? "&" : ""}attempt=${attempt}`, {

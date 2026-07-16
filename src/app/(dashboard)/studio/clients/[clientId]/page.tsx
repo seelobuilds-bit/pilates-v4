@@ -549,7 +549,7 @@ export default function ClientDetailPage({
       const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}/credits`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ delta }),
+        body: JSON.stringify({ delta, operationId: crypto.randomUUID() }),
       })
 
       const data = await res.json().catch(() => null)
@@ -624,6 +624,7 @@ export default function ClientDetailPage({
         body: JSON.stringify({
           locationId: locationCreditAdjustLocationId,
           delta,
+          operationId: crypto.randomUUID(),
         }),
       })
 

@@ -6,6 +6,11 @@ import { sendSystemTemplateEmail } from "@/lib/email"
 import { createClientToken } from "@/lib/client-auth"
 import { scheduleAutomationJobsForClientSignup } from "@/lib/automation-jobs"
 import { marketingConsentCreateData } from "@/lib/marketing/consent"
+import {
+  clientCreditResponseFields,
+  createClientCreditSnapshot,
+} from "@/lib/client-credit-snapshot"
+import { privateJson } from "@/lib/private-api-response"
 
 export async function POST(
   request: NextRequest,
@@ -15,7 +20,14 @@ export async function POST(
     const { subdomain } = await params
     
     const studio = await db.studio.findUnique({
-      where: { subdomain }
+      where: { subdomain },
+      include: {
+        locations: {
+          where: { isActive: true },
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+          select: { id: true, name: true },
+        },
+      },
     })
 
     if (!studio) {
@@ -114,7 +126,19 @@ export async function POST(
       console.error("Failed to schedule signup automations:", automationError)
     })
 
-    return NextResponse.json({
+    const creditSnapshot = createClientCreditSnapshot({
+      locationScoped: studio.locationScopedCreditsEnabled,
+      total: 0,
+      balances: studio.locationScopedCreditsEnabled
+        ? studio.locations.map((location) => ({
+            locationId: location.id,
+            locationName: location.name,
+            credits: 0,
+          }))
+        : [],
+    })
+
+    return privateJson({
       id: client.id,
       firstName: client.firstName,
       lastName: client.lastName,
@@ -122,7 +146,7 @@ export async function POST(
       phone: client.phone,
       marketingEmailOptIn: client.marketingEmailOptIn,
       marketingSmsOptIn: client.marketingSmsOptIn,
-      credits: client.credits,
+      ...clientCreditResponseFields(creditSnapshot),
       activeMemberships: [],
       token,
     })

@@ -27,9 +27,10 @@ export async function runStudioReport(args: {
   displayCurrency?: string
   refundMode?: RevenueRefundMode
   fastMode?: boolean
+  timeZone?: string
   data: StudioReportLoadedData
 }) {
-  const { studioId, days, startDate, reportEndDate, locationId, data, displayCurrency, refundMode = "net", fastMode = false } = args
+  const { studioId, days, startDate, reportEndDate, locationId, data, displayCurrency, refundMode = "net", fastMode = false, timeZone = "UTC" } = args
   const {
     bookings,
     previousBookings,
@@ -76,6 +77,7 @@ export async function runStudioReport(args: {
     monthlyStandalonePayments,
     refundMode,
     displayCurrency: reportDisplayCurrency,
+    locationId,
   })
   const grossRevenue = refundMode === "gross"
     ? revenue
@@ -91,6 +93,7 @@ export async function runStudioReport(args: {
       monthlyStandalonePayments,
       refundMode: "gross",
       displayCurrency: reportDisplayCurrency,
+      locationId,
     })
 
   const classesSummary = buildClassesSummary(classSessions)
@@ -185,6 +188,8 @@ export async function runStudioReport(args: {
     reportEndDate,
     refundMode,
     displayCurrency: reportDisplayCurrency,
+    locationId,
+    timeZone,
   })
 
   return NextResponse.json(

@@ -4,6 +4,7 @@ import fs from "node:fs"
 const middlewareSource = fs.readFileSync("middleware.ts", "utf8")
 const accountPageSource = fs.readFileSync("src/app/(booking)/[subdomain]/account/page.tsx", "utf8")
 const bookingPageSource = fs.readFileSync("src/app/(booking)/[subdomain]/book/page.tsx", "utf8")
+const browserSessionSource = fs.readFileSync("src/lib/client-browser-session.ts", "utf8")
 const createPaymentIntentSource = fs.readFileSync(
   "src/app/api/booking/[subdomain]/create-payment-intent/route.ts",
   "utf8"
@@ -21,25 +22,25 @@ assert.match(
 
 assert.match(
   accountPageSource,
-  /localStorage\.setItem\(`embed_client_token:\$\{subdomain\}`,\s*data\.token\)/,
+  /storeClientToken\(subdomain, data\.token\)/,
   "Member account login should persist the same client token used by the booking embed"
 )
 
 assert.match(
-  accountPageSource,
-  /localStorage\.getItem\(`embed_client_token:\$\{subdomain\}`\)/,
+  browserSessionSource,
+  /clientTokenStorageKey[\s\S]*`embed_client_token:\$\{subdomain\}`[\s\S]*localStorage\.getItem\(clientTokenStorageKey\(subdomain\)\)/,
   "Member account page should reuse an existing booking embed client token"
 )
 
 assert.match(
-  accountPageSource,
-  /Authorization:\s*`Bearer \$\{token\}`/,
+  browserSessionSource,
+  /Authorization: `Bearer \$\{activeToken\}`/,
   "Member account API calls should support bearer auth when cookies are unavailable or stale"
 )
 
 assert.match(
   bookingPageSource,
-  /localStorage\.setItem\(`embed_client_token:\$\{subdomain\}`,\s*data\.token\)/,
+  /storeClientToken\(subdomain, data\.token\)/,
   "Main booking login should update the same client token used by the account page"
 )
 
@@ -50,8 +51,8 @@ assert.match(
 )
 
 assert.match(
-  bookingPageSource,
-  /\/me`, \{[\s\S]{0,180}headers: getStoredClientAuthHeaders\(subdomain\)[\s\S]{0,180}cache: "no-store"/,
+  browserSessionSource,
+  /\/me`, \{[\s\S]{0,180}Authorization: `Bearer \$\{activeToken\}`[\s\S]{0,180}cache: "no-store"/,
   "Main booking should refresh the authoritative client balance without a stale cache"
 )
 
@@ -69,12 +70,22 @@ assert.equal(
 
 assert.match(
   bookingPageSource,
-  /const requestVersion = \+\+authRequestVersionRef\.current[\s\S]{0,600}requestVersion !== authRequestVersionRef\.current[\s\S]{0,100}setClient\(data\)/,
+  /const requestVersion = \+\+authRequestVersionRef\.current[\s\S]{0,1400}requestVersion !== authRequestVersionRef\.current[\s\S]{0,140}setClient\(data\)/,
   "A stale /me response must not overwrite a newer client login"
 )
 assert.ok(
-  [...bookingPageSource.matchAll(/authRequestVersionRef\.current \+= 1/g)].length >= 4,
+  [...bookingPageSource.matchAll(/(?:\+\+authRequestVersionRef\.current|authRequestVersionRef\.current \+= 1)/g)].length >= 5,
   "Login and logout must invalidate /me requests both before and after their network transitions"
+)
+assert.match(
+  bookingPageSource,
+  /fetchFreshClientProfile\(subdomain, data\.token\)[\s\S]{0,800}setClient\(profile\)/,
+  "Login must refetch and publish the canonical profile using the returned token"
+)
+assert.match(
+  bookingPageSource,
+  /res\.status === 401[\s\S]{0,180}clearExpiredClientSession\(subdomain\)/,
+  "Expired client sessions should clear both browser token and cookie"
 )
 
 for (const [label, source] of [

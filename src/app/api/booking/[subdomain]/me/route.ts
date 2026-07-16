@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import {
+  clientCreditResponseFields,
+  createClientCreditSnapshot,
+} from "@/lib/client-credit-snapshot"
+import { privateJson } from "@/lib/private-api-response"
 
 function resolveNextIntervalEnd(start: Date | null, interval: string | null, count: number | null) {
   if (!start) return null
@@ -27,17 +32,23 @@ export async function GET(
     })
 
     if (!studio) {
-      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+      return privateJson({ error: "Studio not found" }, { status: 404 })
     }
 
     const decoded = await verifyClientTokenFromRequest(request, subdomain)
 
     if (!decoded) {
-      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+      return privateJson(
+        { error: "Your session has expired. Please sign in again.", code: "CLIENT_SESSION_INVALID" },
+        { status: 401 }
+      )
     }
 
     if (decoded.studioId !== studio.id) {
-      return NextResponse.json({ error: "Invalid token" }, { status: 401 })
+      return privateJson(
+        { error: "Your session has expired. Please sign in again.", code: "CLIENT_SESSION_INVALID" },
+        { status: 401 }
+      )
     }
 
     const client = await db.client.findUnique({
@@ -45,7 +56,7 @@ export async function GET(
     })
 
     if (!client) {
-      return NextResponse.json({ error: "Client not found" }, { status: 404 })
+      return privateJson({ error: "Client not found" }, { status: 404 })
     }
 
     const creditSummary = await getClientCreditSummary(db, {
@@ -53,6 +64,7 @@ export async function GET(
       studioId: studio.id,
       clientId: client.id,
     })
+    const creditSnapshot = createClientCreditSnapshot(creditSummary)
     const now = new Date()
     const activeMemberships = await db.clientBookingPlan.findMany({
       where: {
@@ -94,7 +106,7 @@ export async function GET(
       },
     })
 
-    return NextResponse.json({
+    return privateJson({
       id: client.id,
       firstName: client.firstName,
       lastName: client.lastName,
@@ -102,9 +114,7 @@ export async function GET(
       phone: client.phone,
       marketingEmailOptIn: client.marketingEmailOptIn,
       marketingSmsOptIn: client.marketingSmsOptIn,
-      credits: creditSummary.total,
-      locationScopedCreditsEnabled: creditSummary.locationScoped,
-      creditBalances: creditSummary.balances,
+      ...clientCreditResponseFields(creditSnapshot),
       activeMemberships,
       futureMembershipCreditPlans: futureMembershipCreditPlans.map((plan) => ({
         id: plan.id,
@@ -117,7 +127,11 @@ export async function GET(
         nextIntervalEnd: resolveNextIntervalEnd(plan.nextChargeAt, plan.billingInterval, plan.billingIntervalCount)?.toISOString() || null,
       })),
     })
-  } catch {
-    return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+  } catch (error) {
+    console.error("Failed to load client session profile:", error)
+    return privateJson(
+      { error: "Your account could not be loaded. Please try again." },
+      { status: 500 }
+    )
   }
 }

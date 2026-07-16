@@ -28,6 +28,14 @@ import {
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
+import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
+import {
+  clearExpiredClientSession,
+  clearStoredClientToken,
+  fetchFreshClientProfile,
+  readStoredClientToken,
+  storeClientToken,
+} from "@/lib/client-browser-session"
 import { 
   MapPin, CreditCard, Clock, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle, CalendarDays, ShoppingBag, SlidersHorizontal, Minus, Plus, ChevronLeft, ChevronRight
 } from "lucide-react"
@@ -546,6 +554,7 @@ interface ClientInfo {
   marketingEmailOptIn?: boolean
   marketingSmsOptIn?: boolean
   credits: number
+  creditSnapshot: ClientCreditSnapshot
   locationScopedCreditsEnabled?: boolean
   creditBalances?: Array<{
     locationId: string
@@ -681,13 +690,13 @@ export default function BookingPage() {
   const [client, setClient] = useState<ClientInfo | null>(null)
   const selectedCreditLocationId = selectedSlot?.location.id || selectedLocation?.id || null
   const selectedLocationCredits =
-    client?.locationScopedCreditsEnabled && selectedCreditLocationId
-      ? client.creditBalances?.find((balance) => balance.locationId === selectedCreditLocationId)?.credits || 0
-      : client?.credits || 0
+    client?.creditSnapshot.locationScoped && selectedCreditLocationId
+      ? client.creditSnapshot.locations.find((balance) => balance.locationId === selectedCreditLocationId)?.usableCredits || 0
+      : client?.creditSnapshot.totalUsableCredits || 0
   const otherLocationCreditBalances =
-    client?.locationScopedCreditsEnabled && selectedCreditLocationId
-      ? client.creditBalances?.filter(
-          (balance) => balance.locationId !== selectedCreditLocationId && balance.credits > 0
+    client?.creditSnapshot.locationScoped && selectedCreditLocationId
+      ? client.creditSnapshot.locations.filter(
+          (balance) => balance.locationId !== selectedCreditLocationId && balance.usableCredits > 0
         ) || []
       : []
   const selectedFutureMembershipPlan = resolveFutureMembershipCreditPlan(client, selectedSlot, selectedCreditLocationId)
@@ -818,10 +827,15 @@ export default function BookingPage() {
 
     async function checkAuth() {
       try {
-        const res = await fetch(`/api/booking/${subdomain}/me`, {
-          headers: getStoredClientAuthHeaders(subdomain),
-          cache: "no-store",
-        })
+        const hadStoredToken = Boolean(readStoredClientToken(subdomain))
+        const res = await fetchFreshClientProfile(subdomain)
+        if (res.status === 401) {
+          await clearExpiredClientSession(subdomain)
+          if (!active || requestVersion !== authRequestVersionRef.current) return
+          setClient(null)
+          if (hadStoredToken) setAuthError("Your session expired. Please sign in again.")
+          return
+        }
         if (
           res.ok &&
           active &&
@@ -1392,13 +1406,22 @@ export default function BookingPage() {
         router.push(data.redirectTo)
         return
       }
-      if (typeof data?.token === "string" && typeof window !== "undefined") {
-        window.localStorage.setItem(`embed_client_token:${subdomain}`, data.token)
-      }
+      if (typeof data?.token !== "string") throw new Error("Failed to create session")
+      storeClientToken(subdomain, data.token)
       // A step change can start another /me request while login is in flight.
-      // Invalidate that request before publishing the newly authenticated user.
-      authRequestVersionRef.current += 1
-      setClient(data)
+      // Invalidate that request, then reload the canonical profile using the
+      // exact token just returned rather than displaying login response data.
+      const requestVersion = ++authRequestVersionRef.current
+      const profileRes = await fetchFreshClientProfile(subdomain, data.token)
+      if (profileRes.status === 401) {
+        await clearExpiredClientSession(subdomain)
+        throw new Error("Your session expired. Please sign in again.")
+      }
+      if (!profileRes.ok) {
+        throw new Error("Signed in, but your current credits could not be loaded. Please try again.")
+      }
+      const profile = await profileRes.json()
+      if (requestVersion === authRequestVersionRef.current) setClient(profile)
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Authentication failed")
     }
@@ -1413,9 +1436,7 @@ export default function BookingPage() {
       // Invalidate any /me request that began while the logout request was in
       // flight, then clear both browser identities together.
       authRequestVersionRef.current += 1
-      if (typeof window !== "undefined") {
-        window.localStorage.removeItem(`embed_client_token:${subdomain}`)
-      }
+      clearStoredClientToken(subdomain)
       setClient(null)
     }
   }
@@ -2842,7 +2863,7 @@ export default function BookingPage() {
                       <p className="text-sm break-all" style={accentTextStyle}>{client.email}</p>
                       {typeof selectedLocationCredits === "number" && (
                         <p className="text-xs text-gray-500 mt-1">
-                          {client.locationScopedCreditsEnabled && selectedLocation?.name
+                          {client.creditSnapshot.locationScoped && selectedLocation?.name
                             ? `${selectedLocation.name}: `
                             : ""}
                           {selectedLocationCredits} credit{selectedLocationCredits === 1 ? "" : "s"} available
@@ -2865,7 +2886,7 @@ export default function BookingPage() {
                         </p>
                         <p className="text-xs text-gray-500">
                           {selectedLocationCredits > 0
-                            ? `Use up to ${Math.min(selectedLocationCredits, creditUseCount)} ${client.locationScopedCreditsEnabled && selectedLocation?.name ? `${selectedLocation.name} ` : ""}credit${Math.min(selectedLocationCredits, creditUseCount) === 1 ? "" : "s"} first${selectedLocationCredits < creditUseCount ? ", then pay for the remaining selected spots." : " instead of card payment."}`
+                            ? `Use up to ${Math.min(selectedLocationCredits, creditUseCount)} ${client.creditSnapshot.locationScoped && selectedLocation?.name ? `${selectedLocation.name} ` : ""}credit${Math.min(selectedLocationCredits, creditUseCount) === 1 ? "" : "s"} first${selectedLocationCredits < creditUseCount ? ", then pay for the remaining selected spots." : " instead of card payment."}`
                             : `This class is after your next ${selectedFutureMembershipPlan?.title || "membership"} renewal, so it will reserve ${creditUseCount} credit${creditUseCount === 1 ? "" : "s"} from that next billing period. If the renewal payment still fails after retries, this booking will be released.`}
                         </p>
                       </div>
@@ -2884,7 +2905,7 @@ export default function BookingPage() {
                     <CardContent className="p-4">
                       <p className="text-sm font-medium text-amber-900">Credits are location specific</p>
                       <p className="mt-1 text-xs text-amber-800">
-                        You have {otherLocationCreditBalances.map((balance) => `${balance.credits} at ${balance.locationName}`).join(", ")}.
+                        You have {otherLocationCreditBalances.map((balance) => `${balance.usableCredits} at ${balance.locationName}`).join(", ")}.
                         Select that location to use those credits.
                       </p>
                     </CardContent>
