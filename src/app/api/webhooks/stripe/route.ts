@@ -256,14 +256,30 @@ export async function POST(request: NextRequest) {
     expectedLivemode: boolean
   }> = []
 
-  if (process.env.STRIPE_WEBHOOK_SECRET) {
+  const primaryWebhookSecrets = [
+    process.env.STRIPE_WEBHOOK_SECRET,
+    process.env.STRIPE_CONNECT_WEBHOOK_SECRET,
+  ]
+    .map((secret) => String(secret || "").trim())
+    .filter((secret, index, secrets) => Boolean(secret) && secrets.indexOf(secret) === index)
+
+  if (backup.webhookReady && primaryWebhookSecrets.includes(backup.webhookSecret)) {
+    console.error("Primary and backup Stripe webhook secrets must be different")
+    return NextResponse.json({ error: "Stripe webhook configuration is invalid" }, { status: 500 })
+  }
+
+  if (primaryWebhookSecrets.length > 0) {
     try {
-      candidates.push({
-        processor: STRIPE_PROCESSOR_PRIMARY,
-        secret: process.env.STRIPE_WEBHOOK_SECRET,
-        stripe: getStripe(),
-        expectedLivemode: String(process.env.STRIPE_SECRET_KEY || "").startsWith("sk_live_"),
-      })
+      const primaryStripe = getStripe()
+      const expectedLivemode = String(process.env.STRIPE_SECRET_KEY || "").startsWith("sk_live_")
+      for (const secret of primaryWebhookSecrets) {
+        candidates.push({
+          processor: STRIPE_PROCESSOR_PRIMARY,
+          secret,
+          stripe: primaryStripe,
+          expectedLivemode,
+        })
+      }
     } catch (error) {
       console.error("Primary Stripe webhook verifier is unavailable:", error)
     }

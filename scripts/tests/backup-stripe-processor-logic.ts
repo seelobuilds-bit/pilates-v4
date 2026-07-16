@@ -24,6 +24,7 @@ const ENV_KEYS = [
   "STRIPE_SECRET_KEY",
   "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
   "STRIPE_WEBHOOK_SECRET",
+  "STRIPE_CONNECT_WEBHOOK_SECRET",
   "VERCEL_ENV",
   "STRIPE_BACKUP_ENABLED",
   "STRIPE_BACKUP_ACCOUNT_ID",
@@ -699,6 +700,16 @@ try {
   )
   assert.match(
     webhookSource,
+    /process\.env\.STRIPE_CONNECT_WEBHOOK_SECRET[\s\S]*processor: STRIPE_PROCESSOR_PRIMARY/,
+    "the shared webhook route should also consider the Connect signing secret"
+  )
+  assert.match(
+    webhookSource,
+    /backup\.webhookReady && primaryWebhookSecrets\.includes\(backup\.webhookSecret\)[\s\S]*Stripe webhook configuration is invalid/,
+    "a signing secret shared by primary and backup processors must fail closed"
+  )
+  assert.match(
+    webhookSource,
     /backup\.webhookReady[\s\S]*processor: STRIPE_PROCESSOR_BACKUP[\s\S]*secret: backup\.webhookSecret/,
     "the shared webhook route should independently consider the backup signing secret"
   )
@@ -724,7 +735,7 @@ try {
   )
   assert.match(
     webhookSource,
-    /expectedLivemode: String\(process\.env\.STRIPE_SECRET_KEY \|\| ""\)\.startsWith\("sk_live_"\)/,
+    /const expectedLivemode = String\(process\.env\.STRIPE_SECRET_KEY \|\| ""\)\.startsWith\("sk_live_"\)[\s\S]*expectedLivemode,/,
     "primary webhook verification should derive the expected event mode from its API secret"
   )
   assert.match(
