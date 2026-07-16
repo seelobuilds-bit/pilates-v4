@@ -7,10 +7,17 @@ import {
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
 import { formatCurrency } from "@/lib/utils"
-import { hasRestorableCreditForUntrackedBooking } from "@/lib/location-scoped-credits"
+import {
+  getCreditNotRestoredReason,
+  hasRestorableCreditForUntrackedBooking,
+} from "@/lib/location-scoped-credits"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
-import { resolveRefundableBookingCashMinor } from "@/lib/booking-cash-allocation"
+import {
+  isLegacyBenefitPaymentAllocationAmbiguous,
+  resolveRefundableBookingCashMinor,
+} from "@/lib/booking-cash-allocation"
 import { isPaymentSafelySettledForCancellation } from "@/lib/customer-booking-cancellation-safety"
+import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 
 export async function GET(
   request: NextRequest,
@@ -25,7 +32,29 @@ export async function GET(
         id: true,
         nonRefundableCancellationHours: true,
         locationScopedCreditsEnabled: true,
+        stripeAccountId: true,
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+        stripeOnboardingComplete: true,
         stripeCurrency: true,
+        multiStripeAccountsAllowed: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            label: true,
+            stripeAccountId: true,
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+            status: true,
+          },
+        },
       },
     })
 
@@ -54,7 +83,7 @@ export async function GET(
             amount: true,
             currency: true,
             status: true,
-            _count: { select: { bookings: true } },
+            _count: { select: { bookings: true, creditGrants: true } },
           },
         },
         creditLedger: {
@@ -64,7 +93,19 @@ export async function GET(
               { reason: "membership_future_booking" },
             ],
           },
-          select: { id: true, delta: true, reason: true },
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            delta: true,
+            reason: true,
+            clientCreditGrant: {
+              select: {
+                status: true,
+                expiresAt: true,
+                payment: { select: { status: true } },
+              },
+            },
+          },
         },
         refunds: {
           where: { source: "BOOKING_CANCELLATION" },
@@ -104,6 +145,14 @@ export async function GET(
         creditLedger,
       })
       const isUnsettledFutureReservation = funding.isUnsettledFutureCreditReservation
+      const hasAmbiguousLegacyBenefitPayment = Boolean(
+        payment &&
+          isLegacyBenefitPaymentAllocationAmbiguous({
+            cashPaidAmountMinor: booking.cashPaidAmountMinor,
+            paymentCreditGrantCount: payment._count.creditGrants,
+            hasSpentCreditLedger: funding.hasSpentCreditLedger,
+          })
+      )
       
       let canCancel = false
       let cancellationInfo = ""
@@ -122,11 +171,28 @@ export async function GET(
         cancellationInfo = "Class has passed"
       } else {
         const nonRefundableCancellationHours = getNonRefundableCancellationHours(studio.nonRefundableCancellationHours)
+        if (
+          hasAmbiguousLegacyBenefitPayment &&
+          existingCancellationRefund?.status !== "SUCCEEDED"
+        ) {
+          return {
+            ...bookingResponse,
+            canCancel: false,
+            cancellationInfo:
+              "This older membership or pack booking needs studio review before it can be cancelled safely.",
+            cancellationPolicy: null,
+            hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
+          }
+        }
         if (existingCancellationRefund) {
           const persistedType = existingCancellationRefund.reason?.match(
             /^CLIENT_(FREE|LATE|NO_REFUND)_V1$/
           )?.[1] as "FREE" | "LATE" | "NO_REFUND" | undefined
-          const refundCurrency = payment?.currency || studio.stripeCurrency || "usd"
+          const refundCurrency =
+            payment?.currency ||
+            resolveStripeCurrencyFromStudio(studio, {
+              locationId: booking.classSession.location.id,
+            })
           if (!persistedType) {
             return {
               ...bookingResponse,
@@ -204,7 +270,20 @@ export async function GET(
           // Preserve the legacy imported-booking behaviour: a paidAmount with
           // no Payment row is not safe evidence of a refundable Stripe charge.
           (!funding.hasLinkedPayment && (booking.paidAmount || 0) > 0)
-        const refundCurrency = payment?.currency || studio.stripeCurrency || "usd"
+        const originalCreditDebit = creditLedger.find((entry) => entry.delta < 0)
+        const creditNotRestoredReason = getCreditNotRestoredReason(
+          originalCreditDebit?.clientCreditGrant || null,
+          now
+        )
+        const spentCreditCanBeRestored =
+          funding.hasSpentCreditLedger &&
+          Boolean(originalCreditDebit) &&
+          creditNotRestoredReason === null
+        const refundCurrency =
+          payment?.currency ||
+          resolveStripeCurrencyFromStudio(studio, {
+            locationId: booking.classSession.location.id,
+          })
         const refundableCashMinor =
           funding.kind === "DIRECT_PAYMENT" && payment
             ? resolveRefundableBookingCashMinor({
@@ -239,18 +318,29 @@ export async function GET(
           formattedRefundAmount: formatCurrency(previewRefundAmount, refundCurrency),
           preview: true,
         })
+        const originalCreditCannotBeRestored =
+          funding.hasSpentCreditLedger &&
+          outcome.shouldRestoreCredit &&
+          !spentCreditCanBeRestored
 
         canCancel = true
         cancellationInfo = isUnsettledFutureReservation
           ? "You can cancel this reserved next-period membership booking. No credit has been used yet."
-          : outcome.message
+          : originalCreditCannotBeRestored
+            ? "If you cancel this booking, no credit will be restored because the original credit entitlement is no longer valid."
+            : outcome.message
         cancellationPolicy = {
           type: outcome.cancellationType,
           lateFeePercent: outcome.lateFeePercent,
           refundAmount: outcome.refundAmount,
           refundCurrency,
-          refundStatus: outcome.refundStatus,
-          creditRestored: isUnsettledFutureReservation ? false : outcome.shouldRestoreCredit,
+          refundStatus: originalCreditCannotBeRestored
+            ? "CREDIT_FORFEITED"
+            : outcome.refundStatus,
+          creditRestored:
+            !isUnsettledFutureReservation &&
+            outcome.shouldRestoreCredit &&
+            (!funding.hasSpentCreditLedger || spentCreditCanBeRestored),
         }
       }
 

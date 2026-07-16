@@ -3,6 +3,15 @@ import fs from "node:fs"
 
 const middlewareSource = fs.readFileSync("middleware.ts", "utf8")
 const accountPageSource = fs.readFileSync("src/app/(booking)/[subdomain]/account/page.tsx", "utf8")
+const bookingPageSource = fs.readFileSync("src/app/(booking)/[subdomain]/book/page.tsx", "utf8")
+const createPaymentIntentSource = fs.readFileSync(
+  "src/app/api/booking/[subdomain]/create-payment-intent/route.ts",
+  "utf8"
+)
+const confirmPaymentSource = fs.readFileSync(
+  "src/app/api/booking/[subdomain]/confirm-payment/route.ts",
+  "utf8"
+)
 
 assert.match(
   middlewareSource,
@@ -26,6 +35,98 @@ assert.match(
   accountPageSource,
   /Authorization:\s*`Bearer \$\{token\}`/,
   "Member account API calls should support bearer auth when cookies are unavailable or stale"
+)
+
+assert.match(
+  bookingPageSource,
+  /localStorage\.setItem\(`embed_client_token:\$\{subdomain\}`,\s*data\.token\)/,
+  "Main booking login should update the same client token used by the account page"
+)
+
+assert.match(
+  bookingPageSource,
+  /function getStoredClientAuthHeaders[\s\S]*Authorization:\s*`Bearer \$\{token\}`/,
+  "Main booking APIs should use the same bearer identity as the account page"
+)
+
+assert.match(
+  bookingPageSource,
+  /\/me`, \{[\s\S]{0,180}headers: getStoredClientAuthHeaders\(subdomain\)[\s\S]{0,180}cache: "no-store"/,
+  "Main booking should refresh the authoritative client balance without a stale cache"
+)
+
+assert.match(
+  bookingPageSource,
+  /\/slots\?classSessionId=[\s\S]{0,220}headers: getStoredClientAuthHeaders\(subdomain\)/,
+  "Deep-linked class availability should use the same member identity"
+)
+
+assert.equal(
+  [...bookingPageSource.matchAll(/\/slots\?\$\{searchParams\}`,[\s\S]{0,120}headers: getStoredClientAuthHeaders\(subdomain\)/g)].length,
+  2,
+  "Both calendar slot views should use the same member identity"
+)
+
+assert.match(
+  bookingPageSource,
+  /const requestVersion = \+\+authRequestVersionRef\.current[\s\S]{0,600}requestVersion !== authRequestVersionRef\.current[\s\S]{0,100}setClient\(data\)/,
+  "A stale /me response must not overwrite a newer client login"
+)
+assert.ok(
+  [...bookingPageSource.matchAll(/authRequestVersionRef\.current \+= 1/g)].length >= 4,
+  "Login and logout must invalidate /me requests both before and after their network transitions"
+)
+
+for (const [label, source] of [
+  ["create payment intent", createPaymentIntentSource],
+  ["confirm payment", confirmPaymentSource],
+] as const) {
+  assert.match(
+    source,
+    /verifyClientTokenFromRequest\(request, subdomain\)/,
+    `${label} should resolve the shared bearer-or-cookie client identity`
+  )
+  assert.match(
+    source,
+    /decoded && decoded\.studioId !== studio\.id/,
+    `${label} should reject a client token issued for another studio`
+  )
+  assert.doesNotMatch(
+    source,
+    /if \(!decoded\)[\s\S]{0,180}(?:status:\s*401|Not authenticated|sign in)/,
+    `${label} should preserve the existing unauthenticated guest fallback`
+  )
+}
+
+assert.match(
+  createPaymentIntentSource,
+  /let client = decoded[\s\S]{0,180}id: decoded\.clientId[\s\S]{0,260}: await db\.client\.findFirst/,
+  "Authenticated payment creation must prefer the token client while retaining email lookup for guests"
+)
+assert.match(
+  createPaymentIntentSource,
+  /client\.email\.trim\(\)\.toLowerCase\(\) !== clientEmail\.trim\(\)\.toLowerCase\(\)[\s\S]{0,260}CLIENT_IDENTITY_CHANGED/,
+  "Authenticated payment creation must stop if browser state belongs to another client"
+)
+assert.match(
+  createPaymentIntentSource,
+  /if \(!client\)[\s\S]{0,180}client = await db\.client\.create/,
+  "Guest payment creation should still create a client when no session or matching email exists"
+)
+
+const recoveredPaymentIndex = confirmPaymentSource.indexOf("payment = intentPayment")
+const confirmationIdentityGuardIndex = confirmPaymentSource.indexOf(
+  "decoded.clientId !== payment.clientId"
+)
+assert.ok(recoveredPaymentIndex >= 0, "Confirmation should retain stale payment-ID recovery")
+assert.ok(
+  confirmationIdentityGuardIndex > recoveredPaymentIndex,
+  "Confirmation must verify the authenticated client after resolving the exact PaymentIntent record"
+)
+assert.match(
+  confirmPaymentSource,
+  /decoded\.clientId !== payment\.clientId[\s\S]{0,260}CLIENT_IDENTITY_CHANGED/,
+  "Authenticated confirmation must not create a booking for another client's payment"
 )
 
 console.log("Client member login isolation logic passed.")

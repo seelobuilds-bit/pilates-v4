@@ -218,6 +218,7 @@ function buildRows(args: {
       }
     })
     if (metricId === "bookings") return sortRows(bookingRows)
+    const revenueBookingRows = bookingRows.filter((row) => row.value > 0)
 
     const storeRows: StudioReportMetricDrilldownRow[] = []
     for (const [index, order] of (data.storeOrders || []).entries()) {
@@ -259,7 +260,7 @@ function buildRows(args: {
       })
     }
 
-    return sortRows([...bookingRows, ...storeRows, ...standaloneRows])
+    return sortRows([...revenueBookingRows, ...storeRows, ...standaloneRows])
   }
 
   if (metricId === "uniqueClients") {

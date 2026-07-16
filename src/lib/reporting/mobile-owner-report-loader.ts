@@ -1,6 +1,9 @@
 import { runDbQueries } from "@/lib/db-query-mode"
 import { db } from "@/lib/db"
-import { fetchStudioReportClassSessionsWindow } from "./studio-report-base-query"
+import {
+  fetchStandalonePaymentsWindow,
+  fetchStudioReportClassSessionsWindow,
+} from "./studio-report-base-query"
 
 function paidStoreOrderDateWindow(startDate: Date, endDate: Date) {
   return [
@@ -28,7 +31,12 @@ export async function loadMobileOwnerReportData(args: {
 }) {
   const { studioId, currentStart, previousStart, periodEnd } = args
 
-  const [baseRows, previousSessions] = await Promise.all([
+  const [
+    baseRows,
+    previousSessions,
+    standalonePayments,
+    previousStandalonePayments,
+  ] = await Promise.all([
     runDbQueries([
       () =>
         db.booking.findMany({
@@ -205,6 +213,16 @@ export async function loadMobileOwnerReportData(args: {
       startDate: previousStart,
       endDate: currentStart,
     }),
+    fetchStandalonePaymentsWindow({
+      studioId,
+      startDate: currentStart,
+      endDate: periodEnd,
+    }),
+    fetchStandalonePaymentsWindow({
+      studioId,
+      startDate: previousStart,
+      endDate: currentStart,
+    }),
   ])
 
   const [
@@ -222,6 +240,8 @@ export async function loadMobileOwnerReportData(args: {
     previousBookings,
     storeOrders,
     previousStoreOrders,
+    standalonePayments,
+    previousStandalonePayments,
     classSessions,
     studioClients: currentClientRows,
     newClients: currentClientRows.length,

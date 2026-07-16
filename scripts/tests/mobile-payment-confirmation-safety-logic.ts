@@ -106,6 +106,47 @@ assert.ok(
   "recovery must check refunds before accepting an already-confirmed booking"
 )
 
+const savedCardPlanSync = sourceBetween(
+  savedCardRoute,
+  "const syncSavedCardPackPlan",
+  "const reservation = await db.$transaction"
+)
+assert.match(
+  savedCardPlanSync,
+  /paymentId: input\.paymentId,[\s\S]*studioId: studio\.id,[\s\S]*clientId: client\.id,[\s\S]*kind: expectedGrant\.kind,[\s\S]*ledger: \{[\s\S]*bookingId: expectedGrant\.bookingId/,
+  "saved-card replay recovery must resolve only the exact payment-backed pack grant"
+)
+assert.match(
+  savedCardPlanSync,
+  /syncPaymentBackedClientPlan\(\{[\s\S]*expectedGrant,[\s\S]*syncPlan: \(tx\)[\s\S]*upsertClientPackAutoRenewPlan\([\s\S]*\{ tx \}/,
+  "saved-card pack activation and grant linking must share the Payment-locked transaction"
+)
+assert.match(
+  savedCardPlanSync,
+  /syncResult\.kind === "SYNCED"[\s\S]*else if \(syncResult\.kind === "SKIPPED"\)/,
+  "an already-linked saved-card replay must be a benign no-op"
+)
+assert.doesNotMatch(
+  savedCardPlanSync,
+  /db\.clientCreditGrant\.(?:update|updateMany)|db\.clientCreditLedger\.(?:update|updateMany)/,
+  "saved-card entitlement writes must not escape the Payment transaction"
+)
+assert.match(
+  savedCardRoute,
+  /const \{ payment, booking, creditGrantId \} = completionDecision[\s\S]*syncSavedCardPackPlan\(\{[\s\S]*knownCreditGrantId: creditGrantId/,
+  "normal saved-card completion must use the guarded pack synchronizer"
+)
+assert.match(
+  savedCardRoute,
+  /if \(recovery\.kind === "BOOKED"\) \{[\s\S]*syncSavedCardPackPlan\(\{[\s\S]*knownCreditGrantId: null[\s\S]*return \{/,
+  "ambiguous saved-card commit recovery must repair only a never-linked pack plan"
+)
+assert.doesNotMatch(
+  savedCardRoute,
+  /if \(plan && creditGrantId\)[\s\S]*clientCreditGrant\s*\.update/,
+  "saved-card plan linking must not remain as an unlocked post-commit mutation"
+)
+
 assert.doesNotMatch(
   confirmationRoute,
   /where: \{ id: existingBooking\.id \}/,
@@ -142,6 +183,32 @@ assert.match(
   confirmationRoute,
   /payment\.stripePaymentIntentId !== paymentIntentId[\s\S]*Payment mismatch/,
   "payment-sheet confirmation must resolve only the Payment that owns the exact PaymentIntent"
+)
+
+const mobilePlanSync = sourceBetween(
+  confirmationRoute,
+  "const paymentAmount = toMajorCurrencyAmount",
+  "} catch (planError)"
+)
+assert.equal(
+  [...mobilePlanSync.matchAll(/syncPaymentBackedClientPlan\(\{/g)].length,
+  2,
+  "both mobile pack and membership activation must use the Payment-locked plan synchronizer"
+)
+assert.equal(
+  [...mobilePlanSync.matchAll(/\{ tx \}/g)].length,
+  2,
+  "both mobile plan upserts must participate in the synchronizer transaction"
+)
+assert.doesNotMatch(
+  mobilePlanSync,
+  /db\.clientBookingPlan\.(?:create|update)|db\.clientCreditGrant\.(?:create|update)|db\.clientCreditLedger\.(?:create|update)/,
+  "mobile plan activation and entitlement writes must not escape the Payment transaction"
+)
+assert.match(
+  confirmationRoute,
+  /await syncPaymentBackedPlanForBooking\([\s\S]*decision\.creditGrantId[\s\S]*if \(decision\.paymentReplay\)/,
+  "a replay after an interrupted plan sync must recover the exact payment-backed plan before success"
 )
 
 console.log("Mobile payment confirmation safety logic passed")

@@ -285,6 +285,12 @@ export async function loadClientEntityReport(args: {
         currency: true,
         status: true,
         refundedAmount: true,
+        refunds: {
+          select: {
+            amountMinor: true,
+            status: true,
+          },
+        },
         description: true,
         createdAt: true,
       },
@@ -471,15 +477,29 @@ export async function loadClientEntityReport(args: {
     }),
   ])
 
-  const visibleCredits = studio && !studio.locationScopedCreditsEnabled
-    ? (
-        await getClientCreditSummary(db, {
-          studio,
-          studioId: args.studioId,
-          clientId: client.id,
-        })
-      ).total
-    : client.credits
+  const creditSummary = studio
+    ? await getClientCreditSummary(db, {
+        studio,
+        studioId: args.studioId,
+        clientId: client.id,
+      })
+    : { locationScoped: false, total: client.credits, balances: [] }
+  const visibleCredits = creditSummary.total
+  const cachedLocationBalanceById = new Map(
+    locationCreditBalances.map((balance) => [balance.location.id, balance])
+  )
+  const visibleLocationCreditBalances = creditSummary.locationScoped
+    ? creditSummary.balances.map((balance) => ({
+        id:
+          cachedLocationBalanceById.get(balance.locationId)?.id ||
+          `grant-balance-${balance.locationId}`,
+        credits: balance.credits,
+        location: {
+          id: balance.locationId,
+          name: balance.locationName,
+        },
+      }))
+    : locationCreditBalances
   const visibleClient = visibleCredits === client.credits ? client : { ...client, credits: visibleCredits }
   const communications = mapClientCommunications(messages)
   const stats = buildClientEntityStats({
@@ -505,7 +525,7 @@ export async function loadClientEntityReport(args: {
       merchOrders,
       payments,
       locationScopedCreditsEnabled: studio?.locationScopedCreditsEnabled === true,
-      locationCreditBalances,
+      locationCreditBalances: visibleLocationCreditBalances,
     },
   }
 }
@@ -699,6 +719,12 @@ export async function loadLocationEntityReport(args: {
         currency: true,
         status: true,
         refundedAmount: true,
+        refunds: {
+          select: {
+            amountMinor: true,
+            status: true,
+          },
+        },
         description: true,
         createdAt: true,
       },

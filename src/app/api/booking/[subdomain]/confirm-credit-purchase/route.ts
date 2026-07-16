@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server"
-import { ClientCreditGrantKind } from "@prisma/client"
+import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { setCustomerDefaultCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
 import { getStripeRequestOptions, getStripeRuntime } from "@/lib/stripe-payment-processor"
 import { grantClientCredits } from "@/lib/location-scoped-credits"
-import { upsertClientPackAutoRenewPlan, upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
+import {
+  resyncClientBookingPlanAutomationsForClient,
+  upsertClientPackAutoRenewPlan,
+  upsertClientRecurringBookingPlan,
+} from "@/lib/client-booking-plans"
+import { reconcileFullyRefundedPaymentCreditEntitlements } from "@/lib/payment-refund-service"
 
 function parsePositiveInt(value: unknown, fallback: number) {
   const parsed = Number.parseInt(String(value || ""), 10)
@@ -65,11 +70,6 @@ export async function POST(
         studioId: studio.id,
         clientId: decoded.clientId,
       },
-      include: {
-        creditLedger: {
-          select: { id: true, delta: true },
-        },
-      },
     })
     if (!payment) {
       return NextResponse.json({ error: "Payment record not found" }, { status: 404 })
@@ -99,15 +99,6 @@ export async function POST(
 
     if (paymentIntent.metadata?.purchaseKind !== "credits_only") {
       return NextResponse.json({ error: "This payment is not a credit purchase" }, { status: 400 })
-    }
-
-    if (payment.status === "SUCCEEDED" && payment.creditLedger.length > 0) {
-      return NextResponse.json({
-        success: true,
-        creditsPurchased: payment.creditLedger.reduce((sum, row) => sum + Math.max(0, row.delta), 0),
-        locationName: paymentIntent.metadata.locationName || "Location",
-        offerLabel: paymentIntent.metadata.offerLabel || "Credits",
-      })
     }
 
     const metadata = paymentIntent.metadata || {}
@@ -145,122 +136,317 @@ export async function POST(
     }
 
     const result = await db.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`
+      )
+
+      const lockedPayment = await tx.payment.findFirst({
+        where: {
+          id: payment.id,
+          studioId: studio.id,
+          clientId,
+        },
+        select: {
+          id: true,
+          status: true,
+          stripePaymentIntentId: true,
+          refunds: {
+            where: {
+              status: { notIn: ["FAILED", "CANCELED"] },
+            },
+            orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
+            take: 1,
+            select: { id: true, status: true },
+          },
+        },
+      })
+
+      if (!lockedPayment) {
+        return { kind: "PAYMENT_MISSING" as const }
+      }
+      if (
+        lockedPayment.stripePaymentIntentId &&
+        lockedPayment.stripePaymentIntentId !== paymentIntentId
+      ) {
+        return { kind: "PAYMENT_MISMATCH" as const }
+      }
+      if (
+        lockedPayment.status === "REFUNDED" ||
+        lockedPayment.status === "PARTIALLY_REFUNDED"
+      ) {
+        return {
+          kind: "PAYMENT_REFUNDED" as const,
+          paymentStatus: lockedPayment.status,
+        }
+      }
+      if (lockedPayment.refunds.length > 0) {
+        return {
+          kind: "PAYMENT_REFUND_CONFLICT" as const,
+          refundStatus: lockedPayment.refunds[0].status,
+        }
+      }
+
+      // Refund reconciliation and credit spending both lock payment-backed
+      // grants before touching a linked plan. Preserve the same global order
+      // here: Payment -> Grant -> Client -> Plan. Re-read after locking so a
+      // replay never makes a plan decision from stale grant state.
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "ClientCreditGrant" WHERE "studioId" = ${studio.id} AND "paymentId" = ${lockedPayment.id} ORDER BY id FOR UPDATE`
+      )
+      const [paymentCreditGrants, paymentCreditLedger] = await Promise.all([
+        tx.clientCreditGrant.findMany({
+          where: {
+            studioId: studio.id,
+            clientId,
+            paymentId: lockedPayment.id,
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            kind: true,
+            status: true,
+            clientBookingPlanId: true,
+          },
+        }),
+        tx.clientCreditLedger.findMany({
+          where: {
+            studioId: studio.id,
+            clientId,
+            paymentId: lockedPayment.id,
+            delta: { gt: 0 },
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            delta: true,
+            balanceAfter: true,
+            clientCreditGrantId: true,
+          },
+        }),
+      ])
+
+      const grantIdsFromLedger = new Set(
+        paymentCreditLedger
+          .map((row) => row.clientCreditGrantId)
+          .filter((grantId): grantId is string => Boolean(grantId))
+      )
+      const existingGrant =
+        paymentCreditGrants.find(
+          (grant) =>
+            grantIdsFromLedger.has(grant.id) && Boolean(grant.clientBookingPlanId)
+        ) ||
+        paymentCreditGrants.find((grant) => grantIdsFromLedger.has(grant.id)) ||
+        paymentCreditGrants.find((grant) => Boolean(grant.clientBookingPlanId)) ||
+        paymentCreditGrants[0] ||
+        null
+      const latestCreditLedger =
+        paymentCreditLedger[paymentCreditLedger.length - 1] || null
+
       await tx.payment.update({
-        where: { id: payment.id },
+        where: { id: lockedPayment.id },
         data: {
           status: "SUCCEEDED",
-          stripeChargeId: paymentIntent.latest_charge as string,
+          stripeChargeId:
+            typeof paymentIntent.latest_charge === "string"
+              ? paymentIntent.latest_charge
+              : paymentIntent.latest_charge?.id || null,
           stripePaymentIntentId: paymentIntentId,
           stripeConnectedAccountId: runtime.accountScopeId,
           stripeProcessor: runtime.processor,
         },
       })
 
-      const grantKind = bookingType === "recurring" ? ClientCreditGrantKind.MEMBERSHIP : ClientCreditGrantKind.PACK
-      const startsAt = parseDate(metadata.currentIntervalStart, new Date()) || new Date()
-      const currentIntervalEnd = parseDate(metadata.currentIntervalEnd)
-      const nextChargeAt = parseDate(metadata.nextChargeAt)
-      const expiresAfterDays = parsePositiveInt(metadata.packExpiresAfterDays, 0) || null
-      const expiresAt =
+      const alreadyGranted = Boolean(existingGrant || paymentCreditLedger.length > 0)
+      let grantId = existingGrant?.id || latestCreditLedger?.clientCreditGrantId || null
+      let balanceAfter = latestCreditLedger?.balanceAfter ?? null
+      const linkedPlanId = existingGrant?.clientBookingPlanId || null
+      let grantCanRecoverPlan = Boolean(
+        existingGrant &&
+          grantIdsFromLedger.has(existingGrant.id) &&
+          (existingGrant.status === "ACTIVE" || existingGrant.status === "USED")
+      )
+
+      if (!alreadyGranted) {
+        const grantKind = bookingType === "recurring" ? ClientCreditGrantKind.MEMBERSHIP : ClientCreditGrantKind.PACK
+        const startsAt = parseDate(metadata.currentIntervalStart, new Date()) || new Date()
+        const currentIntervalEnd = parseDate(metadata.currentIntervalEnd)
+        const expiresAfterDays = parsePositiveInt(metadata.packExpiresAfterDays, 0) || null
+        const expiresAt =
+          bookingType === "recurring"
+            ? currentIntervalEnd
+            : addDays(new Date(), expiresAfterDays)
+
+        const grantResult = await grantClientCredits(tx, {
+          studio,
+          studioId: studio.id,
+          clientId,
+          locationId,
+          amount: creditsPurchased,
+          ledger: {
+            reason: bookingType === "recurring" ? "membership_initial_grant" : "credit_purchase",
+            source: "stripe",
+            paymentId: lockedPayment.id,
+            metadata: {
+              purchaseKind: "credits_only",
+              bookingType,
+              offerLabel,
+            },
+          },
+          grant: {
+            kind: grantKind,
+            title: offerLabel,
+            startsAt,
+            expiresAt,
+            amountPaid: paymentAmount,
+            currency: payment.currency,
+            metadata: {
+              purchaseKind: "credits_only",
+              bookingType,
+              offerId: metadata.offerId || null,
+              locationName,
+              classTypeName,
+            },
+          },
+        })
+        grantId = grantResult.grantId
+        balanceAfter = grantResult.balanceAfter
+        grantCanRecoverPlan = Boolean(grantResult.grantId)
+      }
+
+      let planId = linkedPlanId
+      let planSynced = false
+      const expectedGrantKind =
         bookingType === "recurring"
-          ? currentIntervalEnd
-          : addDays(new Date(), expiresAfterDays)
+          ? ClientCreditGrantKind.MEMBERSHIP
+          : ClientCreditGrantKind.PACK
+      const shouldRecoverPlan = Boolean(
+        grantId &&
+          !linkedPlanId &&
+          grantCanRecoverPlan &&
+          (!existingGrant || existingGrant.kind === expectedGrantKind)
+      )
 
-      const grantResult = await grantClientCredits(tx, {
-        studio,
-        studioId: studio.id,
-        clientId,
-        locationId,
-        amount: creditsPurchased,
-        ledger: {
-          reason: bookingType === "recurring" ? "membership_initial_grant" : "credit_purchase",
-          source: "stripe",
-          paymentId: payment.id,
-          metadata: {
-            purchaseKind: "credits_only",
-            bookingType,
-            offerLabel,
-          },
-        },
-        grant: {
-          kind: grantKind,
-          title: offerLabel,
-          startsAt,
-          expiresAt,
-          amountPaid: paymentAmount,
+      if (
+        shouldRecoverPlan &&
+        bookingType === "pack" &&
+        metadata.autoRenew === "true" &&
+        stripePaymentMethodId
+      ) {
+        const expiresAfterDays = parsePositiveInt(metadata.packExpiresAfterDays, 0) || null
+        const plan = await upsertClientPackAutoRenewPlan({
+          studioId: studio.id,
+          clientId,
+          classTypeName,
+          teacherName: "Any teacher",
+          locationName,
+          creditsPerRenewal: creditsPurchased,
+          pricePerCycle: paymentAmount,
           currency: payment.currency,
-          metadata: {
-            purchaseKind: "credits_only",
-            bookingType,
-            offerId: metadata.offerId || null,
-            locationName,
-            classTypeName,
+          stripePaymentMethodId,
+          stripeConnectedAccountId: runtime.accountScopeId,
+          stripeProcessor: runtime.processor,
+          stripeCustomerId,
+          locationId,
+          expiresAfterDays,
+        }, { tx })
+        planId = plan.id
+        planSynced = true
+      } else if (shouldRecoverPlan && bookingType === "recurring") {
+        const billingInterval = metadata.recurringInterval === "month" ? "month" : "week"
+        const billingIntervalCount = parsePositiveInt(metadata.recurringIntervalCount, 1)
+        const currentIntervalStart = parseDate(metadata.currentIntervalStart, new Date()) || new Date()
+        const currentIntervalEnd = parseDate(metadata.currentIntervalEnd, currentIntervalStart) || currentIntervalStart
+        const nextChargeAt = parseDate(metadata.nextChargeAt, currentIntervalEnd)
+        const plan = await upsertClientRecurringBookingPlan({
+          studioId: studio.id,
+          clientId,
+          classTypeName,
+          teacherName: "Any teacher",
+          locationName,
+          pricePerCycle: paymentAmount,
+          currency: payment.currency,
+          stripePaymentMethodId: stripePaymentMethodId || undefined,
+          stripeConnectedAccountId: runtime.accountScopeId,
+          stripeProcessor: runtime.processor,
+          stripeCustomerId,
+          nextChargeAt,
+          locationId,
+          title: offerLabel,
+          description: `${creditsPurchased} class credit${creditsPurchased === 1 ? "" : "s"} per billing period.`,
+          billingInterval,
+          billingIntervalCount,
+          creditsPerInterval: creditsPurchased,
+          currentIntervalStart,
+          currentIntervalEnd,
+        }, { tx })
+        planId = plan.id
+        planSynced = true
+      }
+
+      if (planSynced && planId && grantId) {
+        const grantLink = await tx.clientCreditGrant.updateMany({
+          where: {
+            id: grantId,
+            paymentId: lockedPayment.id,
+            studioId: studio.id,
+            clientId,
+            status: { in: ["ACTIVE", "USED"] },
+            clientBookingPlanId: null,
           },
-        },
-      })
+          data: { clientBookingPlanId: planId },
+        })
+        if (grantLink.count !== 1) {
+          throw new Error("Credit grant changed before its booking plan could be linked")
+        }
 
-      return { grantId: grantResult.grantId, balanceAfter: grantResult.balanceAfter }
-    })
+        const ledgerLink = await tx.clientCreditLedger.updateMany({
+          where: {
+            paymentId: lockedPayment.id,
+            studioId: studio.id,
+            clientId,
+            clientCreditGrantId: grantId,
+            delta: { gt: 0 },
+          },
+          data: { clientBookingPlanId: planId },
+        })
+        if (ledgerLink.count < 1) {
+          throw new Error("Credit ledger changed before its booking plan could be linked")
+        }
+      }
 
-    if (bookingType === "pack" && metadata.autoRenew === "true" && stripePaymentMethodId) {
-      const expiresAfterDays = parsePositiveInt(metadata.packExpiresAfterDays, 0) || null
-      await upsertClientPackAutoRenewPlan({
-        studioId: studio.id,
-        clientId,
-        classTypeName,
-        teacherName: "Any teacher",
-        locationName,
-        creditsPerRenewal: creditsPurchased,
-        pricePerCycle: paymentAmount,
-        currency: payment.currency,
-        stripePaymentMethodId,
-        stripeConnectedAccountId: runtime.accountScopeId,
-        stripeProcessor: runtime.processor,
-        stripeCustomerId,
-        locationId,
-        expiresAfterDays,
-      })
+      return {
+        kind: alreadyGranted ? "ALREADY_GRANTED" as const : "GRANTED" as const,
+        grantId,
+        balanceAfter,
+        planId,
+        planSynced,
+      }
+    }, { maxWait: 10_000, timeout: 30_000 })
+
+    if (result.kind === "PAYMENT_MISSING") {
+      return NextResponse.json({ error: "Payment record not found" }, { status: 404 })
+    }
+    if (result.kind === "PAYMENT_MISMATCH") {
+      return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
+    }
+    if (result.kind === "PAYMENT_REFUNDED") {
+      return NextResponse.json({
+        error: "This payment has already been refunded and cannot grant credits",
+        reason: "PAYMENT_REFUNDED",
+        status: result.paymentStatus,
+      }, { status: 409 })
+    }
+    if (result.kind === "PAYMENT_REFUND_CONFLICT") {
+      return NextResponse.json({
+        error: "This payment has a refund in progress or already completed and cannot grant credits",
+        reason: "PAYMENT_REFUND_CONFLICT",
+        status: result.refundStatus,
+      }, { status: 409 })
     }
 
-    if (bookingType === "recurring") {
-      const billingInterval = metadata.recurringInterval === "month" ? "month" : "week"
-      const billingIntervalCount = parsePositiveInt(metadata.recurringIntervalCount, 1)
-      const currentIntervalStart = parseDate(metadata.currentIntervalStart, new Date()) || new Date()
-      const currentIntervalEnd = parseDate(metadata.currentIntervalEnd, currentIntervalStart) || currentIntervalStart
-      const nextChargeAt = parseDate(metadata.nextChargeAt, currentIntervalEnd)
-      const plan = await upsertClientRecurringBookingPlan({
-        studioId: studio.id,
-        clientId,
-        classTypeName,
-        teacherName: "Any teacher",
-        locationName,
-        pricePerCycle: paymentAmount,
-        currency: payment.currency,
-        stripePaymentMethodId: stripePaymentMethodId || undefined,
-        stripeConnectedAccountId: runtime.accountScopeId,
-        stripeProcessor: runtime.processor,
-        stripeCustomerId,
-        nextChargeAt,
-        locationId,
-        title: offerLabel,
-        description: `${creditsPurchased} class credit${creditsPurchased === 1 ? "" : "s"} per billing period.`,
-        billingInterval,
-        billingIntervalCount,
-        creditsPerInterval: creditsPurchased,
-        currentIntervalStart,
-        currentIntervalEnd,
-      })
-
-      if (result.grantId) {
-        await db.clientCreditGrant.update({
-          where: { id: result.grantId },
-          data: { clientBookingPlanId: plan.id },
-        })
-        await db.clientCreditLedger.updateMany({
-          where: { paymentId: payment.id },
-          data: { clientBookingPlanId: plan.id },
-        })
-      }
+    if (result.planSynced) {
+      await reconcileFullyRefundedPaymentCreditEntitlements(payment.id)
+      await resyncClientBookingPlanAutomationsForClient(studio.id, clientId)
     }
 
     return NextResponse.json({

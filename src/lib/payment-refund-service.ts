@@ -27,6 +27,9 @@ import {
   type StripeProcessor,
   type StripeRuntime,
 } from "./stripe-payment-processor"
+import { revokeUnusedCreditsForFullyRefundedPayment } from "./location-scoped-credits"
+import { finalizeFullyRefundedMembershipLifecycleForPayment } from "./refunded-membership-reservation-cleanup"
+import { revokeVaultAccessForFullyRefundedPayment } from "./vault-subscription-safety"
 
 export const PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION = "BOOKING_CANCELLATION" as const
 export const PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK =
@@ -570,7 +573,14 @@ async function recomputePaymentRefundCompatibility(
   tx: Prisma.TransactionClient,
   paymentId: string
 ) {
-  const payment = await tx.payment.findUnique({ where: { id: paymentId } })
+  const payment = await tx.payment.findUnique({
+    where: { id: paymentId },
+    include: {
+      studio: {
+        select: { locationScopedCreditsEnabled: true },
+      },
+    },
+  })
   if (!payment) throw new StripeRefundInvariantError("Payment disappeared during refund reconciliation")
 
   const refunds = await tx.paymentRefund.findMany({
@@ -598,6 +608,22 @@ async function recomputePaymentRefundCompatibility(
 
   const nextStatus =
     aggregate.succeededAmountMinor > 0 ? aggregate.paymentStatus : payment.status
+
+  // A fully returned purchase cannot continue supplying spendable pack or
+  // membership credits. Revoke unused linked credits in the same locked
+  // transaction as the Payment status update. This is intentionally limited
+  // to full refunds; partial-refund benefit allocation requires an explicit
+  // business decision and must not be guessed here.
+  if (aggregate.paymentStatus === "REFUNDED") {
+    await revokeUnusedCreditsForFullyRefundedPayment(tx, {
+      studio: payment.studio,
+      studioId: payment.studioId,
+      paymentId: payment.id,
+      source: "payment_refund_service",
+    })
+    await revokeVaultAccessForFullyRefundedPayment(tx, payment.id)
+  }
+
   await tx.payment.update({
     where: { id: payment.id },
     data: {
@@ -612,6 +638,256 @@ async function recomputePaymentRefundCompatibility(
   })
 
   return aggregate
+}
+
+/**
+ * Close the small race where a pack or membership plan is linked immediately
+ * after Stripe's refund webhook has already revoked the payment's grant. Plan
+ * creation calls this once linking is complete; the regular refund reconciler
+ * remains the primary path.
+ */
+export async function reconcileFullyRefundedPaymentCreditEntitlements(
+  paymentId: string
+) {
+  const result = await db.$transaction(async (tx) => {
+    await lockPayment(tx, paymentId)
+    const payment = await tx.payment.findUnique({
+      where: { id: paymentId },
+      include: {
+        studio: {
+          select: { locationScopedCreditsEnabled: true },
+        },
+      },
+    })
+    if (!payment) {
+      throw new StripeRefundInvariantError(
+        "Payment disappeared during credit-entitlement reconciliation"
+      )
+    }
+    if (payment.status !== "REFUNDED") {
+      return {
+        ignored: true as const,
+        reason: "Payment is not fully refunded",
+        revokedCredits: 0,
+        revokedGrants: 0,
+      }
+    }
+
+    const revoked = await revokeUnusedCreditsForFullyRefundedPayment(tx, {
+      studio: payment.studio,
+      studioId: payment.studioId,
+      paymentId: payment.id,
+      source: "post_plan_link_refund_reconciliation",
+    })
+    const revokedVault = await revokeVaultAccessForFullyRefundedPayment(tx, payment.id)
+    return { ignored: false as const, ...revoked, ...revokedVault }
+  })
+  if (!result.ignored) {
+    await finalizeFullyRefundedMembershipLifecycleForPayment(paymentId)
+  }
+  return result
+}
+
+type PaymentBackedPlanSyncResult<T extends { id: string }> =
+  | { kind: "SYNCED"; plan: T }
+  | { kind: "ALREADY_SYNCED"; planId: string }
+  | {
+      kind: "SKIPPED"
+      plan: null
+      reason: "PAYMENT_FULLY_REFUNDED" | "PAYMENT_REFUND_IN_PROGRESS" | "PAYMENT_NOT_SETTLED"
+    }
+
+type PaymentBackedPlanSyncInput<T extends { id: string }> = {
+  paymentId: string
+  creditGrantId: string
+  expectedGrant: {
+    kind: "PACK" | "MEMBERSHIP"
+    title: string
+    locationId: string | null
+    bookingId: string
+  }
+  syncPlan: (tx: Prisma.TransactionClient) => Promise<T>
+}
+
+export async function syncPaymentBackedClientPlanInTransaction<T extends { id: string }>(
+  tx: Prisma.TransactionClient,
+  input: PaymentBackedPlanSyncInput<T>
+): Promise<PaymentBackedPlanSyncResult<T>> {
+  await lockPayment(tx, input.paymentId)
+  const payment = await tx.payment.findUnique({
+    where: { id: input.paymentId },
+    include: {
+      studio: {
+        select: { locationScopedCreditsEnabled: true },
+      },
+    },
+  })
+  if (!payment) {
+    throw new StripeRefundInvariantError(
+      "Payment disappeared during client-plan synchronization"
+    )
+  }
+
+  const refunds = await tx.paymentRefund.findMany({
+    where: { paymentId: payment.id },
+    orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
+  })
+  const aggregate = deriveRefundAggregateForPayment(payment, refunds)
+  const fullyRefunded =
+    payment.status === "REFUNDED" || aggregate.paymentStatus === "REFUNDED"
+
+  if (fullyRefunded) {
+    await revokeUnusedCreditsForFullyRefundedPayment(tx, {
+      studio: payment.studio,
+      studioId: payment.studioId,
+      paymentId: payment.id,
+      source: "payment_backed_plan_sync",
+    })
+    return {
+      kind: "SKIPPED" as const,
+      plan: null,
+      reason: "PAYMENT_FULLY_REFUNDED" as const,
+    }
+  }
+
+  // Do not start future billing while a refund is committed or unresolved.
+  // A failed/cancelled refund is safe to ignore; every other lifecycle state
+  // means Stripe may already have returned some or all of the charge.
+  const hasBlockingRefund = refunds.some(
+    (refund) => refund.status !== "FAILED" && refund.status !== "CANCELED"
+  )
+  if (hasBlockingRefund) {
+    return {
+      kind: "SKIPPED" as const,
+      plan: null,
+      reason: "PAYMENT_REFUND_IN_PROGRESS" as const,
+    }
+  }
+
+  if (payment.status !== "SUCCEEDED" && payment.status !== "PARTIALLY_REFUNDED") {
+    return {
+      kind: "SKIPPED" as const,
+      plan: null,
+      reason: "PAYMENT_NOT_SETTLED" as const,
+    }
+  }
+
+  // Preserve the shared lifecycle lock order: Payment -> Grant -> Plan. A
+  // concurrent booking may spend this grant and then update plan usage, so
+  // taking the grant lock before the plan callback also avoids Plan -> Grant
+  // lock inversion.
+  await tx.$queryRaw(
+    Prisma.sql`SELECT id FROM "ClientCreditGrant" WHERE id = ${input.creditGrantId} FOR UPDATE`
+  )
+  const eligibleGrant = await tx.clientCreditGrant.findFirst({
+    where: {
+      id: input.creditGrantId,
+      paymentId: payment.id,
+      studioId: payment.studioId,
+      clientId: payment.clientId,
+      kind: input.expectedGrant.kind,
+      title: input.expectedGrant.title,
+      locationId: input.expectedGrant.locationId,
+      status: { in: ["ACTIVE", "USED"] },
+      ledger: {
+        some: {
+          bookingId: input.expectedGrant.bookingId,
+          paymentId: payment.id,
+          studioId: payment.studioId,
+          clientId: payment.clientId,
+        },
+      },
+    },
+    select: { id: true, clientBookingPlanId: true },
+  })
+  if (!eligibleGrant) {
+    throw new StripeRefundInvariantError(
+      "Payment-backed plan credit grant is missing or no longer eligible"
+    )
+  }
+
+  // The grant-to-plan link is the durable idempotency marker. In particular,
+  // a cancelled plan must stay cancelled: replaying the original payment may
+  // recover an interrupted null link, but must never upsert a replacement for
+  // a plan the client or studio intentionally stopped.
+  if (eligibleGrant.clientBookingPlanId) {
+    return {
+      kind: "ALREADY_SYNCED" as const,
+      planId: eligibleGrant.clientBookingPlanId,
+    }
+  }
+
+  const plan = await input.syncPlan(tx)
+  const grantLink = await tx.clientCreditGrant.updateMany({
+    where: {
+      id: input.creditGrantId,
+      paymentId: payment.id,
+      studioId: payment.studioId,
+      clientId: payment.clientId,
+      kind: input.expectedGrant.kind,
+      title: input.expectedGrant.title,
+      locationId: input.expectedGrant.locationId,
+      status: { in: ["ACTIVE", "USED"] },
+      ledger: {
+        some: {
+          bookingId: input.expectedGrant.bookingId,
+          paymentId: payment.id,
+          studioId: payment.studioId,
+          clientId: payment.clientId,
+        },
+      },
+    },
+    data: { clientBookingPlanId: plan.id },
+  })
+  if (grantLink.count !== 1) {
+    throw new StripeRefundInvariantError(
+      "Payment-backed plan credit grant could not be linked"
+    )
+  }
+
+  const ledgerLink = await tx.clientCreditLedger.updateMany({
+    where: {
+      clientCreditGrantId: input.creditGrantId,
+      paymentId: payment.id,
+      studioId: payment.studioId,
+      clientId: payment.clientId,
+    },
+    data: { clientBookingPlanId: plan.id },
+  })
+  if (ledgerLink.count < 1) {
+    throw new StripeRefundInvariantError(
+      "Payment-backed plan credit ledger is missing"
+    )
+  }
+
+  return { kind: "SYNCED" as const, plan }
+}
+
+/**
+ * Create or update a payment-backed client plan under the same Payment lock
+ * that links its credit grant. Refund reservation also takes this lock, so a
+ * refund either becomes visible before plan activation (and activation is
+ * skipped) or runs after the plan is linked (and revokes it normally).
+ *
+ * The callback must use the supplied transaction. If plan synchronization
+ * fails, the transaction rolls back and cannot leave a newly active plan
+ * detached from the payment that was meant to fund it.
+ */
+export async function syncPaymentBackedClientPlan<T extends { id: string }>(
+  input: PaymentBackedPlanSyncInput<T>
+): Promise<PaymentBackedPlanSyncResult<T>> {
+  const result = await db.$transaction(
+    (tx) => syncPaymentBackedClientPlanInTransaction(tx, input),
+    {
+      maxWait: 10_000,
+      timeout: 30_000,
+    }
+  )
+
+  if (result.kind === "SKIPPED" && result.reason === "PAYMENT_FULLY_REFUNDED") {
+    await finalizeFullyRefundedMembershipLifecycleForPayment(input.paymentId)
+  }
+  return result
 }
 
 function assertExistingOperationMatches(
@@ -819,7 +1095,7 @@ async function reconcileExactPaymentRefundAttempt(input: {
     snapshot.completedAt = completedAt
   }
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     await lockPayment(tx, initial.paymentId)
     const attempt = await tx.paymentRefund.findUnique({ where: { id: input.attemptId } })
     if (!attempt) throw new StripeRefundInvariantError("Refund attempt disappeared")
@@ -907,6 +1183,10 @@ async function reconcileExactPaymentRefundAttempt(input: {
     }
     return { attempt: reconciledAttempt, aggregate, paymentId: payment.id }
   })
+  if (!input.deferPaymentCompatibility && result.aggregate.paymentStatus === "REFUNDED") {
+    await finalizeFullyRefundedMembershipLifecycleForPayment(result.paymentId)
+  }
+  return result
 }
 
 async function recordStripeRefundRequestError(
@@ -948,7 +1228,7 @@ async function recordStripeRefundRequestError(
 async function loadPaymentRefundServiceResult(
   attemptId: string
 ): Promise<PaymentRefundServiceResult> {
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const initial = await tx.paymentRefund.findUnique({ where: { id: attemptId } })
     if (!initial) throw new StripeRefundInvariantError("Reserved refund attempt not found")
     await lockPayment(tx, initial.paymentId)
@@ -957,6 +1237,10 @@ async function loadPaymentRefundServiceResult(
     const aggregate = await recomputePaymentRefundCompatibility(tx, attempt.paymentId)
     return { attempt, aggregate, paymentId: attempt.paymentId }
   })
+  if (result.aggregate.paymentStatus === "REFUNDED") {
+    await finalizeFullyRefundedMembershipLifecycleForPayment(result.paymentId)
+  }
+  return result
 }
 
 export async function executeReservedPaymentRefund(
@@ -1489,6 +1773,9 @@ export async function reconcileStripeChargeRefunded(input: {
     })
     return recomputePaymentRefundCompatibility(tx, payment.id)
   })
+  if (aggregate.paymentStatus === "REFUNDED") {
+    await finalizeFullyRefundedMembershipLifecycleForPayment(payment.id)
+  }
 
   return {
     ignored: false as const,

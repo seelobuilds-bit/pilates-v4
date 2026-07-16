@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { headers } from "next/headers"
 import { randomUUID } from "node:crypto"
-import { Prisma } from "@prisma/client"
+import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { normalizeCurrencyCode, toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getBackupStripe, getStripe } from "@/lib/stripe"
@@ -33,6 +33,20 @@ import {
 } from "@/lib/automation-jobs"
 import Stripe from "stripe"
 import { findBookingCashAllocationMinor } from "@/lib/booking-cash-allocation"
+import { grantClientCredits } from "@/lib/location-scoped-credits"
+import { paymentIntentIdFromClientSecret } from "@/lib/stripe-subscription-invoice"
+import {
+  recoverSucceededClientBookingPlanRenewalPayment,
+} from "@/lib/client-booking-plans"
+import { recoverMobileSavedCardBookingPayment } from "@/lib/mobile-saved-card-webhook-recovery"
+import {
+  MOBILE_SAVED_CARD_BOOKING_SOURCE,
+  parseMobileSavedCardRecoveryMetadata,
+} from "@/lib/mobile-saved-card-recovery-metadata"
+import {
+  lockVaultProviderTransition,
+  resolveVaultProviderLocalStatus,
+} from "@/lib/vault-subscription-safety"
 
 // Disable body parsing, we need the raw body for webhook verification
 export const runtime = "nodejs"
@@ -865,10 +879,73 @@ async function handleCheckoutExpired(session: Stripe.Checkout.Session, context: 
   })
 }
 
-async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, context: StripeWebhookContext) {
-  const payment = await db.payment.findFirst({
+async function resolveSucceededPaymentIntentPayment(
+  paymentIntent: Stripe.PaymentIntent,
+  context: StripeWebhookContext
+) {
+  const paymentByProviderId = await db.payment.findFirst({
     where: { stripePaymentIntentId: paymentIntent.id, stripeProcessor: context.processor },
   })
+
+  if (paymentByProviderId) return paymentByProviderId
+  if (paymentIntent.metadata?.source !== MOBILE_SAVED_CARD_BOOKING_SOURCE) {
+    return null
+  }
+
+  const metadata = parseMobileSavedCardRecoveryMetadata(
+    paymentIntent.metadata,
+    context.processor
+  )
+  const paymentByMetadata = await db.payment.findUnique({
+    where: { id: metadata.paymentId },
+  })
+  if (!paymentByMetadata) {
+    throw new Error("Saved-card PaymentIntent metadata Payment was not found")
+  }
+  if (
+    paymentByMetadata.origin !== "BOOKING" ||
+    paymentByMetadata.collectionMethod !== "CARD_ON_FILE" ||
+    paymentByMetadata.cardPresent ||
+    paymentByMetadata.studioId !== metadata.studioId ||
+    paymentByMetadata.clientId !== metadata.clientId ||
+    paymentByMetadata.stripeProcessor !== context.processor ||
+    !context.accountScopeId ||
+    paymentByMetadata.stripeConnectedAccountId !== context.accountScopeId ||
+    !guardWebhookAccountScope(
+      context,
+      paymentByMetadata.stripeConnectedAccountId,
+      "Payment",
+      paymentByMetadata.id
+    )
+  ) {
+    throw new Error("Saved-card metadata fallback Payment identity does not match")
+  }
+  assertExactSucceededPaymentIntentForPayment(paymentIntent, paymentByMetadata)
+  return paymentByMetadata
+}
+
+async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, context: StripeWebhookContext) {
+  const renewalRecovery =
+    await recoverSucceededClientBookingPlanRenewalPayment(paymentIntent, {
+      processor: context.processor,
+      accountScopeId: context.accountScopeId,
+    })
+  if (renewalRecovery.handled) {
+    if (
+      renewalRecovery.kind === "REFUND_CONFLICT" ||
+      renewalRecovery.kind === "IDENTITY_MISMATCH"
+    ) {
+      console.error("[WEBHOOK] Renewal PaymentIntent recovery did not settle", {
+        paymentIntentId: paymentIntent.id,
+        paymentId: renewalRecovery.paymentId || null,
+        planId: renewalRecovery.planId || null,
+        outcome: renewalRecovery.kind,
+      })
+    }
+    return
+  }
+
+  const payment = await resolveSucceededPaymentIntentPayment(paymentIntent, context)
 
   if (!payment) return
   if (!guardWebhookAccountScope(
@@ -880,6 +957,16 @@ async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, conte
     return
   }
   assertExactSucceededPaymentIntentForPayment(paymentIntent, payment)
+
+  if (paymentIntent.metadata?.source === MOBILE_SAVED_CARD_BOOKING_SOURCE) {
+    await recoverMobileSavedCardBookingPayment({
+      paymentIntent,
+      paymentId: payment.id,
+      processor: context.processor,
+      accountScopeId: context.accountScopeId,
+    })
+    return
+  }
 
   const { clientId, studioId, classSessionId } = paymentIntent.metadata || {}
   const isBookingRecovery =
@@ -1571,13 +1658,6 @@ async function handleAccountUpdate(account: Stripe.Account, context: StripeWebho
   }
 }
 
-function normalizeSubscriptionStatus(status: Stripe.Subscription.Status): string {
-  if (status === "active" || status === "trialing") return "active"
-  if (status === "past_due" || status === "unpaid") return "past_due"
-  if (status === "canceled") return "cancelled"
-  return "paused"
-}
-
 function getSubscriptionIdFromInvoice(invoice: Stripe.Invoice): string | null {
   const subscriptionRef = invoice.parent?.subscription_details?.subscription
   if (!subscriptionRef) return null
@@ -1596,12 +1676,24 @@ function getSubscriptionPeriod(subscription: Stripe.Subscription): { start: Date
 }
 
 function extractInvoicePaymentIntentId(invoice: Stripe.Invoice): string | null {
-  const paymentIntentRef = (
-    invoice as Stripe.Invoice & { payment_intent?: string | Stripe.PaymentIntent | null }
-  ).payment_intent
-  if (!paymentIntentRef) return null
-  if (typeof paymentIntentRef === "string") return paymentIntentRef
-  return paymentIntentRef.id
+  const invoiceWithPaymentIntent = invoice as Stripe.Invoice & {
+    payment_intent?: string | Stripe.PaymentIntent | null
+    confirmation_secret?: {
+      type?: string | null
+      client_secret?: string | null
+    } | null
+  }
+  const paymentIntentRef = invoiceWithPaymentIntent.payment_intent
+  if (paymentIntentRef) {
+    if (typeof paymentIntentRef === "string") return paymentIntentRef
+    return paymentIntentRef.id
+  }
+  if (invoiceWithPaymentIntent.confirmation_secret?.type !== "payment_intent") {
+    return null
+  }
+  return paymentIntentIdFromClientSecret(
+    invoiceWithPaymentIntent.confirmation_secret.client_secret
+  )
 }
 
 function parseIntMetadata(value: string | undefined) {
@@ -1645,52 +1737,56 @@ async function handleClassBookingSubscriptionInvoicePayment(
 
   const paymentIntentId = extractInvoicePaymentIntentId(invoice)
   const currency = normalizeCurrencyCode(invoice.currency || "usd")
-  const paidAmount = toMajorCurrencyAmount(invoice.amount_paid || invoice.amount_due || 0, currency)
+  const amountMinor = Math.max(0, Math.trunc(invoice.amount_paid ?? 0))
+  const paidAmount = toMajorCurrencyAmount(amountMinor, currency)
 
-  let paymentId: string | undefined
-  if (paymentIntentId) {
-    const existingPayment = await db.payment.findFirst({
-      where: { stripePaymentIntentId: paymentIntentId, stripeProcessor: context.processor },
-      select: { id: true, stripeConnectedAccountId: true },
+  // A provider PaymentIntent is the durable, unique invoice identity. Without
+  // it there is no safe way to make either a booking or fallback credit
+  // idempotent across webhook replays.
+  if (!paymentIntentId || amountMinor <= 0) {
+    console.error("[WEBHOOK] Class subscription invoice has no paid PaymentIntent", {
+      invoiceId: invoice.id,
+      subscriptionId: subscription.id,
+      paymentIntentId,
+      amountMinor,
     })
+    return true
+  }
 
-    if (existingPayment) {
-      if (!guardWebhookAccountScope(
-        context,
-        existingPayment.stripeConnectedAccountId,
-        "Payment",
-        existingPayment.id
-      )) {
-        return true
-      }
-      paymentId = existingPayment.id
-      await db.payment.update({
-        where: { id: existingPayment.id },
-        data: {
-          status: "SUCCEEDED",
-          amount: invoice.amount_paid || invoice.amount_due || 0,
-          currency,
-          description: "Class subscription renewal",
-          stripeConnectedAccountId: context.accountScopeId || undefined,
-          stripeProcessor: context.processor,
-        },
-      })
-    } else {
-      const createdPayment = await db.payment.create({
-        data: {
-          amount: invoice.amount_paid || invoice.amount_due || 0,
-          currency,
-          status: "SUCCEEDED",
-          stripePaymentIntentId: paymentIntentId,
-          stripeConnectedAccountId: context.accountScopeId || undefined,
-          stripeProcessor: context.processor,
-          description: "Class subscription renewal",
-          studioId,
-          clientId,
-        },
-      })
-      paymentId = createdPayment.id
-    }
+  const [creditStudio, client, location, classType, teacher] = await Promise.all([
+    db.studio.findUnique({
+      where: { id: studioId },
+      select: { id: true, locationScopedCreditsEnabled: true },
+    }),
+    db.client.findFirst({
+      where: { id: clientId, studioId },
+      select: { id: true },
+    }),
+    db.location.findFirst({
+      where: { id: locationId, studioId },
+      select: { id: true },
+    }),
+    db.classType.findFirst({
+      where: { id: classTypeId, studioId },
+      select: { id: true, name: true },
+    }),
+    db.teacher.findFirst({
+      where: { id: teacherId, studioId },
+      select: { id: true },
+    }),
+  ])
+
+  if (!creditStudio || !client || !location || !classType || !teacher) {
+    console.error("[WEBHOOK] Class subscription metadata is outside its studio scope", {
+      invoiceId: invoice.id,
+      subscriptionId: subscription.id,
+      studioId,
+      clientId,
+      classTypeId,
+      teacherId,
+      locationId,
+    })
+    return true
   }
 
   const anchorWeekdayUtc = parseIntMetadata(subscription.metadata.anchorWeekdayUtc)
@@ -1725,16 +1821,191 @@ async function handleClassBookingSubscriptionInvoicePayment(
     targetSession = upcomingSessions[0]
   }
 
-  if (!targetSession) {
-    await db.client.update({
-      where: { id: clientId },
-      data: { credits: { increment: 1 } },
-    })
-    return true
-  }
-
   const bookingResult = await db.$transaction(async (tx) => {
-    await lockClassSession(tx, targetSession.id)
+    if (targetSession) {
+      await lockClassSession(tx, targetSession.id)
+    }
+
+    // A row lock cannot serialize the first delivery before the Payment row
+    // exists. This transaction-scoped provider-id lock closes that one-time
+    // creation race; all later deliveries serialize on Payment below.
+    await tx.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`class-subscription-invoice:${paymentIntentId}`}))`
+    )
+    const existingPayment = await tx.payment.findUnique({
+      where: { stripePaymentIntentId: paymentIntentId },
+      select: { id: true },
+    })
+    let paymentId = existingPayment?.id || null
+    if (!paymentId) {
+      const createdPayment = await tx.payment.create({
+        data: {
+          amount: amountMinor,
+          currency,
+          status: "PROCESSING",
+          stripePaymentIntentId: paymentIntentId,
+          stripeConnectedAccountId: context.accountScopeId,
+          stripeProcessor: context.processor,
+          description: "Class subscription renewal",
+          studioId,
+          clientId,
+        },
+        select: { id: true },
+      })
+      paymentId = createdPayment.id
+    }
+
+    // Refund reservation uses this same lock. No provider-success write or
+    // entitlement can cross a committed or unresolved refund.
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`
+    )
+    const currentPayment = await tx.payment.findUnique({
+      where: { id: paymentId },
+      select: {
+        id: true,
+        studioId: true,
+        clientId: true,
+        amount: true,
+        currency: true,
+        status: true,
+        stripePaymentIntentId: true,
+        stripeProcessor: true,
+        stripeConnectedAccountId: true,
+      },
+    })
+    if (
+      !currentPayment ||
+      currentPayment.studioId !== studioId ||
+      currentPayment.clientId !== clientId ||
+      currentPayment.stripePaymentIntentId !== paymentIntentId ||
+      currentPayment.stripeProcessor !== context.processor ||
+      !guardWebhookAccountScope(
+        context,
+        currentPayment.stripeConnectedAccountId,
+        "Payment",
+        currentPayment.id
+      ) ||
+      currentPayment.stripeConnectedAccountId !== context.accountScopeId ||
+      Math.round(currentPayment.amount) !== amountMinor ||
+      normalizeCurrencyCode(currentPayment.currency) !== currency
+    ) {
+      return { kind: "IDENTITY_MISMATCH" as const }
+    }
+
+    const paymentRefunds = await tx.paymentRefund.findMany({
+      where: { paymentId: currentPayment.id },
+      orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
+      select: { status: true },
+    })
+    if (
+      currentPayment.status === "REFUNDED" ||
+      currentPayment.status === "PARTIALLY_REFUNDED" ||
+      paymentRefunds.some(
+        (refund) => refund.status !== "FAILED" && refund.status !== "CANCELED"
+      )
+    ) {
+      return { kind: "REFUND_CONFLICT" as const }
+    }
+
+    const linkedPlan = await tx.clientBookingPlan.findUnique({
+      where: { stripeSubscriptionId: subscription.id },
+      select: {
+        id: true,
+        kind: true,
+        studioId: true,
+        clientId: true,
+        stripeProcessor: true,
+        stripeConnectedAccountId: true,
+      },
+    })
+    if (
+      linkedPlan &&
+      (linkedPlan.kind !== "MEMBERSHIP" ||
+        linkedPlan.studioId !== studioId ||
+        linkedPlan.clientId !== clientId ||
+        linkedPlan.stripeProcessor !== context.processor ||
+        linkedPlan.stripeConnectedAccountId !== context.accountScopeId)
+    ) {
+      return { kind: "IDENTITY_MISMATCH" as const }
+    }
+
+    // Payment is the serialization boundary. These exact links are durable
+    // replay evidence even after a booking is cancelled or a grant is revoked.
+    const [existingPaymentBooking, existingPaymentGrant, existingPaymentCreditLedger] =
+      await Promise.all([
+        tx.booking.findFirst({
+          where: { paymentId: currentPayment.id },
+          select: { id: true },
+        }),
+        tx.clientCreditGrant.findFirst({
+          where: { paymentId: currentPayment.id },
+          select: { id: true },
+        }),
+        tx.clientCreditLedger.findFirst({
+          where: { paymentId: currentPayment.id },
+          select: { id: true },
+        }),
+      ])
+    const wasAlreadySucceeded = currentPayment.status === "SUCCEEDED"
+
+    await tx.payment.update({
+      where: { id: currentPayment.id },
+      data: {
+        status: "SUCCEEDED",
+        description: "Class subscription renewal",
+      },
+    })
+
+    if (existingPaymentBooking || existingPaymentGrant || existingPaymentCreditLedger) {
+      return { kind: "PAYMENT_REPLAY" as const }
+    }
+    if (wasAlreadySucceeded) {
+      // Older deployments could increment Client.credits without leaving a
+      // payment-linked grant or ledger row. There is no safe evidence that
+      // distinguishes that fulfilled webhook from a mid-handler crash, so do
+      // not issue a second entitlement on replay.
+      return { kind: "UNATTRIBUTED_LEGACY_REPLAY" as const }
+    }
+
+    const grantFallbackCredit = async (
+      reason: "no_session" | "class_full" | "duplicate_booking"
+    ) => {
+      await grantClientCredits(tx, {
+        studio: creditStudio,
+        studioId,
+        clientId,
+        locationId,
+        amount: 1,
+        ledger: {
+          reason: "class_subscription_invoice_fallback",
+          source: "stripe",
+          paymentId: currentPayment.id,
+          clientBookingPlanId: linkedPlan?.id || null,
+          metadata: {
+            invoiceId: invoice.id,
+            stripeSubscriptionId: subscription.id,
+            fallbackReason: reason,
+          },
+        },
+        grant: {
+          kind: ClientCreditGrantKind.MEMBERSHIP,
+          title: subscription.metadata?.offerLabel || classType.name,
+          amountPaid: paidAmount,
+          currency,
+          metadata: {
+            invoiceId: invoice.id,
+            stripeSubscriptionId: subscription.id,
+            fallbackReason: reason,
+          },
+        },
+      })
+      return { kind: "CREDIT_GRANTED" as const }
+    }
+
+    if (!targetSession) {
+      return grantFallbackCredit("no_session")
+    }
 
     const duplicate = await tx.booking.findFirst({
       where: {
@@ -1744,7 +2015,7 @@ async function handleClassBookingSubscriptionInvoicePayment(
       },
       select: { id: true },
     })
-    if (duplicate) return { kind: "DUPLICATE" as const }
+    if (duplicate) return grantFallbackCredit("duplicate_booking")
 
     const activeBookingsCount = await tx.booking.count({
       where: {
@@ -1754,7 +2025,7 @@ async function handleClassBookingSubscriptionInvoicePayment(
     })
 
     if (activeBookingsCount >= targetSession.capacity) {
-      return { kind: "FULL" as const }
+      return grantFallbackCredit("class_full")
     }
 
     const booking = await tx.booking.create({
@@ -1763,54 +2034,67 @@ async function handleClassBookingSubscriptionInvoicePayment(
         clientId,
         classSessionId: targetSession.id,
         status: "CONFIRMED",
-        paymentId,
+        paymentId: currentPayment.id,
         paidAmount,
+        cashPaidAmountMinor: amountMinor,
       },
       include: {
         client: true,
       },
     })
 
-    return { kind: "BOOKED" as const, booking }
+    return { kind: "BOOKED" as const, booking, session: targetSession }
   })
 
-  if (bookingResult.kind === "FULL") {
-    await db.client.update({
-      where: { id: clientId },
-      data: { credits: { increment: 1 } },
+  if (
+    bookingResult.kind === "CREDIT_GRANTED" ||
+    bookingResult.kind === "PAYMENT_REPLAY"
+  ) {
+    return true
+  }
+
+  if (
+    bookingResult.kind === "REFUND_CONFLICT" ||
+    bookingResult.kind === "IDENTITY_MISMATCH" ||
+    bookingResult.kind === "UNATTRIBUTED_LEGACY_REPLAY"
+  ) {
+    console.error("[WEBHOOK] Class subscription invoice settlement blocked", {
+      invoiceId: invoice.id,
+      subscriptionId: subscription.id,
+      paymentIntentId,
+      reason: bookingResult.kind,
     })
     return true
   }
 
-  if (bookingResult.kind === "DUPLICATE") {
-    return true
-  }
-
-  const studio = await db.studio.findUnique({
+  const studioDetails = await db.studio.findUnique({
     where: { id: studioId },
     select: { name: true, subdomain: true },
   })
 
   const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
-  const manageBookingUrl = studio?.subdomain
-    ? `${baseUrl}/${studio.subdomain}/account`
+  const manageBookingUrl = studioDetails?.subdomain
+    ? `${baseUrl}/${studioDetails.subdomain}/account`
     : `${baseUrl}/account`
 
   try {
     await sendBookingConfirmationEmail({
       studioId,
-      studioName: studio?.name || "Studio",
+      studioName: studioDetails?.name || "Studio",
       clientEmail: bookingResult.booking.client.email,
       clientName: bookingResult.booking.client.firstName,
       booking: {
         bookingId: bookingResult.booking.id,
-        className: targetSession.classType.name,
-        teacherName: `${targetSession.teacher.user.firstName} ${targetSession.teacher.user.lastName}`,
-        locationName: targetSession.location.name,
-        locationAddress: targetSession.location.address || undefined,
-        startTime: targetSession.startTime,
-        endTime: targetSession.endTime,
-        timeZone: targetSession.timezone || targetSession.location.timezone || undefined,
+        className: bookingResult.session.classType.name,
+        teacherName: `${bookingResult.session.teacher.user.firstName} ${bookingResult.session.teacher.user.lastName}`,
+        locationName: bookingResult.session.location.name,
+        locationAddress: bookingResult.session.location.address || undefined,
+        startTime: bookingResult.session.startTime,
+        endTime: bookingResult.session.endTime,
+        timeZone:
+          bookingResult.session.timezone ||
+          bookingResult.session.location.timezone ||
+          undefined,
         amount: paidAmount,
         status: bookingResult.booking.status,
       },
@@ -1827,14 +2111,16 @@ async function handleClassBookingSubscriptionInvoicePayment(
   return true
 }
 
-async function handleSubscriptionUpdated(subscription: Stripe.Subscription, context: StripeWebhookContext) {
+async function reconcileVaultProviderSubscriptionFromStripe(
+  stripeSubscriptionId: string,
+  context: StripeWebhookContext,
+  options: { paidInvoice?: Stripe.Invoice } = {}
+) {
   const candidateSubscribers = await db.vaultSubscriber.findMany({
-    where: { stripeSubscriptionId: subscription.id, stripeProcessor: context.processor },
+    where: { stripeSubscriptionId, stripeProcessor: context.processor },
     select: {
       id: true,
       stripeConnectedAccountId: true,
-      clientId: true,
-      plan: { select: { studioId: true } },
     },
   })
   const affectedSubscribers = filterWebhookAccountScopedRecords(
@@ -1843,99 +2129,156 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription, cont
     "VaultSubscriber"
   )
 
-  const status = normalizeSubscriptionStatus(subscription.status)
-  const shouldSetCancelledAt =
-    status === "cancelled" ||
-    Boolean(subscription.cancel_at_period_end) ||
-    Boolean(subscription.canceled_at)
-  const period = getSubscriptionPeriod(subscription)
-
-  const updateData: {
-    status: string
-    cancelledAt: Date | null
-    currentPeriodStart?: Date
-    currentPeriodEnd?: Date
-    stripeConnectedAccountId?: string
-    stripeProcessor: string
-  } = {
-    status,
-    cancelledAt: shouldSetCancelledAt
-      ? new Date((subscription.canceled_at || Math.floor(Date.now() / 1000)) * 1000)
-      : null,
-    stripeProcessor: context.processor,
-  }
-
-  if (period) {
-    updateData.currentPeriodStart = period.start
-    updateData.currentPeriodEnd = period.end
-  }
-  if (context.accountScopeId) {
-    updateData.stripeConnectedAccountId = context.accountScopeId
-  }
-
-  await db.vaultSubscriber.updateMany({
-    where: { id: { in: affectedSubscribers.map((subscriber) => subscriber.id) } },
-    data: updateData,
-  })
-
   for (const subscriber of affectedSubscribers) {
-    if (!subscriber.clientId) continue
-    void resyncMembershipExpiringAutomationJobsForClient(subscriber.plan.studioId, subscriber.clientId).catch((automationError) => {
+    const reconciliation = await db.$transaction(async (tx) => {
+      // Cancel, resume, and every webhook reconciliation use this same critical
+      // section. The event is only a trigger: after waiting for any newer local
+      // transition, fetch Stripe's current state instead of applying stale event
+      // contents that may have been delivered out of order.
+      await lockVaultProviderTransition(tx, subscriber.id)
+      const current = await tx.vaultSubscriber.findFirst({
+        where: {
+          id: subscriber.id,
+          stripeSubscriptionId,
+          stripeProcessor: context.processor,
+        },
+        select: {
+          id: true,
+          status: true,
+          cancelledAt: true,
+          stripeSubscriptionId: true,
+          stripeConnectedAccountId: true,
+          stripeProcessor: true,
+          planId: true,
+          clientId: true,
+          plan: { select: { studioId: true } },
+        },
+      })
+      if (!current || current.status === "refunded") return null
+      if (!webhookAccountScopeMatches(context, current.stripeConnectedAccountId)) {
+        return null
+      }
+      if (
+        current.stripeProcessor !== STRIPE_PROCESSOR_PRIMARY &&
+        current.stripeProcessor !== STRIPE_PROCESSOR_BACKUP
+      ) {
+        throw new Error("Vault subscription has an invalid pinned Stripe processor")
+      }
+
+      // A verified primary Connect event may be the first trustworthy account
+      // scope for a legacy row. Otherwise the persisted account remains pinned.
+      const accountScopeId =
+        current.stripeConnectedAccountId || context.accountScopeId
+      const runtime = getStripeRuntime(current.stripeProcessor, accountScopeId)
+      if (
+        runtime.processor !== current.stripeProcessor ||
+        runtime.processor !== context.processor ||
+        runtime.accountScopeId !== accountScopeId ||
+        runtime.accountScopeId !== context.accountScopeId
+      ) {
+        throw new Error("Vault webhook runtime does not match the pinned Stripe scope")
+      }
+
+      const providerSubscription = await runtime.stripe.subscriptions.retrieve(
+        stripeSubscriptionId,
+        getStripeRequestOptions(runtime)
+      )
+      const metadata = providerSubscription.metadata || {}
+      const expectedProcessorMetadata =
+        runtime.processor === STRIPE_PROCESSOR_BACKUP ? "backup" : "primary"
+      if (
+        providerSubscription.id !== current.stripeSubscriptionId ||
+        (metadata.vaultSubscriberId && metadata.vaultSubscriberId !== current.id) ||
+        (metadata.planId && metadata.planId !== current.planId) ||
+        (metadata.studioId && metadata.studioId !== current.plan.studioId) ||
+        (metadata.clientId && metadata.clientId !== current.clientId) ||
+        (metadata.type && metadata.type !== "vault_subscription") ||
+        (metadata.currentStripeProcessor &&
+          metadata.currentStripeProcessor !== expectedProcessorMetadata)
+      ) {
+        throw new Error("Stripe Vault subscription identity does not match the local record")
+      }
+
+      const status = resolveVaultProviderLocalStatus(providerSubscription)
+      const period = getSubscriptionPeriod(providerSubscription)
+      const providerCancelledAt = providerSubscription.canceled_at
+        ? new Date(providerSubscription.canceled_at * 1000)
+        : null
+      const updateData: {
+        status: string
+        cancelledAt: Date | null
+        currentPeriodStart?: Date
+        currentPeriodEnd?: Date
+        stripeConnectedAccountId?: string
+        paidAmount?: number
+      } = {
+        status,
+        cancelledAt:
+          status === "cancelled"
+            ? providerCancelledAt || current.cancelledAt || new Date()
+            : null,
+      }
+      if (period) {
+        updateData.currentPeriodStart = period.start
+        updateData.currentPeriodEnd = period.end
+      }
+      if (!current.stripeConnectedAccountId && runtime.accountScopeId) {
+        updateData.stripeConnectedAccountId = runtime.accountScopeId
+      }
+
+      const paidInvoice = options.paidInvoice
+      if (
+        paidInvoice &&
+        stripeObjectId(providerSubscription.latest_invoice) === paidInvoice.id &&
+        typeof paidInvoice.amount_paid === "number"
+      ) {
+        updateData.paidAmount = toMajorCurrencyAmount(
+          paidInvoice.amount_paid,
+          paidInvoice.currency || "usd"
+        )
+      }
+
+      const updated = await tx.vaultSubscriber.updateMany({
+        where: {
+          id: current.id,
+          status: current.status,
+          stripeSubscriptionId: current.stripeSubscriptionId,
+          stripeConnectedAccountId: current.stripeConnectedAccountId,
+          stripeProcessor: current.stripeProcessor,
+        },
+        data: updateData,
+      })
+      if (updated.count !== 1) {
+        throw new Error("Vault subscription changed during webhook reconciliation")
+      }
+      return {
+        clientId: current.clientId,
+        studioId: current.plan.studioId,
+      }
+    }, { maxWait: 10_000, timeout: 30_000 })
+
+    if (!reconciliation?.clientId) continue
+    void resyncMembershipExpiringAutomationJobsForClient(
+      reconciliation.studioId,
+      reconciliation.clientId
+    ).catch((automationError) => {
       console.error("[WEBHOOK] Failed to resync membership-expiring automations:", automationError)
     })
   }
 }
 
-async function handleSubscriptionDeleted(subscription: Stripe.Subscription, context: StripeWebhookContext) {
-  const candidateSubscribers = await db.vaultSubscriber.findMany({
-    where: { stripeSubscriptionId: subscription.id, stripeProcessor: context.processor },
-    select: {
-      id: true,
-      stripeConnectedAccountId: true,
-      clientId: true,
-      plan: { select: { studioId: true } },
-    },
-  })
-  const affectedSubscribers = filterWebhookAccountScopedRecords(
-    context,
-    candidateSubscribers,
-    "VaultSubscriber"
-  )
+async function handleSubscriptionUpdated(
+  subscription: Stripe.Subscription,
+  context: StripeWebhookContext
+) {
+  await reconcileVaultProviderSubscriptionFromStripe(subscription.id, context)
+}
 
-  const period = getSubscriptionPeriod(subscription)
-
-  const updateData: {
-    status: string
-    cancelledAt: Date
-    currentPeriodStart?: Date
-    currentPeriodEnd?: Date
-    stripeConnectedAccountId?: string
-    stripeProcessor: string
-  } = {
-    status: "cancelled",
-    cancelledAt: new Date((subscription.canceled_at || Math.floor(Date.now() / 1000)) * 1000),
-    stripeProcessor: context.processor,
-  }
-
-  if (period) {
-    updateData.currentPeriodStart = period.start
-    updateData.currentPeriodEnd = period.end
-  }
-  if (context.accountScopeId) {
-    updateData.stripeConnectedAccountId = context.accountScopeId
-  }
-
-  await db.vaultSubscriber.updateMany({
-    where: { id: { in: affectedSubscribers.map((subscriber) => subscriber.id) } },
-    data: updateData,
-  })
-
-  for (const subscriber of affectedSubscribers) {
-    if (!subscriber.clientId) continue
-    void resyncMembershipExpiringAutomationJobsForClient(subscriber.plan.studioId, subscriber.clientId).catch((automationError) => {
-      console.error("[WEBHOOK] Failed to resync membership-expiring automations:", automationError)
-    })
-  }
+async function handleSubscriptionDeleted(
+  subscription: Stripe.Subscription,
+  context: StripeWebhookContext
+) {
+  await reconcileVaultProviderSubscriptionFromStripe(subscription.id, context)
 }
 
 async function handleInvoicePaymentSucceeded(
@@ -1954,92 +2297,19 @@ async function handleInvoicePaymentSucceeded(
     if (handled) return
   } catch (error) {
     console.error("[WEBHOOK] Failed class subscription handling:", error)
+    // Returning 2xx here would permanently lose a paid class or fallback
+    // credit after a transient database/provider failure. Let Stripe retry the
+    // exact idempotent settlement instead.
+    throw error
   }
 
-  const updateData: {
-    status: string
-    paidAmount?: number
-    currentPeriodStart?: Date
-    currentPeriodEnd?: Date
-    stripeConnectedAccountId?: string
-    stripeProcessor: string
-  } = {
-    status: "active",
-    stripeProcessor: context.processor,
-  }
-
-  if (typeof invoice.amount_paid === "number") {
-    updateData.paidAmount = toMajorCurrencyAmount(invoice.amount_paid, invoice.currency || "usd")
-  }
-
-  if (typeof invoice.period_start === "number" && typeof invoice.period_end === "number") {
-    updateData.currentPeriodStart = new Date(invoice.period_start * 1000)
-    updateData.currentPeriodEnd = new Date(invoice.period_end * 1000)
-  }
-  if (context.accountScopeId) {
-    updateData.stripeConnectedAccountId = context.accountScopeId
-  }
-
-  const candidateSubscribers = await db.vaultSubscriber.findMany({
-    where: { stripeSubscriptionId: subscriptionId, stripeProcessor: context.processor },
-    select: {
-      id: true,
-      stripeConnectedAccountId: true,
-      clientId: true,
-      plan: { select: { studioId: true } },
-    },
+  await reconcileVaultProviderSubscriptionFromStripe(subscriptionId, context, {
+    paidInvoice: invoice,
   })
-  const affectedSubscribers = filterWebhookAccountScopedRecords(
-    context,
-    candidateSubscribers,
-    "VaultSubscriber"
-  )
-
-  await db.vaultSubscriber.updateMany({
-    where: { id: { in: affectedSubscribers.map((subscriber) => subscriber.id) } },
-    data: updateData,
-  })
-
-  for (const subscriber of affectedSubscribers) {
-    if (!subscriber.clientId) continue
-    void resyncMembershipExpiringAutomationJobsForClient(subscriber.plan.studioId, subscriber.clientId).catch((automationError) => {
-      console.error("[WEBHOOK] Failed to resync membership-expiring automations:", automationError)
-    })
-  }
 }
 
 async function handleInvoicePaymentFailed(invoice: Stripe.Invoice, context: StripeWebhookContext) {
   const subscriptionId = getSubscriptionIdFromInvoice(invoice)
   if (!subscriptionId) return
-
-  const candidateSubscribers = await db.vaultSubscriber.findMany({
-    where: { stripeSubscriptionId: subscriptionId, stripeProcessor: context.processor },
-    select: {
-      id: true,
-      stripeConnectedAccountId: true,
-      clientId: true,
-      plan: { select: { studioId: true } },
-    },
-  })
-  const affectedSubscribers = filterWebhookAccountScopedRecords(
-    context,
-    candidateSubscribers,
-    "VaultSubscriber"
-  )
-
-  await db.vaultSubscriber.updateMany({
-    where: { id: { in: affectedSubscribers.map((subscriber) => subscriber.id) } },
-    data: {
-      status: "past_due",
-      stripeProcessor: context.processor,
-      ...(context.accountScopeId ? { stripeConnectedAccountId: context.accountScopeId } : {}),
-    },
-  })
-
-  for (const subscriber of affectedSubscribers) {
-    if (!subscriber.clientId) continue
-    void resyncMembershipExpiringAutomationJobsForClient(subscriber.plan.studioId, subscriber.clientId).catch((automationError) => {
-      console.error("[WEBHOOK] Failed to resync membership-expiring automations:", automationError)
-    })
-  }
+  await reconcileVaultProviderSubscriptionFromStripe(subscriptionId, context)
 }

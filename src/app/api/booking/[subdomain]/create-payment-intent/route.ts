@@ -33,6 +33,7 @@ import {
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 import { buildBookingCashAllocations } from "@/lib/booking-cash-allocation"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -177,6 +178,15 @@ export async function POST(
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
+    // This route still supports the legacy guest checkout when no client
+    // session exists. When a bearer token or client cookie is present, bind
+    // the payment to that exact authenticated client instead of trusting the
+    // email supplied by browser state.
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
+    if (decoded && decoded.studioId !== studio.id) {
+      return NextResponse.json({ error: "Invalid client session" }, { status: 401 })
+    }
+
     const classSession = await db.classSession.findFirst({
       where: { id: classSessionIds[0], studioId: studio.id },
       include: {
@@ -217,12 +227,36 @@ export async function POST(
       classSessionQuantities.find((entry) => entry.classSessionId === sessionId)?.quantity || seatQuantity
     const totalBookedSeats = classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0)
 
-    let client = await db.client.findFirst({
-      where: {
-        email: clientEmail,
-        studioId: studio.id,
-      },
-    })
+    let client = decoded
+      ? await db.client.findFirst({
+          where: {
+            id: decoded.clientId,
+            studioId: studio.id,
+          },
+        })
+      : await db.client.findFirst({
+          where: {
+            email: clientEmail,
+            studioId: studio.id,
+          },
+        })
+
+    if (decoded && !client) {
+      return NextResponse.json({ error: "Client session no longer exists" }, { status: 401 })
+    }
+    if (
+      decoded &&
+      client &&
+      client.email.trim().toLowerCase() !== clientEmail.trim().toLowerCase()
+    ) {
+      return NextResponse.json(
+        {
+          error: "Your signed-in account changed. Refresh checkout and try again.",
+          code: "CLIENT_IDENTITY_CHANGED",
+        },
+        { status: 409 }
+      )
+    }
 
     const paymentRoute = resolveStripePaymentRoute(studio, {
       locationId: classSession.location.id,

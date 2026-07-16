@@ -241,7 +241,6 @@ export async function cancelClassSessionsForStudio(
               reason: "studio_class_cancellation_restore",
               source: "owner_class_cancellation",
               bookingId: booking.id,
-              paymentId: booking.paymentId,
             },
             grant: {
               kind: ClientCreditGrantKind.REFUND,
@@ -250,8 +249,13 @@ export async function cancelClassSessionsForStudio(
               expiresAt: null,
               metadata: {
                 originalBookingId: booking.id,
+                originalPaymentId: booking.paymentId,
                 classSessionId: session.id,
                 legacyImportedCredit: funding.kind === "LEGACY_IMPORTED_CREDIT",
+                // This is compensation issued by the studio, not remaining
+                // value from the original purchase. Keep the payment only as
+                // audit metadata so a later/full refund cannot invalidate it.
+                independentReplacementCredit: true,
               },
             },
           })

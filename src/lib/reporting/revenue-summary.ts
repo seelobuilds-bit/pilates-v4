@@ -58,7 +58,13 @@ type RevenueSummary = {
   monthly: Array<{ month: string; amount: number; target: number }>
 }
 
-function resolveReportedBookingRevenue(booking: RevenueBookingLike, refundMode: RevenueRefundMode) {
+function resolveReportedBookingRevenue(
+  booking: RevenueBookingLike,
+  refundMode: RevenueRefundMode
+) {
+  // Payment rows are the canonical cash source. A linked payment is therefore
+  // reported through standalonePayments exactly once, even when it funds
+  // multiple seats/bookings.
   if (booking.payment) return 0
   const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
   if (refundMode === "gross") return gross
@@ -72,9 +78,9 @@ export function buildRevenueSummary({
   storeOrders = [],
   previousStoreOrders = [],
   monthlyStoreOrders = [],
-  standalonePayments = [],
-  previousStandalonePayments = [],
-  monthlyStandalonePayments = [],
+  standalonePayments,
+  previousStandalonePayments,
+  monthlyStandalonePayments,
   referenceDate = new Date(),
   refundMode = "net",
   displayCurrency,
@@ -85,18 +91,18 @@ export function buildRevenueSummary({
   storeOrders?: StoreRevenueOrderLike[]
   previousStoreOrders?: StoreRevenueOrderLike[]
   monthlyStoreOrders?: StoreRevenueOrderLike[]
-  standalonePayments?: StandaloneReportPayment[]
-  previousStandalonePayments?: StandaloneReportPayment[]
-  monthlyStandalonePayments?: StandaloneReportPayment[]
+  standalonePayments: StandaloneReportPayment[]
+  previousStandalonePayments: StandaloneReportPayment[]
+  monthlyStandalonePayments: StandaloneReportPayment[]
   referenceDate?: Date
   refundMode?: RevenueRefundMode
-  displayCurrency?: string
+  displayCurrency: string
 }): RevenueSummary {
   const revenueByLocation: Record<string, number> = {}
   const revenueByClassType: Record<string, number> = {}
   const revenueByCurrency: Record<string, number> = {}
   let totalRevenue = 0
-  const resolvedDisplayCurrency = displayCurrency?.toLowerCase()
+  const resolvedDisplayCurrency = displayCurrency.toLowerCase()
 
   const addRevenue = (amount: number, sourceCurrency: string | null | undefined) => {
     if (amount <= 0) return 0
@@ -131,6 +137,7 @@ export function buildRevenueSummary({
     if (booking.status === "CANCELLED") continue
     const amount = resolveReportedBookingRevenue(booking, refundMode)
     const convertedAmount = addRevenue(amount, booking.payment?.currency || booking.currency)
+    if (convertedAmount <= 0) continue
 
     const locationName = booking.classSession.location?.name
     if (locationName) {

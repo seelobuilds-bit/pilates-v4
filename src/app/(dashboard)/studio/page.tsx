@@ -496,6 +496,12 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
               currency: true,
               status: true,
               refundedAmount: true,
+              refunds: {
+                select: {
+                  amountMinor: true,
+                  status: true,
+                },
+              },
               description: true,
               createdAt: true,
             },
@@ -515,6 +521,12 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
               currency: true,
               status: true,
               refundedAmount: true,
+              refunds: {
+                select: {
+                  amountMinor: true,
+                  status: true,
+                },
+              },
               description: true,
               createdAt: true,
             },

@@ -64,6 +64,27 @@ const summary = buildStudioOwnerWindowMetrics({
       payment: { status: "SUCCEEDED", refundedAmount: 0 },
     },
   ],
+  currentStandalonePayments: [
+    {
+      id: "payment-current-1",
+      amount: 2_000,
+      currency: "usd",
+      status: "SUCCEEDED",
+      refundedAmount: 0,
+      description: "Reformer booking",
+      createdAt: new Date("2026-03-10T10:00:00.000Z"),
+    },
+    {
+      id: "payment-current-2",
+      amount: 3_000,
+      currency: "usd",
+      status: "SUCCEEDED",
+      refundedAmount: 0,
+      description: "Tower booking",
+      createdAt: new Date("2026-03-11T10:00:00.000Z"),
+    },
+  ],
+  previousStandalonePayments: [],
   currentSessions: [
     {
       capacity: 10,
@@ -83,6 +104,7 @@ const summary = buildStudioOwnerWindowMetrics({
   currentNewClients: 3,
   previousNewClients: 1,
   periodEnd: new Date("2026-03-15T12:00:00.000Z"),
+  displayCurrency: "usd",
 })
 
 assert.equal(summary.currentRevenue, 75)

@@ -2,7 +2,12 @@ import { NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { formatCurrency } from "@/lib/utils"
-import { convertReportCurrency, roundReportCurrency } from "./currency-conversion"
+import { ZERO_DECIMAL_CURRENCY_CODES } from "@/lib/currency-minor-units"
+import {
+  convertReportCurrency,
+  roundReportCurrency,
+  roundReportCurrencyBucketsToAggregate,
+} from "./currency-conversion"
 import { buildClientSummary } from "./retention"
 import { buildStudioReportPayload } from "./studio-report-payload"
 import { ratioPercentage } from "./metrics"
@@ -29,6 +34,7 @@ type InstructorRow = {
 type SeriesRow = {
   date: Date | string
   revenue: number | null
+  currency: string | null
   bookings: bigint | number | null
   classes: bigint | number | null
   attendance: bigint | number | null
@@ -164,12 +170,53 @@ export async function buildFastStudioReportResponse(args: {
 }) {
   const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, displayCurrency, refundMode = "net" } = args
   const locationClause = locationId ? Prisma.sql`AND cs."locationId" = ${locationId}` : Prisma.empty
-  const refundSql = refundMode === "gross"
+  const paymentMinorUnitMultiplierSql = Prisma.sql`
+    CASE
+      WHEN LOWER(COALESCE(p."currency", 'usd')) IN (
+        ${Prisma.join(
+          ZERO_DECIMAL_CURRENCY_CODES.map((currency) => Prisma.sql`${currency}`)
+        )}
+      ) THEN 1.0
+      ELSE 100.0
+    END
+  `
+  const paymentAmountMajorSql = Prisma.sql`
+    GREATEST(
+      0,
+      COALESCE(p."amount", 0) / ${paymentMinorUnitMultiplierSql}
+    )
+  `
+  const normalizedRefundAmountMajorSql = refundMode === "gross"
     ? Prisma.sql`0`
-    : Prisma.sql`COALESCE(p."refundedAmount", 0)`
-  const paymentRefundSql = refundMode === "gross"
-    ? Prisma.sql`0`
-    : Prisma.sql`COALESCE(p."refundedAmount", 0)`
+    : Prisma.sql`
+        CASE
+          WHEN EXISTS (
+            SELECT 1
+            FROM "PaymentRefund" pr_any
+            WHERE pr_any."paymentId" = p."id"
+          ) THEN LEAST(
+            ${paymentAmountMajorSql},
+            GREATEST(
+              0,
+              COALESCE((
+                SELECT SUM(pr_succeeded."amountMinor")
+                FROM "PaymentRefund" pr_succeeded
+                WHERE pr_succeeded."paymentId" = p."id"
+                  AND pr_succeeded."status" = 'SUCCEEDED'
+              ), 0) / ${paymentMinorUnitMultiplierSql}
+            )
+          )
+          WHEN p."refundedAmount" IS NULL OR p."refundedAmount" = 0 THEN 0
+          WHEN p."refundedAmount" < 0 THEN ${paymentAmountMajorSql}
+          WHEN p."refundedAmount" <=
+            COALESCE(p."amount", 0) / ${paymentMinorUnitMultiplierSql}
+            THEN p."refundedAmount"
+          WHEN p."refundedAmount" = TRUNC(p."refundedAmount")
+            AND p."refundedAmount" <= COALESCE(p."amount", 0)
+            THEN p."refundedAmount" / ${paymentMinorUnitMultiplierSql}
+          ELSE ${paymentAmountMajorSql}
+        END
+      `
   const paidBookingAmountSql = Prisma.sql`
     CASE
       WHEN p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
@@ -177,12 +224,14 @@ export async function buildFastStudioReportResponse(args: {
       ELSE 0
     END
   `
-  const bookingRevenueSql = Prisma.sql`GREATEST(0, ${paidBookingAmountSql} - ${refundSql})`
+  const bookingRevenueSql = Prisma.sql`
+    GREATEST(0, ${paidBookingAmountSql} - ${normalizedRefundAmountMajorSql})
+  `
   const paymentRevenueSql = refundMode === "gross"
     ? Prisma.sql`
         CASE
           WHEN p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
-          THEN GREATEST(0, COALESCE(p."amount", 0) / 100.0)
+          THEN ${paymentAmountMajorSql}
           ELSE 0
         END
       `
@@ -190,7 +239,7 @@ export async function buildFastStudioReportResponse(args: {
         CASE
           WHEN p."status" = 'REFUNDED' THEN 0
           WHEN p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
-          THEN GREATEST(0, (COALESCE(p."amount", 0) - ${paymentRefundSql}) / 100.0)
+          THEN GREATEST(0, ${paymentAmountMajorSql} - ${normalizedRefundAmountMajorSql})
           ELSE 0
         END
       `
@@ -582,6 +631,7 @@ export async function buildFastStudioReportResponse(args: {
       WITH payment_days AS (
         SELECT
           DATE_TRUNC('day', p."createdAt") AS date,
+          p."currency" AS currency,
           SUM(${paymentRevenueSql})::float AS revenue
         FROM "Payment" p
         WHERE p."studioId" = ${studioId}
@@ -590,7 +640,7 @@ export async function buildFastStudioReportResponse(args: {
           AND p."createdAt" < ${reportEndDate}
           AND NOT EXISTS (SELECT 1 FROM "MerchOrder" mo WHERE mo."paymentId" = p."id")
           ${paymentLocationClause}
-        GROUP BY DATE_TRUNC('day', p."createdAt")
+        GROUP BY DATE_TRUNC('day', p."createdAt"), p."currency"
       ),
       booking_days AS (
         SELECT
@@ -640,6 +690,7 @@ export async function buildFastStudioReportResponse(args: {
       SELECT
         COALESCE(pd.date, bd.date, cd.date, nd.date) AS date,
         COALESCE(pd.revenue, 0)::float AS revenue,
+        pd.currency AS currency,
         COALESCE(bd.bookings, 0) AS bookings,
         COALESCE(cd.classes, 0) AS classes,
         COALESCE(cd.attendance, 0) AS attendance,
@@ -677,7 +728,11 @@ export async function buildFastStudioReportResponse(args: {
     const point = seriesMap.get(key)
     if (!point) continue
     const capacity = toNumber(row.capacity)
-    point.revenue = roundReportCurrency(convertReportCurrency(row.revenue ?? 0, reportDisplayCurrency, reportDisplayCurrency))
+    point.revenue += convertReportCurrency(
+      row.revenue ?? 0,
+      row.currency || reportDisplayCurrency,
+      reportDisplayCurrency
+    )
     point.bookings = toNumber(row.bookings)
     point.classes = toNumber(row.classes)
     point.attendance = toNumber(row.attendance)
@@ -685,6 +740,14 @@ export async function buildFastStudioReportResponse(args: {
     point.uniqueClients = toNumber(row.uniqueClients)
     point.newClients = toNumber(row.newClients)
   }
+
+  const seriesPoints = Array.from(seriesMap.values())
+  const roundedSeriesRevenue = roundReportCurrencyBucketsToAggregate(
+    seriesPoints.map((point) => point.revenue)
+  )
+  seriesPoints.forEach((point, index) => {
+    point.revenue = roundedSeriesRevenue[index]
+  })
 
   return NextResponse.json(
     buildStudioReportPayload({
@@ -707,7 +770,7 @@ export async function buildFastStudioReportResponse(args: {
         },
         byLocation: convertNamedRevenueRows(revenueByLocationRows, reportDisplayCurrency),
         byClassType: convertNamedRevenueRows(revenueByClassRows, reportDisplayCurrency),
-        monthly: Array.from(seriesMap.values()).map((point) => ({
+        monthly: seriesPoints.map((point) => ({
           month: point.date,
           amount: point.revenue,
           target: point.revenue,
@@ -775,7 +838,7 @@ export async function buildFastStudioReportResponse(args: {
         ],
       },
       social: emptySocial(),
-      series: Array.from(seriesMap.values()),
+        series: seriesPoints,
       fastMode: true,
     })
   )

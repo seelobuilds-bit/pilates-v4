@@ -1,4 +1,4 @@
-const ZERO_DECIMAL_CURRENCIES = new Set([
+export const ZERO_DECIMAL_CURRENCY_CODES = [
   "bif",
   "clp",
   "djf",
@@ -15,7 +15,9 @@ const ZERO_DECIMAL_CURRENCIES = new Set([
   "xaf",
   "xof",
   "xpf",
-])
+] as const
+
+const ZERO_DECIMAL_CURRENCIES = new Set<string>(ZERO_DECIMAL_CURRENCY_CODES)
 
 export function normalizeCurrencyCode(value: string | null | undefined) {
   return (value || "usd").trim().toLowerCase()

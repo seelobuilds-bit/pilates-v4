@@ -4,6 +4,10 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import bcrypt from "bcryptjs"
 import { marketingConsentCreateData } from "@/lib/marketing/consent"
+import {
+  getClientCreditSummaries,
+  type ClientCreditSummary,
+} from "@/lib/location-scoped-credits"
 
 export async function GET() {
   const session = await getSession()
@@ -29,20 +33,6 @@ export async function GET() {
         isActive: true,
         createdAt: true,
         _count: { select: { bookings: true } },
-        locationCreditBalances: {
-          select: {
-            id: true,
-            locationId: true,
-            credits: true,
-            location: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-          orderBy: [{ credits: "desc" }, { updatedAt: "desc" }],
-        },
         bookingPlans: {
           select: {
             id: true,
@@ -91,6 +81,13 @@ export async function GET() {
   )
 
   const locationScopedCreditsEnabled = studio?.locationScopedCreditsEnabled === true
+  const creditSummaries = studio
+    ? await getClientCreditSummaries(db, {
+        studio,
+        studioId: session.user.studioId,
+        clientIds: clients.map((client) => client.id),
+      })
+    : new Map<string, ClientCreditSummary>()
   const locationsByClientId = new Map<string, Array<{ id: string; name: string }>>()
 
   for (const row of clientLocationRows) {
@@ -103,19 +100,23 @@ export async function GET() {
 
   return NextResponse.json(
     clients.map((client) => {
-      const creditBalances = client.locationCreditBalances.map((balance) => ({
-        id: balance.id,
+      const creditSummary = creditSummaries.get(client.id) || {
+        locationScoped: locationScopedCreditsEnabled,
+        total: Math.max(0, client.credits),
+        balances: [],
+      }
+      const creditBalances = creditSummary.balances.map((balance) => ({
+        id: `credit-balance-${client.id}-${balance.locationId}`,
         locationId: balance.locationId,
-        locationName: balance.location.name,
+        locationName: balance.locationName,
         credits: balance.credits,
       }))
-      const totalLocationCredits = creditBalances.reduce((sum, balance) => sum + balance.credits, 0)
-      const { locationCreditBalances: _locationCreditBalances, bookingPlans: _bookingPlans, ...clientFields } = client
+      const { bookingPlans, ...clientFields } = client
       const locationMap = new Map((locationsByClientId.get(client.id) || []).map((location) => [location.id, location]))
       for (const balance of creditBalances) {
         locationMap.set(balance.locationId, { id: balance.locationId, name: balance.locationName })
       }
-      for (const plan of client.bookingPlans) {
+      for (const plan of bookingPlans) {
         if (!plan.locationId) continue
         const locationName = plan.location?.name || plan.locationName
         if (!locationName) continue
@@ -124,11 +125,11 @@ export async function GET() {
 
       return {
         ...clientFields,
-        credits: locationScopedCreditsEnabled ? totalLocationCredits : client.credits,
+        credits: creditSummary.total,
         locationScopedCreditsEnabled,
         creditBalances,
         locations: Array.from(locationMap.values()).sort((a, b) => a.name.localeCompare(b.name)),
-        bookingPlans: client.bookingPlans.map((plan) => ({
+        bookingPlans: bookingPlans.map((plan) => ({
           id: plan.id,
           kind: plan.kind,
           status: plan.status,

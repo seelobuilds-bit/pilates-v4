@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { resolveMembershipRemainingCredits } from "@/app/api/booking/[subdomain]/my-subscriptions/membership-credit-projection"
 
 export async function GET(request: NextRequest) {
   try {
@@ -13,7 +14,8 @@ export async function GET(request: NextRequest) {
     const decoded = auth.decoded
     const clientId = decoded.clientId || decoded.sub
 
-    const plans = await db.clientBookingPlan.findMany({
+    const now = new Date()
+    const planRows = await db.clientBookingPlan.findMany({
       where: {
         studioId: auth.studio.id,
         clientId,
@@ -46,8 +48,48 @@ export async function GET(request: NextRequest) {
         locationName: true,
         cancelledAt: true,
         updatedAt: true,
+        creditGrants: {
+          where: { kind: "MEMBERSHIP" },
+          orderBy: [{ startsAt: "desc" }, { grantedAt: "desc" }, { id: "desc" }],
+          select: {
+            status: true,
+            remainingCredits: true,
+            startsAt: true,
+            expiresAt: true,
+            payment: {
+              select: {
+                amount: true,
+                currency: true,
+                status: true,
+                refunds: {
+                  where: {
+                    status: {
+                      in: ["SUCCEEDED", "REQUESTING", "PENDING", "REQUIRES_ACTION"],
+                    },
+                  },
+                  select: {
+                    amountMinor: true,
+                    currency: true,
+                    status: true,
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     })
+    const plans = planRows.map(({ creditGrants, ...plan }) => ({
+      ...plan,
+      remainingCredits:
+        plan.kind === "MEMBERSHIP"
+          ? resolveMembershipRemainingCredits({
+              plan,
+              currentGrants: creditGrants,
+              now,
+            })
+          : null,
+    }))
 
     return NextResponse.json({
       role: "CLIENT",

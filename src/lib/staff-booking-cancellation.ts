@@ -4,6 +4,7 @@ import { lockClassSession } from "@/lib/db-locks"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
 import { classifyBookingFunding } from "@/lib/cancellation-policy"
 import {
+  type CreditNotRestoredReason,
   grantClientCredits,
   hasRestorableCreditForUntrackedBooking,
   reverseClientCreditDebitForBooking,
@@ -192,30 +193,9 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
       (funding.hasSpentCreditLedger ||
         funding.kind === "LEGACY_IMPORTED_CREDIT" ||
         hasRestorableUntrackedCreditBooking)
-    const cancellationReason = [
-      "Staff removed client from class",
-      `source=${input.source}`,
-      `actorUserId=${input.actorUserId}`,
-      shouldRestoreCredit ? "creditRestored=true" : null,
-      booking.paymentId ? "paymentNotAutomaticallyRefunded=true" : null,
-      funding.kind === "LEGACY_IMPORTED_CREDIT" ? "legacyImportedCreditBooking=true" : null,
-      funding.isUnsettledFutureCreditReservation ? "membershipFutureReservationReleased=true" : null,
-    ]
-      .filter(Boolean)
-      .join("; ")
     const cancelledAt = new Date()
-
-    await tx.booking.update({
-      where: { id: booking.id },
-      data: {
-        status: "CANCELLED",
-        cancelledAt,
-        cancellationReason,
-        notes: booking.notes
-          ? `${booking.notes}\n[${cancelledAt.toISOString()}] ${cancellationReason}`
-          : `[${cancelledAt.toISOString()}] ${cancellationReason}`,
-      },
-    })
+    let restoredCredit = false
+    let creditNotRestoredReason: CreditNotRestoredReason | null = null
 
     if (funding.hasSpentCreditLedger && shouldRestoreCredit) {
       const reversal = await reverseClientCreditDebitForBooking(tx, {
@@ -231,6 +211,11 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
       })
       if (reversal.kind === "NO_DEBIT") {
         throw new Error("Unable to restore the credit used for this booking")
+      }
+      restoredCredit =
+        reversal.kind === "REVERSED" || reversal.kind === "ALREADY_REVERSED"
+      if (reversal.kind === "NOT_RESTORED") {
+        creditNotRestoredReason = reversal.reason
       }
     } else if (shouldRestoreCredit) {
       await grantClientCredits(tx, {
@@ -256,12 +241,40 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
           },
         },
       })
+      restoredCredit = true
     }
+
+    const cancellationReason = [
+      "Staff removed client from class",
+      `source=${input.source}`,
+      `actorUserId=${input.actorUserId}`,
+      shouldRestoreCredit ? `creditRestored=${restoredCredit}` : null,
+      creditNotRestoredReason
+        ? `creditNotRestoredReason=${creditNotRestoredReason}`
+        : null,
+      booking.paymentId ? "paymentNotAutomaticallyRefunded=true" : null,
+      funding.kind === "LEGACY_IMPORTED_CREDIT" ? "legacyImportedCreditBooking=true" : null,
+      funding.isUnsettledFutureCreditReservation ? "membershipFutureReservationReleased=true" : null,
+    ]
+      .filter(Boolean)
+      .join("; ")
+
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: "CANCELLED",
+        cancelledAt,
+        cancellationReason,
+        notes: booking.notes
+          ? `${booking.notes}\n[${cancelledAt.toISOString()}] ${cancellationReason}`
+          : `[${cancelledAt.toISOString()}] ${cancellationReason}`,
+      },
+    })
 
     return {
       result: {
         kind: "CANCELLED",
-        restoredCredit: shouldRestoreCredit,
+        restoredCredit,
         bookingId: booking.id,
         clientId: booking.clientId,
       } as const,

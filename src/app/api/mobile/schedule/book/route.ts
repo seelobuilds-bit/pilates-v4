@@ -6,6 +6,7 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import {
   createFutureMembershipBookingReservation,
+  resyncClientBookingPlanAutomationsForClient,
   resolveFutureMembershipBookingReservation,
   triggerClientPackAutoRenew,
   upsertClientPackAutoRenewPlan,
@@ -42,6 +43,7 @@ import {
   PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
   executeReservedPaymentRefund,
   reservePaymentRefundAttempt,
+  syncPaymentBackedClientPlan,
 } from "@/lib/payment-refund-service"
 
 function bookingConfirmationRollbackOperationKey(paymentId: string) {
@@ -397,6 +399,28 @@ async function createMobileSubscriptionPaymentSheet({
     return { kind: "ERROR" as const, status: 400, message: "This class does not have a matching membership offer" }
   }
 
+  // Match the web checkout guard across processors. In particular, a studio
+  // temporarily routed to BACKUP must not sell a second copy of a membership
+  // whose PRIMARY renewal is merely paused for the outage.
+  const existingMembership = await db.clientBookingPlan.findFirst({
+    where: {
+      studioId: studio.id,
+      clientId: client.id,
+      kind: "MEMBERSHIP",
+      title: selection.offerLabel,
+      locationId: classSession.locationId,
+      status: { in: ["active", "pending_payment", "ending", "billing"] },
+    },
+    select: { id: true },
+  })
+  if (existingMembership) {
+    return {
+      kind: "ERROR" as const,
+      status: 409,
+      message: "You already have this membership on your account",
+    }
+  }
+
   const runtime = getStripeRuntime(selection.stripeProcessor, selection.paymentAccountId)
   const publishableKey = runtime.publishableKey
   if (!publishableKey) {
@@ -556,6 +580,91 @@ async function tryBookPaidClassWithSavedCard({
       stripeCustomerId,
       selection,
     })
+  }
+  const savedCardPaymentMethodId = paymentMethodId
+
+  const syncSavedCardPackPlan = async (input: {
+    paymentId: string
+    bookingId: string
+    knownCreditGrantId: string | null
+  }) => {
+    if (selection.bookingType !== "pack" || !selection.autoRenew) return
+
+    try {
+      const expectedGrant = {
+        kind: "PACK" as const,
+        title: selection.offerLabel,
+        locationId: classSession.locationId,
+        bookingId: input.bookingId,
+      }
+      let creditGrantId = input.knownCreditGrantId
+      if (!creditGrantId) {
+        const replayGrants = await db.clientCreditGrant.findMany({
+          where: {
+            paymentId: input.paymentId,
+            studioId: studio.id,
+            clientId: client.id,
+            kind: expectedGrant.kind,
+            title: expectedGrant.title,
+            locationId: expectedGrant.locationId,
+            status: { in: ["ACTIVE", "USED"] },
+            ledger: {
+              some: {
+                bookingId: expectedGrant.bookingId,
+                paymentId: input.paymentId,
+                studioId: studio.id,
+                clientId: client.id,
+              },
+            },
+          },
+          orderBy: [{ grantedAt: "asc" }, { id: "asc" }],
+          take: 2,
+          select: { id: true },
+        })
+        if (replayGrants.length !== 1) {
+          console.warn(
+            `Saved-card pack plan was not synchronized: expected one payment-backed credit grant, found ${replayGrants.length}`
+          )
+          return
+        }
+        creditGrantId = replayGrants[0].id
+      }
+
+      const syncResult = await syncPaymentBackedClientPlan({
+        paymentId: input.paymentId,
+        creditGrantId,
+        expectedGrant,
+        syncPlan: (tx) =>
+          upsertClientPackAutoRenewPlan(
+            {
+              studioId: studio.id,
+              clientId: client.id,
+              classTypeName: classSession.classType.name,
+              teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
+              locationName: classSession.location.name,
+              locationId: classSession.locationId,
+              creditsPerRenewal: selection.creditsPurchased,
+              pricePerCycle: selection.totalPrice,
+              currency: selection.currency,
+              stripePaymentMethodId: savedCardPaymentMethodId,
+              stripeConnectedAccountId: selection.paymentAccountId,
+              stripeCustomerId,
+              stripeProcessor: selection.stripeProcessor,
+              expiresAfterDays: selection.packExpiresAfterDays || undefined,
+            },
+            { tx }
+          ),
+      })
+      if (syncResult.kind === "SYNCED") {
+        await resyncClientBookingPlanAutomationsForClient(studio.id, client.id)
+      } else if (syncResult.kind === "SKIPPED") {
+        console.warn(`Saved-card pack auto-renew was not activated: ${syncResult.reason}`)
+      }
+    } catch (planError) {
+      // The booking remains confirmed. Plan activation and entitlement linking
+      // share one transaction, so a retry can recover a null link safely.
+      console.error("Failed to sync mobile pack auto-renew plan:", planError)
+    }
   }
 
   const reservation = await db.$transaction(async (tx) => {
@@ -1044,38 +1153,11 @@ async function tryBookPaidClassWithSavedCard({
     }
 
     const { payment, booking, creditGrantId } = completionDecision
-
-    if (selection.bookingType === "pack" && selection.autoRenew) {
-      const plan = await upsertClientPackAutoRenewPlan({
-        studioId: studio.id,
-        clientId: client.id,
-        classTypeName: classSession.classType.name,
-        teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
-        locationName: classSession.location.name,
-        locationId: classSession.locationId,
-        creditsPerRenewal: selection.creditsPurchased,
-        pricePerCycle: selection.totalPrice,
-        currency: selection.currency,
-        stripePaymentMethodId: paymentMethodId,
-        stripeConnectedAccountId: selection.paymentAccountId,
-        stripeCustomerId,
-        stripeProcessor: selection.stripeProcessor,
-        expiresAfterDays: selection.packExpiresAfterDays || undefined,
-      }).catch((planError) => {
-        console.error("Failed to sync mobile pack auto-renew plan:", planError)
-        return null
-      })
-      if (plan && creditGrantId) {
-        await db.clientCreditGrant
-          .update({
-            where: { id: creditGrantId },
-            data: { clientBookingPlanId: plan.id },
-          })
-          .catch((planError) => {
-            console.error("Failed to link mobile pack grant to plan:", planError)
-          })
-      }
-    }
+    await syncSavedCardPackPlan({
+      paymentId: payment.id,
+      bookingId: booking.id,
+      knownCreditGrantId: creditGrantId,
+    })
 
     return { kind: "BOOKED" as const, booking, paymentId: payment.id }
   } catch (error) {
@@ -1178,6 +1260,11 @@ async function tryBookPaidClassWithSavedCard({
         })
 
         if (recovery.kind === "BOOKED") {
+          await syncSavedCardPackPlan({
+            paymentId: recovery.paymentId,
+            bookingId: recovery.booking.id,
+            knownCreditGrantId: null,
+          })
           return {
             kind: "BOOKED" as const,
             booking: recovery.booking,

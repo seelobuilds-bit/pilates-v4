@@ -9,6 +9,17 @@ import {
   STRIPE_PROCESSOR_BACKUP,
   STRIPE_PROCESSOR_PRIMARY,
 } from "@/lib/stripe-payment-processor"
+import { resolveMembershipRemainingCredits } from "./membership-credit-projection"
+import { creditGrantPaymentEligibilityWhere } from "@/lib/location-scoped-credits"
+
+function wasPlanRevokedForFullRefund(metadata: unknown) {
+  return Boolean(
+    metadata &&
+    typeof metadata === "object" &&
+    !Array.isArray(metadata) &&
+    "fullRefundEntitlementRevoked" in metadata
+  )
+}
 
 export async function GET(
   request: NextRequest,
@@ -119,6 +130,20 @@ export async function GET(
               continue
             }
 
+            const existingBookingPlan = await db.clientBookingPlan.findUnique({
+              where: { stripeSubscriptionId: subscription.id },
+              select: {
+                metadata: true,
+                status: true,
+                autoRenew: true,
+                cancelledAt: true,
+                nextChargeAt: true,
+              },
+            })
+            if (wasPlanRevokedForFullRefund(existingBookingPlan?.metadata)) {
+              continue
+            }
+
             const classSession = subscription.metadata?.classSessionId
               ? await db.classSession.findFirst({
                   where: {
@@ -150,11 +175,23 @@ export async function GET(
                 ? new Date(currentPeriodEnd * 1000)
                 : new Date(Date.now() + (billingInterval === "month" ? 30 : 7) * intervalCount * 24 * 60 * 60 * 1000)
             const description = `${creditsPerInterval} class credit${creditsPerInterval === 1 ? "" : "s"} every ${intervalCount} ${billingInterval}${intervalCount > 1 ? "s" : ""}.`
+            const locallyStopped = Boolean(
+              existingBookingPlan &&
+                (!existingBookingPlan.autoRenew ||
+                  existingBookingPlan.status === "ending" ||
+                  existingBookingPlan.status === "cancelled")
+            )
+            const providerStopped =
+              subscription.cancel_at_period_end || Boolean(subscription.canceled_at)
+            const shouldRemainStopped = providerStopped || locallyStopped
+            const stoppedStatus =
+              existingBookingPlan?.status === "cancelled" ? "cancelled" : "ending"
 
             await db.clientBookingPlan.upsert({
               where: { stripeSubscriptionId: subscription.id },
               update: {
-                status: "active",
+                status: shouldRemainStopped ? stoppedStatus : "active",
+                autoRenew: !shouldRemainStopped,
                 title,
                 description,
                 classTypeName: classSession?.classType.name || subscription.metadata?.classTypeId || title,
@@ -170,7 +207,12 @@ export async function GET(
                 creditsPerInterval,
                 currentIntervalStart,
                 currentIntervalEnd,
-                nextChargeAt: currentIntervalEnd,
+                nextChargeAt: shouldRemainStopped
+                  ? existingBookingPlan?.nextChargeAt || currentIntervalEnd
+                  : currentIntervalEnd,
+                cancelledAt: shouldRemainStopped
+                  ? existingBookingPlan?.cancelledAt || new Date()
+                  : null,
                 stripeConnectedAccountId: runtime.accountScopeId,
                 stripeProcessor: runtime.processor,
               },
@@ -178,10 +220,10 @@ export async function GET(
                 studioId: studio.id,
                 clientId: client.id,
                 kind: "MEMBERSHIP",
-                status: "active",
+                status: providerStopped ? "ending" : "active",
                 title,
                 description,
-                autoRenew: true,
+                autoRenew: !providerStopped,
                 classTypeName: classSession?.classType.name || subscription.metadata?.classTypeId || title,
                 teacherName: classSession
                   ? `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`
@@ -197,6 +239,7 @@ export async function GET(
                 currentIntervalStart,
                 currentIntervalEnd,
                 nextChargeAt: currentIntervalEnd,
+                cancelledAt: providerStopped ? new Date() : null,
                 stripeSubscriptionId: subscription.id,
                 stripeConnectedAccountId: runtime.accountScopeId,
                 stripeProcessor: runtime.processor,
@@ -266,10 +309,69 @@ export async function GET(
                   clientId: client.id,
                   clientBookingPlanId: plan.id,
                   status: "ACTIVE",
+                  remainingCredits: { gt: 0 },
+                  startsAt: { lte: now },
+                  AND: [
+                    { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+                    creditGrantPaymentEligibilityWhere(),
+                  ],
                 },
                 _sum: {
                   remainingCredits: true,
                 },
+              })
+            : null
+        const currentMembershipGrants =
+          plan.kind === "MEMBERSHIP"
+            ? await db.clientCreditGrant.findMany({
+                where: {
+                  studioId: studio.id,
+                  clientId: client.id,
+                  clientBookingPlanId: plan.id,
+                  kind: "MEMBERSHIP",
+                  startsAt: {
+                    ...(plan.currentIntervalStart ? { gte: plan.currentIntervalStart } : {}),
+                    ...(plan.currentIntervalEnd ? { lt: plan.currentIntervalEnd } : { lte: now }),
+                  },
+                  OR: [
+                    { expiresAt: null },
+                    { expiresAt: { gt: plan.currentIntervalStart || now } },
+                  ],
+                },
+                orderBy: [{ startsAt: "desc" }, { grantedAt: "desc" }, { id: "desc" }],
+                select: {
+                  status: true,
+                  remainingCredits: true,
+                  startsAt: true,
+                  expiresAt: true,
+                  payment: {
+                    select: {
+                      amount: true,
+                      currency: true,
+                      status: true,
+                      refunds: {
+                        where: {
+                          status: {
+                            in: ["SUCCEEDED", "REQUESTING", "PENDING", "REQUIRES_ACTION"],
+                          },
+                        },
+                        select: {
+                          amountMinor: true,
+                          currency: true,
+                          status: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              })
+            : null
+        const membershipRemainingCredits =
+          plan.kind === "MEMBERSHIP"
+              ? resolveMembershipRemainingCredits({
+                plan,
+                currentGrants: currentMembershipGrants || [],
+                now,
               })
             : null
         const nextIntervalStart = plan.autoRenew ? plan.nextChargeAt || plan.currentIntervalEnd : null
@@ -309,7 +411,9 @@ export async function GET(
           remainingCredits:
             plan.kind === "PACK"
               ? packRemainingCredits?._sum.remainingCredits ?? 0
-              : null,
+              : plan.kind === "MEMBERSHIP"
+                ? membershipRemainingCredits
+                : null,
           nextIntervalStart,
           nextIntervalEnd,
           nextIntervalReservedCredits,

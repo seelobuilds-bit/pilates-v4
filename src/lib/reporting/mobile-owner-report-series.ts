@@ -1,7 +1,15 @@
 import { BookingStatus } from "@prisma/client"
 import { countAttendedBookings } from "./attendance"
-import { ratioPercentage, roundCurrency } from "./metrics"
-import { resolveBookingRevenue } from "./revenue"
+import {
+  convertReportCurrency,
+  roundReportCurrencyBucketsToAggregate,
+} from "./currency-conversion"
+import { ratioPercentage } from "./metrics"
+import {
+  standalonePaymentDate,
+  standalonePaymentRevenue,
+  type StandaloneReportPayment,
+} from "./standalone-payments"
 import {
   resolveStoreOrderRevenue,
   storeRevenueDate,
@@ -40,10 +48,21 @@ export function buildMobileOwnerSeries(args: {
   endDate: Date
   bookings: OwnerBooking[]
   storeOrders?: StoreRevenueOrderLike[]
+  standalonePayments: StandaloneReportPayment[]
   sessions: OwnerSession[]
   newClients: OwnerClient[]
+  displayCurrency: string
 }) {
-  const { startDate, endDate, bookings, storeOrders = [], sessions, newClients } = args
+  const {
+    startDate,
+    endDate,
+    bookings,
+    storeOrders = [],
+    standalonePayments,
+    sessions,
+    newClients,
+    displayCurrency,
+  } = args
   const buckets = buildTrendBuckets(startDate, endDate)
   const series = buckets.map((bucket) => ({
     label: bucket.label,
@@ -65,17 +84,28 @@ export function buildMobileOwnerSeries(args: {
     const index = bucketIndexForDate(booking.classSession.startTime, buckets)
     if (index < 0) continue
     series[index].metrics.bookings += 1
-    series[index].metrics.revenue = roundCurrency(
-      series[index].metrics.revenue + resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
-    )
   }
 
   for (const order of storeOrders) {
     const index = bucketIndexForDate(storeRevenueDate(order), buckets)
     if (index < 0) continue
-    series[index].metrics.revenue = roundCurrency(
-      series[index].metrics.revenue + resolveStoreOrderRevenue(order)
+    const revenue = convertReportCurrency(
+      resolveStoreOrderRevenue(order),
+      order.payment?.currency || displayCurrency,
+      displayCurrency
     )
+    series[index].metrics.revenue += revenue
+  }
+
+  for (const payment of standalonePayments) {
+    const index = bucketIndexForDate(standalonePaymentDate(payment), buckets)
+    if (index < 0) continue
+    const revenue = convertReportCurrency(
+      standalonePaymentRevenue(payment, "net"),
+      payment.currency,
+      displayCurrency
+    )
+    series[index].metrics.revenue += revenue
   }
 
   for (const session of sessions) {
@@ -94,6 +124,13 @@ export function buildMobileOwnerSeries(args: {
 
   series.forEach((point, index) => {
     point.metrics["fill-rate"] = ratioPercentage(attendedByBucket[index], capacityByBucket[index], 1)
+  })
+
+  const roundedRevenue = roundReportCurrencyBucketsToAggregate(
+    series.map((point) => point.metrics.revenue)
+  )
+  series.forEach((point, index) => {
+    point.metrics.revenue = roundedRevenue[index]
   })
 
   return series

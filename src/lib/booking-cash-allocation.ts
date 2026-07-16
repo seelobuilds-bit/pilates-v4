@@ -101,3 +101,21 @@ export function resolveRefundableBookingCashMinor(input: {
   const paymentAmountMinor = requireSafeMinorAmount(input.paymentAmountMinor)
   return input.paymentBookingCount === 1 ? paymentAmountMinor : null
 }
+
+/**
+ * Older pack or membership purchases can have their Payment linked directly
+ * to the first booking without an exact credit-debit ledger or seat-level cash
+ * allocation. In that shape the whole Payment bought an entitlement, not the
+ * single class, so inferring the Payment total as this booking's cash is unsafe.
+ */
+export function isLegacyBenefitPaymentAllocationAmbiguous(input: {
+  cashPaidAmountMinor?: number | null
+  paymentCreditGrantCount: number
+  hasSpentCreditLedger: boolean
+}) {
+  return (
+    input.cashPaidAmountMinor == null &&
+    input.paymentCreditGrantCount > 0 &&
+    !input.hasSpentCreditLedger
+  )
+}

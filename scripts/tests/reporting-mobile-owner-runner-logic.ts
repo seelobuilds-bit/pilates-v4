@@ -27,6 +27,27 @@ const response = runMobileOwnerReport({
       },
     ],
     previousBookings: [],
+    standalonePayments: [
+      {
+        id: "payment_1",
+        amount: 2_000,
+        currency: "eur",
+        status: "SUCCEEDED",
+        refundedAmount: 0,
+        description: "Reformer booking",
+        createdAt: new Date("2026-03-01T12:00:00.000Z"),
+      },
+      {
+        id: "payment_2",
+        amount: 2_000,
+        currency: "gbp",
+        status: "SUCCEEDED",
+        refundedAmount: 0,
+        description: "GBP membership",
+        createdAt: new Date("2026-03-01T13:00:00.000Z"),
+      },
+    ],
+    previousStandalonePayments: [],
     classSessions: [
       {
         startTime: new Date("2026-03-01T08:00:00.000Z"),
@@ -45,5 +66,16 @@ const response = runMobileOwnerReport({
 assert.equal(response.role, "OWNER")
 assert.equal(response.metrics.length, 5)
 assert.equal(response.series.length, 4)
+const revenueMetric = response.metrics.find((metric) => metric.id === "revenue")
+const revenueSeriesTotal = response.series.reduce(
+  (sum, point) => sum + point.metrics.revenue,
+  0
+)
+assert.equal(revenueMetric?.value, 43.53)
+assert.equal(
+  revenueMetric?.value,
+  revenueSeriesTotal,
+  "the owner revenue headline and chart must use the same payment-backed booking revenue"
+)
 
 console.log("Reporting mobile owner runner logic passed")

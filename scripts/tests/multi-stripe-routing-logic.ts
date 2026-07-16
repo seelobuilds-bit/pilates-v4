@@ -279,7 +279,7 @@ assert.match(
 )
 assert.match(
   embedConfirmPaymentRouteSource,
-  /await db\.payment\.update\(\{\s+where: \{ id: payment\.id \}/,
+  /await tx\.payment\.update\(\{\s+where: \{ id: payment\.id \}/,
   "booking embed payment confirmation should update the recovered payment row, not a stale submitted paymentId"
 )
 
