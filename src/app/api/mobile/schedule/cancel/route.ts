@@ -488,7 +488,7 @@ export async function POST(request: NextRequest) {
                 currentExactAttempt?.reason || `CLIENT_${cancellationType}_V1`,
             })
             return { kind: "RESERVED" as const, reservation }
-          })
+          }, { maxWait: 10_000, timeout: 30_000 })
           if (reservationDecision.kind === "ALREADY_CANCELLED") {
             return NextResponse.json({
               success: true,
@@ -805,7 +805,7 @@ export async function POST(request: NextRequest) {
         creditRestored,
         creditNotRestoredReason,
       }
-    })
+    }, { maxWait: 10_000, timeout: 30_000 })
     if (cancellationResult.kind === "PAYMENT_NOT_SETTLED") {
       return NextResponse.json(
         {

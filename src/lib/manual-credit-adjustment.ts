@@ -53,6 +53,8 @@ export async function runSerializableManualCreditTransaction<T>(
     try {
       return await db.$transaction(operation, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWait: 10_000,
+        timeout: 30_000,
       })
     } catch (error) {
       const retryable =

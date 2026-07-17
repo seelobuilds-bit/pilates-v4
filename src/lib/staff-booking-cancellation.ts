@@ -233,7 +233,7 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
       } as const,
       newlyCancelled: true,
     }
-  })
+  }, { maxWait: 10_000, timeout: 30_000 })
 
   if ("finalizeRefundId" in transactionResult && transactionResult.finalizeRefundId) {
     try {

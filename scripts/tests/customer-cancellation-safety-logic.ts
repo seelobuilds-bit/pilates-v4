@@ -108,6 +108,18 @@ const bookingPreview = readSource(
 const accountPage = readSource("src/app/(booking)/[subdomain]/account/page.tsx")
 const mobileBooking = readSource("src/app/api/mobile/schedule/book/route.ts")
 
+const safeCancellationTransactionOptions = /\}, \{ maxWait: 10_000, timeout: 30_000 \}\)/g
+assert.equal(
+  webCancellation.match(safeCancellationTransactionOptions)?.length,
+  2,
+  "web cancellation must extend both refund-reservation and cancellation transactions"
+)
+assert.equal(
+  mobileCancellation.match(safeCancellationTransactionOptions)?.length,
+  2,
+  "mobile cancellation must extend both refund-reservation and cancellation transactions"
+)
+
 for (const [label, source, pastGate] of [
   ["web", webCancellation, "if (classStartTime < now && !existingRefundAttempt)"],
   [

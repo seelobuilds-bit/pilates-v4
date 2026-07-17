@@ -402,6 +402,11 @@ function testCancellationWiring() {
     /clientRefundClaim\?\.status === "SUCCEEDED"[\s\S]*finalizeSucceededBookingCancellationRefund/,
     "staff cancellation must delegate an exact succeeded client refund to the shared finalizer"
   )
+  assert.match(
+    staffCancellation,
+    /\}, \{ maxWait: 10_000, timeout: 30_000 \}\)/,
+    "staff cancellation must allow its safety checks to outlive Prisma's five-second default"
+  )
 
   const classCancellation = readSource("src/lib/class-session-cancellation.ts")
   assert.match(classCancellation, /classifyBookingFunding/)

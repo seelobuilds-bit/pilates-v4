@@ -49,6 +49,11 @@ assert.match(
 )
 assert.match(
   manualAdjustment,
+  /maxWait: 10_000,[\s\S]*timeout: 30_000/,
+  "Manual adjustments must allow their reconciliation checks to outlive Prisma's five-second default"
+)
+assert.match(
+  manualAdjustment,
   /error instanceof Prisma\.PrismaClientKnownRequestError && error\.code === "P2034"/,
   "Serializable write conflicts should be retried"
 )
