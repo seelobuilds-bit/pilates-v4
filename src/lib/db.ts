@@ -1,4 +1,5 @@
-import { PrismaClient } from "@prisma/client"
+import { Prisma, PrismaClient } from "@prisma/client"
+import { PRISMA_TRANSACTION_OPTIONS } from "./db-runtime-config"
 
 const REPORT_MUTATION_MODELS = new Set([
   "Booking",
@@ -46,8 +47,9 @@ function resolveDatabaseUrl() {
 const prismaUrl = resolveDatabaseUrl()
 
 function createBasePrismaClient() {
-  return new PrismaClient(
-    prismaUrl
+  const options: Prisma.PrismaClientOptions = {
+    transactionOptions: PRISMA_TRANSACTION_OPTIONS,
+    ...(prismaUrl
       ? {
           datasources: {
             db: {
@@ -55,8 +57,9 @@ function createBasePrismaClient() {
             },
           },
         }
-      : undefined
-  )
+      : {}),
+  }
+  return new PrismaClient(options)
 }
 
 function createPrismaClient() {

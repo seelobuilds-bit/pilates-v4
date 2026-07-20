@@ -1,5 +1,6 @@
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "./db"
+import { PRISMA_TRANSACTION_OPTIONS } from "./db-runtime-config"
 import {
   creditGrantPaymentEligibilityWhere,
   decrementClientCredit,
@@ -52,6 +53,7 @@ export async function runSerializableManualCreditTransaction<T>(
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       return await db.$transaction(operation, {
+        ...PRISMA_TRANSACTION_OPTIONS,
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       })
     } catch (error) {
