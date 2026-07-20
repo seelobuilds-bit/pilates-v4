@@ -1,6 +1,7 @@
 import { ClientCreditGrantKind, Prisma, PrismaClient } from "@prisma/client"
 import { classifyBookingFunding } from "@/lib/cancellation-policy"
 import { lockClassSession } from "@/lib/db-locks"
+import { PRISMA_TRANSACTION_OPTIONS } from "@/lib/db-runtime-config"
 import { sendSystemTemplateEmail } from "@/lib/email"
 import {
   grantClientCredits,
@@ -367,7 +368,7 @@ export async function cancelClassSessionsForStudio(
       notifiableBookings,
       notifiableWaitlists,
     }
-  })
+  }, PRISMA_TRANSACTION_OPTIONS)
   const {
     cancelledClasses,
     deletedEmptyClasses,
