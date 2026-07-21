@@ -9,6 +9,7 @@ import { BookingCheckoutPanel } from "@/components/booking/booking-checkout-pane
 import { BookingAddOnsPanel } from "@/components/booking/booking-add-ons-panel"
 import { BookingFlowChrome } from "@/components/booking/booking-flow-chrome"
 import { BookingSelectionSteps } from "@/components/booking/booking-selection-steps"
+import { GiftCreditRecipientPanel, type GiftRecipientDetails } from "@/components/booking/gift-credit-recipient-panel"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -30,6 +31,7 @@ import {
 } from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
+import type { GiftCreditConfig } from "@/lib/gift-credit-config"
 import {
   clearExpiredClientSession,
   clearStoredClientToken,
@@ -212,16 +214,21 @@ function EmbeddedPaymentForm({
       
       // Call success handler
       if (checkoutIntent === "credits") {
+        const isGift = data.kind === "giftPurchase"
         onSuccess({
-          kind: "creditPurchase",
+          kind: isGift ? "giftPurchase" : "creditPurchase",
           className: data.offerLabel || selectedClass?.name || "Credits",
-          date: `${data.creditsPurchased || 1} credit${data.creditsPurchased === 1 ? "" : "s"} added`,
+          date: isGift
+            ? `${data.creditsPurchased || 1} credit${data.creditsPurchased === 1 ? "" : "s"} ready to claim`
+            : `${data.creditsPurchased || 1} credit${data.creditsPurchased === 1 ? "" : "s"} added`,
           time: "",
           location: data.locationName || selectedLocation?.name || "",
           teacher: "Use later",
           price: amount,
           creditsPurchased: data.creditsPurchased || 1,
           purchaseLabel: data.offerLabel || "Credits",
+          recipientEmail: data.recipientEmail || undefined,
+          giftDelivered: isGift ? data.delivered === true : undefined,
         })
         return
       }
@@ -510,6 +517,7 @@ interface StudioData {
   paymentCurrencies?: string[]
   locationCurrencies?: Array<{ locationId: string; currency: string }>
   bookingFlowConfig?: StudioBookingFlowConfig
+  giftCreditConfig?: GiftCreditConfig
   locations: Location[]
   classTypes: ClassType[]
   teachers: Teacher[]
@@ -653,7 +661,7 @@ type Step = "location" | "class" | "teacher" | "time" | "checkout"
 const STEPS: Step[] = ["location", "class", "teacher", "time", "checkout"]
 
 interface BookingDetails {
-  kind?: "booking" | "creditPurchase"
+  kind?: "booking" | "creditPurchase" | "giftPurchase"
   className: string
   date: string
   time: string
@@ -662,6 +670,8 @@ interface BookingDetails {
   price: number
   creditsPurchased?: number
   purchaseLabel?: string
+  recipientEmail?: string
+  giftDelivered?: boolean
 }
 
 type BookingView = "guided" | "schedule"
@@ -704,6 +714,13 @@ export default function BookingPage() {
   const [bookingView, setBookingView] = useState<BookingView>("guided")
   const [bookingViewInitialized, setBookingViewInitialized] = useState(false)
   const [checkoutIntent, setCheckoutIntent] = useState<CheckoutIntent>("booking")
+  const [purchaseFor, setPurchaseFor] = useState<"self" | "gift">("self")
+  const [giftRecipient, setGiftRecipient] = useState<GiftRecipientDetails>({
+    firstName: "",
+    lastName: "",
+    email: "",
+    message: "",
+  })
   const [studioData, setStudioData] = useState<StudioData | null>(null)
   const [loading, setLoading] = useState(true)
   const [slotsLoading, setSlotsLoading] = useState(false)
@@ -744,6 +761,15 @@ export default function BookingPage() {
   const [seatQuantity, setSeatQuantity] = useState(1)
 
   const [client, setClient] = useState<ClientInfo | null>(null)
+
+  useEffect(() => {
+    if (purchaseFor !== "gift") return
+    if (bookingType !== "single" && bookingType !== "pack") {
+      setBookingType("single")
+      setSelectedOfferId(null)
+    }
+    if (autoRenew) setAutoRenew(false)
+  }, [autoRenew, bookingType, purchaseFor])
   const [embedClientToken, setEmbedClientToken] = useState<string | null>(null)
   const [authMode, setAuthMode] = useState<"login" | "register">("login")
   const [authForm, setAuthForm] = useState({
@@ -1585,6 +1611,8 @@ export default function BookingPage() {
                   offerId: selectedBookingOffer?.id,
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
                   autoRenew: bookingType === "pack" ? autoRenew : undefined,
+                  purchaseFor: isGiftPurchase ? "gift" : "self",
+                  giftRecipient: isGiftPurchase ? giftRecipient : undefined,
                 }
               : {
                   classSessionId: selectedSlot!.id,
@@ -1648,6 +1676,8 @@ export default function BookingPage() {
     selectedDisplayCurrency,
     packSize,
     autoRenew,
+    purchaseFor,
+    giftRecipient,
     useCredit,
     selectedLocationCredits,
     canUseAnyMembershipCredit,
@@ -1667,7 +1697,7 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
-  }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, selectedScheduleSlots.map((slot) => slot.id).join("|"), JSON.stringify(selectedScheduleQuantities), selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
+  }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, purchaseFor, giftRecipient.firstName, giftRecipient.lastName, giftRecipient.email, giftRecipient.message, selectedSlot?.id, selectedScheduleSlots.map((slot) => slot.id).join("|"), JSON.stringify(selectedScheduleQuantities), selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
 
   // Handle successful payment completion
   function handlePaymentSuccess(bookingData: BookingDetails) {
@@ -1993,6 +2023,7 @@ export default function BookingPage() {
   // Show booking success screen
   if (bookingComplete || paymentSuccess) {
     const isCreditPurchase = bookingDetails?.kind === "creditPurchase"
+    const isGiftPurchaseComplete = bookingDetails?.kind === "giftPurchase"
     return (
       <div
         className="booking-font-scope bg-transparent flex items-center justify-center p-4"
@@ -2006,10 +2037,12 @@ export default function BookingPage() {
             </div>
             
             <h1 className="text-2xl font-bold text-gray-900 mb-2">
-              {isCreditPurchase ? "Credits Added!" : "Booking Confirmed!"}
+              {isGiftPurchaseComplete ? "Gift Sent!" : isCreditPurchase ? "Credits Added!" : "Booking Confirmed!"}
             </h1>
             <p className="text-gray-500 mb-6">
-              {isCreditPurchase
+              {isGiftPurchaseComplete
+                ? `The gift is ready for ${bookingDetails?.recipientEmail || "the recipient"} to claim.`
+                : isCreditPurchase
                 ? "Your credits are ready to use for future bookings."
                 : "Your class has been booked successfully."}
             </p>
@@ -2020,12 +2053,12 @@ export default function BookingPage() {
                 <div className="space-y-3">
 	                  <div className="flex items-center gap-3">
 	                    <div className="w-10 h-10 bg-violet-100 rounded-lg flex items-center justify-center">
-	                      {isCreditPurchase ? <ShoppingBag className="h-5 w-5 text-violet-600" /> : <CalendarCheck className="h-5 w-5 text-violet-600" />}
+	                      {isCreditPurchase || isGiftPurchaseComplete ? <ShoppingBag className="h-5 w-5 text-violet-600" /> : <CalendarCheck className="h-5 w-5 text-violet-600" />}
                     </div>
                     <div>
 	                      <p className="font-medium text-gray-900">{bookingDetails.className}</p>
 	                      <p className="text-sm text-gray-500">
-                          {isCreditPurchase ? bookingDetails.date : `${bookingDetails.date} at ${bookingDetails.time}`}
+                          {isCreditPurchase || isGiftPurchaseComplete ? bookingDetails.date : `${bookingDetails.date} at ${bookingDetails.time}`}
                         </p>
 	                    </div>
                   </div>
@@ -2036,7 +2069,7 @@ export default function BookingPage() {
                     <div>
 	                      <p className="font-medium text-gray-900">{bookingDetails.location}</p>
 	                      <p className="text-sm text-gray-500">
-                          {isCreditPurchase ? "Available in your account" : `with ${bookingDetails.teacher}`}
+                          {isGiftPurchaseComplete ? `Sent to ${bookingDetails.recipientEmail}` : isCreditPurchase ? "Available in your account" : `with ${bookingDetails.teacher}`}
                         </p>
 	                    </div>
                   </div>
@@ -2051,7 +2084,7 @@ export default function BookingPage() {
             {/* Email Confirmation Notice */}
             <div className="flex items-center gap-2 justify-center text-sm text-gray-500 mb-6">
               <Mail className="h-4 w-4" />
-              <span>{isCreditPurchase ? "Your account balance has been updated" : "A confirmation email has been sent to you"}</span>
+              <span>{isGiftPurchaseComplete ? bookingDetails?.giftDelivered ? "The recipient has been emailed a secure claim link" : "Payment succeeded, but the studio may need to resend the gift email" : isCreditPurchase ? "Your account balance has been updated" : "A confirmation email has been sent to you"}</span>
             </div>
 
             {/* Actions */}
@@ -2060,7 +2093,7 @@ export default function BookingPage() {
                 onClick={() => router.push(`/${subdomain}/embed/account`)}
                 className="w-full bg-violet-600 hover:bg-violet-700"
               >
-                {isCreditPurchase ? "View My Account" : "View My Bookings"}
+                {isGiftPurchaseComplete ? "View My Account" : isCreditPurchase ? "View My Account" : "View My Bookings"}
               </Button>
               <Button 
                 variant="outline"
@@ -2070,7 +2103,7 @@ export default function BookingPage() {
                 }}
                 className="w-full"
               >
-                {isCreditPurchase ? "Book A Class" : "Book Another Class"}
+                {isGiftPurchaseComplete ? "Buy Another Gift" : isCreditPurchase ? "Book A Class" : "Book Another Class"}
               </Button>
             </div>
           </CardContent>
@@ -2352,6 +2385,27 @@ export default function BookingPage() {
     borderColor: `${primaryColor}55`,
   } satisfies React.CSSProperties
   const isCreditCheckout = checkoutIntent === "credits"
+  const giftConfig = studioData.giftCreditConfig
+  const isGiftPurchase = isCreditCheckout && purchaseFor === "gift"
+  const giftRecipientComplete = Boolean(
+    giftRecipient.firstName.trim() &&
+      giftRecipient.lastName.trim() &&
+      /^\S+@\S+\.\S+$/.test(giftRecipient.email.trim())
+  )
+  const giftEnabledModes = resolvedBookingFlow.enabledModes.filter(
+    (mode) =>
+      (mode === "single" && giftConfig?.allowSingleCredits) ||
+      (mode === "pack" && giftConfig?.allowClassPacks)
+  )
+  const checkoutBookingFlow = isGiftPurchase
+    ? {
+        ...resolvedBookingFlow,
+        enabledModes: giftEnabledModes,
+        defaultMode: giftEnabledModes[0] || "single",
+        autoRenewPackEnabled: false,
+        packOffers: resolvedBookingFlow.packOffers.map((offer) => ({ ...offer, autoRenewEnabled: false })),
+      }
+    : resolvedBookingFlow
   const selectedBookingSlots = !isCreditCheckout && selectedScheduleSlots.length > 0 ? selectedScheduleSlots : selectedSlot ? [selectedSlot] : []
   const bookedClassCount = Math.max(
     1,
@@ -2778,8 +2832,30 @@ export default function BookingPage() {
               </Card>
             ) : null}
 
+            {isCreditCheckout && giftConfig?.enabled && (giftConfig.allowSingleCredits || giftConfig.allowClassPacks) ? (
+              <GiftCreditRecipientPanel
+                purchaseFor={purchaseFor}
+                onPurchaseForChange={(next) => {
+                  setPurchaseFor(next)
+                  if (next === "gift") {
+                    const singleAllowed = giftConfig.allowSingleCredits
+                    const packAllowed = giftConfig.allowClassPacks
+                    if ((bookingType === "single" && !singleAllowed) || (bookingType === "pack" && !packAllowed) || (bookingType !== "single" && bookingType !== "pack")) {
+                      setBookingType(singleAllowed ? "single" : "pack")
+                      setSelectedOfferId(null)
+                    }
+                    setAutoRenew(false)
+                  }
+                }}
+                recipient={giftRecipient}
+                onRecipientChange={setGiftRecipient}
+                allowPersonalMessage={giftConfig.allowPersonalMessage}
+                primaryColor={primaryColor}
+              />
+            ) : null}
+
             <BookingCheckoutPanel
-              flow={resolvedBookingFlow}
+              flow={checkoutBookingFlow}
               bookingType={bookingType}
               selectedOfferId={selectedOfferId}
               basePrice={selectedClass?.price || 0}
@@ -2795,7 +2871,7 @@ export default function BookingPage() {
                   setUseCredit(false)
                 }
                 if (mode === "pack" || mode === "intro") {
-                  const nextOffer = resolveBookingFlowOffer(resolvedBookingFlow, mode, offerId)
+                  const nextOffer = resolveBookingFlowOffer(checkoutBookingFlow, mode, offerId)
                   setPackSize(nextPackSize ?? (nextOffer && "packSize" in nextOffer ? nextOffer.packSize : resolvedBookingFlow.packSizes[0] || 1))
                 }
               }}
@@ -3048,7 +3124,9 @@ export default function BookingPage() {
                           <div className="rounded-lg border border-gray-200 bg-white p-4">
                             <p className="text-sm font-semibold text-gray-900">Review before payment</p>
                             <p className="mt-1 text-sm text-gray-500">
-                              We will only prepare the secure Stripe payment after you confirm this booking summary.
+                              {isGiftPurchase
+                                ? "The recipient will receive a secure claim link after your payment succeeds."
+                                : "We will only prepare the secure Stripe payment after you confirm this booking summary."}
                             </p>
                           </div>
                           <Button
@@ -3056,9 +3134,11 @@ export default function BookingPage() {
                             className="w-full h-12 text-base"
                             style={primaryButtonStyle}
                             onClick={() => setPaymentIntentRequested(true)}
+                            disabled={isGiftPurchase && !giftRecipientComplete}
                           >
                             Confirm and continue to payment
                           </Button>
+                          {isGiftPurchase && !giftRecipientComplete ? <p className="text-center text-xs text-amber-700">Add the recipient&apos;s name and valid email to continue.</p> : null}
                         </div>
                       ) : creatingPaymentIntent ? (
                         <div className="text-center py-8">
