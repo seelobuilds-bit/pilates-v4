@@ -12,6 +12,7 @@ import {
   readStoredClientToken,
   storeClientToken,
 } from "@/lib/client-browser-session"
+import { buildGiftClaimReturnTo } from "@/lib/gift-claim-return"
 
 type GiftPreview = {
   status: string
@@ -31,6 +32,7 @@ export default function GiftClaimPage() {
   const router = useRouter()
   const search = useSearchParams()
   const token = search.get("token") || ""
+  const giftReturnTo = buildGiftClaimReturnTo(subdomain, token)
   const [gift, setGift] = useState<GiftPreview | null>(null)
   const [mode, setMode] = useState<"login" | "register">("login")
   const [loading, setLoading] = useState(true)
@@ -95,6 +97,10 @@ export default function GiftClaimPage() {
       if (!response.ok) {
         if (mode === "register" && /already exists/i.test(data.error || "")) setMode("login")
         throw new Error(data.error || "Could not sign in")
+      }
+      if (data.requiresPasswordReset && typeof data.redirectTo === "string") {
+        router.push(`${data.redirectTo}&returnTo=${encodeURIComponent(giftReturnTo)}`)
+        return
       }
       if (typeof data.token !== "string") throw new Error("Could not create a client session")
       storeClientToken(subdomain, data.token)
@@ -182,7 +188,25 @@ export default function GiftClaimPage() {
                   </div>
                   {mode === "register" && <div className="grid grid-cols-2 gap-3"><div><Label>First name</Label><Input required value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} /></div><div><Label>Last name</Label><Input required value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></div></div>}
                   <div><Label>Email</Label><Input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-                  <div><Label>Password</Label><Input type="password" required minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
+                  <div>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label>Password</Label>
+                      {mode === "login" ? (
+                        <button
+                          type="button"
+                          className="text-xs font-medium underline"
+                          onClick={() => {
+                            const params = new URLSearchParams({ returnTo: giftReturnTo })
+                            if (form.email.trim()) params.set("email", form.email.trim())
+                            router.push(`/${subdomain}/forgot-password?${params.toString()}`)
+                          }}
+                        >
+                          Forgot password?
+                        </button>
+                      ) : null}
+                    </div>
+                    <Input type="password" required minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                  </div>
                   <Button className="w-full" style={{ backgroundColor: primary }} disabled={working}>{working ? "Please wait…" : mode === "login" ? "Sign in and claim" : "Create account and claim"}</Button>
                   <button type="button" className="w-full text-sm underline" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null) }}>{mode === "login" ? "New here? Create an account" : "Already have an account? Sign in"}</button>
                 </form>

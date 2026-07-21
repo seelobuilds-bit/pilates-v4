@@ -43,6 +43,7 @@
     "test:booking:credit-option-label": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-credit-option-label-logic.ts",
     "test:gifts:credits": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/gift-credit-logic.ts",
     "test:gifts:claim-auth": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/gift-claim-auth-flow-logic.ts",
+    "test:gifts:forgot-password": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/gift-claim-forgot-password-logic.ts",
     "test:credits:quantity": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/credit-purchase-quantity-logic.ts",
     "test:booking:multi-seat": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-multi-seat-regression-logic.ts",
     "test:studio-owner:booking": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-owner-booking-logic.ts",

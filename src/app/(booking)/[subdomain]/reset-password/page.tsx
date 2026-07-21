@@ -8,12 +8,14 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowLeft, Lock, Loader2, CheckCircle, AlertCircle } from "lucide-react"
+import { storeClientToken } from "@/lib/client-browser-session"
 
 function ResetPasswordForm({ subdomain }: { subdomain: string }) {
   const searchParams = useSearchParams()
   const router = useRouter()
   const token = searchParams.get("token")
   const mode = searchParams.get("mode")
+  const returnTo = searchParams.get("returnTo") || ""
   const isSetup = mode === "setup"
   
   const [password, setPassword] = useState("")
@@ -42,12 +44,13 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
       const res = await fetch(`/api/booking/${subdomain}/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password, mode })
+        body: JSON.stringify({ token, password, mode, returnTo })
       })
 
       const data = await res.json()
 
       if (res.ok) {
+        if (typeof data.token === "string") storeClientToken(subdomain, data.token)
         setSuccess(true)
         setTimeout(() => {
           router.push(data.redirectTo || `/${subdomain}/account`)
@@ -94,11 +97,13 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
           <CardDescription>
             {isSetup
               ? "Your password has been set successfully. Taking you to your account..."
-              : "Your password has been reset successfully. Taking you to your account..."}
+              : returnTo
+                ? "Your password has been reset successfully. Taking you back to your gift..."
+                : "Your password has been reset successfully. Taking you to your account..."}
           </CardDescription>
         </CardHeader>
         <CardFooter className="justify-center">
-          <Link href={`/${subdomain}/account`} className="text-sm text-violet-600 hover:underline">
+          <Link href={returnTo || `/${subdomain}/account`} className="text-sm text-violet-600 hover:underline">
             Click here if not redirected
           </Link>
         </CardFooter>
@@ -162,11 +167,11 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
       </CardContent>
       <CardFooter className="justify-center">
         <Link 
-          href={`/${subdomain}/account`} 
+          href={returnTo || `/${subdomain}/account`}
           className="text-sm text-violet-600 hover:underline flex items-center gap-2"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Login
+          {returnTo ? "Back to Gift" : "Back to Login"}
         </Link>
       </CardFooter>
     </Card>
