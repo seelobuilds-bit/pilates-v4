@@ -79,6 +79,21 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_giftable_credit_purchases.sql",
+    probes: [
+      { kind: "column", table: "StudioAppConfig", column: "giftCreditConfig" },
+      { kind: "enumValue", name: "ClientCreditGrantKind", value: "GIFT" },
+      { kind: "enumValue", name: "PaymentOrigin", value: "GIFT" },
+      { kind: "enum", name: "GiftPurchaseStatus" },
+      { kind: "enum", name: "GiftDeliveryStatus" },
+      { kind: "table", table: "GiftPurchase" },
+      { kind: "table", table: "GiftPurchaseEvent" },
+      { kind: "index", name: "GiftPurchase_claimTokenHash_key" },
+      { kind: "constraint", name: "GiftPurchase_paymentId_fkey" },
+      { kind: "constraint", name: "GiftPurchase_creditGrantId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_wave4_growth_reviews.sql",
     probes: [
       { kind: "enumValue", name: "AutomationTrigger", value: "REVIEW_REQUEST" },

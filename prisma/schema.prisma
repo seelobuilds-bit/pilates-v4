@@ -152,6 +152,8 @@ model Studio {
   clientCreditGrants           ClientCreditGrant[]
   waitlists                    Waitlist[]
   clientBookingPlans           ClientBookingPlan[]
+  giftPurchases                GiftPurchase[]
+  giftPurchaseEvents           GiftPurchaseEvent[]
 
   // Communication settings
   emailConfig        StudioEmailConfig?
@@ -298,6 +300,7 @@ model StudioAppConfig {
   teacherClassFlowContributionEnabled Boolean  @default(false)
   featureVisibilityConfig             Json?
   bookingFlowConfig                   Json?
+  giftCreditConfig                    Json?
   createdAt                           DateTime @default(now())
   updatedAt                           DateTime @updatedAt
 
@@ -1273,6 +1276,8 @@ model Client {
   locationCreditBalances ClientLocationCreditBalance[]
   creditLedger           ClientCreditLedger[]
   creditGrants           ClientCreditGrant[]
+  purchasedGifts         GiftPurchase[]                @relation("GiftPurchaser")
+  claimedGifts           GiftPurchase[]                @relation("GiftRecipient")
   automationJobs         AutomationJob[]
   campaignDeliveries     CampaignDelivery[]
 
@@ -1382,6 +1387,7 @@ model ClientCreditLedger {
 enum ClientCreditGrantKind {
   PACK
   MEMBERSHIP
+  GIFT
   IMPORT
   MANUAL
   REFUND
@@ -1430,7 +1436,8 @@ model ClientCreditGrant {
   clientBookingPlanId String?
   clientBookingPlan   ClientBookingPlan? @relation(fields: [clientBookingPlanId], references: [id], onDelete: SetNull)
 
-  ledger ClientCreditLedger[]
+  ledger       ClientCreditLedger[]
+  giftPurchase GiftPurchase?
 
   @@index([studioId, clientId, status])
   @@index([studioId, locationId, status])
@@ -1699,6 +1706,7 @@ enum PaymentRefundStatus {
 
 enum PaymentOrigin {
   BOOKING
+  GIFT
   STORE
   IN_APP_PURCHASE
   INSTRUCTOR_CHARGE
@@ -1780,12 +1788,90 @@ model Payment {
   creditLedger ClientCreditLedger[]
   creditGrants ClientCreditGrant[]
   refunds      PaymentRefund[]
+  giftPurchase GiftPurchase?
 
   @@index([studioId, createdAt])
   @@index([studioId, currency, createdAt])
   @@index([studioId, status, createdAt])
   @@index([stripePaymentIntentId])
   @@index([stripeConnectedAccountId])
+}
+
+enum GiftPurchaseStatus {
+  PENDING_PAYMENT
+  READY_TO_CLAIM
+  CLAIMED
+  EXPIRED
+  VOID
+  REFUNDED
+}
+
+enum GiftDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model GiftPurchase {
+  id                     String             @id @default(cuid())
+  status                 GiftPurchaseStatus @default(PENDING_PAYMENT)
+  deliveryStatus         GiftDeliveryStatus @default(PENDING)
+  recipientFirstName     String
+  recipientLastName      String
+  recipientEmail         String
+  personalMessage        String?            @db.Text
+  claimTokenHash         String             @unique
+  claimTokenLastFour     String
+  offerId                String
+  offerLabel             String
+  bookingType            String
+  credits                Int
+  expiresAfterDays       Int?
+  offerSnapshot          Json
+  claimExpiresAt         DateTime?
+  deliveredAt            DateTime?
+  claimedAt              DateTime?
+  deliveryFailureMessage String?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  purchaserClientId String
+  purchaser         Client @relation("GiftPurchaser", fields: [purchaserClientId], references: [id], onDelete: Restrict)
+
+  recipientClientId String?
+  recipient         Client? @relation("GiftRecipient", fields: [recipientClientId], references: [id], onDelete: SetNull)
+
+  paymentId String  @unique
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  creditGrantId String?            @unique
+  creditGrant   ClientCreditGrant? @relation(fields: [creditGrantId], references: [id], onDelete: SetNull)
+
+  events GiftPurchaseEvent[]
+
+  @@index([studioId, status, createdAt])
+  @@index([studioId, recipientEmail])
+  @@index([purchaserClientId, createdAt])
+  @@index([recipientClientId, createdAt])
+}
+
+model GiftPurchaseEvent {
+  id        String   @id @default(cuid())
+  type      String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  giftPurchaseId String
+  giftPurchase   GiftPurchase @relation(fields: [giftPurchaseId], references: [id], onDelete: Cascade)
+
+  @@index([giftPurchaseId, createdAt])
+  @@index([studioId, createdAt])
 }
 
 model PaymentRefund {

@@ -14,6 +14,7 @@ import {
   sanitizeStudioFeatureVisibilityInput,
 } from "@/lib/studio-feature-visibility"
 import { normalizeTimeZone } from "@/lib/timezone"
+import { sanitizeGiftCreditConfig } from "@/lib/gift-credit-config"
 
 const ALLOWED_CURRENCIES = ["usd", "eur", "gbp", "cad", "aud", "nzd"]
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
@@ -131,6 +132,7 @@ export async function GET() {
               reviewAutoPublishMinRating: true,
               teacherClassFlowContributionEnabled: true,
               bookingFlowConfig: true,
+              giftCreditConfig: true,
               featureVisibilityConfig: true,
             },
           },
@@ -236,7 +238,7 @@ export async function PATCH(request: NextRequest) {
         select: {
           id: true,
           country: true,
-          appConfig: { select: { bookingFlowConfig: true } },
+          appConfig: { select: { bookingFlowConfig: true, giftCreditConfig: true } },
         },
       }),
       isDemoStudioId(auth.studioId),
@@ -359,6 +361,10 @@ export async function PATCH(request: NextRequest) {
         ? undefined
         : sanitizeStudioFeatureVisibilityInput(appConfig.featureVisibilityConfig)
     let nextBookingFlowConfig: ReturnType<typeof sanitizeStudioBookingFlowConfigInput> | undefined
+    const nextGiftCreditConfig =
+      appConfig?.giftCreditConfig === undefined
+        ? undefined
+        : sanitizeGiftCreditConfig(appConfig.giftCreditConfig)
     try {
       nextBookingFlowConfig =
         appConfig?.bookingFlowConfig === undefined
@@ -465,6 +471,7 @@ export async function PATCH(request: NextRequest) {
             reviewAutoPublishMinRating: true,
             teacherClassFlowContributionEnabled: true,
             bookingFlowConfig: true,
+            giftCreditConfig: true,
             featureVisibilityConfig: true,
           },
         },
@@ -530,7 +537,8 @@ export async function PATCH(request: NextRequest) {
       nextReviewAutoPublishMinRating !== undefined ||
       nextTeacherClassFlowContributionEnabled !== undefined ||
       nextFeatureVisibilityConfig !== undefined ||
-      nextBookingFlowConfig !== undefined
+      nextBookingFlowConfig !== undefined ||
+      nextGiftCreditConfig !== undefined
     ) {
       await db.studioAppConfig.upsert({
         where: { studioId: auth.studioId },
@@ -557,6 +565,7 @@ export async function PATCH(request: NextRequest) {
           }),
           ...(nextFeatureVisibilityConfig !== undefined && { featureVisibilityConfig: nextFeatureVisibilityConfig }),
           ...(nextBookingFlowConfig !== undefined && { bookingFlowConfig: nextBookingFlowConfig }),
+          ...(nextGiftCreditConfig !== undefined && { giftCreditConfig: nextGiftCreditConfig }),
         },
         update: {
           ...(nextAppDisplayName !== undefined && { appDisplayName: nextAppDisplayName }),
@@ -580,6 +589,7 @@ export async function PATCH(request: NextRequest) {
           }),
           ...(nextFeatureVisibilityConfig !== undefined && { featureVisibilityConfig: nextFeatureVisibilityConfig }),
           ...(nextBookingFlowConfig !== undefined && { bookingFlowConfig: nextBookingFlowConfig }),
+          ...(nextGiftCreditConfig !== undefined && { giftCreditConfig: nextGiftCreditConfig }),
         },
       })
     }
@@ -633,12 +643,14 @@ export async function PATCH(request: NextRequest) {
         nextFeatureVisibilityConfig ??
         resolveStudioFeatureVisibilityConfig(studio.appConfig?.featureVisibilityConfig ?? DEFAULT_STUDIO_FEATURE_VISIBILITY),
       bookingFlowConfig: nextBookingFlowConfig ?? studio.appConfig?.bookingFlowConfig ?? null,
+      giftCreditConfig: nextGiftCreditConfig ?? studio.appConfig?.giftCreditConfig ?? null,
     }
 
     revalidatePath("/studio")
     revalidatePath("/teacher")
     revalidatePath("/studio/settings")
     revalidatePath("/studio/booking-flow")
+    revalidatePath("/studio/gifts")
     revalidatePath("/teacher/clients")
 
     return NextResponse.json({

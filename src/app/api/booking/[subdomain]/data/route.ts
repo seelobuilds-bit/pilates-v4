@@ -9,6 +9,7 @@ import {
 } from "@/lib/booking-flow-presentation"
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { isBackupStripeEnabledForStudio } from "@/lib/stripe-payment-processor"
+import { parseGiftCreditConfig } from "@/lib/gift-credit-config"
 
 export const dynamic = "force-dynamic"
 
@@ -63,6 +64,7 @@ export async function GET(
         appConfig: {
           select: {
             bookingFlowConfig: true,
+            giftCreditConfig: true,
           },
         },
         locations: {
@@ -153,6 +155,7 @@ export async function GET(
       bookingFontKey: brandingFoundation.typography.bodyFontKey,
       brandingFoundation,
       bookingFlowConfig,
+      giftCreditConfig: parseGiftCreditConfig(studio.appConfig?.giftCreditConfig),
       locations: studio.locations,
       classTypes: studio.classTypes
         .filter((classType) => !hiddenClassTypeIds.has(classType.id))

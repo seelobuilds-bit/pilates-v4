@@ -51,6 +51,7 @@ import {
   finalizeBookingPaymentSettlement,
   type SettledBooking,
 } from "@/lib/booking-payment-settlement"
+import { deliverGiftPurchase, settlePaidGiftPurchase } from "@/lib/gift-credit-purchases"
 
 // Disable body parsing, we need the raw body for webhook verification
 export const runtime = "nodejs"
@@ -1034,6 +1035,21 @@ async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, conte
     return
   }
   assertExactSucceededPaymentIntentForPayment(paymentIntent, payment)
+
+  if (paymentIntent.metadata?.purchaseKind === "gift_credits") {
+    if (!context.accountScopeId) throw new Error("Gift webhook account scope is missing")
+    const { chargeId } = assertExactSucceededPaymentIntentForPayment(paymentIntent, payment)
+    const settled = await settlePaidGiftPurchase({
+      paymentId: payment.id,
+      paymentIntentId: paymentIntent.id,
+      stripeChargeId: chargeId,
+      accountScopeId: context.accountScopeId,
+      processor: context.processor,
+      metadata: paymentIntent.metadata,
+    })
+    await deliverGiftPurchase(settled.giftPurchaseId)
+    return
+  }
 
   if (paymentIntent.metadata?.source === MOBILE_SAVED_CARD_BOOKING_SOURCE) {
     await recoverMobileSavedCardBookingPayment({

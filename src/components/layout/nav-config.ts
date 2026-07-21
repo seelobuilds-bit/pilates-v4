@@ -6,6 +6,7 @@ import {
   CreditCard,
   FileText,
   GraduationCap,
+  Gift,
   Inbox,
   LayoutDashboard,
   Lock,
@@ -60,6 +61,7 @@ export const studioLinkGroups: NavGroup[] = [
     title: "Commerce",
     links: [
       { href: "/studio/payments", label: "Payments", icon: CreditCard },
+      { href: "/studio/gifts", label: "Gift Credits", icon: Gift },
       { href: "/studio/invoices", label: "Invoices", icon: FileText },
       { href: "/studio/employees", label: "Employees", icon: UserCircle },
       { href: "/studio/employees/time-off", label: "Time Off", icon: Calendar },
