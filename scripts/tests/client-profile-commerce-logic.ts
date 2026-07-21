@@ -175,8 +175,8 @@ assert.match(
 
 assert.match(
   pageSource,
-  /CURRENT has not settled this Stripe attempt[\s\S]*Review in Stripe/,
-  "unsettled payment attempts should be clearly flagged and linked to Stripe for owner review",
+  /Stripe confirms this payment was charged[\s\S]*Review in Stripe[\s\S]*Refund full amount/,
+  "unsettled payment attempts should show provider truth and the guarded owner refund action",
 )
 
 console.log("client profile commerce checks passed")

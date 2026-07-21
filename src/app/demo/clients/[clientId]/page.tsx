@@ -240,10 +240,26 @@ interface PaymentSummary {
   createdAt: string
   origin: string
   collectionMethod: string
+  stripePaymentIntentId: string | null
+  stripeChargeId: string | null
+  stripeProcessor: string
+  stripeConnectedAccountId: string | null
   initiatedByUser: {
     firstName: string
     lastName: string
   } | null
+}
+
+interface PaymentProviderState {
+  localStatus: string
+  providerStatus: string
+  displayStatus: string
+  amountMinor: number
+  amountRefundedMinor: number
+  currency: string
+  refundEligible: boolean
+  refundBlockedReason: string | null
+  error?: string
 }
 
 interface ClientCommerce {
@@ -300,6 +316,15 @@ function formatPaymentOriginLabel(value: string) {
     .replace(/(^|\s)\w/g, (match) => match.toUpperCase())
 }
 
+function stripePaymentDashboardUrl(payment: PaymentSummary) {
+  if (!payment.stripePaymentIntentId) return null
+  const paymentId = encodeURIComponent(payment.stripePaymentIntentId)
+  if (payment.stripeProcessor === "PRIMARY" && payment.stripeConnectedAccountId) {
+    return `https://dashboard.stripe.com/${encodeURIComponent(payment.stripeConnectedAccountId)}/payments/${paymentId}`
+  }
+  return `https://dashboard.stripe.com/payments/${paymentId}`
+}
+
 function importedBookingSource(notes: string | null | undefined) {
   const match = notes?.match(/LegitFit service used:\s*(.+)$/i)
   const value = match?.[1]?.trim()
@@ -347,6 +372,9 @@ export default function ClientDetailPage({
   const [showAllBookings, setShowAllBookings] = useState(false)
   const [showAllSubscriptions, setShowAllSubscriptions] = useState(false)
   const [showAllPayments, setShowAllPayments] = useState(false)
+  const [paymentProviderStates, setPaymentProviderStates] = useState<Record<string, PaymentProviderState>>({})
+  const [refundingPaymentId, setRefundingPaymentId] = useState<string | null>(null)
+  const [paymentActionFeedback, setPaymentActionFeedback] = useState<Record<string, { type: "success" | "error"; text: string }>>({})
   const [cancellingPlanId, setCancellingPlanId] = useState<string | null>(null)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
@@ -471,6 +499,106 @@ export default function ClientDetailPage({
 
     fetchCurrency()
   }, [fetchClient])
+
+  useEffect(() => {
+    const candidates = (commerce?.payments || [])
+      .filter((payment) => payment.status === "PENDING" && Boolean(payment.stripePaymentIntentId))
+      .slice(0, 10)
+    if (candidates.length === 0) {
+      setPaymentProviderStates({})
+      return
+    }
+
+    let cancelled = false
+    void Promise.all(
+      candidates.map(async (payment) => {
+        try {
+          const response = await fetch(
+            `/api/demo/clients/${resolvedParams.clientId}/payments/${payment.id}/provider`,
+            { cache: "no-store" }
+          )
+          const data = await response.json()
+          if (!response.ok) {
+            throw new Error(data.error || "Stripe status could not be verified")
+          }
+          return [payment.id, data as PaymentProviderState] as const
+        } catch (error) {
+          return [
+            payment.id,
+            {
+              localStatus: payment.status,
+              providerStatus: "UNKNOWN",
+              displayStatus: "VERIFYING",
+              amountMinor: payment.amount,
+              amountRefundedMinor: 0,
+              currency: payment.currency,
+              refundEligible: false,
+              refundBlockedReason: null,
+              error: error instanceof Error ? error.message : "Stripe status could not be verified",
+            } satisfies PaymentProviderState,
+          ] as const
+        }
+      })
+    ).then((entries) => {
+      if (!cancelled) setPaymentProviderStates(Object.fromEntries(entries))
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [commerce, resolvedParams.clientId])
+
+  const refundUnsettledPayment = async (payment: PaymentSummary) => {
+    const providerState = paymentProviderStates[payment.id]
+    if (!providerState?.refundEligible || !client) return
+    const formattedAmount = formatCurrency(
+      toMajorCurrencyAmount(payment.amount, payment.currency || currency),
+      payment.currency || currency
+    )
+    if (!confirm(
+      `Refund ${formattedAmount} to ${client.firstName} ${client.lastName}? This sends the full payment back through Stripe and cannot be undone. Only continue for the duplicate charge you intend to return.`
+    )) return
+
+    setRefundingPaymentId(payment.id)
+    setPaymentActionFeedback((current) => {
+      const next = { ...current }
+      delete next[payment.id]
+      return next
+    })
+    try {
+      const response = await fetch(
+        `/api/demo/clients/${resolvedParams.clientId}/payments/${payment.id}/provider`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ confirmation: "REFUND_FULL_UNSETTLED_PAYMENT" }),
+        }
+      )
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || "The refund could not be completed safely")
+      setPaymentActionFeedback((current) => ({
+        ...current,
+        [payment.id]: {
+          type: "success",
+          text:
+            data.refundStatus === "SUCCEEDED"
+              ? `The ${formattedAmount} refund was confirmed by Stripe.`
+              : `Stripe is processing the ${formattedAmount} refund.`,
+        },
+      }))
+      await fetchClient()
+    } catch (error) {
+      setPaymentActionFeedback((current) => ({
+        ...current,
+        [payment.id]: {
+          type: "error",
+          text: error instanceof Error ? error.message : "The refund could not be completed safely",
+        },
+      }))
+    } finally {
+      setRefundingPaymentId(null)
+    }
+  }
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -2166,6 +2294,14 @@ export default function ClientDetailPage({
                     }
 
                     const { payment } = item
+                    const stripeDashboardUrl = stripePaymentDashboardUrl(payment)
+                    const needsProviderReview =
+                      payment.status === "PENDING" && Boolean(payment.stripePaymentIntentId)
+                    const providerState = paymentProviderStates[payment.id]
+                    const displayedPaymentStatus =
+                      providerState?.displayStatus ||
+                      (needsProviderReview ? "VERIFYING" : payment.status.replaceAll("_", " "))
+                    const paymentFeedback = paymentActionFeedback[payment.id]
                     return (
                         <div key={payment.id} className="rounded-xl border border-gray-100 bg-white p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -2190,8 +2326,8 @@ export default function ClientDetailPage({
                               <p className="font-semibold text-gray-900">
                                 {formatCurrency(toMajorCurrencyAmount(payment.amount, payment.currency || currency), payment.currency || currency)}
                               </p>
-                              <Badge variant={payment.status === "SUCCEEDED" ? "success" : payment.status === "REFUNDED" ? "secondary" : "outline"}>
-                                {payment.status.replaceAll("_", " ")}
+                              <Badge variant={displayedPaymentStatus === "CHARGED" ? "success" : displayedPaymentStatus === "REFUNDED" ? "secondary" : "outline"}>
+                                {displayedPaymentStatus}
                               </Badge>
                             </div>
                           </div>
@@ -2201,14 +2337,51 @@ export default function ClientDetailPage({
                               {payment.refundedAt ? ` on ${new Date(payment.refundedAt).toLocaleDateString()}` : ""}
                             </p>
                           ) : null}
-                          {payment.receiptUrl ? (
-                            <div className="mt-3">
+                          {needsProviderReview ? (
+                            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                              {providerState?.error
+                                ? `CURRENT is pending and Stripe could not be checked: ${providerState.error}`
+                                : providerState?.displayStatus === "CHARGED"
+                                  ? "Stripe confirms this payment was charged. CURRENT did not finish creating its bookings or credits."
+                                  : "Checking the payment directly with Stripe…"}
+                            </div>
+                          ) : null}
+                          {paymentFeedback ? (
+                            <div className={`mt-3 rounded-lg px-3 py-2 text-sm ${paymentFeedback.type === "success" ? "border border-emerald-200 bg-emerald-50 text-emerald-800" : "border border-red-200 bg-red-50 text-red-700"}`}>
+                              {paymentFeedback.text}
+                            </div>
+                          ) : null}
+                          {payment.receiptUrl || stripeDashboardUrl || providerState?.refundEligible ? (
+                            <div className="mt-3 flex flex-wrap gap-2">
                               <Button asChild variant="outline" size="sm" className="h-8 bg-white text-xs">
-                                <a href={payment.receiptUrl} target="_blank" rel="noopener noreferrer">
+                                <a href={payment.receiptUrl || stripeDashboardUrl || "#"} target="_blank" rel="noopener noreferrer">
                                   <ExternalLink className="mr-2 h-3.5 w-3.5" />
-                                  View receipt
+                                  {payment.receiptUrl ? "View receipt" : "Review in Stripe"}
                                 </a>
                               </Button>
+                              {payment.receiptUrl && stripeDashboardUrl ? (
+                                <Button asChild variant="ghost" size="sm" className="h-8 text-xs text-gray-600">
+                                  <a href={stripeDashboardUrl} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink className="mr-2 h-3.5 w-3.5" />
+                                    Review in Stripe
+                                  </a>
+                                </Button>
+                              ) : null}
+                              {providerState?.refundEligible ? (
+                                <Button
+                                  type="button"
+                                  variant="destructive"
+                                  size="sm"
+                                  className="h-8 text-xs"
+                                  disabled={refundingPaymentId === payment.id}
+                                  onClick={() => void refundUnsettledPayment(payment)}
+                                >
+                                  {refundingPaymentId === payment.id ? (
+                                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                                  ) : null}
+                                  Refund full amount
+                                </Button>
+                              ) : null}
                             </div>
                           ) : null}
                         </div>
