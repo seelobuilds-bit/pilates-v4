@@ -169,6 +169,41 @@ export function BookingCheckoutPanel({
           getTotalPrice={getTotalPrice}
         />
 
+        {creditsOnly && bookingType === "single" ? (
+          <div className="mb-6 rounded-xl bg-white p-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="font-medium text-gray-900">How many class credits?</p>
+                <p className="text-sm text-gray-500">Priced individually at the single-credit rate.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 disabled:opacity-40"
+                  disabled={safeQuantity <= 1}
+                  onClick={() => onQuantityChange(Math.max(1, safeQuantity - 1))}
+                  aria-label="Decrease class credits"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="min-w-8 text-center text-lg font-semibold text-gray-900">{safeQuantity}</span>
+                <button
+                  type="button"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 disabled:opacity-40"
+                  disabled={safeQuantity >= maxQuantity}
+                  onClick={() => onQuantityChange(Math.min(maxQuantity, safeQuantity + 1))}
+                  aria-label="Increase class credits"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-gray-500">
+              For studio pack pricing or pack-specific expiry terms, choose Class Pack instead.
+            </p>
+          </div>
+        ) : null}
+
         {bookingType === "recurring" && selectedSubscriptionOffer ? (
           <div className="mb-6 rounded-xl bg-white p-4">
             <div className="mb-3 flex items-center gap-2">
@@ -311,6 +346,12 @@ export function BookingCheckoutPanel({
               <span className="text-gray-500">{giftPurchase ? "Gift credit purchase" : creditsOnly ? "Credit purchase" : "Class"}</span>
               <span className="text-right text-gray-900">{creditsOnly ? totalLabel : className}</span>
             </div>
+            {creditsOnly && bookingType === "single" ? (
+              <div className="flex justify-between gap-3">
+                <span className="text-gray-500">Class credits</span>
+                <span className="text-right text-gray-900">{safeQuantity}</span>
+              </div>
+            ) : null}
             <div className="flex justify-between">
               <span className="text-gray-500">Location</span>
               <span className="text-gray-900">{locationName}</span>

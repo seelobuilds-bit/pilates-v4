@@ -167,7 +167,7 @@ export function BookingPlanSelector({
     formatPrice(getTotalPrice ? getTotalPrice(mode, offerId, packSize) : fallback)
   const singleHeadline =
     creditsOnly
-      ? normalizedSingleOffer?.label ?? "Single Credit"
+      ? "Class Credits"
       : hasUsableBookingCredits
         ? "Use Credits"
       : isMultiClassSelection
@@ -179,7 +179,7 @@ export function BookingPlanSelector({
         : normalizedSingleOffer?.label ?? "Single Session"
   const singleDescription =
     creditsOnly
-      ? "Buy one class credit to use later."
+      ? "Choose one or more class credits to use later."
       : hasUsableBookingCredits
         ? "Apply your available credits to this booking."
       : isMultiClassSelection
