@@ -14,6 +14,7 @@ import {
   Mail,
   Globe,
   Palette,
+  Gift,
   Save,
   Link as LinkIcon
 } from "lucide-react"
@@ -166,6 +167,38 @@ export default async function DemoSettingsPage() {
                   <div className="space-y-2">
                     <Label>Cancellation Deadline (hours)</Label>
                     <Input value="24" type="number" disabled />
+                  </div>
+                </div>
+
+                <div id="gift-credits" className="scroll-mt-6 border-t pt-6">
+                  <div className="mb-5">
+                    <h4 className="flex items-center gap-2 font-medium text-gray-900">
+                      <Gift className="h-4 w-4 text-gray-400" />
+                      Gift Credits
+                    </h4>
+                    <p className="mt-1 text-sm text-gray-500">
+                      Let clients purchase one-time credits and class packs for somebody else.
+                    </p>
+                  </div>
+                  <div className="space-y-5">
+                    {[
+                      ["Enable gift credits", "Show the gifting option in credit-only checkout."],
+                      ["Allow single credits", "Customers can gift one or more class credits."],
+                      ["Allow class packs", "Customers can gift available one-time class packs."],
+                      ["Allow personal messages", "Include an optional message in the recipient email."],
+                      ["Claim notifications", "Email the purchaser when the recipient claims the gift."],
+                    ].map(([title, description]) => (
+                      <div key={title} className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <p className="font-medium text-gray-900">{title}</p>
+                          <p className="text-sm text-gray-500">{description}</p>
+                        </div>
+                        <Switch checked disabled />
+                      </div>
+                    ))}
+                    <p className="rounded-lg bg-violet-50 p-3 text-sm text-violet-700">
+                      Demo settings are read-only.
+                    </p>
                   </div>
                 </div>
               </div>
@@ -335,4 +368,3 @@ export default async function DemoSettingsPage() {
     </div>
   )
 }
-

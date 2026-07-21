@@ -46,6 +46,7 @@ import {
   ChevronsUpDown,
 } from "lucide-react"
 import Link from "next/link"
+import { GiftCreditSettings } from "@/components/studio/gift-credit-settings"
 
 interface StripeStatus {
   connected: boolean
@@ -2288,6 +2289,13 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
+        <div id="booking-settings" className="scroll-mt-6 pt-2">
+          <h2 className="text-xl font-semibold text-gray-900">Booking Settings</h2>
+          <p className="mt-1 text-sm text-gray-500">
+            Manage your public booking page, gift credits and checkout flow.
+          </p>
+        </div>
+
         {/* Booking Page */}
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
@@ -2377,6 +2385,9 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Gift Credits */}
+        <GiftCreditSettings />
 
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
