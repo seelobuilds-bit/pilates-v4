@@ -434,6 +434,7 @@ export async function loadClientEntityReport(args: {
           { status: { not: "PENDING" } },
           { origin: { not: "BOOKING" } },
           { bookings: { some: {} } },
+          { stripePaymentIntentId: { not: null } },
         ],
       },
       select: {
@@ -448,6 +449,10 @@ export async function loadClientEntityReport(args: {
         createdAt: true,
         origin: true,
         collectionMethod: true,
+        stripePaymentIntentId: true,
+        stripeChargeId: true,
+        stripeProcessor: true,
+        stripeConnectedAccountId: true,
         initiatedByUser: {
           select: {
             firstName: true,

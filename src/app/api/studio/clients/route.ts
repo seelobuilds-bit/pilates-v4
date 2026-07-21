@@ -20,6 +20,7 @@ import {
   parseManualCreditOperationId,
   runSerializableManualCreditTransaction,
 } from "@/lib/manual-credit-adjustment"
+import { buildClientVisibleLocations } from "@/lib/client-visible-locations"
 
 function parseStartingCredits(value: unknown) {
   const parsed = Number(value ?? 0)
@@ -70,6 +71,17 @@ export async function GET() {
             },
           },
           orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
+        },
+        locationCreditBalances: {
+          select: {
+            locationId: true,
+            location: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
+          },
         },
       },
       orderBy: { createdAt: "desc" },
@@ -131,17 +143,20 @@ export async function GET() {
         locationName: balance.locationName,
         credits: balance.credits,
       }))
-      const { bookingPlans, ...clientFields } = client
-      const locationMap = new Map((locationsByClientId.get(client.id) || []).map((location) => [location.id, location]))
-      for (const balance of creditBalances) {
-        locationMap.set(balance.locationId, { id: balance.locationId, name: balance.locationName })
-      }
-      for (const plan of bookingPlans) {
-        if (!plan.locationId) continue
-        const locationName = plan.location?.name || plan.locationName
-        if (!locationName) continue
-        locationMap.set(plan.locationId, { id: plan.locationId, name: locationName })
-      }
+      const { bookingPlans, locationCreditBalances, ...clientFields } = client
+      const visibleLocations = buildClientVisibleLocations({
+        bookingLocations: locationsByClientId.get(client.id) || [],
+        creditBalances,
+        bookingPlans: bookingPlans.map((plan) => ({
+          status: plan.status,
+          locationId: plan.locationId,
+          locationName: plan.location?.name || plan.locationName,
+        })),
+        sourceLocations: locationCreditBalances.map((balance) => ({
+          id: balance.locationId,
+          name: balance.location.name,
+        })),
+      })
 
       return {
         ...clientFields,
@@ -149,7 +164,7 @@ export async function GET() {
         credits: creditSummary.total,
         locationScopedCreditsEnabled,
         creditBalances,
-        locations: Array.from(locationMap.values()).sort((a, b) => a.name.localeCompare(b.name)),
+        locations: visibleLocations,
         bookingPlans: bookingPlans.map((plan) => ({
           id: plan.id,
           kind: plan.kind,

@@ -73,8 +73,14 @@ assert.match(
 
 assert.match(
   loaderSource,
-  /OR: \[[\s\S]*\{ status: \{ not: "PENDING" \} \}[\s\S]*\{ origin: \{ not: "BOOKING" \} \}[\s\S]*\{ bookings: \{ some: \{\} \} \}[\s\S]*\]/,
-  "client commerce history should hide abandoned pending booking checkout attempts while keeping real payments",
+  /OR: \[[\s\S]*\{ status: \{ not: "PENDING" \} \}[\s\S]*\{ origin: \{ not: "BOOKING" \} \}[\s\S]*\{ bookings: \{ some: \{\} \} \}[\s\S]*\{ stripePaymentIntentId: \{ not: null \} \}[\s\S]*\]/,
+  "client commerce history should include unsettled Stripe-backed attempts without exposing empty local placeholders",
+)
+
+assert.match(
+  loaderSource,
+  /stripePaymentIntentId: true[\s\S]*stripeProcessor: true[\s\S]*stripeConnectedAccountId: true/,
+  "client commerce history should expose scoped provider references for safe Stripe review links",
 )
 
 assert.match(
@@ -165,6 +171,12 @@ assert.match(
   pageSource,
   /payment\.receiptUrl[\s\S]*View receipt/,
   "generic payment rows should expose receipt actions when a receipt URL exists",
+)
+
+assert.match(
+  pageSource,
+  /CURRENT has not settled this Stripe attempt[\s\S]*Review in Stripe/,
+  "unsettled payment attempts should be clearly flagged and linked to Stripe for owner review",
 )
 
 console.log("client profile commerce checks passed")

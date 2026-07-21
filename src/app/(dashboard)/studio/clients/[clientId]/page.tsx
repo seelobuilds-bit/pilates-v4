@@ -238,6 +238,10 @@ interface PaymentSummary {
   createdAt: string
   origin: string
   collectionMethod: string
+  stripePaymentIntentId: string | null
+  stripeChargeId: string | null
+  stripeProcessor: string
+  stripeConnectedAccountId: string | null
   initiatedByUser: {
     firstName: string
     lastName: string
@@ -296,6 +300,15 @@ function formatPaymentOriginLabel(value: string) {
     .replaceAll("_", " ")
     .toLowerCase()
     .replace(/(^|\s)\w/g, (match) => match.toUpperCase())
+}
+
+function stripePaymentDashboardUrl(payment: PaymentSummary) {
+  if (!payment.stripePaymentIntentId) return null
+  const paymentId = encodeURIComponent(payment.stripePaymentIntentId)
+  if (payment.stripeProcessor === "PRIMARY" && payment.stripeConnectedAccountId) {
+    return `https://dashboard.stripe.com/${encodeURIComponent(payment.stripeConnectedAccountId)}/payments/${paymentId}`
+  }
+  return `https://dashboard.stripe.com/payments/${paymentId}`
 }
 
 function importedBookingSource(notes: string | null | undefined) {
@@ -2164,6 +2177,9 @@ export default function ClientDetailPage({
                     }
 
                     const { payment } = item
+                    const stripeDashboardUrl = stripePaymentDashboardUrl(payment)
+                    const needsProviderReview =
+                      payment.status === "PENDING" && Boolean(payment.stripePaymentIntentId)
                     return (
                         <div key={payment.id} className="rounded-xl border border-gray-100 bg-white p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -2199,14 +2215,27 @@ export default function ClientDetailPage({
                               {payment.refundedAt ? ` on ${new Date(payment.refundedAt).toLocaleDateString()}` : ""}
                             </p>
                           ) : null}
-                          {payment.receiptUrl ? (
-                            <div className="mt-3">
+                          {needsProviderReview ? (
+                            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                              CURRENT has not settled this Stripe attempt. Review it in Stripe before deciding whether to refund it.
+                            </div>
+                          ) : null}
+                          {payment.receiptUrl || stripeDashboardUrl ? (
+                            <div className="mt-3 flex flex-wrap gap-2">
                               <Button asChild variant="outline" size="sm" className="h-8 bg-white text-xs">
-                                <a href={payment.receiptUrl} target="_blank" rel="noopener noreferrer">
+                                <a href={payment.receiptUrl || stripeDashboardUrl || "#"} target="_blank" rel="noopener noreferrer">
                                   <ExternalLink className="mr-2 h-3.5 w-3.5" />
-                                  View receipt
+                                  {payment.receiptUrl ? "View receipt" : "Review in Stripe"}
                                 </a>
                               </Button>
+                              {payment.receiptUrl && stripeDashboardUrl ? (
+                                <Button asChild variant="ghost" size="sm" className="h-8 text-xs text-gray-600">
+                                  <a href={stripeDashboardUrl} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink className="mr-2 h-3.5 w-3.5" />
+                                    Review in Stripe
+                                  </a>
+                                </Button>
+                              ) : null}
                             </div>
                           ) : null}
                         </div>

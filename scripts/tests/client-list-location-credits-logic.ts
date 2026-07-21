@@ -5,6 +5,7 @@ import {
   getClientCreditSummaries,
   isCreditPaymentSnapshotEligible,
 } from "../../src/lib/location-scoped-credits"
+import { buildClientVisibleLocations } from "../../src/lib/client-visible-locations"
 
 const routeSource = readFileSync(path.join(process.cwd(), "src", "app", "api", "studio", "clients", "route.ts"), "utf8")
 const pageSource = readFileSync(path.join(process.cwd(), "src", "app", "(dashboard)", "studio", "clients", "page.tsx"), "utf8")
@@ -23,6 +24,11 @@ assert.match(
   routeSource,
   /creditBalances = creditSummary\.balances\.map/,
   "Client list API should expose projected per-location balances"
+)
+assert.match(
+  routeSource,
+  /buildClientVisibleLocations\(\{/,
+  "Client list API should derive visible locations without exposing historical markers"
 )
 assert.match(
   routeSource,
@@ -92,6 +98,81 @@ assert.equal(
   isCreditPaymentSnapshotEligible(null),
   true,
   "manual and legacy grants without payments remain eligible"
+)
+
+assert.deepEqual(
+  buildClientVisibleLocations({
+    bookingLocations: [{ id: "enniskillen", name: "Enniskillen" }],
+    creditBalances: [
+      { locationId: "enniskillen", locationName: "Enniskillen", credits: 0 },
+      { locationId: "donegal", locationName: "Donegal Town", credits: 0 },
+    ],
+    bookingPlans: [
+      {
+        status: "cancelled",
+        locationId: "donegal",
+        locationName: "Donegal Town",
+      },
+    ],
+    sourceLocations: [
+      { id: "enniskillen", name: "Enniskillen" },
+      { id: "donegal", name: "Donegal Town" },
+    ],
+  }),
+  [{ id: "enniskillen", name: "Enniskillen" }],
+  "zero-credit source markers and cancelled plans must not tag a client with both locations"
+)
+
+assert.deepEqual(
+  buildClientVisibleLocations({
+    bookingLocations: [],
+    creditBalances: [
+      { locationId: "donegal", locationName: "Donegal Town", credits: 0 },
+    ],
+    bookingPlans: [],
+    sourceLocations: [{ id: "donegal", name: "Donegal Town" }],
+  }),
+  [{ id: "donegal", name: "Donegal Town" }],
+  "a single unambiguous migrated home-location marker should remain visible"
+)
+
+assert.deepEqual(
+  buildClientVisibleLocations({
+    bookingLocations: [],
+    creditBalances: [
+      { locationId: "enniskillen", locationName: "Enniskillen", credits: 0 },
+      { locationId: "donegal", locationName: "Donegal Town", credits: 0 },
+    ],
+    bookingPlans: [],
+    sourceLocations: [
+      { id: "enniskillen", name: "Enniskillen" },
+      { id: "donegal", name: "Donegal Town" },
+    ],
+  }),
+  [],
+  "conflicting zero-credit markers must not claim that the client belongs to both locations"
+)
+
+assert.deepEqual(
+  buildClientVisibleLocations({
+    bookingLocations: [],
+    creditBalances: [
+      { locationId: "donegal", locationName: "Donegal Town", credits: 3 },
+    ],
+    bookingPlans: [
+      {
+        status: "ending",
+        locationId: "enniskillen",
+        locationName: "Enniskillen",
+      },
+    ],
+    sourceLocations: [],
+  }),
+  [
+    { id: "donegal", name: "Donegal Town" },
+    { id: "enniskillen", name: "Enniskillen" },
+  ],
+  "positive credits and current plans should remain legitimate visible associations"
 )
 
 async function runBehavioralChecks() {
