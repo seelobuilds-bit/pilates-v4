@@ -31,21 +31,31 @@ export async function GET(
     select: {
       status: true,
       recipientFirstName: true,
+      recipientLastName: true,
       recipientEmail: true,
       offerLabel: true,
       credits: true,
       claimExpiresAt: true,
       studio: {
-        select: { name: true, subdomain: true, primaryColor: true, logoUrl: true },
+        select: { id: true, name: true, subdomain: true, primaryColor: true, logoUrl: true },
       },
       purchaser: { select: { firstName: true, lastName: true } },
     },
   })
   if (!gift) return NextResponse.json({ error: "Gift link is invalid" }, { status: 404 })
+  const recipientAccount = await db.client.findFirst({
+    where: {
+      studioId: gift.studio.id,
+      email: { equals: gift.recipientEmail, mode: "insensitive" },
+    },
+    select: { password: true },
+  })
   return NextResponse.json({
     ...gift,
     recipientEmailHint: gift.recipientEmail.replace(/^(.).+(@.+)$/, "$1•••$2"),
+    recipientHasAccount: Boolean(recipientAccount?.password),
     recipientEmail: undefined,
+    studio: { ...gift.studio, id: undefined },
     purchaserName: `${gift.purchaser.firstName} ${gift.purchaser.lastName}`.trim(),
     purchaser: undefined,
   })

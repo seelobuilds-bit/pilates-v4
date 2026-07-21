@@ -7,12 +7,18 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { readStoredClientToken, storeClientToken } from "@/lib/client-browser-session"
+import {
+  clearExpiredClientSession,
+  readStoredClientToken,
+  storeClientToken,
+} from "@/lib/client-browser-session"
 
 type GiftPreview = {
   status: string
   recipientFirstName: string
+  recipientLastName: string
   recipientEmailHint: string
+  recipientHasAccount: boolean
   offerLabel: string
   credits: number
   claimExpiresAt: string | null
@@ -31,14 +37,22 @@ export default function GiftClaimPage() {
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [claimed, setClaimed] = useState(false)
+  const [hasStoredSession, setHasStoredSession] = useState(false)
   const [form, setForm] = useState({ email: "", password: "", firstName: "", lastName: "" })
 
   useEffect(() => {
+    setHasStoredSession(Boolean(readStoredClientToken(subdomain)))
     fetch(`/api/booking/${subdomain}/gifts/claim?token=${encodeURIComponent(token)}`, { cache: "no-store" })
       .then(async (response) => {
         const data = await response.json()
         if (!response.ok) throw new Error(data.error || "Gift link is invalid")
         setGift(data)
+        setMode(data.recipientHasAccount ? "login" : "register")
+        setForm((current) => ({
+          ...current,
+          firstName: data.recipientFirstName || current.firstName,
+          lastName: data.recipientLastName || current.lastName,
+        }))
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Gift link is invalid"))
       .finally(() => setLoading(false))
@@ -54,7 +68,15 @@ export default function GiftClaimPage() {
     const data = await response.json()
     if (!response.ok) throw new Error(data.error || "Gift could not be claimed")
     setClaimed(true)
+    router.replace(`/${subdomain}/account`)
     return true
+  }
+
+  async function showRecipientAuthentication(message?: string) {
+    await clearExpiredClientSession(subdomain)
+    setHasStoredSession(false)
+    setMode(gift?.recipientHasAccount ? "login" : "register")
+    setError(message || null)
   }
 
   async function handleAuth(event: FormEvent) {
@@ -70,12 +92,23 @@ export default function GiftClaimPage() {
         body: JSON.stringify(mode === "register" ? { ...form, token } : form),
       })
       const data = await response.json()
-      if (!response.ok) throw new Error(data.error || "Could not sign in")
+      if (!response.ok) {
+        if (mode === "register" && /already exists/i.test(data.error || "")) setMode("login")
+        throw new Error(data.error || "Could not sign in")
+      }
       if (typeof data.token !== "string") throw new Error("Could not create a client session")
       storeClientToken(subdomain, data.token)
+      setHasStoredSession(true)
       await claim(data.token)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Gift could not be claimed")
+      const message = reason instanceof Error ? reason.message : "Gift could not be claimed"
+      if (/sign in with .+ to claim this gift/i.test(message)) {
+        await showRecipientAuthentication(
+          `This gift belongs to ${gift?.recipientEmailHint || "the email recipient"}. Sign in below to claim it.`
+        )
+      } else {
+        setError(message)
+      }
     } finally {
       setWorking(false)
     }
@@ -88,7 +121,14 @@ export default function GiftClaimPage() {
       const didClaim = await claim()
       if (!didClaim) setError("Sign in or create an account to claim this gift")
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Gift could not be claimed")
+      const message = reason instanceof Error ? reason.message : "Gift could not be claimed"
+      if (/sign in with .+ to claim this gift/i.test(message)) {
+        await showRecipientAuthentication(
+          `This gift belongs to ${gift?.recipientEmailHint || "the email recipient"}. Sign in below to claim it.`
+        )
+      } else {
+        setError(message)
+      }
     } finally {
       setWorking(false)
     }
@@ -119,17 +159,32 @@ export default function GiftClaimPage() {
                 <p className="mt-2 text-xs text-gray-500">This gift is for {gift.recipientEmailHint}</p>
               </div>
 
-              {readStoredClientToken(subdomain) ? (
-                <Button className="w-full" style={{ backgroundColor: primary }} disabled={working} onClick={handleExistingSessionClaim}>
-                  {working ? "Claiming…" : "Claim gift with my account"}
-                </Button>
+              {hasStoredSession ? (
+                <div className="space-y-3">
+                  <Button className="w-full" style={{ backgroundColor: primary }} disabled={working} onClick={handleExistingSessionClaim}>
+                    {working ? "Claiming…" : "Claim gift with my account"}
+                  </Button>
+                  <button
+                    type="button"
+                    className="w-full text-sm underline"
+                    disabled={working}
+                    onClick={() => void showRecipientAuthentication()}
+                  >
+                    Sign in with a different account
+                  </button>
+                </div>
               ) : (
                 <form className="space-y-4" onSubmit={handleAuth}>
+                  <div className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
+                    {mode === "login"
+                      ? `Sign in to the account for ${gift.recipientEmailHint}.`
+                      : `Create an account for ${gift.recipientEmailHint}; the credits will be added automatically.`}
+                  </div>
                   {mode === "register" && <div className="grid grid-cols-2 gap-3"><div><Label>First name</Label><Input required value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} /></div><div><Label>Last name</Label><Input required value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></div></div>}
                   <div><Label>Email</Label><Input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
                   <div><Label>Password</Label><Input type="password" required minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
                   <Button className="w-full" style={{ backgroundColor: primary }} disabled={working}>{working ? "Please wait…" : mode === "login" ? "Sign in and claim" : "Create account and claim"}</Button>
-                  <button type="button" className="w-full text-sm underline" onClick={() => setMode(mode === "login" ? "register" : "login")}>{mode === "login" ? "New here? Create an account" : "Already have an account? Sign in"}</button>
+                  <button type="button" className="w-full text-sm underline" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null) }}>{mode === "login" ? "New here? Create an account" : "Already have an account? Sign in"}</button>
                 </form>
               )}
               {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
