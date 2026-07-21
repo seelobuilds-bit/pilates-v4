@@ -12,6 +12,7 @@ import {
   upsertClientRecurringBookingPlan,
 } from "@/lib/client-booking-plans"
 import { reconcileFullyRefundedPaymentCreditEntitlements } from "@/lib/payment-refund-service"
+import { deliverGiftPurchase, settlePaidGiftPurchase } from "@/lib/gift-credit-purchases"
 
 function parsePositiveInt(value: unknown, fallback: number) {
   const parsed = Number.parseInt(String(value || ""), 10)
@@ -95,6 +96,36 @@ export async function POST(
         error: "Payment not completed",
         status: paymentIntent.status,
       }, { status: 400 })
+    }
+
+    if (paymentIntent.metadata?.purchaseKind === "gift_credits") {
+      const settled = await settlePaidGiftPurchase({
+        paymentId: payment.id,
+        paymentIntentId,
+        stripeChargeId:
+          typeof paymentIntent.latest_charge === "string"
+            ? paymentIntent.latest_charge
+            : paymentIntent.latest_charge?.id || null,
+        accountScopeId,
+        processor: runtime.processor,
+        metadata: paymentIntent.metadata,
+      })
+      const delivery = await deliverGiftPurchase(settled.giftPurchaseId).catch((error) => {
+        console.error("[GIFT] Delivery failed after successful payment:", error)
+        return { delivered: false, skipped: false }
+      })
+      const gift = await db.giftPurchase.findUnique({
+        where: { id: settled.giftPurchaseId },
+        select: { offerLabel: true, credits: true, recipientEmail: true, deliveryStatus: true },
+      })
+      return NextResponse.json({
+        success: true,
+        kind: "giftPurchase",
+        offerLabel: gift?.offerLabel || "Gift credits",
+        creditsPurchased: gift?.credits || 1,
+        recipientEmail: gift?.recipientEmail || null,
+        delivered: gift?.deliveryStatus === "SENT" || delivery.delivered,
+      })
     }
 
     if (paymentIntent.metadata?.purchaseKind !== "credits_only") {

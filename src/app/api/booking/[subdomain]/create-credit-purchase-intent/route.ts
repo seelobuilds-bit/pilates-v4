@@ -19,6 +19,14 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
+import { isGiftableCreditMode, parseGiftCreditConfig } from "@/lib/gift-credit-config"
+import {
+  addGiftDays,
+  createGiftClaimToken,
+  normalizeGiftEmail,
+  normalizeGiftMessage,
+  normalizeGiftName,
+} from "@/lib/gift-credit-purchases"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -55,6 +63,7 @@ export async function POST(
     const rawOfferId = typeof body?.offerId === "string" ? body.offerId : null
     const rawPackSize = body?.packSize
     const rawAutoRenew = body?.autoRenew
+    const purchaseFor = body?.purchaseFor === "gift" ? "gift" : "self"
 
     if (!locationId || !classTypeId) {
       return NextResponse.json({ error: "Location and credit type are required" }, { status: 400 })
@@ -94,6 +103,7 @@ export async function POST(
         appConfig: {
           select: {
             bookingFlowConfig: true,
+            giftCreditConfig: true,
           },
         },
       },
@@ -183,6 +193,15 @@ export async function POST(
         : bookingType === "pack"
           ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
           : false
+    const giftConfig = parseGiftCreditConfig(studio.appConfig?.giftCreditConfig)
+    if (purchaseFor === "gift") {
+      if (!isGiftableCreditMode(giftConfig, bookingType)) {
+        return NextResponse.json({ error: "This credit offer cannot be purchased as a gift" }, { status: 400 })
+      }
+      if (autoRenew || bookingType === "recurring" || bookingType === "intro") {
+        return NextResponse.json({ error: "Recurring and introductory offers cannot be gifted" }, { status: 400 })
+      }
+    }
 
     if (bookingType === "intro") {
       const [previousBooking, previousIntroGrant] = await Promise.all([
@@ -288,6 +307,126 @@ export async function POST(
       bookingOffer.expiresAfterDays
         ? bookingOffer.expiresAfterDays
         : null
+
+    if (purchaseFor === "gift") {
+      const recipient = body?.giftRecipient
+      let recipientFirstName: string
+      let recipientLastName: string
+      let recipientEmail: string
+      let personalMessage: string | null
+      try {
+        recipientFirstName = normalizeGiftName(recipient?.firstName, "Recipient first name")
+        recipientLastName = normalizeGiftName(recipient?.lastName, "Recipient last name")
+        recipientEmail = normalizeGiftEmail(recipient?.email)
+        personalMessage = normalizeGiftMessage(recipient?.message, giftConfig.allowPersonalMessage)
+      } catch (error) {
+        return NextResponse.json({ error: error instanceof Error ? error.message : "Recipient details are invalid" }, { status: 400 })
+      }
+      if (!/^\S+@\S+\.\S+$/.test(recipientEmail) || recipientEmail.length > 320) {
+        return NextResponse.json({ error: "A valid recipient email is required" }, { status: 400 })
+      }
+      if (recipientEmail === normalizeGiftEmail(client.email)) {
+        return NextResponse.json({ error: "Use the normal credit purchase option when buying for yourself" }, { status: 400 })
+      }
+
+      const placeholderClaim = createGiftClaimToken()
+      const claimExpiresAt = addGiftDays(new Date(), giftConfig.claimExpiresAfterDays)
+      const created = await db.$transaction(async (tx) => {
+        const payment = await tx.payment.create({
+          data: {
+            amount: amountMinor,
+            currency,
+            status: "PENDING",
+            origin: "GIFT",
+            stripeConnectedAccountId: paymentRoute.accountScopeId,
+            stripeProcessor: paymentRoute.processor,
+            description: `Gift: ${bookingOffer.label} credits - ${location.name}`,
+            studioId: studio.id,
+            clientId: client.id,
+          },
+        })
+        const gift = await tx.giftPurchase.create({
+          data: {
+            studioId: studio.id,
+            purchaserClientId: client.id,
+            paymentId: payment.id,
+            recipientFirstName,
+            recipientLastName,
+            recipientEmail,
+            personalMessage,
+            claimTokenHash: placeholderClaim.hash,
+            claimTokenLastFour: placeholderClaim.lastFour,
+            offerId: bookingOffer.id,
+            offerLabel: bookingOffer.label,
+            bookingType,
+            credits: creditsPurchased,
+            expiresAfterDays,
+            claimExpiresAt,
+            offerSnapshot: {
+              locationId: location.id,
+              locationName: location.name,
+              classTypeId: classType.id,
+              classTypeName: classType.name,
+              offerId: bookingOffer.id,
+              offerLabel: bookingOffer.label,
+              bookingType,
+              credits: creditsPurchased,
+              amountMinor,
+              currency,
+              accountScopeId: paymentRoute.accountScopeId,
+            },
+          },
+        })
+        await tx.giftPurchaseEvent.create({
+          data: { studioId: studio.id, giftPurchaseId: gift.id, type: "CREATED" },
+        })
+        return { payment, gift }
+      })
+
+      try {
+        const paymentIntent = await stripe.paymentIntents.create(
+          {
+            amount: amountMinor,
+            currency,
+            customer: stripeCustomerId,
+            automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+            metadata: {
+              purchaseKind: "gift_credits",
+              paymentId: created.payment.id,
+              giftPurchaseId: created.gift.id,
+              clientId: client.id,
+              studioId: studio.id,
+              ...getStripeMetadata(paymentRoute.processor),
+            },
+          },
+          { ...getStripeRequestOptions(runtime), idempotencyKey: `gift-payment-${created.payment.id}` }
+        )
+        await db.payment.update({
+          where: { id: created.payment.id },
+          data: { stripePaymentIntentId: paymentIntent.id },
+        })
+        return NextResponse.json({
+          clientSecret: paymentIntent.client_secret,
+          paymentIntentId: paymentIntent.id,
+          paymentId: created.payment.id,
+          connectedAccountId: runtime.connectedAccountId,
+          publishableKey: runtime.publishableKey,
+          amount: amountMinor,
+          currency,
+          savedCard,
+          bookingType,
+          offerId: bookingOffer.id,
+          creditsPurchased,
+          autoRenew: false,
+          locationName: location.name,
+          classTypeName: classType.name,
+          purchaseFor: "gift",
+        })
+      } catch (error) {
+        await db.payment.update({ where: { id: created.payment.id }, data: { status: "FAILED" } }).catch(() => undefined)
+        throw error
+      }
+    }
 
     const paymentIntent = await stripe.paymentIntents.create(
       {

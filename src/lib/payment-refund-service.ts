@@ -622,6 +622,10 @@ async function recomputePaymentRefundCompatibility(
       source: "payment_refund_service",
     })
     await revokeVaultAccessForFullyRefundedPayment(tx, payment.id)
+    await tx.giftPurchase.updateMany({
+      where: { paymentId: payment.id, status: { not: "REFUNDED" } },
+      data: { status: "REFUNDED" },
+    })
   }
 
   await tx.payment.update({

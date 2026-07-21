@@ -64,6 +64,7 @@ export function BookingCheckoutPanel({
   maxQuantity,
   onQuantityChange,
   creditsOnly = false,
+  giftPurchase = false,
   hideQuantitySelector = false,
   reservedClassCount,
   getTotalPrice,
@@ -99,6 +100,7 @@ export function BookingCheckoutPanel({
   maxQuantity: number
   onQuantityChange: (quantity: number) => void
   creditsOnly?: boolean
+  giftPurchase?: boolean
   hideQuantitySelector?: boolean
   reservedClassCount?: number
   getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
@@ -306,7 +308,7 @@ export function BookingCheckoutPanel({
               </div>
             ) : null}
             <div className="flex justify-between gap-3">
-              <span className="text-gray-500">{creditsOnly ? "Credit purchase" : "Class"}</span>
+              <span className="text-gray-500">{giftPurchase ? "Gift credit purchase" : creditsOnly ? "Credit purchase" : "Class"}</span>
               <span className="text-right text-gray-900">{creditsOnly ? totalLabel : className}</span>
             </div>
             <div className="flex justify-between">
@@ -321,7 +323,11 @@ export function BookingCheckoutPanel({
             ) : (
               <div className="flex justify-between gap-3">
                 <span className="text-gray-500">Use</span>
-                <span className="text-right text-gray-900">Credits added to your account for later bookings</span>
+                <span className="text-right text-gray-900">
+                  {giftPurchase
+                    ? "Recipient claims the credits and books their own classes"
+                    : "Credits added to your account for later bookings"}
+                </span>
               </div>
             )}
             {scheduleValue ? (

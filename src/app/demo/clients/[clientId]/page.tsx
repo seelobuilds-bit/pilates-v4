@@ -294,6 +294,7 @@ function formatStoreCollectionMethodLabel(value: string | null | undefined) {
 }
 
 function formatPaymentOriginLabel(value: string) {
+  if (value === "GIFT") return "Gift Credits"
   return value
     .replaceAll("_", " ")
     .toLowerCase()
