@@ -9,6 +9,7 @@ import {
   normalizePublicEmail,
   shouldSendPasswordResetEmail,
 } from "@/lib/public-request-security"
+import { normalizeGiftClaimReturnTo } from "@/lib/gift-claim-return"
 
 const GENERIC_RESET_MESSAGE = "If an account exists, you will receive a reset link."
 const RATE_LIMIT_MESSAGE = "Too many reset requests. Please try again later."
@@ -31,6 +32,7 @@ export async function POST(
     const { subdomain } = await params
     const body = await request.json()
     const email = normalizePublicEmail(body?.email)
+    const returnTo = normalizeGiftClaimReturnTo(body?.returnTo, subdomain)
 
     if (!email) {
       return NextResponse.json({ error: "Email is required" }, { status: 400 })
@@ -92,7 +94,9 @@ export async function POST(
 
     // Build reset URL
     const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3000"
-    const resetUrl = `${baseUrl}/${subdomain}/reset-password?token=${resetToken}`
+    const resetParams = new URLSearchParams({ token: resetToken })
+    if (returnTo) resetParams.set("returnTo", returnTo)
+    const resetUrl = `${baseUrl}/${subdomain}/reset-password?${resetParams.toString()}`
 
     // Send email
     await sendClientPasswordResetEmail(

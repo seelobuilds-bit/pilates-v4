@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, use } from "react"
+import { useEffect, useState, use } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -15,9 +15,16 @@ export default function ClientForgotPasswordPage({
 }) {
   const { subdomain } = use(params)
   const [email, setEmail] = useState("")
+  const [returnTo, setReturnTo] = useState("")
   const [loading, setLoading] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const search = new URLSearchParams(window.location.search)
+    setEmail(search.get("email") || "")
+    setReturnTo(search.get("returnTo") || "")
+  }, [])
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -28,7 +35,7 @@ export default function ClientForgotPasswordPage({
       const res = await fetch(`/api/booking/${subdomain}/forgot-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email })
+        body: JSON.stringify({ email, returnTo })
       })
 
       if (res.ok) {
@@ -73,11 +80,11 @@ export default function ClientForgotPasswordPage({
           </CardContent>
           <CardFooter className="justify-center">
             <Link 
-              href={`/${subdomain}/account`} 
+              href={returnTo || `/${subdomain}/account`}
               className="text-sm text-violet-600 hover:underline flex items-center gap-2"
             >
               <ArrowLeft className="h-4 w-4" />
-              Back to Login
+              {returnTo ? "Back to Gift" : "Back to Login"}
             </Link>
           </CardFooter>
         </Card>
@@ -131,11 +138,11 @@ export default function ClientForgotPasswordPage({
         </CardContent>
         <CardFooter className="justify-center">
           <Link 
-            href={`/${subdomain}/account`} 
+            href={returnTo || `/${subdomain}/account`}
             className="text-sm text-violet-600 hover:underline flex items-center gap-2"
           >
             <ArrowLeft className="h-4 w-4" />
-            Back to Login
+            {returnTo ? "Back to Gift" : "Back to Login"}
           </Link>
         </CardFooter>
       </Card>

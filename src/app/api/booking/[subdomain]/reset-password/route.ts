@@ -5,6 +5,7 @@ import { cookies } from "next/headers"
 import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
 import { markLaunchSetupCompleted } from "@/lib/reformed-launch-emails"
 import { buildPublicRateLimitKey, checkPublicRateLimit } from "@/lib/public-request-security"
+import { normalizeGiftClaimReturnTo } from "@/lib/gift-claim-return"
 
 const RATE_LIMIT_MESSAGE = "Too many reset attempts. Please try again later."
 
@@ -33,6 +34,7 @@ export async function POST(
 
     const body = await request.json()
     const { token, password, mode } = body
+    const returnTo = normalizeGiftClaimReturnTo(body?.returnTo, subdomain)
 
     if (!token || !password) {
       return NextResponse.json({ error: "Token and password are required" }, { status: 400 })
@@ -82,9 +84,11 @@ export async function POST(
       await markLaunchSetupCompleted({ audience: "CLIENT", targetId: client.id }).catch((trackingError) => {
         console.error("[BOOKING] Password setup saved but launch audit update failed:", trackingError)
       })
+    }
 
+    if (mode === "setup" || returnTo) {
       if (!isJWTConfigured()) {
-        return NextResponse.json({ error: "Password set, but client auto-login is not configured" }, { status: 500 })
+        return NextResponse.json({ error: "Password saved, but client auto-login is not configured" }, { status: 500 })
       }
 
       const sessionToken = createClientToken({
@@ -92,9 +96,8 @@ export async function POST(
         studioId: studio.id,
         email: client.email,
       })
-
       if (!sessionToken) {
-        return NextResponse.json({ error: "Password set, but failed to create session" }, { status: 500 })
+        return NextResponse.json({ error: "Password saved, but failed to create session" }, { status: 500 })
       }
 
       const cookieStore = await cookies()
@@ -106,8 +109,9 @@ export async function POST(
       })
 
       return NextResponse.json({
-        message: "Password set successfully",
-        redirectTo: `/${studio.subdomain}/account`,
+        message: mode === "setup" ? "Password set successfully" : "Password reset successfully",
+        redirectTo: returnTo || `/${studio.subdomain}/account`,
+        token: sessionToken,
       })
     }
 
