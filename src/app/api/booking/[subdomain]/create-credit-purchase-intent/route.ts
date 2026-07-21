@@ -21,6 +21,10 @@ import {
 } from "@/lib/booking-flow-config"
 import { isGiftableCreditMode, parseGiftCreditConfig } from "@/lib/gift-credit-config"
 import {
+  parseSingleCreditPurchaseQuantity,
+  singleCreditPurchaseLabel,
+} from "@/lib/credit-purchase-quantity"
+import {
   addGiftDays,
   createGiftClaimToken,
   normalizeGiftEmail,
@@ -183,6 +187,18 @@ export async function POST(
       return NextResponse.json({ error: "This credit offer is not available" }, { status: 400 })
     }
 
+    let singleCreditQuantity = 1
+    if (bookingType === "single") {
+      try {
+        singleCreditQuantity = parseSingleCreditPurchaseQuantity(body?.creditQuantity)
+      } catch (error) {
+        return NextResponse.json(
+          { error: error instanceof Error ? error.message : "Credit quantity is invalid" },
+          { status: 400 }
+        )
+      }
+    }
+
     const packSize =
       (bookingType === "pack" || bookingType === "intro") && "packSize" in bookingOffer
         ? bookingOffer.packSize
@@ -281,21 +297,27 @@ export async function POST(
     })
 
     const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
-    let creditsPurchased = 1
+    let creditsPurchased = bookingType === "single" ? singleCreditQuantity : 1
     if (bookingType === "pack" || bookingType === "intro") {
       creditsPurchased = packSize
     } else if (bookingType === "recurring" && "creditsPerInterval" in bookingOffer) {
       creditsPurchased = bookingOffer.creditsPerInterval || 1
     }
 
-    const totalAmount = calculateBookingFlowPrice({
+    const unitOrOfferAmount = calculateBookingFlowPrice({
       basePrice: classType.price,
       bookingType,
       flow: bookingFlow,
       packSize,
       offerId: bookingOffer.id,
     })
+    const totalAmount = bookingType === "single"
+      ? unitOrOfferAmount * singleCreditQuantity
+      : unitOrOfferAmount
     const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
+    const purchaseOfferLabel = bookingType === "single"
+      ? singleCreditPurchaseLabel(singleCreditQuantity)
+      : bookingOffer.label
     const intervalStart = new Date()
     const intervalEnd =
       bookingType === "recurring" && "billingInterval" in bookingOffer
@@ -340,7 +362,7 @@ export async function POST(
             origin: "GIFT",
             stripeConnectedAccountId: paymentRoute.accountScopeId,
             stripeProcessor: paymentRoute.processor,
-            description: `Gift: ${bookingOffer.label} credits - ${location.name}`,
+            description: `Gift: ${purchaseOfferLabel} - ${location.name}`,
             studioId: studio.id,
             clientId: client.id,
           },
@@ -357,7 +379,7 @@ export async function POST(
             claimTokenHash: placeholderClaim.hash,
             claimTokenLastFour: placeholderClaim.lastFour,
             offerId: bookingOffer.id,
-            offerLabel: bookingOffer.label,
+            offerLabel: purchaseOfferLabel,
             bookingType,
             credits: creditsPurchased,
             expiresAfterDays,
@@ -368,7 +390,7 @@ export async function POST(
               classTypeId: classType.id,
               classTypeName: classType.name,
               offerId: bookingOffer.id,
-              offerLabel: bookingOffer.label,
+              offerLabel: purchaseOfferLabel,
               bookingType,
               credits: creditsPurchased,
               amountMinor,
@@ -448,7 +470,7 @@ export async function POST(
           classTypeName: classType.name,
           bookingType,
           offerId: bookingOffer.id,
-          offerLabel: bookingOffer.label,
+          offerLabel: purchaseOfferLabel,
           creditsPurchased: String(creditsPurchased),
           packSize: bookingType === "pack" || bookingType === "intro" ? String(packSize) : "",
           autoRenew: bookingType === "pack" ? String(autoRenew) : "",
@@ -472,7 +494,7 @@ export async function POST(
         stripePaymentIntentId: paymentIntent.id,
         stripeConnectedAccountId: paymentRoute.accountScopeId,
         stripeProcessor: paymentRoute.processor,
-        description: `${bookingOffer.label} credits - ${location.name}`,
+        description: `${purchaseOfferLabel} - ${location.name}`,
         studioId: studio.id,
         clientId: client.id,
       },

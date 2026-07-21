@@ -32,6 +32,7 @@ import {
 import { formatCurrency } from "@/lib/utils"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import type { GiftCreditConfig } from "@/lib/gift-credit-config"
+import { MAX_SINGLE_CREDIT_PURCHASE_QUANTITY } from "@/lib/credit-purchase-quantity"
 import {
   clearExpiredClientSession,
   clearStoredClientToken,
@@ -759,6 +760,7 @@ export default function BookingPage() {
   const [autoRenew, setAutoRenew] = useState(false)
   const [useCredit, setUseCredit] = useState(false)
   const [seatQuantity, setSeatQuantity] = useState(1)
+  const [creditQuantity, setCreditQuantity] = useState(1)
 
   const [client, setClient] = useState<ClientInfo | null>(null)
 
@@ -1611,6 +1613,7 @@ export default function BookingPage() {
                   offerId: selectedBookingOffer?.id,
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
                   autoRenew: bookingType === "pack" ? autoRenew : undefined,
+                  creditQuantity: bookingType === "single" ? creditQuantity : undefined,
                   purchaseFor: isGiftPurchase ? "gift" : "self",
                   giftRecipient: isGiftPurchase ? giftRecipient : undefined,
                 }
@@ -1684,6 +1687,7 @@ export default function BookingPage() {
     waitlistIntent,
     waitlistClaim?.id,
     seatQuantity,
+    creditQuantity,
     selectedScheduleQuantities,
   ])
 
@@ -1697,7 +1701,7 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
-  }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, purchaseFor, giftRecipient.firstName, giftRecipient.lastName, giftRecipient.email, giftRecipient.message, selectedSlot?.id, selectedScheduleSlots.map((slot) => slot.id).join("|"), JSON.stringify(selectedScheduleQuantities), selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
+  }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, purchaseFor, giftRecipient.firstName, giftRecipient.lastName, giftRecipient.email, giftRecipient.message, selectedSlot?.id, selectedScheduleSlots.map((slot) => slot.id).join("|"), JSON.stringify(selectedScheduleQuantities), selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity, creditQuantity])
 
   // Handle successful payment completion
   function handlePaymentSuccess(bookingData: BookingDetails) {
@@ -1838,6 +1842,9 @@ export default function BookingPage() {
       packSize: resolvedPackSize,
       offerId: offer?.id ?? offerId ?? selectedBookingOffer?.id,
     })
+    if (checkoutIntent === "credits" && mode === "single") {
+      return basePrice * creditQuantity
+    }
     if (mode === "single") {
       const total = basePrice * seatQuantity * sessionCount
       if (!shouldApplySingleCredits) return total
@@ -2906,7 +2913,9 @@ export default function BookingPage() {
               }
               instructorName={isCreditCheckout ? "" : `${selectedSlot?.teacher.user.firstName ?? ""} ${selectedSlot?.teacher.user.lastName ?? ""}`.trim()}
               totalLabel={
-                bookingType === "recurring"
+                isCreditCheckout && bookingType === "single"
+                  ? `Total (${creditQuantity} credit${creditQuantity === 1 ? "" : "s"})`
+                  : bookingType === "recurring"
                   ? `${selectedSubscriptionOffer?.label ?? "Subscription"} Payment`
                   : bookingType === "intro"
                     ? `Total (${selectedIntroOffer?.packSize ?? packSize} intro credits)`
@@ -2925,9 +2934,9 @@ export default function BookingPage() {
                     ? `Using ${existingCreditsAppliedForCheckout} existing credit${existingCreditsAppliedForCheckout === 1 ? "" : "s"} for the extra selected spot${existingCreditsAppliedForCheckout === 1 ? "" : "s"}.`
                   : null
               }
-              quantity={seatQuantity}
-              maxQuantity={maxSeatQuantity}
-              onQuantityChange={setSeatQuantity}
+              quantity={isCreditCheckout ? creditQuantity : seatQuantity}
+              maxQuantity={isCreditCheckout ? MAX_SINGLE_CREDIT_PURCHASE_QUANTITY : maxSeatQuantity}
+              onQuantityChange={isCreditCheckout ? setCreditQuantity : setSeatQuantity}
               creditsOnly={isCreditCheckout}
               giftPurchase={isCreditCheckout && purchaseFor === "gift"}
               hideQuantitySelector={isMultiClassCheckout}
