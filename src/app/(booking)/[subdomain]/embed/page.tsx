@@ -2929,6 +2929,7 @@ export default function BookingPage() {
               maxQuantity={maxSeatQuantity}
               onQuantityChange={setSeatQuantity}
               creditsOnly={isCreditCheckout}
+              giftPurchase={isCreditCheckout && purchaseFor === "gift"}
               hideQuantitySelector={isMultiClassCheckout}
               reservedClassCount={isMultiClassCheckout ? bookedClassCount : seatQuantity}
               getTotalPrice={(mode, offerId, nextPackSize) => calculateCheckoutPriceFor(mode, offerId, nextPackSize)}
