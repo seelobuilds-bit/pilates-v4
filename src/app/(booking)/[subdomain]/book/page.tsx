@@ -32,6 +32,7 @@ import { formatCurrency } from "@/lib/utils"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import type { GiftCreditConfig } from "@/lib/gift-credit-config"
 import { MAX_SINGLE_CREDIT_PURCHASE_QUANTITY } from "@/lib/credit-purchase-quantity"
+import { buildStripePaymentReturnUrl } from "@/lib/stripe-payment-return"
 import {
   clearExpiredClientSession,
   clearStoredClientToken,
@@ -269,6 +270,15 @@ function EmbeddedPaymentForm({
 
     const { error: confirmError, paymentIntent } = await stripe.confirmPayment({
       elements,
+      confirmParams: {
+        return_url: buildStripePaymentReturnUrl({
+          origin: window.location.origin,
+          subdomain,
+          paymentId,
+          kind: checkoutIntent,
+          source: "book",
+        }),
+      },
       redirect: "if_required",
     })
 
@@ -297,6 +307,15 @@ function EmbeddedPaymentForm({
     // Confirm the payment
     const { error: stripeError, paymentIntent } = await stripe.confirmPayment({
       elements,
+      confirmParams: {
+        return_url: buildStripePaymentReturnUrl({
+          origin: window.location.origin,
+          subdomain,
+          paymentId,
+          kind: checkoutIntent,
+          source: "book",
+        }),
+      },
       redirect: "if_required",
     })
 

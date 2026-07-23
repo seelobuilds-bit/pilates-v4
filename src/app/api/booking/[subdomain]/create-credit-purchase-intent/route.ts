@@ -411,7 +411,7 @@ export async function POST(
             amount: amountMinor,
             currency,
             customer: stripeCustomerId,
-            automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+            automatic_payment_methods: { enabled: true, allow_redirects: "always" },
             metadata: {
               purchaseKind: "gift_credits",
               paymentId: created.payment.id,
@@ -457,7 +457,7 @@ export async function POST(
         customer: stripeCustomerId,
         automatic_payment_methods: {
           enabled: true,
-          allow_redirects: "never",
+          allow_redirects: "always",
         },
         setup_future_usage: "off_session",
         metadata: {

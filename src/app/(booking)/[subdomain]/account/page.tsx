@@ -20,6 +20,7 @@ import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
 import { formatCurrency } from "@/lib/utils"
+import { buildStripePaymentReturnUrl } from "@/lib/stripe-payment-return"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import {
   clearExpiredClientSession,
@@ -222,6 +223,15 @@ function SubscriptionPaymentForm({
 
     const { error: confirmError, paymentIntent } = await stripe.confirmPayment({
       elements,
+      confirmParams: {
+        return_url: buildStripePaymentReturnUrl({
+          origin: window.location.origin,
+          subdomain,
+          paymentId,
+          kind: "subscription",
+          source: "account",
+        }),
+      },
       redirect: "if_required",
     })
 
@@ -248,6 +258,15 @@ function SubscriptionPaymentForm({
 
     const { error: stripeError, paymentIntent } = await stripe.confirmPayment({
       elements,
+      confirmParams: {
+        return_url: buildStripePaymentReturnUrl({
+          origin: window.location.origin,
+          subdomain,
+          paymentId,
+          kind: "subscription",
+          source: "account",
+        }),
+      },
       redirect: "if_required",
     })
 
