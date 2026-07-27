@@ -49,7 +49,10 @@ export async function GET() {
       },
     },
   })
-  return NextResponse.json({ promotions })
+  return NextResponse.json(
+    { promotions },
+    { headers: { "Cache-Control": "private, no-store" } }
+  )
 }
 
 export async function POST(request: NextRequest) {

@@ -141,7 +141,7 @@ export default function NewCampaignPage() {
           fetch("/api/studio/clients"),
           fetch("/api/studio/settings"),
           fetch("/api/studio/message-templates"),
-          fetch("/api/studio/promotions"),
+          fetch("/api/studio/promotions", { cache: "no-store" }),
         ])
 
         if (locationsRes.ok) {
