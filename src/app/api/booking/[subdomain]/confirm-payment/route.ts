@@ -20,7 +20,7 @@ import {
   getValidWaitlistClaim,
 } from "@/lib/waitlist"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
-import { decrementClientCredit, grantClientCredits } from "@/lib/location-scoped-credits"
+import { decrementClientCredits, grantClientCredits } from "@/lib/location-scoped-credits"
 import { findBookingCashAllocationMinor } from "@/lib/booking-cash-allocation"
 import {
   PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
@@ -895,58 +895,51 @@ export async function POST(
         })
         creditGrantId = grantResult.grantId
 
-        for (const bookedSeat of bookings.slice(0, creditsPurchased)) {
-          const creditDebit = await decrementClientCredit(tx, {
-            studio,
-            studioId: studio.id,
-            clientId,
-            locationId: classSession.location.id,
+        const purchasedCreditDebits = bookings.slice(0, creditsPurchased).map((bookedSeat) => ({
             ledger: {
               reason: bookingType === "recurring" ? "membership_booking" : "pack_booking",
               source: "stripe",
               bookingId: bookedSeat.id,
               paymentId: payment.id,
             },
-          })
-          if (!creditDebit.ok) {
-            throw new Error("Unable to apply purchased credit to selected class")
-          }
-        }
-
-        for (const bookedSeat of bookings.slice(creditsPurchased, creditsPurchased + existingCreditsApplied)) {
-          const creditDebit = await decrementClientCredit(tx, {
-            studio,
-            studioId: studio.id,
-            clientId,
-            locationId: classSession.location.id,
+          }))
+        const existingCreditDebits = bookings
+          .slice(creditsPurchased, creditsPurchased + existingCreditsApplied)
+          .map((bookedSeat) => ({
             ledger: {
               reason: bookingType === "recurring" ? "membership_booking" : "pack_booking",
               source: "existing_credit",
               bookingId: bookedSeat.id,
               paymentId: payment.id,
             },
-          })
-          if (!creditDebit.ok) {
-            throw new Error("Unable to apply existing credit to selected class")
-          }
+          }))
+        const creditDebit = await decrementClientCredits(tx, {
+          studio,
+          studioId: studio.id,
+          clientId,
+          locationId: classSession.location.id,
+          debits: [...purchasedCreditDebits, ...existingCreditDebits],
+        })
+        if (!creditDebit.ok) {
+          throw new Error("Unable to apply purchased or existing credit to selected class")
         }
       } else if (bookingType === "single" && existingCreditsApplied > 0) {
-        for (const bookedSeat of bookings.slice(0, existingCreditsApplied)) {
-          const creditDebit = await decrementClientCredit(tx, {
-            studio,
-            studioId: studio.id,
-            clientId,
-            locationId: bookedSeat.classSession.location.id,
+        const creditDebit = await decrementClientCredits(tx, {
+          studio,
+          studioId: studio.id,
+          clientId,
+          locationId: classSession.location.id,
+          debits: bookings.slice(0, existingCreditsApplied).map((bookedSeat) => ({
             ledger: {
               reason: "booking",
               source: "existing_credit",
               bookingId: bookedSeat.id,
               paymentId: payment.id,
             },
-          })
-          if (!creditDebit.ok) {
-            throw new Error("Unable to apply existing credit to selected class")
-          }
+          })),
+        })
+        if (!creditDebit.ok) {
+          throw new Error("Unable to apply existing credit to selected class")
         }
       }
 

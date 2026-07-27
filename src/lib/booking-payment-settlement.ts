@@ -5,8 +5,7 @@ import { lockClassSession } from "./db-locks"
 import { normalizeCurrencyCode, toMajorCurrencyAmount } from "./currency-minor-units"
 import {
   creditGrantPaymentEligibilityWhere,
-  decrementClientCredit,
-  decrementClientCreditGrant,
+  decrementClientCredits,
   getCreditGrantEligibilitySnapshotMap,
   getClientCreditBalance,
   grantClientCredits,
@@ -1343,47 +1342,32 @@ export async function finalizeBookingPaymentSettlement(input: {
       }
 
       const creditReason = reasonForCreditSpend(currentPlan)
-      for (const [index, seat] of currentPlan.seats.entries()) {
-        if (seat.creditFunding === "NONE") continue
-        const bookedSeat = bookings[index]
-        const ledger = {
-          reason: creditReason,
-          source: seat.creditFunding === "PURCHASED" ? "stripe" : "existing_credit",
-          bookingId: bookedSeat.id,
-          paymentId: payment.id,
-        }
-        const debit =
-          seat.creditFunding === "PURCHASED" && creditGrantId
-            ? await decrementClientCreditGrant(tx, {
-                studio,
-                studioId: currentPlan.studioId,
-                clientId: currentPlan.clientId,
-                locationId: currentPlan.locationId,
-                grantId: creditGrantId,
-                ledger,
-              })
-            : seat.creditFunding === "EXISTING" && seat.existingCreditGrantId
-              ? await decrementClientCreditGrant(tx, {
-                  studio,
-                  studioId: currentPlan.studioId,
-                  clientId: currentPlan.clientId,
-                  locationId: currentPlan.locationId,
-                  grantId: seat.existingCreditGrantId,
-                  ledger,
-                })
-            : await decrementClientCredit(
-                tx,
-                {
-                  studio,
-                  studioId: currentPlan.studioId,
-                  clientId: currentPlan.clientId,
-                  locationId: currentPlan.locationId,
-                  ledger,
-                },
-                creditGrantId ? [creditGrantId] : []
-              )
+      const plannedCreditDebits = currentPlan.seats.flatMap((seat, index) => {
+        if (seat.creditFunding === "NONE") return []
+        return [{
+          grantId:
+            seat.creditFunding === "PURCHASED"
+              ? creditGrantId
+              : seat.existingCreditGrantId,
+          ledger: {
+            reason: creditReason,
+            source: seat.creditFunding === "PURCHASED" ? "stripe" : "existing_credit",
+            bookingId: bookings[index].id,
+            paymentId: payment.id,
+          },
+        }]
+      })
+      if (plannedCreditDebits.length > 0) {
+        const debit = await decrementClientCredits(tx, {
+          studio,
+          studioId: currentPlan.studioId,
+          clientId: currentPlan.clientId,
+          locationId: currentPlan.locationId,
+          debits: plannedCreditDebits,
+          excludedGrantIds: creditGrantId ? [creditGrantId] : [],
+        })
         if (!debit.ok) {
-          if (seat.creditFunding === "EXISTING") {
+          if (currentPlan.seats.some((seat) => seat.creditFunding === "EXISTING")) {
             throw new ExistingCreditUnavailableAfterPreflightError()
           }
           throw new Error("Unable to apply the planned class credit")

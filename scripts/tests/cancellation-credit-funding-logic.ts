@@ -466,8 +466,8 @@ function testCancellationWiring() {
   )
   assert.match(
     membershipPlans,
-    /lockedBookingIds[\s\S]*booking\.findUnique[\s\S]*booking\.status === "CANCELLED"/,
-    "future membership settlement must re-read a locked booking before debiting credit"
+    /lockedBookingIds[\s\S]*booking\.findMany[\s\S]*status: \{ not: "CANCELLED" \}[\s\S]*decrementClientCredits/,
+    "future membership settlement must batch re-read the locked bookings before debiting credit"
   )
   assert.match(
     membershipPlans,

@@ -7,7 +7,7 @@ import { lockClassSession } from "@/lib/db-locks"
 import { buildStudioAccountUrl } from "@/lib/studio-links"
 import { normalizeSocialTrackingCode, trackSocialLinkConversion } from "@/lib/social-tracking"
 import {
-  createFutureMembershipBookingReservation,
+  createFutureMembershipBookingReservations,
   resolveFutureMembershipBookingReservation,
   triggerClientPackAutoRenew,
 } from "@/lib/client-booking-plans"
@@ -31,7 +31,7 @@ import {
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import {
-  decrementClientCredit,
+  decrementClientCredits,
   findAutoRenewPackPlanForCreditBalance,
   getClientCreditBalance,
 } from "@/lib/location-scoped-credits"
@@ -474,33 +474,33 @@ export async function POST(
       }
 
       if (shouldFundWithCredit) {
-        for (const booking of bookings) {
-          if (futureMembershipReservation) {
-            await createFutureMembershipBookingReservation(tx, {
-              studio,
-              studioId: studio.id,
-              clientId: decoded.clientId,
-              locationId: booking.classSession.location.id,
-              bookingId: booking.id,
-              reservation: futureMembershipReservation,
-              source: "client_booking",
-            })
-          } else {
-            const creditDebit = await decrementClientCredit(tx, {
-              studio,
-              studioId: studio.id,
-              clientId: decoded.clientId,
-              locationId: booking.classSession.location.id,
+        if (futureMembershipReservation) {
+          await createFutureMembershipBookingReservations(tx, {
+            studio,
+            studioId: studio.id,
+            clientId: decoded.clientId,
+            locationId: classSession.location.id,
+            bookingIds: bookings.map((booking) => booking.id),
+            reservation: futureMembershipReservation,
+            source: "client_booking",
+          })
+        } else {
+          const creditDebit = await decrementClientCredits(tx, {
+            studio,
+            studioId: studio.id,
+            clientId: decoded.clientId,
+            locationId: classSession.location.id,
+            debits: bookings.map((booking) => ({
               ledger: {
                 reason: "booking",
                 source: "client_booking",
                 bookingId: booking.id,
               },
-            })
+            })),
+          })
 
-            if (!creditDebit.ok) {
-              throw new Error("No class credits available")
-            }
+          if (!creditDebit.ok) {
+            throw new Error("No class credits available")
           }
         }
       }

@@ -25,7 +25,7 @@ assert.match(
 )
 assert.match(
   staffBookingHelper,
-  /decrementClientCredit\(tx,[\s\S]*locationId: classSession\.locationId/,
+  /decrementClientCredits\(tx,[\s\S]*locationId: classSession\.locationId/,
   "staff credit bookings should debit credits for the class location",
 )
 assert.match(

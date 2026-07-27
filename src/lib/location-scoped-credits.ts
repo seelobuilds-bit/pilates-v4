@@ -1300,6 +1300,432 @@ async function lockAndVerifyCreditGrantEvidenceForSpend(
   return false
 }
 
+export type ClientCreditBatchDebit = {
+  ledger: CreditLedgerInput
+  grantId?: string | null
+}
+
+function creditGrantIsCurrentlySpendable(
+  grant: CreditGrantEligibilitySnapshot | undefined,
+  input: {
+    studioId: string
+    clientId: string
+    locationId?: string | null
+    locationScoped: boolean
+    now: Date
+  },
+  evidenceByGrantId: ReadonlyMap<string, CreditGrantEligibilitySnapshot>
+) {
+  return Boolean(
+    grant &&
+      grant.studioId === input.studioId &&
+      grant.clientId === input.clientId &&
+      (!input.locationScoped || grant.locationId === (input.locationId || null)) &&
+      grant.status === "ACTIVE" &&
+      grant.remainingCredits > 0 &&
+      grant.startsAt <= input.now &&
+      (!grant.expiresAt || grant.expiresAt > input.now) &&
+      isCreditGrantEligibilitySnapshotEligible(grant, evidenceByGrantId)
+  )
+}
+
+/**
+ * Lock and re-verify every funding source for a batched spend in one fixed
+ * order. Refund reservation also locks Payment before it writes PaymentRefund,
+ * so keeping Payment -> ClientCreditGrant ordering closes the refund race while
+ * avoiding the repeated evidence reads that made multi-class checkout time out.
+ */
+async function lockAndVerifyCreditGrantBatchForSpend(
+  tx: CreditSpendTx,
+  grantIds: string[],
+  initialEvidenceByGrantId: ReadonlyMap<string, CreditGrantEligibilitySnapshot>
+) {
+  const ids = [...new Set(grantIds.filter(Boolean))].sort()
+  if (ids.length === 0) {
+    return new Map<string, CreditGrantEligibilitySnapshot>()
+  }
+
+  const paymentIds = paymentIdsFromCreditGrantEvidence(initialEvidenceByGrantId)
+  const lockedPaymentIds = new Set<string>()
+  if (paymentIds.length > 0) {
+    const lockedPayments = await tx.$queryRaw<Array<{ id: string }>>(
+      Prisma.sql`SELECT id FROM "Payment" WHERE id IN (${Prisma.join(paymentIds)}) ORDER BY id FOR UPDATE`
+    )
+    for (const payment of lockedPayments) lockedPaymentIds.add(payment.id)
+    if (lockedPaymentIds.size !== paymentIds.length) {
+      return new Map<string, CreditGrantEligibilitySnapshot>()
+    }
+  }
+
+  const lockedGrants = await tx.$queryRaw<Array<{ id: string }>>(
+    Prisma.sql`SELECT id FROM "ClientCreditGrant" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`
+  )
+  if (new Set(lockedGrants.map((grant) => grant.id)).size !== ids.length) {
+    return new Map<string, CreditGrantEligibilitySnapshot>()
+  }
+
+  const lockedEvidenceByGrantId = await getCreditGrantEligibilitySnapshotMap(tx, ids)
+  const lockedEvidencePaymentIds = paymentIdsFromCreditGrantEvidence(
+    lockedEvidenceByGrantId
+  )
+  if (lockedEvidencePaymentIds.some((paymentId) => !lockedPaymentIds.has(paymentId))) {
+    // A new payment reference appeared between discovery and the grant lock.
+    // Fail closed instead of taking a Payment lock after a Grant lock.
+    return new Map<string, CreditGrantEligibilitySnapshot>()
+  }
+
+  return lockedEvidenceByGrantId
+}
+
+function batchLedgerRows(input: {
+  studioId: string
+  clientId: string
+  locationId?: string | null
+  debits: ClientCreditBatchDebit[]
+  grantIdsByDebitIndex: Array<string | null>
+  grantsById: ReadonlyMap<string, CreditGrantEligibilitySnapshot>
+  balanceAfter: number
+}) {
+  return input.debits.map((debit, index) => {
+    const grantId = input.grantIdsByDebitIndex[index]
+    const grant = grantId ? input.grantsById.get(grantId) : null
+    return {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: input.locationId || null,
+      delta: -1,
+      balanceAfter: input.balanceAfter + input.debits.length - index - 1,
+      reason: debit.ledger.reason,
+      source: debit.ledger.source || null,
+      bookingId: debit.ledger.bookingId || null,
+      paymentId: debit.ledger.paymentId || null,
+      clientBookingPlanId:
+        debit.ledger.clientBookingPlanId || grant?.clientBookingPlanId || null,
+      clientCreditGrantId: grantId,
+      metadata: debit.ledger.metadata ?? undefined,
+    }
+  })
+}
+
+/**
+ * Atomically spend one credit for every supplied ledger entry.
+ *
+ * The single-credit helper below deliberately remains unchanged for low-volume
+ * callers. Grouped checkout uses this function so grant/payment evidence is
+ * loaded and locked once per funding source, grant and plan counters are
+ * updated once per source, the fast balance is updated once, and all per-seat
+ * audit rows are inserted together.
+ */
+export async function decrementClientCredits(
+  tx: CreditSpendTx,
+  input: {
+    studio: StudioCreditMode
+    studioId: string
+    clientId: string
+    locationId?: string | null
+    debits: ClientCreditBatchDebit[]
+    excludedGrantIds?: string[]
+    reconcileFastBalanceWithGrants?: boolean
+  }
+) {
+  const debits = input.debits.filter((debit) => Boolean(debit?.ledger?.reason))
+  if (debits.length !== input.debits.length) {
+    throw new Error("Every credit debit requires a ledger reason")
+  }
+  if (debits.length === 0) {
+    return {
+      ok: true as const,
+      balanceAfter: await getClientCreditBalance(tx, input),
+    }
+  }
+
+  const locationScoped = usesLocationScopedCredits(input.studio)
+  if (locationScoped && !input.locationId) {
+    return { ok: false as const, balanceAfter: 0 }
+  }
+
+  const now = new Date()
+  const exactGrantIds = [
+    ...new Set(
+      debits.flatMap((debit) => (debit.grantId ? [debit.grantId] : []))
+    ),
+  ]
+  const hasGenericDebits = debits.some((debit) => !debit.grantId)
+  const excludedGrantIds = [
+    ...new Set((input.excludedGrantIds || []).filter(Boolean)),
+  ]
+  const candidateIdWhere = hasGenericDebits
+    ? excludedGrantIds.length > 0
+      ? {
+          OR: [
+            ...(exactGrantIds.length > 0 ? [{ id: { in: exactGrantIds } }] : []),
+            { id: { notIn: excludedGrantIds } },
+          ],
+        }
+      : {}
+    : { id: { in: exactGrantIds } }
+
+  const candidateGrants = await tx.clientCreditGrant.findMany({
+    where: {
+      ...activeGrantWhere({
+        studioId: input.studioId,
+        clientId: input.clientId,
+        locationId: input.locationId,
+        locationScoped,
+        now,
+      }),
+      ...candidateIdWhere,
+    },
+    orderBy: [{ expiresAt: "asc" }, { grantedAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  })
+  const candidateIds = candidateGrants.map((grant) => grant.id)
+
+  if (candidateIds.length > 0) {
+    const initialEvidenceByGrantId = await getCreditGrantEligibilitySnapshotMap(
+      tx,
+      candidateIds
+    )
+    const spendableCandidates = candidateIds.filter((grantId) =>
+      creditGrantIsCurrentlySpendable(
+        initialEvidenceByGrantId.get(grantId),
+        {
+          studioId: input.studioId,
+          clientId: input.clientId,
+          locationId: input.locationId,
+          locationScoped,
+          now,
+        },
+        initialEvidenceByGrantId
+      )
+    )
+    const exactRequiredByGrantId = new Map<string, number>()
+    for (const debit of debits) {
+      if (!debit.grantId) continue
+      exactRequiredByGrantId.set(
+        debit.grantId,
+        (exactRequiredByGrantId.get(debit.grantId) || 0) + 1
+      )
+    }
+
+    const availableForGenericByGrantId = new Map<string, number>()
+    let exactFundingAvailable = true
+    for (const grantId of spendableCandidates) {
+      const remainingCredits =
+        initialEvidenceByGrantId.get(grantId)?.remainingCredits || 0
+      const exactRequired = exactRequiredByGrantId.get(grantId) || 0
+      if (remainingCredits < exactRequired) exactFundingAvailable = false
+      availableForGenericByGrantId.set(
+        grantId,
+        Math.max(0, remainingCredits - exactRequired)
+      )
+    }
+    if (
+      exactGrantIds.some((grantId) => !spendableCandidates.includes(grantId))
+    ) {
+      exactFundingAvailable = false
+    }
+
+    const grantIdsByDebitIndex: Array<string | null> = debits.map(
+      (debit) => debit.grantId || null
+    )
+    let genericFundingAvailable = true
+    if (exactFundingAvailable) {
+      for (let index = 0; index < debits.length; index += 1) {
+        if (debits[index].grantId) continue
+        const grantId = spendableCandidates.find(
+          (candidateId) =>
+            !excludedGrantIds.includes(candidateId) &&
+            (availableForGenericByGrantId.get(candidateId) || 0) > 0
+        )
+        if (!grantId) {
+          genericFundingAvailable = false
+          break
+        }
+        grantIdsByDebitIndex[index] = grantId
+        availableForGenericByGrantId.set(
+          grantId,
+          (availableForGenericByGrantId.get(grantId) || 0) - 1
+        )
+      }
+    }
+
+    if (exactFundingAvailable && genericFundingAvailable) {
+      const selectedGrantIds = [
+        ...new Set(grantIdsByDebitIndex.filter((grantId): grantId is string => Boolean(grantId))),
+      ]
+      const selectedEvidenceByGrantId =
+        selectedGrantIds.length === candidateIds.length &&
+        selectedGrantIds.every((grantId) => candidateIds.includes(grantId))
+          ? initialEvidenceByGrantId
+          : await getCreditGrantEligibilitySnapshotMap(tx, selectedGrantIds)
+      const lockedEvidenceByGrantId = await lockAndVerifyCreditGrantBatchForSpend(
+        tx,
+        selectedGrantIds,
+        selectedEvidenceByGrantId
+      )
+      const lockedSelectionIsSpendable = selectedGrantIds.every((grantId) =>
+        creditGrantIsCurrentlySpendable(
+          lockedEvidenceByGrantId.get(grantId),
+          {
+            studioId: input.studioId,
+            clientId: input.clientId,
+            locationId: input.locationId,
+            locationScoped,
+            now,
+          },
+          lockedEvidenceByGrantId
+        )
+      )
+
+      if (lockedSelectionIsSpendable) {
+        const debitCountByGrantId = new Map<string, number>()
+        for (const grantId of grantIdsByDebitIndex) {
+          if (!grantId) continue
+          debitCountByGrantId.set(
+            grantId,
+            (debitCountByGrantId.get(grantId) || 0) + 1
+          )
+        }
+
+        for (const grantId of [...selectedGrantIds].sort()) {
+          const debitCount = debitCountByGrantId.get(grantId) || 0
+          const grant = lockedEvidenceByGrantId.get(grantId)!
+          const claimedGrant = await tx.clientCreditGrant.updateMany({
+            where: {
+              id: grantId,
+              status: "ACTIVE",
+              remainingCredits: { gte: debitCount },
+              AND: [creditGrantPaymentEligibilityWhere()],
+            },
+            data: {
+              remainingCredits: { decrement: debitCount },
+              ...(grant.remainingCredits === debitCount ? { status: "USED" as const } : {}),
+            },
+          })
+          if (claimedGrant.count !== 1) {
+            throw new Error("A locked class-credit grant changed before batch debit")
+          }
+        }
+
+        const fastBalanceAfter = await updateFastBalance(tx, {
+          ...input,
+          delta: -debits.length,
+        })
+        const balanceAfter = input.reconcileFastBalanceWithGrants
+          ? await reconcileFastBalanceWithActiveGrants(tx, input)
+          : fastBalanceAfter
+
+        const planDebitCounts = new Map<string, number>()
+        for (const [grantId, debitCount] of debitCountByGrantId) {
+          const grant = lockedEvidenceByGrantId.get(grantId)
+          if (
+            grant?.clientBookingPlanId &&
+            !isManualMembershipTopUpMetadata(grant.metadata)
+          ) {
+            planDebitCounts.set(
+              grant.clientBookingPlanId,
+              (planDebitCounts.get(grant.clientBookingPlanId) || 0) + debitCount
+            )
+          }
+        }
+        for (const [planId, debitCount] of [...planDebitCounts].sort(([a], [b]) =>
+          a.localeCompare(b)
+        )) {
+          await tx.clientBookingPlan.update({
+            where: { id: planId },
+            data: { creditsUsedInInterval: { increment: debitCount } },
+          })
+        }
+
+        await tx.clientCreditLedger.createMany({
+          data: batchLedgerRows({
+            studioId: input.studioId,
+            clientId: input.clientId,
+            locationId: input.locationId,
+            debits,
+            grantIdsByDebitIndex,
+            grantsById: lockedEvidenceByGrantId,
+            balanceAfter,
+          }),
+        })
+
+        return { ok: true as const, balanceAfter }
+      }
+    }
+  }
+
+  if (exactGrantIds.length > 0) {
+    return { ok: false as const, balanceAfter: 0 }
+  }
+
+  const grantHistory = await tx.clientCreditGrant.count({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      ...(locationScoped ? { locationId: input.locationId || null } : {}),
+    },
+  })
+  if (grantHistory > 0) return { ok: false as const, balanceAfter: 0 }
+
+  if (locationScoped) {
+    const locationId = input.locationId
+    if (!locationId) return { ok: false as const, balanceAfter: 0 }
+    const debit = await tx.clientLocationCreditBalance.updateMany({
+      where: {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        locationId,
+        credits: { gte: debits.length },
+      },
+      data: { credits: { decrement: debits.length } },
+    })
+    if (debit.count !== 1) return { ok: false as const, balanceAfter: 0 }
+    const balance = await tx.clientLocationCreditBalance.findUniqueOrThrow({
+      where: { clientId_locationId: { clientId: input.clientId, locationId } },
+      select: { credits: true },
+    })
+    await tx.clientCreditLedger.createMany({
+      data: batchLedgerRows({
+        studioId: input.studioId,
+        clientId: input.clientId,
+        locationId,
+        debits,
+        grantIdsByDebitIndex: debits.map(() => null),
+        grantsById: new Map(),
+        balanceAfter: balance.credits,
+      }),
+    })
+    return { ok: true as const, balanceAfter: balance.credits }
+  }
+
+  const debit = await tx.client.updateMany({
+    where: {
+      id: input.clientId,
+      studioId: input.studioId,
+      credits: { gte: debits.length },
+    },
+    data: { credits: { decrement: debits.length } },
+  })
+  if (debit.count !== 1) return { ok: false as const, balanceAfter: 0 }
+  const client = await tx.client.findUniqueOrThrow({
+    where: { id: input.clientId },
+    select: { credits: true },
+  })
+  await tx.clientCreditLedger.createMany({
+    data: batchLedgerRows({
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: input.locationId,
+      debits,
+      grantIdsByDebitIndex: debits.map(() => null),
+      grantsById: new Map(),
+      balanceAfter: client.credits,
+    }),
+  })
+  return { ok: true as const, balanceAfter: client.credits }
+}
+
 export async function decrementClientCredit(
   tx: CreditSpendTx,
   input: {

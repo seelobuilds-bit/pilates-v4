@@ -4,7 +4,7 @@ import { db } from "@/lib/db"
 import { lockClassSession } from "@/lib/db-locks"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
-import { decrementClientCredit } from "@/lib/location-scoped-credits"
+import { decrementClientCredits } from "@/lib/location-scoped-credits"
 import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
 import {
@@ -416,22 +416,22 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
     const booking = bookings[0]
 
     if (mode === "existing_credit") {
-      for (const creditBooking of bookings) {
-        const creditDebit = await decrementClientCredit(tx, {
-          studio,
-          studioId: input.studioId,
-          clientId: client.id,
-          locationId: classSession.locationId,
+      const creditDebit = await decrementClientCredits(tx, {
+        studio,
+        studioId: input.studioId,
+        clientId: client.id,
+        locationId: classSession.locationId,
+        debits: bookings.map((creditBooking) => ({
           ledger: {
             reason: "staff booking",
             source: input.source,
             bookingId: creditBooking.id,
           },
-        })
+        })),
+      })
 
-        if (!creditDebit.ok) {
-          throw new Error("NO_CREDITS")
-        }
+      if (!creditDebit.ok) {
+        throw new Error("NO_CREDITS")
       }
     }
 

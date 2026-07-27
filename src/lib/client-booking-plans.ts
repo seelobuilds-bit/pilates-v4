@@ -22,7 +22,7 @@ import {
 } from "@/lib/payment-backed-plan-renewal-policy"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import {
-  decrementClientCreditGrant,
+  decrementClientCredits,
   expireClientCreditGrants,
   getClientCreditBalance,
   grantClientCredits,
@@ -569,18 +569,21 @@ export async function resolveFutureMembershipBookingReservation(
   return null
 }
 
-export async function createFutureMembershipBookingReservation(
+export async function createFutureMembershipBookingReservations(
   tx: MembershipBookingTx,
   input: {
     studio: FutureMembershipReservationStudio
     studioId: string
     clientId: string
     locationId?: string | null
-    bookingId: string
+    bookingIds: string[]
     reservation: FutureMembershipReservation
     source: string
   }
 ) {
+  const bookingIds = [...new Set(input.bookingIds.filter(Boolean))]
+  if (bookingIds.length === 0) return
+
   // The resolver runs before the booking transaction reaches this point. Lock
   // and re-read the exact plan so a concurrent full refund cannot cancel the
   // plan and then have a stale checkout insert a new unpaid reservation after
@@ -647,9 +650,10 @@ export async function createFutureMembershipBookingReservation(
     throw new Error("This membership is no longer available for future bookings")
   }
 
-  const bookedClass = await tx.booking.findUnique({
-    where: { id: input.bookingId },
+  const bookedClasses = await tx.booking.findMany({
+    where: { id: { in: bookingIds } },
     select: {
+      id: true,
       studioId: true,
       clientId: true,
       classSession: {
@@ -661,12 +665,15 @@ export async function createFutureMembershipBookingReservation(
     },
   })
   if (
-    !bookedClass ||
-    bookedClass.studioId !== input.studioId ||
-    bookedClass.clientId !== input.clientId ||
-    bookedClass.classSession.locationId !== (input.locationId || null) ||
-    bookedClass.classSession.startTime < input.reservation.intervalStart ||
-    bookedClass.classSession.startTime >= input.reservation.intervalEnd
+    bookedClasses.length !== bookingIds.length ||
+    bookedClasses.some(
+      (bookedClass) =>
+        bookedClass.studioId !== input.studioId ||
+        bookedClass.clientId !== input.clientId ||
+        bookedClass.classSession.locationId !== (input.locationId || null) ||
+        bookedClass.classSession.startTime < input.reservation.intervalStart ||
+        bookedClass.classSession.startTime >= input.reservation.intervalEnd
+    )
   ) {
     throw new Error("This class is outside the reserved membership period")
   }
@@ -678,7 +685,7 @@ export async function createFutureMembershipBookingReservation(
     intervalStart: input.reservation.intervalStart,
     intervalEnd: input.reservation.intervalEnd,
   })
-  if (reservedCredits >= input.reservation.creditsPerInterval) {
+  if (reservedCredits + bookingIds.length > input.reservation.creditsPerInterval) {
     throw new Error("No future membership credits available")
   }
 
@@ -689,8 +696,9 @@ export async function createFutureMembershipBookingReservation(
     locationId: input.locationId,
   })
 
-  await tx.clientCreditLedger.create({
-    data: {
+  const reservedAt = new Date().toISOString()
+  await tx.clientCreditLedger.createMany({
+    data: bookingIds.map((bookingId) => ({
       studioId: input.studioId,
       clientId: input.clientId,
       locationId: input.locationId || null,
@@ -698,16 +706,34 @@ export async function createFutureMembershipBookingReservation(
       balanceAfter,
       reason: "membership_future_booking",
       source: input.source,
-      bookingId: input.bookingId,
+      bookingId,
       clientBookingPlanId: input.reservation.planId,
       metadata: {
         kind: "future_membership_booking",
         planTitle: input.reservation.planTitle,
         intervalStart: input.reservation.intervalStart.toISOString(),
         intervalEnd: input.reservation.intervalEnd.toISOString(),
-        reservedAt: new Date().toISOString(),
+        reservedAt,
       },
-    },
+    })),
+  })
+}
+
+export async function createFutureMembershipBookingReservation(
+  tx: MembershipBookingTx,
+  input: {
+    studio: FutureMembershipReservationStudio
+    studioId: string
+    clientId: string
+    locationId?: string | null
+    bookingId: string
+    reservation: FutureMembershipReservation
+    source: string
+  }
+) {
+  return createFutureMembershipBookingReservations(tx, {
+    ...input,
+    bookingIds: [input.bookingId],
   })
 }
 
@@ -726,37 +752,43 @@ async function settleFutureMembershipReservations(
     lockedBookingIds: string[]
   }
 ) {
-  let settled = 0
+  const activeBookings = await tx.booking.findMany({
+    where: {
+      id: { in: input.lockedBookingIds },
+      status: { not: "CANCELLED" },
+    },
+    select: { id: true },
+  })
+  const activeBookingIds = activeBookings.map((booking) => booking.id)
+  if (activeBookingIds.length === 0) return 0
 
-  for (const bookingId of input.lockedBookingIds) {
-    const booking = await tx.booking.findUnique({
-      where: { id: bookingId },
-      select: { status: true },
-    })
-    if (!booking || booking.status === "CANCELLED") continue
-
-    const alreadySettled = await tx.clientCreditLedger.findFirst({
-      where: {
-        studioId: input.studioId,
-        clientId: input.clientId,
-        clientBookingPlanId: input.planId,
-        bookingId,
-        reason: "membership_future_booking_settled",
-      },
-      select: { id: true },
-    })
-    if (alreadySettled) {
-      settled += 1
-      continue
-    }
-
-    const debit = await decrementClientCreditGrant(tx, {
+  const settledRows = await tx.clientCreditLedger.findMany({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      clientBookingPlanId: input.planId,
+      bookingId: { in: activeBookingIds },
+      reason: "membership_future_booking_settled",
+    },
+    select: { bookingId: true },
+  })
+  const settledBookingIds = new Set(
+    settledRows
+      .map((row) => row.bookingId)
+      .filter((bookingId): bookingId is string => Boolean(bookingId))
+  )
+  const unsettledBookingIds = activeBookingIds.filter(
+    (bookingId) => !settledBookingIds.has(bookingId)
+  )
+  if (unsettledBookingIds.length > 0) {
+    const debit = await decrementClientCredits(tx, {
       studio: input.studio,
       studioId: input.studioId,
       clientId: input.clientId,
       locationId: input.locationId,
-      grantId: input.grantId,
-      ledger: {
+      debits: unsettledBookingIds.map((bookingId) => ({
+        grantId: input.grantId,
+        ledger: {
         reason: "membership_future_booking_settled",
         source: "membership_rebill",
         bookingId,
@@ -767,15 +799,14 @@ async function settleFutureMembershipReservations(
           intervalStart: input.intervalStart.toISOString(),
           intervalEnd: input.intervalEnd.toISOString(),
         },
-      },
+        },
+      })),
     })
     if (!debit.ok) {
       throw new Error("Unable to settle future membership booking reservation")
     }
-    settled += 1
   }
-
-  return settled
+  return activeBookingIds.length
 }
 
 async function lockFutureMembershipReservationBookings(

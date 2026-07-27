@@ -121,13 +121,18 @@ assert.doesNotMatch(
 )
 assert.match(
   bookingPlans,
-  /const bookedClass = await tx\.booking\.findUnique[\s\S]*bookedClass\.classSession\.startTime < input\.reservation\.intervalStart[\s\S]*bookedClass\.classSession\.startTime >= input\.reservation\.intervalEnd[\s\S]*outside the reserved membership period/,
-  "the reservation writer must independently reject an out-of-interval class"
+  /const bookedClasses = await tx\.booking\.findMany[\s\S]*bookedClasses\.some\([\s\S]*bookedClass\.classSession\.startTime < input\.reservation\.intervalStart[\s\S]*bookedClass\.classSession\.startTime >= input\.reservation\.intervalEnd[\s\S]*outside the reserved membership period/,
+  "the batched reservation writer must independently reject every out-of-interval class"
 )
 assert.match(
   bookingPlans,
-  /createFutureMembershipBookingReservation[\s\S]*const currentStudio = await tx\.studio\.findUnique[\s\S]*canOfferFutureMembershipReservations\(currentStudio\)[\s\S]*stripeProcessor: STRIPE_PROCESSOR_PRIMARY[\s\S]*stripeSubscriptionId: null[\s\S]*hasRunnableMembershipRenewalDetails\(currentPlan\)[\s\S]*isPauseForInterval\([\s\S]*input\.reservation\.intervalStart/,
+  /createFutureMembershipBookingReservations[\s\S]*const currentStudio = await tx\.studio\.findUnique[\s\S]*canOfferFutureMembershipReservations\(currentStudio\)[\s\S]*stripeProcessor: STRIPE_PROCESSOR_PRIMARY[\s\S]*stripeSubscriptionId: null[\s\S]*hasRunnableMembershipRenewalDetails\(currentPlan\)[\s\S]*isPauseForInterval\([\s\S]*input\.reservation\.intervalStart/,
   "the reservation writer must re-check studio routing, saved renewal details, and pause state under the lock"
+)
+assert.match(
+  bookingPlans,
+  /reservedCredits \+ bookingIds\.length > input\.reservation\.creditsPerInterval[\s\S]*clientCreditLedger\.createMany/,
+  "future membership batches must reserve all selected classes atomically with one capacity check"
 )
 assert.match(
   bookingPlans,

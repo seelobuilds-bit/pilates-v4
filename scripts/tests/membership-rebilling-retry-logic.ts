@@ -341,7 +341,7 @@ assert.match(
 )
 assert.match(
   source,
-  /if \(alreadySettled\) \{[\s\S]*settled \+= 1[\s\S]*continue/,
+  /const settledRows = await tx\.clientCreditLedger\.findMany[\s\S]*settledBookingIds[\s\S]*unsettledBookingIds[\s\S]*return activeBookingIds\.length/,
   "local settlement racing webhook recovery must count an already-settled future reservation"
 )
 assert.match(

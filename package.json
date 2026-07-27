@@ -42,6 +42,7 @@
     "test:booking:plan-savings": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-plan-savings-logic.ts",
     "test:booking:selection-price-display": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-selection-price-display-logic.ts",
     "test:booking:credit-option-label": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-credit-option-label-logic.ts",
+    "test:booking:credit-batch": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-credit-batch-logic.ts",
     "test:gifts:credits": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/gift-credit-logic.ts",
     "test:gifts:claim-auth": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/gift-claim-auth-flow-logic.ts",
     "test:gifts:forgot-password": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/gift-claim-forgot-password-logic.ts",
