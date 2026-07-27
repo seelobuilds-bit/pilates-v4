@@ -1196,6 +1196,23 @@ export async function scheduleAutomationJobsForBookingCreated(bookingId: string)
   return confirmed + reminders + followUps + reviews + inactive
 }
 
+/**
+ * Schedule a grouped checkout without opening one concurrent Prisma workload
+ * per seat. Preview and production use deliberately small connection pools;
+ * an unbounded Promise fan-out here can starve the next booking request even
+ * though the booking transaction itself has already completed successfully.
+ */
+export async function scheduleAutomationJobsForBookingsCreated(bookingIds: string[]) {
+  const uniqueBookingIds = [...new Set(bookingIds.filter(Boolean))]
+  let scheduled = 0
+
+  for (const bookingId of uniqueBookingIds) {
+    scheduled += await scheduleAutomationJobsForBookingCreated(bookingId)
+  }
+
+  return scheduled
+}
+
 export async function scheduleAutomationJobsForBookingCancelled(bookingId: string) {
   const booking = await db.booking.findUnique({ where: { id: bookingId }, select: { studioId: true, clientId: true } })
   if (!booking) return 0

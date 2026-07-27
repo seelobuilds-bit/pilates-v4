@@ -19,7 +19,7 @@ import {
   getClassAvailabilityWithWaitlist,
   getValidWaitlistClaim,
 } from "@/lib/waitlist"
-import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
+import { scheduleAutomationJobsForBookingsCreated } from "@/lib/automation-jobs"
 import { decrementClientCredits, grantClientCredits } from "@/lib/location-scoped-credits"
 import { findBookingCashAllocationMinor } from "@/lib/booking-cash-allocation"
 import {
@@ -571,16 +571,14 @@ export async function POST(
           console.error("[BOOKING] Failed to send planned booking confirmation:", emailError)
         }
 
-        for (const bookedSeat of settlement.bookings) {
-          void scheduleAutomationJobsForBookingCreated(bookedSeat.id).catch(
-            (automationError) => {
-              console.error(
-                "[BOOKING] Failed to schedule planned booking automation jobs:",
-                automationError
-              )
-            }
+        void scheduleAutomationJobsForBookingsCreated(
+          settlement.bookings.map((bookedSeat) => bookedSeat.id)
+        ).catch((automationError) => {
+          console.error(
+            "[BOOKING] Failed to schedule planned booking automation jobs:",
+            automationError
           )
-        }
+        })
       }
 
       return NextResponse.json({
@@ -1203,11 +1201,11 @@ export async function POST(
       console.error('[BOOKING] Failed to send booking confirmation:', err)
     }
 
-    for (const bookedSeat of decision.bookings || [booking]) {
-      void scheduleAutomationJobsForBookingCreated(bookedSeat.id).catch((automationError) => {
-        console.error("[BOOKING] Failed to schedule automation jobs:", automationError)
-      })
-    }
+    void scheduleAutomationJobsForBookingsCreated(
+      (decision.bookings || [booking]).map((bookedSeat) => bookedSeat.id)
+    ).catch((automationError) => {
+      console.error("[BOOKING] Failed to schedule automation jobs:", automationError)
+    })
 
     return NextResponse.json({
       success: true,

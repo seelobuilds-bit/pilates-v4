@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import type { BookingStatus } from "@prisma/client"
 import { db } from "@/lib/db"
 import { lockClassSession } from "@/lib/db-locks"
-import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
+import { scheduleAutomationJobsForBookingsCreated } from "@/lib/automation-jobs"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { decrementClientCredits } from "@/lib/location-scoped-credits"
 import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
@@ -560,11 +560,11 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
     }
   }
 
-  for (const booking of decision.bookings) {
-    void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
-      console.error("Failed to schedule staff-created booking automations:", automationError)
-    })
-  }
+  void scheduleAutomationJobsForBookingsCreated(
+    decision.bookings.map((booking) => booking.id)
+  ).catch((automationError) => {
+    console.error("Failed to schedule staff-created booking automations:", automationError)
+  })
 
   const booking = await db.booking.findUnique({
     where: { id: decision.booking.id },

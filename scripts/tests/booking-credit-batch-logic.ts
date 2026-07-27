@@ -329,6 +329,27 @@ function testGroupedCallersUseTheAtomicBatchPath() {
     /for \(const booking of bookings\)[\s\S]{0,900}decrementClientCredit\(tx,/,
     "public grouped checkout must not re-run credit verification per seat"
   )
+
+  for (const path of [
+    "src/app/api/booking/[subdomain]/book/route.ts",
+    "src/app/api/booking/[subdomain]/confirm-payment/route.ts",
+    "src/lib/staff-class-booking.ts",
+  ]) {
+    const source = readSource(path)
+    assert.match(source, /scheduleAutomationJobsForBookingsCreated\(/)
+    assert.doesNotMatch(
+      source,
+      /for \(const [^)]+ of [^)]+\)[\s\S]{0,300}scheduleAutomationJobsForBookingCreated\(/,
+      `${path} must not fan out one concurrent automation workload per seat`
+    )
+  }
+
+  const automationJobs = readSource("src/lib/automation-jobs.ts")
+  assert.match(
+    automationJobs,
+    /for \(const bookingId of uniqueBookingIds\) \{\s*scheduled \+= await scheduleAutomationJobsForBookingCreated\(bookingId\)/,
+    "grouped automation scheduling must remain sequential"
+  )
 }
 
 async function main() {

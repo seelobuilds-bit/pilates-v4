@@ -29,7 +29,7 @@ import {
   isInstantWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
-import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
+import { scheduleAutomationJobsForBookingsCreated } from "@/lib/automation-jobs"
 import {
   decrementClientCredits,
   findAutoRenewPackPlanForCreditBalance,
@@ -576,11 +576,11 @@ export async function POST(
       console.error('[BOOKING] Failed to send booking confirmation:', err)
     }
 
-    for (const bookingId of decision.bookingIds || [booking.id]) {
-      void scheduleAutomationJobsForBookingCreated(bookingId).catch((automationError) => {
-        console.error("[BOOKING] Failed to schedule automation jobs:", automationError)
-      })
-    }
+    void scheduleAutomationJobsForBookingsCreated(
+      decision.bookingIds || [booking.id]
+    ).catch((automationError) => {
+      console.error("[BOOKING] Failed to schedule automation jobs:", automationError)
+    })
 
     return NextResponse.json({ 
       success: true, 
