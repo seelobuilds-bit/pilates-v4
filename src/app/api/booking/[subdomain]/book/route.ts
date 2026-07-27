@@ -453,6 +453,7 @@ export async function POST(
               classSessionId: session.id,
               status: "CONFIRMED",
               paidAmount: shouldFundWithCredit ? session.classType.price : 0,
+              cashPaidAmountMinor: 0,
               bookingGroupId,
               seatNumber: seatIndex + 1,
               attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,

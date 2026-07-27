@@ -109,16 +109,32 @@ assert.equal(
 const root = process.cwd()
 const source = (path: string) => readFileSync(join(root, path), "utf8")
 const createIntent = source("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
+const creditBooking = source("src/app/api/booking/[subdomain]/book/route.ts")
 const confirmWeb = source("src/app/api/booking/[subdomain]/confirm-payment/route.ts")
 const confirmMobile = source("src/app/api/mobile/schedule/confirm-payment/route.ts")
 const webhook = source("src/app/api/webhooks/stripe/route.ts")
 const webCancel = source("src/app/api/booking/[subdomain]/my-bookings/[bookingId]/route.ts")
 const mobileCancel = source("src/app/api/mobile/schedule/cancel/route.ts")
+const directBookingPage = source("src/app/(booking)/[subdomain]/book/page.tsx")
+const embeddedBookingPage = source("src/app/(booking)/[subdomain]/embed/page.tsx")
 
 assert.match(createIntent, /bookingCashAllocations/)
+assert.match(creditBooking, /cashPaidAmountMinor: 0/)
 assert.match(confirmWeb, /cashPaidAmountMinor/)
 assert.match(confirmMobile, /cashPaidAmountMinor/)
 assert.match(webhook, /findBookingCashAllocationMinor/)
+for (const bookingPage of [directBookingPage, embeddedBookingPage]) {
+  assert.match(
+    bookingPage,
+    /Using \$\{existingCreditsAppliedForCheckout\} class credit/,
+    "mixed-credit messaging must show the number of credits actually applied"
+  )
+  assert.match(
+    bookingPage,
+    /globalThis\.location\.assign\(`/,
+    "starting another booking must clear completed checkout state with a fresh navigation"
+  )
+}
 for (const route of [webCancel, mobileCancel]) {
   assert.match(route, /resolveRefundableBookingCashMinor/)
   assert.match(route, /REFUND_ALLOCATION_UNKNOWN/)

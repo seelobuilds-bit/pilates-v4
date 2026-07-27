@@ -2275,8 +2275,7 @@ export default function BookingPage() {
               <Button 
                 variant="outline"
                 onClick={() => {
-                  setBookingComplete(false)
-                  router.push(`/${subdomain}/book`)
+                  globalThis.location.assign(`/${subdomain}/book`)
                 }}
                 className="w-full"
               >
@@ -3111,7 +3110,7 @@ export default function BookingPage() {
                 !isCreditCheckout && bookingType === "single" && effectiveUseCredit
                   ? selectedFutureMembershipPlan
                     ? `Reserving ${creditUseCount} credit${creditUseCount === 1 ? "" : "s"} from your next membership period.`
-                    : `Using ${creditUseCount} class credit${creditUseCount === 1 ? "" : "s"} for this booking.`
+                    : `Using ${existingCreditsAppliedForCheckout} class credit${existingCreditsAppliedForCheckout === 1 ? "" : "s"} for this booking.`
                   : !isCreditCheckout && bookingType !== "single" && existingCreditsAppliedForCheckout > 0
                     ? `Using ${existingCreditsAppliedForCheckout} existing credit${existingCreditsAppliedForCheckout === 1 ? "" : "s"} for the extra selected spot${existingCreditsAppliedForCheckout === 1 ? "" : "s"}.`
                   : null
