@@ -347,8 +347,18 @@ function testGroupedCallersUseTheAtomicBatchPath() {
   const automationJobs = readSource("src/lib/automation-jobs.ts")
   assert.match(
     automationJobs,
-    /for \(const bookingId of uniqueBookingIds\) \{\s*scheduled \+= await scheduleAutomationJobsForBookingCreated\(bookingId\)/,
-    "grouped automation scheduling must remain sequential"
+    /loadBookingsForAutomation\(uniqueBookingIds\)/,
+    "grouped automation scheduling must load all seat bookings together"
+  )
+  assert.match(
+    automationJobs,
+    /bookingCreatedAutomationQueue\.then\(\(\) =>\s*scheduleAutomationJobsForBookingsCreatedNow\(bookingIds\)/,
+    "overlapping grouped automation work must remain serialized per serverless instance"
+  )
+  assert.doesNotMatch(
+    automationJobs,
+    /for \(const bookingId of uniqueBookingIds\)[\s\S]{0,200}scheduleAutomationJobsForBookingCreated\(bookingId\)/,
+    "grouped automation scheduling must not repeat the full scheduler per seat"
   )
 }
 

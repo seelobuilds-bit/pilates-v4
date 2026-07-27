@@ -97,7 +97,43 @@ type AutomationWithSteps = Automation & {
   } | null
 }
 
-type BookingRecord = Awaited<ReturnType<typeof loadBookingForAutomation>>
+const bookingAutomationInclude = {
+  client: true,
+  teacherReview: true,
+  classSession: {
+    include: {
+      classType: true,
+      teacher: { include: { user: true } },
+      location: true,
+    },
+  },
+  studio: {
+    select: { id: true, name: true, timezone: true, country: true },
+  },
+} satisfies Prisma.BookingInclude
+
+const bookingEventAutomationInclude = {
+  studio: {
+    select: { id: true, name: true, timezone: true, country: true },
+  },
+  targetSegments: {
+    include: {
+      segment: {
+        select: { id: true, studioId: true, rules: true },
+      },
+    },
+  },
+  segment: {
+    select: { id: true, studioId: true, rules: true },
+  },
+  steps: {
+    orderBy: { stepOrder: "asc" as const },
+  },
+} satisfies Prisma.AutomationInclude
+
+type BookingRecord = Prisma.BookingGetPayload<{
+  include: typeof bookingAutomationInclude
+}>
 type WelcomeClientRecord = Awaited<ReturnType<typeof loadClientForWelcomeAutomation>>
 type LifecycleClientRecord = Awaited<ReturnType<typeof loadClientForLifecycleAutomation>>
 
@@ -261,20 +297,15 @@ async function loadClientForLifecycleAutomation(clientId: string) {
 async function loadBookingForAutomation(bookingId: string) {
   return db.booking.findUnique({
     where: { id: bookingId },
-    include: {
-      client: true,
-      teacherReview: true,
-      classSession: {
-        include: {
-          classType: true,
-          teacher: { include: { user: true } },
-          location: true,
-        },
-      },
-      studio: {
-        select: { id: true, name: true, timezone: true, country: true },
-      },
-    },
+    include: bookingAutomationInclude,
+  })
+}
+
+async function loadBookingsForAutomation(bookingIds: string[]) {
+  return db.booking.findMany({
+    where: { id: { in: bookingIds } },
+    include: bookingAutomationInclude,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   })
 }
 
@@ -952,42 +983,30 @@ async function queueMembershipExpiringJobsForClient(studioId: string, clientId: 
   return createJobs(seeds)
 }
 
-async function queueBookingEventJobs(bookingId: string, trigger: "BOOKING_CONFIRMED" | "BOOKING_CANCELLED" | "CLASS_REMINDER" | "CLASS_FOLLOWUP") {
-  const booking = await loadBookingForAutomation(bookingId)
-  if (!booking) return 0
+type BookingEventTrigger =
+  | "BOOKING_CONFIRMED"
+  | "BOOKING_CANCELLED"
+  | "CLASS_REMINDER"
+  | "CLASS_FOLLOWUP"
 
-  const automations = await db.automation.findMany({
-    where: {
-      studioId: booking.studioId,
-      status: "ACTIVE",
-      trigger,
-    },
-    include: {
-      studio: {
-        select: { id: true, name: true, timezone: true, country: true },
-      },
-      targetSegments: {
-        include: {
-          segment: {
-            select: { id: true, studioId: true, rules: true },
-          },
-        },
-      },
-      segment: {
-        select: { id: true, studioId: true, rules: true },
-      },
-      steps: {
-        orderBy: { stepOrder: "asc" },
-      },
-    },
-  })
-
+async function buildBookingEventJobSeeds(
+  booking: BookingRecord,
+  trigger: BookingEventTrigger,
+  automations: AutomationWithSteps[],
+  segmentMatchCache = new Map<string, boolean>()
+) {
   const vars = buildBookingTemplateVars(booking)
   const now = new Date()
   const seeds: JobSeed[] = []
 
   for (const automation of automations) {
-    if (!(await automationMatchesClientSegment(automation, booking.client.id))) {
+    const segmentCacheKey = `${automation.id}:${booking.client.id}`
+    let matchesSegment = segmentMatchCache.get(segmentCacheKey)
+    if (matchesSegment === undefined) {
+      matchesSegment = await automationMatchesClientSegment(automation, booking.client.id)
+      segmentMatchCache.set(segmentCacheKey, matchesSegment)
+    }
+    if (!matchesSegment) {
       continue
     }
 
@@ -1028,7 +1047,29 @@ async function queueBookingEventJobs(bookingId: string, trigger: "BOOKING_CONFIR
     )
   }
 
-  return createJobs(seeds)
+  return seeds
+}
+
+async function queueBookingEventJobs(bookingId: string, trigger: BookingEventTrigger) {
+  const booking = await loadBookingForAutomation(bookingId)
+  if (!booking) return 0
+
+  const automations = await db.automation.findMany({
+    where: {
+      studioId: booking.studioId,
+      status: "ACTIVE",
+      trigger,
+    },
+    include: bookingEventAutomationInclude,
+  })
+
+  return createJobs(
+    await buildBookingEventJobSeeds(
+      booking,
+      trigger,
+      automations as AutomationWithSteps[]
+    )
+  )
 }
 
 async function resyncReviewJobsForClient(studioId: string, clientId: string) {
@@ -1171,46 +1212,101 @@ export async function scheduleAutomationJobsForClientSignup(clientId: string) {
   return welcome + inactive + birthday
 }
 
-export async function scheduleAutomationJobsForBookingCreated(bookingId: string) {
-  const booking = await db.booking.findUnique({
-    where: { id: bookingId },
-    select: { studioId: true, clientId: true, createdAt: true },
-  })
-  if (!booking) return 0
+const BOOKING_CREATED_AUTOMATION_TRIGGERS: BookingEventTrigger[] = [
+  "BOOKING_CONFIRMED",
+  "CLASS_REMINDER",
+  "CLASS_FOLLOWUP",
+]
 
-  await cancelPendingAutomationJobsForClientBooking({
-    studioId: booking.studioId,
-    clientId: booking.clientId,
-    bookingCreatedAt: booking.createdAt,
-    reason: "Stopped because client booked",
-  })
+let bookingCreatedAutomationQueue: Promise<void> = Promise.resolve()
 
-  const [confirmed, reminders, followUps, reviews, inactive] = await Promise.all([
-    queueBookingEventJobs(bookingId, "BOOKING_CONFIRMED"),
-    queueBookingEventJobs(bookingId, "CLASS_REMINDER"),
-    queueBookingEventJobs(bookingId, "CLASS_FOLLOWUP"),
-    resyncReviewJobsForClient(booking.studioId, booking.clientId),
-    queueInactiveJobsForClient(booking.studioId, booking.clientId),
-  ])
-
-  return confirmed + reminders + followUps + reviews + inactive
-}
-
-/**
- * Schedule a grouped checkout without opening one concurrent Prisma workload
- * per seat. Preview and production use deliberately small connection pools;
- * an unbounded Promise fan-out here can starve the next booking request even
- * though the booking transaction itself has already completed successfully.
- */
-export async function scheduleAutomationJobsForBookingsCreated(bookingIds: string[]) {
+async function scheduleAutomationJobsForBookingsCreatedNow(bookingIds: string[]) {
   const uniqueBookingIds = [...new Set(bookingIds.filter(Boolean))]
-  let scheduled = 0
+  if (uniqueBookingIds.length === 0) return 0
 
-  for (const bookingId of uniqueBookingIds) {
-    scheduled += await scheduleAutomationJobsForBookingCreated(bookingId)
+  const bookings = await loadBookingsForAutomation(uniqueBookingIds)
+  if (bookings.length === 0) return 0
+
+  const latestBookingByClient = new Map<string, BookingRecord>()
+  for (const booking of bookings) {
+    const key = `${booking.studioId}:${booking.clientId}`
+    const current = latestBookingByClient.get(key)
+    if (!current || current.createdAt < booking.createdAt) {
+      latestBookingByClient.set(key, booking)
+    }
+  }
+
+  for (const booking of latestBookingByClient.values()) {
+    await cancelPendingAutomationJobsForClientBooking({
+      studioId: booking.studioId,
+      clientId: booking.clientId,
+      bookingCreatedAt: booking.createdAt,
+      reason: "Stopped because client booked",
+    })
+  }
+
+  const activeEventAutomations = await db.automation.findMany({
+    where: {
+      studioId: { in: [...new Set(bookings.map((booking) => booking.studioId))] },
+      status: "ACTIVE",
+      trigger: { in: BOOKING_CREATED_AUTOMATION_TRIGGERS },
+    },
+    include: bookingEventAutomationInclude,
+  })
+
+  const automationsByStudioAndTrigger = new Map<string, AutomationWithSteps[]>()
+  for (const automation of activeEventAutomations as AutomationWithSteps[]) {
+    const key = `${automation.studioId}:${automation.trigger}`
+    const grouped = automationsByStudioAndTrigger.get(key) || []
+    grouped.push(automation)
+    automationsByStudioAndTrigger.set(key, grouped)
+  }
+
+  const segmentMatchCache = new Map<string, boolean>()
+  const seeds: JobSeed[] = []
+  for (const booking of bookings) {
+    for (const trigger of BOOKING_CREATED_AUTOMATION_TRIGGERS) {
+      const automations =
+        automationsByStudioAndTrigger.get(`${booking.studioId}:${trigger}`) || []
+      if (automations.length === 0) continue
+      seeds.push(
+        ...(await buildBookingEventJobSeeds(
+          booking,
+          trigger,
+          automations,
+          segmentMatchCache
+        ))
+      )
+    }
+  }
+
+  let scheduled = await createJobs(seeds)
+  for (const booking of latestBookingByClient.values()) {
+    scheduled += await resyncReviewJobsForClient(booking.studioId, booking.clientId)
+    scheduled += await queueInactiveJobsForClient(booking.studioId, booking.clientId)
   }
 
   return scheduled
+}
+
+/**
+ * Schedule grouped checkouts as one batched workload. A module-level queue also
+ * keeps overlapping requests in the same serverless instance from competing
+ * for its deliberately small Prisma pool after the response has been sent.
+ */
+export function scheduleAutomationJobsForBookingsCreated(bookingIds: string[]) {
+  const task = bookingCreatedAutomationQueue.then(() =>
+    scheduleAutomationJobsForBookingsCreatedNow(bookingIds)
+  )
+  bookingCreatedAutomationQueue = task.then(
+    () => undefined,
+    () => undefined
+  )
+  return task
+}
+
+export function scheduleAutomationJobsForBookingCreated(bookingId: string) {
+  return scheduleAutomationJobsForBookingsCreated([bookingId])
 }
 
 export async function scheduleAutomationJobsForBookingCancelled(bookingId: string) {
