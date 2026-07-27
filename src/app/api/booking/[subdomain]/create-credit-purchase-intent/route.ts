@@ -31,6 +31,13 @@ import {
   normalizeGiftMessage,
   normalizeGiftName,
 } from "@/lib/gift-credit-purchases"
+import {
+  normalizePromotionCode,
+  promotionErrorResponse,
+  promotionPurchaseTypeFromBookingType,
+  releasePromotionReservation,
+  reservePromotionForCheckout,
+} from "@/lib/promotions"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -54,10 +61,17 @@ function addBillingInterval(start: Date, interval: "week" | "month", count: numb
   return next
 }
 
+function normalizePromotionAttemptId(value: unknown) {
+  if (typeof value !== "string") return null
+  const normalized = value.trim()
+  return /^[A-Za-z0-9_-]{8,100}$/.test(normalized) ? normalized : null
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
 ) {
+  let promotionRedemptionId: string | null = null
   try {
     const { subdomain } = await params
     const body = await request.json()
@@ -68,6 +82,14 @@ export async function POST(
     const rawPackSize = body?.packSize
     const rawAutoRenew = body?.autoRenew
     const purchaseFor = body?.purchaseFor === "gift" ? "gift" : "self"
+    const promotionCode = normalizePromotionCode(body?.promotionCode)
+    const promotionAttemptId = normalizePromotionAttemptId(body?.promotionAttemptId)
+    if (promotionCode && purchaseFor === "gift") {
+      return NextResponse.json({ error: "Discount codes are not available for gift purchases." }, { status: 400 })
+    }
+    if (promotionCode && !promotionAttemptId) {
+      return NextResponse.json({ error: "Apply the discount code again before paying." }, { status: 400 })
+    }
 
     if (!locationId || !classTypeId) {
       return NextResponse.json({ error: "Location and credit type are required" }, { status: 400 })
@@ -314,7 +336,8 @@ export async function POST(
     const totalAmount = bookingType === "single"
       ? unitOrOfferAmount * singleCreditQuantity
       : unitOrOfferAmount
-    const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
+    const subtotalMinor = toMinorCurrencyAmount(totalAmount, currency)
+    let amountMinor = subtotalMinor
     const purchaseOfferLabel = bookingType === "single"
       ? singleCreditPurchaseLabel(singleCreditQuantity)
       : bookingOffer.label
@@ -450,6 +473,26 @@ export async function POST(
       }
     }
 
+    const promotion = promotionCode && promotionAttemptId
+      ? await reservePromotionForCheckout({
+          code: promotionCode,
+          reservationKey: `credit-promo:${studio.id}:${client.id}:${promotionAttemptId}`,
+          studioId: studio.id,
+          clientId: client.id,
+          bookingType: promotionPurchaseTypeFromBookingType(bookingType),
+          locationId: location.id,
+          classTypeId: classType.id,
+          currency,
+          subtotalMinor,
+          metadata: {
+            checkout: "credits_only",
+            offerId: bookingOffer.id,
+          },
+        })
+      : null
+    promotionRedemptionId = promotion?.redemptionId || null
+    amountMinor = promotion?.finalAmountMinor ?? subtotalMinor
+
     const paymentIntent = await stripe.paymentIntents.create(
       {
         amount: amountMinor,
@@ -480,15 +523,23 @@ export async function POST(
           currentIntervalStart: intervalStart.toISOString(),
           currentIntervalEnd: intervalEnd ? intervalEnd.toISOString() : "",
           nextChargeAt: intervalEnd ? intervalEnd.toISOString() : "",
+          renewalPriceMajor: String(totalAmount),
+          promotionRedemptionId: promotion?.redemptionId || "",
+          promotionCode: promotion?.code || "",
+          subtotalMinor: String(subtotalMinor),
+          discountAmountMinor: String(promotion?.discountAmountMinor || 0),
           ...getStripeMetadata(paymentRoute.processor),
         },
       },
       getStripeRequestOptions(runtime)
     )
 
-    const payment = await db.payment.create({
-      data: {
+    const payment = await db.$transaction(async (tx) => {
+      const createdPayment = await tx.payment.create({
+        data: {
         amount: amountMinor,
+        subtotalAmount: subtotalMinor,
+        discountAmount: promotion?.discountAmountMinor || 0,
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
@@ -497,7 +548,22 @@ export async function POST(
         description: `${purchaseOfferLabel} - ${location.name}`,
         studioId: studio.id,
         clientId: client.id,
-      },
+        },
+      })
+      if (promotion) {
+        const attached = await tx.promotionRedemption.updateMany({
+          where: {
+            id: promotion.redemptionId,
+            studioId: studio.id,
+            clientId: client.id,
+            status: "RESERVED",
+            paymentId: null,
+          },
+          data: { paymentId: createdPayment.id },
+        })
+        if (attached.count !== 1) throw new Error("Discount reservation could not be attached to payment")
+      }
+      return createdPayment
     })
 
     return NextResponse.json({
@@ -517,7 +583,17 @@ export async function POST(
       classTypeName: classType.name,
     })
   } catch (error) {
+    await releasePromotionReservation(promotionRedemptionId).catch((releaseError) => {
+      console.error("Failed to release discount reservation:", releaseError)
+    })
     console.error("Error creating credit purchase intent:", error)
+    const promotionError = promotionErrorResponse(error)
+    if (promotionError) {
+      return NextResponse.json(
+        { error: promotionError.error, code: promotionError.code },
+        { status: promotionError.status }
+      )
+    }
     return NextResponse.json({ error: "Failed to create credit purchase" }, { status: 500 })
   }
 }

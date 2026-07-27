@@ -47,9 +47,27 @@ const secondRecipient = buildCampaignTemplateVariables({
   location,
   baseUrl: "https://app.current.test",
 })
+const promotionalRecipient = buildCampaignTemplateVariables({
+  client: { firstName: "Cara", lastName: "Jones" },
+  studio,
+  location,
+  promotion: { code: "WELCOME 20/+" },
+  baseUrl: "https://app.current.test/",
+})
 
 assert.equal(firstRecipient.bookingLink, "https://app.current.test/riverflow/book")
 assert.equal(firstRecipient.locationName, "London <South>")
+assert.equal(promotionalRecipient.promoCode, "WELCOME 20/+")
+assert.equal(
+  promotionalRecipient.promoBookingLink,
+  "https://app.current.test/riverflow/book?promo=WELCOME+20%2F%2B",
+  "promotion booking links should be studio-scoped and URL encode the code",
+)
+assert.equal(
+  renderCampaignTextTemplate("Use {promoCode}: {promoBookingLink}", promotionalRecipient),
+  "Use WELCOME 20/+: https://app.current.test/riverflow/book?promo=WELCOME+20%2F%2B",
+  "promotion variables should render in campaign text",
+)
 assert.equal(
   firstRecipient.locationAddress,
   "1 & 2 High Street, London, Greater London SW1 1AA, United Kingdom",

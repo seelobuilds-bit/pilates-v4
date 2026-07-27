@@ -3,6 +3,8 @@ export const CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS = [
   { key: "lastName", token: "{lastName}", requiresLocation: false, kind: "text" },
   { key: "studioName", token: "{studioName}", requiresLocation: false, kind: "text" },
   { key: "bookingLink", token: "{bookingLink}", requiresLocation: false, kind: "url" },
+  { key: "promoCode", token: "{promoCode}", requiresLocation: false, kind: "text" },
+  { key: "promoBookingLink", token: "{promoBookingLink}", requiresLocation: false, kind: "url" },
   { key: "locationName", token: "{locationName}", requiresLocation: true, kind: "text" },
   { key: "locationAddress", token: "{locationAddress}", requiresLocation: true, kind: "text" },
 ] as const
@@ -27,6 +29,10 @@ export type CampaignTemplateLocation = {
   city?: string | null
   state?: string | null
   zipCode?: string | null
+}
+
+export type CampaignTemplatePromotion = {
+  code: string
 }
 
 export const CAMPAIGN_COMPOSER_VARIABLES = CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS.map(
@@ -94,6 +100,16 @@ export function buildCampaignBookingLink(params: { baseUrl: string; subdomain: s
   return new URL(`/${encodeURIComponent(subdomain)}/book`, baseUrl).toString()
 }
 
+export function buildCampaignPromotionBookingLink(params: {
+  baseUrl: string
+  subdomain: string
+  code: string
+}) {
+  const bookingLink = new URL(buildCampaignBookingLink(params))
+  bookingLink.searchParams.set("promo", params.code.trim().toUpperCase())
+  return bookingLink.toString()
+}
+
 export function formatCampaignLocationAddress(params: {
   location: CampaignTemplateLocation
   country?: string | null
@@ -117,6 +133,7 @@ export function buildCampaignTemplateVariables(params: {
   client: CampaignTemplateClient
   studio: CampaignTemplateStudio
   location?: CampaignTemplateLocation | null
+  promotion?: CampaignTemplatePromotion | null
   baseUrl: string
 }): CampaignTemplateVariables {
   const variables: Record<string, string> = {
@@ -134,6 +151,14 @@ export function buildCampaignTemplateVariables(params: {
     variables.locationAddress = formatCampaignLocationAddress({
       location: params.location,
       country: params.studio.country,
+    })
+  }
+  if (params.promotion) {
+    variables.promoCode = params.promotion.code
+    variables.promoBookingLink = buildCampaignPromotionBookingLink({
+      baseUrl: params.baseUrl,
+      subdomain: params.studio.subdomain,
+      code: params.promotion.code,
     })
   }
 

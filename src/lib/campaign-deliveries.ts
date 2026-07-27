@@ -135,6 +135,7 @@ async function findCampaignForQueue(campaignId: string, studioId: string) {
       },
       segment: true,
       location: true,
+      promotion: { select: { id: true, code: true, active: true, startsAt: true, endsAt: true } },
       studio: {
         include: {
           smsConfig: true,

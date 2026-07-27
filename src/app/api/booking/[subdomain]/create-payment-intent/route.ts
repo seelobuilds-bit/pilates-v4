@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
-import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
+import { normalizeCurrencyCode, toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resolveCustomerCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
 import {
@@ -31,13 +31,23 @@ import {
   isInstantWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
-import { buildBookingCashAllocations } from "@/lib/booking-cash-allocation"
+import {
+  applyDiscountToBookingCashAllocations,
+  buildBookingCashAllocations,
+} from "@/lib/booking-cash-allocation"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import {
   buildBookingSettlementPlan,
   hashBookingSettlementPlan,
   resolveExistingCreditFundingSnapshot,
 } from "@/lib/booking-payment-settlement"
+import {
+  normalizePromotionCode,
+  promotionErrorResponse,
+  promotionPurchaseTypeFromBookingType,
+  releasePromotionReservation,
+  reservePromotionForCheckout,
+} from "@/lib/promotions"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -55,6 +65,12 @@ function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
   if (!Number.isFinite(parsed)) return 1
   return Math.min(10, Math.max(1, Math.trunc(parsed)))
+}
+
+function normalizePromotionAttemptId(value: unknown) {
+  if (typeof value !== "string") return null
+  const normalized = value.trim()
+  return /^[A-Za-z0-9_-]{8,100}$/.test(normalized) ? normalized : null
 }
 
 function normalizeClassSessionQuantities(
@@ -96,6 +112,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
 ) {
+  let promotionRedemptionId: string | null = null
   try {
     const { subdomain } = await params
     const body = await request.json()
@@ -112,6 +129,17 @@ export async function POST(
       useCredit: rawUseCredit,
       waitlistClaimId,
     } = body
+    const promotionCode = normalizePromotionCode(body?.promotionCode)
+    const promotionAttemptId = normalizePromotionAttemptId(body?.promotionAttemptId)
+    if (promotionCode && !promotionAttemptId) {
+      return NextResponse.json({ error: "Apply the discount code again before paying." }, { status: 400 })
+    }
+    if (promotionCode && rawUseCredit === true) {
+      return NextResponse.json(
+        { error: "Discount codes cannot be combined with class credits. Turn off class credits and apply the code again." },
+        { status: 400 }
+      )
+    }
     if (
       body.futureMembershipPlanId !== undefined &&
       body.futureMembershipPlanId !== null &&
@@ -475,6 +503,27 @@ export async function POST(
     }
 
     const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
+    const reservePromotion = async (subtotalMinor: number) => {
+      if (!promotionCode || !promotionAttemptId) return null
+      const reservation = await reservePromotionForCheckout({
+        code: promotionCode,
+        reservationKey: `booking-promo:${studio.id}:${client.id}:${promotionAttemptId}`,
+        studioId: studio.id,
+        clientId: client.id,
+        bookingType: promotionPurchaseTypeFromBookingType(bookingType),
+        locationId: classSession.location.id,
+        classTypeId: classSession.classType.id,
+        currency,
+        subtotalMinor,
+        metadata: {
+          checkout: "booking",
+          offerId: bookingOffer.id,
+          classSessionIds,
+        },
+      })
+      promotionRedemptionId = reservation.redemptionId
+      return reservation
+    }
     const unitClassPriceMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
     const bookingSeatPrices = orderedClassSessions.flatMap((session) => {
       const sessionFlow = resolveClassBookingFlowForLocation({
@@ -568,12 +617,21 @@ export async function POST(
       }.`
       const existingCreditsApplied = existingCreditsAppliedFor(creditsPerInterval)
       const recurringTotalAmount = recurringBaseAmount + extraDropInAmountAfterExistingCredits(creditsPerInterval)
-      const recurringAmountMinor = toMinorCurrencyAmount(recurringTotalAmount, currency)
-      const bookingCashAllocations = buildBookingCashAllocations({
+      const recurringSubtotalMinor = toMinorCurrencyAmount(recurringTotalAmount, currency)
+      const promotion = await reservePromotion(recurringSubtotalMinor)
+      const recurringAmountMinor = promotion?.finalAmountMinor ?? recurringSubtotalMinor
+      const recurringBaseAmountMinor = toMinorCurrencyAmount(recurringBaseAmount, currency)
+      const cashAllocationDiscountMinor = promotion
+        ? Math.max(0, promotion.discountAmountMinor - recurringBaseAmountMinor)
+        : 0
+      const baseBookingCashAllocations = buildBookingCashAllocations({
         seats: bookingSeatPrices,
         creditFundedSeatCount: creditsPerInterval + existingCreditsApplied,
         currency,
       })
+      const bookingCashAllocations = cashAllocationDiscountMinor > 0
+        ? applyDiscountToBookingCashAllocations(baseBookingCashAllocations, cashAllocationDiscountMinor)
+        : baseBookingCashAllocations
       const bookingSettlementPlan = buildBookingSettlementPlan({
         studioId: studio.id,
         clientId: client.id,
@@ -581,6 +639,17 @@ export async function POST(
         currency,
         paymentAmountMinor: recurringAmountMinor,
         bookingType: "recurring",
+        ...(promotion
+          ? {
+              pricing: {
+                subtotalMinor: recurringSubtotalMinor,
+                discountAmountMinor: promotion.discountAmountMinor,
+                promotionRedemptionId: promotion.redemptionId,
+                promotionCode: promotion.code,
+                promotionName: promotion.name,
+              },
+            }
+          : {}),
         seats: bookingCashAllocations.map((allocation, index) => ({
           classSessionId: allocation.classSessionId,
           seatNumber: allocation.seatNumber,
@@ -605,7 +674,10 @@ export async function POST(
           creditsPurchased: creditsPerInterval,
           startsAt: intervalStart.toISOString(),
           expiresAt: intervalEnd.toISOString(),
-          amountPaidMajor: recurringBaseAmount,
+          amountPaidMajor: toMajorCurrencyAmount(
+            Math.max(0, recurringBaseAmountMinor - (promotion?.discountAmountMinor || 0)),
+            currency
+          ),
         },
         renewal: {
           kind: "MEMBERSHIP",
@@ -665,6 +737,10 @@ export async function POST(
             waitlistClaimId: validWaitlistClaimId || "",
             bookingSettlementPlanVersion: String(bookingSettlementPlan.version),
             bookingSettlementPlanHash,
+            promotionRedemptionId: promotion?.redemptionId || "",
+            promotionCode: promotion?.code || "",
+            subtotalMinor: String(recurringSubtotalMinor),
+            discountAmountMinor: String(promotion?.discountAmountMinor || 0),
             ...getStripeMetadata(paymentRoute.processor),
             ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
           },
@@ -672,9 +748,12 @@ export async function POST(
         getStripeRequestOptions(runtime)
       )
 
-      const payment = await db.payment.create({
-        data: {
+      const payment = await db.$transaction(async (tx) => {
+        const createdPayment = await tx.payment.create({
+          data: {
           amount: recurringAmountMinor,
+          subtotalAmount: recurringSubtotalMinor,
+          discountAmount: promotion?.discountAmountMinor || 0,
           currency,
           status: "PENDING",
           stripePaymentIntentId: paymentIntent.id,
@@ -686,7 +765,22 @@ export async function POST(
           bookingSettlementPlanHash,
           studioId: studio.id,
           clientId: client.id,
-        },
+          },
+        })
+        if (promotion) {
+          const attached = await tx.promotionRedemption.updateMany({
+            where: {
+              id: promotion.redemptionId,
+              studioId: studio.id,
+              clientId: client.id,
+              status: "RESERVED",
+              paymentId: null,
+            },
+            data: { paymentId: createdPayment.id },
+          })
+          if (attached.count !== 1) throw new Error("Discount reservation could not be attached to payment")
+        }
+        return createdPayment
       })
 
       return NextResponse.json({
@@ -722,14 +816,22 @@ export async function POST(
     const totalAmount = bookingType === "single"
       ? singleSeatPrices.slice(existingCreditsApplied).reduce((sum, price) => sum + price, 0)
       : baseTotalAmount + extraDropInAmountAfterExistingCredits(creditsPurchased)
-    const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
-    if (amountMinor <= 0) {
+    const subtotalMinor = toMinorCurrencyAmount(totalAmount, currency)
+    if (subtotalMinor <= 0) {
       return NextResponse.json(
         { error: "No payment is required for this booking. Please confirm with credits instead." },
         { status: 400 }
       )
     }
-    const bookingCashAllocations = buildBookingCashAllocations({
+    const promotion = await reservePromotion(subtotalMinor)
+    const amountMinor = promotion?.finalAmountMinor ?? subtotalMinor
+    const baseTotalAmountMinor = toMinorCurrencyAmount(baseTotalAmount, currency)
+    const cashAllocationDiscountMinor = promotion
+      ? bookingType === "single"
+        ? promotion.discountAmountMinor
+        : Math.max(0, promotion.discountAmountMinor - baseTotalAmountMinor)
+      : 0
+    const baseBookingCashAllocations = buildBookingCashAllocations({
       seats: bookingSeatPrices,
       creditFundedSeatCount:
         bookingType === "single"
@@ -737,6 +839,9 @@ export async function POST(
           : creditsPurchased + existingCreditsApplied,
       currency,
     })
+    const bookingCashAllocations = cashAllocationDiscountMinor > 0
+      ? applyDiscountToBookingCashAllocations(baseBookingCashAllocations, cashAllocationDiscountMinor)
+      : baseBookingCashAllocations
     const benefitStartsAt = new Date()
     const benefitExpiresAt =
       (bookingType === "pack" || bookingType === "intro") &&
@@ -754,6 +859,17 @@ export async function POST(
       currency,
       paymentAmountMinor: amountMinor,
       bookingType,
+      ...(promotion
+        ? {
+            pricing: {
+              subtotalMinor,
+              discountAmountMinor: promotion.discountAmountMinor,
+              promotionRedemptionId: promotion.redemptionId,
+              promotionCode: promotion.code,
+              promotionName: promotion.name,
+            },
+          }
+        : {}),
       seats: bookingCashAllocations.map((allocation, index) => ({
         classSessionId: allocation.classSessionId,
         seatNumber: allocation.seatNumber,
@@ -789,7 +905,10 @@ export async function POST(
               creditsPurchased,
               startsAt: benefitStartsAt.toISOString(),
               expiresAt: benefitExpiresAt?.toISOString() || null,
-              amountPaidMajor: baseTotalAmount,
+              amountPaidMajor: toMajorCurrencyAmount(
+                Math.max(0, baseTotalAmountMinor - (promotion?.discountAmountMinor || 0)),
+                currency
+              ),
             },
       renewal:
         bookingType === "pack" && autoRenew
@@ -848,6 +967,10 @@ export async function POST(
           waitlistClaimId: validWaitlistClaimId || "",
           bookingSettlementPlanVersion: String(bookingSettlementPlan.version),
           bookingSettlementPlanHash,
+          promotionRedemptionId: promotion?.redemptionId || "",
+          promotionCode: promotion?.code || "",
+          subtotalMinor: String(subtotalMinor),
+          discountAmountMinor: String(promotion?.discountAmountMinor || 0),
           ...getStripeMetadata(paymentRoute.processor),
           ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
         },
@@ -855,9 +978,12 @@ export async function POST(
       getStripeRequestOptions(runtime)
     )
 
-    const payment = await db.payment.create({
-      data: {
+    const payment = await db.$transaction(async (tx) => {
+      const createdPayment = await tx.payment.create({
+        data: {
         amount: amountMinor,
+        subtotalAmount: subtotalMinor,
+        discountAmount: promotion?.discountAmountMinor || 0,
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
@@ -869,7 +995,22 @@ export async function POST(
         bookingSettlementPlanHash,
         studioId: studio.id,
         clientId: client.id,
-      },
+        },
+      })
+      if (promotion) {
+        const attached = await tx.promotionRedemption.updateMany({
+          where: {
+            id: promotion.redemptionId,
+            studioId: studio.id,
+            clientId: client.id,
+            status: "RESERVED",
+            paymentId: null,
+          },
+          data: { paymentId: createdPayment.id },
+        })
+        if (attached.count !== 1) throw new Error("Discount reservation could not be attached to payment")
+      }
+      return createdPayment
     })
 
     return NextResponse.json({
@@ -888,7 +1029,17 @@ export async function POST(
       autoRenew: bookingType === "pack" ? autoRenew : false,
     })
   } catch (error) {
+    await releasePromotionReservation(promotionRedemptionId).catch((releaseError) => {
+      console.error("Failed to release discount reservation:", releaseError)
+    })
     console.error("Error creating payment intent:", error)
+    const promotionError = promotionErrorResponse(error)
+    if (promotionError) {
+      return NextResponse.json(
+        { error: promotionError.error, code: promotionError.code },
+        { status: promotionError.status }
+      )
+    }
     const message = error instanceof Error ? error.message : "Failed to create payment"
     if (message === "Class is full" || message === "Waitlist claim is no longer available") {
       return NextResponse.json({ error: message }, { status: 400 })

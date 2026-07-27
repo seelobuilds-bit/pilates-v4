@@ -56,6 +56,14 @@ async function resolveTemplateForStudio(studioId: string, templateId: unknown, c
   })
 }
 
+async function resolvePromotionForStudio(studioId: string, promotionId: unknown) {
+  if (typeof promotionId !== "string" || !promotionId.trim()) return null
+  return db.promotion.findFirst({
+    where: { id: promotionId.trim(), studioId, active: true },
+    select: { id: true },
+  })
+}
+
 // GET - Fetch a specific campaign
 export async function GET(
   request: NextRequest,
@@ -84,6 +92,7 @@ export async function GET(
         segment: true,
         location: true,
         template: true,
+        promotion: true,
         messages: {
           take: 100,
           orderBy: { createdAt: "desc" },
@@ -173,6 +182,11 @@ export async function PATCH(
     if (hasTemplateField && body.templateId && !template) {
       return NextResponse.json({ error: "Template was not found" }, { status: 404 })
     }
+    const hasPromotionField = Object.prototype.hasOwnProperty.call(body, "promotionId")
+    const promotion = hasPromotionField ? await resolvePromotionForStudio(studioId, body.promotionId) : null
+    if (hasPromotionField && body.promotionId && !promotion) {
+      return NextResponse.json({ error: "Active discount code was not found" }, { status: 404 })
+    }
 
     const existingCampaign = await db.campaign.findFirst({
       where: { id: campaignId, studioId },
@@ -212,6 +226,7 @@ export async function PATCH(
           segmentId: segments[0]?.id || null,
           locationId: location?.id || null,
           ...(hasTemplateField ? { templateId: template?.id || null } : {}),
+          ...(hasPromotionField ? { promotionId: promotion?.id || null } : {}),
           scheduledAt: parsedScheduledAt,
           status: "DRAFT",
         },
@@ -242,6 +257,7 @@ export async function PATCH(
         segment: true,
         location: true,
         template: true,
+        promotion: true,
       },
     })
 

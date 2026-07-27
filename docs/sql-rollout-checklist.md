@@ -53,7 +53,12 @@ Keep this as the source of truth when rolling recent wave work to production.
 ## Applied to staging on 2026-07-16
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_booking_payment_settlement_plan.sql` - reapplied with the corrected explicit non-null hash check. Both nullable columns were already present; 0 existing Payment rows had an invalid field pair, the constraint was validated, and no payment, booking, client, or credit data was rewritten.
 
+## Applied to staging on 2026-07-27
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_promotions_and_discount_codes.sql` (SHA-256 `96db1a34e54455072edd6279b4f8b8b3a8a821067b6a162a1ec9e095afefc344`) - applied for studio-scoped codes, atomic redemption reservations, campaign promotion linkage, and payment discount audit values. A PostgreSQL 17 custom-format staging backup was captured first at `/tmp/pilates-staging-pre-promotions-20260727.dump` (SHA-256 `e283d1beb696533d7ca973995ddc173cc58dbde3d35dc5a4b0f847d960bee9e8`). No promotion/redemption rows were backfilled.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_campaign_deliveries.sql` (SHA-256 `227715463179544da353ca1f9da06bbca101426e9a402241cd31e5f883d0d704`) - applied the pre-existing missing staging campaign delivery ledger required by the current campaign email worker. The postflight verifier passed all 41 required standalone SQL checks across 139 public tables with 0 RLS gaps and 0 flagged anon/authenticated grants.
+
 ## Pending production rollout
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_promotions_and_discount_codes.sql` - additive promotion definitions, atomic redemption reservations, campaign linkage, and payment subtotal/discount audit fields. Apply only to staging for branch QA; do not apply to production without separate approval and a normal production backup/rollout review.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_backup_stripe_processor.sql` - additive processor pinning plus durable backup-settlement evidence fields. It uses a short lock timeout and defers constraint validation. Apply and verify this before deploying or enabling the standalone backup Stripe processor; leave `STRIPE_BACKUP_ENABLED=false` until the ownership, webhook, and currency smoke tests in `docs/backup-stripe-processor-runbook.md` pass.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_backup_stripe_toggle.sql` - additive, default-off HQ per-studio backup Stripe control. Apply it after the processor-pinning SQL and before deploying the HQ toggle or payment routing that reads `Studio.backupStripeEnabled`.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - do not apply to production until final production rollout approval.
@@ -79,7 +84,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
-2. Confirm every SQL file required by the target commit is already present in the target database, especially `add_multi_stripe_accounts.sql` for multi-Stripe, `add_membership_advance_booking_reservations.sql` for next-period membership credit reservations, `add_client_form_audit_events.sql` for form legal-evidence audit events, `add_demo_feature_visibility_config.sql` for demo-specific feature visibility, and `add_client_marketing_consent.sql` for consent-filtered marketing delivery.
+2. Confirm every SQL file required by the target commit is already present in the target database, especially `add_promotions_and_discount_codes.sql` for promotion checkout and campaign links, `add_multi_stripe_accounts.sql` for multi-Stripe, `add_membership_advance_booking_reservations.sql` for next-period membership credit reservations, `add_client_form_audit_events.sql` for form legal-evidence audit events, `add_demo_feature_visibility_config.sql` for demo-specific feature visibility, and `add_client_marketing_consent.sql` for consent-filtered marketing delivery.
 3. Run `pnpm db:verify:sql-rls` against the staging database again after PR #185 merges to `staging`; run it against production only after explicit production rollout approval.
 4. Re-check homepage demo embed, Growth Academy event registration, review flow, booking timezone rendering, marketing segment targeting, Wave 5 class flows/training, Wave 6 store/commerce, Wave 7 forms/waivers, and social inspiration flows.
 5. Merge `staging` into `main`.
@@ -107,6 +112,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_platform_feature_visibility_config.sql` adds the HQ-wide feature visibility override layer.
 - `add_demo_feature_visibility_config.sql` adds an HQ demo-account-only feature visibility override layer on `PlatformSetting`.
 - `add_client_marketing_consent.sql` adds default-off email/SMS marketing consent fields and indexes on `Client`.
+- `add_promotions_and_discount_codes.sql` adds studio-scoped promotion codes, expiring atomic reservations/redemptions, campaign promotion links, and immutable payment subtotal/discount audit values with RLS and restrictive public grants on the new tables.
 - `add_social_flow_event_platform_event_id.sql` adds deduplication for Instagram/social flow webhook events.
 - `add_multi_stripe_accounts.sql` adds per-location/currency connected accounts, account-scoped client Stripe customers, and stored connected-account IDs on payments/subscriptions for future refunds/cancellations.
 - `add_multi_stripe_accounts_allowed.sql` adds the HQ permission gate for multi-account/multi-currency Stripe access; studios without this flag stay on one Stripe account and one studio currency.

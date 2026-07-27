@@ -31,7 +31,8 @@ import {
   Copy,
   Loader2,
   AlertCircle,
-  Instagram
+  Instagram,
+  Tag
 } from "lucide-react"
 
 interface Automation {
@@ -498,6 +499,10 @@ export default function MarketingPage() {
             <Instagram className="h-4 w-4 mr-2" />
             Social Media
           </TabsTrigger>
+          <TabsTrigger value="promotions" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+            <Tag className="mr-2 h-4 w-4" />
+            Promotions
+          </TabsTrigger>
         </TabsList>
 
         {/* Automations Tab */}
@@ -957,6 +962,17 @@ export default function MarketingPage() {
                   </Button>
                 </Link>
               </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+        <TabsContent value="promotions">
+          <Card className="border-0 shadow-sm">
+            <CardContent className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="font-semibold text-gray-900">Promotions & Discount Codes</h3>
+                <p className="mt-1 text-sm text-gray-500">Create limited codes, share prefilled booking links, and attach offers to campaigns.</p>
+              </div>
+              <Link href="/studio/marketing/promotions"><Button><Tag className="mr-2 h-4 w-4" />Manage promotions</Button></Link>
             </CardContent>
           </Card>
         </TabsContent>

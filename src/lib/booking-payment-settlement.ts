@@ -29,6 +29,7 @@ import {
   upsertClientPackAutoRenewPlan,
   upsertClientRecurringBookingPlan,
 } from "./client-booking-plans"
+import { redeemPromotionForPayment } from "./promotions"
 
 const COMMITTED_REFUND_STATUSES = [
   "REQUESTING",
@@ -79,6 +80,14 @@ export type BookingSettlementRenewal =
       nextChargeAt: string | null
     }
 
+export type BookingSettlementPricing = {
+  subtotalMinor: number
+  discountAmountMinor: number
+  promotionRedemptionId: string
+  promotionCode: string
+  promotionName: string
+}
+
 export type BookingSettlementPlanV1 = {
   version: typeof BOOKING_SETTLEMENT_PLAN_VERSION
   studioId: string
@@ -87,6 +96,7 @@ export type BookingSettlementPlanV1 = {
   currency: string
   paymentAmountMinor: number
   bookingType: BookingSettlementBookingType
+  pricing?: BookingSettlementPricing
   seats: BookingSettlementSeat[]
   waitlistClaimId: string | null
   introEligibilityRequired: boolean
@@ -194,6 +204,31 @@ export function parseBookingSettlementPlan(value: unknown): BookingSettlementPla
     record.paymentAmountMinor,
     "paymentAmountMinor"
   )
+  let pricing: BookingSettlementPricing | undefined
+  if (record.pricing !== null && record.pricing !== undefined) {
+    if (typeof record.pricing !== "object" || Array.isArray(record.pricing)) {
+      throw new Error("Booking settlement pricing is invalid")
+    }
+    const rawPricing = record.pricing as Record<string, unknown>
+    const subtotalMinor = requirePositiveInteger(rawPricing.subtotalMinor, "pricing.subtotalMinor")
+    const discountAmountMinor = requirePositiveInteger(
+      rawPricing.discountAmountMinor,
+      "pricing.discountAmountMinor"
+    )
+    if (discountAmountMinor >= subtotalMinor || subtotalMinor - discountAmountMinor !== paymentAmountMinor) {
+      throw new Error("Booking settlement promotion pricing does not match the payment amount")
+    }
+    pricing = {
+      subtotalMinor,
+      discountAmountMinor,
+      promotionRedemptionId: requireString(
+        rawPricing.promotionRedemptionId,
+        "pricing.promotionRedemptionId"
+      ),
+      promotionCode: requireString(rawPricing.promotionCode, "pricing.promotionCode"),
+      promotionName: requireString(rawPricing.promotionName, "pricing.promotionName"),
+    }
+  }
   if (!Array.isArray(record.seats) || record.seats.length === 0 || record.seats.length > 120) {
     throw new Error("Booking settlement plan must contain between 1 and 120 seats")
   }
@@ -377,6 +412,7 @@ export function parseBookingSettlementPlan(value: unknown): BookingSettlementPla
     currency,
     paymentAmountMinor,
     bookingType: bookingType as BookingSettlementBookingType,
+    ...(pricing ? { pricing } : {}),
     seats,
     waitlistClaimId,
     introEligibilityRequired: record.introEligibilityRequired === true,
@@ -1380,6 +1416,8 @@ export async function finalizeBookingPaymentSettlement(input: {
           data: { status: "CLAIMED", expiresAt: null },
         })
       }
+
+      await redeemPromotionForPayment(tx, payment.id)
 
       return {
         kind: "BOOKED",

@@ -4,6 +4,8 @@ import type React from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { BookingPlanSelector } from "@/components/booking/booking-plan-selector"
 import type {
   BookingFlowMode,
@@ -19,7 +21,7 @@ import {
   calculateSingleBookingPrice,
   calculateSubscriptionSavingPercent,
 } from "@/lib/booking-flow-savings"
-import { Check, CreditCard, Minus, Plus, RefreshCw, Sparkles } from "lucide-react"
+import { Check, CreditCard, Minus, Plus, RefreshCw, Sparkles, Tag, X } from "lucide-react"
 
 type ChooseArgs = {
   mode: BookingFlowMode
@@ -31,6 +33,21 @@ type PricingBreakdownItem = {
   label: string
   detail?: string
   amount?: string
+}
+
+type PromotionCheckout = {
+  code: string
+  onCodeChange: (code: string) => void
+  onApply: () => void
+  onRemove: () => void
+  loading: boolean
+  error?: string | null
+  applied?: {
+    code: string
+    name: string
+    discountAmount: string
+  } | null
+  disabled?: boolean
 }
 
 export function BookingCheckoutPanel({
@@ -69,6 +86,7 @@ export function BookingCheckoutPanel({
   reservedClassCount,
   getTotalPrice,
   pricingBreakdown,
+  promotion,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -105,6 +123,7 @@ export function BookingCheckoutPanel({
   reservedClassCount?: number
   getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
   pricingBreakdown?: PricingBreakdownItem[]
+  promotion?: PromotionCheckout
 }) {
   const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow })
   const selectedSubscriptionSaving = selectedSubscriptionOffer
@@ -415,6 +434,24 @@ export function BookingCheckoutPanel({
                     {item.amount ? <span className="shrink-0 font-medium text-gray-900">{item.amount}</span> : null}
                   </div>
                 ))}
+              </div>
+            ) : null}
+            {promotion ? (
+              <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-3">
+                <div className="flex items-center gap-2 text-sm font-medium text-gray-900"><Tag className="h-4 w-4" />Discount code</div>
+                {promotion.applied ? (
+                  <div className="flex items-center justify-between gap-3 rounded-lg bg-emerald-50 px-3 py-2">
+                    <div className="min-w-0"><p className="font-mono text-sm font-semibold text-emerald-800">{promotion.applied.code}</p><p className="truncate text-xs text-emerald-700">{promotion.applied.name}</p></div>
+                    <div className="flex items-center gap-2"><span className="text-sm font-semibold text-emerald-800">−{promotion.applied.discountAmount}</span><button type="button" onClick={promotion.onRemove} aria-label="Remove discount code" className="rounded p-1 text-emerald-800 hover:bg-emerald-100"><X className="h-4 w-4" /></button></div>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <Input value={promotion.code} disabled={promotion.disabled || promotion.loading} onChange={(event) => promotion.onCodeChange(event.target.value.toUpperCase().replace(/\s/g, ""))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); promotion.onApply() } }} placeholder="WELCOME20" />
+                    <Button type="button" variant="outline" disabled={promotion.disabled || promotion.loading || promotion.code.trim().length < 3} onClick={promotion.onApply}>{promotion.loading ? "Checking…" : "Apply"}</Button>
+                  </div>
+                )}
+                {promotion.error ? <p className="text-xs text-red-600">{promotion.error}</p> : null}
+                {promotion.disabled ? <p className="text-xs text-gray-500">Discount codes are not available for gift purchases.</p> : null}
               </div>
             ) : null}
             <div className="flex justify-between border-t pt-2">

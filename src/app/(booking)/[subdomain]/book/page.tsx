@@ -29,6 +29,7 @@ import {
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
+import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import type { GiftCreditConfig } from "@/lib/gift-credit-config"
 import { MAX_SINGLE_CREDIT_PURCHASE_QUANTITY } from "@/lib/credit-purchase-quantity"
@@ -51,6 +52,11 @@ function normalizeTrackingCode(value: string | null) {
   const trimmed = value.trim()
   if (!TRACKING_CODE_PATTERN.test(trimmed)) return null
   return trimmed
+}
+
+function normalizePromotionCodeFromQuery(value: string | null) {
+  const code = (value || "").trim().toUpperCase()
+  return /^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code) ? code : ""
 }
 
 function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
@@ -696,6 +702,14 @@ interface BookingDetails {
 type BookingView = "guided" | "schedule"
 type CheckoutIntent = "booking" | "credits"
 
+type AppliedPromotion = {
+  promotionId: string
+  name: string
+  code: string
+  discountAmountMinor: number
+  finalAmountMinor: number
+}
+
 function resolveSlotTimeZone(slot: TimeSlot | null, studioTimeZone?: string | null) {
   if (!slot) return studioTimeZone || "UTC"
   return resolveLocationTimeZone({
@@ -728,6 +742,7 @@ export default function BookingPage() {
   const waitlistClaimIdFromUrl = searchParams.get("claim")
   const queryFontParam = searchParams.get("font")
   const trackingCodeFromUrl = normalizeTrackingCode(searchParams.get("sf_track"))
+  const promotionCodeFromUrl = normalizePromotionCodeFromQuery(searchParams.get("promo"))
 
   const [step, setStep] = useState<Step>("location")
   const [bookingView, setBookingView] = useState<BookingView>("guided")
@@ -861,12 +876,24 @@ export default function BookingPage() {
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
   const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
   const [paymentIntentRetryKey, setPaymentIntentRetryKey] = useState(0)
+  const [promotionCode, setPromotionCode] = useState(promotionCodeFromUrl)
+  const [appliedPromotion, setAppliedPromotion] = useState<AppliedPromotion | null>(null)
+  const [promotionLoading, setPromotionLoading] = useState(false)
+  const [promotionError, setPromotionError] = useState<string | null>(null)
+  const promotionAttemptIdRef = useRef("")
+  const promotionAutoApplyKeyRef = useRef("")
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const [bookingFontFamily, setBookingFontFamily] = useState(resolveEmbedFontFamily("inter"))
   const [bookingFontHref, setBookingFontHref] = useState<string | null>(null)
   const activeTrackingCode = trackingCodeFromUrl || storedTrackingCode
   const selectedPaymentLocationId = selectedSlot?.location.id || selectedLocation?.id || null
   const selectedDisplayCurrency = resolveDisplayCurrency(studioData, selectedPaymentLocationId)
+
+  useEffect(() => {
+    if (!promotionCodeFromUrl) return
+    setPromotionCode(promotionCodeFromUrl)
+    promotionAutoApplyKeyRef.current = ""
+  }, [promotionCodeFromUrl])
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -1574,6 +1601,96 @@ export default function BookingPage() {
     }
   }
 
+  function resetPaymentIntentForPromotionChange() {
+    setClientSecret(null)
+    setStripePublishableKey(null)
+    setPaymentId(null)
+    setConnectedAccountId(null)
+    setPaymentCurrency(null)
+    setSavedPaymentMethod(null)
+    setPaymentError(null)
+    setPaymentIntentRequested(false)
+  }
+
+  async function handleApplyPromotion(codeOverride?: string) {
+    const code = normalizePromotionCodeFromQuery(codeOverride ?? promotionCode)
+    if (!code) {
+      setPromotionError("Enter a valid discount code.")
+      return
+    }
+    if (!client) {
+      setPromotionError("Sign in before applying a discount code.")
+      return
+    }
+    if (checkoutIntent === "credits" && purchaseFor === "gift") {
+      setPromotionError("Discount codes are not available for gift purchases.")
+      return
+    }
+    if (checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit) {
+      setPromotionError("Turn off class credits before applying a discount code.")
+      return
+    }
+    const locationId = selectedSlot?.location.id || selectedLocation?.id
+    const classTypeId = selectedSlot?.classType.id || selectedClass?.id
+    const subtotalMinor = toMinorCurrencyAmount(calculatePrice(), selectedDisplayCurrency)
+    if (!locationId || !classTypeId || subtotalMinor <= 0) {
+      setPromotionError("Complete the checkout selection before applying a discount.")
+      return
+    }
+
+    setPromotionLoading(true)
+    setPromotionError(null)
+    try {
+      const response = await fetch(`/api/booking/${subdomain}/promotions/validate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...getStoredClientAuthHeaders(subdomain),
+        },
+        body: JSON.stringify({
+          code,
+          bookingType,
+          locationId,
+          classTypeId,
+          currency: selectedDisplayCurrency,
+          subtotalMinor,
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data?.promotion) {
+        throw new Error(data?.error || "This discount code could not be applied.")
+      }
+      const promotion = data.promotion as AppliedPromotion
+      if (
+        typeof promotion.promotionId !== "string" ||
+        typeof promotion.code !== "string" ||
+        !Number.isSafeInteger(promotion.discountAmountMinor) ||
+        !Number.isSafeInteger(promotion.finalAmountMinor)
+      ) {
+        throw new Error("The discount response was invalid. Please try again.")
+      }
+      setPromotionCode(promotion.code)
+      setAppliedPromotion(promotion)
+      promotionAttemptIdRef.current = globalThis.crypto?.randomUUID?.().replace(/-/g, "") ||
+        `${Date.now()}${Math.random().toString(36).slice(2)}`
+      resetPaymentIntentForPromotionChange()
+    } catch (error) {
+      setAppliedPromotion(null)
+      promotionAttemptIdRef.current = ""
+      setPromotionError(error instanceof Error ? error.message : "This discount code could not be applied.")
+    } finally {
+      setPromotionLoading(false)
+    }
+  }
+
+  function handleRemovePromotion() {
+    setAppliedPromotion(null)
+    setPromotionError(null)
+    promotionAttemptIdRef.current = ""
+    promotionAutoApplyKeyRef.current = ""
+    resetPaymentIntentForPromotionChange()
+  }
+
   // Create PaymentIntent when user is logged in and on checkout step with Stripe enabled
   useEffect(() => {
     async function createPaymentIntent() {
@@ -1632,6 +1749,8 @@ export default function BookingPage() {
                   creditQuantity: bookingType === "single" ? creditQuantity : undefined,
                   purchaseFor: isGiftPurchase ? "gift" : "self",
                   giftRecipient: isGiftPurchase ? giftRecipient : undefined,
+                  promotionCode: appliedPromotion?.code,
+                  promotionAttemptId: appliedPromotion ? promotionAttemptIdRef.current : undefined,
                 }
               : {
                   classSessionId: selectedSlot!.id,
@@ -1652,6 +1771,8 @@ export default function BookingPage() {
                       : null,
                   waitlistClaimId: waitlistClaim?.id,
                   quantity: selectedScheduleSlots.length > 0 ? 1 : seatQuantity,
+                  promotionCode: appliedPromotion?.code,
+                  promotionAttemptId: appliedPromotion ? promotionAttemptIdRef.current : undefined,
                 }
           )
           }
@@ -1705,6 +1826,7 @@ export default function BookingPage() {
     seatQuantity,
     creditQuantity,
     selectedScheduleQuantities,
+    appliedPromotion?.code,
   ])
 
   useEffect(() => {
@@ -1717,7 +1839,33 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
+    setAppliedPromotion(null)
+    setPromotionError(null)
+    promotionAttemptIdRef.current = ""
   }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, purchaseFor, giftRecipient.firstName, giftRecipient.lastName, giftRecipient.email, giftRecipient.message, selectedSlot?.id, selectedScheduleSlots.map((slot) => slot.id).join("|"), JSON.stringify(selectedScheduleQuantities), selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity, creditQuantity])
+
+  useEffect(() => {
+    if (!appliedPromotion || checkoutIntent !== "booking" || bookingType !== "single" || !effectiveUseCredit) return
+    setAppliedPromotion(null)
+    setPromotionError(null)
+    promotionAttemptIdRef.current = ""
+    promotionAutoApplyKeyRef.current = ""
+    resetPaymentIntentForPromotionChange()
+  }, [appliedPromotion, bookingType, checkoutIntent, effectiveUseCredit])
+
+  useEffect(() => {
+    if (!promotionCodeFromUrl || !client || step !== "checkout" || appliedPromotion || promotionLoading) return
+    if (checkoutIntent === "credits" && purchaseFor === "gift") return
+    if (checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit) return
+    const locationId = selectedSlot?.location.id || selectedLocation?.id
+    const classTypeId = selectedSlot?.classType.id || selectedClass?.id
+    const subtotalMinor = toMinorCurrencyAmount(calculatePrice(), selectedDisplayCurrency)
+    if (!locationId || !classTypeId || subtotalMinor <= 0) return
+    const autoApplyKey = [client.id, checkoutIntent, bookingType, locationId, classTypeId, subtotalMinor, promotionCodeFromUrl].join(":")
+    if (promotionAutoApplyKeyRef.current === autoApplyKey) return
+    promotionAutoApplyKeyRef.current = autoApplyKey
+    void handleApplyPromotion(promotionCodeFromUrl)
+  }, [promotionCodeFromUrl, client?.id, step, checkoutIntent, purchaseFor, bookingType, selectedSlot?.id, selectedLocation?.id, selectedClass?.id, selectedScheduleSlots, selectedScheduleQuantities, seatQuantity, creditQuantity, selectedOfferId, packSize, autoRenew, useCredit, effectiveUseCredit, selectedDisplayCurrency, appliedPromotion, promotionLoading])
 
   // Handle successful payment completion
   function handlePaymentSuccess(bookingData: BookingDetails) {
@@ -2446,6 +2594,12 @@ export default function BookingPage() {
     bookingType === "single" && canUseAnyMembershipCredit
   const existingCreditsAppliedForCheckout = getExistingCreditsAppliedForCheckout(bookingType, selectedBookingOffer?.id, packSize)
   const totalPrice = calculatePrice()
+  const displayedPromotion = checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit
+    ? null
+    : appliedPromotion
+  const discountedTotalPrice = displayedPromotion
+    ? toMajorCurrencyAmount(displayedPromotion.finalAmountMinor, selectedDisplayCurrency)
+    : totalPrice
   const scheduleDateOptions = visibleDates
   const bookingFlowSettings = studioData.bookingFlowConfig?.normal
   const publicViewToggleEnabled = bookingFlowSettings?.publicViewToggleEnabled !== false
@@ -2945,8 +3099,14 @@ export default function BookingPage() {
                     ? `Total (${selectedPackOffer?.packSize ?? packSize} classes)`
                     : "Total"
               }
-              totalPrice={formatPrice(totalPrice)}
-              comparePrice={bookingType === "recurring" ? formatPrice(selectedClass?.price ?? 0) : null}
+              totalPrice={formatPrice(discountedTotalPrice)}
+              comparePrice={
+                displayedPromotion
+                  ? formatPrice(totalPrice)
+                  : bookingType === "recurring"
+                    ? formatPrice(selectedClass?.price ?? 0)
+                    : null
+              }
               useCreditNote={
                 !isCreditCheckout && bookingType === "single" && effectiveUseCredit
                   ? selectedFutureMembershipPlan
@@ -2965,6 +3125,27 @@ export default function BookingPage() {
               reservedClassCount={isMultiClassCheckout ? bookedClassCount : seatQuantity}
               getTotalPrice={(mode, offerId, nextPackSize) => calculateCheckoutPriceFor(mode, offerId, nextPackSize)}
               pricingBreakdown={getCheckoutPricingBreakdown()}
+              promotion={checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit ? undefined : {
+                code: promotionCode,
+                onCodeChange: (code) => {
+                  setPromotionCode(code)
+                  setPromotionError(null)
+                },
+                onApply: () => void handleApplyPromotion(),
+                onRemove: handleRemovePromotion,
+                loading: promotionLoading,
+                error: promotionError,
+                applied: displayedPromotion
+                  ? {
+                      code: displayedPromotion.code,
+                      name: displayedPromotion.name,
+                      discountAmount: formatPrice(
+                        toMajorCurrencyAmount(displayedPromotion.discountAmountMinor, selectedDisplayCurrency)
+                      ),
+                    }
+                  : null,
+                disabled: isGiftPurchase,
+              }}
             />
 
             <BookingAddOnsPanel
@@ -3201,7 +3382,7 @@ export default function BookingPage() {
                           subdomain={subdomain}
                           paymentId={paymentId!}
                           trackingCode={activeTrackingCode}
-                          amount={calculatePrice()}
+                          amount={discountedTotalPrice}
                           onSuccess={handlePaymentSuccess}
                           selectedSlot={selectedSlot}
                           selectedClass={selectedClass}

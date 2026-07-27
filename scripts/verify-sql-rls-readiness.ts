@@ -493,6 +493,25 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "index", name: "Client_studioId_marketingSmsOptIn_isActive_idx" },
     ],
   },
+  {
+    sqlFile: "prisma/sql/add_promotions_and_discount_codes.sql",
+    probes: [
+      { kind: "enum", name: "PromotionDiscountType" },
+      { kind: "enum", name: "PromotionPurchaseType" },
+      { kind: "enum", name: "PromotionRedemptionStatus" },
+      { kind: "table", table: "Promotion" },
+      { kind: "table", table: "PromotionRedemption" },
+      { kind: "column", table: "Campaign", column: "promotionId" },
+      { kind: "column", table: "Payment", column: "subtotalAmount" },
+      { kind: "column", table: "Payment", column: "discountAmount" },
+      { kind: "index", name: "Promotion_studioId_normalizedCode_key" },
+      { kind: "index", name: "PromotionRedemption_reservationKey_key" },
+      { kind: "index", name: "PromotionRedemption_paymentId_key" },
+      { kind: "constraint", name: "Promotion_discount_shape_check" },
+      { kind: "constraint", name: "PromotionRedemption_paymentId_fkey" },
+      { kind: "constraint", name: "Campaign_promotionId_fkey" },
+    ],
+  },
 ]
 
 const flaggedGrantTables = [
@@ -515,6 +534,8 @@ const flaggedGrantTables = [
   "ClientCreditLedger",
   "PaymentRefund",
   "CampaignDelivery",
+  "Promotion",
+  "PromotionRedemption",
 ]
 
 function describeProbe(probe: Probe) {

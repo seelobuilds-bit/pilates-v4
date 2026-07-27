@@ -3,6 +3,8 @@ import { sendEmail, sendSMS } from "@/lib/communications"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { renderMarketingPreviewVariables } from "@/lib/marketing-message-preview"
 import { getSession } from "@/lib/session"
+import { db } from "@/lib/db"
+import { buildCampaignPromotionBookingLink } from "@/lib/marketing/campaign-template"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -35,6 +37,7 @@ export async function POST(request: NextRequest) {
     const subject = typeof body.subject === "string" ? body.subject.trim() : ""
     const messageBody = typeof body.body === "string" ? body.body.trim() : ""
     const htmlBody = typeof body.htmlBody === "string" && body.htmlBody.trim() ? body.htmlBody : null
+    const promotionId = typeof body.promotionId === "string" ? body.promotionId.trim() : ""
 
     if (channel !== "EMAIL" && channel !== "SMS") {
       return NextResponse.json({ error: "Channel must be EMAIL or SMS" }, { status: 400 })
@@ -48,15 +51,41 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Subject and message content are required before sending a test" }, { status: 400 })
     }
 
-    const renderedBody = renderMarketingPreviewVariables(messageBody)
+    let promotionVariables: Record<string, string> = {}
+    if (promotionId) {
+      const [promotion, studio] = await Promise.all([
+        db.promotion.findFirst({
+          where: { id: promotionId, studioId, active: true },
+          select: { code: true },
+        }),
+        db.studio.findUnique({
+          where: { id: studioId },
+          select: { subdomain: true },
+        }),
+      ])
+      if (!promotion || !studio) {
+        return NextResponse.json({ error: "Active discount code was not found" }, { status: 404 })
+      }
+      const baseUrl = process.env.NEXTAUTH_URL?.trim() || "https://www.thecurrent.app"
+      promotionVariables = {
+        promoCode: promotion.code,
+        promoBookingLink: buildCampaignPromotionBookingLink({
+          baseUrl,
+          subdomain: studio.subdomain,
+          code: promotion.code,
+        }),
+      }
+    }
+
+    const renderedBody = renderMarketingPreviewVariables(messageBody, promotionVariables)
 
     if (channel === "EMAIL") {
-      const renderedSubject = `[Test] ${renderMarketingPreviewVariables(subject)}`
+      const renderedSubject = `[Test] ${renderMarketingPreviewVariables(subject, promotionVariables)}`
       const result = await sendEmail(studioId, {
         to,
         subject: renderedSubject,
         body: renderedBody,
-        htmlBody: htmlBody ? renderMarketingPreviewVariables(htmlBody) : undefined,
+        htmlBody: htmlBody ? renderMarketingPreviewVariables(htmlBody, promotionVariables) : undefined,
       })
 
       if (!result.success) {

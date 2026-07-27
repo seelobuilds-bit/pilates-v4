@@ -152,6 +152,8 @@ model Studio {
   clientCreditGrants           ClientCreditGrant[]
   waitlists                    Waitlist[]
   clientBookingPlans           ClientBookingPlan[]
+  promotions                   Promotion[]
+  promotionRedemptions         PromotionRedemption[]
   giftPurchases                GiftPurchase[]
   giftPurchaseEvents           GiftPurchaseEvent[]
 
@@ -647,10 +649,101 @@ model Campaign {
   templateId String?
   template   MessageTemplate? @relation(fields: [templateId], references: [id])
 
+  promotionId String?
+  promotion   Promotion? @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+
   messages   Message[]
   deliveries CampaignDelivery[]
 
   @@index([studioId, status])
+  @@index([promotionId])
+}
+
+enum PromotionDiscountType {
+  PERCENT_OFF
+  AMOUNT_OFF
+}
+
+enum PromotionPurchaseType {
+  SINGLE
+  INTRO
+  PACK
+  MEMBERSHIP
+}
+
+enum PromotionRedemptionStatus {
+  RESERVED
+  REDEEMED
+  RELEASED
+  EXPIRED
+}
+
+model Promotion {
+  id                      String                  @id @default(cuid())
+  name                    String
+  code                    String
+  normalizedCode          String
+  description             String?
+  discountType            PromotionDiscountType
+  percentOff              Float?
+  amountOffMinor          Int?
+  currency                String?
+  minimumSubtotalMinor    Int?
+  active                  Boolean                 @default(true)
+  startsAt                DateTime?
+  endsAt                  DateTime?
+  maxRedemptions          Int?
+  maxRedemptionsPerClient Int                     @default(1)
+  newClientsOnly          Boolean                 @default(false)
+  appliesTo               PromotionPurchaseType[] @default([SINGLE, INTRO, PACK, MEMBERSHIP])
+  locationIds             String[]                @default([])
+  classTypeIds            String[]                @default([])
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  campaigns   Campaign[]
+  redemptions PromotionRedemption[]
+
+  @@unique([studioId, normalizedCode])
+  @@index([studioId, active, startsAt, endsAt])
+}
+
+model PromotionRedemption {
+  id                   String                    @id @default(cuid())
+  status               PromotionRedemptionStatus @default(RESERVED)
+  reservationKey       String                    @unique
+  codeSnapshot         String
+  nameSnapshot         String
+  bookingType          String
+  subtotalMinor        Int
+  discountAmountMinor  Int
+  currency             String
+  reservedAt           DateTime                  @default(now())
+  reservationExpiresAt DateTime
+  redeemedAt           DateTime?
+  releasedAt           DateTime?
+  metadata             Json?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+
+  promotionId String
+  promotion   Promotion @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  paymentId String?  @unique
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([promotionId, status, reservationExpiresAt])
+  @@index([promotionId, clientId, status])
+  @@index([studioId, createdAt])
 }
 
 model CampaignDelivery {
@@ -1294,8 +1387,9 @@ model Client {
   formRequests    ClientFormRequest[]
 
   // Waitlist entries
-  waitlists    Waitlist[]
-  bookingPlans ClientBookingPlan[]
+  waitlists            Waitlist[]
+  bookingPlans         ClientBookingPlan[]
+  promotionRedemptions PromotionRedemption[]
 
   // Mobile push devices
   mobilePushDevices MobilePushDevice[]
@@ -1743,6 +1837,8 @@ model Payment {
   description    String?
   receiptUrl     String?
   failureMessage String?
+  subtotalAmount Float?
+  discountAmount Float?
 
   // Immutable seat-level cash allocation captured before Stripe confirmation.
   // This prevents averaged multi-seat/pack totals from being refunded per seat.
@@ -1783,12 +1879,13 @@ model Payment {
   initiatedByUserId String?
   initiatedByUser   User?   @relation("PaymentInitiator", fields: [initiatedByUserId], references: [id], onDelete: SetNull)
 
-  bookings     Booking[]
-  merchOrder   MerchOrder?
-  creditLedger ClientCreditLedger[]
-  creditGrants ClientCreditGrant[]
-  refunds      PaymentRefund[]
-  giftPurchase GiftPurchase?
+  bookings            Booking[]
+  merchOrder          MerchOrder?
+  creditLedger        ClientCreditLedger[]
+  creditGrants        ClientCreditGrant[]
+  refunds             PaymentRefund[]
+  promotionRedemption PromotionRedemption?
+  giftPurchase        GiftPurchase?
 
   @@index([studioId, createdAt])
   @@index([studioId, currency, createdAt])

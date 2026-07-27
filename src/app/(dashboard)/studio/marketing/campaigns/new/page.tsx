@@ -33,7 +33,8 @@ import {
   FileText,
   Check,
   MapPin,
-  Loader2
+  Loader2,
+  Tag
 } from "lucide-react"
 
 interface Template {
@@ -61,6 +62,17 @@ interface SegmentOption {
   name: string
   description?: string | null
   clientCount: number
+}
+
+interface PromotionOption {
+  id: string
+  name: string
+  code: string
+  active: boolean
+  discountType: "PERCENT_OFF" | "AMOUNT_OFF"
+  percentOff?: number | null
+  amountOffMinor?: number | null
+  currency?: string | null
 }
 
 type StudioSettingsResponse = {
@@ -96,6 +108,7 @@ export default function NewCampaignPage() {
   const [locations, setLocations] = useState<Location[]>([])
   const [segments, setSegments] = useState<SegmentOption[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
+  const [promotions, setPromotions] = useState<PromotionOption[]>([])
   const [allClientCount, setAllClientCount] = useState(0)
   const [studioBranding, setStudioBranding] = useState<MarketingPreviewBranding | null>(null)
   const [testRecipient, setTestRecipient] = useState("")
@@ -107,6 +120,7 @@ export default function NewCampaignPage() {
     type: "" as "" | "email" | "sms" | "both",
     targetAudienceIds: preselectedSegment ? [preselectedSegment] : ([] as string[]),
     targetLocation: "all",
+    promotionId: "",
     emailSubject: "",
     emailPreheader: "",
     emailBody: "",
@@ -121,12 +135,13 @@ export default function NewCampaignPage() {
   useEffect(() => {
     async function fetchDependencies() {
       try {
-        const [locationsRes, segmentsRes, clientsRes, settingsRes, templatesRes] = await Promise.all([
+        const [locationsRes, segmentsRes, clientsRes, settingsRes, templatesRes, promotionsRes] = await Promise.all([
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
           fetch("/api/studio/clients"),
           fetch("/api/studio/settings"),
           fetch("/api/studio/message-templates"),
+          fetch("/api/studio/promotions"),
         ])
 
         if (locationsRes.ok) {
@@ -168,6 +183,10 @@ export default function NewCampaignPage() {
         if (templatesRes.ok) {
           const data = await templatesRes.json()
           setTemplates(data.templates || [])
+        }
+        if (promotionsRes.ok) {
+          const data = await promotionsRes.json()
+          setPromotions((data.promotions || []).filter((promotion: PromotionOption) => promotion.active))
         }
       } catch (error) {
         console.error("Failed to fetch campaign dependencies:", error)
@@ -275,6 +294,7 @@ export default function NewCampaignPage() {
             segmentIds: campaign.targetAudienceIds,
             locationId: campaign.targetLocation === "all" ? null : campaign.targetLocation,
             templateId: payload.templateId || null,
+            promotionId: campaign.promotionId || null,
             scheduledAt,
           }),
         })
@@ -354,11 +374,13 @@ export default function NewCampaignPage() {
                     body: campaign.emailBody,
                     branding: studioBranding,
                   }),
+            promotionId: campaign.promotionId || null,
           }
         : {
             channel,
             to: recipient,
             body: campaign.smsBody,
+            promotionId: campaign.promotionId || null,
           }
 
     setTestSending(channel)
@@ -438,6 +460,14 @@ export default function NewCampaignPage() {
           (variable) => variable !== "{locationName}" && variable !== "{locationAddress}"
         )
       : CAMPAIGN_COMPOSER_VARIABLES
+  const visibleCampaignComposerVariables = campaign.promotionId
+    ? campaignComposerVariables
+    : campaignComposerVariables.filter(
+        (variable) => variable !== "{promoCode}" && variable !== "{promoBookingLink}"
+      )
+  const campaignComposerUrlVariables = campaign.promotionId
+    ? CAMPAIGN_COMPOSER_URL_VARIABLES
+    : CAMPAIGN_COMPOSER_URL_VARIABLES.filter((variable) => variable !== "{promoBookingLink}")
 
   const handleToggleAudience = (audienceId: string) => {
     setCampaign((current) => ({
@@ -640,6 +670,16 @@ export default function NewCampaignPage() {
         {/* Step 3: Content */}
         {step === 3 && (
           <div className="space-y-6">
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-5 sm:p-6">
+                <div className="mb-3 flex items-center gap-2"><Tag className="h-5 w-5 text-violet-600" /><h2 className="font-semibold text-gray-900">Campaign promotion</h2></div>
+                <p className="mb-3 text-sm text-gray-500">Optional. Selecting a code enables <code>{"{promoCode}"}</code> and <code>{"{promoBookingLink}"}</code> in email and SMS.</p>
+                <select className="h-10 w-full rounded-md border border-gray-200 bg-white px-3 text-sm md:max-w-lg" value={campaign.promotionId} onChange={(event) => setCampaign({ ...campaign, promotionId: event.target.value })}>
+                  <option value="">No discount code</option>
+                  {promotions.map((promotion) => <option key={promotion.id} value={promotion.id}>{promotion.code} — {promotion.name}</option>)}
+                </select>
+              </CardContent>
+            </Card>
             {/* Email Content */}
             {(campaign.type === "email" || campaign.type === "both") && (
               <Card className="border-0 shadow-sm">
@@ -683,8 +723,8 @@ export default function NewCampaignPage() {
 
                   <MarketingMessageComposer
                     channel="EMAIL"
-                    availableVariables={campaignComposerVariables}
-                    availableUrlVariables={CAMPAIGN_COMPOSER_URL_VARIABLES}
+                    availableVariables={visibleCampaignComposerVariables}
+                    availableUrlVariables={campaignComposerUrlVariables}
                     availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     subject={campaign.emailSubject}
                     preheader={campaign.emailPreheader}
@@ -761,7 +801,7 @@ export default function NewCampaignPage() {
 
                   <MarketingMessageComposer
                     channel="SMS"
-                    availableVariables={campaignComposerVariables}
+                    availableVariables={visibleCampaignComposerVariables}
                     body={campaign.smsBody}
                     onBodyChange={(value) => {
                       setCampaign((current) => ({ ...current, smsBody: value }))

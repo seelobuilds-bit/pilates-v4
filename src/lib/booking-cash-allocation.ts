@@ -44,6 +44,44 @@ export function buildBookingCashAllocations(input: {
   }))
 }
 
+export function applyDiscountToBookingCashAllocations(
+  allocations: readonly BookingCashAllocation[],
+  discountAmountMinor: number
+) {
+  if (!Number.isSafeInteger(discountAmountMinor) || discountAmountMinor < 0) {
+    throw new Error("Booking discount allocation must be a non-negative minor-unit integer")
+  }
+  if (discountAmountMinor === 0) return allocations.map((entry) => ({ ...entry }))
+
+  const cashTotal = allocations.reduce((sum, entry) => sum + requireSafeMinorAmount(entry.amountMinor), 0)
+  if (discountAmountMinor > cashTotal) {
+    throw new Error("Booking discount exceeds the allocated cash total")
+  }
+  if (discountAmountMinor === cashTotal) {
+    return allocations.map((entry) => ({ ...entry, amountMinor: 0 }))
+  }
+  const targetTotal = cashTotal - discountAmountMinor
+  const weighted = allocations.map((entry, index) => {
+    const exactNumerator = entry.amountMinor * targetTotal
+    return {
+      index,
+      floor: Math.floor(exactNumerator / cashTotal),
+      remainder: exactNumerator % cashTotal,
+    }
+  })
+  let remaining = targetTotal - weighted.reduce((sum, entry) => sum + entry.floor, 0)
+  const priority = [...weighted].sort((left, right) =>
+    right.remainder - left.remainder || left.index - right.index
+  )
+  const extras = new Set(priority.slice(0, remaining).map((entry) => entry.index))
+  remaining = 0
+
+  return allocations.map((entry, index) => ({
+    ...entry,
+    amountMinor: weighted[index].floor + (extras.has(index) ? 1 : 0),
+  }))
+}
+
 export function parseBookingCashAllocations(value: unknown) {
   if (!Array.isArray(value)) return null
 

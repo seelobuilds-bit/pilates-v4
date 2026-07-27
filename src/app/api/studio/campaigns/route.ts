@@ -47,6 +47,14 @@ async function resolveTemplateForStudio(studioId: string, templateId: unknown, c
   })
 }
 
+async function resolvePromotionForStudio(studioId: string, promotionId: unknown) {
+  if (typeof promotionId !== "string" || !promotionId.trim()) return null
+  return db.promotion.findFirst({
+    where: { id: promotionId.trim(), studioId, active: true },
+    select: { id: true, code: true, name: true, startsAt: true, endsAt: true },
+  })
+}
+
 // GET - Fetch all campaigns for the studio
 export async function GET() {
   try {
@@ -80,6 +88,7 @@ export async function GET() {
         template: {
           select: { id: true, name: true },
         },
+        promotion: { select: { id: true, name: true, code: true, active: true } },
         _count: {
           select: { messages: true },
         },
@@ -131,6 +140,7 @@ export async function POST(request: NextRequest) {
       segmentIds,
       locationId,
       templateId,
+      promotionId,
       scheduledAt,
     } = requestBody as Record<string, unknown>
 
@@ -177,6 +187,17 @@ export async function POST(request: NextRequest) {
     if (templateId && !template) {
       return NextResponse.json({ error: "Template was not found" }, { status: 404 })
     }
+    const promotion = await resolvePromotionForStudio(studioId, promotionId)
+    if (promotionId && !promotion) {
+      return NextResponse.json({ error: "Active discount code was not found" }, { status: 404 })
+    }
+    const campaignRunAt = parsedScheduledAt || new Date()
+    if (promotion?.startsAt && promotion.startsAt > campaignRunAt) {
+      return NextResponse.json({ error: "The discount code is not active by the campaign send time" }, { status: 400 })
+    }
+    if (promotion?.endsAt && promotion.endsAt <= campaignRunAt) {
+      return NextResponse.json({ error: "The discount code expires before the campaign send time" }, { status: 400 })
+    }
 
     const campaign = await db.campaign.create({
       data: {
@@ -192,6 +213,7 @@ export async function POST(request: NextRequest) {
         segmentId: segments[0]?.id || null,
         locationId: location?.id || null,
         templateId: template?.id || null,
+        promotionId: promotion?.id || null,
         scheduledAt: parsedScheduledAt,
         // Delivery is only armed by the explicit, idempotent launch endpoint.
         // Keeping creation as DRAFT prevents old or partially-created campaigns
@@ -214,6 +236,7 @@ export async function POST(request: NextRequest) {
         segment: true,
         location: true,
         template: true,
+        promotion: true,
       },
     })
 

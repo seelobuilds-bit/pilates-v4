@@ -13,9 +13,15 @@ import {
 } from "@/lib/client-booking-plans"
 import { reconcileFullyRefundedPaymentCreditEntitlements } from "@/lib/payment-refund-service"
 import { deliverGiftPurchase, settlePaidGiftPurchase } from "@/lib/gift-credit-purchases"
+import { redeemPromotionForPayment } from "@/lib/promotions"
 
 function parsePositiveInt(value: unknown, fallback: number) {
   const parsed = Number.parseInt(String(value || ""), 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
+function parsePositiveNumber(value: unknown, fallback: number) {
+  const parsed = Number(value)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
@@ -141,6 +147,7 @@ export async function POST(
     const offerLabel = metadata.offerLabel || "Credits"
     const creditsPurchased = parsePositiveInt(metadata.creditsPurchased, 1)
     const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
+    const renewalPrice = parsePositiveNumber(metadata.renewalPriceMajor, paymentAmount)
     const stripePaymentMethodId =
       typeof paymentIntent.payment_method === "string"
         ? paymentIntent.payment_method
@@ -371,7 +378,7 @@ export async function POST(
           teacherName: "Any teacher",
           locationName,
           creditsPerRenewal: creditsPurchased,
-          pricePerCycle: paymentAmount,
+          pricePerCycle: renewalPrice,
           currency: payment.currency,
           stripePaymentMethodId,
           stripeConnectedAccountId: runtime.accountScopeId,
@@ -394,7 +401,7 @@ export async function POST(
           classTypeName,
           teacherName: "Any teacher",
           locationName,
-          pricePerCycle: paymentAmount,
+          pricePerCycle: renewalPrice,
           currency: payment.currency,
           stripePaymentMethodId: stripePaymentMethodId || undefined,
           stripeConnectedAccountId: runtime.accountScopeId,
@@ -444,6 +451,9 @@ export async function POST(
           throw new Error("Credit ledger changed before its booking plan could be linked")
         }
       }
+
+
+      await redeemPromotionForPayment(tx, lockedPayment.id)
 
       return {
         kind: alreadyGranted ? "ALREADY_GRANTED" as const : "GRANTED" as const,

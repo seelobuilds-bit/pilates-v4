@@ -32,6 +32,7 @@ type CampaignDeliveryCampaign = {
   body: string
   htmlBody: string | null
   location?: CampaignDeliveryLocation | null
+  promotion?: { code: string } | null
 }
 
 type CampaignDeliveryStudio = {
@@ -141,6 +142,7 @@ export async function renderCampaignDelivery(params: {
     client,
     studio,
     location: campaign.location,
+    promotion: campaign.promotion,
     baseUrl: campaignBaseUrl(),
   })
   const htmlTemplate =

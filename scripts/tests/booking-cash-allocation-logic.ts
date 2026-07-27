@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  applyDiscountToBookingCashAllocations,
   buildBookingCashAllocations,
   findBookingCashAllocationMinor,
   isLegacyBenefitPaymentAllocationAmbiguous,
@@ -24,6 +25,24 @@ assert.deepEqual(allocations, [
   { classSessionId: "class_a", seatNumber: 2, amountMinor: 1_700 },
   { classSessionId: "class_b", seatNumber: 1, amountMinor: 2_400 },
 ])
+const discountedAllocations = applyDiscountToBookingCashAllocations(
+  [
+    { classSessionId: "class_a", seatNumber: 1, amountMinor: 1_700 },
+    { classSessionId: "class_a", seatNumber: 2, amountMinor: 1_700 },
+    { classSessionId: "class_b", seatNumber: 1, amountMinor: 2_400 },
+  ],
+  1_160
+)
+assert.equal(
+  discountedAllocations.reduce((sum, entry) => sum + entry.amountMinor, 0),
+  4_640,
+  "promotion allocation must equal the discounted PaymentIntent amount"
+)
+assert.deepEqual(
+  discountedAllocations.map((entry) => entry.amountMinor),
+  [1_360, 1_360, 1_920],
+  "discounts should be allocated proportionally and deterministically across cash seats"
+)
 assert.equal(findBookingCashAllocationMinor(allocations, "class_b", 1), 2_400)
 assert.equal(findBookingCashAllocationMinor(null, "class_b", 1), null)
 assert.throws(

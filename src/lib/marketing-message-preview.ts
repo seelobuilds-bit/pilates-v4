@@ -56,6 +56,8 @@ export const MARKETING_PREVIEW_VARIABLES: Readonly<Record<string, string>> = {
   lastName: "Murphy",
   studioName: "Current Studio",
   bookingLink: "https://studio.example/book",
+  promoCode: "WELCOME20",
+  promoBookingLink: "https://studio.example/book?promo=WELCOME20",
   reviewLink: "https://studio.example/review/abc123",
   className: "Reformer Flow",
   date: "Thursday",
@@ -182,11 +184,15 @@ function sanitizeBuilderBlock(input: unknown, fallbackIndex: number): MarketingE
   }
 }
 
-export function renderMarketingPreviewVariables(value: string) {
+export function renderMarketingPreviewVariables(
+  value: string,
+  overrides: Readonly<Record<string, string>> = {}
+) {
+  const variables = { ...MARKETING_PREVIEW_VARIABLES, ...overrides }
   return value.replace(
     /\{\{([a-zA-Z][a-zA-Z0-9]*)\}\}|\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
     (match, doubleBraceKey: string | undefined, singleBraceKey: string | undefined) =>
-      MARKETING_PREVIEW_VARIABLES[doubleBraceKey || singleBraceKey || ""] || match
+      variables[doubleBraceKey || singleBraceKey || ""] || match
   )
 }
 
