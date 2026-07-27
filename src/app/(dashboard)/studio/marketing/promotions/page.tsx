@@ -71,7 +71,7 @@ export default function PromotionsPage() {
   async function load() {
     setLoading(true)
     const [promotionsRes, locationsRes, classTypesRes, settingsRes] = await Promise.all([
-      fetch("/api/studio/promotions"),
+      fetch("/api/studio/promotions", { cache: "no-store" }),
       fetch("/api/studio/locations"),
       fetch("/api/studio/class-types"),
       fetch("/api/studio/settings"),
