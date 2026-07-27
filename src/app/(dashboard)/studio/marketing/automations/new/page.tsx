@@ -365,7 +365,7 @@ export default function NewAutomationPage() {
         <p className="mt-1 text-gray-500">Build multi-step email and SMS sequences from one trigger.</p>
       </div>
 
-      <div className="max-w-5xl space-y-6">
+      <div className="max-w-[1600px] space-y-6">
         <div className="grid gap-3 md:grid-cols-3">
           <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-violet-600">Step 1</p>

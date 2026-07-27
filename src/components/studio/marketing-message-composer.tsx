@@ -11,10 +11,14 @@ import {
   Image as ImageIcon,
   Loader2,
   Mail,
+  Maximize2,
   MessageSquare,
+  Minimize2,
+  Monitor,
   MousePointerClick,
   Plus,
   Rows3,
+  Smartphone,
   Trash2,
   Type,
   Upload,
@@ -98,10 +102,33 @@ export function MarketingMessageComposer({
 }: MarketingMessageComposerProps) {
   const isEmail = channel === "EMAIL"
   const lastGeneratedHtmlRef = useRef<string | null>(null)
+  const emailWorkspaceRef = useRef<HTMLDivElement | null>(null)
   const [builder, setBuilder] = useState<MarketingEmailBuilderDocument>(() =>
     parseMarketingEmailBuilderDocument(htmlBody) || createMarketingEmailBuilderDocument({ body })
   )
   const [previewWidth, setPreviewWidth] = useState<"desktop" | "mobile">("desktop")
+  const [isExpanded, setIsExpanded] = useState(false)
+
+  useEffect(() => {
+    if (!isExpanded) return
+
+    const previousOverflow = document.body.style.overflow
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsExpanded(false)
+    }
+    const scrollFrame = window.requestAnimationFrame(() => {
+      if (emailWorkspaceRef.current) emailWorkspaceRef.current.scrollTop = 0
+    })
+
+    document.body.style.overflow = "hidden"
+    window.addEventListener("keydown", closeOnEscape)
+
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.cancelAnimationFrame(scrollFrame)
+      window.removeEventListener("keydown", closeOnEscape)
+    }
+  }, [isExpanded])
 
   useEffect(() => {
     if (!isEmail) return
@@ -196,7 +223,22 @@ export function MarketingMessageComposer({
   }
 
   return (
-    <div className="space-y-5">
+    <div
+      ref={emailWorkspaceRef}
+      data-testid="marketing-email-composer"
+      className={isExpanded ? "fixed inset-0 z-[100] overflow-y-auto bg-gray-100 p-4 sm:p-6 lg:p-8" : "space-y-5"}
+    >
+      <div className={isExpanded ? "mx-auto max-w-[1680px] space-y-5" : "space-y-5"}>
+      {isExpanded ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-base font-semibold text-gray-950">Email workspace</p>
+            <p className="text-sm text-gray-500">Build and preview the complete message without the rest of the page competing for space.</p>
+          </div>
+          <p className="text-xs text-gray-500">Press Esc to exit focus mode</p>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <Label>Subject Line</Label>
@@ -217,7 +259,7 @@ export function MarketingMessageComposer({
       </div>
 
       <Tabs value={emailMode} onValueChange={(value) => onEmailModeChange?.(value as EmailMode)}>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-2 sm:flex-row sm:items-center sm:justify-between">
           <TabsList className="w-fit">
             <TabsTrigger value="builder" className="gap-2">
               <Rows3 className="h-4 w-4" />
@@ -232,18 +274,37 @@ export function MarketingMessageComposer({
               HTML
             </TabsTrigger>
           </TabsList>
-          <div className="flex items-center gap-2 text-xs text-gray-500">
-            <Mail className="h-3.5 w-3.5" />
-            Preview uses studio colors and fonts
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <div className="flex items-center gap-2 px-2 text-xs text-gray-500">
+              <Mail className="h-3.5 w-3.5" />
+              Preview uses studio colors and fonts
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-2 bg-white text-xs"
+              onClick={(event) => {
+                event.currentTarget.blur()
+                setIsExpanded((current) => !current)
+              }}
+              aria-label={isExpanded ? "Exit email focus mode" : "Open email focus mode"}
+            >
+              {isExpanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              {isExpanded ? "Exit focus mode" : "Focus mode"}
+            </Button>
           </div>
         </div>
 
-        <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="mt-4 grid gap-6 xl:grid-cols-[minmax(540px,1.15fr)_minmax(420px,0.85fr)] 2xl:grid-cols-[minmax(640px,1.25fr)_minmax(480px,0.75fr)]">
           <div className="min-w-0">
-            <TabsContent value="builder" className="mt-0 space-y-4">
-              <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+            <TabsContent value="builder" className="mt-0 space-y-5 rounded-2xl border border-gray-200 bg-gray-50/70 p-4 sm:p-5">
+              <div className="rounded-xl border border-gray-200 bg-white p-4">
+                <div className="mb-3">
+                  <p className="text-sm font-semibold text-gray-900">Start quickly</p>
+                  <p className="text-xs text-gray-500">Choose a preset, then make it your own.</p>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-medium text-gray-600">Presets</span>
                   {PRESETS.filter((preset) => availablePresets.includes(preset.key)).map((preset) => (
                     <Button
                       key={preset.key}
@@ -300,20 +361,26 @@ export function MarketingMessageComposer({
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                {BLOCKS.map((block) => (
-                  <Button
-                    key={block.type}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 px-2 text-xs"
-                    onClick={() => persistBuilder({ ...builder, blocks: [...builder.blocks, createMarketingEmailBuilderBlock(block.type)] })}
-                  >
-                    <Plus className="mr-1 h-3.5 w-3.5" />
-                    {block.label}
-                  </Button>
-                ))}
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <p className="text-sm font-semibold text-gray-900">Add content</p>
+                  <p className="text-xs text-gray-500">Blocks appear at the end of the email</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 2xl:grid-cols-7">
+                  {BLOCKS.map((block) => (
+                    <Button
+                      key={block.type}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9 justify-start bg-white px-3 text-xs 2xl:justify-center"
+                      onClick={() => persistBuilder({ ...builder, blocks: [...builder.blocks, createMarketingEmailBuilderBlock(block.type)] })}
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" />
+                      {block.label}
+                    </Button>
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -350,25 +417,25 @@ export function MarketingMessageComposer({
               </div>
             </TabsContent>
 
-            <TabsContent value="plain" className="mt-0 space-y-3">
+            <TabsContent value="plain" className="mt-0 space-y-3 rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
               <Label>Email Body</Label>
               <Textarea
                 value={body}
                 onChange={(event) => onBodyChange(event.target.value)}
                 placeholder="Write your email message here..."
-                rows={12}
+                rows={18}
                 className="font-mono text-sm"
               />
               <VariableToolbar variables={availableVariables} onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
             </TabsContent>
 
-            <TabsContent value="html" className="mt-0 space-y-3">
+            <TabsContent value="html" className="mt-0 space-y-3 rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
               <Label>Raw HTML</Label>
               <Textarea
                 value={htmlBody || ""}
                 onChange={(event) => onHtmlBodyChange?.(event.target.value)}
                 placeholder="Paste or write custom HTML for this email."
-                rows={12}
+                rows={18}
                 className="font-mono text-sm"
               />
               <p className="text-xs text-gray-500">
@@ -377,9 +444,9 @@ export function MarketingMessageComposer({
             </TabsContent>
           </div>
 
-          <div className="min-w-0 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-medium text-gray-500">
+          <div className="min-w-0 self-start rounded-2xl border border-gray-200 bg-gray-50 p-4 shadow-sm xl:sticky xl:top-6">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-gray-800">
                 <Eye className="h-3.5 w-3.5" />
                 Live preview
               </div>
@@ -391,6 +458,7 @@ export function MarketingMessageComposer({
                   className="h-7 px-2 text-xs"
                   onClick={() => setPreviewWidth("desktop")}
                 >
+                  <Monitor className="mr-1 h-3.5 w-3.5" />
                   Desktop
                 </Button>
                 <Button
@@ -400,6 +468,7 @@ export function MarketingMessageComposer({
                   className="h-7 px-2 text-xs"
                   onClick={() => setPreviewWidth("mobile")}
                 >
+                  <Smartphone className="mr-1 h-3.5 w-3.5" />
                   Mobile
                 </Button>
               </div>
@@ -408,13 +477,14 @@ export function MarketingMessageComposer({
               title="Email preview"
               sandbox=""
               srcDoc={previewHtml}
-              className={`h-[430px] rounded-xl border border-gray-100 bg-white transition-all ${
+              className={`${isExpanded ? "h-[calc(100vh-250px)] min-h-[560px] max-h-[860px]" : "h-[620px] 2xl:h-[720px]"} rounded-xl border border-gray-200 bg-white shadow-inner transition-all ${
                 previewWidth === "mobile" ? "mx-auto w-[320px] max-w-full" : "w-full"
               }`}
             />
           </div>
         </div>
       </Tabs>
+      </div>
     </div>
   )
 }

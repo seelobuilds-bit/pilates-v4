@@ -156,6 +156,16 @@ assert.match(composer, /type="file"/, "composer image blocks should expose direc
 assert.match(composer, /srcDoc=\{previewHtml\}/, "composer should render the live email preview from generated or raw HTML")
 assert.match(composer, /sandbox=""/, "composer email preview should render in a sandboxed iframe")
 assert.match(composer, /Preview uses studio colors and fonts/, "composer should describe the brand preview source")
+assert.match(composer, /data-testid="marketing-email-composer"/, "composer should expose a stable workspace selector for layout QA")
+assert.match(composer, /Focus mode/, "composer should offer a distraction-free desktop workspace")
+assert.match(composer, /fixed inset-0 z-\[100\]/, "focus mode should use the available viewport instead of its parent card width")
+assert.match(
+  composer,
+  /xl:grid-cols-\[minmax\(540px,1\.15fr\)_minmax\(420px,0\.85fr\)\]/,
+  "wide composers should give both the editor and preview useful desktop widths",
+)
+assert.match(composer, /xl:sticky xl:top-6/, "desktop preview should remain visible while owners edit longer emails")
+assert.match(composer, /h-\[620px\]/, "desktop preview should be tall enough to review a meaningful portion of the email")
 
 const builderSyncStart = composer.indexOf("useEffect(() => {", composer.indexOf("const persistBuilder"))
 const builderSyncEnd = composer.indexOf("const previewHtml", builderSyncStart)
@@ -197,6 +207,11 @@ assert.match(newCampaignPage, /htmlBody:[\s\S]*buildMarketingEmailHtml\(\{[\s\S]
 assert.match(newCampaignPage, /parseMarketingEmailBuilderDocument/, "new campaign page should reopen saved builder templates visually")
 assert.match(newCampaignPage, /<MarketingMessageComposer[\s\S]*channel="EMAIL"/, "new campaign page should use the shared email composer")
 assert.match(newCampaignPage, /<MarketingMessageComposer[\s\S]*channel="SMS"/, "new campaign page should use the shared SMS composer")
+assert.match(
+  newCampaignPage,
+  /step === 3 \? "mx-auto max-w-\[1600px\]" : "mx-auto max-w-3xl"/,
+  "campaign content should use the wide desktop workspace without stretching simpler setup steps",
+)
 
 const emailComposerStart = newCampaignPage.indexOf('<MarketingMessageComposer\n                    channel="EMAIL"')
 const emailComposerEnd = newCampaignPage.indexOf("/>", emailComposerStart)
@@ -254,5 +269,18 @@ assert.match(automationNewPage, /htmlBody:[\s\S]*buildMarketingEmailHtml/, "auto
 const automationDetailPage = readSource("src/app/(dashboard)/studio/marketing/automations/[automationId]/page.tsx")
 assert.match(automationDetailPage, /parseMarketingEmailBuilderDocument/, "automation detail should reopen saved builder step HTML visually")
 assert.match(automationDetailPage, /htmlBody:[\s\S]*buildMarketingEmailHtml/, "automation detail should persist generated step HTML for email")
+
+for (const editorSurface of [
+  "src/app/(dashboard)/studio/marketing/templates/new/page.tsx",
+  "src/app/(dashboard)/studio/marketing/templates/[templateId]/page.tsx",
+  "src/app/(dashboard)/studio/marketing/automations/new/page.tsx",
+  "src/app/(dashboard)/studio/marketing/automations/[automationId]/page.tsx",
+]) {
+  assert.match(
+    readSource(editorSurface),
+    /max-w-\[1600px\]/,
+    `${editorSurface} should allow the shared email workspace to use wide desktop screens`,
+  )
+}
 
 console.log("Marketing editor logic passed")

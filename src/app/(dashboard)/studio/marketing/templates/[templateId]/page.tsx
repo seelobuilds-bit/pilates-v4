@@ -228,7 +228,7 @@ export default function TemplateDetailPage({
         </div>
       </div>
 
-      <div className="max-w-5xl space-y-6">
+      <div className="max-w-[1600px] space-y-6">
         <Card className="border-0 shadow-sm">
           <CardContent className="p-5 sm:p-6">
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_220px]">

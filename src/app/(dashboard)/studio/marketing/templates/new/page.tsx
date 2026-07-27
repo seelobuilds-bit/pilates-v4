@@ -120,7 +120,7 @@ export default function NewTemplatePage() {
         <p className="mt-1 text-gray-500">Save reusable content for campaigns and automations</p>
       </div>
 
-      <div className="max-w-5xl space-y-6">
+      <div className="max-w-[1600px] space-y-6">
         <Card className="border-0 shadow-sm">
           <CardContent className="p-5 sm:p-6">
             <div className="mb-6 flex items-center gap-3">

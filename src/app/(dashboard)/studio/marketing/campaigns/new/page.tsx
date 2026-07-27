@@ -517,7 +517,7 @@ export default function NewCampaignPage() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-3xl">
+      <div className={step === 3 ? "mx-auto max-w-[1600px]" : "mx-auto max-w-3xl"}>
         {/* Step 1: Basics */}
         {step === 1 && (
           <Card className="border-0 shadow-sm">
