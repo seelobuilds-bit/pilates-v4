@@ -108,6 +108,19 @@ async function providerPaymentSnapshot(payment: ScopedPayment) {
       : null
   const expandedAmountRefunded = expandedCharge?.amount_refunded
 
+  if (paymentIntent.status !== "succeeded") {
+    return {
+      id: paymentIntent.id,
+      status: paymentIntent.status,
+      amount: paymentIntent.amount,
+      amountReceived: paymentIntent.amount_received,
+      currency: paymentIntent.currency,
+      chargeId: null,
+      amountRefunded: 0,
+      hasRefundInFlight: false,
+    } satisfies OwnerUnsettledProviderPayment
+  }
+
   if (
     !expandedCharge?.id ||
     expandedCharge.status !== "succeeded" ||

@@ -75,6 +75,16 @@ const providerRefundInFlight = assessOwnerUnsettledPaymentRefund(local, {
 assert.equal(providerRefundInFlight.refundEligible, false)
 assert.match(providerRefundInFlight.refundBlockedReason || "", /refund in progress/)
 
+const incompleteAttempt = assessOwnerUnsettledPaymentRefund(local, {
+  ...provider,
+  status: "requires_payment_method",
+  amountReceived: 0,
+  chargeId: null,
+})
+assert.equal(incompleteAttempt.displayStatus, "REQUIRES PAYMENT METHOD")
+assert.equal(incompleteAttempt.refundEligible, false)
+assert.match(incompleteAttempt.refundBlockedReason || "", /has not confirmed.*succeeded/)
+
 assert.equal(
   ownerUnsettledRefundOperationKey(local.id),
   ownerUnsettledRefundOperationKey(local.id),
@@ -98,6 +108,11 @@ assert.match(routeSource, /SELECT id FROM "Payment"[\s\S]*FOR UPDATE/)
 assert.match(routeSource, /reservePaymentRefundAttempt\(tx,/)
 assert.match(routeSource, /executeReservedPaymentRefund\(reservation\.attempt\.id\)/)
 assert.match(routeSource, /OWNER_UNSETTLED_REFUND_CONFIRMATION/)
+assert.match(
+  routeSource,
+  /paymentIntent\.status !== "succeeded"[\s\S]*chargeId: null[\s\S]*amountRefunded: 0[\s\S]*hasRefundInFlight: false/,
+  "incomplete Stripe attempts must return provider status without requiring a captured charge"
+)
 
 const pagePath = path.join(
   process.cwd(),

@@ -175,14 +175,20 @@ assert.match(
 
 assert.match(
   pageSource,
-  /value === "ONLINE"\) return "Paid online"/,
-  "online payments must be labelled as paid rather than uncollected",
+  /value === "ONLINE"\) return "Online checkout"/,
+  "online checkout attempts must not be labelled as paid before Stripe confirms them",
 )
 
 assert.match(
   pageSource,
-  /value === "EXTERNAL"\) return "Paid externally"/,
-  "externally collected payments must be labelled as paid rather than uncollected",
+  /value === "EXTERNAL"\) return "External payment"/,
+  "external payments must identify their collection channel rather than appearing uncollected",
+)
+
+assert.match(
+  pageSource,
+  /Stripe reports this attempt as \$\{providerState\.displayStatus\.toLowerCase\(\)\}\. CURRENT did not create a booking or credits\./,
+  "incomplete Stripe attempts must display provider truth without looking like purchases",
 )
 
 assert.match(
