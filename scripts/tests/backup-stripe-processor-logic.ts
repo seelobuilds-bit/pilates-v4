@@ -622,8 +622,21 @@ try {
       `${routePath} should use the payment's pinned processor`
     )
     assert.match(routeSource, /getStripeRequestOptions\(runtime\)/)
-    assert.match(routeSource, /stripeProcessor: runtime\.processor/)
+    assert.match(
+      routeSource,
+      /(?:stripeProcessor|processor): runtime\.processor/,
+      `${routePath} should pass the pinned processor into its settlement path`
+    )
   }
+  const creditSettlementSource = readFileSync(
+    join(root, "src/lib/credit-purchase-settlement.ts"),
+    "utf8"
+  )
+  assert.match(
+    creditSettlementSource,
+    /stripeProcessor: input\.processor/,
+    "shared credit settlement should persist the pinned processor"
+  )
 
   const mobileBookingSource = readFileSync(
     join(root, "src/app/api/mobile/schedule/book/route.ts"),

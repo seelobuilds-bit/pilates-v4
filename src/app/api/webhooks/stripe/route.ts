@@ -52,6 +52,12 @@ import {
   type SettledBooking,
 } from "@/lib/booking-payment-settlement"
 import { deliverGiftPurchase, settlePaidGiftPurchase } from "@/lib/gift-credit-purchases"
+import { settleSucceededCreditPurchase } from "@/lib/credit-purchase-settlement"
+import {
+  hashCreditPurchaseStoredSettlementPlan,
+  matchesCreditPurchaseProviderMetadata,
+  parseCreditPurchaseStoredSettlementPlan,
+} from "@/lib/credit-purchase-settlement-plan"
 
 // Disable body parsing, we need the raw body for webhook verification
 export const runtime = "nodejs"
@@ -966,6 +972,60 @@ async function resolveSucceededPaymentIntentPayment(
   })
 
   if (paymentByProviderId) return paymentByProviderId
+
+  // Stripe can deliver payment_intent.succeeded before the create-intent
+  // request has attached the provider id to the already-persisted Payment.
+  // Resolve that narrow race only through the exact hashed entitlement plan
+  // and provider metadata created before the charge was attempted.
+  if (paymentIntent.metadata?.purchaseKind === "credits_only") {
+    const paymentId = paymentIntent.metadata?.paymentId
+    if (!paymentId) {
+      throw new Error("Credit-purchase PaymentIntent metadata has no Payment id")
+    }
+    const paymentByMetadata = await db.payment.findUnique({
+      where: { id: paymentId },
+    })
+    if (!paymentByMetadata) {
+      throw new Error("Credit-purchase PaymentIntent metadata Payment was not found")
+    }
+    let plan
+    try {
+      plan = parseCreditPurchaseStoredSettlementPlan(
+        paymentByMetadata.bookingSettlementPlan
+      )
+    } catch {
+      throw new Error("Credit-purchase metadata fallback has no valid settlement plan")
+    }
+    const planHash = hashCreditPurchaseStoredSettlementPlan(plan)
+    if (
+      plan.kind !== "credit_purchase" ||
+      paymentByMetadata.bookingSettlementPlanHash !== planHash ||
+      plan.paymentId !== paymentByMetadata.id ||
+      plan.studioId !== paymentByMetadata.studioId ||
+      plan.clientId !== paymentByMetadata.clientId ||
+      paymentByMetadata.stripeProcessor !== context.processor ||
+      !context.accountScopeId ||
+      paymentByMetadata.stripeConnectedAccountId !== context.accountScopeId ||
+      (paymentByMetadata.stripePaymentIntentId !== null &&
+        paymentByMetadata.stripePaymentIntentId !== paymentIntent.id) ||
+      !matchesCreditPurchaseProviderMetadata(
+        paymentIntent.metadata,
+        plan,
+        planHash
+      ) ||
+      !guardWebhookAccountScope(
+        context,
+        paymentByMetadata.stripeConnectedAccountId,
+        "Payment",
+        paymentByMetadata.id
+      )
+    ) {
+      throw new Error("Credit-purchase metadata fallback Payment identity does not match")
+    }
+    assertExactSucceededPaymentIntentForPayment(paymentIntent, paymentByMetadata)
+    return paymentByMetadata
+  }
+
   if (paymentIntent.metadata?.source !== MOBILE_SAVED_CARD_BOOKING_SOURCE) {
     return null
   }
@@ -1048,6 +1108,94 @@ async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, conte
       metadata: paymentIntent.metadata,
     })
     await deliverGiftPurchase(settled.giftPurchaseId)
+    return
+  }
+
+  // Persisted, hashed credit plans are the routing authority. Provider metadata
+  // is still validated exactly by the shared settlement helper, but missing or
+  // edited metadata must never let a paid credit purchase fall through to the
+  // generic non-class success path without its entitlement.
+  let storedCreditSettlementKind:
+    | "credit_purchase"
+    | "legacy_credit_purchase"
+    | "historical_backup_booking_resolution"
+    | null = null
+  if (payment.bookingSettlementPlan) {
+    try {
+      storedCreditSettlementKind = parseCreditPurchaseStoredSettlementPlan(
+        payment.bookingSettlementPlan
+      ).kind
+    } catch {
+      // Ordinary booking settlement plans use a different schema and continue
+      // through the canonical booking recovery path below.
+    }
+    if (storedCreditSettlementKind === "historical_backup_booking_resolution") {
+      const settlement = await settleSucceededCreditPurchase({
+        paymentIntent,
+        paymentId: payment.id,
+        expectedStudioId: payment.studioId,
+        expectedClientId: payment.clientId,
+        processor: context.processor,
+        accountScopeId: context.accountScopeId,
+      })
+      if (settlement.kind === "MANUAL_REVIEW") {
+        console.error("[WEBHOOK] Historical backup resolution needs review", {
+          paymentIntentId: paymentIntent.id,
+          paymentId: payment.id,
+          reason: settlement.reason,
+        })
+      } else if (settlement.kind !== "MANUALLY_RESOLVED") {
+        throw new Error(
+          `Historical backup resolution returned an unexpected outcome: ${settlement.kind}`
+        )
+      }
+      return
+    }
+  }
+
+  if (
+    storedCreditSettlementKind === "credit_purchase" ||
+    storedCreditSettlementKind === "legacy_credit_purchase"
+  ) {
+    const providerMarkedCreditPurchase =
+      paymentIntent.metadata?.purchaseKind === "credits_only"
+    const settlement = await settleSucceededCreditPurchase({
+      paymentIntent,
+      paymentId: payment.id,
+      expectedStudioId: payment.studioId,
+      expectedClientId: payment.clientId,
+      processor: context.processor,
+      accountScopeId: context.accountScopeId,
+    })
+    if (!providerMarkedCreditPurchase || settlement.kind === "MANUAL_REVIEW") {
+      console.error("[WEBHOOK] Credit purchase needs manual review", {
+        paymentIntentId: paymentIntent.id,
+        paymentId: payment.id,
+        reason:
+          settlement.kind === "MANUAL_REVIEW"
+            ? settlement.reason
+            : "PROVIDER_IDENTITY_MISMATCH",
+      })
+      return
+    }
+    if (settlement.kind === "MANUALLY_RESOLVED") {
+      console.error("[WEBHOOK] Credit purchase reached a booking-only resolution", {
+        paymentIntentId: paymentIntent.id,
+        paymentId: payment.id,
+      })
+    }
+    return
+  }
+
+  if (paymentIntent.metadata?.purchaseKind === "credits_only") {
+    // Pre-plan purchases which were already fulfilled keep their historical
+    // rows untouched. The finite retryable set is sealed by the predeploy
+    // reconciliation; anything else fails closed without writing a manual
+    // marker and without falling through to generic booking recovery.
+    console.error("[WEBHOOK] Unplanned legacy credit purchase ignored safely", {
+      paymentIntentId: paymentIntent.id,
+      paymentId: payment.id,
+    })
     return
   }
 

@@ -1,164 +1,295 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import {
+  buildCreditPurchaseSettlementPlan,
+  buildLegacyCreditPurchaseSettlementPlan,
+  hashCreditPurchaseStoredSettlementPlan,
+  parseCreditPurchaseStoredSettlementPlan,
+} from "../../src/lib/credit-purchase-settlement-plan"
 
-const route = readFileSync(
-  join(
-    process.cwd(),
-    "src/app/api/booking/[subdomain]/confirm-credit-purchase/route.ts"
-  ),
-  "utf8"
+function read(path: string) {
+  return readFileSync(join(process.cwd(), path), "utf8")
+}
+
+const createRoute = read(
+  "src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts"
 )
-const bookingPlans = readFileSync(
-  join(process.cwd(), "src/lib/client-booking-plans.ts"),
-  "utf8"
+const confirmRoute = read(
+  "src/app/api/booking/[subdomain]/confirm-credit-purchase/route.ts"
 )
+const settlement = read("src/lib/credit-purchase-settlement.ts")
+const settlementPlan = read("src/lib/credit-purchase-settlement-plan.ts")
+const webhook = read("src/app/api/webhooks/stripe/route.ts")
+const bookingPlans = read("src/lib/client-booking-plans.ts")
+const bookPage = read("src/app/(booking)/[subdomain]/book/page.tsx")
+const embedPage = read("src/app/(booking)/[subdomain]/embed/page.tsx")
 
-const stripeReadIndex = route.indexOf("stripe.paymentIntents.retrieve")
-const transactionIndex = route.indexOf("const result = await db.$transaction")
-const lockIndex = route.indexOf('FROM "Payment" WHERE id = ${payment.id} FOR UPDATE')
-const lockedRereadIndex = route.indexOf("const lockedPayment = await tx.payment.findFirst")
-
-assert.ok(stripeReadIndex >= 0, "confirmation must verify the PaymentIntent with Stripe")
-assert.ok(transactionIndex > stripeReadIndex, "the grant transaction must follow Stripe verification")
-assert.ok(lockIndex > transactionIndex, "the grant transaction must lock the exact payment")
-assert.ok(lockedRereadIndex > lockIndex, "payment and refund state must be reread after locking")
-
-const grantTransaction = route.slice(
-  transactionIndex,
-  route.indexOf('if (result.kind === "PAYMENT_MISSING")', transactionIndex)
-)
-
-assert.match(grantTransaction, /studioId: studio\.id,[\s\S]*clientId,/)
+assert.match(confirmRoute, /stripe\.paymentIntents\.retrieve/)
 assert.match(
-  grantTransaction,
-  /refunds: \{[\s\S]*status: \{ notIn: \["FAILED", "CANCELED"\] \}/,
-  "every committed or in-flight refund row must block entitlement activation"
-)
-assert.match(
-  grantTransaction,
-  /lockedPayment\.status === "REFUNDED"[\s\S]*lockedPayment\.status === "PARTIALLY_REFUNDED"/
-)
-assert.ok(
-  grantTransaction.indexOf('lockedPayment.status === "REFUNDED"') <
-    grantTransaction.indexOf("await tx.payment.update"),
-  "refunded states must be rejected before SUCCEEDED can be written"
-)
-const refundConflictIndex = grantTransaction.indexOf("lockedPayment.refunds.length > 0")
-const paymentSucceededWriteIndex = grantTransaction.indexOf("await tx.payment.update")
-const grantLockIndex = grantTransaction.indexOf('FROM "ClientCreditGrant"')
-const grantRereadIndex = grantTransaction.indexOf("const [paymentCreditGrants, paymentCreditLedger]")
-
-assert.ok(refundConflictIndex >= 0, "refund ledger conflicts must be handled explicitly")
-assert.ok(
-  refundConflictIndex < paymentSucceededWriteIndex,
-  "a refund conflict must be rejected before Payment or entitlements are changed"
-)
-assert.match(grantTransaction, /kind: "PAYMENT_REFUND_CONFLICT" as const/)
-assert.match(route, /reason: "PAYMENT_REFUND_CONFLICT"/)
-assert.ok(grantLockIndex > refundConflictIndex, "refund state must be checked before grant locking")
-assert.ok(grantRereadIndex > grantLockIndex, "grant state must be reread after its row lock")
-assert.match(
-  grantTransaction,
-  /SELECT id FROM "ClientCreditGrant"[\s\S]*ORDER BY id FOR UPDATE/,
-  "all payment grants must be locked in stable order before any plan lock"
-)
-assert.ok(
-  grantTransaction.indexOf("const alreadyGranted = Boolean(existingGrant || paymentCreditLedger.length > 0)") <
-    grantTransaction.indexOf("await grantClientCredits"),
-  "an exact payment-linked grant or credit ledger must prevent a duplicate grant"
-)
-assert.match(grantTransaction, /if \(!alreadyGranted\) \{[\s\S]*await grantClientCredits/)
-assert.match(
-  grantTransaction,
-  /kind: alreadyGranted \? "ALREADY_GRANTED" as const : "GRANTED" as const/
-)
-
-assert.doesNotMatch(
-  route.slice(0, transactionIndex),
-  /payment\.status === "SUCCEEDED"[\s\S]*payment\.creditLedger/,
-  "retries must enter the locked transaction so they can recover the existing grant ID"
-)
-const packPlanIndex = grantTransaction.indexOf("await upsertClientPackAutoRenewPlan")
-const membershipPlanIndex = grantTransaction.indexOf("await upsertClientRecurringBookingPlan")
-const grantPlanLinkIndex = grantTransaction.indexOf("await tx.clientCreditGrant.updateMany")
-const ledgerPlanLinkIndex = grantTransaction.indexOf("await tx.clientCreditLedger.updateMany")
-
-assert.ok(packPlanIndex >= 0, "pack plan must be created inside the payment transaction")
-assert.ok(membershipPlanIndex >= 0, "membership plan must be created inside the payment transaction")
-assert.ok(grantLockIndex < packPlanIndex, "existing grants must lock before PACK identity locks")
-assert.ok(grantLockIndex < membershipPlanIndex, "existing grants must lock before MEMBERSHIP identity locks")
-assert.ok(grantPlanLinkIndex > membershipPlanIndex, "the exact grant must be linked before the payment lock is released")
-assert.ok(ledgerPlanLinkIndex > grantPlanLinkIndex, "the payment ledger must be linked before the payment lock is released")
-assert.match(grantTransaction, /upsertClientPackAutoRenewPlan\([\s\S]*?\}, \{ tx \}\)/)
-assert.match(grantTransaction, /upsertClientRecurringBookingPlan\([\s\S]*?\}, \{ tx \}\)/)
-assert.match(
-  grantTransaction,
-  /clientBookingPlanId: true[\s\S]*const linkedPlanId = existingGrant\?\.clientBookingPlanId \|\| null/,
-  "replays must recover the exact existing plan link"
-)
-assert.match(
-  grantTransaction,
-  /const shouldRecoverPlan = Boolean\([\s\S]*!linkedPlanId[\s\S]*grantCanRecoverPlan/,
-  "plan creation is allowed only when an eligible payment grant truly has no plan link"
-)
-assert.match(grantTransaction, /shouldRecoverPlan &&[\s\S]*bookingType === "pack"/)
-assert.match(grantTransaction, /else if \(shouldRecoverPlan && bookingType === "recurring"\)/)
-assert.match(
-  grantTransaction,
-  /if \(planSynced && planId && grantId\)/,
-  "an already-linked replay must not relink or mutate its plan"
+  confirmRoute,
+  /settleSucceededCreditPurchase\(\{[\s\S]*paymentIntent,[\s\S]*paymentId: payment\.id/
 )
 assert.doesNotMatch(
-  route.slice(route.indexOf('if (result.kind === "PAYMENT_MISSING")')),
-  /await upsertClient(?:PackAutoRenew|RecurringBooking)Plan/,
-  "plan creation must not happen after the Payment transaction commits"
+  confirmRoute,
+  /clientCreditGrant\.(?:create|update|updateMany)/,
+  "browser confirmation must not carry a second credit implementation"
 )
+
+const historicalWebhookIndex = webhook.indexOf(
+  'storedCreditSettlementKind === "historical_backup_booking_resolution"'
+)
+const creditWebhookIndex = webhook.indexOf(
+  'storedCreditSettlementKind === "credit_purchase"'
+)
+const ordinaryBookingRecoveryIndex = webhook.indexOf(
+  "const isBookingRecovery ="
+)
+assert.ok(
+  historicalWebhookIndex >= 0 &&
+    historicalWebhookIndex < creditWebhookIndex &&
+    creditWebhookIndex < ordinaryBookingRecoveryIndex,
+  "historical resolution and credits-only settlement must precede booking recovery"
+)
+assert.match(
+  webhook.slice(creditWebhookIndex, ordinaryBookingRecoveryIndex),
+  /paymentIntent\.metadata\?\.purchaseKind === "credits_only"[\s\S]*settlement\.kind === "MANUAL_REVIEW"[\s\S]*reason:[\s\S]*settlement\.reason[\s\S]*return/,
+  "permanent conflicts must be logged and acknowledged instead of retried forever"
+)
+assert.match(
+  webhook,
+  /storedCreditSettlementKind = parseCreditPurchaseStoredSettlementPlan[\s\S]*storedCreditSettlementKind === "credit_purchase"/,
+  "a valid persisted credit plan must route to canonical settlement even if provider metadata changed"
+)
+assert.match(settlementPlan, /kind: "credit_purchase"/)
+assert.match(settlementPlan, /kind: "historical_backup_booking_resolution"/)
+assert.match(settlementPlan, /kind: "legacy_credit_purchase"/)
+assert.match(settlementPlan, /MAX_PAYMENT_AMOUNT_MINOR/)
+assert.match(settlementPlan, /MAX_CREDITS_PER_PURCHASE/)
+assert.match(settlementPlan, /purchaseStartedAt/)
+assert.match(settlementPlan, /createHash\("sha256"\)/)
+
+assert.match(createRoute, /purchaseAttemptId/)
+assert.match(
+  createRoute,
+  /SELECT id FROM "Client" WHERE id = \$\{client\.id\}[\s\S]*FOR UPDATE/
+)
+assert.match(
+  createRoute,
+  /bookingSettlementPlan: plan,[\s\S]*bookingSettlementPlanHash: planHash/
+)
+assert.match(
+  settlementPlan,
+  /creditSettlementPlanVersion[\s\S]*creditSettlementPlanHash[\s\S]*creditPurchaseAttemptId/
+)
+assert.match(
+  createRoute,
+  /idempotencyKey: `credit-purchase-intent:\$\{durable\.payment\.id\}:\$\{purchaseAttemptId\}`/
+)
+assert.ok(
+  createRoute.indexOf("bookingSettlementPlan: plan") <
+    createRoute.lastIndexOf("stripe.paymentIntents.create"),
+  "the immutable entitlement plan must be stored before Stripe can charge"
+)
+assert.match(
+  webhook,
+  /purchaseKind === "credits_only"[\s\S]*paymentByMetadata[\s\S]*matchesCreditPurchaseProviderMetadata/,
+  "the webhook must recover the narrow provider-id attachment race from the exact hashed plan"
+)
+for (const page of [bookPage, embedPage]) {
+  assert.match(page, /creditPurchaseAttemptIdRef/)
+  assert.match(page, /crypto\.randomUUID\(\)/)
+  assert.match(page, /purchaseAttemptId:/)
+  assert.match(
+    page,
+    /function resetPaymentIntentForPromotionChange\(\)[\s\S]{0,160}creditPurchaseAttemptIdRef\.current = null/,
+    "a promotion change must start a fresh durable purchase attempt"
+  )
+}
+
+const transactionIndex = settlement.indexOf("const result = await db.$transaction")
+const paymentLockIndex = settlement.indexOf(
+  'FROM "Payment" WHERE id = ${payment.id} FOR UPDATE'
+)
+const allGrantLockIndex = settlement.indexOf(
+  'FROM "ClientCreditGrant" WHERE "paymentId" = ${locked.id}'
+)
+const allLedgerLockIndex = settlement.indexOf(
+  'FROM "ClientCreditLedger" WHERE "paymentId" = ${locked.id} AND delta > 0'
+)
+assert.ok(transactionIndex >= 0)
+assert.ok(paymentLockIndex > transactionIndex)
+assert.ok(allGrantLockIndex > paymentLockIndex)
+assert.ok(allLedgerLockIndex > allGrantLockIndex)
+
+assert.match(
+  settlement,
+  /paymentGrants\.length === 0 && positiveLedgers\.length === 0/
+)
+assert.match(
+  settlement,
+  /paymentGrants\.length === 1 && positiveLedgers\.length === 1/
+)
+assert.match(
+  settlement,
+  /noEntitlement[\s\S]*locked\.status === "SUCCEEDED"[\s\S]*SUCCEEDED_WITHOUT_ENTITLEMENT/
+)
+assert.match(settlement, /PARTIAL_OR_DUPLICATE_ENTITLEMENT/)
+assert.match(settlement, /ENTITLEMENT_REPLAY_MISMATCH/)
+assert.match(settlement, /creditSettlementPlanHash/)
+assert.match(settlement, /creditPurchaseAttemptId/)
+assert.match(settlement, /redeemPromotionForPayment\(tx, locked\.id\)/)
+assert.match(settlement, /creditGrantExpiresAt\(lockedPlan\)/)
+assert.match(settlement, /ledger\.reason !== "booking"/)
+assert.match(settlement, /metadata\.includedCredits/)
+assert.match(settlement, /metadata\.existingCreditsApplied === "0"/)
+assert.match(settlement, /metadata\.sessionCount === "1"/)
+assert.match(
+  settlement,
+  /locked\.status === "SUCCEEDED"[\s\S]*lockedPlan\.kind !== "legacy_credit_purchase"/,
+  "only the exact legacy plan may recover from the predeploy SUCCEEDED + 0/0 race"
+)
+assert.match(
+  settlement,
+  /expectedKeys\.length === actualKeys\.length[\s\S]*actual\[key\] === plan\.exactProviderMetadata\[key\]/,
+  "legacy settlement must compare the complete provider metadata key/value map"
+)
+assert.doesNotMatch(settlement, /setCustomerDefaultCardOnFileForRuntime/)
+assert.match(
+  confirmRoute,
+  /followUpFailureMode: "log"/,
+  "browser confirmation must not report a failure after the entitlement commits"
+)
+assert.match(
+  settlement,
+  /input\.followUpFailureMode !== "log"[\s\S]*throw error[\s\S]*Post-commit browser follow-up failed/,
+  "webhooks must still propagate transient post-commit failures for Stripe retry"
+)
+
+const transactionEnd = settlement.indexOf(
+  "if (result.kind === \"MANUAL_REVIEW\")"
+)
+const reconcileIndex = settlement.indexOf(
+  "await reconcileFullyRefundedPaymentCreditEntitlements(payment.id)"
+)
+const automationIndex = settlement.indexOf(
+  "await resyncClientBookingPlanAutomationsForClient"
+)
+assert.ok(transactionEnd > transactionIndex)
+assert.ok(reconcileIndex > transactionEnd)
+assert.ok(automationIndex > reconcileIndex)
 
 assert.match(
   bookingPlans,
-  /SELECT id FROM "Client" WHERE id = \$\{input\.clientId\} AND "studioId" = \$\{input\.studioId\} FOR UPDATE/,
-  "plan identity must be serialized by the exact client row"
-)
-assert.match(bookingPlans, /if \(options\?\.tx\) \{[\s\S]*return execute\(options\.tx\)/)
-assert.match(bookingPlans, /return db\.\$transaction\(execute, \{ maxWait: 10_000, timeout: 30_000 \}\)/)
-assert.match(
-  bookingPlans,
-  /const plan = await withClientBookingPlanIdentityLock\(input, options, async \(tx\) => \{/,
-  "PACK and MEMBERSHIP find-or-create operations must share the identity lock transaction"
-)
-assert.match(route, /if \(result\.planSynced\) \{[\s\S]*reconcileFullyRefundedPaymentCreditEntitlements/)
-assert.match(route, /reconcileFullyRefundedPaymentCreditEntitlements\(payment\.id\)/)
-
-assert.match(
-  bookingPlans,
-  /processor === STRIPE_PROCESSOR_BACKUP[\s\S]*"stripeProcessor" = \$\{STRIPE_PROCESSOR_BACKUP\}/,
-  "backup plan identity must match only BACKUP plans"
+  /function selectExistingClientBookingPlanByOfferIdentity[\s\S]*const compatibleFallbackPlans/
 )
 assert.match(
   bookingPlans,
-  /"stripeProcessor" = \$\{STRIPE_PROCESSOR_PRIMARY\} OR "stripeProcessor" IS NULL/,
-  "primary plan identity must include PRIMARY and legacy null-primary rows"
-)
-assert.equal(
-  bookingPlans.match(/bookingPlanProcessorIdentitySql\(stripeProcessor\)/g)?.length,
-  2,
-  "PACK and MEMBERSHIP upserts must both isolate plan identity by processor"
-)
-assert.equal(
-  bookingPlans.match(/AND \$\{processorIdentity\}/g)?.length,
-  2,
-  "both plan lookups must apply their processor identity predicate"
+  /metadata: mergeBookingPlanOfferMetadata\(existing\.metadata, input\)/,
+  "plan replays must preserve metadata while updating offer identity and expiry"
 )
 assert.match(
   bookingPlans,
-  /kind = 'PACK'[\s\S]*status IN \('active', 'pending_payment', 'ending'\)[\s\S]*AND \$\{processorIdentity\}/,
-  "a backup pack purchase must not overwrite a primary or cancelled pack plan"
-)
-assert.match(
-  bookingPlans,
-  /kind = 'MEMBERSHIP'[\s\S]*status IN \('active', 'pending_payment', 'ending'\)[\s\S]*AND \$\{processorIdentity\}/,
-  "a backup membership purchase must not overwrite a primary membership plan"
+  /SELECT id FROM "Client" WHERE id = \$\{input\.clientId\} AND "studioId" = \$\{input\.studioId\} FOR UPDATE/
 )
 
-console.log("credit purchase confirmation race regression checks passed")
+const legacyMetadata = {
+  autoRenew: "",
+  bookingType: "intro",
+  classTypeId: "class_type_legacy",
+  classTypeName: "Mixed Level Reformer",
+  clientId: "client_legacy_123",
+  creditsPurchased: "4",
+  currentIntervalEnd: "",
+  currentIntervalStart: "2026-07-13T16:16:34.078Z",
+  currentStripeProcessor: "backup",
+  locationId: "location_legacy_123",
+  locationName: "Riverflow",
+  nextChargeAt: "",
+  offerId: "intro-4",
+  offerLabel: "Intro Offer",
+  packExpiresAfterDays: "60",
+  packSize: "4",
+  purchaseKind: "credits_only",
+  recurringInterval: "",
+  recurringIntervalCount: "",
+  studioId: "studio_legacy_123",
+}
+const legacyPlan = buildLegacyCreditPurchaseSettlementPlan({
+  purchaseAttemptId:
+    "legacy_payment_legacy_123_pi_legacy_1234567890",
+  purchaseStartedAt: "2026-07-13T16:16:34.078Z",
+  paymentId: "payment_legacy_123",
+  paymentIntentId: "pi_legacy1234567890",
+  studioId: "studio_legacy_123",
+  clientId: "client_legacy_123",
+  locationId: "location_legacy_123",
+  locationName: "Riverflow",
+  classTypeId: "class_type_legacy",
+  classTypeName: "Mixed Level Reformer",
+  currency: "eur",
+  paymentAmountMinor: 6500,
+  processor: "BACKUP",
+  accountScopeId: "acct_legacy123",
+  bookingType: "intro",
+  offerId: "intro-4",
+  offerLabel: "Intro Offer",
+  creditsPurchased: 4,
+  autoRenew: false,
+  packExpiresAfterDays: 60,
+  recurringInterval: null,
+  recurringIntervalCount: null,
+  currentIntervalStart: "2026-07-13T16:16:34.078Z",
+  currentIntervalEnd: null,
+  nextChargeAt: null,
+  exactProviderMetadata: legacyMetadata,
+})
+assert.equal(legacyPlan.kind, "legacy_credit_purchase")
+assert.deepEqual(parseCreditPurchaseStoredSettlementPlan(legacyPlan), legacyPlan)
+assert.equal(hashCreditPurchaseStoredSettlementPlan(legacyPlan).length, 64)
+assert.throws(
+  () =>
+    buildLegacyCreditPurchaseSettlementPlan({
+      ...legacyPlan,
+      exactProviderMetadata: { ...legacyMetadata, unexpected: "value" },
+    }),
+  /metadata key set is invalid/
+)
+assert.throws(
+  () =>
+    buildLegacyCreditPurchaseSettlementPlan({
+      ...legacyPlan,
+      exactProviderMetadata: { ...legacyMetadata, creditsPurchased: "5" },
+    }),
+  /does not match its plan/
+)
+
+const multiQuantitySinglePlan = buildCreditPurchaseSettlementPlan({
+  purchaseAttemptId: "single_quantity_attempt_123456",
+  purchaseStartedAt: "2026-07-29T12:00:00.000Z",
+  paymentId: "payment_single_quantity",
+  studioId: "studio_single_quantity",
+  clientId: "client_single_quantity",
+  locationId: "location_single_quantity",
+  locationName: "Riverflow",
+  classTypeId: "class_type_single_quantity",
+  classTypeName: "Mixed Level Reformer",
+  currency: "eur",
+  paymentAmountMinor: 6000,
+  processor: "BACKUP",
+  accountScopeId: "acct_singlequantity",
+  bookingType: "single",
+  offerId: "single-credit",
+  offerLabel: "3 credits",
+  creditsPurchased: 3,
+  autoRenew: false,
+  packExpiresAfterDays: null,
+  recurringInterval: null,
+  recurringIntervalCount: null,
+  currentIntervalStart: "2026-07-29T12:00:00.000Z",
+  currentIntervalEnd: null,
+  nextChargeAt: null,
+})
+assert.equal(multiQuantitySinglePlan.creditsPurchased, 3)
+
+console.log("credit purchase durable settlement and replay checks passed")
