@@ -1,6 +1,6 @@
 export const CAMPAIGN_AUDIENCE_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
-const CAMPAIGN_AUDIENCE_CACHE_PREFIX = "current:campaign-audience:v1"
+const CAMPAIGN_AUDIENCE_CACHE_PREFIX = "current:campaign-audience:v2"
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
 
 export type CampaignAudienceCacheStorage = {
@@ -19,6 +19,8 @@ export type CachedCampaignAudiencePreview = {
   studioId: string
   campaignId: string
   eligibleRecipients: number
+  excludedRecipients: number
+  matchedRecipients: number
   checkedAt: string
   campaignUpdatedAt: string
 }
@@ -67,6 +69,10 @@ export function readCachedCampaignAudiencePreview(
       parsed?.campaignUpdatedAt === scope.campaignUpdatedAt &&
       Number.isSafeInteger(parsed?.eligibleRecipients) &&
       (parsed?.eligibleRecipients ?? -1) >= 0 &&
+      Number.isSafeInteger(parsed?.excludedRecipients) &&
+      (parsed?.excludedRecipients ?? -1) >= 0 &&
+      Number.isSafeInteger(parsed?.matchedRecipients) &&
+      parsed?.matchedRecipients === (parsed?.eligibleRecipients ?? 0) + (parsed?.excludedRecipients ?? 0) &&
       Number.isFinite(checkedAt) &&
       checkedAt <= now + MAX_CLOCK_SKEW_MS &&
       now - checkedAt <= CAMPAIGN_AUDIENCE_CACHE_MAX_AGE_MS
@@ -98,6 +104,10 @@ export function writeCachedCampaignAudiencePreview(
     !preview.campaignUpdatedAt ||
     !Number.isSafeInteger(preview.eligibleRecipients) ||
     preview.eligibleRecipients < 0 ||
+    !Number.isSafeInteger(preview.excludedRecipients) ||
+    preview.excludedRecipients < 0 ||
+    !Number.isSafeInteger(preview.matchedRecipients) ||
+    preview.matchedRecipients !== preview.eligibleRecipients + preview.excludedRecipients ||
     !Number.isFinite(checkedAt)
   ) {
     return false

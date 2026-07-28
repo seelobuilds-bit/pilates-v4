@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import {
+  normalizeCampaignExclusionIds,
+  resolveCampaignExclusionsForStudio,
+} from "@/lib/marketing/campaign-exclusion-targets"
 import { getSession } from "@/lib/session"
 
 async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
@@ -89,6 +93,21 @@ export async function GET() {
           select: { id: true, name: true },
         },
         promotion: { select: { id: true, name: true, code: true, active: true } },
+        exclusionTargets: {
+          include: {
+            excludedCampaign: {
+              select: {
+                id: true,
+                name: true,
+                channel: true,
+                status: true,
+                totalRecipients: true,
+                sentAt: true,
+                createdAt: true,
+              },
+            },
+          },
+        },
         _count: {
           select: { messages: true },
         },
@@ -104,6 +123,7 @@ export async function GET() {
             : campaign.segment
               ? [campaign.segment]
               : [],
+        excludedCampaigns: campaign.exclusionTargets.map((target) => target.excludedCampaign),
       })),
     })
   } catch (error) {
@@ -141,6 +161,7 @@ export async function POST(request: NextRequest) {
       locationId,
       templateId,
       promotionId,
+      excludedCampaignIds,
       scheduledAt,
     } = requestBody as Record<string, unknown>
 
@@ -178,6 +199,18 @@ export async function POST(request: NextRequest) {
     const segments = await resolveSegmentsForStudio(studioId, normalizedSegmentIds)
     if (normalizedSegmentIds.length !== segments.length) {
       return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
+    }
+    const normalizedExcludedCampaignIds = normalizeCampaignExclusionIds(excludedCampaignIds)
+    const excludedCampaigns = await resolveCampaignExclusionsForStudio({
+      studioId,
+      channel,
+      excludedCampaignIds: normalizedExcludedCampaignIds,
+    })
+    if (normalizedExcludedCampaignIds.length !== excludedCampaigns.length) {
+      return NextResponse.json(
+        { error: "One or more excluded campaigns were not found for this channel" },
+        { status: 404 }
+      )
     }
     const location = await resolveLocationForStudio(studioId, locationId)
     if (locationId && !location) {
@@ -224,6 +257,11 @@ export async function POST(request: NextRequest) {
             segmentId: segment.id,
           })),
         },
+        exclusionTargets: {
+          create: excludedCampaigns.map((excludedCampaign) => ({
+            excludedCampaignId: excludedCampaign.id,
+          })),
+        },
       },
       include: {
         targetSegments: {
@@ -237,6 +275,21 @@ export async function POST(request: NextRequest) {
         location: true,
         template: true,
         promotion: true,
+        exclusionTargets: {
+          include: {
+            excludedCampaign: {
+              select: {
+                id: true,
+                name: true,
+                channel: true,
+                status: true,
+                totalRecipients: true,
+                sentAt: true,
+                createdAt: true,
+              },
+            },
+          },
+        },
       },
     })
 
@@ -249,6 +302,7 @@ export async function POST(request: NextRequest) {
             : campaign.segment
               ? [campaign.segment]
               : [],
+        excludedCampaigns: campaign.exclusionTargets.map((target) => target.excludedCampaign),
       },
     })
   } catch (error) {

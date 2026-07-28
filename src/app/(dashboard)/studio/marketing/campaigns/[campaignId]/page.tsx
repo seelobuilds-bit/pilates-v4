@@ -25,6 +25,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SegmentTargetPicker, type SegmentTargetOption } from "@/components/studio/segment-target-picker"
+import {
+  CampaignExclusionPicker,
+  type CampaignExclusionOption,
+} from "@/components/studio/campaign-exclusion-picker"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import {
   buildMarketingEmailHtml,
@@ -65,6 +69,7 @@ type CampaignDetail = {
   targetAll?: boolean
   location?: { id: string; name: string } | null
   segments?: Array<{ id: string; name: string }>
+  excludedCampaigns?: CampaignExclusionOption[]
 }
 
 type LocationOption = {
@@ -77,6 +82,7 @@ type CampaignFormState = {
   name: string
   locationId: string
   segmentIds: string[]
+  excludedCampaignIds: string[]
   scheduleType: "now" | "scheduled"
   scheduledAt: string
   subject: string
@@ -113,6 +119,8 @@ type CancelFeedback = {
 type CampaignAudiencePreview = {
   campaignId: string
   eligibleRecipients: number
+  excludedRecipients: number
+  matchedRecipients: number
   checkedAt: string
   campaignUpdatedAt: string
 }
@@ -161,6 +169,7 @@ function buildFormState(campaign: CampaignDetail): CampaignFormState {
     name: campaign.name,
     locationId: campaign.location?.id ?? "all",
     segmentIds: campaign.segments?.map((segment) => segment.id) ?? [],
+    excludedCampaignIds: campaign.excludedCampaigns?.map((excludedCampaign) => excludedCampaign.id) ?? [],
     scheduleType: campaign.scheduledAt ? "scheduled" : "now",
     scheduledAt: toDateTimeLocalValue(campaign.scheduledAt),
     subject: campaign.subject ?? "",
@@ -189,6 +198,7 @@ export default function CampaignDetailPage({
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null)
   const [locations, setLocations] = useState<LocationOption[]>([])
   const [segments, setSegments] = useState<SegmentTargetOption[]>([])
+  const [campaignOptions, setCampaignOptions] = useState<CampaignExclusionOption[]>([])
   const [form, setForm] = useState<CampaignFormState | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -241,6 +251,8 @@ export default function CampaignDetailPage({
         !preview ||
         preview.campaignId !== draft.id ||
         typeof preview.eligibleRecipients !== "number" ||
+        typeof preview.excludedRecipients !== "number" ||
+        typeof preview.matchedRecipients !== "number" ||
         typeof preview.checkedAt !== "string" ||
         typeof preview.campaignUpdatedAt !== "string"
       ) {
@@ -274,11 +286,12 @@ export default function CampaignDetailPage({
     async function loadCampaign() {
       setLoading(true)
       try {
-        const [campaignRes, locationsRes, segmentsRes, settingsRes] = await Promise.all([
+        const [campaignRes, locationsRes, segmentsRes, settingsRes, campaignsRes] = await Promise.all([
           fetch(`/api/studio/campaigns/${campaignId}`),
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
           fetch("/api/studio/settings"),
+          fetch("/api/studio/campaigns"),
         ])
 
         const campaignData = await campaignRes.json().catch(() => null)
@@ -307,6 +320,11 @@ export default function CampaignDetailPage({
         if (segmentsRes.ok) {
           const segmentData = await segmentsRes.json()
           setSegments(segmentData.segments || [])
+        }
+
+        if (campaignsRes.ok) {
+          const campaignsData = await campaignsRes.json()
+          setCampaignOptions(campaignsData.campaigns || [])
         }
 
         if (settingsRes.ok) {
@@ -354,6 +372,21 @@ export default function CampaignDetailPage({
     return segments.filter((segment) => form.segmentIds.includes(segment.id))
   }, [form, segments])
 
+  const exclusionOptions = useMemo(() => {
+    if (!campaign) return []
+    return campaignOptions.filter((option) => (
+      option.id !== campaign.id &&
+      option.channel === campaign.channel &&
+      option.status !== "DRAFT" &&
+      option.totalRecipients > 0
+    ))
+  }, [campaign, campaignOptions])
+
+  const selectedExclusions = useMemo(() => {
+    if (!form) return []
+    return exclusionOptions.filter((option) => form.excludedCampaignIds.includes(option.id))
+  }, [exclusionOptions, form])
+
   const audienceSummary = selectedSegments.length
     ? selectedSegments.map((segment) => segment.name).join(", ")
     : "All subscribers"
@@ -392,6 +425,7 @@ export default function CampaignDetailPage({
               : null,
           targetAll: form.segmentIds.length === 0,
           segmentIds: form.segmentIds,
+          excludedCampaignIds: form.excludedCampaignIds,
           locationId: form.locationId === "all" ? null : form.locationId,
           scheduledAt:
             form.scheduleType === "scheduled" && form.scheduledAt
@@ -906,6 +940,12 @@ export default function CampaignDetailPage({
                   helperText="Multiple selected segments are combined into one audience when the campaign sends."
                 />
 
+                <CampaignExclusionPicker
+                  options={exclusionOptions}
+                  selectedIds={form.excludedCampaignIds}
+                  onChange={(nextIds) => setForm((current) => current ? { ...current, excludedCampaignIds: nextIds } : current)}
+                />
+
                 <div className="space-y-3 rounded-2xl border border-gray-200 bg-gray-50 p-4">
                   <div className="flex flex-wrap gap-3">
                     <Button
@@ -984,6 +1024,18 @@ export default function CampaignDetailPage({
                 <p className="font-medium text-gray-900">{editing ? audienceSummary : campaign.segments?.length ? campaign.segments.map((segment) => segment.name).join(", ") : "All subscribers"}</p>
               </div>
               <div>
+                <p className="text-sm text-gray-500">Previous campaign exclusions</p>
+                <p className="font-medium text-gray-900">
+                  {editing
+                    ? selectedExclusions.length
+                      ? selectedExclusions.map((option) => option.name).join(", ")
+                      : "None"
+                    : campaign.excludedCampaigns?.length
+                      ? campaign.excludedCampaigns.map((option) => option.name).join(", ")
+                      : "None"}
+                </p>
+              </div>
+              <div>
                 <p className="text-sm text-gray-500">{campaign.status === "DRAFT" ? "Delivery queue" : "Queued recipients"}</p>
                 <p className="font-medium text-gray-900">{campaign.status === "DRAFT" ? "Not created" : campaign.totalRecipients}</p>
               </div>
@@ -999,6 +1051,11 @@ export default function CampaignDetailPage({
                             ? "Checking…"
                             : "Not available"}
                       </p>
+                      {audiencePreview?.excludedRecipients ? (
+                        <p className="mt-1 text-xs font-medium text-amber-700">
+                          {audiencePreview.excludedRecipients} removed by previous campaign exclusions from {audiencePreview.matchedRecipients} matched recipients
+                        </p>
+                      ) : null}
                     </div>
                     <Button
                       type="button"

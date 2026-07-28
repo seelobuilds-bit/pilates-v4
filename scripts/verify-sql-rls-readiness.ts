@@ -198,6 +198,16 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_campaign_exclusion_targets.sql",
+    probes: [
+      { kind: "table", table: "CampaignExclusionTarget" },
+      { kind: "index", name: "CampaignExclusionTarget_excludedCampaignId_idx" },
+      { kind: "constraint", name: "CampaignExclusionTarget_distinct_campaigns_check" },
+      { kind: "constraint", name: "CampaignExclusionTarget_campaignId_fkey" },
+      { kind: "constraint", name: "CampaignExclusionTarget_excludedCampaignId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_waves5_6_7_foundation.sql",
     probes: [
       { kind: "enum", name: "PaymentOrigin" },
@@ -534,6 +544,7 @@ const flaggedGrantTables = [
   "ClientCreditLedger",
   "PaymentRefund",
   "CampaignDelivery",
+  "CampaignExclusionTarget",
   "Promotion",
   "PromotionRedemption",
 ]

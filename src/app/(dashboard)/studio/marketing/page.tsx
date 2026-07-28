@@ -239,6 +239,8 @@ export default function MarketingPage() {
         const preview = payload?.preview as {
           campaignId?: unknown
           eligibleRecipients?: unknown
+          excludedRecipients?: unknown
+          matchedRecipients?: unknown
           checkedAt?: unknown
           campaignUpdatedAt?: unknown
         } | undefined
@@ -248,6 +250,8 @@ export default function MarketingPage() {
           !preview ||
           preview.campaignId !== campaign.id ||
           typeof preview.eligibleRecipients !== "number" ||
+          typeof preview.excludedRecipients !== "number" ||
+          typeof preview.matchedRecipients !== "number" ||
           typeof preview.checkedAt !== "string" ||
           preview.campaignUpdatedAt !== campaign.updatedAt
         ) {
@@ -258,6 +262,8 @@ export default function MarketingPage() {
         const verifiedPreview = {
           campaignId: campaign.id,
           eligibleRecipients: preview.eligibleRecipients as number,
+          excludedRecipients: preview.excludedRecipients as number,
+          matchedRecipients: preview.matchedRecipients as number,
           checkedAt: preview.checkedAt as string,
           campaignUpdatedAt: campaign.updatedAt,
         }

@@ -33,6 +33,8 @@ const audienceCheckedAt = new Date("2026-07-15T18:00:00.000Z")
 const audiencePreview = {
   campaignId: "campaign_1",
   eligibleRecipients: 51,
+  excludedRecipients: 9,
+  matchedRecipients: 60,
   checkedAt: audienceCheckedAt.toISOString(),
   campaignUpdatedAt: "2026-07-15T17:00:00.000Z",
 }
@@ -59,6 +61,8 @@ assert.equal(readCachedCampaignAudiencePreview({
   campaignUpdatedAt: audiencePreview.campaignUpdatedAt,
 }, audienceCacheStorage, audienceCheckedAt.getTime() + CAMPAIGN_AUDIENCE_CACHE_MAX_AGE_MS + 1), null, "expired audience counts should not display as current")
 assert.equal(writeCachedCampaignAudiencePreview("studio_1", { ...audiencePreview, eligibleRecipients: -1 }, audienceCacheStorage), false)
+assert.equal(writeCachedCampaignAudiencePreview("studio_1", { ...audiencePreview, excludedRecipients: -1 }, audienceCacheStorage), false)
+assert.equal(writeCachedCampaignAudiencePreview("studio_1", { ...audiencePreview, matchedRecipients: 61 }, audienceCacheStorage), false)
 assert.equal(writeCachedCampaignAudiencePreview("studio_1", audiencePreview, audienceCacheStorage), true)
 removeCachedCampaignAudiencePreview("studio_1", audiencePreview.campaignId, audienceCacheStorage)
 assert.equal(audienceCacheValues.size, 0, "completed campaigns should remove their cached draft audience")
@@ -164,7 +168,8 @@ assert.match(audiencePreviewSource, /findCampaignForQueue\(campaignId, studioId\
 assert.match(audiencePreviewSource, /campaign\.status !== "DRAFT"/, "audience preview should be limited to drafts")
 assert.match(audiencePreviewSource, /resolveCampaignClients\(campaign\)/, "audience preview and launch should share the exact recipient resolver")
 assert.match(audiencePreviewSource, /latestCampaign[\s\S]*status: "DRAFT"[\s\S]*latestCampaign\.updatedAt\.getTime\(\) !== campaign\.updatedAt\.getTime\(\)/, "audience preview should reject a concurrent edit or launch")
-assert.match(audiencePreviewSource, /eligibleRecipients: recipients\.length/, "audience preview should return only an aggregate eligible count")
+assert.match(audiencePreviewSource, /eligibleRecipients: recipients\.length/, "audience preview should return an aggregate eligible count")
+assert.match(audiencePreviewSource, /excludedRecipients[\s\S]*matchedRecipients: recipients\.length \+ excludedRecipients/, "audience preview should explain the effect of campaign exclusions")
 assert.doesNotMatch(audiencePreviewSource, /\$transaction|createMany|dispatchCampaignDeliveryBatch|sendCampaignDelivery/, "audience preview must not create or dispatch delivery work")
 
 assert.match(campaignAudiencePreviewRoute, /export async function GET/, "audience preview should use a read-only GET route")

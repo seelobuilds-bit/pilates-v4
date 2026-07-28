@@ -641,6 +641,10 @@ model Campaign {
   segment        Segment?                @relation(fields: [segmentId], references: [id])
   targetSegments CampaignSegmentTarget[]
 
+  // Previous campaigns whose recipients must be removed from this campaign.
+  exclusionTargets  CampaignExclusionTarget[] @relation("CampaignExclusions")
+  excludedByTargets CampaignExclusionTarget[] @relation("CampaignExcludedBy")
+
   // Target location (optional)
   locationId String?
   location   Location? @relation(fields: [locationId], references: [id])
@@ -991,6 +995,18 @@ model CampaignSegmentTarget {
 
   @@id([campaignId, segmentId])
   @@index([segmentId])
+}
+
+model CampaignExclusionTarget {
+  campaignId         String
+  excludedCampaignId String
+  createdAt          DateTime @default(now())
+
+  campaign         Campaign @relation("CampaignExclusions", fields: [campaignId], references: [id], onDelete: Cascade)
+  excludedCampaign Campaign @relation("CampaignExcludedBy", fields: [excludedCampaignId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, excludedCampaignId])
+  @@index([excludedCampaignId])
 }
 
 model AutomationSegmentTarget {

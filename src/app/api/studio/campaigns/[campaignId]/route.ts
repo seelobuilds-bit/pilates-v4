@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import {
+  normalizeCampaignExclusionIds,
+  resolveCampaignExclusionsForStudio,
+} from "@/lib/marketing/campaign-exclusion-targets"
 import { getSession } from "@/lib/session"
 import {
   CampaignDeliveryError,
@@ -93,6 +97,21 @@ export async function GET(
         location: true,
         template: true,
         promotion: true,
+        exclusionTargets: {
+          include: {
+            excludedCampaign: {
+              select: {
+                id: true,
+                name: true,
+                channel: true,
+                status: true,
+                totalRecipients: true,
+                sentAt: true,
+                createdAt: true,
+              },
+            },
+          },
+        },
         messages: {
           take: 100,
           orderBy: { createdAt: "desc" },
@@ -113,6 +132,7 @@ export async function GET(
             : campaign.segment
               ? [campaign.segment]
               : [],
+        excludedCampaigns: campaign.exclusionTargets.map((target) => target.excludedCampaign),
       },
     })
   } catch (error) {
@@ -187,6 +207,10 @@ export async function PATCH(
     if (hasPromotionField && body.promotionId && !promotion) {
       return NextResponse.json({ error: "Active discount code was not found" }, { status: 404 })
     }
+    const hasExclusionField = Object.prototype.hasOwnProperty.call(body, "excludedCampaignIds")
+    const normalizedExcludedCampaignIds = hasExclusionField
+      ? normalizeCampaignExclusionIds(body.excludedCampaignIds)
+      : []
 
     const existingCampaign = await db.campaign.findFirst({
       where: { id: campaignId, studioId },
@@ -200,6 +224,21 @@ export async function PATCH(
     // always use the same provider payload and cannot duplicate changed mail.
     if (existingCampaign.status !== "DRAFT") {
       return NextResponse.json({ error: "Only draft campaigns can be edited" }, { status: 400 })
+    }
+
+    const excludedCampaigns = hasExclusionField
+      ? await resolveCampaignExclusionsForStudio({
+          studioId,
+          channel,
+          excludedCampaignIds: normalizedExcludedCampaignIds,
+          campaignId,
+        })
+      : []
+    if (hasExclusionField && normalizedExcludedCampaignIds.length !== excludedCampaigns.length) {
+      return NextResponse.json(
+        { error: "One or more excluded campaigns were not found for this channel" },
+        { status: 404 }
+      )
     }
 
     let parsedScheduledAt: Date | null = null
@@ -244,6 +283,18 @@ export async function PATCH(
           segmentId: segment.id,
         })),
       })
+
+      if (hasExclusionField) {
+        await tx.campaignExclusionTarget.deleteMany({
+          where: { campaignId },
+        })
+        await tx.campaignExclusionTarget.createMany({
+          data: excludedCampaigns.map((excludedCampaign) => ({
+            campaignId,
+            excludedCampaignId: excludedCampaign.id,
+          })),
+        })
+      }
     })
 
     const campaign = await db.campaign.findUnique({
@@ -258,6 +309,21 @@ export async function PATCH(
         location: true,
         template: true,
         promotion: true,
+        exclusionTargets: {
+          include: {
+            excludedCampaign: {
+              select: {
+                id: true,
+                name: true,
+                channel: true,
+                status: true,
+                totalRecipients: true,
+                sentAt: true,
+                createdAt: true,
+              },
+            },
+          },
+        },
       },
     })
 
@@ -270,6 +336,7 @@ export async function PATCH(
             : campaign?.segment
               ? [campaign.segment]
               : [],
+        excludedCampaigns: campaign?.exclusionTargets.map((target) => target.excludedCampaign) ?? [],
       },
     })
   } catch (error) {

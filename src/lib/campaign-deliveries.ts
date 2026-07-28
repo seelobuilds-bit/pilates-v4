@@ -133,6 +133,9 @@ async function findCampaignForQueue(campaignId: string, studioId: string) {
       targetSegments: {
         include: { segment: true },
       },
+      exclusionTargets: {
+        select: { excludedCampaignId: true },
+      },
       segment: true,
       location: true,
       promotion: { select: { id: true, code: true, active: true, startsAt: true, endsAt: true } },
@@ -174,6 +177,31 @@ async function resolveCampaignClients(
   }
 
   const channel = campaign.channel as "EMAIL" | "SMS"
+  const excludedCampaignIds = campaign.exclusionTargets.map((target) => target.excludedCampaignId)
+  const excludedDeliveryRows = excludedCampaignIds.length > 0
+    ? await db.campaignDelivery.findMany({
+        where: {
+          studioId: campaign.studioId,
+          campaignId: { in: excludedCampaignIds },
+          channel,
+          status: { notIn: ["SKIPPED", "CANCELLED"] },
+          campaign: {
+            studioId: campaign.studioId,
+            channel,
+          },
+        },
+        select: {
+          clientId: true,
+          toAddress: true,
+        },
+      })
+    : []
+  const excludedClientIds = new Set(excludedDeliveryRows.map((delivery) => delivery.clientId))
+  const excludedAddresses = new Set(
+    excludedDeliveryRows
+      .map((delivery) => normalizeMarketingRecipientAddress(channel, delivery.toAddress))
+      .filter((address): address is string => Boolean(address))
+  )
   const clients = await db.client.findMany({
     where: {
       studioId: campaign.studioId,
@@ -209,6 +237,7 @@ async function resolveCampaignClients(
   )
   const seenAddresses = new Set<string>()
   const recipients = []
+  let excludedRecipients = 0
 
   for (const client of clients) {
     if (!canReachMarketingClient(channel, client)) continue
@@ -222,6 +251,10 @@ async function resolveCampaignClients(
     if (channel === "EMAIL" && suppressedEmails.has(address)) continue
 
     seenAddresses.add(address)
+    if (excludedClientIds.has(client.id) || excludedAddresses.has(address)) {
+      excludedRecipients += 1
+      continue
+    }
     recipients.push({ client, address })
 
     if (recipients.length > MAX_CAMPAIGN_RECIPIENTS) {
@@ -232,7 +265,7 @@ async function resolveCampaignClients(
     }
   }
 
-  return recipients
+  return { recipients, excludedRecipients }
 }
 
 async function existingQueueResult(campaignId: string) {
@@ -275,7 +308,7 @@ export async function previewCampaignAudience({
     throw new CampaignDeliveryError("Only draft campaigns can refresh their audience preview.", 409)
   }
 
-  const recipients = await resolveCampaignClients(campaign)
+  const { recipients, excludedRecipients } = await resolveCampaignClients(campaign)
   const latestCampaign = await db.campaign.findFirst({
     where: { id: campaign.id, studioId, status: "DRAFT" },
     select: { updatedAt: true },
@@ -291,6 +324,8 @@ export async function previewCampaignAudience({
   return {
     campaignId: campaign.id,
     eligibleRecipients: recipients.length,
+    excludedRecipients,
+    matchedRecipients: recipients.length + excludedRecipients,
     checkedAt: new Date().toISOString(),
     campaignUpdatedAt: latestCampaign.updatedAt.toISOString(),
   }
@@ -326,9 +361,13 @@ export async function queueCampaignDeliveries({
     )
   }
 
-  const recipients = await resolveCampaignClients(campaign)
+  const { recipients, excludedRecipients } = await resolveCampaignClients(campaign)
   if (recipients.length === 0) {
-    throw new CampaignDeliveryError("No reachable recipients remain for this campaign channel.")
+    throw new CampaignDeliveryError(
+      excludedRecipients > 0
+        ? "No reachable recipients remain after applying the selected campaign exclusions."
+        : "No reachable recipients remain for this campaign channel."
+    )
   }
 
   const now = new Date()

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
@@ -9,6 +9,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
+import {
+  CampaignExclusionPicker,
+  type CampaignExclusionOption,
+} from "@/components/studio/campaign-exclusion-picker"
 import {
   buildPlainTextFromMarketingEmailBuilder,
   buildMarketingEmailHtml,
@@ -109,6 +113,7 @@ export default function NewCampaignPage() {
   const [segments, setSegments] = useState<SegmentOption[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
   const [promotions, setPromotions] = useState<PromotionOption[]>([])
+  const [previousCampaigns, setPreviousCampaigns] = useState<CampaignExclusionOption[]>([])
   const [allClientCount, setAllClientCount] = useState(0)
   const [studioBranding, setStudioBranding] = useState<MarketingPreviewBranding | null>(null)
   const [testRecipient, setTestRecipient] = useState("")
@@ -119,6 +124,7 @@ export default function NewCampaignPage() {
     name: "",
     type: "" as "" | "email" | "sms" | "both",
     targetAudienceIds: preselectedSegment ? [preselectedSegment] : ([] as string[]),
+    excludedCampaignIds: [] as string[],
     targetLocation: "all",
     promotionId: "",
     emailSubject: "",
@@ -135,13 +141,14 @@ export default function NewCampaignPage() {
   useEffect(() => {
     async function fetchDependencies() {
       try {
-        const [locationsRes, segmentsRes, clientsRes, settingsRes, templatesRes, promotionsRes] = await Promise.all([
+        const [locationsRes, segmentsRes, clientsRes, settingsRes, templatesRes, promotionsRes, campaignsRes] = await Promise.all([
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
           fetch("/api/studio/clients"),
           fetch("/api/studio/settings"),
           fetch("/api/studio/message-templates"),
           fetch("/api/studio/promotions", { cache: "no-store" }),
+          fetch("/api/studio/campaigns"),
         ])
 
         if (locationsRes.ok) {
@@ -187,6 +194,10 @@ export default function NewCampaignPage() {
         if (promotionsRes.ok) {
           const data = await promotionsRes.json()
           setPromotions((data.promotions || []).filter((promotion: PromotionOption) => promotion.active))
+        }
+        if (campaignsRes.ok) {
+          const data = await campaignsRes.json()
+          setPreviousCampaigns(data.campaigns || [])
         }
       } catch (error) {
         console.error("Failed to fetch campaign dependencies:", error)
@@ -292,6 +303,11 @@ export default function NewCampaignPage() {
                 : null,
             targetAll: campaign.targetAudienceIds.length === 0,
             segmentIds: campaign.targetAudienceIds,
+            excludedCampaignIds: campaign.excludedCampaignIds.filter((excludedCampaignId) => (
+              previousCampaigns.some((previousCampaign) => (
+                previousCampaign.id === excludedCampaignId && previousCampaign.channel === channel
+              ))
+            )),
             locationId: campaign.targetLocation === "all" ? null : campaign.targetLocation,
             templateId: payload.templateId || null,
             promotionId: campaign.promotionId || null,
@@ -447,6 +463,22 @@ export default function NewCampaignPage() {
     })),
   ]
 
+  const exclusionOptions = useMemo(() => {
+    const channels = campaign.type === "both"
+      ? ["EMAIL", "SMS"]
+      : campaign.type === "email"
+        ? ["EMAIL"]
+        : campaign.type === "sms"
+          ? ["SMS"]
+          : []
+
+    return previousCampaigns.filter((previousCampaign) => (
+      channels.includes(previousCampaign.channel) &&
+      previousCampaign.status !== "DRAFT" &&
+      previousCampaign.totalRecipients > 0
+    ))
+  }, [campaign.type, previousCampaigns])
+
   const audienceEstimate =
     campaign.targetAudienceIds.length === 0
       ? baseRecipientCount
@@ -554,7 +586,11 @@ export default function NewCampaignPage() {
                       <button
                         key={type.value}
                         type="button"
-                        onClick={() => setCampaign({ ...campaign, type: type.value as typeof campaign.type })}
+                        onClick={() => setCampaign({
+                          ...campaign,
+                          type: type.value as typeof campaign.type,
+                          excludedCampaignIds: [],
+                        })}
                         className={`p-6 border-2 rounded-xl text-center transition-all ${
                           campaign.type === type.value 
                             ? `border-${type.color}-500 bg-${type.color}-50` 
@@ -663,6 +699,13 @@ export default function NewCampaignPage() {
                   </button>
                 ))}
               </div>
+
+              <CampaignExclusionPicker
+                options={exclusionOptions}
+                selectedIds={campaign.excludedCampaignIds}
+                onChange={(excludedCampaignIds) => setCampaign({ ...campaign, excludedCampaignIds })}
+                className="mt-6"
+              />
             </CardContent>
           </Card>
         )}
