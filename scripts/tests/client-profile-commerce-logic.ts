@@ -175,6 +175,18 @@ assert.match(
 
 assert.match(
   pageSource,
+  /value === "ONLINE"\) return "Paid online"/,
+  "online payments must be labelled as paid rather than uncollected",
+)
+
+assert.match(
+  pageSource,
+  /value === "EXTERNAL"\) return "Paid externally"/,
+  "externally collected payments must be labelled as paid rather than uncollected",
+)
+
+assert.match(
+  pageSource,
   /Stripe confirms this payment was charged[\s\S]*Review in Stripe[\s\S]*Refund full amount/,
   "unsettled payment attempts should show provider truth and the guarded owner refund action",
 )

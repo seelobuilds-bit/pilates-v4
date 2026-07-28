@@ -113,5 +113,15 @@ assert.match(
   /locationCreditBalances: visibleLocationCreditBalances/,
   "client detail location balances must not expose a stale cached refunded balance"
 )
+assert.match(
+  entityLoaderSource,
+  /db\.booking\.count\(\{[\s\S]*clientId: client\.id[\s\S]*studioId: args\.studioId[\s\S]*status: \{ not: "CANCELLED" \}[\s\S]*\}\)/,
+  "client detail booking total must count every non-cancelled booking without a date cutoff"
+)
+assert.match(
+  entityLoaderSource,
+  /totalBookings: totalNonCancelledBookings/,
+  "client detail stats must expose the all-time non-cancelled booking count"
+)
 
 console.log("Reporting client entity logic passed")

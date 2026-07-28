@@ -304,6 +304,8 @@ const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 function formatStoreCollectionMethodLabel(value: string | null | undefined) {
   if (value === "CARD_ON_FILE") return "Charge payment method on file"
   if (value === "TAP_TO_PAY") return "Take payment in store"
+  if (value === "ONLINE") return "Paid online"
+  if (value === "EXTERNAL") return "Paid externally"
   return "Uncollected"
 }
 
