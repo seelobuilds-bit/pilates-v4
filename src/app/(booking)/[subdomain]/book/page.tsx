@@ -718,6 +718,7 @@ export default function BookingPage() {
   const slotsRequestIdRef = useRef(0)
   const scheduleSlotsRequestIdRef = useRef(0)
   const authRequestVersionRef = useRef(0)
+  const creditPurchaseAttemptIdRef = useRef<string | null>(null)
   const [scheduleSlots, setScheduleSlots] = useState<TimeSlot[]>([])
   const [scheduleSlotsLoading, setScheduleSlotsLoading] = useState(false)
   const [scheduleDate, setScheduleDate] = useState("")
@@ -1578,6 +1579,9 @@ export default function BookingPage() {
               ? {
                   locationId: selectedLocation?.id,
                   classTypeId: selectedClass?.id,
+                  purchaseAttemptId:
+                    creditPurchaseAttemptIdRef.current ||
+                    (creditPurchaseAttemptIdRef.current = crypto.randomUUID()),
                   bookingType,
                   offerId: selectedBookingOffer?.id,
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
@@ -1664,6 +1668,7 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
+    creditPurchaseAttemptIdRef.current = null
   }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, selectedScheduleSlots.map((slot) => slot.id).join("|"), JSON.stringify(selectedScheduleQuantities), selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
 
   // Handle successful payment completion

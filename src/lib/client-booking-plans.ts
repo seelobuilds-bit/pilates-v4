@@ -44,6 +44,149 @@ type BookingPlanUpsertOptions = {
   tx?: BookingPlanWriteTx
 }
 
+type BookingPlanOfferIdentityCandidate = {
+  id: string
+  metadata: Prisma.JsonValue | null
+}
+
+function selectExistingClientBookingPlanByOfferIdentity<
+  T extends BookingPlanOfferIdentityCandidate,
+>(input: {
+  candidates: T[]
+  offerId?: string | null
+  identityLabel: string
+  isLegacyCompatible: (candidate: T) => boolean
+}) {
+  const requestedOfferId = input.offerId?.trim() || null
+  const storedOfferId = (candidate: T) => {
+    if (!candidate.metadata || typeof candidate.metadata !== "object" || Array.isArray(candidate.metadata)) {
+      return null
+    }
+    const value = candidate.metadata.offerId
+    return typeof value === "string" && value.trim() ? value.trim() : null
+  }
+
+  if (requestedOfferId) {
+    const exactOffer = input.candidates.find(
+      (candidate) => storedOfferId(candidate) === requestedOfferId
+    )
+    if (exactOffer) return exactOffer
+  }
+
+  const compatibleFallbackPlans = input.candidates.filter(
+    (candidate) =>
+      (!requestedOfferId || !storedOfferId(candidate)) &&
+      input.isLegacyCompatible(candidate)
+  )
+  if (compatibleFallbackPlans.length > 1) {
+    throw new Error(
+      `Multiple compatible active ${input.identityLabel} plans cannot be distinguished by offer ID. Refusing to overwrite one or create another plan.`
+    )
+  }
+  return compatibleFallbackPlans[0] || null
+}
+
+function mergeBookingPlanOfferMetadata(
+  metadata: Prisma.JsonValue | null | undefined,
+  input: { offerId?: string | null; expiresAfterDays?: number | null }
+) {
+  const merged = (
+    metadata && typeof metadata === "object" && !Array.isArray(metadata)
+      ? { ...metadata }
+      : {}
+  ) as Record<string, Prisma.JsonValue>
+  const offerId = input.offerId?.trim()
+  if (offerId) merged.offerId = offerId
+  if (
+    typeof input.expiresAfterDays === "number" &&
+    Number.isFinite(input.expiresAfterDays) &&
+    input.expiresAfterDays > 0
+  ) {
+    merged.expiresAfterDays = Math.round(input.expiresAfterDays)
+  }
+  return Object.keys(merged).length > 0
+    ? (merged as Prisma.InputJsonObject)
+    : undefined
+}
+
+function bookingPlanTextMatches(left: string | null, right: string) {
+  return (left || "").trim().toLowerCase() === right.trim().toLowerCase()
+}
+
+function bookingPlanMoneyMatches(
+  candidate: { pricePerCycle: number | null; currency: string },
+  input: { pricePerCycle: number; currency: string }
+) {
+  return (
+    normalizeCurrencyCode(candidate.currency) === normalizeCurrencyCode(input.currency) &&
+    typeof candidate.pricePerCycle === "number" &&
+    Number.isFinite(candidate.pricePerCycle) &&
+    toMinorCurrencyAmount(candidate.pricePerCycle, candidate.currency) ===
+      toMinorCurrencyAmount(input.pricePerCycle, input.currency)
+  )
+}
+
+function legacyPackPlanMatchesOffer(
+  candidate: {
+    creditsPerRenewal: number | null
+    pricePerCycle: number | null
+    currency: string
+    classTypeName: string | null
+    metadata: Prisma.JsonValue | null
+  },
+  input: UpsertPackPlanInput
+) {
+  if (
+    candidate.creditsPerRenewal !== input.creditsPerRenewal ||
+    !bookingPlanTextMatches(candidate.classTypeName, input.classTypeName) ||
+    !bookingPlanMoneyMatches(candidate, input)
+  ) {
+    return false
+  }
+
+  const requestedOfferId = input.offerId?.trim() || null
+  if (!requestedOfferId) return true
+  const metadata =
+    candidate.metadata && typeof candidate.metadata === "object" && !Array.isArray(candidate.metadata)
+      ? candidate.metadata
+      : null
+  const storedExpiryValue = metadata?.expiresAfterDays
+  const hasStoredExpiry = storedExpiryValue !== undefined && storedExpiryValue !== null
+  const storedExpiry = Number(storedExpiryValue)
+  const requestedExpiry = Number(input.expiresAfterDays)
+
+  if (
+    typeof input.expiresAfterDays === "number" &&
+    Number.isFinite(requestedExpiry) &&
+    requestedExpiry > 0
+  ) {
+    return !hasStoredExpiry ||
+      (Number.isFinite(storedExpiry) && Math.round(storedExpiry) === Math.round(requestedExpiry))
+  }
+
+  return !hasStoredExpiry
+}
+
+function legacyRecurringPlanMatchesOffer(
+  candidate: {
+    creditsPerInterval: number | null
+    pricePerCycle: number | null
+    currency: string
+    billingInterval: string | null
+    billingIntervalCount: number | null
+    classTypeName: string | null
+  },
+  input: UpsertRecurringPlanInput
+) {
+  return (
+    candidate.creditsPerInterval === input.creditsPerInterval &&
+    candidate.billingInterval === input.billingInterval &&
+    candidate.billingIntervalCount === input.billingIntervalCount &&
+    bookingPlanTextMatches(candidate.classTypeName, input.classTypeName) &&
+    bookingPlanMoneyMatches(candidate, input)
+  )
+}
+
 function bookingPlanProcessorIdentitySql(processor: StripeProcessor) {
   return processor === STRIPE_PROCESSOR_BACKUP
     ? Prisma.sql`"stripeProcessor" = ${STRIPE_PROCESSOR_BACKUP}`
@@ -70,6 +213,7 @@ type UpsertPackPlanInput = {
   stripeProcessor?: StripeProcessor
   locationId?: string | null
   expiresAfterDays?: number | null
+  offerId?: string | null
 }
 
 type UpsertRecurringPlanInput = {
@@ -93,6 +237,7 @@ type UpsertRecurringPlanInput = {
   creditsPerInterval: number
   currentIntervalStart: Date
   currentIntervalEnd: Date
+  offerId?: string | null
 }
 
 function parseDisabledBillingStudios() {
@@ -1052,6 +1197,7 @@ export async function upsertClientPackAutoRenewPlan(
     nextChargeAt: null,
   })
   const { stripeProcessor } = renewalPolicy
+  const planMetadata = mergeBookingPlanOfferMetadata(null, input)
   const payload = {
     status: renewalPolicy.status,
     title: `${input.creditsPerRenewal} Class Pack`,
@@ -1074,7 +1220,6 @@ export async function upsertClientPackAutoRenewPlan(
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
     locationName: input.locationName,
-    metadata: input.expiresAfterDays ? { expiresAfterDays: input.expiresAfterDays } : undefined,
     lastRenewedAt: new Date(),
     cancelledAt: null,
     ...(renewalPolicy.isEmergencyBackup
@@ -1090,11 +1235,25 @@ export async function upsertClientPackAutoRenewPlan(
     const locationIdentity = input.locationId
       ? Prisma.sql`AND "locationId" = ${input.locationId}`
       : Prisma.empty
-    const [existing] = await tx.$queryRaw<
-      Array<{ id: string; stripeSubscriptionId: string | null }>
+    const candidates = await tx.$queryRaw<
+      Array<{
+        id: string
+        stripeSubscriptionId: string | null
+        metadata: Prisma.JsonValue | null
+        creditsPerRenewal: number | null
+        pricePerCycle: number | null
+        currency: string
+        classTypeName: string | null
+      }>
     >(
       Prisma.sql`
-        SELECT id, "stripeSubscriptionId"
+        SELECT id,
+               "stripeSubscriptionId",
+               metadata,
+               "creditsPerRenewal",
+               "pricePerCycle",
+               currency,
+               "classTypeName"
         FROM "ClientBookingPlan"
         WHERE "studioId" = ${input.studioId}
           AND "clientId" = ${input.clientId}
@@ -1103,10 +1262,15 @@ export async function upsertClientPackAutoRenewPlan(
           AND ${processorIdentity}
           ${locationIdentity}
         ORDER BY "createdAt" ASC, id ASC
-        LIMIT 1
         FOR UPDATE
       `
     )
+    const existing = selectExistingClientBookingPlanByOfferIdentity({
+      candidates,
+      offerId: input.offerId,
+      identityLabel: "pack",
+      isLegacyCompatible: (candidate) => legacyPackPlanMatchesOffer(candidate, input),
+    })
 
     if (renewalPolicy.isEmergencyBackup && existing?.stripeSubscriptionId) {
       throw new Error(
@@ -1115,13 +1279,20 @@ export async function upsertClientPackAutoRenewPlan(
     }
 
     return existing
-      ? tx.clientBookingPlan.update({ where: { id: existing.id }, data: payload })
+      ? tx.clientBookingPlan.update({
+          where: { id: existing.id },
+          data: {
+            ...payload,
+            metadata: mergeBookingPlanOfferMetadata(existing.metadata, input),
+          },
+        })
       : tx.clientBookingPlan.create({
           data: {
             studioId: input.studioId,
             clientId: input.clientId,
             kind: "PACK",
             ...payload,
+            ...(planMetadata ? { metadata: planMetadata } : {}),
           },
         })
   })
@@ -1142,6 +1313,7 @@ export async function upsertClientRecurringBookingPlan(
     nextChargeAt: input.nextChargeAt,
   })
   const { stripeProcessor } = renewalPolicy
+  const planMetadata = mergeBookingPlanOfferMetadata(null, input)
   const payload = {
     status: renewalPolicy.status,
     title: input.title,
@@ -1178,11 +1350,29 @@ export async function upsertClientRecurringBookingPlan(
 
   const plan = await withClientBookingPlanIdentityLock(input, options, async (tx) => {
     const processorIdentity = bookingPlanProcessorIdentitySql(stripeProcessor)
-    const [existing] = await tx.$queryRaw<
-      Array<{ id: string; stripeSubscriptionId: string | null }>
+    const candidates = await tx.$queryRaw<
+      Array<{
+        id: string
+        stripeSubscriptionId: string | null
+        metadata: Prisma.JsonValue | null
+        creditsPerInterval: number | null
+        pricePerCycle: number | null
+        currency: string
+        billingInterval: string | null
+        billingIntervalCount: number | null
+        classTypeName: string | null
+      }>
     >(
       Prisma.sql`
-        SELECT id, "stripeSubscriptionId"
+        SELECT id,
+               "stripeSubscriptionId",
+               metadata,
+               "creditsPerInterval",
+               "pricePerCycle",
+               currency,
+               "billingInterval",
+               "billingIntervalCount",
+               "classTypeName"
         FROM "ClientBookingPlan"
         WHERE "studioId" = ${input.studioId}
           AND "clientId" = ${input.clientId}
@@ -1192,10 +1382,15 @@ export async function upsertClientRecurringBookingPlan(
           AND status IN ('active', 'pending_payment', 'ending')
           AND ${processorIdentity}
         ORDER BY "createdAt" ASC, id ASC
-        LIMIT 1
         FOR UPDATE
       `
     )
+    const existing = selectExistingClientBookingPlanByOfferIdentity({
+      candidates,
+      offerId: input.offerId,
+      identityLabel: "membership",
+      isLegacyCompatible: (candidate) => legacyRecurringPlanMatchesOffer(candidate, input),
+    })
 
     if (renewalPolicy.isEmergencyBackup && existing?.stripeSubscriptionId) {
       throw new Error(
@@ -1204,7 +1399,13 @@ export async function upsertClientRecurringBookingPlan(
     }
 
     return existing
-      ? tx.clientBookingPlan.update({ where: { id: existing.id }, data: payload })
+      ? tx.clientBookingPlan.update({
+          where: { id: existing.id },
+          data: {
+            ...payload,
+            metadata: mergeBookingPlanOfferMetadata(existing.metadata, input),
+          },
+        })
       : tx.clientBookingPlan.create({
           data: {
             studioId: input.studioId,
@@ -1212,6 +1413,7 @@ export async function upsertClientRecurringBookingPlan(
             kind: "MEMBERSHIP",
             startDate: input.currentIntervalStart,
             ...payload,
+            ...(planMetadata ? { metadata: planMetadata } : {}),
           },
         })
   })

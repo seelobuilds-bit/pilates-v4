@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { ClientCreditGrantKind } from "@prisma/client"
+import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -7,7 +7,6 @@ import { resolveCustomerCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
 import {
   verifyStripePaymentRouteCanCharge,
-  getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntimeForRoute,
   resolveStripePaymentRoute,
@@ -19,6 +18,13 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
+import {
+  buildCreditPurchaseSettlementPlan,
+  buildCreditPurchaseProviderMetadata,
+  hashCreditPurchaseStoredSettlementPlan,
+  parseCreditPurchaseStoredSettlementPlan,
+  type CreditPurchaseSettlementPlanV1,
+} from "@/lib/credit-purchase-settlement-plan"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -42,6 +48,49 @@ function addBillingInterval(start: Date, interval: "week" | "month", count: numb
   return next
 }
 
+function normalizePurchaseAttemptId(value: unknown) {
+  if (typeof value !== "string") return null
+  const normalized = value.trim()
+  return /^[A-Za-z0-9_-]{16,100}$/.test(normalized) ? normalized : null
+}
+
+function assertReusablePaymentMatchesPlan(
+  payment: {
+    id: string
+    amount: number
+    currency: string
+    status: string
+    stripePaymentIntentId: string | null
+    stripeConnectedAccountId: string | null
+    stripeProcessor: string
+    bookingSettlementPlan: Prisma.JsonValue | null
+    bookingSettlementPlanHash: string | null
+  },
+  expectedPlan: CreditPurchaseSettlementPlanV1,
+  expectedPlanHash: string
+) {
+  const storedPlan = parseCreditPurchaseStoredSettlementPlan(
+    payment.bookingSettlementPlan
+  )
+  if (
+    storedPlan.kind !== "credit_purchase" ||
+    hashCreditPurchaseStoredSettlementPlan(storedPlan) !== expectedPlanHash ||
+    payment.bookingSettlementPlanHash !== expectedPlanHash ||
+    JSON.stringify(storedPlan) !== JSON.stringify(expectedPlan) ||
+    payment.amount !== expectedPlan.paymentAmountMinor ||
+    normalizeCurrencyCode(payment.currency) !== expectedPlan.currency ||
+    payment.stripeProcessor !== expectedPlan.processor ||
+    payment.stripeConnectedAccountId !== expectedPlan.accountScopeId ||
+    payment.status === "REFUNDED" ||
+    payment.status === "PARTIALLY_REFUNDED"
+  ) {
+    throw new Error(
+      "This credit-purchase attempt no longer matches its original payment. Start a new checkout."
+    )
+  }
+  return storedPlan
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
@@ -55,9 +104,13 @@ export async function POST(
     const rawOfferId = typeof body?.offerId === "string" ? body.offerId : null
     const rawPackSize = body?.packSize
     const rawAutoRenew = body?.autoRenew
+    const purchaseAttemptId = normalizePurchaseAttemptId(body?.purchaseAttemptId)
 
-    if (!locationId || !classTypeId) {
-      return NextResponse.json({ error: "Location and credit type are required" }, { status: 400 })
+    if (!locationId || !classTypeId || !purchaseAttemptId) {
+      return NextResponse.json(
+        { error: "Location, credit type, and a purchase attempt are required" },
+        { status: 400 }
+      )
     }
 
     const studio = await db.studio.findUnique({
@@ -156,6 +209,13 @@ export async function POST(
         { status: 400 }
       )
     }
+    if (!paymentRoute.accountScopeId) {
+      return NextResponse.json(
+        { error: "The payment account could not be identified" },
+        { status: 400 }
+      )
+    }
+    const accountScopeId = paymentRoute.accountScopeId
 
     const bookingFlow = resolveClassBookingFlowForLocation({
       studioConfig: studio.appConfig?.bookingFlowConfig,
@@ -183,6 +243,7 @@ export async function POST(
         : bookingType === "pack"
           ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
           : false
+    const autoRenewRequested = autoRenew === true
 
     if (bookingType === "intro") {
       const [previousBooking, previousIntroGrant] = await Promise.all([
@@ -289,60 +350,269 @@ export async function POST(
         ? bookingOffer.expiresAfterDays
         : null
 
-    const paymentIntent = await stripe.paymentIntents.create(
-      {
-        amount: amountMinor,
-        currency,
-        customer: stripeCustomerId,
-        automatic_payment_methods: {
-          enabled: true,
-          allow_redirects: "never",
-        },
-        setup_future_usage: "off_session",
-        metadata: {
-          purchaseKind: "credits_only",
-          clientId: client.id,
+    // The client lock makes purchaseAttemptId a local upsert key without a new
+    // schema column. A repeated HTTP request reuses the same immutable Payment
+    // and Stripe idempotency key; a changed request cannot reuse the attempt.
+    const durable = await db.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Client" WHERE id = ${client.id} AND "studioId" = ${studio.id} FOR UPDATE`
+      )
+      const attempts = await tx.payment.findMany({
+        where: {
           studioId: studio.id,
+          clientId: client.id,
+          bookingSettlementPlan: {
+            path: ["purchaseAttemptId"],
+            equals: purchaseAttemptId,
+          },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          amount: true,
+          currency: true,
+          status: true,
+          stripePaymentIntentId: true,
+          stripeConnectedAccountId: true,
+          stripeProcessor: true,
+          bookingSettlementPlan: true,
+          bookingSettlementPlanHash: true,
+        },
+      })
+      if (attempts.length > 1) {
+        throw new Error("Duplicate local credit-purchase attempts require manual review")
+      }
+
+      if (attempts[0]) {
+        const stored = parseCreditPurchaseStoredSettlementPlan(
+          attempts[0].bookingSettlementPlan
+        )
+        if (stored.kind !== "credit_purchase") {
+          throw new Error("The purchase attempt is reserved by a historical resolution")
+        }
+        const expectedPlan = buildCreditPurchaseSettlementPlan({
+          ...stored,
+          paymentId: attempts[0].id,
+          studioId: studio.id,
+          clientId: client.id,
           locationId: location.id,
           locationName: location.name,
           classTypeId: classType.id,
           classTypeName: classType.name,
+          currency,
+          paymentAmountMinor: amountMinor,
+          processor: paymentRoute.processor,
+          accountScopeId,
           bookingType,
           offerId: bookingOffer.id,
           offerLabel: bookingOffer.label,
-          creditsPurchased: String(creditsPurchased),
-          packSize: bookingType === "pack" || bookingType === "intro" ? String(packSize) : "",
-          autoRenew: bookingType === "pack" ? String(autoRenew) : "",
-          packExpiresAfterDays: expiresAfterDays ? String(expiresAfterDays) : "",
-          recurringInterval: bookingType === "recurring" && "billingInterval" in bookingOffer ? bookingOffer.billingInterval : "",
-          recurringIntervalCount: bookingType === "recurring" && "intervalCount" in bookingOffer ? String(bookingOffer.intervalCount) : "",
-          currentIntervalStart: intervalStart.toISOString(),
-          currentIntervalEnd: intervalEnd ? intervalEnd.toISOString() : "",
-          nextChargeAt: intervalEnd ? intervalEnd.toISOString() : "",
-          ...getStripeMetadata(paymentRoute.processor),
-        },
-      },
-      getStripeRequestOptions(runtime)
-    )
+          creditsPurchased,
+          autoRenew:
+            bookingType === "recurring" ||
+            (bookingType === "pack" && autoRenewRequested),
+          packExpiresAfterDays: expiresAfterDays,
+          recurringInterval:
+            bookingType === "recurring" && "billingInterval" in bookingOffer
+              ? bookingOffer.billingInterval
+              : null,
+          recurringIntervalCount:
+            bookingType === "recurring" && "intervalCount" in bookingOffer
+              ? bookingOffer.intervalCount
+              : null,
+          currentIntervalStart: stored.purchaseStartedAt,
+          currentIntervalEnd:
+            bookingType === "recurring"
+              ? addBillingInterval(
+                  new Date(stored.purchaseStartedAt),
+                  "billingInterval" in bookingOffer
+                    ? bookingOffer.billingInterval
+                    : "week",
+                  "intervalCount" in bookingOffer
+                    ? bookingOffer.intervalCount
+                    : 1
+                ).toISOString()
+              : null,
+          nextChargeAt:
+            bookingType === "recurring"
+              ? addBillingInterval(
+                  new Date(stored.purchaseStartedAt),
+                  "billingInterval" in bookingOffer
+                    ? bookingOffer.billingInterval
+                    : "week",
+                  "intervalCount" in bookingOffer
+                    ? bookingOffer.intervalCount
+                    : 1
+                ).toISOString()
+              : null,
+        })
+        const expectedPlanHash = hashCreditPurchaseStoredSettlementPlan(expectedPlan)
+        assertReusablePaymentMatchesPlan(
+          attempts[0],
+          expectedPlan,
+          expectedPlanHash
+        )
+        return {
+          payment: attempts[0],
+          plan: expectedPlan,
+          planHash: expectedPlanHash,
+        }
+      }
 
-    const payment = await db.payment.create({
-      data: {
-        amount: amountMinor,
-        currency,
-        status: "PENDING",
-        stripePaymentIntentId: paymentIntent.id,
-        stripeConnectedAccountId: paymentRoute.accountScopeId,
-        stripeProcessor: paymentRoute.processor,
-        description: `${bookingOffer.label} credits - ${location.name}`,
+      const payment = await tx.payment.create({
+        data: {
+          amount: amountMinor,
+          currency,
+          status: "PENDING",
+          stripeConnectedAccountId: paymentRoute.accountScopeId,
+          stripeProcessor: paymentRoute.processor,
+          description: `${bookingOffer.label} credits - ${location.name}`,
+          studioId: studio.id,
+          clientId: client.id,
+        },
+        select: {
+          id: true,
+          amount: true,
+          currency: true,
+          status: true,
+          stripePaymentIntentId: true,
+          stripeConnectedAccountId: true,
+          stripeProcessor: true,
+          bookingSettlementPlan: true,
+          bookingSettlementPlanHash: true,
+        },
+      })
+      const purchaseStartedAt = intervalStart.toISOString()
+      const plan = buildCreditPurchaseSettlementPlan({
+        purchaseAttemptId,
+        purchaseStartedAt,
+        paymentId: payment.id,
         studioId: studio.id,
         clientId: client.id,
-      },
+        locationId: location.id,
+        locationName: location.name,
+        classTypeId: classType.id,
+        classTypeName: classType.name,
+        currency,
+        paymentAmountMinor: amountMinor,
+        processor: paymentRoute.processor,
+        accountScopeId,
+        bookingType,
+        offerId: bookingOffer.id,
+        offerLabel: bookingOffer.label,
+        creditsPurchased,
+        autoRenew:
+          bookingType === "recurring" ||
+          (bookingType === "pack" && autoRenewRequested),
+        packExpiresAfterDays: expiresAfterDays,
+        recurringInterval:
+          bookingType === "recurring" && "billingInterval" in bookingOffer
+            ? bookingOffer.billingInterval
+            : null,
+        recurringIntervalCount:
+          bookingType === "recurring" && "intervalCount" in bookingOffer
+            ? bookingOffer.intervalCount
+            : null,
+        currentIntervalStart: purchaseStartedAt,
+        currentIntervalEnd: intervalEnd?.toISOString() || null,
+        nextChargeAt: intervalEnd?.toISOString() || null,
+      })
+      const planHash = hashCreditPurchaseStoredSettlementPlan(plan)
+      const persisted = await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          bookingSettlementPlan: plan,
+          bookingSettlementPlanHash: planHash,
+        },
+        select: {
+          id: true,
+          amount: true,
+          currency: true,
+          status: true,
+          stripePaymentIntentId: true,
+          stripeConnectedAccountId: true,
+          stripeProcessor: true,
+          bookingSettlementPlan: true,
+          bookingSettlementPlanHash: true,
+        },
+      })
+      return { payment: persisted, plan, planHash }
+    }, { maxWait: 10_000, timeout: 30_000 })
+
+    const stripeMetadata = buildCreditPurchaseProviderMetadata(
+      durable.plan,
+      durable.planHash
+    )
+
+    const paymentIntent = durable.payment.stripePaymentIntentId
+      ? await stripe.paymentIntents.retrieve(
+          durable.payment.stripePaymentIntentId,
+          getStripeRequestOptions(runtime)
+        )
+      : await stripe.paymentIntents.create(
+          {
+            amount: durable.plan.paymentAmountMinor,
+            currency: durable.plan.currency,
+            customer: stripeCustomerId,
+            automatic_payment_methods: {
+              enabled: true,
+              allow_redirects: "never",
+            },
+            setup_future_usage: "off_session",
+            metadata: stripeMetadata,
+          },
+          getStripeRequestOptions(runtime, {
+            idempotencyKey: `credit-purchase-intent:${durable.payment.id}:${purchaseAttemptId}`,
+          })
+        )
+
+    if (
+      paymentIntent.amount !== durable.plan.paymentAmountMinor ||
+      normalizeCurrencyCode(paymentIntent.currency) !== durable.plan.currency ||
+      paymentIntent.metadata?.paymentId !== durable.payment.id ||
+      paymentIntent.metadata?.creditSettlementPlanHash !== durable.planHash ||
+      paymentIntent.metadata?.creditPurchaseAttemptId !== purchaseAttemptId
+    ) {
+      throw new Error("Stripe returned a PaymentIntent for a different credit purchase")
+    }
+
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Payment" WHERE id = ${durable.payment.id} FOR UPDATE`
+      )
+      const current = await tx.payment.findUnique({
+        where: { id: durable.payment.id },
+        select: {
+          stripePaymentIntentId: true,
+          bookingSettlementPlan: true,
+          bookingSettlementPlanHash: true,
+          stripeConnectedAccountId: true,
+          stripeProcessor: true,
+          amount: true,
+          currency: true,
+          status: true,
+          id: true,
+        },
+      })
+      if (!current) throw new Error("Credit purchase Payment disappeared")
+      assertReusablePaymentMatchesPlan(current, durable.plan, durable.planHash)
+      if (
+        current.stripePaymentIntentId &&
+        current.stripePaymentIntentId !== paymentIntent.id
+      ) {
+        throw new Error("Credit purchase Payment already owns another PaymentIntent")
+      }
+      if (!current.stripePaymentIntentId) {
+        await tx.payment.update({
+          where: { id: current.id },
+          data: { stripePaymentIntentId: paymentIntent.id },
+        })
+      }
     })
 
     return NextResponse.json({
       clientSecret: paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
-      paymentId: payment.id,
+      paymentId: durable.payment.id,
       connectedAccountId: runtime.connectedAccountId,
       publishableKey: runtime.publishableKey,
       amount: amountMinor,

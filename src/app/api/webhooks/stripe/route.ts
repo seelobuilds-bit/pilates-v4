@@ -51,6 +51,8 @@ import {
   finalizeBookingPaymentSettlement,
   type SettledBooking,
 } from "@/lib/booking-payment-settlement"
+import { settleSucceededCreditPurchase } from "@/lib/credit-purchase-settlement"
+import { parseCreditPurchaseStoredSettlementPlan } from "@/lib/credit-purchase-settlement-plan"
 
 // Disable body parsing, we need the raw body for webhook verification
 export const runtime = "nodejs"
@@ -1034,6 +1036,90 @@ async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, conte
     return
   }
   assertExactSucceededPaymentIntentForPayment(paymentIntent, payment)
+
+  // Persisted, hashed credit plans are the routing authority. Provider metadata
+  // is still validated exactly by the shared settlement helper, but missing or
+  // edited metadata must never let a paid credit purchase fall through to the
+  // generic non-class success path without its entitlement.
+  let storedCreditSettlementKind:
+    | "credit_purchase"
+    | "legacy_credit_purchase"
+    | "historical_backup_booking_resolution"
+    | null = null
+  if (payment.bookingSettlementPlan) {
+    try {
+      storedCreditSettlementKind = parseCreditPurchaseStoredSettlementPlan(
+        payment.bookingSettlementPlan
+      ).kind
+    } catch {
+      // Ordinary booking settlement plans use a different schema and continue
+      // through the canonical booking recovery path below.
+    }
+    if (storedCreditSettlementKind === "historical_backup_booking_resolution") {
+      const settlement = await settleSucceededCreditPurchase({
+        paymentIntent,
+        paymentId: payment.id,
+        expectedStudioId: payment.studioId,
+        expectedClientId: payment.clientId,
+        processor: context.processor,
+        accountScopeId: context.accountScopeId,
+      })
+      if (settlement.kind === "MANUAL_REVIEW") {
+        console.error("[WEBHOOK] Historical backup resolution needs review", {
+          paymentIntentId: paymentIntent.id,
+          paymentId: payment.id,
+          reason: settlement.reason,
+        })
+      } else if (settlement.kind !== "MANUALLY_RESOLVED") {
+        throw new Error(
+          `Historical backup resolution returned an unexpected outcome: ${settlement.kind}`
+        )
+      }
+      return
+    }
+  }
+
+  if (
+    storedCreditSettlementKind === "credit_purchase" ||
+    storedCreditSettlementKind === "legacy_credit_purchase"
+  ) {
+    const settlement = await settleSucceededCreditPurchase({
+      paymentIntent,
+      paymentId: payment.id,
+      expectedStudioId: payment.studioId,
+      expectedClientId: payment.clientId,
+      processor: context.processor,
+      accountScopeId: context.accountScopeId,
+    })
+    if (settlement.kind === "MANUAL_REVIEW") {
+      console.error("[WEBHOOK] Credit purchase needs manual review", {
+        paymentIntentId: paymentIntent.id,
+        paymentId: payment.id,
+        reason: settlement.reason,
+      })
+      return
+    }
+    if (settlement.kind === "MANUALLY_RESOLVED") {
+      console.error("[WEBHOOK] Credit purchase reached a booking-only resolution", {
+        paymentIntentId: paymentIntent.id,
+        paymentId: payment.id,
+      })
+    }
+    return
+  }
+
+
+  if (paymentIntent.metadata?.purchaseKind === "credits_only") {
+    // Pre-plan purchases which were already fulfilled keep their historical
+    // rows untouched. The finite retryable set is sealed by the predeploy
+    // reconciliation; anything else fails closed without writing a manual
+    // marker and without falling through to generic booking recovery.
+    console.error("[WEBHOOK] Unplanned legacy credit purchase ignored safely", {
+      paymentIntentId: paymentIntent.id,
+      paymentId: payment.id,
+    })
+    return
+  }
 
   if (paymentIntent.metadata?.source === MOBILE_SAVED_CARD_BOOKING_SOURCE) {
     await recoverMobileSavedCardBookingPayment({

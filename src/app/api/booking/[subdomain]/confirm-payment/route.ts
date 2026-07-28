@@ -30,6 +30,8 @@ import {
 } from "@/lib/payment-refund-service"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { finalizeBookingPaymentSettlement } from "@/lib/booking-payment-settlement"
+import { settleSucceededCreditPurchase } from "@/lib/credit-purchase-settlement"
+import { parseCreditPurchaseStoredSettlementPlan } from "@/lib/credit-purchase-settlement-plan"
 
 function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
@@ -272,6 +274,86 @@ export async function POST(
         },
         { status: 409 }
       )
+    }
+
+    let isHistoricalBackupResolution = false
+    if (payment.bookingSettlementPlan) {
+      try {
+        isHistoricalBackupResolution =
+          parseCreditPurchaseStoredSettlementPlan(payment.bookingSettlementPlan)
+            .kind === "historical_backup_booking_resolution"
+      } catch {
+        // Ordinary booking settlement plans are parsed by their own canonical
+        // finalizer below.
+      }
+    }
+    if (isHistoricalBackupResolution) {
+      const resolution = await settleSucceededCreditPurchase({
+        paymentIntent,
+        paymentId: payment.id,
+        expectedStudioId: studio.id,
+        expectedClientId: payment.clientId,
+        processor: runtime.processor,
+        accountScopeId: runtime.accountScopeId,
+      })
+      if (resolution.kind === "MANUAL_REVIEW") {
+        return NextResponse.json(
+          {
+            error:
+              "This previously resolved backup payment needs a manual safety review. No booking, credit, or refund was changed.",
+            code: resolution.reason,
+          },
+          { status: 409 }
+        )
+      }
+      if (resolution.kind !== "MANUALLY_RESOLVED") {
+        return NextResponse.json(
+          {
+            error:
+              "This payment does not match its historical resolution. No booking, credit, or refund was changed.",
+            code: "HISTORICAL_RESOLUTION_MISMATCH",
+          },
+          { status: 409 }
+        )
+      }
+
+      const resolvedBookings = await db.booking.findMany({
+        where: { id: { in: resolution.bookingIds } },
+        include: {
+          classSession: {
+            include: {
+              classType: true,
+              teacher: { include: { user: true } },
+              location: true,
+            },
+          },
+        },
+        orderBy: [{ seatNumber: "asc" }, { id: "asc" }],
+      })
+      if (resolvedBookings.length !== resolution.bookingIds.length) {
+        return NextResponse.json(
+          {
+            error:
+              "The resolved booking set changed after validation. No new booking or refund was created.",
+            code: "HISTORICAL_RESOLUTION_CHANGED",
+          },
+          { status: 409 }
+        )
+      }
+      const booking = resolvedBookings[0]
+      return NextResponse.json({
+        success: true,
+        booking: {
+          id: booking.id,
+          ids: resolvedBookings.map((entry) => entry.id),
+          quantity: resolvedBookings.length,
+          className: booking.classSession.classType.name,
+          date: booking.classSession.startTime,
+          location: booking.classSession.location.name,
+          teacher: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+          price: paymentAmount,
+        },
+      })
     }
 
     if (stripePaymentMethodId && stripeCustomerId) {
