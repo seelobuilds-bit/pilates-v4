@@ -770,7 +770,9 @@ async function lockCreditGrantTransition(
 ) {
   const key = creditGrantTransitionLockKey(input)
   await tx.$queryRaw(
-    Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`
+    // PostgreSQL returns `void` here. Prisma 5 cannot deserialize that type,
+    // so project it as text while preserving the transaction-scoped lock.
+    Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS "lockAcquired"`
   )
 }
 
