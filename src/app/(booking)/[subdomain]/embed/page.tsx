@@ -772,6 +772,7 @@ export default function BookingPage() {
   const scheduleSlotsRequestIdRef = useRef(0)
   const authRequestVersionRef = useRef(0)
   const creditPurchaseAttemptIdRef = useRef<string | null>(null)
+  const paymentIntentCreationInFlightRef = useRef(false)
   const [scheduleSlots, setScheduleSlots] = useState<TimeSlot[]>([])
   const [scheduleSlotsLoading, setScheduleSlotsLoading] = useState(false)
   const [scheduleDate, setScheduleDate] = useState("")
@@ -1727,6 +1728,8 @@ export default function BookingPage() {
         if (isFullCreditCheckout) return
       }
       if (checkoutIntent === "credits" && (!selectedLocation || !selectedClass)) return
+      if (paymentIntentCreationInFlightRef.current) return
+      paymentIntentCreationInFlightRef.current = true
       
       setCreatingPaymentIntent(true)
       setPaymentError(null)
@@ -1788,6 +1791,12 @@ export default function BookingPage() {
 
         if (!res.ok) {
           const data = await res.json()
+          if (
+            checkoutIntent === "credits" &&
+            data.code === "CREDIT_PURCHASE_ATTEMPT_MISMATCH"
+          ) {
+            creditPurchaseAttemptIdRef.current = null
+          }
           throw new Error(data.error || "Failed to initialize payment")
         }
 
@@ -1800,8 +1809,10 @@ export default function BookingPage() {
         setSavedPaymentMethod(data.savedPaymentMethod || data.savedCard || null)
       } catch (err) {
         setPaymentError(err instanceof Error ? err.message : "Failed to initialize payment")
+      } finally {
+        paymentIntentCreationInFlightRef.current = false
+        setCreatingPaymentIntent(false)
       }
-      setCreatingPaymentIntent(false)
     }
 
     createPaymentIntent()
