@@ -72,6 +72,11 @@ assert.match(settlementPlan, /createHash\("sha256"\)/)
 assert.match(createRoute, /purchaseAttemptId/)
 assert.match(
   createRoute,
+  /\(payment\.promotionRedemption\?\.id \|\| null\) !== expectedPromotionRedemptionId/,
+  "a replay without a promotion must compare null to null instead of treating an absent relation as a mismatch"
+)
+assert.match(
+  createRoute,
   /SELECT id FROM "Client" WHERE id = \$\{client\.id\}[\s\S]*FOR UPDATE/
 )
 assert.match(
