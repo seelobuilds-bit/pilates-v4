@@ -771,6 +771,7 @@ export default function BookingPage() {
   const slotsRequestIdRef = useRef(0)
   const scheduleSlotsRequestIdRef = useRef(0)
   const authRequestVersionRef = useRef(0)
+  const creditPurchaseAttemptIdRef = useRef<string | null>(null)
   const [scheduleSlots, setScheduleSlots] = useState<TimeSlot[]>([])
   const [scheduleSlotsLoading, setScheduleSlotsLoading] = useState(false)
   const [scheduleDate, setScheduleDate] = useState("")
@@ -1605,6 +1606,7 @@ export default function BookingPage() {
   }
 
   function resetPaymentIntentForPromotionChange() {
+    creditPurchaseAttemptIdRef.current = null
     setClientSecret(null)
     setStripePublishableKey(null)
     setPaymentId(null)
@@ -1745,6 +1747,9 @@ export default function BookingPage() {
               ? {
                   locationId: selectedLocation?.id,
                   classTypeId: selectedClass?.id,
+                  purchaseAttemptId:
+                    creditPurchaseAttemptIdRef.current ||
+                    (creditPurchaseAttemptIdRef.current = crypto.randomUUID()),
                   bookingType,
                   offerId: selectedBookingOffer?.id,
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
@@ -1845,6 +1850,7 @@ export default function BookingPage() {
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
+    creditPurchaseAttemptIdRef.current = null
   }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, purchaseFor, giftRecipient.firstName, giftRecipient.lastName, giftRecipient.email, giftRecipient.message, selectedSlot?.id, selectedScheduleSlots.map((slot) => slot.id).join("|"), JSON.stringify(selectedScheduleQuantities), selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity, creditQuantity])
 
   useEffect(() => {
@@ -1869,7 +1875,6 @@ export default function BookingPage() {
     promotionAutoApplyKeyRef.current = autoApplyKey
     void handleApplyPromotion(promotionCodeFromUrl)
   }, [promotionCodeFromUrl, client?.id, step, checkoutIntent, purchaseFor, bookingType, selectedSlot?.id, selectedLocation?.id, selectedClass?.id, selectedScheduleSlots, selectedScheduleQuantities, seatQuantity, creditQuantity, selectedOfferId, packSize, autoRenew, useCredit, effectiveUseCredit, selectedDisplayCurrency, appliedPromotion, promotionLoading])
-
   // Handle successful payment completion
   function handlePaymentSuccess(bookingData: BookingDetails) {
     setBookingDetails(bookingData)
