@@ -3,6 +3,10 @@ import { runDbQueries } from "@/lib/db-query-mode"
 import { mapClientSummaryCountResults } from "./client-summary-counts"
 import { buildClientSummaryCountQueries } from "./client-summary-query"
 import { resolveDescriptionLinkedPaymentLocation } from "./standalone-payments"
+import {
+  getClientCreditSummaries,
+  type ClientCreditSummary,
+} from "@/lib/location-scoped-credits"
 
 const LOCATION_CURRENCY_CONTEXT_TTL_MS = 10 * 60_000
 const locationCurrencyContextCache = new Map<string, { expiresAt: number; data: Map<string, string> }>()
@@ -453,7 +457,7 @@ export async function fetchStudioReportBaseData(args: {
     () =>
       db.studio.findUnique({
         where: { id: studioId },
-        select: { stripeCurrency: true },
+        select: { stripeCurrency: true, locationScopedCreditsEnabled: true },
       }),
     () =>
       db.location.findMany({
@@ -719,6 +723,23 @@ export async function fetchStudioReportBaseData(args: {
     churnedClients,
     newClients,
   })
+  const creditSummaries: Map<string, ClientCreditSummary> = studio
+    ? await getClientCreditSummaries(db, {
+        studio,
+        studioId,
+        clientIds: studioClients.map((client) => client.id),
+      })
+    : new Map<string, ClientCreditSummary>()
+  const visibleStudioClients = studioClients.map((client) => {
+    const summary = creditSummaries.get(client.id)
+    const visibleCredits =
+      summary && locationId && summary.locationScoped
+        ? summary.balances.find((balance) => balance.locationId === locationId)?.credits || 0
+        : summary?.total ?? client.credits
+    return visibleCredits === client.credits
+      ? client
+      : { ...client, credits: visibleCredits }
+  })
 
   return {
     studioCurrency: studio?.stripeCurrency || "usd",
@@ -740,7 +761,7 @@ export async function fetchStudioReportBaseData(args: {
     churnedClients: clientCounts.churnedClients,
     previousClassCounts,
     studioTeachers,
-    studioClients,
+    studioClients: visibleStudioClients,
     cancelledBookingsInPeriod,
   }
 }

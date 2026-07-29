@@ -300,72 +300,6 @@ export async function applyManualCreditAdjustment(
         }
       : {}),
   }
-  const scopeWhere = {
-    studioId: input.studio.id,
-    clientId: input.clientId,
-    ...(location ? { locationId: location.id } : {}),
-  }
-  const grantHistory = await tx.clientCreditGrant.count({ where: scopeWhere })
-
-  // The first grant-backed write preserves a genuine legacy cache exactly
-  // once. Once grant history exists, an old cache must never be materialized
-  // again because it can include expired or refunded value.
-  if (grantHistory === 0) {
-    const legacyCredits = location
-      ? Math.max(
-          0,
-          (
-            await tx.clientLocationCreditBalance.findUnique({
-              where: {
-                clientId_locationId: {
-                  clientId: input.clientId,
-                  locationId: location.id,
-                },
-              },
-              select: { credits: true },
-            })
-          )?.credits || 0
-        )
-      : Math.max(
-          0,
-          (
-            await tx.client.findUniqueOrThrow({
-              where: { id: input.clientId },
-              select: { credits: true },
-            })
-          ).credits
-        )
-
-    if (legacyCredits > 0) {
-      await incrementClientCredit(tx, {
-        studio: input.studio,
-        studioId: input.studio.id,
-        clientId: input.clientId,
-        locationId: location?.id,
-        amount: legacyCredits,
-        reconcileFastBalanceWithGrants: true,
-        ledger: {
-          reason: location
-            ? `Legacy ${location.name} credit balance converted: +${legacyCredits}`
-            : `Legacy credit balance converted: +${legacyCredits}`,
-          source: `${input.source}_migration`,
-          metadata: {
-            ...metadata,
-            migratedLegacyCredits: legacyCredits,
-          },
-        },
-        grant: {
-          kind: ClientCreditGrantKind.LEGACY,
-          title: location ? `Legacy ${location.name} credit balance` : "Legacy credit balance",
-          metadata: {
-            ...metadata,
-            migratedLegacyCredits: legacyCredits,
-          },
-        },
-      })
-    }
-  }
-
   const locationSuffix = location ? ` ${location.name}` : ""
   if (delta > 0) {
     const membershipGrantPlan =
@@ -408,6 +342,12 @@ export async function applyManualCreditAdjustment(
   } else {
     const amountToRemove = Math.abs(delta)
     let plannedGrantIds: string[] | null = null
+    const scopeWhere = {
+      studioId: input.studio.id,
+      clientId: input.clientId,
+      ...(location ? { locationId: location.id } : {}),
+    }
+    const grantHistory = await tx.clientCreditGrant.count({ where: scopeWhere })
 
     if (grantHistory > 0) {
       const now = new Date()

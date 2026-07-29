@@ -26,6 +26,7 @@ const profilePage = readSource("src/app/(dashboard)/studio/clients/[clientId]/pa
 const entityLoader = readSource("src/lib/reporting/entity-loaders.ts")
 const creditEngine = readSource("src/lib/location-scoped-credits.ts")
 const demoCreditRoute = readSource("src/app/api/demo/clients/[clientId]/credits/route.ts")
+const demoProfileRoute = readSource("src/app/api/demo/clients/[clientId]/route.ts")
 
 assert.match(
   creditRoute,
@@ -58,9 +59,9 @@ assert.match(
   "Serializable write conflicts should be retried"
 )
 assert.match(
-  manualAdjustment,
-  /kind: ClientCreditGrantKind\.LEGACY/,
-  "A real legacy balance should be preserved as a grant before the first grant-backed adjustment"
+  creditEngine,
+  /automatic_legacy_credit_balance_materialization[\s\S]*kind: ClientCreditGrantKind\.LEGACY/,
+  "The shared grant writer should preserve a real legacy balance before every first grant-backed write"
 )
 assert.match(
   manualAdjustment,
@@ -138,9 +139,9 @@ assert.match(
   "Legacy-to-grant transitions at every studio should use serializable retries"
 )
 assert.match(
-  manualAdjustment,
+  creditEngine,
   /clientLocationCreditBalance\.findUnique[\s\S]*kind: ClientCreditGrantKind\.LEGACY/,
-  "A first location adjustment must preserve its legacy cached balance as a grant"
+  "A first location grant must preserve its legacy cached balance"
 )
 assert.match(
   manualAdjustment,
@@ -153,9 +154,14 @@ assert.doesNotMatch(
   "Manual removal must not lock Client before a purchased grant's Payment"
 )
 assert.match(
-  manualAdjustment,
-  /grantHistory === 0/,
+  creditEngine,
+  /grantHistory > 0\) return null/,
   "Legacy cached value must only be materialized before grant history exists"
+)
+assert.match(
+  creditEngine,
+  /pg_advisory_xact_lock[\s\S]*materializeLegacyBalanceBeforeFirstGrant/,
+  "First-grant transitions must serialize against concurrent legacy debits"
 )
 assert.match(
   teacherRoute,
@@ -273,6 +279,11 @@ assert.match(
   /applyManualCreditAdjustment\([\s\S]*balances: creditSummary\.balances\.map[\s\S]*totalCredits: creditSummary\.total/,
   "The demo credit endpoint should preserve the owner page response contract"
 )
+assert.doesNotMatch(
+  demoProfileRoute,
+  /data:\s*\{[\s\S]{0,500}\bcredits\s*,/,
+  "The generic demo profile route must not bypass the canonical credit grant and ledger endpoint"
+)
 
 assert.equal(parseManualCreditDelta("4"), 4)
 assert.equal(parseManualCreditDelta(1.5), null, "Fractional manual credits must fail closed")
@@ -283,10 +294,51 @@ assert.equal(parseManualCreditType("MEMBERSHIP"), "MEMBERSHIP")
 assert.equal(parseManualCreditType("PACK"), null, "Unknown credit targets must fail closed")
 
 async function runBehavioralChecks() {
+  const transitionGrants: Array<Record<string, unknown>> = []
+  const transitionLedgers: Array<Record<string, unknown>> = []
+  const transitionTx = {
+    $queryRaw: async () => [{ pg_advisory_xact_lock: "" }],
+    clientCreditGrant: {
+      count: async () => 0,
+      create: async (args: { data: Record<string, unknown> }) => {
+        transitionGrants.push(args.data)
+        return { id: `grant-${transitionGrants.length}` }
+      },
+    },
+    client: {
+      findFirst: async () => ({ credits: 6 }),
+      update: async () => ({ credits: 11 }),
+    },
+    clientCreditLedger: {
+      create: async (args: { data: Record<string, unknown> }) => {
+        transitionLedgers.push(args.data)
+        return { id: `ledger-${transitionLedgers.length}` }
+      },
+    },
+  } as unknown as Parameters<typeof incrementClientCredit>[0]
+
+  const transitionResult = await incrementClientCredit(transitionTx, {
+    studio: { locationScopedCreditsEnabled: false },
+    studioId: "riverflow",
+    clientId: "legacy-client",
+    amount: 5,
+    ledger: { reason: "credit_purchase", source: "stripe" },
+    grant: { kind: "PACK", title: "Intro Offer" },
+  })
+  assert.equal(transitionResult.balanceAfter, 11)
+  assert.equal(transitionGrants.length, 2, "The old cache and new purchase should become separate grants")
+  assert.equal(transitionGrants[0]?.kind, "LEGACY")
+  assert.equal(transitionGrants[0]?.remainingCredits, 6)
+  assert.equal(transitionGrants[1]?.remainingCredits, 5)
+  assert.equal(transitionLedgers[0]?.balanceAfter, 6)
+  assert.equal(transitionLedgers[1]?.balanceAfter, 11)
+
   const globalLedgerRows: Array<{ balanceAfter: number }> = []
   const globalClientWrites: unknown[] = []
   const globalTx = {
+    $queryRaw: async () => [{ pg_advisory_xact_lock: "" }],
     clientCreditGrant: {
+      count: async () => 1,
       create: async () => ({ id: "manual-grant" }),
       aggregate: async () => ({ _sum: { remainingCredits: 4 } }),
       findMany: async () => [],
@@ -376,7 +428,9 @@ async function runBehavioralChecks() {
   let reformedAggregateCalls = 0
   const reformedLedgerRows: Array<{ balanceAfter: number }> = []
   const reformedTx = {
+    $queryRaw: async () => [{ pg_advisory_xact_lock: "" }],
     clientCreditGrant: {
+      count: async () => 1,
       create: async () => ({ id: "reformed-grant" }),
       findMany: async () => [],
       aggregate: async () => {
@@ -480,6 +534,7 @@ async function runBehavioralChecks() {
   const createdMembershipGrants: Array<Record<string, unknown>> = []
   const createdMembershipLedgers: Array<Record<string, unknown>> = []
   const membershipTx = {
+    $queryRaw: async () => [{ pg_advisory_xact_lock: "" }],
     client: {
       findFirst: async () => ({ id: "client" }),
       update: async () => ({ credits: 3 }),

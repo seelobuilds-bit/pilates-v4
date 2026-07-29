@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { StudioMigrationSource } from "@prisma/client"
+import { Prisma, StudioMigrationSource } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { sanitizeStudioFeatureVisibilityInput } from "@/lib/studio-feature-visibility"
@@ -119,6 +119,62 @@ export async function PATCH(
       body && typeof body === "object" && hasOwn(body as Record<string, unknown>, "locationScopedCreditsEnabled")
     const locationScopedCreditsEnabled =
       locationScopedCreditsEnabledProvided ? Boolean(body.locationScopedCreditsEnabled) : undefined
+
+    const existingStudio = await db.studio.findUnique({
+      where: { id: studioId },
+      select: { locationScopedCreditsEnabled: true },
+    })
+    if (!existingStudio) {
+      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+
+    if (
+      locationScopedCreditsEnabled !== undefined &&
+      locationScopedCreditsEnabled !== existingStudio.locationScopedCreditsEnabled
+    ) {
+      const [
+        grants,
+        ledgerRows,
+        legacyBalances,
+        locationBalances,
+        bookingPlans,
+        giftPurchases,
+        creditPurchasePayments,
+      ] = await Promise.all([
+        db.clientCreditGrant.count({ where: { studioId } }),
+        db.clientCreditLedger.count({ where: { studioId } }),
+        db.client.count({ where: { studioId, credits: { not: 0 } } }),
+        db.clientLocationCreditBalance.count({ where: { studioId } }),
+        db.clientBookingPlan.count({ where: { studioId } }),
+        db.giftPurchase.count({ where: { studioId } }),
+        db.payment.count({
+          where: {
+            studioId,
+            bookingSettlementPlan: { not: Prisma.DbNull },
+          },
+        }),
+      ])
+      const activity = {
+        grants,
+        ledgerRows,
+        legacyBalances,
+        locationBalances,
+        bookingPlans,
+        giftPurchases,
+        creditPurchasePayments,
+      }
+      if (Object.values(activity).some((count) => count > 0)) {
+        return NextResponse.json(
+          {
+            error:
+              "Credit scope cannot be changed after credit activity. Run an audited credit-scope migration instead.",
+            code: "CREDIT_SCOPE_MIGRATION_REQUIRED",
+            activity,
+          },
+          { status: 409 }
+        )
+      }
+    }
 
     const sourceSystemProvided = Boolean(
       onboardingConfig &&
