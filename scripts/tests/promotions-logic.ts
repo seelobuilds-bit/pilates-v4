@@ -6,6 +6,7 @@ import {
   promotionPurchaseTypeFromBookingType,
   validatePromotionCode,
 } from "../../src/lib/promotions"
+import { parsePromotionAdminFields } from "../../src/lib/promotion-admin"
 
 assert.equal(normalizePromotionCode(" welcome-20 "), "WELCOME-20")
 assert.equal(validatePromotionCode("first_visit"), "FIRST_VISIT")
@@ -36,6 +37,53 @@ assert.equal(promotionPurchaseTypeFromBookingType("single"), "SINGLE")
 assert.equal(promotionPurchaseTypeFromBookingType("recurring"), "MEMBERSHIP")
 assert.throws(() => promotionPurchaseTypeFromBookingType("gift"), /cannot use/)
 
+const editablePromotion = parsePromotionAdminFields({
+  name: "  Summer returners  ",
+  description: "  Internal note  ",
+  discountType: "AMOUNT_OFF",
+  amountOffMajor: "12.50",
+  currency: "EUR",
+  minimumSubtotalMajor: "25",
+  startsAt: "2026-08-01T09:00:00.000Z",
+  endsAt: "2026-08-31T17:00:00.000Z",
+  maxRedemptions: "100",
+  maxRedemptionsPerClient: "2",
+  newClientsOnly: true,
+  appliesTo: ["SINGLE", "PACK", "PACK", "UNKNOWN"],
+  locationIds: [" location-1 ", "location-1"],
+  classTypeIds: ["class-type-1"],
+})
+assert.equal(editablePromotion.name, "Summer returners")
+assert.equal(editablePromotion.description, "Internal note")
+assert.equal(editablePromotion.amountOffMinor, 1250)
+assert.equal(editablePromotion.minimumSubtotalMinor, 2500)
+assert.equal(editablePromotion.currency, "eur")
+assert.deepEqual(editablePromotion.appliesTo, ["SINGLE", "PACK"])
+assert.deepEqual(editablePromotion.locationIds, ["location-1"])
+assert.equal(editablePromotion.maxRedemptions, 100)
+assert.equal(editablePromotion.maxRedemptionsPerClient, 2)
+assert.equal(editablePromotion.newClientsOnly, true)
+assert.throws(
+  () => parsePromotionAdminFields({
+    name: "Invalid percentage",
+    discountType: "PERCENT_OFF",
+    percentOff: 100,
+    appliesTo: ["SINGLE"],
+  }),
+  /greater than 0 and less than 100/
+)
+assert.throws(
+  () => parsePromotionAdminFields({
+    name: "Invalid dates",
+    discountType: "PERCENT_OFF",
+    percentOff: 10,
+    appliesTo: ["SINGLE"],
+    startsAt: "2026-08-02T09:00:00.000Z",
+    endsAt: "2026-08-01T09:00:00.000Z",
+  }),
+  /after the start date/
+)
+
 const paymentIntentRoute = readFileSync(
   "src/app/api/booking/[subdomain]/create-payment-intent/route.ts",
   "utf8"
@@ -54,5 +102,19 @@ for (const file of [
   assert.match(source, /effectiveUseCredit\) return/, `${file} should not auto-apply a promotion to credit checkout`)
   assert.match(source, /Turn off class credits before applying a discount code/, `${file} should explain credit/code exclusivity`)
 }
+
+const promotionEditorPage = readFileSync(
+  "src/app/(dashboard)/studio/marketing/promotions/page.tsx",
+  "utf8"
+)
+assert.match(promotionEditorPage, />Edit\s*</, "existing discount codes should expose an edit action")
+assert.match(promotionEditorPage, /codeIsLocked/, "editing should preserve public coupon codes")
+
+const promotionUpdateRoute = readFileSync(
+  "src/app/api/studio/promotions/[promotionId]/route.ts",
+  "utf8"
+)
+assert.match(promotionUpdateRoute, /parsePromotionAdminFields/, "promotion PATCH should validate full edits")
+assert.match(promotionUpdateRoute, /studioId/, "promotion updates must remain scoped to the owner studio")
 
 console.log("Promotion pricing logic passed")
