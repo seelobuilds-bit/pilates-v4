@@ -121,7 +121,7 @@ function assertReusablePaymentMatchesPlan(
     payment.stripeConnectedAccountId !== expectedPlan.accountScopeId
       ? "ACCOUNT_SCOPE"
       : null,
-    payment.promotionRedemption?.id !== expectedPromotionRedemptionId
+    (payment.promotionRedemption?.id || null) !== expectedPromotionRedemptionId
       ? "PROMOTION"
       : null,
     payment.status === "REFUNDED" || payment.status === "PARTIALLY_REFUNDED"
