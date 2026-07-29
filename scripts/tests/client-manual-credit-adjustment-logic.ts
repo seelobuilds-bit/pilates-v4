@@ -164,6 +164,11 @@ assert.match(
   "First-grant transitions must serialize against concurrent legacy debits"
 )
 assert.match(
+  creditEngine,
+  /pg_advisory_xact_lock\([\s\S]{0,180}\)::text AS "lockAcquired"/,
+  "The transition lock must cast PostgreSQL void so Prisma can deserialize it"
+)
+assert.match(
   teacherRoute,
   /applyManualCreditAdjustment\(tx,[\s\S]*source: "teacher_manual_credit_adjustment"/,
   "Teacher adjustments should use the same grant and ledger authority as owner adjustments"
