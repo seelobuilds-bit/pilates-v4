@@ -403,8 +403,6 @@ export default function TeacherInboxPage() {
     }
   }, [inboxTab, socialEnabled, fetchSocialConversations])
 
-  if (!loading && !moduleEnabled) return null
-
   // Filter clients based on search
   const filteredClients = useMemo(() => clients.filter(client => {
     const fullName = `${client.firstName} ${client.lastName}`.toLowerCase()
@@ -423,6 +421,8 @@ export default function TeacherInboxPage() {
     if (filterType === "all") return matchesSearch
     return matchesSearch && conv.lastMessage?.channel?.toLowerCase() === filterType
   }), [conversations, deferredSearchQuery, filterType])
+
+  if (!loading && !moduleEnabled) return null
 
   const handleRefresh = async () => {
     setRefreshing(true)
