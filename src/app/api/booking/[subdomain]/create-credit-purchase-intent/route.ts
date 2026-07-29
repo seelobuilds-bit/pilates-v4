@@ -46,6 +46,8 @@ import {
   type CreditPurchaseSettlementPlanV1,
 } from "@/lib/credit-purchase-settlement-plan"
 
+class CreditPurchaseAttemptMismatchError extends Error {}
+
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
     return value
@@ -100,20 +102,39 @@ function assertReusablePaymentMatchesPlan(
   const storedPlan = parseCreditPurchaseStoredSettlementPlan(
     payment.bookingSettlementPlan
   )
-  if (
-    storedPlan.kind !== "credit_purchase" ||
-    hashCreditPurchaseStoredSettlementPlan(storedPlan) !== expectedPlanHash ||
-    payment.bookingSettlementPlanHash !== expectedPlanHash ||
-    JSON.stringify(storedPlan) !== JSON.stringify(expectedPlan) ||
-    payment.amount !== expectedPlan.paymentAmountMinor ||
-    normalizeCurrencyCode(payment.currency) !== expectedPlan.currency ||
-    payment.stripeProcessor !== expectedPlan.processor ||
-    payment.stripeConnectedAccountId !== expectedPlan.accountScopeId ||
-    payment.promotionRedemption?.id !== expectedPromotionRedemptionId ||
-    payment.status === "REFUNDED" ||
-    payment.status === "PARTIALLY_REFUNDED"
-  ) {
-    throw new Error(
+  const mismatchReasons = [
+    storedPlan.kind !== "credit_purchase" ? "PLAN_KIND" : null,
+    hashCreditPurchaseStoredSettlementPlan(storedPlan) !== expectedPlanHash
+      ? "STORED_PLAN_HASH"
+      : null,
+    payment.bookingSettlementPlanHash !== expectedPlanHash
+      ? "PAYMENT_PLAN_HASH"
+      : null,
+    JSON.stringify(storedPlan) !== JSON.stringify(expectedPlan)
+      ? "PLAN_CONTENT"
+      : null,
+    payment.amount !== expectedPlan.paymentAmountMinor ? "AMOUNT" : null,
+    normalizeCurrencyCode(payment.currency) !== expectedPlan.currency
+      ? "CURRENCY"
+      : null,
+    payment.stripeProcessor !== expectedPlan.processor ? "PROCESSOR" : null,
+    payment.stripeConnectedAccountId !== expectedPlan.accountScopeId
+      ? "ACCOUNT_SCOPE"
+      : null,
+    payment.promotionRedemption?.id !== expectedPromotionRedemptionId
+      ? "PROMOTION"
+      : null,
+    payment.status === "REFUNDED" || payment.status === "PARTIALLY_REFUNDED"
+      ? "REFUNDED_STATUS"
+      : null,
+  ].filter((reason): reason is string => Boolean(reason))
+  if (mismatchReasons.length > 0) {
+    console.error("Credit purchase attempt invariant mismatch", {
+      paymentId: payment.id,
+      purchaseAttemptId: expectedPlan.purchaseAttemptId,
+      mismatchReasons,
+    })
+    throw new CreditPurchaseAttemptMismatchError(
       "This credit-purchase attempt no longer matches its original payment. Start a new checkout."
     )
   }
@@ -859,6 +880,15 @@ export async function POST(
       return NextResponse.json(
         { error: promotionError.error, code: promotionError.code },
         { status: promotionError.status }
+      )
+    }
+    if (error instanceof CreditPurchaseAttemptMismatchError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: "CREDIT_PURCHASE_ATTEMPT_MISMATCH",
+        },
+        { status: 409 }
       )
     }
     return NextResponse.json({ error: "Failed to create credit purchase" }, { status: 500 })

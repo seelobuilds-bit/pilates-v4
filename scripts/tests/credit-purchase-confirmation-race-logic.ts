@@ -98,6 +98,17 @@ assert.match(
 )
 for (const page of [bookPage, embedPage]) {
   assert.match(page, /creditPurchaseAttemptIdRef/)
+  assert.match(page, /paymentIntentCreationInFlightRef/)
+  assert.match(
+    page,
+    /if \(paymentIntentCreationInFlightRef\.current\) return[\s\S]*paymentIntentCreationInFlightRef\.current = true/,
+    "checkout must suppress concurrent PaymentIntent initialization requests",
+  )
+  assert.match(
+    page,
+    /data\.code === "CREDIT_PURCHASE_ATTEMPT_MISMATCH"[\s\S]*creditPurchaseAttemptIdRef\.current = null/,
+    "a fail-closed commercial mismatch must start a fresh purchase attempt on explicit retry",
+  )
   assert.match(page, /crypto\.randomUUID\(\)/)
   assert.match(page, /purchaseAttemptId:/)
   assert.match(
@@ -106,6 +117,8 @@ for (const page of [bookPage, embedPage]) {
     "a promotion change must start a fresh durable purchase attempt"
   )
 }
+assert.match(createRoute, /class CreditPurchaseAttemptMismatchError extends Error/)
+assert.match(createRoute, /code: "CREDIT_PURCHASE_ATTEMPT_MISMATCH"/)
 
 const transactionIndex = settlement.indexOf("const result = await db.$transaction")
 const paymentLockIndex = settlement.indexOf(
