@@ -901,7 +901,7 @@ export async function sendBookingConfirmationEmail(params: {
 
     <div style="background: #fef3c7; border-radius: 8px; padding: 15px; margin-top: 20px;">
       <p style="color: #92400e; font-size: 14px; margin: 0;">
-        <strong>Cancellation Policy:</strong> Cancel outside the studio cancellation window to have your credit or payment returned. Cancellations inside the window are non-refundable.
+        <strong>Cancellation Policy:</strong> If you cancel, the class value is returned to your account as a class credit rather than a cash refund.
       </p>
     </div>
 
@@ -1188,8 +1188,9 @@ export async function sendBookingCancellationEmail(params: {
   refundAmount?: number
   refundCurrency?: string | null
   cancellationType: 'FREE' | 'LATE' | 'NO_REFUND'
+  creditReturned?: boolean
 }): Promise<SendEmailResult> {
-  const { studioId, studioName, clientEmail, clientName, booking, refundAmount, refundCurrency, cancellationType } = params
+  const { studioId, studioName, clientEmail, clientName, booking, refundAmount, refundCurrency, cancellationType, creditReturned = false } = params
 
   const timeZone = booking.timeZone || "UTC"
   const dateStr = formatDateInTimeZone(booking.startTime, timeZone, {
@@ -1201,36 +1202,41 @@ export async function sendBookingCancellationEmail(params: {
     hour12: true
   })
 
-  // Try using system template first
-  const templateResult = await sendSystemTemplateEmail({
-    studioId,
-    templateType: "CLASS_CANCELLED_BY_CLIENT",
-    to: clientEmail,
-    variables: {
-      firstName: clientName,
-      lastName: "",
-      className: booking.className,
-      date: dateStr,
-      time: timeStr,
-      locationName: booking.locationName,
-      teacherName: booking.teacherName,
-      studioName,
-      refundAmount: refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : "N/A",
-      cancellationType
-    }
-  })
+  // Historical studio templates predate account-credit cancellations and may
+  // still promise a cash refund. Use the explicit credit-aware fallback until
+  // studios have migrated their customized cancellation templates.
+  if (!creditReturned) {
+    const templateResult = await sendSystemTemplateEmail({
+      studioId,
+      templateType: "CLASS_CANCELLED_BY_CLIENT",
+      to: clientEmail,
+      variables: {
+        firstName: clientName,
+        lastName: "",
+        className: booking.className,
+        date: dateStr,
+        time: timeStr,
+        locationName: booking.locationName,
+        teacherName: booking.teacherName,
+        studioName,
+        refundAmount: refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : "N/A",
+        cancellationType,
+      }
+    })
 
-  // If template was sent successfully, return
-  if (templateResult.success) {
-    console.log("[EMAIL] Cancellation email sent via system template")
-    return templateResult
+    if (templateResult.success) {
+      console.log("[EMAIL] Cancellation email sent via system template")
+      return templateResult
+    }
   }
 
   // Fall back to hardcoded HTML if template not available
   console.log("[EMAIL] Falling back to hardcoded cancellation email")
   let refundMessage = ''
   const formattedRefundAmount = refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : null
-  if (cancellationType === 'FREE' && refundAmount && refundAmount > 0) {
+  if (creditReturned) {
+    refundMessage = `<p style="color: #059669; font-size: 16px; font-weight: 600;">One class credit has been added to your account for a future booking. No cash refund has been issued.</p>`
+  } else if (cancellationType === 'FREE' && refundAmount && refundAmount > 0) {
     refundMessage = `<p style="color: #059669; font-size: 16px; font-weight: 600;">A full refund of ${formattedRefundAmount} will be processed within 5-10 business days.</p>`
   } else if (cancellationType === 'LATE' && refundAmount && refundAmount > 0) {
     refundMessage = `<p style="color: #d97706; font-size: 16px;">Due to late cancellation, a partial refund of ${formattedRefundAmount} will be processed.</p>`

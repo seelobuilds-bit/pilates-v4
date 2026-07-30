@@ -102,79 +102,38 @@ export function resolveBookingCancellationOutcome(params: {
   nonRefundableCancellationHours: number
   paidAmount: number | null | undefined
   isCreditBooking: boolean
-  formattedRefundAmount?: string
+  hasDirectPayment?: boolean
   preview?: boolean
 }) {
   const policy = resolveCancellationPolicy(params.hoursUntilClass, params.nonRefundableCancellationHours)
   const paidAmount = params.paidAmount || 0
-  let refundAmount = paidAmount * policy.refundMultiplier
-  const hasCollectedPayment = paidAmount > 0
+  const refundAmount = 0
+  const hasCollectedPayment = paidAmount > 0 || params.hasDirectPayment === true
   let refundStatus: CancellationRefundStatus = "NONE"
   let shouldRestoreCredit = false
   let message = ""
 
-  if (policy.type === "FREE") {
-    message = hasCollectedPayment
-      ? "Booking cancelled successfully. Full refund will be processed."
-      : "Booking cancelled successfully. No payment was collected for this booking."
-  } else if (policy.type === "LATE") {
-    message = hasCollectedPayment
-      ? `Late cancellation. A 50% cancellation fee applies. You will be refunded ${
-          params.formattedRefundAmount || refundAmount.toFixed(2)
-        }.`
-      : "Late cancellation. A 50% cancellation fee applies, but no payment was collected for this booking."
+  if (params.isCreditBooking || hasCollectedPayment) {
+    shouldRestoreCredit = true
+    refundStatus = "CREDIT_RESTORED"
+    message = params.preview
+      ? params.isCreditBooking
+        ? "If you cancel this booking, your class credit will be returned to your account."
+        : "If you cancel this booking, one class credit will be added to your account instead of a cash refund."
+      : params.isCreditBooking
+        ? "Booking cancelled successfully. Your class credit has been returned to your account."
+        : "Booking cancelled successfully. One class credit has been added to your account instead of a cash refund."
   } else {
-    refundAmount = 0
-    message = hasCollectedPayment
-      ? `Cancellation within ${params.nonRefundableCancellationHours} hours of class. No refund available.`
-      : `Cancellation within ${params.nonRefundableCancellationHours} hours of class. No payment was collected for this booking.`
-  }
-
-  if (params.isCreditBooking) {
-    refundAmount = 0
-    if (policy.type === "FREE") {
-      shouldRestoreCredit = true
-      refundStatus = "CREDIT_RESTORED"
-      message = "Booking cancelled successfully. Your class credit has been restored."
-    } else {
-      refundStatus = "CREDIT_FORFEITED"
-      message =
-        policy.type === "LATE"
-          ? "Late cancellation. The class credit used for this booking will not be restored."
-          : `Cancellation within ${params.nonRefundableCancellationHours} hours of class. The class credit used for this booking will not be restored.`
-    }
-  }
-
-  if (params.preview) {
-    if (params.isCreditBooking) {
-      message =
-        policy.type === "FREE"
-          ? "If you cancel this booking, your class credit will be restored."
-          : policy.type === "LATE"
-            ? "If you cancel this booking, the class credit used for it will not be restored."
-            : `If you cancel within ${params.nonRefundableCancellationHours} hours of class, the class credit used for this booking will not be restored.`
-    } else if (policy.type === "FREE") {
-      message = hasCollectedPayment
-        ? "If you cancel this booking, a full refund will be processed."
-        : "If you cancel this booking, no payment will need to be refunded."
-    } else if (policy.type === "LATE") {
-      message = hasCollectedPayment
-        ? `If you cancel this booking, a 50% cancellation fee will apply and you will be refunded ${
-            params.formattedRefundAmount || refundAmount.toFixed(2)
-          }.`
-        : "If you cancel this booking, a 50% cancellation fee will apply, but no payment will need to be refunded."
-    } else {
-      message = hasCollectedPayment
-        ? `If you cancel within ${params.nonRefundableCancellationHours} hours of class, no refund will be available.`
-        : `If you cancel within ${params.nonRefundableCancellationHours} hours of class, no payment will need to be refunded.`
-    }
+    message = params.preview
+      ? "If you cancel this booking, no payment or class credit will need to be returned."
+      : "Booking cancelled successfully. No payment or class credit was used for this booking."
   }
 
   return {
     cancellationType: policy.type,
     refundAmount,
     refundStatus,
-    lateFeePercent: policy.lateFeePercent,
+    lateFeePercent: shouldRestoreCredit ? 0 : policy.lateFeePercent,
     shouldRestoreCredit,
     message,
   }

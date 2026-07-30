@@ -58,7 +58,7 @@ const sections = [
   {
     title: "8. Cancellations and refunds",
     paragraphs: [
-      "Studio cancellation windows and any credit-forfeiture rules are shown in the booking flow or otherwise communicated by the studio. Refunds, restored credits, product returns and subscription cancellations are governed by the applicable studio terms and our Refund Policy. Nothing in these terms limits rights that cannot lawfully be excluded.",
+      "Customer-cancelled class bookings normally return one class credit to the client's account rather than a cash refund. Studio cancellation windows, no-show rules, product returns and subscription cancellations are governed by the applicable studio terms and our Refund Policy. Nothing in these terms limits rights that cannot lawfully be excluded.",
     ],
   },
   {

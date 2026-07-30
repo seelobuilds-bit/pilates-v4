@@ -1333,6 +1333,18 @@ export default function AccountPage() {
             }
           : b
       ))
+      if (data?.creditRestored) {
+        try {
+          const profileRes = await fetchFreshClientProfile(subdomain)
+          if (profileRes.ok) {
+            setClient(await profileRes.json())
+          }
+        } catch (profileError) {
+          // The cancellation and credit are already committed. A profile
+          // refresh failure must not turn the successful action into an error.
+          console.error("Failed to refresh credits after cancellation:", profileError)
+        }
+      }
       setBookingToCancel(null)
     } catch (error) {
       setCancelBookingError(error instanceof Error ? error.message : "Failed to cancel booking")
@@ -3007,7 +3019,7 @@ export default function AccountPage() {
               </div>
               {bookingToCancel.cancellationPolicy ? (
                 <div className="rounded-lg border border-gray-200 p-3 text-sm text-gray-600">
-                  {bookingToCancel.cancellationPolicy.creditRestored ? "Your class credit/session will be returned." : null}
+                  {bookingToCancel.cancellationPolicy.creditRestored ? "One class credit will be available on your account after cancellation." : null}
                   {bookingToCancel.cancellationPolicy.refundStatus === "CREDIT_FORFEITED" ? "Your class credit/session will not be returned." : null}
                   {bookingToCancel.cancellationPolicy.refundAmount > 0 ? (
                     <>

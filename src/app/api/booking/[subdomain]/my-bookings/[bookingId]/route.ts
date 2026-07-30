@@ -10,18 +10,17 @@ import {
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
 import { formatCurrency } from "@/lib/utils"
-import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
 import {
   type CreditNotRestoredReason,
+  grantDirectPaymentCancellationCredit,
+  isCreditPaymentSnapshotEligible,
   reverseClientCreditDebitForBooking,
 } from "@/lib/location-scoped-credits"
-import {
-  isLegacyBenefitPaymentAllocationAmbiguous,
-  resolveRefundableBookingCashMinor,
-} from "@/lib/booking-cash-allocation"
+import { isLegacyBenefitPaymentAllocationAmbiguous } from "@/lib/booking-cash-allocation"
 import { buildBookingCancellationRefundOperationKey } from "@/lib/stripe-refunds"
 import {
   PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
@@ -100,7 +99,17 @@ export async function DELETE(
       },
       include: {
         payment: {
-          include: { _count: { select: { bookings: true, creditGrants: true } } },
+          include: {
+            _count: {
+              select: {
+                bookings: true,
+                creditGrants: { where: { kind: { not: "REFUND" } } },
+              },
+            },
+            refunds: {
+              select: { amountMinor: true, currency: true, status: true },
+            },
+          },
         },
         creditLedger: {
           where: {
@@ -204,33 +213,13 @@ export async function DELETE(
       funding.isCreditFundedBooking ||
       isLegacyPaidAmountCredit ||
       hasRestorableUntrackedCreditBooking
-    const refundableCashMinor =
-      funding.kind === "DIRECT_PAYMENT" && booking.payment
-        ? resolveRefundableBookingCashMinor({
-            cashPaidAmountMinor: booking.cashPaidAmountMinor,
-            paymentAmountMinor: booking.payment.amount,
-            paymentBookingCount: booking.payment._count.bookings,
-          })
-        : 0
-    if (funding.kind === "DIRECT_PAYMENT" && refundableCashMinor === null) {
-      return NextResponse.json(
-        {
-          error:
-            "This older shared payment needs studio review before it can be refunded safely.",
-          code: "REFUND_ALLOCATION_UNKNOWN",
-        },
-        { status: 409 }
-      )
-    }
-    const policyPaidAmount =
-      funding.kind === "DIRECT_PAYMENT"
-        ? toMajorCurrencyAmount(refundableCashMinor || 0, bookingCurrency)
-        : booking.paidAmount
+    const policyPaidAmount = booking.paidAmount
     const outcome = resolveBookingCancellationOutcome({
       hoursUntilClass,
       nonRefundableCancellationHours,
       paidAmount: policyPaidAmount,
       isCreditBooking,
+      hasDirectPayment: funding.kind === "DIRECT_PAYMENT",
     })
     let cancellationType = outcome.cancellationType
     let refundAmount = outcome.refundAmount
@@ -240,13 +229,7 @@ export async function DELETE(
 
     if (isUnsettledFutureReservation) {
       message = "Booking cancelled successfully. Your next membership credit was not used."
-    }
-
-    if (!isCreditBooking && cancellationType === "LATE") {
-      message = `Late cancellation. A 50% cancellation fee applies. You will be refunded ${formatCurrency(
-        refundAmount,
-        bookingCurrency
-      )}.`
+      refundStatus = "NONE"
     }
 
     const persistedCancellationType = existingRefundAttempt?.reason?.match(
@@ -288,7 +271,26 @@ export async function DELETE(
       )
     }
 
-    if (refundAmount > 0 || existingRefundAttempt) {
+    if (
+      !existingRefundAttempt &&
+      funding.kind === "DIRECT_PAYMENT" &&
+      booking.payment &&
+      !isCreditPaymentSnapshotEligible(booking.payment)
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "This payment has already been refunded or has a refund in progress, so a cancellation credit cannot be added automatically. Please contact the studio.",
+          code: "PAYMENT_NOT_CREDIT_ELIGIBLE",
+        },
+        { status: 409 }
+      )
+    }
+
+    // New customer cancellations never create a Stripe refund. This branch is
+    // retained only to finish an immutable refund attempt created before the
+    // account-credit policy was introduced.
+    if (existingRefundAttempt) {
       if (!booking.payment || !booking.paymentId) {
         return NextResponse.json(
           { error: "Unable to process refund automatically for this booking (missing payment record)." },
@@ -297,21 +299,8 @@ export async function DELETE(
       }
       const refundPaymentId = booking.payment.id
 
-      if (booking.payment.status === "REFUNDED" && !existingRefundAttempt) {
-        return NextResponse.json(
-          {
-            error:
-              "This payment was refunded outside this booking cancellation flow, so the studio must verify which booking it applies to before cancelling.",
-            code: "REFUND_BOOKING_UNVERIFIED",
-          },
-          { status: 409 }
-        )
-      }
-
       try {
-          const refundAmountMinor =
-            existingRefundAttempt?.amountMinor ??
-            toMinorCurrencyAmount(refundAmount, booking.payment.currency)
+          const refundAmountMinor = existingRefundAttempt.amountMinor
           const reservationDecision = await db.$transaction(async (tx) => {
             await lockClassSession(tx, booking.classSessionId)
             await tx.$queryRaw(
@@ -348,7 +337,14 @@ export async function DELETE(
             )
             const currentPayment = await tx.payment.findUnique({
               where: { id: refundPaymentId },
-              include: { _count: { select: { bookings: true, creditGrants: true } } },
+              include: {
+                _count: {
+                  select: {
+                    bookings: true,
+                    creditGrants: { where: { kind: { not: "REFUND" } } },
+                  },
+                },
+              },
             })
             if (
               !currentPayment ||
@@ -637,7 +633,13 @@ export async function DELETE(
       const currentBooking = await tx.booking.findUnique({
         where: { id: booking.id },
         include: {
-          payment: true,
+          payment: {
+            include: {
+              refunds: {
+                select: { amountMinor: true, currency: true, status: true },
+              },
+            },
+          },
           creditLedger: {
             where: {
               OR: [{ delta: { lt: 0 } }, { reason: "membership_future_booking" }],
@@ -661,6 +663,7 @@ export async function DELETE(
           booking: currentBooking,
           newlyCancelled: false,
           creditRestored: false,
+          directPaymentCreditGranted: false,
           creditNotRestoredReason: null,
         }
       }
@@ -685,10 +688,19 @@ export async function DELETE(
         nonRefundableCancellationHours,
         paidAmount: currentBooking.paidAmount,
         isCreditBooking: currentIsCreditBooking,
+        hasDirectPayment: currentFunding.kind === "DIRECT_PAYMENT",
       })
       const currentShouldRestoreCredit =
         !currentFunding.isUnsettledFutureCreditReservation &&
         currentOutcome.shouldRestoreCredit
+      if (
+        currentShouldRestoreCredit &&
+        currentFunding.kind === "DIRECT_PAYMENT" &&
+        (!currentBooking.payment ||
+          !isCreditPaymentSnapshotEligible(currentBooking.payment))
+      ) {
+        return { kind: "PAYMENT_NOT_CREDIT_ELIGIBLE" as const }
+      }
       const cancellationAudit = buildCancellationAudit({
         isCreditBooking:
           currentFunding.isCreditFundedBooking ||
@@ -720,6 +732,7 @@ export async function DELETE(
       })
 
       let creditRestored = false
+      let directPaymentCreditGranted = false
       let creditNotRestoredReason: CreditNotRestoredReason | null = null
       if (currentShouldRestoreCredit) {
         if (currentFunding.hasSpentCreditLedger) {
@@ -739,6 +752,24 @@ export async function DELETE(
           if (reversal.kind === "NOT_RESTORED") {
             creditNotRestoredReason = reversal.reason
           }
+        } else if (
+          currentFunding.kind === "DIRECT_PAYMENT" &&
+          currentBooking.paymentId &&
+          currentBooking.payment
+        ) {
+          const grant = await grantDirectPaymentCancellationCredit(tx, {
+            studio,
+            studioId: studio.id,
+            clientId: booking.clientId,
+            bookingId: nextBooking.id,
+            paymentId: currentBooking.paymentId,
+            locationId: currentBooking.classSession.location.id,
+            currency: currentBooking.payment.currency,
+            source: "client_cancellation",
+            metadata: { cancellationType },
+          })
+          directPaymentCreditGranted =
+            grant.kind === "GRANTED" || grant.kind === "ALREADY_GRANTED"
         } else {
           creditNotRestoredReason = "LEGACY_SCOPE_UNPROVABLE"
         }
@@ -749,6 +780,7 @@ export async function DELETE(
         booking: nextBooking,
         newlyCancelled: true,
         creditRestored,
+        directPaymentCreditGranted,
         creditNotRestoredReason,
       }
     }, { maxWait: 10_000, timeout: 30_000 })
@@ -762,11 +794,24 @@ export async function DELETE(
         { status: 409 }
       )
     }
+    if (cancellationResult.kind === "PAYMENT_NOT_CREDIT_ELIGIBLE") {
+      return NextResponse.json(
+        {
+          error:
+            "This payment has already been refunded or has a refund in progress, so a cancellation credit cannot be added automatically. The booking remains active.",
+          code: "PAYMENT_NOT_CREDIT_ELIGIBLE",
+        },
+        { status: 409 }
+      )
+    }
     const updatedBooking = cancellationResult.booking
     if (!cancellationResult.newlyCancelled) {
       message = "Booking was already cancelled. No duplicate refund or credit was issued."
+    } else if (cancellationResult.directPaymentCreditGranted) {
+      message =
+        "Booking cancelled successfully. One class credit has been added to your account instead of a cash refund."
     } else if (cancellationResult.creditRestored) {
-      message = "Booking cancelled successfully. Your class credit has been restored."
+      message = "Booking cancelled successfully. Your class credit has been returned to your account."
     } else if (cancellationResult.creditNotRestoredReason) {
       refundStatus = "CREDIT_FORFEITED"
       message =
@@ -793,6 +838,9 @@ export async function DELETE(
         refundAmount,
         refundCurrency: bookingCurrency,
         cancellationType,
+        creditReturned:
+          cancellationResult.creditRestored ||
+          cancellationResult.directPaymentCreditGranted,
       }).catch((error) => console.error("Failed to send cancellation email:", error))
     }
 
@@ -851,7 +899,9 @@ export async function DELETE(
       originalAmount: policyPaidAmount || 0,
       refundAmount,
       refundStatus,
-      creditRestored: cancellationResult.creditRestored,
+      creditRestored:
+        cancellationResult.creditRestored ||
+        cancellationResult.directPaymentCreditGranted,
       refundReference,
       lateFeePercent,
       message,
