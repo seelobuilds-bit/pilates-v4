@@ -331,7 +331,11 @@ export default function EmbedAccountPage() {
   }
 
   async function handleCancelBooking(bookingId: string) {
-    if (!confirm("Are you sure you want to cancel this booking?")) return
+    if (
+      !confirm(
+        "Cancel this booking? One class credit will be returned to your account instead of a cash refund."
+      )
+    ) return
 
     setCancellingId(bookingId)
     try {
