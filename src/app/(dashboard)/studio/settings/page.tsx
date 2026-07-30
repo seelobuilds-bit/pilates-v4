@@ -1990,7 +1990,7 @@ export default function SettingsPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="non-refundable-cancellation-hours">Non-refundable cancellation window (hours)</Label>
+              <Label htmlFor="non-refundable-cancellation-hours">Late-cancellation window (hours)</Label>
               <Input
                 id="non-refundable-cancellation-hours"
                 type="number"
@@ -2012,7 +2012,7 @@ export default function SettingsPage() {
                 }
               />
               <p className="text-xs text-gray-500">
-                Cancellations inside this window keep the booking value and count toward late-cancellation reporting.
+                Customer cancellations return a class credit rather than cash. Cancellations inside this window still count toward late-cancellation reporting.
               </p>
             </div>
 

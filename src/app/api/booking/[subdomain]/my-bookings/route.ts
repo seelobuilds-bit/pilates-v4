@@ -6,18 +6,15 @@ import {
   getNonRefundableCancellationHours,
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
-import { formatCurrency } from "@/lib/utils"
 import {
   getCreditGrantEligibilitySnapshotMap,
   getCreditNotRestoredReason,
   hasRestorableCreditForUntrackedBooking,
   isCreditGrantEligibilitySnapshotEligible,
+  isCreditPaymentSnapshotEligible,
 } from "@/lib/location-scoped-credits"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
-import {
-  isLegacyBenefitPaymentAllocationAmbiguous,
-  resolveRefundableBookingCashMinor,
-} from "@/lib/booking-cash-allocation"
+import { isLegacyBenefitPaymentAllocationAmbiguous } from "@/lib/booking-cash-allocation"
 import { isPaymentSafelySettledForCancellation } from "@/lib/customer-booking-cancellation-safety"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 import { privateJson } from "@/lib/private-api-response"
@@ -86,7 +83,15 @@ export async function GET(
             amount: true,
             currency: true,
             status: true,
-            _count: { select: { bookings: true, creditGrants: true } },
+            refunds: {
+              select: { amountMinor: true, currency: true, status: true },
+            },
+            _count: {
+              select: {
+                bookings: true,
+                creditGrants: { where: { kind: { not: "REFUND" } } },
+              },
+            },
           },
         },
         creditLedger: {
@@ -255,6 +260,21 @@ export async function GET(
             hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
           }
         }
+        if (
+          funding.kind === "DIRECT_PAYMENT" &&
+          payment &&
+          !isCreditPaymentSnapshotEligible(payment)
+        ) {
+          return {
+            ...bookingResponse,
+            membershipCreditStatus: bookingResponse.membershipCreditStatus,
+            canCancel: false,
+            cancellationInfo:
+              "This payment has already been refunded or has a refund in progress. Please contact the studio before cancelling.",
+            cancellationPolicy: null,
+            hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
+          }
+        }
         const hasRestorableUntrackedCreditBooking =
           !booking.paymentId &&
           !payment &&
@@ -301,38 +321,13 @@ export async function GET(
           resolveStripeCurrencyFromStudio(studio, {
             locationId: booking.classSession.location.id,
           })
-        const refundableCashMinor =
-          funding.kind === "DIRECT_PAYMENT" && payment
-            ? resolveRefundableBookingCashMinor({
-                cashPaidAmountMinor: booking.cashPaidAmountMinor,
-                paymentAmountMinor: payment.amount,
-                paymentBookingCount: payment._count.bookings,
-              })
-            : 0
-
-        if (funding.kind === "DIRECT_PAYMENT" && refundableCashMinor === null) {
-          return {
-            ...bookingResponse,
-            membershipCreditStatus: bookingResponse.membershipCreditStatus,
-            canCancel: false,
-            cancellationInfo:
-              "This older shared payment needs to be reviewed by the studio before it can be refunded safely.",
-            cancellationPolicy: null,
-            hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
-          }
-        }
-
-        const policyPaidAmount =
-          funding.kind === "DIRECT_PAYMENT"
-            ? toMajorCurrencyAmount(refundableCashMinor || 0, refundCurrency)
-            : booking.paidAmount
-        const previewRefundAmount = (policyPaidAmount || 0) * 0.5
+        const policyPaidAmount = booking.paidAmount
         const outcome = resolveBookingCancellationOutcome({
           hoursUntilClass,
           nonRefundableCancellationHours,
           paidAmount: policyPaidAmount,
           isCreditBooking,
-          formattedRefundAmount: formatCurrency(previewRefundAmount, refundCurrency),
+          hasDirectPayment: funding.kind === "DIRECT_PAYMENT",
           preview: true,
         })
         const originalCreditCannotBeRestored =

@@ -41,7 +41,7 @@ function run() {
   assert.equal(freeCredit.shouldRestoreCredit, true)
   assert.equal(freeCredit.refundStatus, "CREDIT_RESTORED")
   assert.equal(freeCredit.refundAmount, 0)
-  assert.match(freeCredit.message, /class credit has been restored/)
+  assert.match(freeCredit.message, /class credit has been returned/)
 
   const windowCredit = resolveBookingCancellationOutcome({
     hoursUntilClass: 18,
@@ -53,7 +53,7 @@ function run() {
   assert.equal(windowCredit.shouldRestoreCredit, true)
   assert.equal(windowCredit.refundStatus, "CREDIT_RESTORED")
   assert.equal(windowCredit.refundAmount, 0)
-  assert.match(windowCredit.message, /class credit has been restored/)
+  assert.match(windowCredit.message, /class credit has been returned/)
 
   const windowCard = resolveBookingCancellationOutcome({
     hoursUntilClass: 18,
@@ -62,10 +62,10 @@ function run() {
     isCreditBooking: false,
   })
   assert.equal(windowCard.cancellationType, "FREE")
-  assert.equal(windowCard.shouldRestoreCredit, false)
-  assert.equal(windowCard.refundStatus, "NONE")
-  assert.equal(windowCard.refundAmount, 24)
-  assert.match(windowCard.message, /Full refund/)
+  assert.equal(windowCard.shouldRestoreCredit, true)
+  assert.equal(windowCard.refundStatus, "CREDIT_RESTORED")
+  assert.equal(windowCard.refundAmount, 0)
+  assert.match(windowCard.message, /class credit has been added/)
 
   const windowCardPreview = resolveBookingCancellationOutcome({
     hoursUntilClass: 18,
@@ -76,7 +76,7 @@ function run() {
   })
   assert.equal(
     windowCardPreview.message,
-    "If you cancel this booking, a full refund will be processed."
+    "If you cancel this booking, one class credit will be added to your account instead of a cash refund."
   )
   assert.doesNotMatch(windowCardPreview.message, /cancelled successfully/i)
 
@@ -89,7 +89,7 @@ function run() {
   })
   assert.equal(
     freeCreditPreview.message,
-    "If you cancel this booking, your class credit will be restored."
+    "If you cancel this booking, your class credit will be returned to your account."
   )
 
   const freeNoPayment = resolveBookingCancellationOutcome({
@@ -100,7 +100,8 @@ function run() {
   })
   assert.equal(freeNoPayment.cancellationType, "FREE")
   assert.equal(freeNoPayment.refundAmount, 0)
-  assert.match(freeNoPayment.message, /No payment was collected/)
+  assert.equal(freeNoPayment.shouldRestoreCredit, false)
+  assert.match(freeNoPayment.message, /No payment or class credit was used/)
 
   const noRefundCredit = resolveBookingCancellationOutcome({
     hoursUntilClass: 2,
@@ -109,8 +110,10 @@ function run() {
     isCreditBooking: true,
   })
   assert.equal(noRefundCredit.cancellationType, "NO_REFUND")
-  assert.equal(noRefundCredit.refundStatus, "CREDIT_FORFEITED")
-  assert.match(noRefundCredit.message, /will not be restored/)
+  assert.equal(noRefundCredit.refundStatus, "CREDIT_RESTORED")
+  assert.equal(noRefundCredit.shouldRestoreCredit, true)
+  assert.equal(noRefundCredit.refundAmount, 0)
+  assert.match(noRefundCredit.message, /class credit has been returned/)
 
   const noRefundCard = resolveBookingCancellationOutcome({
     hoursUntilClass: 2,
@@ -120,7 +123,20 @@ function run() {
   })
   assert.equal(noRefundCard.cancellationType, "NO_REFUND")
   assert.equal(noRefundCard.refundAmount, 0)
-  assert.equal(noRefundCard.lateFeePercent, 100)
+  assert.equal(noRefundCard.refundStatus, "CREDIT_RESTORED")
+  assert.equal(noRefundCard.shouldRestoreCredit, true)
+  assert.equal(noRefundCard.lateFeePercent, 0)
+
+  const linkedPaymentWithoutLegacyPaidAmount = resolveBookingCancellationOutcome({
+    hoursUntilClass: 2,
+    nonRefundableCancellationHours: 12,
+    paidAmount: 0,
+    isCreditBooking: false,
+    hasDirectPayment: true,
+  })
+  assert.equal(linkedPaymentWithoutLegacyPaidAmount.refundAmount, 0)
+  assert.equal(linkedPaymentWithoutLegacyPaidAmount.refundStatus, "CREDIT_RESTORED")
+  assert.equal(linkedPaymentWithoutLegacyPaidAmount.shouldRestoreCredit, true)
 
   const noRefundCardPreview = resolveBookingCancellationOutcome({
     hoursUntilClass: 2,
@@ -131,7 +147,7 @@ function run() {
   })
   assert.equal(
     noRefundCardPreview.message,
-    "If you cancel within 12 hours of class, no refund will be available."
+    "If you cancel this booking, one class credit will be added to your account instead of a cash refund."
   )
 
   const myBookingsRoute = readFileSync(
@@ -202,6 +218,11 @@ function run() {
     "client account should let clients retry loading bookings without passing the click event as a request version"
   )
   assert.match(accountPage, /setCancelBookingError\(error instanceof Error/, "client cancellation should surface API errors in the modal")
+  assert.match(
+    accountPage,
+    /if \(data\?\.creditRestored\)[\s\S]*fetchFreshClientProfile\(subdomain\)[\s\S]*setClient/,
+    "client cancellation should refresh the displayed credit balance after credit is returned"
+  )
   assert.match(accountPage, /refundCurrency: string/)
   assert.match(
     accountPage,
