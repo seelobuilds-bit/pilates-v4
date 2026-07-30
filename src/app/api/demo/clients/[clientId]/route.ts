@@ -68,15 +68,12 @@ export async function PATCH(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
-    const credits = Number.isFinite(body?.credits) ? Math.max(0, Number(body.credits)) : existingClient.credits
-
     const updatedClient = await db.client.update({
       where: { id: existingClient.id },
       data: {
         firstName: typeof body?.firstName === "string" ? body.firstName.trim() : existingClient.firstName,
         lastName: typeof body?.lastName === "string" ? body.lastName.trim() : existingClient.lastName,
         phone: typeof body?.phone === "string" ? body.phone.trim() || null : existingClient.phone,
-        credits,
         isActive: typeof body?.isActive === "boolean" ? body.isActive : existingClient.isActive,
         staffNotes: typeof body?.staffNotes === "string" ? body.staffNotes.trim() || null : existingClient.staffNotes,
         ...marketingConsentUpdateData({

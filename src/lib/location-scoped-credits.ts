@@ -8,6 +8,7 @@ type CreditTx = Pick<
   | "clientBookingPlan"
   | "clientCreditGrant"
   | "payment"
+  | "$queryRaw"
 >
 
 type CreditSummaryTx = CreditTx & Pick<Prisma.TransactionClient, "location">
@@ -741,6 +742,131 @@ async function getGrantBackedBalance(
   }
 }
 
+const AUTOMATIC_LEGACY_CREDIT_SOURCE =
+  "automatic_legacy_credit_balance_materialization"
+
+function creditGrantTransitionLockKey(input: {
+  studioId: string
+  clientId: string
+  locationId?: string | null
+  locationScoped: boolean
+}) {
+  return [
+    "credit-grant-transition",
+    input.studioId,
+    input.clientId,
+    input.locationScoped ? input.locationId || "missing-location" : "global",
+  ].join(":")
+}
+
+async function lockCreditGrantTransition(
+  tx: CreditTx,
+  input: {
+    studioId: string
+    clientId: string
+    locationId?: string | null
+    locationScoped: boolean
+  }
+) {
+  const key = creditGrantTransitionLockKey(input)
+  await tx.$queryRaw(
+    // PostgreSQL returns `void` here. Prisma 5 cannot deserialize that type,
+    // so project it as text while preserving the transaction-scoped lock.
+    Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS "lockAcquired"`
+  )
+}
+
+/**
+ * Older studios can have a usable balance only in the compatibility cache.
+ * The moment a first grant is written, grant history becomes authoritative and
+ * that cache would otherwise disappear from every canonical read. Serialize
+ * that boundary per credit scope and preserve the exact remaining cache once,
+ * without incrementing the cache that already contains it.
+ */
+async function materializeLegacyBalanceBeforeFirstGrant(
+  tx: CreditTx,
+  input: {
+    studio: StudioCreditMode
+    studioId: string
+    clientId: string
+    locationId?: string | null
+  }
+) {
+  const locationScoped = usesLocationScopedCredits(input.studio)
+  await lockCreditGrantTransition(tx, { ...input, locationScoped })
+
+  const scopeWhere = {
+    studioId: input.studioId,
+    clientId: input.clientId,
+    ...(locationScoped ? { locationId: input.locationId || null } : {}),
+  }
+  const grantHistory = await tx.clientCreditGrant.count({ where: scopeWhere })
+  if (grantHistory > 0) return null
+
+  const legacyCredits = locationScoped
+    ? Math.max(
+        0,
+        (
+          await tx.clientLocationCreditBalance.findUnique({
+            where: {
+              clientId_locationId: {
+                clientId: input.clientId,
+                locationId: input.locationId!,
+              },
+            },
+            select: { credits: true },
+          })
+        )?.credits || 0
+      )
+    : Math.max(
+        0,
+        (
+          await tx.client.findFirst({
+            where: { id: input.clientId, studioId: input.studioId },
+            select: { credits: true },
+          })
+        )?.credits || 0
+      )
+  if (legacyCredits <= 0) return null
+
+  const reason = locationScoped
+    ? `Legacy location credit balance preserved: +${legacyCredits}`
+    : `Legacy credit balance preserved: +${legacyCredits}`
+  const metadata = {
+    automaticallyMaterializedLegacyBalance: true,
+    migratedLegacyCredits: legacyCredits,
+  }
+  const legacyGrant = await tx.clientCreditGrant.create({
+    data: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: locationScoped ? input.locationId! : null,
+      kind: ClientCreditGrantKind.LEGACY,
+      title: locationScoped ? "Legacy location credit balance" : "Legacy credit balance",
+      totalCredits: legacyCredits,
+      remainingCredits: legacyCredits,
+      startsAt: new Date(),
+      source: AUTOMATIC_LEGACY_CREDIT_SOURCE,
+      metadata,
+    },
+    select: { id: true },
+  })
+  await tx.clientCreditLedger.create({
+    data: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: locationScoped ? input.locationId! : null,
+      delta: legacyCredits,
+      balanceAfter: legacyCredits,
+      reason,
+      source: AUTOMATIC_LEGACY_CREDIT_SOURCE,
+      clientCreditGrantId: legacyGrant.id,
+      metadata,
+    },
+  })
+  return legacyGrant.id
+}
+
 async function updateFastBalance(
   tx: CreditTx,
   input: {
@@ -1157,6 +1283,8 @@ export async function grantClientCredits(
   if (usesLocationScopedCredits(input.studio) && !input.locationId) {
     throw new Error("Location is required for location-scoped credits")
   }
+
+  await materializeLegacyBalanceBeforeFirstGrant(tx, input)
 
   const grant = await tx.clientCreditGrant.create({
     data: {
@@ -1659,6 +1787,22 @@ export async function decrementClientCredits(
     return { ok: false as const, balanceAfter: 0 }
   }
 
+  const grantHistoryBeforeTransitionLock = await tx.clientCreditGrant.count({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      ...(locationScoped ? { locationId: input.locationId || null } : {}),
+    },
+  })
+  if (grantHistoryBeforeTransitionLock > 0) {
+    return { ok: false as const, balanceAfter: 0 }
+  }
+
+  // A first grant can appear after candidate selection but before a legacy
+  // cache debit. Share the transition lock with grant writers, then restart
+  // selection so the new grant—not an untracked cache row—is decremented.
+  await lockCreditGrantTransition(tx, { ...input, locationScoped })
+
   const grantHistory = await tx.clientCreditGrant.count({
     where: {
       studioId: input.studioId,
@@ -1666,7 +1810,7 @@ export async function decrementClientCredits(
       ...(locationScoped ? { locationId: input.locationId || null } : {}),
     },
   })
-  if (grantHistory > 0) return { ok: false as const, balanceAfter: 0 }
+  if (grantHistory > 0) return decrementClientCredits(tx, input)
 
   if (locationScoped) {
     const locationId = input.locationId
@@ -1824,6 +1968,21 @@ export async function decrementClientCredit(
     return { ok: true as const, balanceAfter }
   }
 
+
+  const grantHistoryBeforeTransitionLock = await tx.clientCreditGrant.count({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      ...(locationScoped ? { locationId: input.locationId || null } : {}),
+    },
+  })
+  if (grantHistoryBeforeTransitionLock > 0) {
+    return { ok: false as const, balanceAfter: 0 }
+  }
+
+  // Close the same first-grant/legacy-debit race as the batch path above.
+  await lockCreditGrantTransition(tx, { ...input, locationScoped })
+
   const grantHistory = await tx.clientCreditGrant.count({
     where: {
       studioId: input.studioId,
@@ -1831,7 +1990,7 @@ export async function decrementClientCredit(
       ...(locationScoped ? { locationId: input.locationId || null } : {}),
     },
   })
-  if (grantHistory > 0) return { ok: false as const, balanceAfter: 0 }
+  if (grantHistory > 0) return decrementClientCredit(tx, input, excludedGrantIds)
 
   if (locationScoped) {
     const locationId = input.locationId

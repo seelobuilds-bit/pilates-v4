@@ -1,5 +1,6 @@
 import { BookingStatus, type Segment } from "@prisma/client"
 import { db } from "@/lib/db"
+import { getClientCreditSummaries } from "@/lib/location-scoped-credits"
 
 const ACTIVE_SEGMENT_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 
@@ -411,8 +412,29 @@ export function describeSegmentCondition(condition: SegmentCondition) {
 export async function evaluateSegmentRulesForStudio(studioId: string, rawRules: unknown, options?: { clientIds?: string[] }) {
   const rules = coerceSegmentRules(rawRules)
   const now = new Date()
-  const clients = await loadSegmentClientRecords(studioId, options?.clientIds)
-  const snapshots = clients.map((client) => buildSegmentSnapshot(client, now))
+  const [clients, studio] = await Promise.all([
+    loadSegmentClientRecords(studioId, options?.clientIds),
+    db.studio.findUnique({
+      where: { id: studioId },
+      select: { locationScopedCreditsEnabled: true },
+    }),
+  ])
+  const creditSummaries = studio
+    ? await getClientCreditSummaries(db, {
+        studio,
+        studioId,
+        clientIds: clients.map((client) => client.id),
+      })
+    : new Map<string, { total: number }>()
+  const snapshots = clients.map((client) =>
+    buildSegmentSnapshot(
+      {
+        ...client,
+        credits: creditSummaries.get(client.id)?.total ?? client.credits,
+      },
+      now
+    )
+  )
   const matches = snapshots.filter((snapshot) => {
     if (rules.conditions.length === 0) {
       return true

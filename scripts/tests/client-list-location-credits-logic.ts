@@ -9,6 +9,14 @@ import { buildClientVisibleLocations } from "../../src/lib/client-visible-locati
 
 const routeSource = readFileSync(path.join(process.cwd(), "src", "app", "api", "studio", "clients", "route.ts"), "utf8")
 const pageSource = readFileSync(path.join(process.cwd(), "src", "app", "(dashboard)", "studio", "clients", "page.tsx"), "utf8")
+const hqStudioRoute = readFileSync(
+  path.join(process.cwd(), "src", "app", "api", "hq", "studios", "[studioId]", "route.ts"),
+  "utf8"
+)
+const publicClientsRoute = readFileSync(
+  path.join(process.cwd(), "src", "app", "api", "public", "v1", "clients", "route.ts"),
+  "utf8"
+)
 
 assert.match(
   routeSource,
@@ -54,6 +62,21 @@ assert.doesNotMatch(
   pageSource,
   /\{client\.credits\} credits/,
   "Client list UI should not show the legacy credit field directly on mobile"
+)
+assert.match(
+  hqStudioRoute,
+  /locationScopedCreditsEnabled !== existingStudio\.locationScopedCreditsEnabled[\s\S]*clientCreditGrant\.count[\s\S]*clientCreditLedger\.count[\s\S]*credits: \{ not: 0 \}[\s\S]*clientLocationCreditBalance\.count[\s\S]*clientBookingPlan\.count[\s\S]*giftPurchase\.count[\s\S]*bookingSettlementPlan: \{ not: Prisma\.DbNull \}/,
+  "HQ must inspect every durable credit authority before changing a studio's credit scope"
+)
+assert.match(
+  hqStudioRoute,
+  /CREDIT_SCOPE_MIGRATION_REQUIRED[\s\S]*status: 409/,
+  "An established studio must require an audited migration instead of silently changing credit scope"
+)
+assert.match(
+  publicClientsRoute,
+  /getClientCreditSummaries\(db,[\s\S]*credits: creditSummaries\.get\(client\.id\)\?\.total \?\? client\.credits[\s\S]*data: visibleClients/,
+  "Public client exports should expose canonical credits instead of a location-blind cache"
 )
 
 const settledPayment = {

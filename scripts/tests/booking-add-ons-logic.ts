@@ -31,10 +31,8 @@ assert.match(addOnsPanel, /\/\$\{subdomain\}\/store\/\$\{product\.id\}/, "Bookin
 
 assert.match(bookPage, /<BookingAddOnsPanel/, "Public booking checkout should render booking add-ons")
 assert.match(embedPage, /<BookingAddOnsPanel/, "Embedded booking checkout should render booking add-ons")
-assert.match(embedPage, /readCachedEmbedStudioData/, "Embedded booking should render from short browser-side studio data cache")
-assert.match(embedPage, /writeCachedEmbedStudioData/, "Embedded booking should refresh the browser-side studio data cache")
-assert.doesNotMatch(embedPage, /\/api\/booking\/\$\{subdomain\}\/data`,\s*\{\s*cache:\s*"no-store"/, "Embedded booking should not bypass public booking data caching")
-assert.match(bookingDataApi, /public, max-age=60, s-maxage=300, stale-while-revalidate=600/, "Public booking data should be briefly cacheable for faster embeds")
+assert.match(embedPage, /\/api\/booking\/\$\{subdomain\}\/data`,\s*\{\s*cache:\s*"no-store"/, "Embedded booking should request fresh booking settings")
+assert.match(bookingDataApi, /PUBLIC_BOOKING_DATA_CACHE_CONTROL = "no-store, max-age=0"/, "Public booking data should not serve stale booking settings")
 assert.match(bookingDataApi, /configuredCurrencyByLocationId/, "Public booking data should expose configured location currencies before Stripe onboarding is complete")
 assert.match(bookingDataApi, /inferLocationCurrency/, "Public booking data should infer location currencies when Stripe drafts are missing")
 assert.match(bookingFlowPage, /loading="eager" fetchpriority="high"/, "Booking flow embed snippet should prioritize iframe loading")
