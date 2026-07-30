@@ -235,6 +235,16 @@ function run() {
     "client cancellation preview should not hardcode USD"
   )
 
+  const embedAccountPage = readFileSync(
+    join(repoRoot, "src/app/(booking)/[subdomain]/embed/account/page.tsx"),
+    "utf8"
+  )
+  assert.match(
+    embedAccountPage,
+    /One class credit will be returned to your account instead of a cash refund/,
+    "embedded account cancellation should explain the credit-only outcome"
+  )
+
   console.log("Cancellation policy logic passed")
 }
 
