@@ -44,6 +44,8 @@ type CreditGrantInput = {
 }
 
 export const BOOKING_CREDIT_DEBIT_REVERSAL_REASON = "booking_credit_debit_reversal"
+export const DIRECT_PAYMENT_CANCELLATION_CREDIT_REASON =
+  "direct_payment_cancellation_credit"
 export const PAYMENT_FULL_REFUND_CREDIT_REVOCATION_REASON =
   "payment_full_refund_credit_revocation"
 
@@ -1332,6 +1334,88 @@ export async function grantClientCredits(
   })
 
   return { grantId: grant.id, balanceAfter }
+}
+
+/**
+ * Replace a settled direct class payment with one reusable class credit when
+ * the client cancels. The credit remains linked to the original Payment, so a
+ * later full provider refund automatically makes the replacement unusable.
+ * The booking ledger marker makes replays idempotent under the booking lock.
+ */
+export async function grantDirectPaymentCancellationCredit(
+  tx: CreditTx,
+  input: {
+    studio: StudioCreditMode
+    studioId: string
+    clientId: string
+    bookingId: string
+    paymentId: string
+    locationId: string
+    currency: string
+    source: "client_cancellation" | "mobile_client_cancellation"
+    metadata?: Prisma.InputJsonValue | null
+    now?: Date
+  }
+) {
+  const existing = await tx.clientCreditLedger.findFirst({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      bookingId: input.bookingId,
+      paymentId: input.paymentId,
+      reason: DIRECT_PAYMENT_CANCELLATION_CREDIT_REASON,
+      delta: { gt: 0 },
+    },
+    select: {
+      balanceAfter: true,
+      clientCreditGrantId: true,
+    },
+  })
+  if (existing) {
+    return {
+      kind: "ALREADY_GRANTED" as const,
+      grantId: existing.clientCreditGrantId,
+      balanceAfter: existing.balanceAfter,
+    }
+  }
+
+  const now = input.now || new Date()
+  const result = await grantClientCredits(tx, {
+    studio: input.studio,
+    studioId: input.studioId,
+    clientId: input.clientId,
+    locationId: usesLocationScopedCredits(input.studio) ? input.locationId : null,
+    amount: 1,
+    ledger: {
+      reason: DIRECT_PAYMENT_CANCELLATION_CREDIT_REASON,
+      source: input.source,
+      bookingId: input.bookingId,
+      paymentId: input.paymentId,
+      metadata: {
+        policy: "customer_cancellation_credit_v1",
+        originalBookingId: input.bookingId,
+        originalPaymentId: input.paymentId,
+        ...(input.metadata ? { context: input.metadata } : {}),
+      },
+    },
+    grant: {
+      kind: ClientCreditGrantKind.REFUND,
+      title: "Cancellation credit",
+      startsAt: now,
+      expiresAt: null,
+      currency: input.currency,
+      metadata: {
+        policy: "customer_cancellation_credit_v1",
+        originalBookingId: input.bookingId,
+        originalPaymentId: input.paymentId,
+        paymentLinkedCompensation: true,
+        ...(input.metadata ? { context: input.metadata } : {}),
+      },
+    },
+    reconcileFastBalanceWithGrants: true,
+  })
+
+  return { kind: "GRANTED" as const, ...result }
 }
 
 async function markGrantStatusAfterUse(tx: CreditTx, grantId: string, remainingCredits: number) {

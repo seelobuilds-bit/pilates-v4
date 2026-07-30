@@ -4,6 +4,8 @@ import { join } from "node:path"
 import { classifyBookingFunding } from "../../src/lib/cancellation-policy"
 import {
   BOOKING_CREDIT_DEBIT_REVERSAL_REASON,
+  DIRECT_PAYMENT_CANCELLATION_CREDIT_REASON,
+  grantDirectPaymentCancellationCredit,
   reverseClientCreditDebitForBooking,
 } from "../../src/lib/location-scoped-credits"
 
@@ -364,6 +366,90 @@ async function testLegacyDebitWithoutLocationFailsClosed() {
   assert.equal(reversals[0]?.delta, 0)
 }
 
+async function testDirectPaymentCancellationCreditIsPaymentLinkedAndIdempotent() {
+  const ledgers: Array<Record<string, unknown>> = []
+  const grants: Array<Record<string, unknown>> = []
+  let cachedBalance = 2
+  const tx = {
+    $queryRaw: async () => [],
+    clientCreditLedger: {
+      findFirst: async ({ where }: { where: Record<string, unknown> }) =>
+        ledgers.find(
+          (ledger) =>
+            ledger.bookingId === where.bookingId &&
+            ledger.paymentId === where.paymentId &&
+            ledger.reason === where.reason
+        ) || null,
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        ledgers.push(data)
+        return { id: `ledger_${ledgers.length}`, ...data }
+      },
+    },
+    clientCreditGrant: {
+      count: async () => 1,
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const grant = { id: `grant_${grants.length + 1}`, ...data }
+        grants.push(grant)
+        return { id: grant.id }
+      },
+      findMany: async () => [],
+      aggregate: async () => ({ _sum: { remainingCredits: 3 } }),
+    },
+    clientLocationCreditBalance: {
+      upsert: async ({ update }: { update: { credits: number | { increment: number } } }) => {
+        cachedBalance =
+          typeof update.credits === "number"
+            ? update.credits
+            : cachedBalance + update.credits.increment
+        return { credits: cachedBalance }
+      },
+    },
+    client: {},
+    clientBookingPlan: {},
+    payment: { findMany: async () => [] },
+  }
+
+  const creditTx = tx as unknown as Parameters<
+    typeof grantDirectPaymentCancellationCredit
+  >[0]
+  const first = await grantDirectPaymentCancellationCredit(creditTx, {
+    studio: { locationScopedCreditsEnabled: true },
+    studioId: "studio_1",
+    clientId: "client_1",
+    bookingId: "booking_cash",
+    paymentId: "payment_cash",
+    locationId: "location_1",
+    currency: "gbp",
+    source: "client_cancellation",
+    now: new Date("2026-07-30T12:00:00.000Z"),
+  })
+
+  assert.equal(first.kind, "GRANTED")
+  assert.equal(grants.length, 1)
+  assert.equal(grants[0]?.paymentId, "payment_cash")
+  assert.equal(grants[0]?.locationId, "location_1")
+  assert.equal(grants[0]?.kind, "REFUND")
+  assert.equal(grants[0]?.totalCredits, 1)
+  assert.equal(ledgers.length, 1)
+  assert.equal(ledgers[0]?.reason, DIRECT_PAYMENT_CANCELLATION_CREDIT_REASON)
+  assert.equal(ledgers[0]?.paymentId, "payment_cash")
+  assert.equal(ledgers[0]?.bookingId, "booking_cash")
+
+  const replay = await grantDirectPaymentCancellationCredit(creditTx, {
+    studio: { locationScopedCreditsEnabled: true },
+    studioId: "studio_1",
+    clientId: "client_1",
+    bookingId: "booking_cash",
+    paymentId: "payment_cash",
+    locationId: "location_1",
+    currency: "gbp",
+    source: "mobile_client_cancellation",
+  })
+  assert.equal(replay.kind, "ALREADY_GRANTED")
+  assert.equal(grants.length, 1)
+  assert.equal(ledgers.length, 1)
+}
+
 function testCancellationWiring() {
   const staffCancellation = readSource("src/lib/staff-booking-cancellation.ts")
   assert.match(staffCancellation, /classifyBookingFunding/)
@@ -481,6 +567,7 @@ async function run() {
   await testExactGrantDebitReversal()
   await testLegacyDebitReversalFailsClosedWithoutMigratingCache()
   await testLegacyDebitWithoutLocationFailsClosed()
+  await testDirectPaymentCancellationCreditIsPaymentLinkedAndIdempotent()
   testCancellationWiring()
   console.log("Cancellation credit funding logic passed")
 }

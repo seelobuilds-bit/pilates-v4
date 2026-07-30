@@ -259,15 +259,20 @@ assert.match(
 )
 
 for (const source of [cancellationRoute, mobileCancellationRoute]) {
-  assert.match(
+  assert.doesNotMatch(
     source,
     /resolveRefundableBookingCashMinor/,
-    "cancellation should use the exact cash allocated to the selected seat",
+    "credit-only cancellation should not need to infer a cash refund allocation",
   )
   assert.match(
     source,
-    /reservePaymentRefundAttempt[\s\S]*executeReservedPaymentRefund/,
-    "cancellation should reserve an idempotent ledger attempt before contacting Stripe",
+    /if \(existingRefundAttempt\)[\s\S]*reservePaymentRefundAttempt[\s\S]*executeReservedPaymentRefund/,
+    "only a refund attempt persisted before the credit policy may continue to Stripe",
+  )
+  assert.match(
+    source,
+    /grantDirectPaymentCancellationCredit\(tx,[\s\S]*bookingId:[\s\S]*paymentId: currentBooking\.paymentId/,
+    "each cancelled seat should receive one booking-specific, payment-linked credit",
   )
   assert.doesNotMatch(
     source,
