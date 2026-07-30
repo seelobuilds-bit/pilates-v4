@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  hasCustomerCancellationCreditRefundConflict,
   hasCommittedUnmappedRefund,
   isPaymentSafelySettledForCancellation,
 } from "../../src/lib/customer-booking-cancellation-safety"
@@ -98,6 +99,61 @@ assert.equal(
   "an unmapped refund is policy-ambiguous even when the payment has one booking"
 )
 
+assert.equal(
+  hasCustomerCancellationCreditRefundConflict({
+    bookingId: "booking_current",
+    paymentStatus: "PARTIALLY_REFUNDED",
+    refunds: [],
+  }),
+  true,
+  "a partially-refunded compatibility status without ledger evidence must block credit"
+)
+assert.equal(
+  hasCustomerCancellationCreditRefundConflict({
+    bookingId: "booking_current",
+    paymentStatus: "PARTIALLY_REFUNDED",
+    refunds: [
+      {
+        status: "SUCCEEDED",
+        source: "BOOKING_CANCELLATION",
+        bookingId: "booking_other_seat",
+      },
+    ],
+  }),
+  false,
+  "an exact refund for another seat on a shared payment must not block this booking's credit"
+)
+assert.equal(
+  hasCustomerCancellationCreditRefundConflict({
+    bookingId: "booking_current",
+    paymentStatus: "PARTIALLY_REFUNDED",
+    refunds: [
+      {
+        status: "SUCCEEDED",
+        source: "BOOKING_CANCELLATION",
+        bookingId: "booking_current",
+      },
+    ],
+  }),
+  true,
+  "a refund already mapped to this booking must block duplicate credit compensation"
+)
+assert.equal(
+  hasCustomerCancellationCreditRefundConflict({
+    bookingId: "booking_current",
+    paymentStatus: "PARTIALLY_REFUNDED",
+    refunds: [
+      {
+        status: "SUCCEEDED",
+        source: "STRIPE_EXTERNAL",
+        bookingId: null,
+      },
+    ],
+  }),
+  true,
+  "an external partial refund must block a replacement credit with unknown allocation"
+)
+
 const webCancellation = readSource(
   "src/app/api/booking/[subdomain]/my-bookings/[bookingId]/route.ts"
 )
@@ -159,7 +215,7 @@ for (const [label, source, pastGate] of [
   )
   assert.match(
     source,
-    /currentFunding\.kind === "DIRECT_PAYMENT"[\s\S]*isCreditPaymentSnapshotEligible\(currentBooking\.payment\)[\s\S]*const cancellationAudit[\s\S]*booking\.update[\s\S]*grantDirectPaymentCancellationCredit/,
+    /currentFunding\.kind === "DIRECT_PAYMENT"[\s\S]*isCreditPaymentSnapshotEligible\(currentBooking\.payment\)[\s\S]*hasCustomerCancellationCreditRefundConflict[\s\S]*const cancellationAudit[\s\S]*booking\.update[\s\S]*grantDirectPaymentCancellationCredit/,
     `${label} cancellation must validate a settled payment before atomically cancelling and granting credit`
   )
   assert.match(
@@ -206,7 +262,7 @@ assert.match(
 )
 assert.match(
   bookingPreview,
-  /funding\.kind === "DIRECT_PAYMENT"[\s\S]*isCreditPaymentSnapshotEligible\(payment\)[\s\S]*canCancel: false/,
+  /funding\.kind === "DIRECT_PAYMENT"[\s\S]*isCreditPaymentSnapshotEligible\(payment\)[\s\S]*hasCustomerCancellationCreditRefundConflict[\s\S]*canCancel: false/,
   "booking preview must not promise a credit for a fully refunded or in-flight-refund payment"
 )
 assert.doesNotMatch(

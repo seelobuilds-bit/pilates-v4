@@ -15,7 +15,10 @@ import {
 } from "@/lib/location-scoped-credits"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { isLegacyBenefitPaymentAllocationAmbiguous } from "@/lib/booking-cash-allocation"
-import { isPaymentSafelySettledForCancellation } from "@/lib/customer-booking-cancellation-safety"
+import {
+  hasCustomerCancellationCreditRefundConflict,
+  isPaymentSafelySettledForCancellation,
+} from "@/lib/customer-booking-cancellation-safety"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 import { privateJson } from "@/lib/private-api-response"
 
@@ -84,7 +87,13 @@ export async function GET(
             currency: true,
             status: true,
             refunds: {
-              select: { amountMinor: true, currency: true, status: true },
+              select: {
+                amountMinor: true,
+                currency: true,
+                status: true,
+                source: true,
+                bookingId: true,
+              },
             },
             _count: {
               select: {
@@ -263,7 +272,12 @@ export async function GET(
         if (
           funding.kind === "DIRECT_PAYMENT" &&
           payment &&
-          !isCreditPaymentSnapshotEligible(payment)
+          (!isCreditPaymentSnapshotEligible(payment) ||
+            hasCustomerCancellationCreditRefundConflict({
+              bookingId: booking.id,
+              paymentStatus: payment.status,
+              refunds: payment.refunds,
+            }))
         ) {
           return {
             ...bookingResponse,

@@ -32,6 +32,7 @@ import {
 import { finalizeSucceededBookingCancellationRefund } from "@/lib/refunded-booking-cancellation"
 import { lockClassSession } from "@/lib/db-locks"
 import {
+  hasCustomerCancellationCreditRefundConflict,
   hasCommittedUnmappedRefund,
   isPaymentSafelySettledForCancellation,
 } from "@/lib/customer-booking-cancellation-safety"
@@ -136,7 +137,13 @@ export async function POST(request: NextRequest) {
               },
             },
             refunds: {
-              select: { amountMinor: true, currency: true, status: true },
+              select: {
+                amountMinor: true,
+                currency: true,
+                status: true,
+                source: true,
+                bookingId: true,
+              },
             },
           },
         },
@@ -341,7 +348,12 @@ export async function POST(request: NextRequest) {
       !existingRefundAttempt &&
       funding.kind === "DIRECT_PAYMENT" &&
       booking.payment &&
-      !isCreditPaymentSnapshotEligible(booking.payment)
+      (!isCreditPaymentSnapshotEligible(booking.payment) ||
+        hasCustomerCancellationCreditRefundConflict({
+          bookingId: booking.id,
+          paymentStatus: booking.payment.status,
+          refunds: booking.payment.refunds,
+        }))
     ) {
       return NextResponse.json(
         {
@@ -710,7 +722,13 @@ export async function POST(request: NextRequest) {
               currency: true,
               status: true,
               refunds: {
-                select: { amountMinor: true, currency: true, status: true },
+                select: {
+                  amountMinor: true,
+                  currency: true,
+                  status: true,
+                  source: true,
+                  bookingId: true,
+                },
               },
             },
           },
@@ -763,7 +781,12 @@ export async function POST(request: NextRequest) {
         currentShouldRestoreCredit &&
         currentFunding.kind === "DIRECT_PAYMENT" &&
         (!currentBooking.payment ||
-          !isCreditPaymentSnapshotEligible(currentBooking.payment))
+          !isCreditPaymentSnapshotEligible(currentBooking.payment) ||
+          hasCustomerCancellationCreditRefundConflict({
+            bookingId: currentBooking.id,
+            paymentStatus: currentBooking.payment.status,
+            refunds: currentBooking.payment.refunds,
+          }))
       ) {
         return { kind: "PAYMENT_NOT_CREDIT_ELIGIBLE" as const }
       }
