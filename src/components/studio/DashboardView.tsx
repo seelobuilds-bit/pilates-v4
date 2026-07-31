@@ -41,6 +41,12 @@ import {
 import { DashboardData } from "./types"
 import { formatCurrency } from "@/lib/utils"
 import { convertReportCurrency } from "@/lib/reporting/currency-conversion"
+import {
+  getBrowserLocalStorage,
+  readStorageValue,
+  removeStorageValue,
+  writeStorageValue,
+} from "@/lib/browser-storage"
 
 interface DashboardViewProps {
   data: DashboardData
@@ -105,33 +111,30 @@ function dashboardCacheKey(pathname: string, params: URLSearchParams, linkPrefix
 }
 
 function readCachedDashboardState(pathname: string, params: URLSearchParams, linkPrefix: string) {
-  if (typeof window === "undefined") return null
+  const storage = getBrowserLocalStorage()
   const key = dashboardCacheKey(pathname, params, linkPrefix)
+  const raw = readStorageValue(storage, key)
+  if (!raw) return null
+
   try {
-    const raw = window.localStorage.getItem(key)
-    if (!raw) return null
     const cached = JSON.parse(raw) as CachedDashboardState
     if (!cached?.data || Date.now() - cached.savedAt > DASHBOARD_STATE_CACHE_MAX_AGE_MS) {
-      window.localStorage.removeItem(key)
+      removeStorageValue(storage, key)
       return null
     }
     return cached.data
   } catch {
-    window.localStorage.removeItem(key)
+    removeStorageValue(storage, key)
     return null
   }
 }
 
 function writeCachedDashboardState(pathname: string, params: URLSearchParams, linkPrefix: string, data: DashboardData) {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(
-      dashboardCacheKey(pathname, params, linkPrefix),
-      JSON.stringify({ data, savedAt: Date.now() } satisfies CachedDashboardState)
-    )
-  } catch {
-    // Dashboard state caching is opportunistic.
-  }
+  writeStorageValue(
+    getBrowserLocalStorage(),
+    dashboardCacheKey(pathname, params, linkPrefix),
+    JSON.stringify({ data, savedAt: Date.now() } satisfies CachedDashboardState)
+  )
 }
 
 function formatDashboardTime(value: Date | string, timeZone: string) {
@@ -242,7 +245,7 @@ export function DashboardView({ data: initialData, linkPrefix = "/studio" }: Das
     const defaultHiddenStats = availableStatCardIds.filter(
       (id) => !DEFAULT_VISIBLE_STAT_CARDS.includes(id as BaseStatCardId)
     )
-    const stored = localStorage.getItem(storageKey)
+    const stored = readStorageValue(getBrowserLocalStorage(), storageKey)
     if (!stored) {
       setStatCardOrder(availableStatCardIds)
       setHiddenStatCards(defaultHiddenStats)
@@ -285,7 +288,8 @@ export function DashboardView({ data: initialData, linkPrefix = "/studio" }: Das
   }, [storageKey, availableStatCardIds])
 
   useEffect(() => {
-    localStorage.setItem(
+    writeStorageValue(
+      getBrowserLocalStorage(),
       storageKey,
       JSON.stringify({
         order: widgetOrder,

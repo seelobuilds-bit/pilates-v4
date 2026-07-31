@@ -206,6 +206,7 @@
     "test:demo-feature-visibility": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/demo-feature-visibility-logic.ts",
     "test:demo-access:isolation": "node scripts/tests/demo-access-isolation-logic.mjs",
     "test:dashboard:default-range": "node scripts/tests/dashboard-default-range-logic.mjs",
+    "test:dashboard:storage": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/dashboard-browser-storage-logic.ts",
     "test:ios-native-workflow": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/ios-native-workflow-logic.ts",
     "test:app-store-readiness": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/app-store-readiness-artifacts-logic.ts",
     "test:feature-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/feature-gate-matrix-logic.ts",

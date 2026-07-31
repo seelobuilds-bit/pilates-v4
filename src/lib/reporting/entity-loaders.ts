@@ -203,7 +203,7 @@ export async function loadClientEntityReport(args: {
     return null
   }
 
-  const [recentBookings, reportBookings, reportPayments, messages, notes, bookingPlans, vaultEnrollments, vaultSubscriptions, vaultBundleSubscriptions, merchOrders, payments, locationCreditBalances, studio] = await Promise.all([
+  const [recentBookings, totalNonCancelledBookings, reportBookings, reportPayments, messages, notes, bookingPlans, vaultEnrollments, vaultSubscriptions, vaultBundleSubscriptions, merchOrders, payments, locationCreditBalances, studio] = await Promise.all([
     db.booking.findMany({
       where: {
         clientId: client.id,
@@ -228,6 +228,13 @@ export async function loadClientEntityReport(args: {
         { createdAt: "desc" },
       ],
       take: 20,
+    }),
+    db.booking.count({
+      where: {
+        clientId: client.id,
+        studioId: args.studioId,
+        status: { not: "CANCELLED" },
+      },
     }),
     db.booking.findMany({
       where: {
@@ -507,13 +514,16 @@ export async function loadClientEntityReport(args: {
     : locationCreditBalances
   const visibleClient = visibleCredits === client.credits ? client : { ...client, credits: visibleCredits }
   const communications = mapClientCommunications(messages)
-  const stats = buildClientEntityStats({
-    reportBookings,
-    reportPayments,
-    endDate: args.endDate,
-    credits: visibleCredits,
-    displayCurrency: studio?.stripeCurrency || "usd",
-  })
+  const stats = {
+    ...buildClientEntityStats({
+      reportBookings,
+      reportPayments,
+      endDate: args.endDate,
+      credits: visibleCredits,
+      displayCurrency: studio?.stripeCurrency || "usd",
+    }),
+    totalBookings: totalNonCancelledBookings,
+  }
 
   return {
     client: visibleClient,

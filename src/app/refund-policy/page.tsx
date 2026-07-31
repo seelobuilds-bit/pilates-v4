@@ -31,7 +31,7 @@ const sections = [
   {
     title: "4. Class bookings",
     paragraphs: [
-      "Each studio sets a cancellation cutoff for its classes. The applicable window is shown in the booking flow or otherwise communicated by the studio. If a client cancels at or before that cutoff, the normal outcome is a full refund of the cash attributable to that booking or restoration of the credit used to book it. If a client cancels after the cutoff or does not attend, the payment or credit may be forfeited and no refund may be due, subject always to applicable law.",
+      "When a client cancels a class booking through Current, the normal outcome is one class credit returned to the client's account rather than a cash refund. If an existing credit was used, that credit is returned where its original entitlement remains valid. Studios may still set a cutoff for late-cancellation reporting, and no-shows may be treated separately, subject always to applicable law.",
       "If a class is cancelled by the studio, the studio will normally restore or provide a replacement class credit and may instead issue a cash refund where its terms or applicable law require it. Contact the studio if the offered remedy is not suitable or if you believe a cash refund is legally due.",
     ],
   },

@@ -306,6 +306,8 @@ const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 function formatStoreCollectionMethodLabel(value: string | null | undefined) {
   if (value === "CARD_ON_FILE") return "Charge payment method on file"
   if (value === "TAP_TO_PAY") return "Take payment in store"
+  if (value === "ONLINE") return "Online checkout"
+  if (value === "EXTERNAL") return "External payment"
   return "Uncollected"
 }
 
@@ -2344,7 +2346,9 @@ export default function ClientDetailPage({
                                 ? `CURRENT is pending and Stripe could not be checked: ${providerState.error}`
                                 : providerState?.displayStatus === "CHARGED"
                                   ? "Stripe confirms this payment was charged. CURRENT did not finish creating its bookings or credits."
-                                  : "Checking the payment directly with Stripe…"}
+                                  : providerState?.displayStatus
+                                    ? `Stripe reports this attempt as ${providerState.displayStatus.toLowerCase()}. CURRENT did not create a booking or credits.`
+                                    : "Checking the payment directly with Stripe…"}
                             </div>
                           ) : null}
                           {paymentFeedback ? (

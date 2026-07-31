@@ -144,6 +144,12 @@ const marketingPage = readSource("src/app/(dashboard)/studio/marketing/page.tsx"
 const campaignDelivery = readSource("src/lib/campaign-deliveries.ts")
 const campaignDeliveryRendering = readSource("src/lib/campaign-delivery-rendering.ts")
 const campaignAudienceCache = readSource("src/lib/marketing/campaign-audience-cache.ts")
+const segments = readSource("src/lib/segments.ts")
+assert.match(
+  segments,
+  /getClientCreditSummaries\(db,[\s\S]*credits: creditSummaries\.get\(client\.id\)\?\.total \?\? client\.credits/,
+  "Credit-based segments must use the same canonical balance as booking"
+)
 assert.match(campaignDelivery, /campaign\.channel !== "EMAIL" && campaign\.channel !== "SMS"/, "campaign launch should reject unsupported channels before delivery")
 assert.match(campaignDelivery, /campaign\.targetAll\s*\? \[\]\s*:\s*campaign\.targetSegments/, "target-all campaigns should explicitly ignore stale segment links")
 assert.match(campaignDelivery, /marketingReachabilityWhere\(channel\)/, "campaign launch should apply a channel reachability DB filter")

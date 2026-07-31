@@ -36,7 +36,7 @@ assert.doesNotMatch(storeProductsRoute, /db\.studioProduct\.delete/, "store prod
 
 assert.match(
   prismaSchema,
-  /isThirdPartyBrand Boolean @default\(false\)/,
+  /isThirdPartyBrand\s+Boolean\s+@default\(false\)/,
   "products should preserve an explicit third-party brand flag",
 )
 assert.match(

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  hasCustomerCancellationCreditRefundConflict,
   hasCommittedUnmappedRefund,
   isPaymentSafelySettledForCancellation,
 } from "../../src/lib/customer-booking-cancellation-safety"
@@ -98,6 +99,61 @@ assert.equal(
   "an unmapped refund is policy-ambiguous even when the payment has one booking"
 )
 
+assert.equal(
+  hasCustomerCancellationCreditRefundConflict({
+    bookingId: "booking_current",
+    paymentStatus: "PARTIALLY_REFUNDED",
+    refunds: [],
+  }),
+  true,
+  "a partially-refunded compatibility status without ledger evidence must block credit"
+)
+assert.equal(
+  hasCustomerCancellationCreditRefundConflict({
+    bookingId: "booking_current",
+    paymentStatus: "PARTIALLY_REFUNDED",
+    refunds: [
+      {
+        status: "SUCCEEDED",
+        source: "BOOKING_CANCELLATION",
+        bookingId: "booking_other_seat",
+      },
+    ],
+  }),
+  false,
+  "an exact refund for another seat on a shared payment must not block this booking's credit"
+)
+assert.equal(
+  hasCustomerCancellationCreditRefundConflict({
+    bookingId: "booking_current",
+    paymentStatus: "PARTIALLY_REFUNDED",
+    refunds: [
+      {
+        status: "SUCCEEDED",
+        source: "BOOKING_CANCELLATION",
+        bookingId: "booking_current",
+      },
+    ],
+  }),
+  true,
+  "a refund already mapped to this booking must block duplicate credit compensation"
+)
+assert.equal(
+  hasCustomerCancellationCreditRefundConflict({
+    bookingId: "booking_current",
+    paymentStatus: "PARTIALLY_REFUNDED",
+    refunds: [
+      {
+        status: "SUCCEEDED",
+        source: "STRIPE_EXTERNAL",
+        bookingId: null,
+      },
+    ],
+  }),
+  true,
+  "an external partial refund must block a replacement credit with unknown allocation"
+)
+
 const webCancellation = readSource(
   "src/app/api/booking/[subdomain]/my-bookings/[bookingId]/route.ts"
 )
@@ -149,6 +205,26 @@ for (const [label, source, pastGate] of [
   )
   assert.match(
     source,
+    /New customer cancellations never create a Stripe refund[\s\S]*if \(existingRefundAttempt\)/,
+    `${label} cancellation may only execute the legacy refund path for an already-persisted attempt`
+  )
+  assert.doesNotMatch(
+    source,
+    /if \(refundAmount > 0 \|\| existingRefundAttempt\)/,
+    `${label} cancellation must not reserve a new cash refund from the current policy outcome`
+  )
+  assert.match(
+    source,
+    /currentFunding\.kind === "DIRECT_PAYMENT"[\s\S]*isCreditPaymentSnapshotEligible\(currentBooking\.payment\)[\s\S]*hasCustomerCancellationCreditRefundConflict[\s\S]*const cancellationAudit[\s\S]*booking\.update[\s\S]*grantDirectPaymentCancellationCredit/,
+    `${label} cancellation must validate a settled payment before atomically cancelling and granting credit`
+  )
+  assert.match(
+    source,
+    /grantDirectPaymentCancellationCredit\(tx,[\s\S]*paymentId: currentBooking\.paymentId[\s\S]*locationId:/,
+    `${label} direct-payment cancellation credit must retain exact payment and location lineage`
+  )
+  assert.match(
+    source,
     /const bookingCancelled = latestBooking\?\.status === "CANCELLED"[\s\S]*status: bookingCancelled \? 202 : 409/,
     `${label} cancellation must not report an active booking as finalized`
   )
@@ -183,6 +259,16 @@ assert.match(
   bookingPreview,
   /isPaymentSafelySettledForCancellation\(payment\.status\)[\s\S]*canCancel: false/,
   "booking preview must not offer cancellation while payment is unsettled"
+)
+assert.match(
+  bookingPreview,
+  /funding\.kind === "DIRECT_PAYMENT"[\s\S]*isCreditPaymentSnapshotEligible\(payment\)[\s\S]*hasCustomerCancellationCreditRefundConflict[\s\S]*canCancel: false/,
+  "booking preview must not promise a credit for a fully refunded or in-flight-refund payment"
+)
+assert.doesNotMatch(
+  bookingPreview,
+  /resolveRefundableBookingCashMinor/,
+  "credit-only cancellation previews must not require ambiguous per-booking cash allocation"
 )
 assert.match(
   bookingPreview,
