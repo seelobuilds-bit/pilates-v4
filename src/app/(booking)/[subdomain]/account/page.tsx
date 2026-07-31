@@ -440,6 +440,139 @@ function SubscriptionPaymentForm({
   )
 }
 
+function MembershipPaymentMethodUpdate({
+  clientSecret,
+  publishableKey,
+  connectedAccountId,
+  subdomain,
+  planId,
+  primaryColor,
+  onSuccess,
+  onCancel,
+}: {
+  clientSecret: string
+  publishableKey: string
+  connectedAccountId: string | null
+  subdomain: string
+  planId: string
+  primaryColor: string
+  onSuccess: (message: string) => void
+  onCancel: () => void
+}) {
+  const stripePromise = useMemo(
+    () => loadStripe(
+      publishableKey,
+      connectedAccountId ? { stripeAccount: connectedAccountId } : undefined
+    ),
+    [publishableKey, connectedAccountId]
+  )
+  return (
+    <Elements
+      key={`membership-method:${connectedAccountId || "direct"}:${clientSecret}`}
+      stripe={stripePromise}
+      options={{
+        clientSecret,
+        appearance: {
+          theme: "stripe",
+          variables: { colorPrimary: primaryColor, borderRadius: "8px" },
+        },
+      }}
+    >
+      <MembershipPaymentMethodForm
+        subdomain={subdomain}
+        planId={planId}
+        onSuccess={onSuccess}
+        onCancel={onCancel}
+      />
+    </Elements>
+  )
+}
+
+function MembershipPaymentMethodForm({
+  subdomain,
+  planId,
+  onSuccess,
+  onCancel,
+}: {
+  subdomain: string
+  planId: string
+  onSuccess: (message: string) => void
+  onCancel: () => void
+}) {
+  const stripe = useStripe()
+  const elements = useElements()
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault()
+    if (!stripe || !elements) return
+    setSubmitting(true)
+    setError(null)
+
+    const { error: submitError } = await elements.submit()
+    if (submitError) {
+      setError(submitError.message || "Check the payment details and try again.")
+      setSubmitting(false)
+      return
+    }
+    const returnUrl = new URL(`/${subdomain}/account`, window.location.origin)
+    returnUrl.searchParams.set("tab", "subscriptions")
+    returnUrl.searchParams.set("billingAction", planId)
+    const { error: stripeError, setupIntent } = await stripe.confirmSetup({
+      elements,
+      confirmParams: { return_url: returnUrl.toString() },
+      redirect: "if_required",
+    })
+    if (stripeError) {
+      setError(stripeError.message || "The payment method could not be verified.")
+      setSubmitting(false)
+      return
+    }
+    if (!setupIntent || setupIntent.status !== "succeeded") {
+      setError("Stripe has not confirmed this payment method yet.")
+      setSubmitting(false)
+      return
+    }
+    const response = await fetch(`/api/booking/${subdomain}/membership-payment-method`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getStoredClientAuthHeaders(subdomain) },
+      body: JSON.stringify({ action: "confirm", planId, setupIntentId: setupIntent.id }),
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) {
+      setError(data?.error || "The payment method could not be saved.")
+      setSubmitting(false)
+      return
+    }
+    onSuccess(data.message)
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <p className="text-sm text-gray-600">
+        This updates the saved card only. It does not charge the card or restart automatic billing.
+      </p>
+      <PaymentElement options={{ layout: "tabs" }} />
+      {error && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {error}
+        </div>
+      )}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button type="button" variant="outline" onClick={onCancel} disabled={submitting} className="flex-1">
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!stripe || !elements || submitting} className="flex-1">
+          {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CreditCard className="mr-2 h-4 w-4" />}
+          Save payment method
+        </Button>
+      </div>
+    </form>
+  )
+}
+
 // Client Community Chat Component
 interface ChatMessage {
   id: string
@@ -862,6 +995,7 @@ interface BookingPlan {
   classTypeName?: string | null
   teacherName?: string | null
   locationName?: string | null
+  billingFailureMessage?: string | null
 }
 
 function addBookingPlanInterval(date: Date, interval?: string | null, intervalCount?: number | null) {
@@ -1019,6 +1153,15 @@ export default function AccountPage() {
   const [paymentAmount, setPaymentAmount] = useState<number>(0)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
   const [paymentError, setPaymentError] = useState<string | null>(null)
+  const [paymentMethodUpdate, setPaymentMethodUpdate] = useState<{
+    plan: BookingPlan
+    clientSecret: string
+    publishableKey: string
+    connectedAccountId: string | null
+  } | null>(null)
+  const [paymentMethodUpdateLoadingId, setPaymentMethodUpdateLoadingId] = useState<string | null>(null)
+  const [paymentMethodUpdateMessage, setPaymentMethodUpdateMessage] = useState<string | null>(null)
+  const setupIntentReturnHandledRef = useRef<string | null>(null)
 
   // Cancel subscription state
   const [showCancelModal, setShowCancelModal] = useState(false)
@@ -1047,6 +1190,32 @@ export default function AccountPage() {
     setBookingFontFamily(resolveEmbedFontFamily(fontKey))
     setBookingFontHref(resolveEmbedFontGoogleHref(fontKey))
   }, [queryFontParam, studio?.bookingFontKey, subdomain])
+
+  useEffect(() => {
+    if (searchParams.get("tab") === "subscriptions") setActiveTab("subscriptions")
+  }, [searchParams])
+
+  useEffect(() => {
+    const setupIntentId = searchParams.get("setup_intent")
+    const planId = searchParams.get("billingAction")
+    if (!client || !setupIntentId || !planId || setupIntentReturnHandledRef.current === setupIntentId) return
+    setupIntentReturnHandledRef.current = setupIntentId
+    void fetch(`/api/booking/${subdomain}/membership-payment-method`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getStoredClientAuthHeaders(subdomain) },
+      body: JSON.stringify({ action: "confirm", planId, setupIntentId }),
+    })
+      .then(async (response) => {
+        const data = await response.json().catch(() => null)
+        if (!response.ok) throw new Error(data?.error || "The payment method could not be saved.")
+        setPaymentMethodUpdateMessage(data.message)
+        await fetchData()
+      })
+      .catch((error) => {
+        setupIntentReturnHandledRef.current = null
+        setPaymentMethodUpdateMessage(error instanceof Error ? error.message : "The payment method could not be saved.")
+      })
+  }, [client, searchParams, subdomain])
 
   useEffect(() => {
     if (!bookingFontHref || typeof document === "undefined") return
@@ -1530,6 +1699,32 @@ export default function AccountPage() {
     }
   }
 
+  async function beginMembershipPaymentMethodUpdate(plan: BookingPlan) {
+    setPaymentMethodUpdateLoadingId(plan.id)
+    setPaymentMethodUpdateMessage(null)
+    try {
+      const response = await fetch(`/api/booking/${subdomain}/membership-payment-method`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getClientAuthHeaders() },
+        body: JSON.stringify({ action: "create", planId: plan.id }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok || !data?.clientSecret || !data?.publishableKey) {
+        throw new Error(data?.error || "The secure card form could not be opened.")
+      }
+      setPaymentMethodUpdate({
+        plan,
+        clientSecret: data.clientSecret,
+        publishableKey: data.publishableKey,
+        connectedAccountId: data.connectedAccountId || null,
+      })
+    } catch (error) {
+      setPaymentMethodUpdateMessage(error instanceof Error ? error.message : "The secure card form could not be opened.")
+    } finally {
+      setPaymentMethodUpdateLoadingId(null)
+    }
+  }
+
   async function handleRenewSubscription(subscriptionId: string) {
     setRenewingSubscriptionId(subscriptionId)
     try {
@@ -1792,6 +1987,11 @@ export default function AccountPage() {
   const visibleBookingPlans = bookingPlans.filter((plan) =>
     plan.status === "active" ||
     plan.status === "ending" ||
+    plan.status === "pending_payment" ||
+    plan.status === "payment_method_required" ||
+    plan.status === "authentication_required" ||
+    plan.status === "paused" ||
+    plan.status === "manual_review" ||
     (plan.status === "cancelled" && plan.kind === "MEMBERSHIP")
   )
   const pauseWindowOptions = bookingPlanToPause
@@ -2344,6 +2544,11 @@ export default function AccountPage() {
             {visibleBookingPlans.length > 0 && (
               <div className="space-y-4">
                 <h3 className="font-semibold text-gray-900">Class Booking Plans</h3>
+                {paymentMethodUpdateMessage ? (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                    {paymentMethodUpdateMessage}
+                  </div>
+                ) : null}
                 {visibleBookingPlans.map((plan) => (
                   <Card key={plan.id} className="border-0 shadow-sm overflow-hidden">
                     <div className="p-6" style={{ background: `linear-gradient(135deg, ${primaryColor}12 0%, ${primaryColor}05 100%)` }}>
@@ -2352,7 +2557,15 @@ export default function AccountPage() {
                           <h4 className="text-lg font-semibold text-gray-900">{plan.title}</h4>
                           {plan.description ? <p className="text-sm text-gray-500">{plan.description}</p> : null}
                         </div>
-                        {plan.status === "cancelled" || plan.status === "ending" ? (
+                        {[
+                          "pending_payment",
+                          "payment_method_required",
+                          "authentication_required",
+                          "paused",
+                          "manual_review",
+                        ].includes(plan.status) ? (
+                          <Badge className="bg-amber-100 text-amber-800 border-0">Payment Action Required</Badge>
+                        ) : plan.status === "cancelled" || plan.status === "ending" ? (
                           <Badge className="bg-amber-100 text-amber-800 border-0">Cancels Soon</Badge>
                         ) : (
                           <Badge className="bg-green-100 text-green-700 border-0">Active</Badge>
@@ -2417,6 +2630,38 @@ export default function AccountPage() {
                           </span>
                         ) : null}
                       </div>
+
+                      {[
+                        "payment_method_required",
+                        "authentication_required",
+                        "paused",
+                        "manual_review",
+                      ].includes(plan.status) ? (
+                        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                          <p className="font-medium">Automatic billing is stopped.</p>
+                          <p className="mt-1">
+                            {plan.status === "manual_review"
+                              ? "The studio needs to review this membership before any further charge."
+                              : "Update the saved payment method. No charge will be made when you save it."}
+                          </p>
+                          {plan.status !== "manual_review" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="mt-3"
+                              onClick={() => beginMembershipPaymentMethodUpdate(plan)}
+                              disabled={paymentMethodUpdateLoadingId === plan.id}
+                            >
+                              {paymentMethodUpdateLoadingId === plan.id ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              ) : (
+                                <CreditCard className="mr-2 h-4 w-4" />
+                              )}
+                              Update payment method
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : null}
 
                       {plan.autoRenew && plan.status === "active" ? (
                         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -3146,6 +3391,38 @@ export default function AccountPage() {
               )}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(paymentMethodUpdate)}
+        onOpenChange={(open) => {
+          if (!open) setPaymentMethodUpdate(null)
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CreditCard className="h-5 w-5" style={{ color: primaryColor }} />
+              Update payment method
+            </DialogTitle>
+          </DialogHeader>
+          {paymentMethodUpdate ? (
+            <MembershipPaymentMethodUpdate
+              clientSecret={paymentMethodUpdate.clientSecret}
+              publishableKey={paymentMethodUpdate.publishableKey}
+              connectedAccountId={paymentMethodUpdate.connectedAccountId}
+              subdomain={subdomain}
+              planId={paymentMethodUpdate.plan.id}
+              primaryColor={primaryColor}
+              onCancel={() => setPaymentMethodUpdate(null)}
+              onSuccess={(message) => {
+                setPaymentMethodUpdate(null)
+                setPaymentMethodUpdateMessage(message)
+                void fetchData()
+              }}
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
 

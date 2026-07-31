@@ -292,6 +292,11 @@ export async function GET(
           OR: [
             { status: "active" },
             { status: "ending" },
+            { status: "pending_payment" },
+            { status: "payment_method_required" },
+            { status: "authentication_required" },
+            { status: "paused" },
+            { status: "manual_review" },
             { status: "cancelled" },
           ],
         },

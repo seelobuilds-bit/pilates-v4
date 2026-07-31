@@ -30,6 +30,7 @@
     "credits:repair-legacy-debit-lineage:apply": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/repair-legacy-credit-debit-lineage.ts --target=staging --studios=riverflow --apply",
     "test:stripe:subscription-invoice": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-subscription-invoice-logic.ts",
     "test:membership:rebilling": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/membership-rebilling-retry-logic.ts",
+    "test:membership:dunning": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/membership-dunning-logic.ts",
     "test:membership:credit-display": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/membership-credit-display-logic.ts",
     "test:membership:future-credit-priority": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/future-membership-credit-priority-logic.ts",
     "test:client-member-login": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-member-login-isolation-logic.ts",

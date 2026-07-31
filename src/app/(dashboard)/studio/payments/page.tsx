@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { useSession } from "next-auth/react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -90,6 +91,7 @@ export default function PaymentsPage() {
   const [collectionMode, setCollectionMode] = useState<"CARD_ON_FILE" | "TAP_TO_PAY">("CARD_ON_FILE")
   const [submittingCharge, setSubmittingCharge] = useState(false)
   const [chargeFeedback, setChargeFeedback] = useState<string | null>(null)
+  const [membershipBillingActionCount, setMembershipBillingActionCount] = useState(0)
 
   const activeStripeAccounts = stripeAccounts.filter((account) => account.status !== "DISABLED" && !account.disabledAt)
   const selectedStripeAccount =
@@ -127,6 +129,10 @@ export default function PaymentsPage() {
   useEffect(() => {
     fetchStripeStatus()
     fetchStripeAccounts()
+    void fetch("/api/studio/membership-billing-attempts", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => setMembershipBillingActionCount(data?.actionRequiredCount || 0))
+      .catch((error) => console.error("Error fetching membership billing alerts:", error))
   }, [])
 
   useEffect(() => {
@@ -318,6 +324,21 @@ export default function PaymentsPage() {
     }
   }
 
+  const membershipBillingAlert = membershipBillingActionCount > 0 ? (
+    <div className="mb-6 flex flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-start gap-2">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>
+          <strong>{membershipBillingActionCount} membership billing action{membershipBillingActionCount === 1 ? "" : "s"} require review.</strong>{" "}
+          Automatic retries have stopped for these members.
+        </p>
+      </div>
+      <Button variant="outline" size="sm" asChild>
+        <Link href="/api/studio/membership-billing-attempts?format=csv">Export audit CSV</Link>
+      </Button>
+    </div>
+  ) : null
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -334,6 +355,8 @@ export default function PaymentsPage() {
           <h1 className="text-2xl font-bold text-gray-900">Payments</h1>
           <p className="text-gray-500 mt-1">Accept payments from your clients</p>
         </div>
+
+        {membershipBillingAlert}
 
         {isDemoSession && (
           <div className="mb-6 max-w-xl rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -374,6 +397,8 @@ export default function PaymentsPage() {
           <h1 className="text-2xl font-bold text-gray-900">Payments</h1>
           <p className="text-gray-500 mt-1">Accept payments from your clients</p>
         </div>
+
+        {membershipBillingAlert}
 
         <Card className="border-0 shadow-sm max-w-xl">
           <CardContent className="p-6 text-center sm:p-8">
@@ -440,6 +465,8 @@ export default function PaymentsPage() {
           <h1 className="text-2xl font-bold text-gray-900">Payments</h1>
           <p className="text-gray-500 mt-1">Accept payments from your clients</p>
         </div>
+
+        {membershipBillingAlert}
 
         {isDemoSession && (
           <div className="mb-6 max-w-xl rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -532,6 +559,8 @@ export default function PaymentsPage() {
           </Button>
         </div>
       </div>
+
+      {membershipBillingAlert}
 
       <Card className="mb-6 border-0 shadow-sm">
         <CardContent className="p-4 sm:p-5">

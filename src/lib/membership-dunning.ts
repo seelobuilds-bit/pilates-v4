@@ -1,0 +1,239 @@
+export const MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS = 4
+export const MEMBERSHIP_BILLING_MAX_RETRIES = 3
+export const MEMBERSHIP_RETRY_WINDOW_HOURS = 24
+
+export const MEMBERSHIP_RETRY_OFFSETS_DAYS = {
+  2: 3,
+  3: 5,
+  4: 7,
+} as const
+
+export type MembershipBillingAttemptNumber = 1 | 2 | 3 | 4
+export type MembershipFailureBucket = "BLOCKED" | "PERMANENT" | "SOFT"
+export type MembershipRetryDecision =
+  | "MANUAL_REVIEW_REQUIRED"
+  | "PAYMENT_METHOD_REQUIRED"
+  | "AUTHENTICATION_REQUIRED"
+  | "RETRY_SCHEDULED"
+  | "SUBSCRIPTION_PAUSED"
+  | "RETRY_WINDOW_SKIPPED"
+
+const BLOCKED_DECLINE_CODES = new Set([
+  "fraudulent",
+  "merchant_blacklist",
+  "lost_card",
+  "stolen_card",
+  "pickup_card",
+  "restricted_card",
+  "revocation_of_authorization",
+  "revocation_of_all_authorizations",
+  "stop_payment_order",
+  // Stripe documents this risk level as a blocked payment that should not be
+  // retried without a studio review, even when no decline_code is present.
+  "highest_risk_level",
+])
+
+const PERMANENT_DECLINE_CODES = new Set([
+  "invalid_account",
+  "no_account",
+  "account_closed",
+  "expired_card",
+  "incorrect_number",
+  "invalid_number",
+  "incorrect_cvc",
+  "invalid_cvc",
+  "invalid_expiry_month",
+  "invalid_expiry_year",
+  "card_not_supported",
+  "currency_not_supported",
+  "pin_try_exceeded",
+  "authentication_required",
+  "authentication_not_handled",
+  // Stripe documents transaction_not_allowed as a hard decline. Treating it
+  // as permanent is safer than the source specification's soft-retry mapping.
+  "transaction_not_allowed",
+])
+
+const SOFT_DECLINE_CODES = new Set([
+  "insufficient_funds",
+  "generic_decline",
+  "do_not_honor",
+  "try_again_later",
+  "processing_error",
+  "issuer_not_available",
+  "approve_with_id",
+  "reenter_transaction",
+  "service_not_allowed",
+  "card_velocity_exceeded",
+])
+
+function normalizeProviderValue(value: string | null | undefined) {
+  const normalized = value?.trim().toLowerCase()
+  return normalized || null
+}
+
+export type MembershipFailureClassification = {
+  bucket: MembershipFailureBucket
+  declineCode: string | null
+  errorCode: string | null
+  outcomeType: string | null
+  unrecognizedCode: boolean
+  decision:
+    | "MANUAL_REVIEW_REQUIRED"
+    | "PAYMENT_METHOD_REQUIRED"
+    | "AUTHENTICATION_REQUIRED"
+    | "RETRY_SCHEDULED"
+}
+
+export function classifyMembershipPaymentFailure(input: {
+  declineCode?: string | null
+  errorCode?: string | null
+  outcomeType?: string | null
+  warn?: (message: string, context: Record<string, string | null>) => void
+}): MembershipFailureClassification {
+  const declineCode = normalizeProviderValue(input.declineCode)
+  const errorCode = normalizeProviderValue(input.errorCode)
+  const outcomeType = normalizeProviderValue(input.outcomeType)
+  const providerCode = declineCode || errorCode
+
+  if (outcomeType === "blocked" || (providerCode && BLOCKED_DECLINE_CODES.has(providerCode))) {
+    return {
+      bucket: "BLOCKED",
+      declineCode,
+      errorCode,
+      outcomeType,
+      unrecognizedCode: false,
+      decision: "MANUAL_REVIEW_REQUIRED",
+    }
+  }
+
+  if (providerCode && PERMANENT_DECLINE_CODES.has(providerCode)) {
+    const authenticationFailure =
+      providerCode === "authentication_required" || providerCode === "authentication_not_handled"
+    return {
+      bucket: "PERMANENT",
+      declineCode,
+      errorCode,
+      outcomeType,
+      unrecognizedCode: false,
+      decision: authenticationFailure ? "AUTHENTICATION_REQUIRED" : "PAYMENT_METHOD_REQUIRED",
+    }
+  }
+
+  const unrecognizedCode = Boolean(providerCode && !SOFT_DECLINE_CODES.has(providerCode))
+  if (unrecognizedCode) {
+    input.warn?.("Unrecognized Stripe membership decline code; defaulting to a limited soft retry.", {
+      declineCode,
+      errorCode,
+      outcomeType,
+    })
+  }
+  return {
+    bucket: "SOFT",
+    declineCode,
+    errorCode,
+    outcomeType,
+    unrecognizedCode,
+    decision: "RETRY_SCHEDULED",
+  }
+}
+
+function addUtcDays(value: Date, days: number) {
+  return new Date(value.getTime() + days * 24 * 60 * 60 * 1000)
+}
+
+export function membershipRetryScheduledAt(
+  originalFailureAt: Date,
+  attemptNumber: 2 | 3 | 4
+) {
+  return addUtcDays(originalFailureAt, MEMBERSHIP_RETRY_OFFSETS_DAYS[attemptNumber])
+}
+
+export function membershipRetryWindow(input: {
+  originalFailureAt: Date
+  attemptNumber: 2 | 3 | 4
+}) {
+  const opensAt = membershipRetryScheduledAt(input.originalFailureAt, input.attemptNumber)
+  return {
+    opensAt,
+    closesAt: new Date(opensAt.getTime() + MEMBERSHIP_RETRY_WINDOW_HOURS * 60 * 60 * 1000),
+  }
+}
+
+export type MembershipRetrySweep =
+  | {
+      kind: "WAIT"
+      attemptNumber: 2 | 3 | 4
+      scheduledAt: Date
+      skippedAttemptNumbers: Array<2 | 3 | 4>
+    }
+  | {
+      kind: "DUE"
+      attemptNumber: 2 | 3 | 4
+      scheduledAt: Date
+      skippedAttemptNumbers: Array<2 | 3 | 4>
+    }
+  | {
+      kind: "EXHAUSTED"
+      skippedAttemptNumbers: Array<2 | 3 | 4>
+    }
+
+export function resolveMembershipRetrySweep(input: {
+  originalFailureAt: Date
+  completedAttemptNumbers: number[]
+  now: Date
+}): MembershipRetrySweep {
+  const completed = new Set(input.completedAttemptNumbers)
+  const skippedAttemptNumbers: Array<2 | 3 | 4> = []
+
+  for (const attemptNumber of [2, 3, 4] as const) {
+    if (completed.has(attemptNumber)) continue
+    const window = membershipRetryWindow({
+      originalFailureAt: input.originalFailureAt,
+      attemptNumber,
+    })
+    if (input.now < window.opensAt) {
+      return {
+        kind: "WAIT",
+        attemptNumber,
+        scheduledAt: window.opensAt,
+        skippedAttemptNumbers,
+      }
+    }
+    if (input.now < window.closesAt) {
+      return {
+        kind: "DUE",
+        attemptNumber,
+        scheduledAt: window.opensAt,
+        skippedAttemptNumbers,
+      }
+    }
+    skippedAttemptNumbers.push(attemptNumber)
+  }
+
+  return { kind: "EXHAUSTED", skippedAttemptNumbers }
+}
+
+export function decideMembershipFailureAction(input: {
+  classification: MembershipFailureClassification
+  attemptNumber: MembershipBillingAttemptNumber
+  originalFailureAt: Date
+}) {
+  if (input.classification.bucket !== "SOFT") {
+    return {
+      decision: input.classification.decision,
+      nextRetryAt: null,
+    }
+  }
+  if (input.attemptNumber >= MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS) {
+    return {
+      decision: "SUBSCRIPTION_PAUSED" as const,
+      nextRetryAt: null,
+    }
+  }
+  const nextAttemptNumber = (input.attemptNumber + 1) as 2 | 3 | 4
+  return {
+    decision: "RETRY_SCHEDULED" as const,
+    nextRetryAt: membershipRetryScheduledAt(input.originalFailureAt, nextAttemptNumber),
+  }
+}

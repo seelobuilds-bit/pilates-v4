@@ -364,6 +364,25 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_membership_billing_attempt_ledger.sql",
+    required: false,
+    pendingReason: "Apply the additive membership billing-attempt ledger before deploying or enabling the new dunning worker.",
+    probes: [
+      { kind: "enum", name: "MembershipBillingAttemptStatus" },
+      { kind: "enum", name: "MembershipFailureBucket" },
+      { kind: "enum", name: "MembershipRetryDecision" },
+      { kind: "table", table: "MembershipBillingAttempt" },
+      { kind: "column", table: "MembershipBillingAttempt", column: "attemptNumber" },
+      { kind: "column", table: "MembershipBillingAttempt", column: "retryDecision" },
+      { kind: "constraint", name: "MembershipBillingAttempt_attemptNumber_check" },
+      { kind: "validatedConstraint", name: "MembershipBillingAttempt_studioId_fkey" },
+      { kind: "validatedConstraint", name: "MembershipBillingAttempt_clientId_fkey" },
+      { kind: "validatedConstraint", name: "MembershipBillingAttempt_clientBookingPlanId_fkey" },
+      { kind: "validatedConstraint", name: "MembershipBillingAttempt_paymentId_fkey" },
+      { kind: "index", name: "MembershipBillingAttempt_plan_period_attempt_key" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_booking_payment_settlement_plan.sql",
     probes: [
       { kind: "column", table: "Payment", column: "bookingSettlementPlan" },
@@ -533,6 +552,7 @@ const flaggedGrantTables = [
   "ClientLocationCreditBalance",
   "ClientCreditLedger",
   "PaymentRefund",
+  "MembershipBillingAttempt",
   "CampaignDelivery",
   "Promotion",
   "PromotionRedemption",
