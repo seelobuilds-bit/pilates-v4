@@ -1380,8 +1380,9 @@ export async function sendSystemTemplateEmail(params: {
   templateType: string
   to: string
   variables: Record<string, string>
+  idempotencyKey?: string
 }): Promise<SendEmailResult> {
-  const { studioId, templateType, to, variables } = params
+  const { studioId, templateType, to, variables, idempotencyKey } = params
   const systemTemplateType = templateType as SystemEmailType
 
   try {
@@ -1455,7 +1456,8 @@ export async function sendSystemTemplateEmail(params: {
       to,
       subject,
       html: htmlBody,
-      text: textBody
+      text: textBody,
+      idempotencyKey,
     })
   } catch (error) {
     console.error(`[EMAIL] Failed to send template ${templateType}:`, error)

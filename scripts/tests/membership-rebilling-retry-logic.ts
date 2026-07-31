@@ -16,16 +16,18 @@ const bookPage = readFileSync(join(root, "src/app/(booking)/[subdomain]/book/pag
 const embedPage = readFileSync(join(root, "src/app/(booking)/[subdomain]/embed/page.tsx"), "utf8")
 const cronInventory = readFileSync(join(root, "docs/operational-cron-inventory.md"), "utf8")
 
-assert.match(source, /const MEMBERSHIP_REBILL_MAX_RETRIES = 5/, "membership rebilling should allow five retries")
-assert.match(source, /const MEMBERSHIP_REBILL_RETRY_DELAY_DAYS = 1/, "membership retries should run daily")
+assert.match(source, /const MEMBERSHIP_REBILL_MAX_RETRIES = MEMBERSHIP_BILLING_MAX_RETRIES/, "membership rebilling should use the shared three-retry policy")
+assert.match(source, /retryOffsetsDays: \[3, 5, 7\]/, "membership retries should run only on days 3, 5, and 7")
 assert.match(source, /status: "pending_payment"/, "failed renewals should move to pending_payment")
-assert.match(source, /status: "pending_payment"[\s\S]*resolveMembershipRebillingAttempt/, "pending_payment plans should be considered for retry")
+assert.match(source, /status: "pending_payment"[\s\S]*resolveMembershipRetrySweep/, "pending_payment plans should be considered by the fixed-window retry sweep")
 assert.match(source, /failedBillingAt: \{ lte: now \}/, "imported pending-payment plans should be retried from their failed billing date")
-assert.match(source, /currentIntervalStart \|\| plan\.failedBillingAt \|\| plan\.nextChargeAt/, "pending-payment retries should bill the unpaid current interval, not the next future interval")
+assert.match(source, /storedState[\s\S]*new Date\(storedState\.intervalStart\)/, "pending-payment retries should preserve the unpaid billing-period identity")
 assert.match(source, /status: "active", nextChargeAt: \{ lte: now \}/, "active memberships should only bill when their due timestamp has arrived")
-assert.match(source, /failedAttempts > MEMBERSHIP_REBILL_MAX_RETRIES/, "future bookings should only be released after all retries are exhausted")
+assert.match(source, /attemptNumber > MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS/, "no scheduler path should exceed four total attempts")
 assert.match(source, /membership_rebill_\$\{plan\.id\}_\$\{intervalStart\.getTime\(\)\}_attempt_\$\{attemptNumber\}/, "each retry should create a distinct payment attempt row")
 assert.match(source, /idempotencyKey: stripeIdempotencyKey/, "Stripe attempts should be idempotent per membership interval and attempt")
+assert.match(source, /clientBookingPlanId_billingPeriodStart_attemptNumber/, "a database unique key should claim each billing-period attempt once")
+assert.match(source, /stripeSubscriptionId: null/, "the internal scheduler must not overlap Stripe Billing subscriptions")
 assert.match(source, /cancelFutureMembershipReservationBookings/, "final failure should release reserved future-credit bookings")
 assert.match(
   source,
@@ -502,6 +504,6 @@ assert.ok(
 
 assert.match(bookPage, /still fails after retries/, "booking page should explain future reservations are released after retries")
 assert.match(embedPage, /still fails after retries/, "embed booking page should explain future reservations are released after retries")
-assert.match(cronInventory, /five daily retries/, "cron inventory should document the retry policy")
+assert.match(cronInventory, /days 3, 5, and 7/, "cron inventory should document the retry policy")
 
 console.log("Membership rebilling retry logic passed")

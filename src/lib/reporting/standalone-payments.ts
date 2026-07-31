@@ -99,7 +99,26 @@ export function standalonePaymentDate(payment: StandaloneReportPayment) {
 }
 
 export function standalonePaymentLabel(payment: StandaloneReportPayment) {
-  return payment.description?.replace(/^LegitFit\s+/i, "") || "Standalone payment"
+  const description = payment.description?.trim()
+  if (!description) return "Standalone payment"
+
+  const withoutProvider = description.replace(/^LegitFit\s+/i, "").trim()
+  const importedRevenueDescription = withoutProvider.match(
+    /^(?:Package|Membership|Booking)(?:\s+(?:live delta|final delta|membership reconciliation))?\s*:\s*(.+)$/i
+  )
+  if (!importedRevenueDescription) return withoutProvider
+
+  const productName = importedRevenueDescription[1]
+    .replace(
+      /\.\s*Source\s+LegitFit\s+payment\s+[a-z0-9_-]+\.?\s*$/i,
+      ""
+    )
+    .replace(/\s+\([^()]+\)\.?\s*$/, "")
+    .trim()
+
+  // Keep the full Payment description in storage for migration provenance and
+  // idempotency. Reports only need the source-backed product or class name.
+  return productName || withoutProvider
 }
 
 export function resolveDescriptionLinkedPaymentLocation(

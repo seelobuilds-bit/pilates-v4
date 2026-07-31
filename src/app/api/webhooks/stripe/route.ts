@@ -36,6 +36,7 @@ import { findBookingCashAllocationMinor } from "@/lib/booking-cash-allocation"
 import { grantClientCredits } from "@/lib/location-scoped-credits"
 import { paymentIntentIdFromClientSecret } from "@/lib/stripe-subscription-invoice"
 import {
+  recoverFailedClientBookingPlanRenewalPayment,
   recoverSucceededClientBookingPlanRenewalPayment,
 } from "@/lib/client-booking-plans"
 import { recoverMobileSavedCardBookingPayment } from "@/lib/mobile-saved-card-webhook-recovery"
@@ -1650,6 +1651,45 @@ async function recoverSucceededBookingPaymentIntent(
 async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent, context: StripeWebhookContext) {
   if (paymentIntent.metadata?.source === "public_store_checkout") {
     await handleStorePaymentFailed(paymentIntent, context)
+    return
+  }
+
+  if (paymentIntent.metadata?.type === "class_credit_membership_rebill") {
+    const errorChargeId =
+      typeof paymentIntent.last_payment_error?.charge === "string"
+        ? paymentIntent.last_payment_error.charge
+        : null
+    const latestChargeId =
+      typeof paymentIntent.latest_charge === "string"
+        ? paymentIntent.latest_charge
+        : paymentIntent.latest_charge?.id || null
+    let outcomeType: string | null = null
+    const chargeId = errorChargeId || latestChargeId
+    if (chargeId) {
+      try {
+        const charge = await context.runtime.stripe.charges.retrieve(
+          chargeId,
+          getStripeRequestOptions(context.runtime)
+        )
+        outcomeType = charge.outcome?.type || null
+      } catch (error) {
+        console.warn("[WEBHOOK] Could not retrieve membership renewal charge outcome", {
+          paymentIntentId: paymentIntent.id,
+          chargeId,
+          error,
+        })
+      }
+    }
+    const recovery = await recoverFailedClientBookingPlanRenewalPayment({
+      paymentIntent,
+      stripeProcessor: context.processor,
+      accountScopeId: context.accountScopeId,
+      outcomeType,
+    })
+    console.log("[WEBHOOK] Membership renewal failure reconciled", {
+      paymentIntentId: paymentIntent.id,
+      outcome: recovery.kind,
+    })
     return
   }
 

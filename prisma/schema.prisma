@@ -145,6 +145,7 @@ model Studio {
   bookings                     Booking[]
   payments                     Payment[]
   paymentRefunds               PaymentRefund[]
+  membershipBillingAttempts    MembershipBillingAttempt[]
   stripeAccounts               StudioStripeAccount[]
   clientStripeCustomers        ClientStripeCustomer[]
   clientLocationCreditBalances ClientLocationCreditBalance[]
@@ -1377,18 +1378,19 @@ model Client {
   studioId String
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
-  bookings               Booking[]
-  teacherReviews         TeacherReview[]
-  messages               Message[]
-  payments               Payment[]
-  stripeCustomers        ClientStripeCustomer[]
-  locationCreditBalances ClientLocationCreditBalance[]
-  creditLedger           ClientCreditLedger[]
-  creditGrants           ClientCreditGrant[]
-  purchasedGifts         GiftPurchase[]                @relation("GiftPurchaser")
-  claimedGifts           GiftPurchase[]                @relation("GiftRecipient")
-  automationJobs         AutomationJob[]
-  campaignDeliveries     CampaignDelivery[]
+  bookings                  Booking[]
+  teacherReviews            TeacherReview[]
+  messages                  Message[]
+  payments                  Payment[]
+  membershipBillingAttempts MembershipBillingAttempt[]
+  stripeCustomers           ClientStripeCustomer[]
+  locationCreditBalances    ClientLocationCreditBalance[]
+  creditLedger              ClientCreditLedger[]
+  creditGrants              ClientCreditGrant[]
+  purchasedGifts            GiftPurchase[]                @relation("GiftPurchaser")
+  claimedGifts              GiftPurchase[]                @relation("GiftRecipient")
+  automationJobs            AutomationJob[]
+  campaignDeliveries        CampaignDelivery[]
 
   // The Vault - Course Platform
   vaultEnrollments         VaultEnrollment[]
@@ -1624,9 +1626,10 @@ model ClientBookingPlan {
   clientId String
   client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
-  location     Location?            @relation(fields: [locationId], references: [id], onDelete: SetNull)
-  creditLedger ClientCreditLedger[]
-  creditGrants ClientCreditGrant[]
+  location        Location?                  @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  creditLedger    ClientCreditLedger[]
+  creditGrants    ClientCreditGrant[]
+  billingAttempts MembershipBillingAttempt[]
 
   @@index([studioId, status])
   @@index([clientId, status])
@@ -1634,6 +1637,73 @@ model ClientBookingPlan {
   @@index([studioId, locationId])
   @@index([studioId, nextChargeAt])
   @@index([stripeConnectedAccountId])
+}
+
+enum MembershipBillingAttemptStatus {
+  SCHEDULED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  SKIPPED
+}
+
+enum MembershipFailureBucket {
+  BLOCKED
+  PERMANENT
+  SOFT
+}
+
+enum MembershipRetryDecision {
+  PAID
+  MANUAL_REVIEW_REQUIRED
+  PAYMENT_METHOD_REQUIRED
+  AUTHENTICATION_REQUIRED
+  RETRY_SCHEDULED
+  SUBSCRIPTION_PAUSED
+  RETRY_WINDOW_SKIPPED
+  PROVIDER_OUTCOME_UNKNOWN
+}
+
+model MembershipBillingAttempt {
+  id                          String                         @id @default(cuid())
+  billingPeriodStart          DateTime
+  billingPeriodEnd            DateTime?
+  attemptNumber               Int
+  scheduledFor                DateTime
+  attemptedAt                 DateTime?
+  completedAt                 DateTime?
+  status                      MembershipBillingAttemptStatus @default(SCHEDULED)
+  declineCode                 String?
+  errorCode                   String?
+  outcomeType                 String?
+  failureBucket               MembershipFailureBucket?
+  retryDecision               MembershipRetryDecision?
+  unrecognizedCode            Boolean                        @default(false)
+  stripePaymentIntentId       String?                        @unique
+  stripeChargeId              String?
+  memberNotificationSentAt    DateTime?
+  memberNotificationMessageId String?
+  resolvedAt                  DateTime?
+  metadata                    Json?
+  createdAt                   DateTime                       @default(now())
+  updatedAt                   DateTime                       @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  clientBookingPlanId String
+  clientBookingPlan   ClientBookingPlan @relation(fields: [clientBookingPlanId], references: [id], onDelete: Restrict)
+
+  paymentId String?  @unique
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@unique([clientBookingPlanId, billingPeriodStart, attemptNumber])
+  @@index([studioId, createdAt])
+  @@index([clientBookingPlanId, billingPeriodStart])
+  @@index([status, scheduledFor])
 }
 
 model MobilePushDevice {
@@ -1895,13 +1965,14 @@ model Payment {
   initiatedByUserId String?
   initiatedByUser   User?   @relation("PaymentInitiator", fields: [initiatedByUserId], references: [id], onDelete: SetNull)
 
-  bookings            Booking[]
-  merchOrder          MerchOrder?
-  creditLedger        ClientCreditLedger[]
-  creditGrants        ClientCreditGrant[]
-  refunds             PaymentRefund[]
-  promotionRedemption PromotionRedemption?
-  giftPurchase        GiftPurchase?
+  bookings                 Booking[]
+  merchOrder               MerchOrder?
+  creditLedger             ClientCreditLedger[]
+  creditGrants             ClientCreditGrant[]
+  membershipBillingAttempt MembershipBillingAttempt?
+  refunds                  PaymentRefund[]
+  promotionRedemption      PromotionRedemption?
+  giftPurchase             GiftPurchase?
 
   @@index([studioId, createdAt])
   @@index([studioId, currency, createdAt])

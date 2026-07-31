@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { buildRevenueSummary } from "../../src/lib/reporting/revenue-summary"
-import { resolveDescriptionLinkedPaymentLocation } from "../../src/lib/reporting/standalone-payments"
+import {
+  resolveDescriptionLinkedPaymentLocation,
+  standalonePaymentLabel,
+} from "../../src/lib/reporting/standalone-payments"
 
 const revenueInput = {
   bookings: [
@@ -551,6 +554,75 @@ assert.deepEqual(
   studioLocations[1],
   "legacy descriptions must resolve against all studio locations even without a location filter"
 )
+
+const importedPaymentLabelCases = [
+  [
+    "LegitFit Package live delta: Reformed 1 Class Pass (Enniskillen). Source LegitFit payment 6a423cc5e52bf9d9101c992b.",
+    "Reformed 1 Class Pass",
+  ],
+  [
+    "LegitFit Membership membership reconciliation: Reformed Membership- 4 Classes (Donegal Town). Source LegitFit payment 6a414499e52bf9d9101c4445.",
+    "Reformed Membership- 4 Classes",
+  ],
+  [
+    "LegitFit Package final delta: Intro offer- 4 Class Pass (Donegal Town)",
+    "Intro offer- 4 Class Pass",
+  ],
+  [
+    "LegitFit Membership: Reformed Membership- 8 Classes (Enniskillen)",
+    "Reformed Membership- 8 Classes",
+  ],
+  [
+    "LegitFit Booking: Reformer x Glo Sauna (Enniskillen)",
+    "Reformer x Glo Sauna",
+  ],
+] as const
+
+for (const [description, expectedLabel] of importedPaymentLabelCases) {
+  assert.equal(
+    standalonePaymentLabel({ description } as Parameters<typeof standalonePaymentLabel>[0]),
+    expectedLabel
+  )
+}
+
+assert.equal(
+  standalonePaymentLabel({
+    description: "LegitFit manually reconciled receipt",
+  } as Parameters<typeof standalonePaymentLabel>[0]),
+  "manually reconciled receipt",
+  "unrecognised LegitFit descriptions must retain the existing prefix-only cleanup"
+)
+
+assert.equal(
+  standalonePaymentLabel({
+    description: "Studio manual payment",
+  } as Parameters<typeof standalonePaymentLabel>[0]),
+  "Studio manual payment",
+  "non-LegitFit descriptions must remain unchanged"
+)
+
+const importedPaymentAggregation = buildRevenueSummary({
+  bookings: [],
+  previousBookings: [],
+  monthlyBookings: [],
+  standalonePayments: importedPaymentLabelCases.slice(0, 2).map(([description], index) => ({
+    id: `imported-payment-${index}`,
+    amount: 1_700,
+    currency: "gbp",
+    status: "SUCCEEDED",
+    refundedAmount: 0,
+    description: index === 0
+      ? description
+      : "LegitFit Package: Reformed 1 Class Pass (Enniskillen)",
+    createdAt: new Date(`2026-06-${29 + index}T09:37:07.000Z`),
+  })),
+  previousStandalonePayments: [],
+  monthlyStandalonePayments: [],
+  displayCurrency: "gbp",
+})
+assert.deepEqual(importedPaymentAggregation.byClassType, [
+  { name: "Reformed 1 Class Pass", amount: 34 },
+])
 
 const fastReportSource = readFileSync(
   "src/lib/reporting/studio-report-fast-response.ts",

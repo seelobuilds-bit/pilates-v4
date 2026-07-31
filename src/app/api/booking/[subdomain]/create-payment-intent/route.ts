@@ -589,7 +589,17 @@ export async function POST(
           kind: "MEMBERSHIP",
           title: bookingOffer.label,
           locationId: classSession.location.id,
-          status: { in: ["active", "pending_payment", "ending"] },
+          status: {
+            in: [
+              "active",
+              "pending_payment",
+              "payment_method_required",
+              "authentication_required",
+              "paused",
+              "manual_review",
+              "ending",
+            ],
+          },
         },
         select: { id: true },
       })
