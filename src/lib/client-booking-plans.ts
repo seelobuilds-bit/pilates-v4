@@ -27,6 +27,7 @@ import {
   decideMembershipFailureAction,
   MEMBERSHIP_BILLING_MAX_RETRIES,
   MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS,
+  resolveMembershipBillingPeriodEnd,
   membershipRetryScheduledAt,
   resolveMembershipRetrySweep,
   type MembershipBillingAttemptNumber,
@@ -475,12 +476,16 @@ function resolveMembershipBillingAttemptInterval(plan: {
       : plan.nextChargeAt
   if (!intervalStart) return null
 
-  const intervalEnd =
-    plan.status === "pending_payment" && plan.currentIntervalEnd
-      ? plan.currentIntervalEnd
-      : plan.billingInterval && plan.billingIntervalCount
-        ? addBillingInterval(intervalStart, plan.billingInterval, plan.billingIntervalCount)
-        : null
+  // The current interval ends when the unpaid interval starts. Reusing it on a
+  // retry would create a zero-length grant that expires as soon as it settles.
+  // Derive the unpaid interval end from its original start and cadence; only
+  // use a later persisted end as a legacy fallback when cadence is missing.
+  const intervalEnd = resolveMembershipBillingPeriodEnd({
+    billingPeriodStart: intervalStart,
+    billingInterval: plan.billingInterval,
+    billingIntervalCount: plan.billingIntervalCount,
+    fallbackEnd: plan.status === "pending_payment" ? plan.currentIntervalEnd : null,
+  })
 
   return { intervalStart, intervalEnd }
 }

@@ -31,6 +31,7 @@
     "test:stripe:subscription-invoice": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-subscription-invoice-logic.ts",
     "test:membership:rebilling": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/membership-rebilling-retry-logic.ts",
     "test:membership:dunning": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/membership-dunning-logic.ts",
+    "test:membership:dunning:staging": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/membership-dunning-staging-e2e.ts",
     "test:membership:credit-display": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/membership-credit-display-logic.ts",
     "test:membership:future-credit-priority": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/future-membership-credit-priority-logic.ts",
     "test:client-member-login": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-member-login-isolation-logic.ts",
@@ -274,6 +275,7 @@
     "tailwindcss": "3.4.0",
     "tailwindcss-animate": "^1.0.7",
     "ts-node": "^10.9.2",
+    "tsconfig-paths": "3.15.0",
     "typescript": "^5"
   }
 }

@@ -160,6 +160,34 @@ export function membershipRetryWindow(input: {
   }
 }
 
+export function resolveMembershipBillingPeriodEnd(input: {
+  billingPeriodStart: Date
+  billingInterval?: string | null
+  billingIntervalCount?: number | null
+  fallbackEnd?: Date | null
+}) {
+  const intervalCount = Number(input.billingIntervalCount)
+  if (
+    input.billingInterval &&
+    Number.isFinite(intervalCount) &&
+    intervalCount > 0
+  ) {
+    const next = new Date(input.billingPeriodStart)
+    const normalizedCount = Math.round(intervalCount)
+    if (input.billingInterval === "month") {
+      next.setMonth(next.getMonth() + normalizedCount)
+    } else {
+      next.setDate(next.getDate() + normalizedCount * 7)
+    }
+    return next
+  }
+
+  if (input.fallbackEnd && input.fallbackEnd > input.billingPeriodStart) {
+    return input.fallbackEnd
+  }
+  return null
+}
+
 export type MembershipRetrySweep =
   | {
       kind: "WAIT"

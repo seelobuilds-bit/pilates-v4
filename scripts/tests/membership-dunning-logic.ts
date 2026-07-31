@@ -6,10 +6,22 @@ import {
   decideMembershipFailureAction,
   MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS,
   membershipRetryScheduledAt,
+  resolveMembershipBillingPeriodEnd,
   resolveMembershipRetrySweep,
 } from "../../src/lib/membership-dunning"
 
 const t0 = new Date("2026-07-01T10:00:00.000Z")
+
+assert.equal(
+  resolveMembershipBillingPeriodEnd({
+    billingPeriodStart: t0,
+    billingInterval: "month",
+    billingIntervalCount: 1,
+    fallbackEnd: t0,
+  })?.toISOString(),
+  "2026-08-01T10:00:00.000Z",
+  "a retry must derive the unpaid period end instead of reusing the paid period end"
+)
 
 const lostCard = classifyMembershipPaymentFailure({ declineCode: "lost_card" })
 assert.equal(lostCard.bucket, "BLOCKED")
