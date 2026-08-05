@@ -2816,6 +2816,18 @@ export async function chargeProviderNeutralMembershipPeriod(input: {
   const paymentId = `provider_membership_${createHash("sha256").update(operationKey).digest("hex").slice(0, 32)}`
 
   const operation = await db.$transaction(async (tx) => {
+    // Multiple app instances can resume the same durable PROCESSING billing
+    // attempt after a crash. Serialize the deterministic operation/payment
+    // reservation before checking for an existing row so every contender
+    // converges on the same operation instead of one losing on Payment.id.
+    const reservationLockKey = [
+      "provider-membership-renewal-reservation",
+      agreement.studioId,
+      operationKey,
+    ].join(":")
+    await tx.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${reservationLockKey}, 0))::text AS "lockAcquired"`
+    )
     const billingAttempt = await tx.membershipBillingAttempt.findFirst({
       where: {
         id: input.membershipBillingAttemptId,

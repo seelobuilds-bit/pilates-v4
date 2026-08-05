@@ -209,6 +209,11 @@ const workerStart = service.indexOf(
 assert.ok(chargeStart >= 0 && workerStart > chargeStart)
 const charge = service.slice(chargeStart, workerStart)
 const worker = service.slice(workerStart)
+assert.match(
+  charge,
+  /provider-membership-renewal-reservation[\s\S]*pg_advisory_xact_lock[\s\S]*const billingAttempt/,
+  "simultaneous workers must serialize the deterministic membership operation and Payment reservation"
+)
 const preWriteClaimStart = charge.indexOf("const preWriteClaim")
 const providerWriteStart = charge.indexOf(
   "claimedExecution.adapter.chargeSavedPaymentMethod!"

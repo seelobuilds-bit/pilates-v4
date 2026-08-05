@@ -322,6 +322,42 @@ The following local evidence passed on the provider branch:
 - the separate PostgreSQL refund-reconciliation E2E covering exact reads,
   manual review, signed webhooks and provider-write idempotency.
 
+### Deep concurrency hardening addendum — 2026-08-05
+
+A second hardening pass expanded the full PostgreSQL test with simultaneous
+workers and then repeated it from fresh migrated schemas. It now proves that:
+
+- eight identical customer checkout starts converge on one Payment, one
+  operation and one provider checkout, while the same key with changed purchase
+  details fails before another provider call;
+- eight membership renewal callers converge on one exact period charge and one
+  entitlement grant;
+- eight zero-credit pack callers converge on one exact refill charge and one
+  credit grant, including the first refill after a provider/account recovery;
+- four webhook workers process each event once, including duplicate success
+  events with different event IDs and an older failure arriving after success;
+- eight refund workers produce one provider refund and safe replays; and
+- delayed success, local-settlement crash recovery, account loss and route
+  replacement keep using the originally pinned merchant account.
+
+This pass found and fixed three real races before release: simultaneous
+membership callers could collide while reserving the deterministic Payment;
+an in-flight pack replay could mistake its own newly linked operation for
+tampering; and a waiting pack caller could carry a timestamp captured before
+the plan lock and reject authority activated milliseconds later by the lock
+winner. Membership reservation is now serialized by its exact studio and
+operation key. Pack replay accepts only an absent link during the tiny pre-link
+gap or the exact persisted operation ID, and its default clock is observed
+after the plan lock. Static regression checks and the repeated database E2E
+exercise all three protections.
+
+After these fixes, the expanded full payment E2E passed repeatedly on a fresh
+database and the separate refund-reconciliation E2E passed on another fresh
+database. Each database was created in a temporary PostgreSQL 16 cluster bound
+only to `127.0.0.1`; the guarded migration was applied twice before testing,
+and the cluster was destroyed afterward. No staging, production, live provider
+or real subscription was contacted.
+
 The repository-wide web lint command still reports four pre-existing
 `no-explicit-any` errors in
 `imports/reformed/apply-membership-reconciliation-2026-07-01.ts` and three

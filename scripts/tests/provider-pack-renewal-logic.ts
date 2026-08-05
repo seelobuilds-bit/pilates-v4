@@ -235,6 +235,21 @@ assert.match(
 )
 assert.match(
   service,
+  /refillMetadataBaseMatches[\s\S]*existingOperation[\s\S]*refillRecord\?\.paymentOperationId === undefined[\s\S]*refillRecord\.paymentOperationId === existingOperation\.id/,
+  "an in-flight pack replay must accept either the pre-link gap or the exact recorded operation, never a different operation"
+)
+assert.match(
+  service,
+  /SELECT id FROM "ClientBookingPlan" WHERE id = \$\{planId\} FOR UPDATE`[\s\S]*const now = requestedNow \|\| new Date\(\)/,
+  "default pack-renewal time must be observed after the plan lock"
+)
+assert.match(
+  service,
+  /claimProviderNeutralPackRefill\(\s*planId,\s*options\.now\s*\)/,
+  "concurrent pack callers must not capture a stale default time before the plan lock"
+)
+assert.match(
+  service,
   /providerBillingAgreements: \{[\s\S]*effectiveFrom: true[\s\S]*effectiveFrom !== null[\s\S]*effectiveFrom! <= new Date\(\)/,
   "the final pack pre-write guard must re-read an already-effective replacement agreement"
 )

@@ -69,6 +69,13 @@ nonterminal, so a later exact provider success can still grant the paid credits
 once. These repair lanes do not consume the provider-call budget and never
 create a replacement charge.
 
+The membership period reservation is serialized by an exact PostgreSQL
+transaction advisory lock derived from the studio and operation key. Multiple
+workers requesting the same deterministic period therefore read or create one
+Payment and one operation instead of racing on their unique identities. The
+provider idempotency key remains unchanged and only one worker can perform the
+provider write.
+
 Pack refills have the same separation between local repair and provider work.
 A stale pre-operation claim can safely re-enter the original idempotent refill,
 while a committed terminal result is settled locally without calling the
@@ -218,6 +225,14 @@ replacement agreement's effective date before the provider write. The final
 pre-write check requires that effective date. If the evidence changed, the
 charge stops; if the operation is replayed, the same refill and provider
 idempotency key are reused.
+
+Concurrent pack callers are expected during browser retries and scheduled
+worker overlap. A replay may observe either the tiny gap before the exact
+operation ID is written into the plan metadata or that exact operation ID; any
+different ID still stops the plan. The default eligibility time is captured
+only after the plan row lock, so a waiting caller cannot falsely reject a
+replacement agreement that the lock winner activated while it was waiting.
+An explicitly supplied worker/test time is still honored.
 
 Opening the provider's saved-method form uses a two-minute operation lease. If
 the provider creates the setup but the server stops before saving the result,

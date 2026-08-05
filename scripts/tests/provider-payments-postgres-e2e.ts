@@ -866,7 +866,19 @@ async function main() {
     },
   }
   const writesBeforeCredit = stripeAdapter.checkoutWrites.length
-  const creditCheckout = await checkoutService.start(creditInput)
+  const concurrentCreditCheckouts = await Promise.all(
+    Array.from({ length: 8 }, () => checkoutService.start(creditInput))
+  )
+  const creditCheckout = concurrentCreditCheckouts[0]
+  assert.ok(creditCheckout)
+  assert.ok(
+    concurrentCreditCheckouts.every(
+      (checkout) =>
+        checkout.paymentId === creditCheckout.paymentId &&
+        checkout.checkout.checkoutId === creditCheckout.checkout.checkoutId
+    ),
+    "simultaneous starts for one stable customer attempt must converge on one checkout"
+  )
   assert.equal(stripeAdapter.checkoutWrites.length, writesBeforeCredit + 1)
   const creditPrePaymentReplay = await checkoutService.start(creditInput)
   assert.equal(creditPrePaymentReplay.checkout.checkoutId, creditCheckout.checkout.checkoutId)
@@ -874,6 +886,21 @@ async function main() {
     stripeAdapter.checkoutWrites.length,
     writesBeforeCredit + 1,
     "replaying a customer attempt must not create a second provider checkout"
+  )
+  await assert.rejects(
+    checkoutService.start({
+      ...creditInput,
+      requestFingerprintPayload: {
+        ...creditInput.requestFingerprintPayload,
+        offerId: `different-offer-${runId}`,
+      },
+    }),
+    /already reserved with a different request/
+  )
+  assert.equal(
+    stripeAdapter.checkoutWrites.length,
+    writesBeforeCredit + 1,
+    "a mutated replay must fail before making another provider checkout"
   )
   stripeAdapter.markSucceeded(creditCheckout.paymentId)
   await refreshService.refresh(creditCheckout.checkout.checkoutId)
@@ -1576,19 +1603,43 @@ async function main() {
     },
   })
   const recurringWritesBefore = stripeAdapter.savedMethodWrites.length
-  const renewal = await chargeProviderNeutralMembershipPeriod({
-    agreementId: agreement.id,
-    membershipBillingAttemptId: billingAttempt.id,
-    expectedPeriodStart: periodStart,
-    expectedPeriodEnd: periodEnd,
-    amountMinor: 3_000,
-    currency: "eur",
-    attemptNumber: 1,
-    now: periodStart,
-  })
+  const concurrentRenewals = await Promise.all(
+    Array.from({ length: 8 }, () =>
+      chargeProviderNeutralMembershipPeriod({
+        agreementId: agreement.id,
+        membershipBillingAttemptId: billingAttempt.id,
+        expectedPeriodStart: periodStart,
+        expectedPeriodEnd: periodEnd,
+        amountMinor: 3_000,
+        currency: "eur",
+        attemptNumber: 1,
+        now: periodStart,
+      })
+    )
+  )
+  const renewal =
+    concurrentRenewals.find(
+      (candidate) =>
+        candidate.status === "SUCCEEDED" &&
+        candidate.settlement?.kind === "SETTLED"
+    ) || concurrentRenewals.find((candidate) => candidate.status === "SUCCEEDED")
+  assert.ok(renewal, "one simultaneous membership renewal must settle")
+  assert.ok(
+    concurrentRenewals.every(
+      (candidate) =>
+        candidate.operationId === renewal.operationId &&
+        candidate.paymentId === renewal.paymentId
+    ),
+    "simultaneous membership renewals must converge on one operation and Payment"
+  )
   assert.equal(renewal.status, "SUCCEEDED")
   assert.equal(stripeAdapter.savedMethodWrites.length, recurringWritesBefore + 1)
-  assert.equal(renewal.settlement?.kind, "SETTLED")
+  assert.ok(
+    concurrentRenewals.some(
+      (candidate) => candidate.settlement?.kind === "SETTLED"
+    ),
+    "one simultaneous membership renewal must perform the exact entitlement settlement"
+  )
   const renewalReplay = await settleSucceededProviderNeutralMembershipRenewalOperation({
     paymentOperationId: renewal.operationId,
   })
@@ -2792,8 +2843,17 @@ async function main() {
     where: { id: recoveryPackCredit.id },
     data: { status: "USED", remainingCredits: 0 },
   })
-  const zeroBalancePackRenewal = await triggerProviderNeutralPackAutoRenew(
-    recoveryPackPlan.id
+  const concurrentZeroBalancePackRenewals = await Promise.all(
+    Array.from({ length: 8 }, () =>
+      triggerProviderNeutralPackAutoRenew(recoveryPackPlan.id)
+    )
+  )
+  const zeroBalancePackRenewal = concurrentZeroBalancePackRenewals.find(
+    (candidate) => candidate.renewed
+  )
+  assert.ok(
+    zeroBalancePackRenewal,
+    `one simultaneous zero-credit pack renewal must settle: ${JSON.stringify(concurrentZeroBalancePackRenewals)}`
   )
   assert.equal(zeroBalancePackRenewal.renewed, true)
   assert.equal(zeroBalancePackRenewal.reason, "succeeded")
@@ -3229,7 +3289,11 @@ async function main() {
       mandateId: `mandate_delayed_booking_${runId}`,
     }
   )
-  const [delayedPackWebhook, delayedBookingWebhook] = await Promise.all([
+  const [
+    delayedPackWebhook,
+    delayedBookingWebhook,
+    duplicateDelayedPackWebhook,
+  ] = await Promise.all([
     db.providerWebhookEvent.create({
       data: {
         endpointId: stripeWebhookEndpoint.id,
@@ -3268,13 +3332,56 @@ async function main() {
         },
       },
     }),
+    db.providerWebhookEvent.create({
+      data: {
+        endpointId: stripeWebhookEndpoint.id,
+        providerAccountId: stripeAccount.id,
+        studioId: studio.id,
+        providerEventId: `event_delayed_pack_duplicate_${runId}`,
+        eventType: "payment.succeeded",
+        providerCreatedAt:
+          delayedPackProviderResult.providerCreatedAt || new Date(),
+        payload: {
+          paymentId: delayedPackCheckout.paymentId,
+          _current: {
+            version: 1,
+            resourceType: "PAYMENT",
+            resourceId: delayedPackProviderResult.providerPaymentId,
+            normalizedStatus: "SUCCEEDED",
+          },
+        },
+      },
+    }),
   ])
-  const delayedSuccessWebhookSummary = await processProviderWebhookInbox({
-    workerId: `e2e-delayed-success-after-loss-${runId}`,
-  })
-  assert.equal(delayedSuccessWebhookSummary.processed, 2)
-  assert.equal(delayedSuccessWebhookSummary.retrying, 0)
-  assert.equal(delayedSuccessWebhookSummary.deadLetter, 0)
+  const delayedSuccessWebhookSummaries = await Promise.all(
+    Array.from({ length: 4 }, (_, index) =>
+      processProviderWebhookInbox({
+        workerId: `e2e-delayed-success-after-loss-${runId}-${index}`,
+      })
+    )
+  )
+  assert.equal(
+    delayedSuccessWebhookSummaries.reduce(
+      (total, summary) => total + summary.processed,
+      0
+    ),
+    3,
+    "competing webhook workers must process each event exactly once"
+  )
+  assert.equal(
+    delayedSuccessWebhookSummaries.reduce(
+      (total, summary) => total + summary.retrying,
+      0
+    ),
+    0
+  )
+  assert.equal(
+    delayedSuccessWebhookSummaries.reduce(
+      (total, summary) => total + summary.deadLetter,
+      0
+    ),
+    0
+  )
   assert.deepEqual(
     await Promise.all([
       db.providerWebhookEvent.findUniqueOrThrow({
@@ -3285,8 +3392,16 @@ async function main() {
         where: { id: delayedBookingWebhook.id },
         select: { status: true },
       }),
+      db.providerWebhookEvent.findUniqueOrThrow({
+        where: { id: duplicateDelayedPackWebhook.id },
+        select: { status: true },
+      }),
     ]),
-    [{ status: "PROCESSED" }, { status: "PROCESSED" }]
+    [
+      { status: "PROCESSED" },
+      { status: "PROCESSED" },
+      { status: "PROCESSED" },
+    ]
   )
   assert.equal(
     stripeAdapter.checkoutWrites.length,
@@ -3335,6 +3450,55 @@ async function main() {
       },
     }),
     1
+  )
+  const delayedPackSucceededAt =
+    delayedPackProviderResult.providerCreatedAt || new Date()
+  const staleDelayedPackFailure = await db.providerWebhookEvent.create({
+    data: {
+      endpointId: stripeWebhookEndpoint.id,
+      providerAccountId: stripeAccount.id,
+      studioId: studio.id,
+      providerEventId: `event_delayed_pack_stale_failure_${runId}`,
+      eventType: "payment.failed",
+      providerCreatedAt: new Date(delayedPackSucceededAt.getTime() - 1_000),
+      payload: {
+        paymentId: delayedPackCheckout.paymentId,
+        _current: {
+          version: 1,
+          resourceType: "PAYMENT",
+          resourceId: delayedPackProviderResult.providerPaymentId,
+          normalizedStatus: "FAILED",
+        },
+      },
+    },
+  })
+  const staleFailureSummary = await processProviderWebhookInbox({
+    workerId: `e2e-stale-failure-after-success-${runId}`,
+  })
+  assert.equal(staleFailureSummary.processed, 1)
+  assert.equal(
+    (
+      await db.providerWebhookEvent.findUniqueOrThrow({
+        where: { id: staleDelayedPackFailure.id },
+      })
+    ).status,
+    "PROCESSED"
+  )
+  assert.equal(
+    (
+      await db.payment.findUniqueOrThrow({
+        where: { id: delayedPackCheckout.paymentId },
+      })
+    ).status,
+    "SUCCEEDED",
+    "an older failure event must not downgrade a newer confirmed success"
+  )
+  assert.equal(
+    await db.clientCreditGrant.count({
+      where: { paymentId: delayedPackCheckout.paymentId },
+    }),
+    1,
+    "duplicate and out-of-order webhooks must not grant paid credits twice"
   )
 
   const [delayedPaidBooking, delayedMembershipGrant, delayedPaidMembershipPlan] =
@@ -3419,7 +3583,17 @@ async function main() {
   )
   assert.equal(refundReservation.disposition, "CREATE")
   const refundWritesBefore = stripeAdapter.refundWrites.length
-  const refund = await executeReservedPaymentRefund(refundReservation.attempt.id)
+  const concurrentRefundExecutions = await Promise.allSettled(
+    Array.from({ length: 8 }, () =>
+      executeReservedPaymentRefund(refundReservation.attempt.id)
+    )
+  )
+  const refund = concurrentRefundExecutions.find(
+    (result): result is PromiseFulfilledResult<
+      Awaited<ReturnType<typeof executeReservedPaymentRefund>>
+    > => result.status === "fulfilled" && result.value.attempt.status === "SUCCEEDED"
+  )?.value
+  assert.ok(refund, "one simultaneous refund execution must settle")
   assert.equal(refund.attempt.status, "SUCCEEDED")
   assert.equal(stripeAdapter.refundWrites.length, refundWritesBefore + 1)
   const refundReplay = await executeReservedPaymentRefund(refundReservation.attempt.id)
@@ -3524,7 +3698,7 @@ async function main() {
     },
   ])
   assert.equal(report.breakdown.length, 4)
-  assert.equal(report.webhooks.PROCESSED, 3)
+  assert.equal(report.webhooks.PROCESSED, 5)
   assert.deepEqual(report.anomalies, [])
 
   console.log(

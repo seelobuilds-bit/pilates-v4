@@ -250,12 +250,16 @@ export function providerPackResultLifecycle(status: string) {
 
 async function claimProviderNeutralPackRefill(
   planId: string,
-  now = new Date()
+  requestedNow?: Date
 ) {
   return db.$transaction(async (tx) => {
     await tx.$queryRaw(
       Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${planId} FOR UPDATE`
     )
+    // Observe the default clock only after the plan lock. A concurrent caller
+    // must not carry a slightly older timestamp and reject authority that the
+    // lock winner activated while this transaction was waiting.
+    const now = requestedNow || new Date()
     const plan = await tx.clientBookingPlan.findUnique({
       where: { id: planId },
       include: {
@@ -558,15 +562,14 @@ async function claimProviderNeutralPackRefill(
             PROVIDER_PACK_PRE_OPERATION_LEASE_MS
         )
       : null
-    const refillMetadataMatches = Boolean(
+    const refillMetadataBaseMatches = Boolean(
       refillRecord &&
         refillRecord.state === "RESERVED" &&
         refillRecord.operationKey === operationKey &&
         refillRecord.cycleAnchor === renewalPlan.cycleAnchor &&
         refillRecord.providerBillingAgreementId === agreement.id &&
         (refillRecord.providerAccountId === undefined ||
-          refillRecord.providerAccountId === agreement.providerAccount.id) &&
-        refillRecord.paymentOperationId === undefined
+          refillRecord.providerAccountId === agreement.providerAccount.id)
     )
     const existingOperation = await tx.paymentOperation.findFirst({
       where: { studioId: plan.studioId, operationKey },
@@ -578,6 +581,13 @@ async function claimProviderNeutralPackRefill(
         providerBillingAgreementId: true,
       },
     })
+    const refillMetadataMatches = Boolean(
+      refillMetadataBaseMatches &&
+        (existingOperation
+          ? refillRecord?.paymentOperationId === undefined ||
+            refillRecord.paymentOperationId === existingOperation.id
+          : refillRecord?.paymentOperationId === undefined)
+    )
     const claimDecision = providerPackPreOperationClaimDecision({
       planStatus: plan.status,
       metadataMatches: refillMetadataMatches,
@@ -1502,7 +1512,7 @@ export async function triggerProviderNeutralPackAutoRenew(
 ) {
   const claimed = await claimProviderNeutralPackRefill(
     planId,
-    options.now || new Date()
+    options.now
   )
   if (claimed.kind === "SKIPPED") {
     return { renewed: false, reason: claimed.reason }
