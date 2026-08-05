@@ -916,6 +916,33 @@ function providerVaultUnresolvedPauseReason(status: string) {
     : `PROVIDER_RESULT_${status}`
 }
 
+async function providerVaultFailureHasRecordedSuccessor(input: {
+  operationId: string
+  studioId: string
+  providerAccountId: string
+  providerBillingAgreementId: string
+}) {
+  // A retry creates its distinct successor before clearing nextRetryAt on the
+  // failed predecessor. Therefore a failed row with no retry date is eligible
+  // for local recovery only when no successor points back to it. Reopening a
+  // consumed predecessor would repeatedly replay the successor and could make
+  // operational reporting claim that an old payment was charged again.
+  const successor = await db.paymentOperation.findFirst({
+    where: {
+      type: "CHARGE_SAVED_METHOD",
+      studioId: input.studioId,
+      providerAccountId: input.providerAccountId,
+      providerBillingAgreementId: input.providerBillingAgreementId,
+      requestMetadata: {
+        path: ["context", "predecessorOperationId"],
+        equals: input.operationId,
+      },
+    },
+    select: { id: true },
+  })
+  return Boolean(successor)
+}
+
 /**
  * Discovers provider outcomes that were committed before this process crashed
  * while applying the local Vault lifecycle. This lane is deliberately local:
@@ -1049,6 +1076,19 @@ export async function processProviderNeutralVaultRenewalLocalRecovery(
         continue
       }
       if (action === "SKIP") {
+        skipped += 1
+        continue
+      }
+      if (
+        action === "SETTLE_DEFINITIVE_FAILURE" &&
+        (await providerVaultFailureHasRecordedSuccessor({
+          operationId: loaded.operation.id,
+          studioId: loaded.operation.studioId,
+          providerAccountId: loaded.operation.providerAccountId,
+          providerBillingAgreementId:
+            loaded.plan.providerBillingAgreementId,
+        }))
+      ) {
         skipped += 1
         continue
       }

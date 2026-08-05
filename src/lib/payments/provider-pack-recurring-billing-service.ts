@@ -339,13 +339,19 @@ async function claimProviderNeutralPackRefill(
     const dateBoundaryIsEffective = Boolean(
       agreement.effectiveFrom && agreement.effectiveFrom <= now
     )
-    const zeroCreditBoundaryIsEffective = Boolean(
+    const zeroCreditBoundaryIsDormant = Boolean(
       zeroCreditSwitch &&
         agreement.effectiveFrom === null &&
+        agreement.currentPeriodStart === null &&
         agreement.currentPeriodEnd === null
     )
+    const zeroCreditBoundaryIsActivated = Boolean(
+      zeroCreditSwitch &&
+        agreement.effectiveFrom &&
+        agreement.effectiveFrom <= now
+    )
     const agreementBoundaryIsEffective = zeroCreditSwitch
-      ? zeroCreditBoundaryIsEffective
+      ? zeroCreditBoundaryIsDormant || zeroCreditBoundaryIsActivated
       : dateBoundaryIsEffective
     const method = agreement.providerPaymentMethod
     const mandate = agreement.storedPaymentMandate
@@ -466,6 +472,66 @@ async function claimProviderNeutralPackRefill(
         agreementId: agreement.id,
         reason: "The pack refill exceeds the configured automatic charge cap.",
       }
+    }
+    if (zeroCreditBoundaryIsDormant && zeroCreditSwitch) {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "ProviderBillingAgreement" WHERE id = ${agreement.id} FOR UPDATE`
+      )
+      const lockedAgreement = await tx.providerBillingAgreement.findFirst({
+        where: {
+          id: agreement.id,
+          studioId: plan.studioId,
+          clientBookingPlanId: plan.id,
+          providerAccountId: agreement.providerAccountId,
+          providerCustomerId: agreement.providerCustomerId,
+          providerPaymentMethodId: agreement.providerPaymentMethodId,
+          storedPaymentMandateId: agreement.storedPaymentMandateId,
+          status: "ACTIVE",
+          billingMode: "CURRENT_SCHEDULED",
+          effectiveFrom: null,
+          currentPeriodStart: null,
+          currentPeriodEnd: null,
+        },
+        select: { id: true, metadata: true },
+      })
+      const lockedSwitch = providerPackZeroCreditSwitchEvidence(
+        lockedAgreement?.metadata
+      )
+      if (
+        !lockedAgreement ||
+        lockedSwitch?.oldAgreementId !== zeroCreditSwitch.oldAgreementId ||
+        lockedSwitch.setupPaymentOperationId !==
+          zeroCreditSwitch.setupPaymentOperationId
+      ) {
+        return {
+          kind: "UNSAFE" as const,
+          studioId: plan.studioId,
+          clientId: plan.clientId,
+          planId: plan.id,
+          agreementId: agreement.id,
+          reason:
+            "The zero-credit provider switch changed before it could become effective.",
+        }
+      }
+      const observedAt = new Date()
+      const activatedAt = now <= observedAt ? now : observedAt
+      await tx.providerBillingAgreement.update({
+        where: { id: lockedAgreement.id },
+        data: {
+          effectiveFrom: activatedAt,
+          currentPeriodStart: activatedAt,
+          metadata: {
+            ...jsonRecord(lockedAgreement.metadata),
+            providerPackZeroCreditSwitchActivation: {
+              version: 1,
+              activatedAt: activatedAt.toISOString(),
+              planId: plan.id,
+              setupPaymentOperationId:
+                zeroCreditSwitch.setupPaymentOperationId,
+            },
+          },
+        },
+      })
     }
     const renewalPlan = buildProviderPackRenewalPlan({
       studioId: plan.studioId,
@@ -662,7 +728,7 @@ async function verifyProviderPackZeroCreditOperationClaim(
           status: "ACTIVE",
           billingMode: "CURRENT_SCHEDULED",
         },
-        select: { id: true },
+        select: { id: true, effectiveFrom: true, metadata: true },
       },
     },
   })
@@ -700,6 +766,8 @@ async function verifyProviderPackZeroCreditOperationClaim(
       metadataNumber(plan.metadata, "expiresAfterDays") ===
         renewalPlan.expiresAfterDays &&
       plan.providerBillingAgreements.length === 1 &&
+      plan.providerBillingAgreements[0].effectiveFrom !== null &&
+      plan.providerBillingAgreements[0].effectiveFrom! <= new Date() &&
       preliminaryCreditScopeKey === currentCreditScopeKey &&
       refillRecord?.state === "RESERVED" &&
       refillRecord.operationKey ===

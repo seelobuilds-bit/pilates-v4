@@ -42,6 +42,7 @@ function digest(value: string) {
 class AmbiguousRefundAdapter implements PaymentProviderAdapter {
   readonly provider = "STRIPE" as const
   readonly capabilities = new Set<PaymentProviderCapability>(CAPABILITIES)
+  readonly refundSettlementObservation = "RECONCILIATION" as const
   readonly writes: ProviderRefundRequest[] = []
   readonly reconciliationResults: ProviderRefundResult[] = []
   mode: "EXACT_LIST" | "NO_EXACT_REFERENCE" | "WEBHOOK" = "EXACT_LIST"

@@ -291,3 +291,39 @@ Create the disposable database and the non-login `anon`, `authenticated` and
 it in `.env` or `.env.local`. A local trust connection without a password is
 preferred. Direct Prisma or psql commands are not accepted as migration
 verification evidence.
+
+## Local-only verification checkpoint — 2026-08-05
+
+After the no-database checkpoint above, database testing resumed against a
+temporary PostgreSQL 16 server bound only to `127.0.0.1`. No staging or
+production database, deployment, merchant account or provider API was used.
+`main` was not checked out or changed. The existing 60-plus subscriptions were
+not read, changed or charged.
+
+The following local evidence passed on the provider branch:
+
+- every registered non-PostgreSQL `test:payments:*` contract and safety test;
+- the backlog reconciliation, legacy rebilling, credit/refund and Vault safety
+  suites, including the shared provider-call budget;
+- React Native payment confirmation, saved-card recovery, provider checkout
+  and credit-booking tests;
+- web/server and React Native TypeScript checks;
+- payment-file ESLint and React Native lint;
+- a full Next.js production build with provider infrastructure disabled and
+  database variables pinned to the disposable local database;
+- all 13 native Swift package tests;
+- the guarded additive migration applied twice to a fresh disposable database,
+  with a clean Prisma schema diff, RLS on all 13 provider tables and no public
+  role grants;
+- two independent full PostgreSQL payment E2E runs covering location routing,
+  bookings, credit packs, memberships, Vault, retry/dunning, refunds,
+  reconciliation, saved-method replacement, account switching/loss, late
+  in-flight success, webhook replay and reporting; and
+- the separate PostgreSQL refund-reconciliation E2E covering exact reads,
+  manual review, signed webhooks and provider-write idempotency.
+
+The repository-wide web lint command still reports four pre-existing
+`no-explicit-any` errors in
+`imports/reformed/apply-membership-reconciliation-2026-07-01.ts` and three
+unrelated warnings. No payment file reports a lint error. This local evidence
+does not replace staging validation or per-provider sandbox/live certification.

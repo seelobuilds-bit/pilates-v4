@@ -230,6 +230,16 @@ assert.match(
   /expectedOperationStatuses: \[loaded\.operation\.status\]/,
   "an unresolved pause must compare-and-lock the exact still-current operation status"
 )
+assert.match(
+  localRecoverySource,
+  /action === "SETTLE_DEFINITIVE_FAILURE"[\s\S]*providerVaultFailureHasRecordedSuccessor[\s\S]*skipped \+= 1/,
+  "local recovery must not reopen a failed predecessor after its distinct retry exists"
+)
+assert.match(
+  vaultSource,
+  /providerVaultFailureHasRecordedSuccessor[\s\S]*path: \["context", "predecessorOperationId"\][\s\S]*equals: input\.operationId/,
+  "a consumed Vault failure is identified by the successor's immutable predecessor link"
+)
 
 const dueWorkerStart = vaultSource.indexOf(
   "export async function processDueProviderNeutralVaultRebilling"

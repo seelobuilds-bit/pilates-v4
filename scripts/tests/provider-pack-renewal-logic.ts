@@ -230,6 +230,16 @@ assert.match(
 )
 assert.match(
   service,
+  /zeroCreditBoundaryIsDormant[\s\S]*ProviderBillingAgreement" WHERE id[\s\S]*effectiveFrom: activatedAt[\s\S]*providerPackZeroCreditSwitchActivation/,
+  "the replacement authority must become effective atomically at its first locked zero-credit boundary"
+)
+assert.match(
+  service,
+  /providerBillingAgreements: \{[\s\S]*effectiveFrom: true[\s\S]*effectiveFrom !== null[\s\S]*effectiveFrom! <= new Date\(\)/,
+  "the final pack pre-write guard must re-read an already-effective replacement agreement"
+)
+assert.match(
+  service,
   /zeroCreditSwitch[\s\S]*unsettledOldOperations[\s\S]*OUTCOME_UNKNOWN/,
   "old-account operations must be settled before a replacement pack can refill"
 )

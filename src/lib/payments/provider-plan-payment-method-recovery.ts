@@ -2371,7 +2371,6 @@ export async function confirmProviderPlanPaymentMethodRecovery(input: {
     operation.providerBillingAgreement.id !== metadata.oldAgreementId ||
     operation.providerBillingAgreement.version !==
       metadata.oldAgreementVersion ||
-    operation.providerBillingAgreement.status !== metadata.oldAgreementStatus ||
     operation.providerBillingAgreement.providerAccountId !==
       metadata.oldProviderAccountId ||
     (metadata.recoveryKind === ACCOUNT_LOSS_RECOVERY_KIND &&
@@ -2382,6 +2381,33 @@ export async function confirmProviderPlanPaymentMethodRecovery(input: {
     throw new ProviderPlanPaymentMethodRecoveryError(
       "RECOVERY_CONFLICT",
       "This payment-method setup does not match the signed-in member and billing plan.",
+      true
+    )
+  }
+  if (operation.status === "SUCCEEDED" && operation.lastErrorCode === null) {
+    const completed = await loadCompletedProviderPlanPaymentRecovery({
+      studioId: input.studioId,
+      clientId: input.clientId,
+      planId: input.planId,
+    })
+    if (
+      completed?.operation.id === operation.id &&
+      completed.operation.providerResourceId === input.providerSetupId
+    ) {
+      return {
+        success: true,
+        message: !completed.agreement.effectiveFrom
+          ? "Payment method verified. Automatic refill can resume the next time your credits reach zero. No charge was made today."
+          : "Payment method verified. Automatic billing will resume at the next safe billing date. No charge was made today.",
+      }
+    }
+  }
+  if (
+    operation.providerBillingAgreement.status !== metadata.oldAgreementStatus
+  ) {
+    throw new ProviderPlanPaymentMethodRecoveryError(
+      "RECOVERY_CONFLICT",
+      "This payment-method setup no longer matches the original billing agreement state.",
       true
     )
   }

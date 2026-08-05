@@ -29,6 +29,11 @@ import {
   getProviderCheckoutService,
   resetPaymentProviderPlatformRuntimeForTests,
 } from "../../src/lib/payments/provider-platform-runtime"
+import {
+  loadProviderCheckoutOperation,
+  recordProviderPaymentOperationOutcome,
+} from "../../src/lib/payments/payment-operation-service"
+import { ProviderCheckoutRefreshError } from "../../src/lib/payments/provider-checkout-refresh-service"
 import { processProviderPaymentReconciliation } from "../../src/lib/payments/provider-reconciliation-worker"
 import { PaymentProviderRegistry } from "../../src/lib/payments/provider-registry"
 import {
@@ -75,6 +80,10 @@ import type {
   ProviderRefundRequest,
 } from "../../src/lib/payments/provider-types"
 import { processProviderWebhookInbox } from "../../src/lib/payments/provider-webhook-worker"
+import {
+  PROVIDER_SETTLEMENT_RETRY_REQUIRED,
+  providerSettlementRetryAt,
+} from "../../src/lib/payments/provider-settlement-retry"
 import { reserveVariantStock } from "../../src/lib/store/inventory-reservations"
 import { buildVaultPaymentReference } from "../../src/lib/vault-subscription-safety"
 
@@ -99,6 +108,7 @@ function digest(value: string) {
 class FakeProviderAdapter implements PaymentProviderAdapter {
   readonly capabilities = new Set<PaymentProviderCapability>(CAPABILITIES)
   readonly hostedCheckoutCanSavePaymentMethod = true as const
+  readonly refundSettlementObservation = "RECONCILIATION" as const
   readonly checkoutWrites: ProviderPaymentRequest[] = []
   readonly savedMethodWrites: ProviderPaymentRequest[] = []
   readonly refundWrites: ProviderRefundRequest[] = []
@@ -316,6 +326,33 @@ class FakeProviderAdapter implements PaymentProviderAdapter {
     return this.methodsByCustomer.get(providerCustomerId) || []
   }
 
+  async deletePaymentMethod(
+    _context: ProviderExecutionContext,
+    providerPaymentMethodId: string
+  ) {
+    for (const [customerId, methods] of this.methodsByCustomer) {
+      this.methodsByCustomer.set(
+        customerId,
+        methods.filter(
+          (method) =>
+            method.providerPaymentMethodId !== providerPaymentMethodId
+        )
+      )
+    }
+  }
+
+  async verifyAndNormalizeWebhook() {
+    return []
+  }
+
+  async reconcile() {
+    return {
+      payments: [...this.payments.values()],
+      refunds: [],
+      nextCursor: null,
+    }
+  }
+
   setNextSavedMethodStatus(status: "SUCCEEDED" | "FAILED" | "PROCESSING") {
     this.nextSavedMethodStatus = status
   }
@@ -453,6 +490,20 @@ async function createProviderAccount(input: {
 
 async function main() {
   requireDisposableLocalDatabase()
+  // This suite runs only after the disposable-local database guard above. It
+  // must explicitly enable the schema/runtime kill switch so scheduled worker
+  // paths are exercised instead of returning their safe disabled result.
+  process.env.PAYMENT_PROVIDER_INFRASTRUCTURE_ENABLED = "true"
+  process.env.PAYMENT_PROVIDER_HOSTED_ORIGINS_JSON = JSON.stringify({
+    MOLLIE: {
+      SANDBOX: ["https://checkout.mollie.e2e"],
+    },
+  })
+  process.env.PAYMENT_CHECKOUT_BASE_URL =
+    "https://payments-e2e.current.test"
+  process.env.PAYMENT_CHECKOUT_ACCESS_SECRET =
+    "provider-payment-e2e-secret-32-bytes-minimum"
+  process.env.PAYMENT_PROVIDER_DEFAULT_ENVIRONMENT = "SANDBOX"
   const runId = randomUUID().replaceAll("-", "")
   const stripeMerchantId = `merchant_stripe_${runId}`
   const mollieMerchantId = `merchant_mollie_${runId}`
@@ -604,6 +655,16 @@ async function main() {
   await activateStudioPaymentRoute({
     studioId: studio.id,
     userId: owner.id,
+    providerAccountId: stripeAccount.id,
+    locationId: dublin.id,
+    currency: "eur",
+    purpose: "OFF_SESSION",
+    environment: "SANDBOX",
+    requiredCapabilities: ["OFF_SESSION_PAYMENTS"],
+  })
+  await activateStudioPaymentRoute({
+    studioId: studio.id,
+    userId: owner.id,
     providerAccountId: mollieAccount.id,
     locationId: cork.id,
     currency: "eur",
@@ -630,6 +691,16 @@ async function main() {
     purpose: "OFF_SESSION",
     environment: "SANDBOX",
     requiredCapabilities: ["OFF_SESSION_PAYMENTS"],
+  })
+  await activateStudioPaymentRoute({
+    studioId: studio.id,
+    userId: owner.id,
+    providerAccountId: mollieAccount.id,
+    locationId: dublin.id,
+    currency: "eur",
+    purpose: "SAVED_METHOD_SETUP",
+    environment: "SANDBOX",
+    requiredCapabilities: ["SAVED_PAYMENT_METHODS"],
   })
   assert.equal(
     (
@@ -717,14 +788,21 @@ async function main() {
   const bookingCheckout = await checkoutService.start(bookingInput)
   assert.equal(bookingCheckout.checkout.provider, "STRIPE")
   stripeAdapter.markSucceeded(bookingCheckout.paymentId)
+  const refreshedBooking = await refreshService.refresh(
+    bookingCheckout.checkout.checkoutId
+  )
+  assert.equal(refreshedBooking.status, "SUCCEEDED")
   assert.equal(
-    (await refreshService.refresh(bookingCheckout.checkout.checkoutId)).status,
-    "SUCCEEDED"
+    await db.booking.count({
+      where: { paymentId: bookingCheckout.paymentId, status: "CONFIRMED" },
+    }),
+    1,
+    "terminal checkout refresh must durably settle the paid booking"
   )
   const bookingSettlement = await finalizeGenericBookingCheckout(
     bookingCheckout.checkout.checkoutId
   )
-  assert.equal(bookingSettlement.kind, "BOOKED")
+  assert.equal(bookingSettlement.kind, "ALREADY_SETTLED")
   const bookingReplay = await finalizeGenericBookingCheckout(
     bookingCheckout.checkout.checkoutId
   )
@@ -803,7 +881,11 @@ async function main() {
     creditCheckout.checkout.checkoutId
   )
   assert.equal(creditSettlement.kind, "creditPurchase")
-  assert.equal(creditSettlement.replay, false)
+  assert.equal(
+    creditSettlement.replay,
+    true,
+    "terminal checkout refresh must settle the credit purchase before returning"
+  )
   const creditReplay = await finalizeGenericCreditCheckout(
     creditCheckout.checkout.checkoutId
   )
@@ -987,10 +1069,28 @@ async function main() {
       },
     },
   })
-  stripeAdapter.markSucceeded(storeCheckout.paymentId)
-  const storeCheckoutState = await refreshService.refresh(
-    storeCheckout.checkout.checkoutId
+  const storeProviderResult = stripeAdapter.markSucceeded(
+    storeCheckout.paymentId
   )
+  const storeProviderSucceededAt = new Date()
+  await recordProviderPaymentOperationOutcome({
+    operationId: storeCheckout.checkout.checkoutId,
+    status: "SUCCEEDED",
+    providerResourceId: storeProviderResult.providerPaymentId,
+    providerTransactionId: storeProviderResult.providerPaymentId,
+    providerChargeId: storeProviderResult.providerChargeId,
+    errorCode: PROVIDER_SETTLEMENT_RETRY_REQUIRED,
+    errorMessage:
+      "Simulated process stop after provider success and before local store fulfilment.",
+    nextRetryAt: providerSettlementRetryAt(storeProviderSucceededAt),
+    responseMetadata: {
+      version: 1,
+      providerStatus: storeProviderResult.status,
+    },
+  })
+  const storeCheckoutState = await db.payment.findUniqueOrThrow({
+    where: { id: storeCheckout.paymentId },
+  })
   assert.equal(storeCheckoutState.status, "SUCCEEDED")
   const preRefundOrder = await db.merchOrder.findUniqueOrThrow({
     where: { id: storeOrder.id },
@@ -1240,9 +1340,17 @@ async function main() {
     paymentMethodId: recurringMethodId,
     mandateId: recurringMandateId,
   })
-  const recurringCheckoutState = await refreshService.refresh(
+  await assert.rejects(
+    refreshService.refresh(membershipSetup.checkout.checkoutId),
+    (error: unknown) =>
+      error instanceof ProviderCheckoutRefreshError &&
+      error.code === "CHECKOUT_SETTLEMENT_RETRY_REQUIRED",
+    "a payment-method update must remain visible until its dedicated authority finalizer succeeds"
+  )
+  const recurringCheckoutState = await loadProviderCheckoutOperation(
     membershipSetup.checkout.checkoutId
   )
+  assert.ok(recurringCheckoutState)
   const recurringResponse = recurringCheckoutState.responseMetadata as Record<
     string,
     unknown
@@ -1387,10 +1495,12 @@ async function main() {
       }),
     /stored payment consent is not exact active authority/
   )
-  // Keep the simulated billing boundary strictly after the recorded consent.
-  // Rounding down to the current second can otherwise make fresh consent appear
-  // to have been granted just after the period began.
-  const periodStart = new Date(Math.ceil(Date.now() / 1_000) * 1_000 + 1_000)
+  // Keep the simulated billing boundary at or after the recorded consent, but
+  // never in the future: the final locked pre-write check uses the real clock
+  // and must continue rejecting future billing periods.
+  const periodStart = new Date(
+    Math.max(Date.now(), consent.consentedAt.getTime())
+  )
   const periodEnd = resolveMembershipBillingPeriodEnd({
     billingPeriodStart: periodStart,
     billingInterval: "month",
@@ -1418,6 +1528,23 @@ async function main() {
       nextChargeAt: periodStart,
       source: "provider_neutral",
       stripeProcessor: "PROVIDER_NEUTRAL",
+      metadata: {
+        version: 1,
+        billingOwner: "PROVIDER_NEUTRAL",
+        provider: "STRIPE",
+        providerAccountId: stripeAccount.id,
+        initialPaymentId: membershipSetup.paymentId,
+        providerBookingRenewalIdentity: {
+          version: 1,
+          intentOwner: true,
+          activationState: "PENDING_AUTHORITY",
+          planKind: "MEMBERSHIP",
+          locationId: dublin.id,
+          currency: "eur",
+          renewalAmountMinor: 3_000,
+          benefitCredits: 4,
+        },
+      },
     },
   })
   const agreement = await createVerifiedProviderBillingAgreement({
@@ -1558,7 +1685,9 @@ async function main() {
   // canonical PROCESSING read stays OUTCOME_UNKNOWN and scheduled; the later
   // success settles one exact credit grant while preserving the conservative
   // auto-renew stop created during uncertainty.
-  const delayedMembershipStart = new Date(periodStart.getTime() + 5_000)
+  const delayedMembershipStart = new Date(
+    Math.max(Date.now(), periodStart.getTime() + 1)
+  )
   const delayedMembershipEnd = resolveMembershipBillingPeriodEnd({
     billingPeriodStart: delayedMembershipStart,
     billingInterval: "month",
@@ -1588,6 +1717,23 @@ async function main() {
       nextChargeAt: delayedMembershipStart,
       source: "provider_neutral",
       stripeProcessor: "PROVIDER_NEUTRAL",
+      metadata: {
+        version: 1,
+        billingOwner: "PROVIDER_NEUTRAL",
+        provider: "STRIPE",
+        providerAccountId: stripeAccount.id,
+        initialPaymentId: membershipSetup.paymentId,
+        providerBookingRenewalIdentity: {
+          version: 1,
+          intentOwner: true,
+          activationState: "PENDING_AUTHORITY",
+          planKind: "MEMBERSHIP",
+          locationId: dublin.id,
+          currency: "eur",
+          renewalAmountMinor: 3_000,
+          benefitCredits: 4,
+        },
+      },
     },
   })
   const delayedMembershipAgreement =
@@ -1713,7 +1859,7 @@ async function main() {
     amountMinor: 3_500,
     currency: "eur",
     description: "Initial Vault subscription period",
-    purpose: "VAULT_PLAN_ACCESS",
+    purpose: "MANUAL_CUSTOMER_ACTION",
     origin: "IN_APP_PURCHASE",
     collectionMethod: "ONLINE",
     operationKey: `e2e-vault-initial:${runId}`,
@@ -1744,7 +1890,11 @@ async function main() {
       isActive: true,
     },
   })
-  const vaultDueAt = new Date(Date.now() - 1_000)
+  // Keep the real subscription active while creating the agreement, then use
+  // the worker's injected clock to cross the renewal boundary. Backdating the
+  // row would correctly fail the activation safety check before this test can
+  // exercise dunning.
+  const vaultDueAt = new Date(Date.now() + 60_000)
   const vaultCurrentPeriodStart = new Date(vaultDueAt)
   vaultCurrentPeriodStart.setMonth(vaultCurrentPeriodStart.getMonth() - 1)
   const vaultSubscriber = await db.vaultSubscriber.create({
@@ -1839,8 +1989,16 @@ async function main() {
   const vaultWorkerReplay = await processDueProviderNeutralVaultRebilling(10, {
     now: new Date(firstVaultAttempt.nextRetryAt!.getTime() + 60_000),
   })
-  assert.equal(vaultWorkerReplay.charged, 0)
-  assert.equal(stripeAdapter.savedMethodWrites.length, writesBeforeVaultReplay)
+  assert.equal(
+    vaultWorkerReplay.charged,
+    0,
+    `Vault replay summary: ${JSON.stringify(vaultWorkerReplay)}`
+  )
+  assert.equal(
+    stripeAdapter.savedMethodWrites.length,
+    writesBeforeVaultReplay,
+    "a settled Vault replay must not make another provider write"
+  )
 
   const successfulVaultPayment = vaultOperations[1].payment
   assert.ok(successfulVaultPayment)
@@ -1871,7 +2029,7 @@ async function main() {
   // second time. Reconciliation of that exact provider payment must dispatch
   // to Vault (not membership), advance the paid period once, and reactivate
   // only the pause carrying this operation's identity.
-  const delayedVaultDueAt = new Date(Date.now() - 500)
+  const delayedVaultDueAt = new Date(Date.now() + 60_000)
   const delayedVaultPeriodStart = new Date(delayedVaultDueAt)
   delayedVaultPeriodStart.setMonth(delayedVaultPeriodStart.getMonth() - 1)
   const delayedVaultSubscriber = await db.vaultSubscriber.create({
@@ -2166,9 +2324,17 @@ async function main() {
     paymentMethodId: recoveryOldMethodId,
     mandateId: recoveryOldMandateId,
   })
-  const recoveryAuthorityState = await refreshService.refresh(
+  await assert.rejects(
+    refreshService.refresh(recoveryAuthorityCheckout.checkout.checkoutId),
+    (error: unknown) =>
+      error instanceof ProviderCheckoutRefreshError &&
+      error.code === "CHECKOUT_SETTLEMENT_RETRY_REQUIRED",
+    "a recovery authority payment must remain visible until its dedicated finalizer succeeds"
+  )
+  const recoveryAuthorityState = await loadProviderCheckoutOperation(
     recoveryAuthorityCheckout.checkout.checkoutId
   )
+  assert.ok(recoveryAuthorityState)
   assert.equal(recoveryAuthorityState.status, "SUCCEEDED")
   const recoveryOldMandate = await recordVerifiedStoredPaymentAuthority({
     studioId: studio.id,
@@ -2221,6 +2387,23 @@ async function main() {
       nextChargeAt: null,
       source: "provider_neutral",
       stripeProcessor: "PROVIDER_NEUTRAL",
+      metadata: {
+        version: 1,
+        billingOwner: "PROVIDER_NEUTRAL",
+        provider: "STRIPE",
+        providerAccountId: stripeAccount.id,
+        initialPaymentId: recoveryAuthorityCheckout.paymentId,
+        providerBookingRenewalIdentity: {
+          version: 1,
+          intentOwner: true,
+          activationState: "PENDING_AUTHORITY",
+          planKind: "MEMBERSHIP",
+          locationId: dublin.id,
+          currency: "eur",
+          renewalAmountMinor: 3_000,
+          benefitCredits: 4,
+        },
+      },
     },
   })
   const recoveryPackPlan = await db.clientBookingPlan.create({
@@ -2244,6 +2427,20 @@ async function main() {
       metadata: {
         version: 1,
         billingOwner: "PROVIDER_NEUTRAL",
+        provider: "STRIPE",
+        providerAccountId: stripeAccount.id,
+        initialPaymentId: recoveryAuthorityCheckout.paymentId,
+        offerId: `recovery_pack_offer_${runId}`,
+        providerCreditRenewalIdentity: {
+          version: 1,
+          intentOwner: true,
+          activationState: "PENDING_AUTHORITY",
+          purchaseAttemptId: `recovery_pack_purchase_${runId}`,
+          offerId: `recovery_pack_offer_${runId}`,
+          locationId: dublin.id,
+          renewalAmountMinor: 1_200,
+          currency: "eur",
+        },
       },
     },
   })
@@ -2636,6 +2833,16 @@ async function main() {
   // provider success will arrive only after the studio disables Stripe. The
   // paid booking and credits must still settle, while future auto-renew cannot
   // reuse authority from the lost account.
+  await activateStudioPaymentRoute({
+    studioId: studio.id,
+    userId: owner.id,
+    providerAccountId: stripeAccount.id,
+    locationId: dublin.id,
+    currency: "eur",
+    purpose: "OFF_SESSION",
+    environment: "SANDBOX",
+    requiredCapabilities: ["OFF_SESSION_PAYMENTS"],
+  })
   const delayedPackClient = await db.client.create({
     data: {
       studioId: studio.id,
@@ -2905,15 +3112,34 @@ async function main() {
     environment: "SANDBOX",
     requiredCapabilities: ["HOSTED_CHECKOUT"],
   })
+  await activateStudioPaymentRoute({
+    studioId: studio.id,
+    userId: owner.id,
+    providerAccountId: mollieAccount.id,
+    locationId: dublin.id,
+    currency: "eur",
+    purpose: "OFF_SESSION",
+    environment: "SANDBOX",
+    requiredCapabilities: ["OFF_SESSION_PAYMENTS"],
+  })
   const mollieWritesBeforeReplay = mollieAdapter.checkoutWrites.length
-  await assert.rejects(
-    () => checkoutService.start(creditInput),
-    /provider account|pinned|route|replacement|replay/i
+  const stripeWritesBeforeRouteReplay = stripeAdapter.checkoutWrites.length
+  const pinnedCreditReplay = await checkoutService.start(creditInput)
+  assert.equal(pinnedCreditReplay.paymentId, creditCheckout.paymentId)
+  assert.equal(
+    pinnedCreditReplay.checkout.checkoutId,
+    creditCheckout.checkout.checkoutId
   )
+  assert.equal(pinnedCreditReplay.checkout.provider, "STRIPE")
   assert.equal(
     mollieAdapter.checkoutWrites.length,
     mollieWritesBeforeReplay,
     "a route switch must not replay an old attempt against the replacement merchant"
+  )
+  assert.equal(
+    stripeAdapter.checkoutWrites.length,
+    stripeWritesBeforeRouteReplay,
+    "a terminal pinned checkout replay must not make another old-account provider write"
   )
   assert.equal(
     (await db.payment.findUniqueOrThrow({ where: { id: creditCheckout.paymentId } }))

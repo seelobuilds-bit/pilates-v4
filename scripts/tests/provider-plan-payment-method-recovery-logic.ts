@@ -351,6 +351,28 @@ assert.match(
   recoverySource,
   /completedRecovery[\s\S]*completed: true[\s\S]*No new setup or charge was created/
 )
+const confirmStart = recoverySource.indexOf(
+  "export async function confirmProviderPlanPaymentMethodRecovery"
+)
+const exactCompletedConfirm = recoverySource.indexOf(
+  "loadCompletedProviderPlanPaymentRecovery",
+  confirmStart
+)
+const mutableOldAgreementCheck = recoverySource.indexOf(
+  "operation.providerBillingAgreement.status !== metadata.oldAgreementStatus",
+  confirmStart
+)
+assert.ok(
+  confirmStart >= 0 &&
+    exactCompletedConfirm > confirmStart &&
+    mutableOldAgreementCheck > exactCompletedConfirm,
+  "an exact completed recovery replay must be recognized before comparing the intentionally superseded old agreement status"
+)
+assert.match(
+  recoverySource.slice(confirmStart, mutableOldAgreementCheck),
+  /completed\?\.operation\.id === operation\.id[\s\S]*completed\.operation\.providerResourceId === input\.providerSetupId/,
+  "completed recovery replay remains pinned to the exact local operation and provider setup"
+)
 assert.match(recoverySource, /purpose: "OFF_SESSION"/)
 assert.match(recoverySource, /purpose: "SAVED_METHOD_SETUP"/)
 assert.match(recoverySource, /locationId: plan\.locationId[\s\S]*currency: plan\.currency/)

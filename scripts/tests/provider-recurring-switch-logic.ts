@@ -212,4 +212,3 @@ assert.throws(
 )
 
 console.log("provider recurring billing and switch safety tests passed")
-

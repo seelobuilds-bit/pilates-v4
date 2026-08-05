@@ -134,4 +134,3 @@ export async function POST(
     return NextResponse.json({ error: "Failed to enroll" }, { status: 500 })
   }
 }
-

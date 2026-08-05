@@ -85,6 +85,12 @@ kill switch: when that switch is false the worker does not query the new
 provider-payment tables, so recovery is deferred. Operators must alert on a
 failed local Vault recovery rather than issuing a replacement charge.
 
+Each Vault retry records the exact predecessor operation. Once a successor
+exists, local failure recovery treats that predecessor as consumed and never
+reopens it. This prevents an already successful successor from being reported
+as a fresh charge on every worker run, while preserving the provider
+idempotency key and exact operation history.
+
 An owner-scheduled membership pause is consumed while the exact plan and
 billing agreement are locked. That period advances without a Payment, provider
 call or credits, and any unpaid future reservations that depended on that
@@ -205,6 +211,14 @@ nonterminal agreement still depends on that mandate. A pack can switch only at
 the zero-usable-credit boundary; the presence of an expiry date does not make
 remaining paid credits safe to abandon or recreate.
 
+A replacement pack agreement created before that boundary remains dormant
+with no effective date. At the first exact zero-credit refill, CURRENT locks
+the plan, credit scope, agreement and switch evidence, then records the
+replacement agreement's effective date before the provider write. The final
+pre-write check requires that effective date. If the evidence changed, the
+charge stops; if the operation is replayed, the same refill and provider
+idempotency key are reused.
+
 Opening the provider's saved-method form uses a two-minute operation lease. If
 the provider creates the setup but the server stops before saving the result,
 another request waits for that lease to expire and then replays the exact same
@@ -223,6 +237,12 @@ setup, or charge the customer. The marker is cleared only in the same locked
 transaction that verifies the exact setup-linked mandate and commits the
 active replacement plan agreement or Vault subscriber authority. A stop after
 the mandate but before the agreement therefore remains discoverable.
+
+Once that activation transaction succeeds, a repeated browser or app
+confirmation verifies the exact completed operation and provider setup ID
+before returning the existing result. It does not reject the replay merely
+because the old agreement has since moved from `PAUSED` to `SUPERSEDED`, and it
+never creates another setup or charge.
 
 The five-minute automation worker runs this bounded setup-authority recovery
 before any renewal lanes. It is behind the provider-schema infrastructure gate
