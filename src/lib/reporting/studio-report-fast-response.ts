@@ -713,6 +713,7 @@ export async function buildFastStudioReportResponse(args: {
       locations,
       paymentCurrencies,
       revenue: {
+        basis: canonicalRevenue.basis,
         total: totalRevenue,
         previousTotal: previousTotalRevenue,
         grossTotal: canonicalGrossRevenue.total,

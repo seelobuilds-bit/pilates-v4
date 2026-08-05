@@ -65,6 +65,52 @@ type StudioStripeAccountRecord = {
   locationId: string | null
 }
 
+type ProviderAccountRecord = {
+  id: string
+  provider: string
+  environment: "SANDBOX" | "LIVE"
+  label: string
+  status: string
+  acceptsNewPayments: boolean
+  defaultCurrency: string
+  supportedCurrencies: string[]
+}
+
+type ProviderRouteRecord = {
+  id: string
+  providerAccountId: string
+  locationId: string | null
+  currency: string
+  purpose: "ON_SESSION" | "OFF_SESSION" | "CARD_PRESENT"
+  environment: "SANDBOX" | "LIVE"
+  status: string
+  effectiveFrom: string
+  effectiveUntil: string | null
+  location: { id: string; name: string; isActive: boolean } | null
+  providerAccount: {
+    id: string
+    provider: string
+    environment: "SANDBOX" | "LIVE"
+    label: string
+    status: string
+    acceptsNewPayments: boolean
+  }
+}
+
+type StudioLocationRecord = {
+  id: string
+  name: string
+  isActive: boolean
+}
+
+function providerName(value: string) {
+  return value
+    .toLowerCase()
+    .split("_")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ")
+}
+
 function maskStripeAccountId(accountId: string | null | undefined) {
   if (!accountId) return "Not connected"
   if (accountId.startsWith("pending_")) return "Draft account"
@@ -77,9 +123,16 @@ export default function PaymentsPage() {
   const isDemoSession = session?.user?.isDemoSession === true
   const [stripeStatus, setStripeStatus] = useState<StripeStatus | null>(null)
   const [stripeAccounts, setStripeAccounts] = useState<StudioStripeAccountRecord[]>([])
+  const [providerAccounts, setProviderAccounts] = useState<ProviderAccountRecord[]>([])
+  const [providerRoutes, setProviderRoutes] = useState<ProviderRouteRecord[]>([])
+  const [providerEnvironment, setProviderEnvironment] = useState<"SANDBOX" | "LIVE">(
+    process.env.NODE_ENV === "production" ? "LIVE" : "SANDBOX"
+  )
+  const [studioLocations, setStudioLocations] = useState<StudioLocationRecord[]>([])
   const [selectedAccountRecordId, setSelectedAccountRecordId] = useState("")
   const [loading, setLoading] = useState(true)
   const [accountsLoading, setAccountsLoading] = useState(true)
+  const [providerLoading, setProviderLoading] = useState(true)
   const [stripeConnectInstance, setStripeConnectInstance] = useState<StripeConnectInstance | null>(null)
   const [activeTab, setActiveTab] = useState<"overview" | "payments" | "payouts" | "collection">("overview")
   const [connectingStripe, setConnectingStripe] = useState(false)
@@ -89,9 +142,26 @@ export default function PaymentsPage() {
   const [manualAmount, setManualAmount] = useState("")
   const [manualDescription, setManualDescription] = useState("")
   const [collectionMode, setCollectionMode] = useState<"CARD_ON_FILE" | "TAP_TO_PAY">("CARD_ON_FILE")
+  const [selectedCollectionLocationId, setSelectedCollectionLocationId] = useState("__studio__")
   const [submittingCharge, setSubmittingCharge] = useState(false)
+  const [manualChargeAttemptId, setManualChargeAttemptId] = useState("")
   const [chargeFeedback, setChargeFeedback] = useState<string | null>(null)
   const [membershipBillingActionCount, setMembershipBillingActionCount] = useState(0)
+  const [membershipBillingBacklog, setMembershipBillingBacklog] = useState<{
+    total: number
+    agedBeyondWindow: number
+    rolloutExcluded: number
+    broken: number
+    truncated: boolean
+    scanLimitPerSource: number
+  }>({
+    total: 0,
+    agedBeyondWindow: 0,
+    rolloutExcluded: 0,
+    broken: 0,
+    truncated: false,
+    scanLimitPerSource: 0,
+  })
 
   const activeStripeAccounts = stripeAccounts.filter((account) => account.status !== "DISABLED" && !account.disabledAt)
   const selectedStripeAccount =
@@ -99,11 +169,43 @@ export default function PaymentsPage() {
     activeStripeAccounts.find((account) => account.isDefault) ||
     activeStripeAccounts[0] ||
     null
+  const activeProviderAccounts = providerAccounts.filter(
+    (account) =>
+      account.environment === providerEnvironment &&
+      account.status === "ACTIVE" &&
+      account.acceptsNewPayments
+  )
+  const activeProviderRoutes = providerRoutes.filter(
+    (route) =>
+      route.status === "ACTIVE" &&
+      route.environment === providerEnvironment &&
+      route.providerAccount.environment === providerEnvironment &&
+      route.providerAccount.status === "ACTIVE" &&
+      route.providerAccount.acceptsNewPayments &&
+      Date.parse(route.effectiveFrom) <= Date.now() &&
+      (!route.effectiveUntil || Date.parse(route.effectiveUntil) > Date.now())
+  )
+  const selectedCollectionLocation =
+    selectedCollectionLocationId === "__studio__"
+      ? null
+      : studioLocations.find((location) => location.id === selectedCollectionLocationId) || null
+  const selectedCollectionPurpose =
+    collectionMode === "CARD_ON_FILE" ? "OFF_SESSION" : "CARD_PRESENT"
+  const selectedProviderRoute =
+    activeProviderRoutes.find(
+      (route) =>
+        route.locationId === (selectedCollectionLocation?.id || null) &&
+        route.purpose === selectedCollectionPurpose
+    ) || null
   const selectedSessionAccountRecordId =
     selectedStripeAccount && !selectedStripeAccount.isDraft && selectedStripeAccount.stripeAccountId !== stripeStatus?.accountId
       ? selectedStripeAccount.id
       : null
-  const hasPaymentAccount = Boolean(stripeStatus?.connected || selectedStripeAccount)
+  const hasProviderPaymentAccount =
+    activeProviderAccounts.length > 0 || activeProviderRoutes.length > 0
+  const hasPaymentAccount = Boolean(
+    stripeStatus?.connected || selectedStripeAccount || hasProviderPaymentAccount
+  )
   const selectedAccountReady = selectedStripeAccount
     ? selectedStripeAccount.onboardingComplete && !selectedStripeAccount.isDraft
     : stripeStatus?.onboardingComplete === true
@@ -129,11 +231,31 @@ export default function PaymentsPage() {
   useEffect(() => {
     fetchStripeStatus()
     fetchStripeAccounts()
+    void fetchProviderContext()
     void fetch("/api/studio/membership-billing-attempts", { cache: "no-store" })
       .then((response) => response.ok ? response.json() : null)
-      .then((data) => setMembershipBillingActionCount(data?.actionRequiredCount || 0))
+      .then((data) => {
+        setMembershipBillingActionCount(data?.actionRequiredCount || 0)
+        setMembershipBillingBacklog({
+          total: data?.billingBacklog?.counts?.total || 0,
+          agedBeyondWindow:
+            data?.billingBacklog?.counts?.agedBeyondWindow || 0,
+          rolloutExcluded:
+            data?.billingBacklog?.counts?.rolloutExcluded || 0,
+          broken: data?.billingBacklog?.counts?.broken || 0,
+          truncated: data?.billingBacklog?.scanned?.truncated === true,
+          scanLimitPerSource:
+            data?.billingBacklog?.scanned?.scanLimitPerSource || 0,
+        })
+      })
       .catch((error) => console.error("Error fetching membership billing alerts:", error))
   }, [])
+
+  useEffect(() => {
+    if (hasProviderPaymentAccount && !selectedAccountReady) {
+      setActiveTab("collection")
+    }
+  }, [hasProviderPaymentAccount, selectedAccountReady])
 
   useEffect(() => {
     if (selectedAccountReady) {
@@ -144,10 +266,60 @@ export default function PaymentsPage() {
   }, [selectedAccountReady, selectedSessionAccountRecordId])
 
   useEffect(() => {
-    if (selectedAccountReady) {
+    if (selectedAccountReady || hasProviderPaymentAccount) {
       void fetchClients(clientSearch)
     }
-  }, [selectedAccountReady, clientSearch])
+  }, [selectedAccountReady, hasProviderPaymentAccount, clientSearch])
+
+  useEffect(() => {
+    setManualChargeAttemptId("")
+  }, [
+    selectedClientId,
+    manualAmount,
+    manualDescription,
+    collectionMode,
+    selectedCollectionLocationId,
+  ])
+
+  const fetchProviderContext = async () => {
+    setProviderLoading(true)
+    try {
+      const [accountsResponse, routesResponse, locationsResponse] = await Promise.all([
+        fetch("/api/studio/payment-providers/accounts", { cache: "no-store" }),
+        fetch("/api/studio/payment-providers/routes", { cache: "no-store" }),
+        fetch("/api/studio/locations", { cache: "no-store" }),
+      ])
+      if (accountsResponse.ok) {
+        const data = await accountsResponse.json()
+        setProviderAccounts(Array.isArray(data.accounts) ? data.accounts : [])
+      }
+      if (routesResponse.ok) {
+        const data = await routesResponse.json()
+        setProviderRoutes(Array.isArray(data.routes) ? data.routes : [])
+        if (data.runtimeEnvironment === "SANDBOX" || data.runtimeEnvironment === "LIVE") {
+          setProviderEnvironment(data.runtimeEnvironment)
+        }
+      }
+      if (locationsResponse.ok) {
+        const data = await locationsResponse.json()
+        const locations = Array.isArray(data)
+          ? data.filter((location): location is StudioLocationRecord =>
+              Boolean(location?.id && location?.name && location?.isActive !== false)
+            )
+          : []
+        setStudioLocations(locations)
+        setSelectedCollectionLocationId((current) =>
+          current === "__studio__" || locations.some((location) => location.id === current)
+            ? current
+            : "__studio__"
+        )
+      }
+    } catch (error) {
+      console.error("Error fetching provider payment context:", error)
+    } finally {
+      setProviderLoading(false)
+    }
+  }
 
   const fetchStripeStatus = async () => {
     try {
@@ -236,6 +408,8 @@ export default function PaymentsPage() {
 
     setSubmittingCharge(true)
     try {
+      const chargeAttemptId = manualChargeAttemptId || window.crypto.randomUUID()
+      if (!manualChargeAttemptId) setManualChargeAttemptId(chargeAttemptId)
       const res = await fetch("/api/studio/stripe/charge", {
         method: "POST",
         headers: {
@@ -246,11 +420,22 @@ export default function PaymentsPage() {
           amount,
           description: manualDescription,
           mode: collectionMode,
+          locationId: selectedCollectionLocation?.id || null,
+          chargeAttemptId,
         }),
       })
 
       const data = await res.json()
       if (!res.ok) {
+        if (
+          data.code === "PROVIDER_MANUAL_CHARGE_TERMINAL_FAILED" ||
+          data.code === "PROVIDER_MANUAL_CHARGE_CANCELED" ||
+          data.code === "SAVED_METHOD_AUTHORITY_MISSING" ||
+          data.code === "SAVED_METHOD_AUTHORITY_AMBIGUOUS" ||
+          data.code === "SAVED_METHOD_UNSUPPORTED"
+        ) {
+          setManualChargeAttemptId("")
+        }
         setChargeFeedback(data.error || "Failed to create charge.")
         setSubmittingCharge(false)
         return
@@ -263,6 +448,7 @@ export default function PaymentsPage() {
       }
       setManualAmount("")
       setManualDescription("")
+      setManualChargeAttemptId("")
     } catch (error) {
       console.error("Error creating charge:", error)
       setChargeFeedback("Failed to create charge.")
@@ -324,22 +510,38 @@ export default function PaymentsPage() {
     }
   }
 
-  const membershipBillingAlert = membershipBillingActionCount > 0 ? (
+  const membershipBillingAlert =
+    membershipBillingActionCount > 0 || membershipBillingBacklog.total > 0 ? (
     <div className="mb-6 flex flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-2">
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
         <p>
-          <strong>{membershipBillingActionCount} membership billing action{membershipBillingActionCount === 1 ? "" : "s"} require review.</strong>{" "}
-          Automatic retries have stopped for these members.
+          <strong>Membership billing needs attention.</strong>{" "}
+          {membershipBillingActionCount > 0
+            ? `${membershipBillingActionCount} recorded billing attempt${membershipBillingActionCount === 1 ? "" : "s"} require action. `
+            : ""}
+          {membershipBillingBacklog.total > 0
+            ? `${membershipBillingBacklog.total} subscription${membershipBillingBacklog.total === 1 ? "" : "s"} appear in the separate overdue/backlog scan; these counts can overlap. `
+            : ""}
+          {membershipBillingBacklog.agedBeyondWindow > 0
+            ? `${membershipBillingBacklog.agedBeyondWindow} are too old for an automatic catch-up charge. `
+            : ""}
+          {membershipBillingBacklog.rolloutExcluded > 0
+            ? `${membershipBillingBacklog.rolloutExcluded} are outside the enabled billing rollout. `
+            : ""}
+          {membershipBillingBacklog.truncated
+            ? `The scan reached its ${membershipBillingBacklog.scanLimitPerSource}-record per-source limit, so backlog totals are minimums. `
+            : ""}
+          Review these before collecting money or granting new credits.
         </p>
       </div>
       <Button variant="outline" size="sm" asChild>
-        <Link href="/api/studio/membership-billing-attempts?format=csv">Export audit CSV</Link>
+        <Link href="/api/studio/membership-billing-attempts?format=csv">Export recorded attempts</Link>
       </Button>
     </div>
   ) : null
 
-  if (loading) {
+  if (loading || providerLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
@@ -348,7 +550,7 @@ export default function PaymentsPage() {
   }
 
   // Not configured
-  if (stripeStatus?.configured === false) {
+  if (stripeStatus?.configured === false && !hasProviderPaymentAccount) {
     return (
       <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
         <div className="mb-8">
@@ -458,7 +660,7 @@ export default function PaymentsPage() {
   }
 
   // Onboarding incomplete
-  if (!selectedAccountReady) {
+  if (!selectedAccountReady && !hasProviderPaymentAccount) {
     return (
       <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
         <div className="mb-8">
@@ -547,12 +749,20 @@ export default function PaymentsPage() {
         <div className="flex items-center gap-3">
           <Badge className="bg-emerald-100 text-emerald-700">
             <CheckCircle className="h-3 w-3 mr-1" />
-            Connected
+            {hasProviderPaymentAccount
+              ? `${activeProviderAccounts.length} active provider account${activeProviderAccounts.length === 1 ? "" : "s"}`
+              : "Stripe connected"}
           </Badge>
           <Button 
             variant="outline" 
             size="sm"
-            onClick={() => router.push("/studio/settings")}
+            onClick={() =>
+              router.push(
+                hasProviderPaymentAccount
+                  ? "/studio/settings/payment-providers"
+                  : "/studio/settings"
+              )
+            }
           >
             <Settings className="h-4 w-4 mr-2" />
             Settings
@@ -562,7 +772,7 @@ export default function PaymentsPage() {
 
       {membershipBillingAlert}
 
-      <Card className="mb-6 border-0 shadow-sm">
+      {selectedAccountReady && <Card className="mb-6 border-0 shadow-sm">
         <CardContent className="p-4 sm:p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
@@ -609,43 +819,83 @@ export default function PaymentsPage() {
             )}
           </div>
         </CardContent>
-      </Card>
+      </Card>}
+
+      {hasProviderPaymentAccount && (
+        <Card className="mb-6 border-0 shadow-sm">
+          <CardContent className="p-4 sm:p-5">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div>
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <p className="font-semibold text-gray-900">Server-routed payment accounts</p>
+                  <Badge className="bg-emerald-100 text-emerald-700">
+                    <CheckCircle className="mr-1 h-3 w-3" />
+                    Active
+                  </Badge>
+                </div>
+                <p className="max-w-3xl text-sm text-gray-600">
+                  The server chooses the processor account from the payment location below. Saved cards stay with the account where the client originally saved them and are never copied to a replacement provider.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {activeProviderAccounts.map((account) => (
+                    <Badge key={account.id} variant="outline">
+                      {providerName(account.provider)} · {account.label} · {account.environment.toLowerCase()}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => router.push("/studio/settings/payment-providers")}
+              >
+                <Settings className="mr-2 h-4 w-4" />
+                Manage routes
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Tabs */}
       <div className="mb-6 flex gap-2 overflow-x-auto whitespace-nowrap">
-        <button
-          onClick={() => setActiveTab("overview")}
-          className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            activeTab === "overview" 
-              ? "bg-violet-600 text-white" 
-              : "bg-white text-gray-600 hover:bg-gray-100"
-          }`}
-        >
-          <Wallet className="h-4 w-4 inline mr-2" />
-          Overview
-        </button>
-        <button
-          onClick={() => setActiveTab("payments")}
-          className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            activeTab === "payments" 
-              ? "bg-violet-600 text-white" 
-              : "bg-white text-gray-600 hover:bg-gray-100"
-          }`}
-        >
-          <CreditCard className="h-4 w-4 inline mr-2" />
-          Payments
-        </button>
-        <button
-          onClick={() => setActiveTab("payouts")}
-          className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            activeTab === "payouts" 
-              ? "bg-violet-600 text-white" 
-              : "bg-white text-gray-600 hover:bg-gray-100"
-          }`}
-        >
-          <Banknote className="h-4 w-4 inline mr-2" />
-          Payouts
-        </button>
+        {selectedAccountReady && (
+          <>
+            <button
+              onClick={() => setActiveTab("overview")}
+              className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                activeTab === "overview"
+                  ? "bg-violet-600 text-white"
+                  : "bg-white text-gray-600 hover:bg-gray-100"
+              }`}
+            >
+              <Wallet className="h-4 w-4 inline mr-2" />
+              Overview
+            </button>
+            <button
+              onClick={() => setActiveTab("payments")}
+              className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                activeTab === "payments"
+                  ? "bg-violet-600 text-white"
+                  : "bg-white text-gray-600 hover:bg-gray-100"
+              }`}
+            >
+              <CreditCard className="h-4 w-4 inline mr-2" />
+              Payments
+            </button>
+            <button
+              onClick={() => setActiveTab("payouts")}
+              className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                activeTab === "payouts"
+                  ? "bg-violet-600 text-white"
+                  : "bg-white text-gray-600 hover:bg-gray-100"
+              }`}
+            >
+              <Banknote className="h-4 w-4 inline mr-2" />
+              Payouts
+            </button>
+          </>
+        )}
         <button
           onClick={() => setActiveTab("collection")}
           className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -659,19 +909,210 @@ export default function PaymentsPage() {
         </button>
       </div>
 
-      {stripeConnectInstance ? (
+      {activeTab === "collection" ? (
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+          <Card className="border-0 shadow-sm">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <ArrowRightLeft className="h-5 w-5 text-gray-400" />
+                Charge a client account
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="client-search">Find client</Label>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                  <Input
+                    id="client-search"
+                    value={clientSearch}
+                    onChange={(event) => setClientSearch(event.target.value)}
+                    placeholder="Search by client name or email"
+                    className="pl-9"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="client-picker">Client</Label>
+                <select
+                  id="client-picker"
+                  value={selectedClientId}
+                  onChange={(event) => setSelectedClientId(event.target.value)}
+                  className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">Select a client</option>
+                  {clients.map((client) => (
+                    <option key={client.id} value={client.id}>
+                      {client.firstName} {client.lastName} • {client.email}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="collection-location">Payment location</Label>
+                  <select
+                    id="collection-location"
+                    value={selectedCollectionLocationId}
+                    onChange={(event) => setSelectedCollectionLocationId(event.target.value)}
+                    className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="__studio__">Studio default</option>
+                    {studioLocations.map((location) => (
+                      <option key={location.id} value={location.id}>
+                        {location.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="collection-mode">Collection mode</Label>
+                  <select
+                    id="collection-mode"
+                    value={collectionMode}
+                    onChange={(event) =>
+                      setCollectionMode(
+                        event.target.value as "CARD_ON_FILE" | "TAP_TO_PAY"
+                      )
+                    }
+                    className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="CARD_ON_FILE">Charge saved payment method</option>
+                    <option value="TAP_TO_PAY">Card present / in person</option>
+                  </select>
+                </div>
+              </div>
+
+              <div
+                className={`rounded-lg border px-3 py-3 text-sm ${
+                  selectedProviderRoute
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-amber-200 bg-amber-50 text-amber-900"
+                }`}
+              >
+                {selectedProviderRoute ? (
+                  <>
+                    The server will use {providerName(selectedProviderRoute.providerAccount.provider)} account “{selectedProviderRoute.providerAccount.label}” for {selectedCollectionLocation?.name || "the studio default"} ({selectedProviderRoute.currency.toUpperCase()}, {selectedProviderRoute.environment.toLowerCase()}).
+                  </>
+                ) : hasProviderPaymentAccount ? (
+                  <>
+                    No active {collectionMode === "CARD_ON_FILE" ? "saved-card" : "card-present"} route is shown for {selectedCollectionLocation?.name || "the studio default"}. The server will use a legacy Stripe route only when this exact scope has no provider route; otherwise it stops safely.
+                  </>
+                ) : (
+                  <>
+                    This uses the existing Stripe account assigned to {selectedCollectionLocation?.name || "the studio default"}.
+                  </>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="charge-amount">Amount</Label>
+                  <Input
+                    id="charge-amount"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={manualAmount}
+                    onChange={(event) => setManualAmount(event.target.value)}
+                    placeholder="49.00"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="charge-description">Description</Label>
+                  <Input
+                    id="charge-description"
+                    value={manualDescription}
+                    onChange={(event) => setManualDescription(event.target.value)}
+                    placeholder="Matcha order, socks, or custom sale"
+                  />
+                </div>
+              </div>
+
+              {collectionMode === "CARD_ON_FILE" && hasProviderPaymentAccount && (
+                <p className="text-sm text-gray-600">
+                  The client must have an active saved payment method and consent on this exact provider account. A card saved with another processor or location account will not be reused.
+                </p>
+              )}
+
+              {chargeFeedback && (
+                <div className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-800">
+                  {chargeFeedback}
+                </div>
+              )}
+
+              <Button
+                onClick={handleCreateCharge}
+                disabled={submittingCharge || isDemoSession}
+                className="bg-violet-600 hover:bg-violet-700"
+              >
+                {submittingCharge ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <CreditCard className="mr-2 h-4 w-4" />
+                )}
+                {collectionMode === "TAP_TO_PAY"
+                  ? "Start in-person collection"
+                  : "Charge client account"}
+              </Button>
+            </CardContent>
+          </Card>
+
+          <div className="space-y-6">
+            <Card className="border-0 shadow-sm">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Wallet className="h-5 w-5 text-gray-400" />
+                  How routing works
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm text-gray-600">
+                <p>Choose the location first. The server pins the matching processor account and credentials before it asks the provider to collect money.</p>
+                <p>If the result is uncertain, CURRENT records it for review and will not silently send the same attempt to another provider.</p>
+                <p>Card-present routes require a verified terminal handoff. This screen stops safely when that handoff is not available.</p>
+              </CardContent>
+            </Card>
+
+            <Card className="border-0 shadow-sm">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <UserRound className="h-5 w-5 text-gray-400" />
+                  Clients
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {clients.slice(0, 5).map((client) => (
+                  <div key={client.id} className="rounded-xl border bg-white p-3">
+                    <p className="font-medium text-gray-900">
+                      {client.firstName} {client.lastName}
+                    </p>
+                    <p className="text-sm text-gray-500">{client.email}</p>
+                    <p className="mt-1 text-xs text-gray-500">
+                      {hasProviderPaymentAccount
+                        ? "The server checks for a saved method on the selected provider account."
+                        : client.stripeCustomerId
+                          ? "Legacy Stripe customer profile is available."
+                          : "No legacy Stripe customer profile yet."}
+                    </p>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      ) : stripeConnectInstance ? (
         <ConnectComponentsProvider connectInstance={stripeConnectInstance}>
-          {/* Notification Banner */}
           <div className="mb-6">
             <ConnectNotificationBanner />
           </div>
 
           {activeTab === "overview" && (
             <div className="space-y-6">
-              {/* Balance */}
               <Card className="border-0 shadow-sm">
                 <CardHeader>
-                  <CardTitle className="text-lg flex items-center gap-2">
+                  <CardTitle className="flex items-center gap-2 text-lg">
                     <Wallet className="h-5 w-5 text-gray-400" />
                     Balance
                   </CardTitle>
@@ -680,11 +1121,9 @@ export default function PaymentsPage() {
                   <ConnectBalances />
                 </CardContent>
               </Card>
-
-              {/* Recent Payments */}
               <Card className="border-0 shadow-sm">
                 <CardHeader>
-                  <CardTitle className="text-lg flex items-center gap-2">
+                  <CardTitle className="flex items-center gap-2 text-lg">
                     <CreditCard className="h-5 w-5 text-gray-400" />
                     Recent Payments
                   </CardTitle>
@@ -699,7 +1138,7 @@ export default function PaymentsPage() {
           {activeTab === "payments" && (
             <Card className="border-0 shadow-sm">
               <CardHeader>
-                <CardTitle className="text-lg flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2 text-lg">
                   <CreditCard className="h-5 w-5 text-gray-400" />
                   All Payments
                 </CardTitle>
@@ -713,7 +1152,7 @@ export default function PaymentsPage() {
           {activeTab === "payouts" && (
             <Card className="border-0 shadow-sm">
               <CardHeader>
-                <CardTitle className="text-lg flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2 text-lg">
                   <Banknote className="h-5 w-5 text-gray-400" />
                   Payouts
                 </CardTitle>
@@ -723,165 +1162,13 @@ export default function PaymentsPage() {
               </CardContent>
             </Card>
           )}
-
-          {activeTab === "collection" && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-                <Card className="border-0 shadow-sm">
-                  <CardHeader>
-                    <CardTitle className="text-lg flex items-center gap-2">
-                      <ArrowRightLeft className="h-5 w-5 text-gray-400" />
-                      Charge a client account
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="client-search">Find client</Label>
-                      <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                        <Input
-                          id="client-search"
-                          value={clientSearch}
-                          onChange={(event) => setClientSearch(event.target.value)}
-                          placeholder="Search by client name or email"
-                          className="pl-9"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="client-picker">Client</Label>
-                      <select
-                        id="client-picker"
-                        value={selectedClientId}
-                        onChange={(event) => setSelectedClientId(event.target.value)}
-                        className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
-                      >
-                        <option value="">Select a client</option>
-                        {clients.map((client) => (
-                          <option key={client.id} value={client.id}>
-                            {client.firstName} {client.lastName} • {client.email}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                      <div className="space-y-2">
-                        <Label htmlFor="charge-amount">Amount</Label>
-                        <Input
-                          id="charge-amount"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={manualAmount}
-                          onChange={(event) => setManualAmount(event.target.value)}
-                          placeholder="49.00"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="collection-mode">Collection mode</Label>
-                        <select
-                          id="collection-mode"
-                          value={collectionMode}
-                          onChange={(event) => setCollectionMode(event.target.value as "CARD_ON_FILE" | "TAP_TO_PAY")}
-                          className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
-                        >
-                          <option value="CARD_ON_FILE">Charge by phone / card on file</option>
-                          <option value="TAP_TO_PAY">Create in-person collection</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="charge-description">Description</Label>
-                      <Input
-                        id="charge-description"
-                        value={manualDescription}
-                        onChange={(event) => setManualDescription(event.target.value)}
-                        placeholder="Matcha order, socks, reformer add-on, or custom sale"
-                      />
-                    </div>
-
-                    {chargeFeedback && (
-                      <div className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-800">
-                        {chargeFeedback}
-                      </div>
-                    )}
-
-                    <Button
-                      onClick={handleCreateCharge}
-                      disabled={submittingCharge || isDemoSession}
-                      className="bg-violet-600 hover:bg-violet-700"
-                    >
-                      {submittingCharge ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CreditCard className="h-4 w-4 mr-2" />}
-                      {collectionMode === "TAP_TO_PAY" ? "Create collection record" : "Charge client account"}
-                    </Button>
-                  </CardContent>
-                </Card>
-
-                <div className="space-y-6">
-                  <Card className="border-0 shadow-sm">
-                    <CardHeader>
-                      <CardTitle className="text-lg flex items-center gap-2">
-                        <Wallet className="h-5 w-5 text-gray-400" />
-                        Payment channels
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <div className="rounded-xl border bg-gray-50 p-4">
-                        <p className="font-medium text-gray-900">Customer purchase in app</p>
-                        <p className="text-sm text-gray-500 mt-1">
-                          Clients can already complete purchases online through booking checkout and store surfaces.
-                        </p>
-                      </div>
-                      <div className="rounded-xl border bg-gray-50 p-4">
-                        <p className="font-medium text-gray-900">Instructor charge to client account</p>
-                        <p className="text-sm text-gray-500 mt-1">
-                          Use a saved payment method to charge add-ons, drinks, merchandise, or in-studio sales without leaving the dashboard.
-                        </p>
-                      </div>
-                      <div className="rounded-xl border bg-gray-50 p-4">
-                        <p className="font-medium text-gray-900">Instructor in-person collection</p>
-                        <p className="text-sm text-gray-500 mt-1">
-                          Create a pending in-person payment record and carry its reference into the mobile collection flow.
-                        </p>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  <Card className="border-0 shadow-sm">
-                    <CardHeader>
-                      <CardTitle className="text-lg flex items-center gap-2">
-                        <UserRound className="h-5 w-5 text-gray-400" />
-                        Ready for manual collection
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      {clients.slice(0, 5).map((client) => (
-                        <div key={client.id} className="rounded-xl border bg-white p-3">
-                          <p className="font-medium text-gray-900">
-                            {client.firstName} {client.lastName}
-                          </p>
-                          <p className="text-sm text-gray-500">{client.email}</p>
-                          <p className="text-xs text-gray-500 mt-1">
-                            {client.stripeCustomerId
-                              ? "Legacy Stripe profile available; connected accounts use account-specific customer records"
-                              : "Will create Stripe customer on first charge"}
-                          </p>
-                        </div>
-                      ))}
-                    </CardContent>
-                  </Card>
-                </div>
-              </div>
-            </div>
-          )}
         </ConnectComponentsProvider>
       ) : (
-        <div className="flex items-center justify-center py-12">
-          <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
-        </div>
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6 text-sm text-gray-600">
+            Stripe account reporting is unavailable. Manual collection remains available from the Collection Modes tab.
+          </CardContent>
+        </Card>
       )}
     </div>
   )

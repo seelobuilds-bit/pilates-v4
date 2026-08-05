@@ -30,8 +30,31 @@ import {
 import { revokeUnusedCreditsForFullyRefundedPayment } from "./location-scoped-credits"
 import { finalizeFullyRefundedMembershipLifecycleForPayment } from "./refunded-membership-reservation-cleanup"
 import { revokeVaultAccessForFullyRefundedPayment } from "./vault-subscription-safety"
+import {
+  buildProviderIdempotencyKey,
+  fingerprintPaymentOperation,
+} from "./payments/payment-operations"
+import type {
+  PaymentProviderName,
+  ProviderRefundResult,
+} from "./payments/provider-types"
+import {
+  assessProviderNeutralPartialRefund,
+  assertProviderRefundResultIdentity,
+  bookingCancellationRefundOperationConflict,
+  normalizeProviderRefundWebhookStatus,
+} from "./payments/provider-refund-safety"
+import {
+  assertProviderRefundWebhookPayloadIdentity,
+  extractProviderRefundExactReferences,
+  matchProviderRefundWebhookAttempt,
+} from "./payments/provider-refund-reconciliation"
+import { storeOrderRefundUpdate } from "./payments/provider-store-refund"
+import { finalizeStoreOrderFullRefund } from "./payments/provider-store-order"
 
 export const PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION = "BOOKING_CANCELLATION" as const
+export const PROVIDER_BOOKING_REFUND_FINALIZATION_PENDING =
+  "PROVIDER_BOOKING_REFUND_FINALIZATION_PENDING" as const
 export const PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK =
   "BOOKING_CONFIRMATION_ROLLBACK" as const
 export const PAYMENT_REFUND_SOURCE_STRIPE_EXTERNAL = "STRIPE_EXTERNAL" as const
@@ -554,7 +577,28 @@ function deriveRefundAggregateForPayment(
   refunds: PaymentRefund[],
   options: { excludeLegacyBaseline?: boolean } = {}
 ) {
-  assertRefundLedgerRowsMatchPayment(payment, refunds)
+  const providerPayment = payment as PaymentWithRefundFields & {
+    provider?: string | null
+    providerAccountId?: string | null
+  }
+  if (providerPayment.provider && providerPayment.providerAccountId) {
+    const currency = requirePaymentCurrency(payment.currency)
+    for (const refund of refunds) {
+      if (
+        refund.paymentId !== payment.id ||
+        refund.studioId !== payment.studioId ||
+        refund.currency !== currency ||
+        refund.provider !== providerPayment.provider ||
+        refund.providerAccountId !== providerPayment.providerAccountId
+      ) {
+        throw new StripeRefundInvariantError(
+          "Provider refund ledger scope, studio, or currency does not match its payment"
+        )
+      }
+    }
+  } else {
+    assertRefundLedgerRowsMatchPayment(payment, refunds)
+  }
   const aggregateRows = options.excludeLegacyBaseline
     ? refunds.filter((refund) => refund.source !== PAYMENT_REFUND_SOURCE_LEGACY_BASELINE)
     : refunds
@@ -608,6 +652,14 @@ async function recomputePaymentRefundCompatibility(
 
   const nextStatus =
     aggregate.succeededAmountMinor > 0 ? aggregate.paymentStatus : payment.status
+
+  const storeRefundUpdate = storeOrderRefundUpdate(aggregate.paymentStatus)
+  if (storeRefundUpdate) {
+    await finalizeStoreOrderFullRefund(tx, {
+      paymentId: payment.id,
+      paymentStatus: "REFUNDED",
+    })
+  }
 
   // A fully returned purchase cannot continue supplying spendable pack or
   // membership credits. Revoke unused linked credits in the same locked
@@ -917,6 +969,236 @@ function assertExistingOperationMatches(
   }
 }
 
+async function reserveProviderNeutralRefundAttemptCore(
+  tx: Prisma.TransactionClient,
+  input: NormalizedPaymentRefundRequestInput,
+  payment: Payment
+) {
+  if (
+    !payment.provider ||
+    !payment.providerAccountId ||
+    !payment.providerTransactionId
+  ) {
+    throw new StripeRefundInvariantError(
+      "Provider-neutral payment identity is incomplete"
+    )
+  }
+  const paymentAmountMinor = requirePaymentAmountMinor(
+    payment.amountMinor ?? payment.amount
+  )
+  const currency = requirePaymentCurrency(payment.currency)
+  if (input.amountMinor > paymentAmountMinor) {
+    throw new StripeRefundInvariantError("Refund amount exceeds the payment amount")
+  }
+  if (input.source === PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION && !input.bookingId) {
+    throw new StripeRefundInvariantError("Booking cancellation refunds require a bookingId")
+  }
+  let bookingCashAllocationMinor: number | null = null
+  if (input.bookingId) {
+    const booking = await tx.booking.findUnique({
+      where: { id: input.bookingId },
+      select: {
+        id: true,
+        paymentId: true,
+        studioId: true,
+        cashPaidAmountMinor: true,
+      },
+    })
+    if (
+      !booking ||
+      booking.paymentId !== payment.id ||
+      booking.studioId !== payment.studioId
+    ) {
+      throw new StripeRefundInvariantError(
+        "Refund booking does not belong to the payment and studio"
+      )
+    }
+    bookingCashAllocationMinor = booking.cashPaidAmountMinor
+  }
+
+  const refunds = await tx.paymentRefund.findMany({
+    where: { paymentId: payment.id },
+    orderBy: [{ attemptNumber: "asc" }, { createdAt: "asc" }],
+  })
+  for (const refund of refunds) {
+    if (
+      refund.provider !== payment.provider ||
+      refund.providerAccountId !== payment.providerAccountId ||
+      refund.currency !== currency ||
+      refund.studioId !== payment.studioId
+    ) {
+      throw new StripeRefundInvariantError(
+        "Provider refund ledger scope, studio, or currency does not match its payment"
+      )
+    }
+  }
+  if (
+    bookingCancellationRefundOperationConflict({
+      source: input.source,
+      bookingId: input.bookingId,
+      operationKey: input.operationKey,
+      priorAttempts: refunds,
+    })
+  ) {
+    throw new StripeRefundInvariantError(
+      "The booking cancellation refund policy was already fixed by its first attempt"
+    )
+  }
+  const operationAttempts = refunds.filter(
+    (refund) => refund.operationKey === input.operationKey
+  )
+  for (const priorAttempt of operationAttempts) {
+    assertExistingOperationMatches(priorAttempt, {
+      ...input,
+      studioId: payment.studioId,
+    })
+  }
+  const succeeded = operationAttempts.find(
+    (refund) => refund.status === "SUCCEEDED"
+  )
+  if (succeeded) {
+    const aggregate = await recomputePaymentRefundCompatibility(tx, payment.id)
+    return {
+      disposition: "EXISTING" as const,
+      payment,
+      attempt: succeeded,
+      aggregate,
+    }
+  }
+  const inFlight = [...operationAttempts]
+    .reverse()
+    .find((refund) => IN_FLIGHT_REFUND_STATUSES.has(refund.status))
+  if (inFlight) {
+    const aggregate = await recomputePaymentRefundCompatibility(tx, payment.id)
+    return {
+      disposition: "IN_FLIGHT" as const,
+      payment,
+      attempt: inFlight,
+      aggregate,
+    }
+  }
+  const aggregate = derivePaymentRefundAggregate(
+    paymentAmountMinor,
+    refunds.map((refund) => ({
+      operationKey: refund.operationKey,
+      attemptNumber: refund.attemptNumber,
+      amountMinor: refund.amountMinor,
+      status: refund.status,
+    }))
+  )
+  assertPaymentRefundCapacity(aggregate, input.amountMinor)
+  const isPartialAfterRequest =
+    aggregate.succeededAmountMinor +
+      aggregate.inFlightAmountMinor +
+      input.amountMinor <
+    paymentAmountMinor
+  const linkedCreditGrants = isPartialAfterRequest
+    ? await tx.clientCreditGrant.count({
+      where: {
+        paymentId: payment.id,
+        status: { in: ["ACTIVE", "USED", "EXPIRED"] },
+      },
+    })
+    : 0
+  const entitlementDecision = assessProviderNeutralPartialRefund({
+    paymentAmountMinor,
+    succeededAmountMinor: aggregate.succeededAmountMinor,
+    inFlightAmountMinor: aggregate.inFlightAmountMinor,
+    requestedAmountMinor: input.amountMinor,
+    linkedCreditGrantCount: linkedCreditGrants,
+    bookingId: input.bookingId,
+    bookingCashAllocationMinor,
+  })
+  if (!entitlementDecision.allowed) {
+    throw new StripeRefundInvariantError(
+      entitlementDecision.reason === "CREDIT_ENTITLEMENT_ALLOCATION_REQUIRED"
+        ? "Partial refunds of credit-bearing payments require an explicit booking cash allocation or manual entitlement review"
+        : "Partial booking refund does not match its immutable cash allocation"
+    )
+  }
+
+  const credential = await tx.paymentProviderCredentialVersion.findFirst({
+    where: {
+      providerAccountId: payment.providerAccountId,
+      status: "ACTIVE",
+      validFrom: { lte: new Date() },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+    },
+    orderBy: { version: "desc" },
+    select: { id: true },
+  })
+  if (!credential) {
+    throw new StripeRefundInvariantError(
+      "Original provider account credential is unavailable for refund"
+    )
+  }
+  const attemptNumber =
+    operationAttempts.reduce(
+      (maximum, attempt) => Math.max(maximum, attempt.attemptNumber),
+      0
+    ) + 1
+  const providerOperationKey = `refund:${payment.id}:${input.operationKey}:${attemptNumber}`
+  const providerIdempotencyKey = buildProviderIdempotencyKey(providerOperationKey)
+  const requestFingerprint = fingerprintPaymentOperation({
+    paymentId: payment.id,
+    providerAccountId: payment.providerAccountId,
+    providerTransactionId: payment.providerTransactionId,
+    amountMinor: input.amountMinor,
+    currency,
+    operationKey: input.operationKey,
+    attemptNumber,
+  })
+  const attempt = await tx.paymentRefund.create({
+    data: {
+      paymentId: payment.id,
+      studioId: payment.studioId,
+      bookingId: input.bookingId,
+      operationKey: input.operationKey,
+      attemptNumber,
+      // Legacy columns remain required during the additive migration. These
+      // values are local compatibility keys and never select a Stripe runtime.
+      stripeIdempotencyKey: `provider:${providerIdempotencyKey}`,
+      stripeProcessor: "PROVIDER_NEUTRAL",
+      stripeAccountScopeId: payment.providerAccountId,
+      provider: payment.provider,
+      providerAccountId: payment.providerAccountId,
+      providerIdempotencyKey,
+      amountMinor: input.amountMinor,
+      currency,
+      source: input.source,
+      reason: input.reason,
+      status: "REQUESTING",
+    },
+  })
+  await tx.paymentOperation.create({
+    data: {
+      providerAccountId: payment.providerAccountId,
+      credentialVersionId: credential.id,
+      studioId: payment.studioId,
+      refundId: attempt.id,
+      operationKey: providerOperationKey,
+      type: "CREATE_REFUND",
+      status: "RESERVED",
+      requestFingerprint,
+      idempotencyKey: providerIdempotencyKey,
+      amountMinor: input.amountMinor,
+      currency,
+      requestMetadata: {
+        paymentId: payment.id,
+        bookingId: input.bookingId,
+        source: input.source,
+      },
+    },
+  })
+  const nextAggregate = await recomputePaymentRefundCompatibility(tx, payment.id)
+  return {
+    disposition: "CREATE" as const,
+    payment,
+    attempt,
+    aggregate: nextAggregate,
+  }
+}
+
 async function reservePaymentRefundAttemptCore(
   tx: Prisma.TransactionClient,
   input: NormalizedPaymentRefundRequestInput
@@ -924,6 +1206,10 @@ async function reservePaymentRefundAttemptCore(
     await lockPayment(tx, input.paymentId)
     const payment = await tx.payment.findUnique({ where: { id: input.paymentId } })
     if (!payment) throw new StripeRefundInvariantError("Payment not found")
+
+    if (payment.provider && payment.providerAccountId) {
+      return reserveProviderNeutralRefundAttemptCore(tx, input, payment)
+    }
 
     const paymentAmountMinor = requirePaymentAmountMinor(payment.amount)
     const currency = requirePaymentCurrency(payment.currency)
@@ -961,20 +1247,17 @@ async function reservePaymentRefundAttemptCore(
     refunds = await ensureLegacyRefundBaseline(tx, payment, refunds)
     assertRefundLedgerRowsMatchPayment(payment, refunds)
 
-    if (input.source === PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION) {
-      const priorBookingCancellation = refunds.find(
-        (refund) =>
-          refund.source === PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION &&
-          refund.bookingId === input.bookingId
+    if (
+      bookingCancellationRefundOperationConflict({
+        source: input.source,
+        bookingId: input.bookingId,
+        operationKey: input.operationKey,
+        priorAttempts: refunds,
+      })
+    ) {
+      throw new StripeRefundInvariantError(
+        "The booking cancellation refund policy was already fixed by its first attempt"
       )
-      if (
-        priorBookingCancellation &&
-        priorBookingCancellation.operationKey !== input.operationKey
-      ) {
-        throw new StripeRefundInvariantError(
-          "The booking cancellation refund policy was already fixed by its first attempt"
-        )
-      }
     }
 
     const operationAttempts = refunds.filter(
@@ -1230,7 +1513,8 @@ async function recordStripeRefundRequestError(
 }
 
 async function loadPaymentRefundServiceResult(
-  attemptId: string
+  attemptId: string,
+  options: { finalizeLifecycle?: boolean } = {}
 ): Promise<PaymentRefundServiceResult> {
   const result = await db.$transaction(async (tx) => {
     const initial = await tx.paymentRefund.findUnique({ where: { id: attemptId } })
@@ -1241,10 +1525,686 @@ async function loadPaymentRefundServiceResult(
     const aggregate = await recomputePaymentRefundCompatibility(tx, attempt.paymentId)
     return { attempt, aggregate, paymentId: attempt.paymentId }
   })
-  if (result.aggregate.paymentStatus === "REFUNDED") {
+  if (
+    options.finalizeLifecycle !== false &&
+    result.aggregate.paymentStatus === "REFUNDED"
+  ) {
     await finalizeFullyRefundedMembershipLifecycleForPayment(result.paymentId)
   }
   return result
+}
+
+function providerRefundStatuses(result: ProviderRefundResult) {
+  switch (result.status) {
+    case "SUCCEEDED":
+      return {
+        refund: "SUCCEEDED" as const,
+        operation: "SUCCEEDED" as const,
+      }
+    case "FAILED":
+      return {
+        refund: "FAILED" as const,
+        operation: "TERMINAL_FAILED" as const,
+      }
+    case "CANCELED":
+      return {
+        refund: "CANCELED" as const,
+        operation: "CANCELED" as const,
+      }
+    case "PROCESSING":
+      return {
+        refund: "PENDING" as const,
+        operation: "IN_PROGRESS" as const,
+      }
+  }
+}
+
+export async function reconcileProviderNeutralRefundResult(
+  attemptId: string,
+  result: ProviderRefundResult,
+  event?: {
+    id: string
+    createdAt: Date
+  }
+): Promise<PaymentRefundServiceResult> {
+  const reconciled = await db.$transaction(async (tx) => {
+    const seed = await tx.paymentRefund.findUnique({ where: { id: attemptId } })
+    if (!seed) throw new StripeRefundInvariantError("Provider refund attempt not found")
+    await lockPayment(tx, seed.paymentId)
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "PaymentOperation" WHERE "refundId" = ${seed.id} FOR UPDATE`
+    )
+    const [attempt, payment, operation] = await Promise.all([
+      tx.paymentRefund.findUnique({ where: { id: seed.id } }),
+      tx.payment.findUnique({
+        where: { id: seed.paymentId },
+        include: {
+          providerAccount: {
+            select: { id: true, provider: true, externalMerchantAccountId: true },
+          },
+        },
+      }),
+      tx.paymentOperation.findFirst({
+        where: { refundId: seed.id, type: "CREATE_REFUND" },
+      }),
+    ])
+    if (!attempt || !payment?.providerAccount || !operation) {
+      throw new StripeRefundInvariantError("Provider refund state is incomplete")
+    }
+    if (
+      attempt.provider !== payment.providerAccount.provider ||
+      attempt.providerAccountId !== payment.providerAccount.id
+    ) {
+      throw new StripeRefundInvariantError(
+        "Provider refund attempt does not match its payment account"
+      )
+    }
+    if (event) {
+      if (attempt.lastProviderEventId === event.id) {
+        const aggregate = await recomputePaymentRefundCompatibility(tx, payment.id)
+        return { attempt, aggregate, paymentId: payment.id }
+      }
+      if (
+        attempt.lastProviderEventCreatedAt &&
+        event.createdAt < attempt.lastProviderEventCreatedAt
+      ) {
+        const aggregate = await recomputePaymentRefundCompatibility(tx, payment.id)
+        return { attempt, aggregate, paymentId: payment.id }
+      }
+    }
+    assertProviderRefundResultIdentity({
+      result,
+      provider: payment.providerAccount.provider,
+      accountScopeId: payment.providerAccount.externalMerchantAccountId,
+      providerPaymentId: requireNonEmpty(
+        payment.providerTransactionId,
+        "providerTransactionId"
+      ),
+      amountMinor: attempt.amountMinor,
+      currency: attempt.currency,
+    })
+    if (
+      attempt.providerRefundId &&
+      attempt.providerRefundId !== result.providerRefundId
+    ) {
+      throw new StripeRefundInvariantError(
+        "Provider refund attempt is already pinned to another refund"
+      )
+    }
+    const statuses = providerRefundStatuses(result)
+    const currentIsTerminal =
+      attempt.status === "SUCCEEDED" ||
+      attempt.status === "FAILED" ||
+      attempt.status === "CANCELED"
+    const nextIsTerminal =
+      statuses.refund === "SUCCEEDED" ||
+      statuses.refund === "FAILED" ||
+      statuses.refund === "CANCELED"
+    if (currentIsTerminal && attempt.status !== statuses.refund) {
+      if (!nextIsTerminal) {
+        const aggregate = await recomputePaymentRefundCompatibility(tx, payment.id)
+        return { attempt, aggregate, paymentId: payment.id }
+      }
+      throw new StripeRefundInvariantError(
+        "Provider refund event conflicts with an existing terminal result"
+      )
+    }
+    const now = result.providerCreatedAt || new Date()
+    const bookingFinalizationQueuedAt = new Date()
+    const bookingFinalizationPending = Boolean(
+      statuses.refund === "SUCCEEDED" &&
+        attempt.source === PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION &&
+        attempt.bookingId
+    )
+    const updatedAttempt = await tx.paymentRefund.update({
+      where: { id: attempt.id },
+      data: {
+        providerRefundId: result.providerRefundId,
+        status: statuses.refund,
+        pendingReason:
+          statuses.refund === "PENDING" ? "provider_processing" : null,
+        failureReason:
+          statuses.refund === "FAILED"
+            ? result.failureMessage || result.failureCode || "provider_failed"
+            : null,
+        completedAt:
+          statuses.refund === "SUCCEEDED" ||
+          statuses.refund === "FAILED" ||
+          statuses.refund === "CANCELED"
+            ? now
+            : null,
+        lastProviderEventId: event?.id,
+        lastProviderEventCreatedAt: event?.createdAt,
+      },
+    })
+    await tx.paymentOperation.update({
+      where: { id: operation.id },
+      data: {
+        status: statuses.operation,
+        providerResourceId: result.providerRefundId,
+        completedAt:
+          statuses.operation === "SUCCEEDED" ||
+          statuses.operation === "TERMINAL_FAILED" ||
+          statuses.operation === "CANCELED"
+            ? now
+            : null,
+        nextRetryAt: bookingFinalizationPending
+          ? bookingFinalizationQueuedAt
+          : null,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        lastErrorCode: bookingFinalizationPending
+          ? PROVIDER_BOOKING_REFUND_FINALIZATION_PENDING
+          : result.failureCode || null,
+        lastErrorMessage: bookingFinalizationPending
+          ? "The provider refund succeeded and its exact booking cancellation is queued for local finalization."
+          : result.failureMessage || null,
+        responseMetadata: {
+          providerRefundId: result.providerRefundId,
+          providerPaymentId: result.providerPaymentId,
+          providerStatus: result.status,
+          amountMinor: result.amountMinor,
+          currency: result.currency,
+          ...(bookingFinalizationPending
+            ? {
+                bookingCancellationFinalization: {
+                  version: 1,
+                  status: "PENDING",
+                  queuedAt: bookingFinalizationQueuedAt.toISOString(),
+                },
+              }
+            : {}),
+        },
+        attempts:
+          operation.attemptCount > 0
+            ? {
+                update: {
+                  where: {
+                    operationId_attemptNumber: {
+                      operationId: operation.id,
+                      attemptNumber: operation.attemptCount,
+                    },
+                  },
+                  data: {
+                    status: statuses.operation,
+                    providerResourceId: result.providerRefundId,
+                    completedAt: now,
+                    errorCode: result.failureCode || null,
+                    errorMessage: result.failureMessage || null,
+                  },
+                },
+              }
+            : undefined,
+      },
+    })
+    const aggregate = await recomputePaymentRefundCompatibility(tx, payment.id)
+    return { attempt: updatedAttempt, aggregate, paymentId: payment.id }
+  })
+  if (reconciled.aggregate.paymentStatus === "REFUNDED") {
+    await finalizeFullyRefundedMembershipLifecycleForPayment(reconciled.paymentId)
+  }
+  return reconciled
+}
+
+/**
+ * Reconcile only refunds that Current reserved before contacting a provider.
+ * The webhook has already been cryptographically verified (or independently
+ * re-fetched by the adapter) and is scoped to the exact studio merchant
+ * account. Unknown/external refunds deliberately remain in manual review.
+ */
+export async function reconcileProviderNeutralRefundEvent(input: {
+  provider: PaymentProviderName
+  providerAccountId: string
+  providerRefundId: string
+  eventId: string
+  eventCreatedAt: Date
+  normalizedStatus: string
+  payload?: unknown
+}) {
+  const providerAccountId = requireNonEmpty(
+    input.providerAccountId,
+    "providerAccountId"
+  )
+  const providerRefundId = requireNonEmpty(
+    input.providerRefundId,
+    "providerRefundId"
+  )
+  const eventId = requireNonEmpty(input.eventId, "eventId")
+  if (
+    !(input.eventCreatedAt instanceof Date) ||
+    !Number.isFinite(input.eventCreatedAt.getTime())
+  ) {
+    throw new Error("REFUND_WEBHOOK_EVENT_TIME_INVALID")
+  }
+  const references = extractProviderRefundExactReferences(input.payload)
+  const referenceKeys = [
+    ...references.idempotencyKeys,
+    ...(input.provider === "ADYEN" ? references.providerReferences : []),
+  ]
+  const attempts = await db.paymentRefund.findMany({
+    where: {
+      providerAccountId,
+      OR: [
+        { providerRefundId },
+        ...(references.attemptIds.length > 0
+          ? [{ id: { in: [...references.attemptIds] } }]
+          : []),
+        ...(referenceKeys.length > 0
+          ? [
+              { providerIdempotencyKey: { in: referenceKeys } },
+              {
+                paymentOperations: {
+                  some: {
+                    type: "CREATE_REFUND" as const,
+                    idempotencyKey: { in: referenceKeys },
+                  },
+                },
+              },
+            ]
+          : []),
+      ],
+    },
+    include: {
+      payment: {
+        include: {
+          providerAccount: {
+            select: {
+              id: true,
+              provider: true,
+              externalMerchantAccountId: true,
+            },
+          },
+        },
+      },
+      paymentOperations: {
+        where: { type: "CREATE_REFUND" },
+        select: { id: true, idempotencyKey: true },
+      },
+    },
+    take: 4,
+  })
+  const match = matchProviderRefundWebhookAttempt(
+    attempts.map((attempt) => ({
+      refundAttemptId: attempt.id,
+      provider: attempt.provider || input.provider,
+      providerRefundId: attempt.providerRefundId,
+      idempotencyKey: attempt.providerIdempotencyKey,
+      operationIdempotencyKey:
+        attempt.paymentOperations[0]?.idempotencyKey || null,
+    })),
+    { providerRefundId, references }
+  )
+  if (match.kind === "NO_MATCH") {
+    throw new Error("REFUND_LEDGER_ENTRY_MISSING")
+  }
+  if (match.kind === "AMBIGUOUS") {
+    throw new Error("REFUND_WEBHOOK_REFERENCE_AMBIGUOUS")
+  }
+  if (match.kind === "IDENTITY_CONFLICT") {
+    throw new Error("REFUND_WEBHOOK_REFERENCE_CONFLICT")
+  }
+  const attempt = attempts.find(
+    (candidate) => candidate.id === match.candidate.refundAttemptId
+  )
+  if (!attempt) throw new Error("REFUND_LEDGER_ENTRY_MISSING")
+  const account = attempt.payment.providerAccount
+  if (
+    !account ||
+    account.id !== providerAccountId ||
+    account.provider !== input.provider ||
+    attempt.provider !== input.provider ||
+    attempt.providerAccountId !== providerAccountId
+  ) {
+    throw new Error("REFUND_ACCOUNT_SCOPE_MISMATCH")
+  }
+  const providerPaymentId = requireNonEmpty(
+    attempt.payment.providerTransactionId,
+    "providerTransactionId"
+  )
+  assertProviderRefundWebhookPayloadIdentity(input.payload, {
+    providerPaymentId,
+    amountMinor: attempt.amountMinor,
+    currency: attempt.currency,
+  })
+  return reconcileProviderNeutralRefundResult(
+    attempt.id,
+    {
+      provider: input.provider,
+      accountScopeId: account.externalMerchantAccountId,
+      providerRefundId,
+      providerPaymentId,
+      status: normalizeProviderRefundWebhookStatus(input.normalizedStatus),
+      amountMinor: attempt.amountMinor,
+      currency: attempt.currency,
+      providerCreatedAt: input.eventCreatedAt,
+      rawReference: { webhookEventId: eventId },
+    },
+    { id: eventId, createdAt: input.eventCreatedAt }
+  )
+}
+
+async function markProviderNeutralRefundOutcomeUnknown(input: {
+  attemptId: string
+  operationId: string
+}) {
+  await db.$transaction(async (tx) => {
+    const seed = await tx.paymentRefund.findUnique({
+      where: { id: input.attemptId },
+      select: { paymentId: true },
+    })
+    if (!seed) return
+
+    // Keep the same lock order as result reconciliation. A timeout and a
+    // webhook/API result can otherwise both read IN_PROGRESS and the timeout
+    // can overwrite the provider's newer durable truth after it commits.
+    await lockPayment(tx, seed.paymentId)
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "PaymentOperation" WHERE id = ${input.operationId} FOR UPDATE`
+    )
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "PaymentRefund" WHERE id = ${input.attemptId} FOR UPDATE`
+    )
+
+    const [attempt, operation] = await Promise.all([
+      tx.paymentRefund.findUnique({ where: { id: input.attemptId } }),
+      tx.paymentOperation.findUnique({ where: { id: input.operationId } }),
+    ])
+    if (
+      !attempt ||
+      !operation ||
+      attempt.paymentId !== seed.paymentId ||
+      operation.type !== "CREATE_REFUND" ||
+      operation.refundId !== attempt.id
+    ) {
+      return
+    }
+
+    // Only the exact pre-result state can become ambiguous. Any provider ID,
+    // pending/terminal refund result, or non-IN_PROGRESS operation is evidence
+    // that another path already recorded a more authoritative outcome.
+    if (
+      operation.status !== "IN_PROGRESS" ||
+      attempt.status !== "REQUESTING" ||
+      attempt.providerRefundId
+    ) {
+      return
+    }
+
+    await tx.paymentOperation.update({
+      where: { id: operation.id },
+      data: {
+        status: "OUTCOME_UNKNOWN",
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        lastErrorCode: "PROVIDER_REFUND_OUTCOME_UNKNOWN",
+        lastErrorMessage:
+          "The provider refund result is ambiguous and requires reconciliation.",
+        attempts:
+          operation.attemptCount > 0
+            ? {
+                update: {
+                  where: {
+                    operationId_attemptNumber: {
+                      operationId: operation.id,
+                      attemptNumber: operation.attemptCount,
+                    },
+                  },
+                  data: {
+                    status: "OUTCOME_UNKNOWN",
+                    completedAt: new Date(),
+                    errorCode: "PROVIDER_REFUND_OUTCOME_UNKNOWN",
+                    errorMessage:
+                      "The provider refund result is ambiguous and requires reconciliation.",
+                  },
+                },
+              }
+            : undefined,
+      },
+    })
+    await tx.paymentRefund.update({
+      where: { id: attempt.id },
+      data: {
+        status: "REQUESTING",
+        pendingReason: "provider_outcome_unknown",
+        failureReason: null,
+      },
+    })
+  })
+}
+
+async function recordProviderNeutralRefundPreWriteFailure(input: {
+  attemptId: string
+  operationId: string
+  error: unknown
+}) {
+  const errorMessage =
+    input.error instanceof Error
+      ? input.error.message.slice(0, 500)
+      : "The provider account is unavailable before the refund request"
+
+  await db.$transaction(async (tx) => {
+    const seed = await tx.paymentRefund.findUnique({
+      where: { id: input.attemptId },
+      select: { paymentId: true },
+    })
+    if (!seed) return
+
+    // This is the same lock order used by result reconciliation. Although no
+    // provider write was attempted on this path, an administrative transition
+    // or recovery worker may still be examining the same pinned operation.
+    await lockPayment(tx, seed.paymentId)
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "PaymentOperation" WHERE id = ${input.operationId} FOR UPDATE`
+    )
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "PaymentRefund" WHERE id = ${input.attemptId} FOR UPDATE`
+    )
+
+    const [attempt, operation] = await Promise.all([
+      tx.paymentRefund.findUnique({ where: { id: input.attemptId } }),
+      tx.paymentOperation.findUnique({ where: { id: input.operationId } }),
+    ])
+    if (
+      !attempt ||
+      !operation ||
+      attempt.paymentId !== seed.paymentId ||
+      operation.type !== "CREATE_REFUND" ||
+      operation.refundId !== attempt.id
+    ) {
+      return
+    }
+    if (
+      operation.status !== "IN_PROGRESS" ||
+      attempt.status !== "REQUESTING" ||
+      attempt.providerRefundId
+    ) {
+      return
+    }
+
+    const completedAt = new Date()
+    await tx.paymentOperation.update({
+      where: { id: operation.id },
+      data: {
+        status: "TERMINAL_FAILED",
+        completedAt,
+        nextRetryAt: null,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        lastErrorCode: "PROVIDER_UNAVAILABLE_BEFORE_WRITE",
+        lastErrorMessage: errorMessage,
+        attempts:
+          operation.attemptCount > 0
+            ? {
+                update: {
+                  where: {
+                    operationId_attemptNumber: {
+                      operationId: operation.id,
+                      attemptNumber: operation.attemptCount,
+                    },
+                  },
+                  data: {
+                    status: "TERMINAL_FAILED",
+                    completedAt,
+                    errorCode: "PROVIDER_UNAVAILABLE_BEFORE_WRITE",
+                    errorMessage,
+                  },
+                },
+              }
+            : undefined,
+      },
+    })
+    await tx.paymentRefund.update({
+      where: { id: attempt.id },
+      data: {
+        status: "FAILED",
+        pendingReason: null,
+        failureReason: errorMessage,
+        completedAt,
+      },
+    })
+    await recomputePaymentRefundCompatibility(tx, attempt.paymentId)
+  })
+}
+
+async function executeProviderNeutralRefund(
+  reservation: {
+    attempt: PaymentRefund
+    payment: Payment
+    aggregate: PaymentRefundAggregate
+  }
+): Promise<PaymentRefundServiceResult> {
+  if (!reservation.attempt.providerAccountId || !reservation.attempt.provider) {
+    throw new StripeRefundInvariantError("Provider refund account is missing")
+  }
+  const operation = await db.paymentOperation.findFirst({
+    where: { refundId: reservation.attempt.id, type: "CREATE_REFUND" },
+  })
+  if (!operation) {
+    throw new StripeRefundInvariantError("Provider refund operation is missing")
+  }
+  if (operation.status === "OUTCOME_UNKNOWN") {
+    throw new PaymentRefundRequestError(
+      "AMBIGUOUS_RESULT",
+      reservation.attempt.id,
+      "Provider refund result is uncertain and requires reconciliation"
+    )
+  }
+  if (reservation.attempt.providerRefundId) {
+    return {
+      attempt: reservation.attempt,
+      aggregate: reservation.aggregate,
+      paymentId: reservation.payment.id,
+    }
+  }
+  const {
+    getPaymentProviderExecutionResolver,
+  } = await import("./payments/provider-platform-runtime")
+  const { claimProviderPaymentOperation } = await import(
+    "./payments/payment-operation-service"
+  )
+  const claimed = await claimProviderPaymentOperation({
+    operationId: operation.id,
+    workerId: `provider-refund:${reservation.attempt.id}`,
+  })
+  if (!claimed) {
+    throw new PaymentRefundRequestError(
+      "AMBIGUOUS_RESULT",
+      reservation.attempt.id,
+      "Provider refund operation is already in progress or requires reconciliation"
+    )
+  }
+  const isFullRefund =
+    reservation.attempt.amountMinor ===
+    (reservation.payment.amountMinor ?? reservation.payment.amount)
+  const resolver = getPaymentProviderExecutionResolver()
+  let execution: Awaited<ReturnType<typeof resolver.resolve>>
+  try {
+    execution = await resolver.resolve({
+      providerAccountId: reservation.attempt.providerAccountId,
+      credentialVersionId: operation.credentialVersionId,
+      expectedStudioId: reservation.payment.studioId,
+      locationId: reservation.payment.locationId,
+      purpose: "REFUND",
+      requiredCapability: isFullRefund ? "FULL_REFUNDS" : "PARTIAL_REFUNDS",
+    })
+    if (!execution.adapter.createRefund) {
+      throw new StripeRefundInvariantError("Provider refunds are unavailable")
+    }
+  } catch (error) {
+    await recordProviderNeutralRefundPreWriteFailure({
+      attemptId: reservation.attempt.id,
+      operationId: operation.id,
+      error,
+    })
+    return loadPaymentRefundServiceResult(reservation.attempt.id, {
+      finalizeLifecycle: false,
+    })
+  }
+  try {
+    const result = await execution.adapter.createRefund(execution.context, {
+      localPaymentId: reservation.payment.id,
+      providerPaymentId: requireNonEmpty(
+        reservation.payment.providerTransactionId,
+        "providerTransactionId"
+      ),
+      amountMinor: reservation.attempt.amountMinor,
+      currency: reservation.attempt.currency,
+      idempotencyKey:
+        reservation.attempt.providerIdempotencyKey ||
+        requireNonEmpty(operation.idempotencyKey, "providerIdempotencyKey"),
+      reason: reservation.attempt.reason,
+      metadata: {
+        paymentId: reservation.payment.id,
+        refundAttemptId: reservation.attempt.id,
+        refundIdempotencyKey:
+          reservation.attempt.providerIdempotencyKey ||
+          requireNonEmpty(operation.idempotencyKey, "providerIdempotencyKey"),
+        operationKey: reservation.attempt.operationKey,
+        studioId: reservation.payment.studioId,
+      },
+    })
+    return await reconcileProviderNeutralRefundResult(
+      reservation.attempt.id,
+      {
+        ...result,
+        rawReference: {
+          ...(result.rawReference || {}),
+          refundAttemptId: reservation.attempt.id,
+          refundIdempotencyKey:
+            reservation.attempt.providerIdempotencyKey ||
+            requireNonEmpty(operation.idempotencyKey, "providerIdempotencyKey"),
+        },
+      }
+    )
+  } catch (error) {
+    const [committed, committedOperation] = await Promise.all([
+      loadPaymentRefundServiceResult(reservation.attempt.id, {
+        finalizeLifecycle: false,
+      }).catch(() => null),
+      db.paymentOperation.findUnique({
+        where: { id: operation.id },
+        select: { status: true },
+      }).catch(() => null),
+    ])
+    if (
+      committed?.attempt.status === "SUCCEEDED" &&
+      committed.attempt.providerRefundId &&
+      committedOperation?.status === "SUCCEEDED"
+    ) {
+      return committed
+    }
+    await markProviderNeutralRefundOutcomeUnknown({
+      attemptId: reservation.attempt.id,
+      operationId: operation.id,
+    })
+    throw new PaymentRefundRequestError(
+      "AMBIGUOUS_RESULT",
+      reservation.attempt.id,
+      error instanceof Error
+        ? `Provider refund result is uncertain and requires reconciliation: ${error.message}`
+        : "Provider refund result is uncertain and requires reconciliation"
+    )
+  }
 }
 
 export async function executeReservedPaymentRefund(
@@ -1263,6 +2223,10 @@ export async function executeReservedPaymentRefund(
     throw new StripeRefundInvariantError(
       "A terminal failed/canceled attempt cannot be executed; reserve a new attempt"
     )
+  }
+
+  if (reservation.attempt.provider && reservation.attempt.providerAccountId) {
+    return executeProviderNeutralRefund(reservation)
   }
 
   const runtime = getStripeRuntime(

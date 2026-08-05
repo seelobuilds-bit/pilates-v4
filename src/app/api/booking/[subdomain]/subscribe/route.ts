@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientToken } from "@/lib/client-auth"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
+import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
 
 export async function POST(
   request: NextRequest,
@@ -56,6 +57,10 @@ export async function POST(
       return NextResponse.json({ error: "Plan not found or inactive" }, { status: 404 })
     }
 
+    if (plan.audience !== "CLIENTS" && plan.audience !== "ALL") {
+      return NextResponse.json({ error: "Plan not found or inactive" }, { status: 404 })
+    }
+
     if (client.studioId !== studio.id) {
       return NextResponse.json({ error: "Invalid client scope" }, { status: 400 })
     }
@@ -65,7 +70,7 @@ export async function POST(
       return NextResponse.json({ error: "Selected interval is not available for this plan" }, { status: 400 })
     }
 
-    if (planPrice > 0) {
+    if (planPrice !== 0) {
       return NextResponse.json(
         { error: "Paid plans require payment confirmation. Use create-subscription-intent." },
         { status: 400 }
@@ -78,10 +83,7 @@ export async function POST(
       where: {
         clientId: client.id,
         planId: plan.id,
-        OR: [
-          { status: "active" },
-          { status: "cancelled", currentPeriodEnd: { gt: now } },
-        ],
+        ...currentVaultSubscriptionAccessWhere(now),
       }
     })
 
@@ -142,7 +144,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to subscribe" }, { status: 500 })
   }
 }
-
 
 
 

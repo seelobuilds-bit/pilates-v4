@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, use } from "react"
+import { useState, useEffect, use, useRef } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { useSearchParams } from "next/navigation"
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CourseChat } from "@/components/vault/course-chat"
+import { storedClientAuthHeaders } from "@/lib/client-browser-session"
 import {
   BookOpen,
   Loader2,
@@ -97,10 +98,107 @@ export default function CourseDetailPage({
   const [loading, setLoading] = useState(true)
   const [course, setCourse] = useState<Course | null>(null)
   const [enrolling, setEnrolling] = useState(false)
+  const [checkoutError, setCheckoutError] = useState<string | null>(null)
+  const confirmingCheckoutRef = useRef<string | null>(null)
 
   useEffect(() => {
     fetchCourse()
   }, [resolvedParams.slug])
+
+  useEffect(() => {
+    const checkoutId = searchParams.get("provider_checkout_id")
+    const purpose = searchParams.get("provider_checkout_purpose")
+    if (
+      !checkoutId ||
+      purpose !== "VAULT_COURSE" ||
+      confirmingCheckoutRef.current === checkoutId
+    ) {
+      return
+    }
+    confirmingCheckoutRef.current = checkoutId
+    let cancelled = false
+    void (async () => {
+      setEnrolling(true)
+      setCheckoutError(null)
+      try {
+        let latest: Record<string, unknown> | null = null
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const response = await fetch(
+            `/api/booking/${resolvedParams.subdomain}/vault/checkout/confirm`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...storedClientAuthHeaders(resolvedParams.subdomain),
+              },
+              body: JSON.stringify({ checkoutId }),
+            }
+          )
+          const payload = (await response.json().catch(() => ({}))) as Record<
+            string,
+            unknown
+          >
+          latest = payload
+          if (!response.ok) {
+            throw new Error(
+              typeof payload.error === "string"
+                ? payload.error
+                : "Payment could not be confirmed safely."
+            )
+          }
+          if (payload.status === "SUCCEEDED") {
+            if (typeof window !== "undefined") {
+              window.localStorage.removeItem(
+                `vault_course_purchase_attempt:${resolvedParams.subdomain}:${resolvedParams.slug}`
+              )
+            }
+            await fetchCourse()
+            return
+          }
+          if (payload.status === "FAILED") {
+            if (typeof window !== "undefined") {
+              window.localStorage.removeItem(
+                `vault_course_purchase_attempt:${resolvedParams.subdomain}:${resolvedParams.slug}`
+              )
+            }
+            throw new Error(
+              typeof payload.message === "string"
+                ? payload.message
+                : "Payment was not completed."
+            )
+          }
+          if (payload.status === "MANUAL_REVIEW") {
+            throw new Error(
+              typeof payload.message === "string"
+                ? payload.message
+                : "Payment needs review. Do not try to pay again."
+            )
+          }
+          if (attempt < 4) {
+            await new Promise((resolve) => setTimeout(resolve, 1_200))
+          }
+        }
+        throw new Error(
+          typeof latest?.message === "string"
+            ? latest.message
+            : "Payment is still being confirmed. Do not pay again; refresh shortly."
+        )
+      } catch (error) {
+        if (!cancelled) {
+          setCheckoutError(
+            error instanceof Error
+              ? error.message
+              : "Payment could not be confirmed"
+          )
+        }
+      } finally {
+        if (!cancelled) setEnrolling(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [resolvedParams.slug, resolvedParams.subdomain, searchParams])
 
   async function fetchCourse() {
     try {
@@ -115,7 +213,8 @@ export default function CourseDetailPage({
         if (foundCourse) {
           // Fetch full course details
           const detailRes = await fetch(
-            `/api/vault/courses/${foundCourse.id}?subdomain=${encodeURIComponent(resolvedParams.subdomain)}`
+            `/api/vault/courses/${foundCourse.id}?subdomain=${encodeURIComponent(resolvedParams.subdomain)}`,
+            { headers: storedClientAuthHeaders(resolvedParams.subdomain) }
           )
           if (detailRes.ok) {
             const fullCourse = await detailRes.json()
@@ -134,26 +233,82 @@ export default function CourseDetailPage({
     
     setEnrolling(true)
     try {
-      const res = await fetch("/api/vault/enrollments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          courseId: course.id,
-          affiliateCode,
-          paymentInfo: course.pricingType === "FREE" ? null : {
-            amount: course.price,
-            method: "card",
-            transactionId: `demo_${Date.now()}`
+      setCheckoutError(null)
+      if (course.pricingType === "ONE_TIME") {
+        const storageKey = `vault_course_purchase_attempt:${resolvedParams.subdomain}:${course.slug}`
+        let purchaseAttemptId = window.localStorage.getItem(storageKey)
+        if (!purchaseAttemptId) {
+          purchaseAttemptId = `vault_course_${window.crypto.randomUUID().replace(/-/g, "")}`
+          window.localStorage.setItem(storageKey, purchaseAttemptId)
+        }
+        const res = await fetch(
+          `/api/booking/${resolvedParams.subdomain}/vault/checkout`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...storedClientAuthHeaders(resolvedParams.subdomain),
+            },
+            body: JSON.stringify({
+              kind: "COURSE",
+              courseId: course.id,
+              affiliateCode,
+              purchaseAttemptId,
+            }),
           }
-        })
-      })
+        )
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          throw new Error(data.error || "Paid course checkout is unavailable")
+        }
+        if (
+          data.checkoutMode !== "PROVIDER_CHECKOUT" ||
+          data.checkout?.purpose !== "VAULT_COURSE" ||
+          data.checkout?.presentation?.kind !== "HOSTED_REDIRECT"
+        ) {
+          throw new Error("The studio did not return a supported course checkout")
+        }
+        const checkoutUrl = new URL(data.checkout.presentation.url)
+        if (checkoutUrl.protocol !== "https:") {
+          throw new Error("The provider checkout link is not secure")
+        }
+        window.location.assign(checkoutUrl.toString())
+        return
+      }
+      if (course.pricingType !== "FREE") {
+        throw new Error(
+          "This course is available through a Vault subscription rather than an individual purchase."
+        )
+      }
+      const res = await fetch(
+        `/api/booking/${resolvedParams.subdomain}/vault/enrollments`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...storedClientAuthHeaders(resolvedParams.subdomain),
+          },
+          body: JSON.stringify({
+            courseId: course.id,
+            affiliateCode,
+          }),
+        }
+      )
 
       if (res.ok) {
-        // Refresh course data
-        fetchCourse()
+        const data = await res.json()
+        setCourse((current) =>
+          current
+            ? { ...current, isEnrolled: true, enrollment: data.enrollment }
+            : current
+        )
+      } else {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.error || "Failed to enroll")
       }
     } catch (err) {
       console.error("Failed to enroll:", err)
+      setCheckoutError(err instanceof Error ? err.message : "Failed to enroll")
     }
     setEnrolling(false)
   }
@@ -312,14 +467,28 @@ export default function CourseDetailPage({
                       
                       <Button 
                         onClick={enroll}
-                        disabled={enrolling}
+                        disabled={
+                          enrolling ||
+                          (course.pricingType !== "FREE" &&
+                            course.pricingType !== "ONE_TIME")
+                        }
                         className="w-full bg-violet-600 hover:bg-violet-700"
                       >
                         {enrolling ? (
                           <Loader2 className="h-4 w-4 animate-spin mr-2" />
                         ) : null}
-                        {course.pricingType === "FREE" ? "Enroll for Free" : "Enroll Now"}
+                        {course.pricingType === "FREE"
+                          ? "Enroll for Free"
+                          : course.pricingType === "ONE_TIME"
+                            ? "Buy Securely"
+                            : "Available with Subscription"}
                       </Button>
+
+                      {checkoutError && (
+                        <p className="text-xs text-center text-red-700">
+                          {checkoutError}
+                        </p>
+                      )}
                       
                       {course.accessType === "LIFETIME" && (
                         <p className="text-xs text-center text-gray-500">
@@ -486,8 +655,20 @@ export default function CourseDetailPage({
                     <p className="text-gray-500 mb-4">
                       Get access to the course community chat where you can connect with instructors and fellow students.
                     </p>
-                    <Button onClick={enroll} disabled={enrolling} className="bg-violet-600 hover:bg-violet-700">
-                      {course.pricingType === "FREE" ? "Enroll for Free" : "Enroll Now"}
+                    <Button
+                      onClick={enroll}
+                      disabled={
+                        enrolling ||
+                        (course.pricingType !== "FREE" &&
+                          course.pricingType !== "ONE_TIME")
+                      }
+                      className="bg-violet-600 hover:bg-violet-700"
+                    >
+                      {course.pricingType === "FREE"
+                        ? "Enroll for Free"
+                        : course.pricingType === "ONE_TIME"
+                          ? "Buy Securely"
+                          : "Available with Subscription"}
                     </Button>
                   </CardContent>
                 </Card>
@@ -540,10 +721,6 @@ export default function CourseDetailPage({
     </div>
   )
 }
-
-
-
-
 
 
 

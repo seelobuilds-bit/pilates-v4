@@ -442,6 +442,7 @@ export async function loadClientEntityReport(args: {
           { origin: { not: "BOOKING" } },
           { bookings: { some: {} } },
           { stripePaymentIntentId: { not: null } },
+          { providerTransactionId: { not: null } },
         ],
       },
       select: {
@@ -460,6 +461,12 @@ export async function loadClientEntityReport(args: {
         stripeChargeId: true,
         stripeProcessor: true,
         stripeConnectedAccountId: true,
+        provider: true,
+        providerSessionId: true,
+        providerTransactionId: true,
+        providerChargeId: true,
+        providerAccount: { select: { id: true, label: true, provider: true } },
+        providerLocation: { select: { id: true, name: true } },
         initiatedByUser: {
           select: {
             firstName: true,
@@ -653,7 +660,15 @@ export async function loadLocationEntityReport(args: {
 
   const locationPaymentDescriptionMatch = `(${location.name})`
 
-  const [classSessions, bookings, standalonePayments, studio, locationStripeAccount, locationCurrencyCounts] = await Promise.all([
+  const [
+    classSessions,
+    bookings,
+    standalonePayments,
+    studio,
+    locationStripeAccount,
+    locationProviderRoute,
+    locationCurrencyCounts,
+  ] = await Promise.all([
     db.classSession.findMany({
       where: {
         studioId: args.studioId,
@@ -723,10 +738,15 @@ export async function loadLocationEntityReport(args: {
         },
         bookings: { none: {} },
         merchOrder: null,
-        description: {
-          contains: locationPaymentDescriptionMatch,
-          mode: "insensitive",
-        },
+        OR: [
+          { locationId: args.locationId },
+          {
+            description: {
+              contains: locationPaymentDescriptionMatch,
+              mode: "insensitive",
+            },
+          },
+        ],
       },
       select: {
         id: true,
@@ -758,16 +778,31 @@ export async function loadLocationEntityReport(args: {
       select: { currency: true },
       orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
     }),
+    db.paymentRoute.findFirst({
+      where: {
+        studioId: args.studioId,
+        locationId: args.locationId,
+        purpose: "ON_SESSION",
+        status: "ACTIVE",
+      },
+      select: { currency: true },
+      orderBy: [{ version: "desc" }, { createdAt: "desc" }],
+    }),
     db.payment.groupBy({
       by: ["currency"],
       where: {
         studioId: args.studioId,
         bookings: { none: {} },
         merchOrder: null,
-        description: {
-          contains: locationPaymentDescriptionMatch,
-          mode: "insensitive",
-        },
+        OR: [
+          { locationId: args.locationId },
+          {
+            description: {
+              contains: locationPaymentDescriptionMatch,
+              mode: "insensitive",
+            },
+          },
+        ],
       },
       _count: {
         currency: true,
@@ -776,6 +811,7 @@ export async function loadLocationEntityReport(args: {
   ])
 
   const displayCurrency =
+    locationProviderRoute?.currency ||
     locationStripeAccount?.currency ||
     pickMostCommonCurrency(locationCurrencyCounts, studio?.stripeCurrency)
 

@@ -5,6 +5,7 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { buildMobileClientVaultCourseDetailResponse } from "@/lib/vault/response"
+import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
 
 export async function GET(
   request: NextRequest,
@@ -55,6 +56,9 @@ export async function GET(
         where: {
           clientId: client.id,
           courseId,
+          course: { studioId: client.studioId, pricingType: "FREE" },
+          status: { in: ["ACTIVE", "COMPLETED"] },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
         },
         orderBy: {
           enrolledAt: "desc",
@@ -78,10 +82,7 @@ export async function GET(
       db.vaultSubscriber.findMany({
         where: {
           clientId: client.id,
-          OR: [
-            { status: "active" },
-            { status: "cancelled", currentPeriodEnd: { gt: now } },
-          ],
+          ...currentVaultSubscriptionAccessWhere(now),
         },
         select: {
           plan: {

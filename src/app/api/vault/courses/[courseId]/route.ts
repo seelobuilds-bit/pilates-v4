@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { parseVaultCoursePaymentReference } from "@/lib/vault-subscription-safety"
 
 // GET - Fetch a single course with full details
 export async function GET(
@@ -73,22 +76,48 @@ export async function GET(
       return NextResponse.json({ error: "Course not found" }, { status: 404 })
     }
 
-    if (!session?.user && (!requestedSubdomain || course.studio.subdomain !== requestedSubdomain)) {
+    const isSameStudio = Boolean(
+      session?.user?.studioId && session.user.studioId === course.studioId
+    )
+    const hasStudioOwnerScope = Boolean(
+      isSameStudio && session?.user?.role === "OWNER"
+    )
+    const hasTeacherCourseScope = Boolean(
+      isSameStudio &&
+      session?.user?.role === "TEACHER" &&
+      session.user.teacherId &&
+      (course.audience === "TEACHERS" ||
+        course.audience === "ALL" ||
+        course.creatorId === session.user.teacherId ||
+        course.instructors.some(
+          (instructor) => instructor.teacherId === session.user.teacherId
+        ))
+    )
+    const hasStudioStaffScope = hasStudioOwnerScope || hasTeacherCourseScope
+    const hasPublicStudioScope = Boolean(
+      requestedSubdomain && course.studio.subdomain === requestedSubdomain
+    )
+    if (!hasStudioStaffScope && (!hasPublicStudioScope || !course.isPublished)) {
       return NextResponse.json({ error: "Course not found" }, { status: 404 })
     }
 
     const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
     if (disabledResponse) return disabledResponse
 
-    if (!session?.user && !course.isPublished) {
-      return NextResponse.json({ error: "Course not found" }, { status: 404 })
-    }
+    const clientIdentity =
+      hasPublicStudioScope && requestedSubdomain
+        ? await verifyClientTokenFromRequest(request, requestedSubdomain)
+        : null
+    const publicClientId =
+      clientIdentity?.studioId === course.studioId
+        ? clientIdentity.clientId
+        : null
 
     // Check if user is enrolled
     let enrollment = null
     let hasSubscriptionAccess = false
     
-    if (session?.user) {
+    if (session?.user && hasStudioStaffScope) {
       // Build enrollment query conditions
       const enrollmentConditions = []
       if (session.user.teacherId) {
@@ -99,7 +128,17 @@ export async function GET(
       enrollment = await db.vaultEnrollment.findFirst({
         where: {
           courseId,
-          OR: enrollmentConditions
+          course: { pricingType: "FREE" },
+          OR: enrollmentConditions,
+          status: { in: ["ACTIVE", "COMPLETED"] },
+          AND: [
+            {
+              OR: [
+                { expiresAt: null },
+                { expiresAt: { gt: new Date() } },
+              ],
+            },
+          ],
         },
         include: {
           progress: true
@@ -116,40 +155,138 @@ export async function GET(
         
         const activeSubscription = await db.vaultSubscriber.findFirst({
           where: {
-            plan: { studioId: course.studioId },
-            status: "active",
+            plan: {
+              studioId: course.studioId,
+              ...(course.audience === "ALL" ? {} : { audience: course.audience }),
+            },
+            ...currentVaultSubscriptionAccessWhere(),
             OR: subscriptionConditions
           }
         })
         
         if (activeSubscription) {
           hasSubscriptionAccess = true
-          
-          // Auto-create enrollment for subscription member
-          const enrollData: Record<string, unknown> = {
-            courseId,
-            status: "ACTIVE",
-            paidAmount: 0
-          }
-          
-          if (session.user.teacherId) {
-            enrollData.teacherId = session.user.teacherId
+
+          const enrollmentIdentity = session.user.teacherId
+            ? { teacherId: session.user.teacherId }
+            : { userId: session.user.id }
+          const previousEnrollment = await db.vaultEnrollment.findFirst({
+            where: { courseId, ...enrollmentIdentity },
+            include: { progress: true },
+          })
+
+          if (previousEnrollment) {
+            enrollment = await db.vaultEnrollment.update({
+              where: { id: previousEnrollment.id },
+              data: {
+                status:
+                  previousEnrollment.status === "COMPLETED" ? "COMPLETED" : "ACTIVE",
+                expiresAt: activeSubscription.currentPeriodEnd,
+                subscriptionId: activeSubscription.id,
+                subscriptionStatus: activeSubscription.status,
+              },
+              include: { progress: true },
+            })
           } else {
-            enrollData.userId = session.user.id
+            enrollment = await db.vaultEnrollment.create({
+              data: {
+                courseId,
+                ...enrollmentIdentity,
+                status: "ACTIVE",
+                paidAmount: 0,
+                expiresAt: activeSubscription.currentPeriodEnd,
+                subscriptionId: activeSubscription.id,
+                subscriptionStatus: activeSubscription.status,
+              },
+              include: { progress: true },
+            })
+
+            await db.vaultCourse.update({
+              where: { id: courseId },
+              data: { enrollmentCount: { increment: 1 } }
+            })
           }
-          
-          enrollment = await db.vaultEnrollment.create({
-            data: enrollData as never,
-            include: { progress: true }
-          })
-          
-          // Note: Community chat is now subscription-tier only, not per-course
-          
-          // Update course enrollment count
-          await db.vaultCourse.update({
-            where: { id: courseId },
-            data: { enrollmentCount: { increment: 1 } }
-          })
+        }
+      }
+    } else if (publicClientId) {
+      const candidate = await db.vaultEnrollment.findUnique({
+        where: {
+          courseId_clientId: { courseId, clientId: publicClientId },
+        },
+        include: { progress: true },
+      })
+      const candidateIsCurrent = Boolean(
+        candidate &&
+          (candidate.status === "ACTIVE" || candidate.status === "COMPLETED") &&
+          (!candidate.expiresAt || candidate.expiresAt > new Date())
+      )
+      if (candidate && candidateIsCurrent && course.pricingType === "FREE") {
+        enrollment = candidate
+      } else if (candidate && candidateIsCurrent && candidate.transactionId) {
+        const paymentId = parseVaultCoursePaymentReference(
+          candidate.transactionId
+        )
+        const payment = paymentId
+          ? await db.payment.findFirst({
+              where: {
+                id: paymentId,
+                studioId: course.studioId,
+                clientId: publicClientId,
+                status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] },
+                providerAccountId: { not: null },
+                providerTransactionId: { not: null },
+              },
+              select: { id: true },
+            })
+          : null
+        if (payment) enrollment = candidate
+      }
+
+      if (!enrollment && course.includeInSubscription) {
+        const activeSubscription = await db.vaultSubscriber.findFirst({
+          where: {
+            clientId: publicClientId,
+            plan: {
+              studioId: course.studioId,
+              ...(course.audience === "ALL"
+                ? {}
+                : { audience: course.audience }),
+            },
+            ...currentVaultSubscriptionAccessWhere(),
+          },
+        })
+        if (activeSubscription) {
+          hasSubscriptionAccess = true
+          if (candidate) {
+            enrollment = await db.vaultEnrollment.update({
+              where: { id: candidate.id },
+              data: {
+                status:
+                  candidate.status === "COMPLETED" ? "COMPLETED" : "ACTIVE",
+                expiresAt: activeSubscription.currentPeriodEnd,
+                subscriptionId: activeSubscription.id,
+                subscriptionStatus: activeSubscription.status,
+              },
+              include: { progress: true },
+            })
+          } else {
+            enrollment = await db.vaultEnrollment.create({
+              data: {
+                courseId,
+                clientId: publicClientId,
+                status: "ACTIVE",
+                paidAmount: 0,
+                expiresAt: activeSubscription.currentPeriodEnd,
+                subscriptionId: activeSubscription.id,
+                subscriptionStatus: activeSubscription.status,
+              },
+              include: { progress: true },
+            })
+            await db.vaultCourse.update({
+              where: { id: courseId },
+              data: { enrollmentCount: { increment: 1 } },
+            })
+          }
         }
       }
     }
@@ -160,8 +297,33 @@ export async function GET(
       0
     )
 
+    const hasProtectedContentAccess =
+      course.pricingType === "FREE" ||
+      hasStudioStaffScope ||
+      Boolean(enrollment) ||
+      hasSubscriptionAccess
+    const responseCourse = hasProtectedContentAccess
+      ? course
+      : {
+          ...course,
+          modules: course.modules.map((module) => ({
+            ...module,
+            lessons: module.lessons.map((lesson) =>
+              lesson.isPreview
+                ? lesson
+                : {
+                    ...lesson,
+                    videoUrl: null,
+                    pdfUrl: null,
+                    textContent: null,
+                    resources: [],
+                  }
+            ),
+          })),
+        }
+
     return NextResponse.json({
-      ...course,
+      ...responseCourse,
       totalLessons,
       enrollment,
       isEnrolled: !!enrollment,
@@ -339,12 +501,6 @@ export async function DELETE(
     return NextResponse.json({ error: "Failed to delete course" }, { status: 500 })
   }
 }
-
-
-
-
-
-
 
 
 

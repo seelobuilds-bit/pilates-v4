@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto"
-import { ClientCreditGrantKind, Prisma } from "@prisma/client"
+import { ClientCreditGrantKind, Prisma, type PaymentProvider } from "@prisma/client"
 import { db } from "./db"
 import { lockClassSession } from "./db-locks"
-import { normalizeCurrencyCode, toMajorCurrencyAmount } from "./currency-minor-units"
+import {
+  normalizeCurrencyCode,
+  toMajorCurrencyAmount,
+  toMinorCurrencyAmount,
+} from "./currency-minor-units"
 import {
   creditGrantPaymentEligibilityWhere,
   decrementClientCredits,
@@ -11,6 +15,7 @@ import {
   grantClientCredits,
   isCreditGrantEligibilitySnapshotEligible,
   isCreditPaymentSnapshotEligible,
+  lockClientCreditGrantTransition,
 } from "./location-scoped-credits"
 import {
   PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
@@ -104,7 +109,8 @@ export type BookingSettlementPlanV1 = {
   renewal: BookingSettlementRenewal | null
 }
 
-export type BookingSettlementProviderSnapshot = {
+export type StripeBookingSettlementProviderSnapshot = {
+  kind?: "STRIPE"
   paymentIntentId: string
   status: string
   amountMinor: number
@@ -117,6 +123,35 @@ export type BookingSettlementProviderSnapshot = {
   settlementPlanHash: string | null
   paymentMethodId: string | null
   customerId: string | null
+}
+
+export type GenericBookingSettlementProviderSnapshot = {
+  kind: "GENERIC"
+  provider: PaymentProvider
+  providerAccountId: string
+  transactionId: string
+  chargeId: string | null
+  status: "SUCCEEDED"
+  amountMinor: number
+  amountReceivedMinor: number
+  currency: string
+  receiptUrl?: string | null
+  settlementPlanHash: string | null
+  paymentMethodId: string | null
+  customerId: string | null
+  providerCustomerRefId?: string | null
+  providerPaymentMethodRefId?: string | null
+  storedPaymentMandateId?: string | null
+}
+
+export type BookingSettlementProviderSnapshot =
+  | StripeBookingSettlementProviderSnapshot
+  | GenericBookingSettlementProviderSnapshot
+
+function isGenericProviderSnapshot(
+  provider: BookingSettlementProviderSnapshot
+): provider is GenericBookingSettlementProviderSnapshot {
+  return provider.kind === "GENERIC"
 }
 
 const SETTLEMENT_BOOKING_INCLUDE = {
@@ -540,6 +575,35 @@ function reasonForCreditSpend(plan: BookingSettlementPlanV1) {
   return plan.bookingType === "recurring" ? "membership_booking" : plan.bookingType === "single" ? "booking" : "pack_booking"
 }
 
+export function hashProviderBookingMembershipRenewalTerms(input: {
+  title: string
+  description: string
+  pricePerCycleMajor: number
+  currency: string
+  billingInterval: "week" | "month"
+  billingIntervalCount: number
+  creditsPerInterval: number
+}) {
+  return createHash("sha256")
+    .update(
+      canonicalJson({
+        version: 1,
+        kind: "MEMBERSHIP",
+        title: input.title,
+        description: input.description,
+        renewalAmountMinor: toMinorCurrencyAmount(
+          input.pricePerCycleMajor,
+          input.currency
+        ),
+        currency: normalizeCurrencyCode(input.currency),
+        billingInterval: input.billingInterval,
+        billingIntervalCount: input.billingIntervalCount,
+        creditsPerInterval: input.creditsPerInterval,
+      })
+    )
+    .digest("hex")
+}
+
 async function syncSettlementRenewalPlan(input: {
   tx: Prisma.TransactionClient
   plan: BookingSettlementPlanV1
@@ -547,10 +611,305 @@ async function syncSettlementRenewalPlan(input: {
   creditGrantId: string
   booking: SettledBooking
   provider: BookingSettlementProviderSnapshot
+  locationScopedCreditsEnabled: boolean
 }) {
   const renewal = input.plan.renewal
   const benefit = input.plan.benefit
   if (!renewal || !benefit) return
+  if (isGenericProviderSnapshot(input.provider)) {
+    const genericProvider = input.provider
+    const expectedGrant = {
+      kind: benefit.kind,
+      title: benefit.title,
+      locationId: input.plan.locationId,
+      bookingId: input.booking.id,
+    }
+    const teacherName = `${input.booking.classSession.teacher.user.firstName} ${input.booking.classSession.teacher.user.lastName}`.trim()
+    await syncPaymentBackedClientPlanInTransaction(input.tx, {
+      paymentId: input.paymentId,
+      creditGrantId: input.creditGrantId,
+      expectedGrant,
+      syncPlan: async (tx) => {
+        const kind = renewal.kind === "MEMBERSHIP" ? "MEMBERSHIP" : "PACK"
+        const title =
+          renewal.kind === "MEMBERSHIP"
+            ? renewal.title
+            : `${renewal.creditsPerRenewal} Class Pack`
+        const locationScoped =
+          renewal.kind === "MEMBERSHIP" ||
+          input.locationScopedCreditsEnabled
+        await lockClientCreditGrantTransition(tx, {
+          studioId: input.plan.studioId,
+          clientId: input.plan.clientId,
+          locationId: input.plan.locationId,
+          locationScoped,
+        })
+        const planHash = hashBookingSettlementPlan(input.plan)
+        const exactPlans = await tx.clientBookingPlan.findMany({
+          where: {
+            studioId: input.plan.studioId,
+            clientId: input.plan.clientId,
+            kind,
+            metadata: {
+              path: ["initialPaymentId"],
+              equals: input.paymentId,
+            },
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        })
+        if (exactPlans.length > 1) {
+          throw new Error(
+            "Initial payment is linked to more than one recurring booking plan"
+          )
+        }
+        const existing = exactPlans[0]
+        const metadata =
+          existing?.metadata &&
+          typeof existing.metadata === "object" &&
+          !Array.isArray(existing.metadata)
+            ? (existing.metadata as Record<string, unknown>)
+            : {}
+        const identityValue = metadata.providerBookingRenewalIdentity
+        const identity =
+          identityValue &&
+          typeof identityValue === "object" &&
+          !Array.isArray(identityValue)
+            ? (identityValue as Record<string, unknown>)
+            : {}
+        const renewalAmountMinor = toMinorCurrencyAmount(
+          renewal.pricePerCycleMajor,
+          input.plan.currency
+        )
+        const renewalFingerprint =
+          renewal.kind === "MEMBERSHIP"
+            ? hashProviderBookingMembershipRenewalTerms({
+                ...renewal,
+                currency: input.plan.currency,
+              })
+            : null
+        if (
+          existing &&
+          (metadata.initialPaymentId !== input.paymentId ||
+            metadata.bookingSettlementPlanHash !== planHash ||
+            metadata.provider !== genericProvider.provider ||
+            metadata.providerAccountId !== genericProvider.providerAccountId ||
+            identity.version !== 1 ||
+            identity.planKind !== kind ||
+            identity.locationId !== input.plan.locationId ||
+            identity.currency !== input.plan.currency ||
+            identity.renewalAmountMinor !== renewalAmountMinor ||
+            identity.benefitCredits !== benefit.creditsPurchased ||
+            (renewal.kind === "MEMBERSHIP" &&
+              identity.renewalFingerprint !== renewalFingerprint) ||
+            existing.stripeProcessor !== "PROVIDER_NEUTRAL" ||
+            existing.locationId !== input.plan.locationId ||
+            normalizeCurrencyCode(existing.currency) !== input.plan.currency ||
+            existing.pricePerCycle === null ||
+            toMinorCurrencyAmount(existing.pricePerCycle, existing.currency) !==
+              renewalAmountMinor ||
+            (renewal.kind === "PACK" &&
+              existing.creditsPerRenewal !== renewal.creditsPerRenewal) ||
+            (renewal.kind === "MEMBERSHIP" &&
+              (existing.creditsPerInterval !== renewal.creditsPerInterval ||
+                existing.billingInterval !== renewal.billingInterval ||
+                existing.billingIntervalCount !== renewal.billingIntervalCount ||
+                existing.currentIntervalStart?.toISOString() !==
+                  renewal.currentIntervalStart ||
+                existing.currentIntervalEnd?.toISOString() !==
+                  renewal.currentIntervalEnd)))
+        ) {
+          throw new Error(
+            "Existing recurring booking plan does not match its initial payment"
+          )
+        }
+
+        let ownsScope = identity.intentOwner === true
+        if (!existing) {
+          const scopeCandidates = await tx.clientBookingPlan.findMany({
+            where: {
+              studioId: input.plan.studioId,
+              clientId: input.plan.clientId,
+              kind,
+              ...(locationScoped
+                ? { locationId: input.plan.locationId }
+                : {}),
+              status: {
+                in: [
+                  "active",
+                  "pending_payment",
+                  "billing",
+                  "payment_method_required",
+                  "authentication_required",
+                  "paused",
+                  "manual_review",
+                  "ending",
+                ],
+              },
+              OR: [
+                { autoRenew: true },
+                { source: "provider_neutral_setup" },
+                {
+                  providerBillingAgreements: {
+                    some: {
+                      status: {
+                        in: ["PENDING", "ACTIVE", "PAUSED", "BROKEN"],
+                      },
+                    },
+                  },
+                },
+                {
+                  metadata: {
+                    path: ["providerBookingRenewalIdentity", "intentOwner"],
+                    equals: true,
+                  },
+                },
+              ],
+            },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              title: true,
+              description: true,
+              pricePerCycle: true,
+              currency: true,
+              billingInterval: true,
+              billingIntervalCount: true,
+              creditsPerInterval: true,
+              metadata: true,
+            },
+          })
+          const scopeOwners =
+            renewal.kind === "PACK"
+              ? scopeCandidates
+              : scopeCandidates.filter((candidate) => {
+                  const candidateMetadata =
+                    candidate.metadata &&
+                    typeof candidate.metadata === "object" &&
+                    !Array.isArray(candidate.metadata)
+                      ? (candidate.metadata as Record<string, unknown>)
+                      : {}
+                  const candidateIdentityValue =
+                    candidateMetadata.providerBookingRenewalIdentity
+                  const candidateIdentity =
+                    candidateIdentityValue &&
+                    typeof candidateIdentityValue === "object" &&
+                    !Array.isArray(candidateIdentityValue)
+                      ? (candidateIdentityValue as Record<string, unknown>)
+                      : {}
+                  if (
+                    candidateIdentity.renewalFingerprint ===
+                    renewalFingerprint
+                  ) {
+                    return true
+                  }
+                  if (
+                    !candidate.description ||
+                    candidate.pricePerCycle === null ||
+                    !candidate.currency ||
+                    (candidate.billingInterval !== "week" &&
+                      candidate.billingInterval !== "month") ||
+                    !candidate.billingIntervalCount ||
+                    !candidate.creditsPerInterval
+                  ) {
+                    return false
+                  }
+                  return (
+                    hashProviderBookingMembershipRenewalTerms({
+                      title: candidate.title,
+                      description: candidate.description,
+                      pricePerCycleMajor: candidate.pricePerCycle,
+                      currency: candidate.currency,
+                      billingInterval: candidate.billingInterval,
+                      billingIntervalCount: candidate.billingIntervalCount,
+                      creditsPerInterval: candidate.creditsPerInterval,
+                    }) === renewalFingerprint
+                  )
+                })
+          ownsScope = scopeOwners.length === 0
+        }
+        const common = {
+          studioId: input.plan.studioId,
+          clientId: input.plan.clientId,
+          kind,
+          status: ownsScope ? "pending_payment" : "manual_review",
+          title,
+          autoRenew: false,
+          pricePerCycle: renewal.pricePerCycleMajor,
+          currency: input.plan.currency,
+          locationId: input.plan.locationId,
+          classTypeName: input.booking.classSession.classType.name,
+          teacherName,
+          locationName: input.booking.classSession.location.name,
+          source: ownsScope
+            ? "provider_neutral_setup"
+            : "provider_neutral_review",
+          stripeSubscriptionId: null,
+          stripePaymentMethodId: null,
+          stripeConnectedAccountId: null,
+          stripeCustomerId: null,
+          stripeProcessor: "PROVIDER_NEUTRAL",
+          lastRenewedAt: new Date(benefit.startsAt),
+          metadata: {
+            version: 1,
+            billingOwner: "PROVIDER_NEUTRAL",
+            provider: genericProvider.provider,
+            providerAccountId: genericProvider.providerAccountId,
+            initialPaymentId: input.paymentId,
+            bookingSettlementPlanHash: planHash,
+            providerBookingRenewalIdentity: {
+              version: 1,
+              intentOwner: ownsScope,
+              activationState: ownsScope
+                ? "PENDING_AUTHORITY"
+                : "BLOCKED_DUPLICATE_SCOPE",
+              planKind: kind,
+              locationId: input.plan.locationId,
+              currency: input.plan.currency,
+              renewalAmountMinor,
+              benefitCredits: benefit.creditsPurchased,
+              ...(renewalFingerprint
+                ? { renewalFingerprint }
+                : {}),
+            },
+            ...(renewal.kind === "PACK"
+              ? { expiresAfterDays: renewal.expiresAfterDays }
+              : {}),
+          } satisfies Prisma.InputJsonObject,
+        }
+        if (existing) return existing
+        return renewal.kind === "MEMBERSHIP"
+          ? tx.clientBookingPlan.create({
+              data: {
+                ...common,
+                description: renewal.description,
+                creditsPerRenewal: null,
+                creditsPerInterval: renewal.creditsPerInterval,
+                creditsUsedInInterval: 0,
+                billingInterval: renewal.billingInterval,
+                billingIntervalCount: renewal.billingIntervalCount,
+                startDate: new Date(renewal.currentIntervalStart),
+                currentIntervalStart: new Date(renewal.currentIntervalStart),
+                currentIntervalEnd: new Date(renewal.currentIntervalEnd),
+                nextChargeAt: renewal.nextChargeAt
+                  ? new Date(renewal.nextChargeAt)
+                  : null,
+              },
+            })
+          : tx.clientBookingPlan.create({
+              data: {
+                ...common,
+                description: `Adds ${renewal.creditsPerRenewal} credits whenever the pack is refilled.`,
+                creditsPerRenewal: renewal.creditsPerRenewal,
+                creditsPerInterval: null,
+                creditsUsedInInterval: 0,
+                nextChargeAt: null,
+              },
+            })
+      },
+    })
+    return
+  }
+  const stripeProvider = input.provider
   if (!input.provider.paymentMethodId || !input.provider.customerId) {
     throw new Error("Renewing settlement has no exact Stripe customer/payment method")
   }
@@ -580,10 +939,10 @@ async function syncSettlementRenewalPlan(input: {
             creditsPerRenewal: renewal.creditsPerRenewal,
             pricePerCycle: renewal.pricePerCycleMajor,
             currency: input.plan.currency,
-            stripePaymentMethodId: input.provider.paymentMethodId!,
-            stripeConnectedAccountId: input.provider.accountScopeId,
-            stripeProcessor: input.provider.processor,
-            stripeCustomerId: input.provider.customerId,
+            stripePaymentMethodId: stripeProvider.paymentMethodId!,
+            stripeConnectedAccountId: stripeProvider.accountScopeId,
+            stripeProcessor: stripeProvider.processor,
+            stripeCustomerId: stripeProvider.customerId,
             expiresAfterDays: renewal.expiresAfterDays,
           },
           { tx }
@@ -607,10 +966,10 @@ async function syncSettlementRenewalPlan(input: {
           locationId: input.plan.locationId,
           pricePerCycle: renewal.pricePerCycleMajor,
           currency: input.plan.currency,
-          stripePaymentMethodId: input.provider.paymentMethodId,
-          stripeConnectedAccountId: input.provider.accountScopeId,
-          stripeProcessor: input.provider.processor,
-          stripeCustomerId: input.provider.customerId,
+          stripePaymentMethodId: stripeProvider.paymentMethodId,
+          stripeConnectedAccountId: stripeProvider.accountScopeId,
+          stripeProcessor: stripeProvider.processor,
+          stripeCustomerId: stripeProvider.customerId,
           nextChargeAt: renewal.nextChargeAt ? new Date(renewal.nextChargeAt) : null,
           title: renewal.title,
           description: renewal.description,
@@ -635,8 +994,53 @@ function validateProviderSnapshot(
     stripeProcessor: string
     stripeConnectedAccountId: string | null
     bookingSettlementPlanHash: string | null
+    provider: PaymentProvider | null
+    providerAccountId: string | null
+    providerTransactionId: string | null
+    providerCustomerRefId: string | null
+    providerPaymentMethodRefId: string | null
   }
 ) {
+  if (isGenericProviderSnapshot(provider)) {
+    if (provider.status !== "SUCCEEDED") {
+      throw new Error("Provider payment is not succeeded")
+    }
+    if (
+      !Number.isSafeInteger(provider.amountMinor) ||
+      provider.amountMinor <= 0 ||
+      provider.amountMinor !== payment.amount ||
+      provider.amountReceivedMinor !== payment.amount
+    ) {
+      throw new Error("Provider payment amount does not match the Payment record")
+    }
+    if (normalizeCurrencyCode(provider.currency) !== normalizeCurrencyCode(payment.currency)) {
+      throw new Error("Provider payment currency does not match the Payment record")
+    }
+    if (
+      (provider.providerCustomerRefId || null) !==
+        (payment.providerCustomerRefId || null) ||
+      (provider.providerPaymentMethodRefId || null) !==
+        (payment.providerPaymentMethodRefId || null)
+    ) {
+      throw new Error("Provider payment customer or method reference does not match")
+    }
+    if (
+      !provider.transactionId ||
+      payment.provider !== provider.provider ||
+      payment.providerAccountId !== provider.providerAccountId ||
+      (payment.providerTransactionId &&
+        payment.providerTransactionId !== provider.transactionId)
+    ) {
+      throw new Error("Provider payment identity does not match the Payment record")
+    }
+    if (
+      !payment.bookingSettlementPlanHash ||
+      provider.settlementPlanHash !== payment.bookingSettlementPlanHash
+    ) {
+      throw new Error("Provider settlement-plan hash does not match the Payment record")
+    }
+    return
+  }
   if (provider.status !== "succeeded") throw new Error("Stripe PaymentIntent is not succeeded")
   if (
     !Number.isSafeInteger(provider.amountMinor) ||
@@ -666,6 +1070,32 @@ function validateProviderSnapshot(
     provider.settlementPlanHash !== payment.bookingSettlementPlanHash
   ) {
     throw new Error("Stripe settlement-plan hash does not match the Payment record")
+  }
+}
+
+function settlementPaymentUpdate(
+  provider: BookingSettlementProviderSnapshot,
+  existingReceiptUrl: string | null
+): Prisma.PaymentUncheckedUpdateInput {
+  if (isGenericProviderSnapshot(provider)) {
+    return {
+      status: "SUCCEEDED",
+      provider: provider.provider,
+      providerAccountId: provider.providerAccountId,
+      providerTransactionId: provider.transactionId,
+      providerChargeId: provider.chargeId,
+      netAmount: provider.amountReceivedMinor,
+      receiptUrl: provider.receiptUrl || existingReceiptUrl,
+    }
+  }
+  return {
+    status: "SUCCEEDED",
+    stripePaymentIntentId: provider.paymentIntentId,
+    stripeChargeId: provider.chargeId,
+    netAmount: provider.amountReceivedMinor,
+    receiptUrl: provider.receiptUrl || existingReceiptUrl,
+    stripeConnectedAccountId: provider.accountScopeId,
+    stripeProcessor: provider.processor,
   }
 }
 
@@ -827,15 +1257,7 @@ async function reserveExistingCreditRaceRollback(input: {
 
       await tx.payment.update({
         where: { id: payment.id },
-        data: {
-          status: "SUCCEEDED",
-          stripePaymentIntentId: input.provider.paymentIntentId,
-          stripeChargeId: input.provider.chargeId,
-          netAmount: input.provider.amountReceivedMinor,
-          receiptUrl: input.provider.receiptUrl || payment.receiptUrl,
-          stripeConnectedAccountId: input.provider.accountScopeId,
-          stripeProcessor: input.provider.processor,
-        },
+        data: settlementPaymentUpdate(input.provider, payment.receiptUrl),
       })
       const reservation = await reservePaymentRefundAttempt(tx, {
         paymentId: payment.id,
@@ -1050,6 +1472,8 @@ export async function finalizeBookingPaymentSettlement(input: {
             creditGrantId: creditGrant.id,
             booking: paymentBookings[0],
             provider: input.provider,
+            locationScopedCreditsEnabled:
+              studio.locationScopedCreditsEnabled,
           })
         }
         return {
@@ -1091,15 +1515,7 @@ export async function finalizeBookingPaymentSettlement(input: {
 
       await tx.payment.update({
         where: { id: payment.id },
-        data: {
-          status: "SUCCEEDED",
-          stripePaymentIntentId: input.provider.paymentIntentId,
-          stripeChargeId: input.provider.chargeId,
-          netAmount: input.provider.amountReceivedMinor,
-          receiptUrl: input.provider.receiptUrl || payment.receiptUrl,
-          stripeConnectedAccountId: input.provider.accountScopeId,
-          stripeProcessor: input.provider.processor,
-        },
+        data: settlementPaymentUpdate(input.provider, payment.receiptUrl),
       })
 
       const reserveRollback = async (reason: string): Promise<SettlementTransactionResult> => {
@@ -1298,6 +1714,7 @@ export async function finalizeBookingPaymentSettlement(input: {
 
       if (
         currentPlan.renewal &&
+        !isGenericProviderSnapshot(input.provider) &&
         (!input.provider.paymentMethodId || !input.provider.customerId)
       ) {
         return reserveRollback("RENEWAL_PAYMENT_IDENTITY_MISSING")
@@ -1374,6 +1791,8 @@ export async function finalizeBookingPaymentSettlement(input: {
           creditGrantId,
           booking: bookings[0],
           provider: input.provider,
+          locationScopedCreditsEnabled:
+            studio.locationScopedCreditsEnabled,
         })
       }
 

@@ -237,7 +237,7 @@ async function run() {
   )
   assert.match(
     service,
-    /priorBookingCancellation[\s\S]*operationKey !== input\.operationKey[\s\S]*policy was already fixed/,
+    /bookingCancellationRefundOperationConflict\(\{[\s\S]*operationKey: input\.operationKey,[\s\S]*priorAttempts: refunds,[\s\S]*policy was already fixed/,
     "a retry after the cutoff must not replace the first booking cancellation policy"
   )
   assert.match(service, /source: PAYMENT_REFUND_SOURCE_STRIPE_EXTERNAL/)

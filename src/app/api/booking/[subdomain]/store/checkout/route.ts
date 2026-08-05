@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -11,6 +13,18 @@ import {
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { buildStockReservations, reserveVariantStock, restoreVariantStock } from "@/lib/store/inventory-reservations"
+import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import { providerRouteCutoverDecision, ProviderRouteCutoverError } from "@/lib/payments/provider-route-cutover"
+import {
+  getProviderCheckoutService,
+  paymentProviderRuntimeEnvironment,
+} from "@/lib/payments/provider-platform-runtime"
+import {
+  buildProviderStoreOrderPlan,
+  cancelUnlinkedProviderStoreOrder,
+  hashProviderStoreOrderPlan,
+  settleGenericStoreCheckout,
+} from "@/lib/payments/provider-store-order"
 
 type CheckoutItemInput = {
   studioProductId: string
@@ -56,6 +70,23 @@ export async function POST(
     const body = await request.json()
     const items = Array.isArray(body?.items) ? (body.items as CheckoutItemInput[]) : []
     const customer = (body?.customer || {}) as Partial<CheckoutCustomerInput>
+    // Public merchandise checkout has no server-authoritative booking or
+    // fulfillment location. Treat it as studio-level instead of allowing a
+    // browser-supplied location ID to choose the merchant account and distort
+    // location reporting. Staff-created store purchases have their own
+    // authenticated location selector.
+    if (body?.locationId !== undefined && body.locationId !== null) {
+      return NextResponse.json(
+        {
+          error: "Public store checkout is billed at studio level.",
+          code: "STORE_LOCATION_CONTEXT_NOT_ALLOWED",
+        },
+        { status: 400 }
+      )
+    }
+    const locationId = null
+    const checkoutAttemptId =
+      typeof body?.checkoutAttemptId === "string" ? body.checkoutAttemptId.trim() : ""
 
     if (items.length === 0) {
       return NextResponse.json({ error: "Cart is empty" }, { status: 400 })
@@ -270,7 +301,287 @@ export async function POST(
       return NextResponse.json({ error: "Order total must be greater than zero" }, { status: 400 })
     }
 
-    const paymentRoute = resolveStripePaymentRoute(studio, { currency: studio.stripeCurrency })
+    const providerEnvironment = paymentProviderRuntimeEnvironment()
+    const configuredProviderRoutes = await db.paymentRoute.findMany({
+      where: {
+        studioId: studio.id,
+        locationId,
+        locationScopeKey: paymentLocationScopeKey(locationId),
+        environment: providerEnvironment,
+      },
+      select: { purpose: true, currency: true },
+    })
+    let providerDecision
+    try {
+      providerDecision = providerRouteCutoverDecision({
+        configuredRoutes: configuredProviderRoutes,
+        requiredPurpose: "ON_SESSION",
+        preferredCurrency: studio.stripeCurrency || "usd",
+      })
+    } catch (error) {
+      if (error instanceof ProviderRouteCutoverError) {
+        return NextResponse.json(
+          { error: error.message, code: error.code },
+          { status: 409 }
+        )
+      }
+      throw error
+    }
+
+    if (providerDecision.useProviderLayer) {
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(checkoutAttemptId)) {
+        return NextResponse.json(
+          {
+            error: "Refresh the cart and try checkout again.",
+            code: "STORE_CHECKOUT_ATTEMPT_REQUIRED",
+          },
+          { status: 400 }
+        )
+      }
+      const currency = providerDecision.currency
+      const totalMinor = toMinorCurrencyAmount(total, currency)
+      const stockReservations = buildStockReservations(
+        normalizedItems.map((item) => ({
+          variantId: item.variantId,
+          productId: item.stockProductId,
+          variantName: item.variantName,
+          quantity: item.quantity,
+          stockQuantity: item.stockQuantity,
+        }))
+      )
+      const linkedClient =
+        client ||
+        (await db.client.upsert({
+          where: {
+            email_studioId: {
+              email: resolvedCustomer.email.toLowerCase(),
+              studioId: studio.id,
+            },
+          },
+          create: {
+            email: resolvedCustomer.email.toLowerCase(),
+            ...parseCustomerName(resolvedCustomer.name),
+            phone: resolvedCustomer.phone || null,
+            studioId: studio.id,
+          },
+          update: {
+            firstName: parseCustomerName(resolvedCustomer.name).firstName,
+            lastName: parseCustomerName(resolvedCustomer.name).lastName,
+            phone: resolvedCustomer.phone || undefined,
+            isActive: true,
+          },
+        }))
+      const operationKey = `store-order:${studio.id}:${linkedClient.id}:${checkoutAttemptId}`
+      const deterministicOrderId = `provider_store_${createHash("sha256")
+        .update(operationKey)
+        .digest("hex")
+        .slice(0, 32)}`
+
+      let providerOrder: Awaited<ReturnType<typeof db.merchOrder.findUnique>> = null
+      let createAttempts = 0
+      while (!providerOrder && createAttempts < 5) {
+        createAttempts += 1
+        try {
+          providerOrder = await db.$transaction(async (tx) => {
+            const existing = await tx.merchOrder.findUnique({
+              where: { id: deterministicOrderId },
+            })
+            if (existing) {
+              if (
+                existing.storeId !== store.id ||
+                existing.clientId !== linkedClient.id ||
+                existing.paymentStatus === "refunded"
+              ) {
+                throw new Error("Store checkout attempt belongs to another order")
+              }
+              return existing
+            }
+            await reserveVariantStock(tx, stockReservations)
+            return tx.merchOrder.create({
+              data: {
+                id: deterministicOrderId,
+                orderNumber: buildOrderNumber(),
+                storeId: store.id,
+                clientId: linkedClient.id,
+                customerEmail: resolvedCustomer.email,
+                customerName: resolvedCustomer.name,
+                customerPhone: resolvedCustomer.phone,
+                shippingName: resolvedCustomer.shippingName,
+                shippingAddress: resolvedCustomer.shippingAddress,
+                shippingAddress2: resolvedCustomer.shippingAddress2,
+                shippingCity: resolvedCustomer.shippingCity,
+                shippingState: resolvedCustomer.shippingState,
+                shippingZip: resolvedCustomer.shippingZip,
+                shippingCountry: resolvedCustomer.shippingCountry || "US",
+                subtotal,
+                shippingCost,
+                taxAmount,
+                discount,
+                total,
+                paymentStatus: "pending",
+                paymentMethod: "ONLINE",
+                status: "PENDING",
+                notes:
+                  stockReservations.length > 0
+                    ? "Created from provider-neutral storefront checkout; inventory reserved"
+                    : "Created from provider-neutral storefront checkout",
+                items: {
+                  create: normalizedItems.map((item) => ({
+                    studioProductId: item.studioProductId,
+                    variantId: item.variantId,
+                    productName: item.productName,
+                    variantName: item.variantName,
+                    quantity: item.quantity,
+                    unitPrice: item.unitPrice,
+                    totalPrice: item.totalPrice,
+                    hasCustomLogo: item.hasCustomLogo,
+                    logoUrl: item.logoUrl || null,
+                  })),
+                },
+              },
+            })
+          })
+        } catch (error) {
+          if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
+            throw error
+          }
+          providerOrder = await db.merchOrder.findUnique({
+            where: { id: deterministicOrderId },
+          })
+        }
+      }
+      if (!providerOrder) {
+        return NextResponse.json({ error: "Failed to reserve store order" }, { status: 500 })
+      }
+      const plan = buildProviderStoreOrderPlan({
+        orderId: providerOrder.id,
+        orderNumber: providerOrder.orderNumber,
+        storeId: store.id,
+        studioId: studio.id,
+        clientId: linkedClient.id,
+        locationId,
+        currency,
+        subtotalMinor: toMinorCurrencyAmount(subtotal, currency),
+        shippingMinor: toMinorCurrencyAmount(shippingCost, currency),
+        taxMinor: toMinorCurrencyAmount(taxAmount, currency),
+        discountMinor: toMinorCurrencyAmount(discount, currency),
+        totalMinor,
+        fulfillmentMethod: "SHIPPING",
+        items: normalizedItems.map((item) => ({
+          studioProductId: item.studioProductId,
+          variantId: item.variantId || null,
+          quantity: item.quantity,
+          unitPriceMinor: toMinorCurrencyAmount(item.unitPrice, currency),
+          totalPriceMinor: toMinorCurrencyAmount(item.totalPrice, currency),
+        })),
+      })
+      const planHash = hashProviderStoreOrderPlan(plan)
+      const configuredBaseUrl = process.env.PAYMENT_CHECKOUT_BASE_URL?.trim()
+      if (!configuredBaseUrl) {
+        await cancelUnlinkedProviderStoreOrder(
+          providerOrder.id,
+          "Provider checkout was not configured; reserved inventory was restored."
+        )
+        throw new Error("Provider checkout base URL is not configured")
+      }
+      const returnUrl = new URL(`/${encodeURIComponent(subdomain)}/account`, configuredBaseUrl)
+      returnUrl.searchParams.set("storeOrder", providerOrder.orderNumber)
+      const cancelUrl = new URL(`/${encodeURIComponent(subdomain)}/store/cart`, configuredBaseUrl)
+      cancelUrl.searchParams.set("checkout", "cancelled")
+      try {
+        const started = await getProviderCheckoutService().start({
+          studioId: studio.id,
+          clientId: linkedClient.id,
+          locationId,
+          amountMinor: totalMinor,
+          currency,
+          description: `Store order ${providerOrder.orderNumber}`,
+          purpose: "STORE_ORDER",
+          origin: "STORE",
+          collectionMethod: "ONLINE",
+          operationKey,
+          metadata: {
+            source: "provider_store_checkout",
+            orderId: providerOrder.id,
+            providerStoreOrderPlanHash: planHash,
+          },
+          requestFingerprintPayload: {
+            version: 1,
+            purpose: "STORE_ORDER",
+            studioId: studio.id,
+            clientId: linkedClient.id,
+            locationId,
+            totalMinor,
+            currency,
+            planHash,
+            checkoutAttemptId,
+          },
+          clientReturnUrl: returnUrl.toString(),
+          clientCancelUrl: cancelUrl.toString(),
+          environment: providerEnvironment,
+          savePaymentMethod: false,
+          localMetadata: {
+            providerStoreOrderPlan: plan,
+            providerStoreOrderPlanHash: planHash,
+          },
+          paymentData: {
+            subtotalAmountMinor: plan.subtotalMinor,
+            discountAmountMinor: plan.discountMinor,
+            merchOrder: {
+              orderId: providerOrder.id,
+              locationId,
+              amountMinor: totalMinor,
+              currency,
+              settlementPlanHash: planHash,
+            },
+          },
+        })
+        if (started.checkout.status === "FAILED" || started.checkout.status === "CANCELED") {
+          await settleGenericStoreCheckout(started.checkout.checkoutId)
+        }
+        return NextResponse.json({
+          success: true,
+          checkout: started.checkout,
+          checkoutUrl:
+            started.checkout.presentation?.kind === "HOSTED_REDIRECT"
+              ? started.checkout.presentation.url
+              : null,
+          order: {
+            id: providerOrder.id,
+            orderNumber: providerOrder.orderNumber,
+            total: providerOrder.total,
+            totalMinor,
+            currency,
+            itemCount: normalizedItems.reduce((sum, item) => sum + item.quantity, 0),
+            status: providerOrder.status,
+            paymentStatus: providerOrder.paymentStatus,
+            paymentId: started.paymentId,
+          },
+        })
+      } catch (error) {
+        const released = await cancelUnlinkedProviderStoreOrder(
+          providerOrder.id,
+          "Provider checkout did not start; reserved inventory was restored."
+        )
+        const message = error instanceof Error ? error.message : "Failed to initialize payment"
+        return NextResponse.json(
+          {
+            error: released
+              ? message
+              : "Payment status is uncertain. The order is reserved for manual review and has not been fulfilled.",
+            code: released
+              ? "STORE_CHECKOUT_NOT_STARTED"
+              : "STORE_CHECKOUT_REQUIRES_REVIEW",
+          },
+          { status: 409 }
+        )
+      }
+    }
+
+    const paymentRoute = resolveStripePaymentRoute(studio, {
+      locationId,
+      currency: studio.stripeCurrency,
+    })
     try {
       await verifyStripePaymentRouteCanCharge(paymentRoute)
     } catch (error) {

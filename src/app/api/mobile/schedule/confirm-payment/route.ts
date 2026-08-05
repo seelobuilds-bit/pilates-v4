@@ -119,6 +119,9 @@ export async function POST(request: NextRequest) {
         amount: true,
         currency: true,
         status: true,
+        provider: true,
+        providerAccountId: true,
+        providerTransactionId: true,
         stripePaymentIntentId: true,
         stripeConnectedAccountId: true,
         stripeProcessor: true,
@@ -142,6 +145,9 @@ export async function POST(request: NextRequest) {
           amount: true,
           currency: true,
           status: true,
+          provider: true,
+          providerAccountId: true,
+          providerTransactionId: true,
           stripePaymentIntentId: true,
           stripeConnectedAccountId: true,
           stripeProcessor: true,
@@ -154,6 +160,24 @@ export async function POST(request: NextRequest) {
       }
 
       payment = intentPayment
+    }
+
+    // This endpoint is the legacy Stripe PaymentSheet confirmation path only.
+    // Provider-neutral checkouts are confirmed through their pinned operation
+    // and canonical provider status so a client can never reinterpret another
+    // provider/account transaction as a Stripe PaymentIntent.
+    if (
+      payment.provider ||
+      payment.providerAccountId ||
+      payment.providerTransactionId
+    ) {
+      return NextResponse.json(
+        {
+          error: "Use provider checkout confirmation for this payment.",
+          code: "PROVIDER_CHECKOUT_CONFIRMATION_REQUIRED",
+        },
+        { status: 409 }
+      )
     }
 
     const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId

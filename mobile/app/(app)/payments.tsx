@@ -2,9 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { FlatList, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native"
 import { useRouter } from "expo-router"
 import { useAuth } from "@/src/context/auth-context"
-import { mobileApi } from "@/src/lib/api"
+import { ApiError, mobileApi } from "@/src/lib/api"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
-import type { MobilePaymentStatus, MobilePaymentSummary, MobilePaymentsStats } from "@/src/types/mobile"
+import type {
+  MobileClientSummary,
+  MobileLocationSummary,
+  MobilePaymentStatus,
+  MobilePaymentSummary,
+  MobilePaymentsStats,
+} from "@/src/types/mobile"
 
 type PaymentFilter = "all" | "SUCCEEDED" | "PENDING" | "PROCESSING" | "FAILED" | "REFUNDED" | "PARTIALLY_REFUNDED"
 
@@ -79,6 +85,9 @@ function PaymentCard({ item }: { item: MobilePaymentSummary }) {
         })}
       </Text>
       {item.description ? <Text style={styles.descriptionText}>{item.description}</Text> : null}
+      <Text style={styles.metaText}>
+        Provider: {item.providerAccount?.label || item.provider || "Legacy"}
+      </Text>
       <View style={styles.pillRow}>
         <Text style={styles.metaPill}>Bookings {item.bookingCount}</Text>
         {item.refundedAmount ? <Text style={styles.metaPill}>Refunded {formatCurrency(item.refundedAmount, item.currency)}</Text> : null}
@@ -115,7 +124,20 @@ export default function PaymentsScreen() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [showCreate, setShowCreate] = useState(false)
+  const [clients, setClients] = useState<MobileClientSummary[]>([])
+  const [locations, setLocations] = useState<MobileLocationSummary[]>([])
+  const [selectedClientId, setSelectedClientId] = useState("")
+  const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null)
+  const [chargeAmount, setChargeAmount] = useState("")
+  const [chargeDescription, setChargeDescription] = useState("")
+  const [collectionMode, setCollectionMode] = useState<"CARD_ON_FILE" | "TAP_TO_PAY">("CARD_ON_FILE")
+  const [creating, setCreating] = useState(false)
   const latestLoadIdRef = useRef(0)
+  const chargeAttemptIdRef = useRef(
+    `mobile_charge_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`
+  )
 
   const isAllowedRole = user?.role === "OWNER"
   const trimmedSearch = search.trim()
@@ -215,6 +237,73 @@ export default function PaymentsScreen() {
     [router]
   )
 
+  const handleToggleCreate = useCallback(async () => {
+    const next = !showCreate
+    setShowCreate(next)
+    setError(null)
+    setNotice(null)
+    if (!next || !token || clients.length > 0) return
+    try {
+      const [clientResponse, locationResponse] = await Promise.all([
+        mobileApi.clients(token),
+        mobileApi.locations(token, { status: "active" }),
+      ])
+      setClients(clientResponse.clients || [])
+      setLocations(locationResponse.locations || [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load payment options")
+    }
+  }, [clients.length, showCreate, token])
+
+  const handleCreatePayment = useCallback(async () => {
+    if (!token || !selectedClientId) {
+      setError("Choose a client before creating a payment.")
+      return
+    }
+    const amount = Number(chargeAmount)
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError("Enter an amount greater than zero.")
+      return
+    }
+    setCreating(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await mobileApi.createPayment(token, {
+        clientId: selectedClientId,
+        locationId: selectedLocationId,
+        amount,
+        description: chargeDescription.trim() || undefined,
+        mode: collectionMode,
+        chargeAttemptId: chargeAttemptIdRef.current,
+      })
+      setNotice(`Payment ${result.payment.status.toLowerCase()} safely.`)
+      setShowCreate(false)
+      setChargeAmount("")
+      setChargeDescription("")
+      chargeAttemptIdRef.current =
+        `mobile_charge_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`
+      await loadPayments(true)
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const code =
+          err.payload && typeof err.payload === "object" && "code" in err.payload
+            ? String((err.payload as { code?: unknown }).code || "")
+            : ""
+        if (
+          code === "PROVIDER_MANUAL_CHARGE_TERMINAL_FAILED" ||
+          code === "PROVIDER_MANUAL_CHARGE_CANCELED"
+        ) {
+          chargeAttemptIdRef.current =
+            `mobile_charge_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`
+        }
+      }
+      setError(err instanceof Error ? err.message : "Failed to create payment")
+    } finally {
+      setCreating(false)
+    }
+  }, [chargeAmount, chargeDescription, collectionMode, loadPayments, selectedClientId, selectedLocationId, token])
+
   return (
     <View style={styles.container}>
       <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
@@ -223,6 +312,63 @@ export default function PaymentsScreen() {
       </View>
 
       {isAllowedRole ? <StatsCards stats={stats} currency={currency} isNarrowScreen={isNarrowScreen} /> : null}
+
+      {isAllowedRole ? (
+        <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }]} onPress={() => void handleToggleCreate()}>
+          <Text style={styles.actionButtonText}>{showCreate ? "Close payment form" : "Create payment"}</Text>
+        </Pressable>
+      ) : null}
+
+      {showCreate ? (
+        <View style={styles.createCard}>
+          <Text style={styles.createTitle}>New client payment</Text>
+          <Text style={styles.createHint}>Choose the exact location so the server can pin the correct studio-owned payment account.</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceRow}>
+            {clients.map((client) => (
+              <Pressable
+                key={client.id}
+                style={[styles.choiceButton, selectedClientId === client.id && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
+                onPress={() => setSelectedClientId(client.id)}
+              >
+                <Text style={styles.choiceText}>{client.firstName} {client.lastName}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceRow}>
+            <Pressable
+              style={[styles.choiceButton, selectedLocationId === null && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
+              onPress={() => setSelectedLocationId(null)}
+            >
+              <Text style={styles.choiceText}>Studio default</Text>
+            </Pressable>
+            {locations.map((location) => (
+              <Pressable
+                key={location.id}
+                style={[styles.choiceButton, selectedLocationId === location.id && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
+                onPress={() => setSelectedLocationId(location.id)}
+              >
+                <Text style={styles.choiceText}>{location.name}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <TextInput value={chargeAmount} onChangeText={setChargeAmount} keyboardType="decimal-pad" placeholder="Amount" style={styles.searchInput} />
+          <TextInput value={chargeDescription} onChangeText={setChargeDescription} placeholder="Description (optional)" style={styles.searchInput} />
+          <View style={styles.choiceRow}>
+            {(["CARD_ON_FILE", "TAP_TO_PAY"] as const).map((mode) => (
+              <Pressable
+                key={mode}
+                style={[styles.choiceButton, collectionMode === mode && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
+                onPress={() => setCollectionMode(mode)}
+              >
+                <Text style={styles.choiceText}>{mode === "CARD_ON_FILE" ? "Card on file" : "Tap to Pay"}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }, creating && styles.actionButtonDisabled]} onPress={() => void handleCreatePayment()} disabled={creating}>
+            <Text style={styles.actionButtonText}>{creating ? "Creating..." : "Create safely"}</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       <TextInput
         value={search}
@@ -249,6 +395,7 @@ export default function PaymentsScreen() {
       </ScrollView>
 
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {notice ? <Text style={styles.noticeText}>{notice}</Text> : null}
 
       {!isAllowedRole ? (
         <View style={styles.emptyWrap}>
@@ -431,6 +578,42 @@ const styles = StyleSheet.create({
     backgroundColor: "#e2e8f0",
     color: "#334155",
   },
+  createCard: {
+    borderWidth: 1,
+    borderColor: mobileTheme.colors.border,
+    borderRadius: mobileTheme.radius.lg,
+    backgroundColor: mobileTheme.colors.surface,
+    padding: 12,
+    gap: 8,
+  },
+  createTitle: {
+    color: mobileTheme.colors.text,
+    fontWeight: "700",
+    fontSize: 15,
+  },
+  createHint: {
+    color: mobileTheme.colors.textSubtle,
+    fontSize: 11,
+  },
+  choiceRow: {
+    flexDirection: "row",
+    gap: 7,
+  },
+  choiceButton: {
+    borderWidth: 1,
+    borderColor: mobileTheme.colors.borderMuted,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  choiceText: {
+    color: mobileTheme.colors.text,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  noticeText: {
+    color: "#166534",
+  },
   metaText: {
     color: mobileTheme.colors.textSubtle,
     fontSize: 12,
@@ -501,6 +684,9 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     alignItems: "center",
     justifyContent: "center",
+  },
+  actionButtonDisabled: {
+    opacity: 0.55,
   },
   actionButtonText: {
     color: "#fff",

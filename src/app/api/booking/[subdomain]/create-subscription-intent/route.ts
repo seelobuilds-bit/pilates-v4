@@ -11,6 +11,9 @@ import {
   getStripeRuntimeForRoute,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
+import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
+import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
 
 // POST - Create a PaymentIntent for subscription payment
 export async function POST(
@@ -76,6 +79,30 @@ export async function POST(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
+    if (client.studioId !== studio.id) {
+      return NextResponse.json({ error: "Invalid client scope" }, { status: 400 })
+    }
+
+    const exactProviderRoute = await db.paymentRoute.findFirst({
+      where: {
+        studioId: studio.id,
+        locationId: null,
+        locationScopeKey: paymentLocationScopeKey(null),
+        environment: paymentProviderRuntimeEnvironment(),
+      },
+      select: { id: true },
+    })
+    if (exactProviderRoute) {
+      return NextResponse.json(
+        {
+          error:
+            "This studio uses provider-neutral Vault checkout. Refresh the subscription and continue through the secure provider page.",
+          code: "PROVIDER_CHECKOUT_REQUIRED",
+        },
+        { status: 409 }
+      )
+    }
+
     const body = await request.json()
     const { planId, interval } = body
 
@@ -101,16 +128,17 @@ export async function POST(
       return NextResponse.json({ error: "Plan not found or inactive" }, { status: 404 })
     }
 
+    if (plan.audience !== "CLIENTS" && plan.audience !== "ALL") {
+      return NextResponse.json({ error: "Plan not found or inactive" }, { status: 404 })
+    }
+
     // Check if already subscribed
     const now = new Date()
     const existingSubscription = await db.vaultSubscriber.findFirst({
       where: {
         clientId: client.id,
         planId: plan.id,
-        OR: [
-          { status: "active" },
-          { status: "cancelled", currentPeriodEnd: { gt: now } },
-        ],
+        ...currentVaultSubscriptionAccessWhere(now),
       }
     })
 
@@ -143,46 +171,66 @@ export async function POST(
 
     // Calculate amount based on interval
     const price = interval === "yearly" ? plan.yearlyPrice : plan.monthlyPrice
-    if (!price) {
+    if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) {
       return NextResponse.json({ error: "Plan price not configured" }, { status: 400 })
     }
     const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
     const amountMinor = toMinorCurrencyAmount(price, currency)
 
-    // Create PaymentIntent
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: amountMinor,
-      currency,
-      customer: stripeCustomerId,
-      automatic_payment_methods: {
-        enabled: true,
-        allow_redirects: "always",
-      },
-      setup_future_usage: "off_session",
-      metadata: {
-        clientId: client.id,
-        studioId: studio.id,
-        planId: plan.id,
-        planName: plan.name,
-        interval,
-        type: "vault_subscription",
-        ...getStripeMetadata(paymentRoute.processor),
-      },
-    }, getStripeRequestOptions(runtime))
-
-    // Create pending payment record
+    // Persist the local Payment before creating the provider object. The
+    // Payment id is then an immutable webhook recovery key even if Stripe
+    // succeeds before this request attaches the PaymentIntent id.
     const payment = await db.payment.create({
       data: {
         amount: amountMinor,
         currency,
         status: "PENDING",
-        stripePaymentIntentId: paymentIntent.id,
         stripeConnectedAccountId: paymentRoute.accountScopeId,
         stripeProcessor: paymentRoute.processor,
         description: `${plan.name} - ${interval === "yearly" ? "Annual" : "Monthly"} Subscription`,
         studioId: studio.id,
         clientId: client.id,
       },
+    })
+
+    let paymentIntent
+    try {
+      paymentIntent = await stripe.paymentIntents.create({
+        amount: amountMinor,
+        currency,
+        customer: stripeCustomerId,
+        automatic_payment_methods: {
+          enabled: true,
+          allow_redirects: "always",
+        },
+        setup_future_usage: "off_session",
+        metadata: {
+          paymentId: payment.id,
+          clientId: client.id,
+          studioId: studio.id,
+          planId: plan.id,
+          planName: plan.name,
+          interval,
+          type: "vault_subscription",
+          ...getStripeMetadata(paymentRoute.processor),
+        },
+      }, getStripeRequestOptions(runtime, {
+        idempotencyKey: `vault-subscription-intent:${payment.id}:v1`,
+      }))
+    } catch (providerError) {
+      await db.payment.updateMany({
+        where: { id: payment.id, status: "PENDING", stripePaymentIntentId: null },
+        data: {
+          status: "FAILED",
+          failureMessage: "Payment setup failed before a charge could be started.",
+        },
+      })
+      throw providerError
+    }
+
+    await db.payment.update({
+      where: { id: payment.id },
+      data: { stripePaymentIntentId: paymentIntent.id },
     })
 
     return NextResponse.json({ 

@@ -51,6 +51,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
   const [items, setItems] = useState<CartItem[]>([])
   const [loading, setLoading] = useState(true)
   const [placingOrder, setPlacingOrder] = useState(false)
+  const [checkoutAttemptId, setCheckoutAttemptId] = useState("")
   const [orderNumber, setOrderNumber] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<CheckoutForm>({
@@ -67,6 +68,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
   })
 
   const cartKey = `store_cart_${subdomain}`
+  const checkoutAttemptKey = `store_checkout_attempt_${subdomain}`
 
   const fetchContext = useCallback(async () => {
     try {
@@ -93,13 +95,17 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
 
       const raw = window.localStorage.getItem(cartKey)
       setItems(raw ? (JSON.parse(raw) as CartItem[]) : [])
+      const existingAttempt = window.localStorage.getItem(checkoutAttemptKey)
+      const attemptId = existingAttempt || window.crypto.randomUUID()
+      window.localStorage.setItem(checkoutAttemptKey, attemptId)
+      setCheckoutAttemptId(attemptId)
     } catch (err) {
       console.error("Failed to load cart context:", err)
       setError("Failed to load cart")
     }
 
     setLoading(false)
-  }, [cartKey, subdomain])
+  }, [cartKey, checkoutAttemptKey, subdomain])
 
   useEffect(() => {
     void fetchContext()
@@ -114,6 +120,9 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
   function persist(nextItems: CartItem[]) {
     setItems(nextItems)
     window.localStorage.setItem(cartKey, JSON.stringify(nextItems))
+    const nextAttemptId = window.crypto.randomUUID()
+    window.localStorage.setItem(checkoutAttemptKey, nextAttemptId)
+    setCheckoutAttemptId(nextAttemptId)
   }
 
   function updateQuantity(index: number, delta: number) {
@@ -152,6 +161,11 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
 
     setPlacingOrder(true)
     try {
+      const attemptId = checkoutAttemptId || window.crypto.randomUUID()
+      if (!checkoutAttemptId) {
+        window.localStorage.setItem(checkoutAttemptKey, attemptId)
+        setCheckoutAttemptId(attemptId)
+      }
       const res = await fetch(`/api/booking/${subdomain}/store/checkout`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -173,13 +187,29 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
             shippingZip: form.shippingZip,
             shippingCountry: form.shippingCountry || "US",
           },
+          checkoutAttemptId: attemptId,
         }),
       })
 
       const data = await res.json()
       if (!res.ok) {
+        if (data.code === "STORE_CHECKOUT_NOT_STARTED") {
+          const nextAttemptId = window.crypto.randomUUID()
+          window.localStorage.setItem(checkoutAttemptKey, nextAttemptId)
+          setCheckoutAttemptId(nextAttemptId)
+        }
         setError(data.error || "Failed to place order")
         setPlacingOrder(false)
+        return
+      }
+
+      if (data.checkout?.presentation?.kind === "HOSTED_REDIRECT") {
+        window.location.assign(data.checkout.presentation.url)
+        return
+      }
+
+      if (data.checkout?.completeUrl) {
+        window.location.assign(data.checkout.completeUrl)
         return
       }
 
@@ -189,6 +219,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
       }
 
       window.localStorage.removeItem(cartKey)
+      window.localStorage.removeItem(checkoutAttemptKey)
       setItems([])
       setOrderNumber(data.order?.orderNumber || null)
       setPlacingOrder(false)

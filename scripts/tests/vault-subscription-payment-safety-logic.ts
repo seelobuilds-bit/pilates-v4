@@ -111,21 +111,27 @@ const renewal = readSource(
 const stripeWebhook = readSource("src/app/api/webhooks/stripe/route.ts")
 const refundService = readSource("src/lib/payment-refund-service.ts")
 const vaultSafety = readSource("src/lib/vault-subscription-safety.ts")
+const vaultFinalization = readSource("src/lib/vault-payment-finalization.ts")
+const createIntent = readSource(
+  "src/app/api/booking/[subdomain]/create-subscription-intent/route.ts"
+)
 
 const stripeRetrieveIndex = confirmation.indexOf("paymentIntents.retrieve")
-const confirmationTransactionIndex = confirmation.indexOf("const result = await db.$transaction")
-const paymentLockIndex = confirmation.indexOf('FROM "Payment" WHERE id = ${payment.id} FOR UPDATE')
-const lockedPaymentIndex = confirmation.indexOf("const lockedPayment = await tx.payment.findFirst")
-const refundStatusIndex = confirmation.indexOf('lockedPayment.status === "REFUNDED"')
-const refundLedgerIndex = confirmation.indexOf("lockedPayment.refunds.length > 0")
-const paymentSucceededWriteIndex = confirmation.indexOf("await tx.payment.update")
+const finalizerCallIndex = confirmation.indexOf(
+  "const result = await finalizeVerifiedVaultPaymentSuccess"
+)
+const paymentLockIndex = vaultFinalization.indexOf('FROM "Payment" WHERE id = ${input.paymentId} FOR UPDATE')
+const lockedPaymentIndex = vaultFinalization.indexOf("const lockedPayment = await tx.payment.findFirst")
+const refundStatusIndex = vaultFinalization.indexOf('lockedPayment.status === "REFUNDED"')
+const refundLedgerIndex = vaultFinalization.indexOf("lockedPayment.refunds.length > 0")
+const paymentSucceededWriteIndex = vaultFinalization.indexOf("await tx.payment.update")
 
 assert.ok(stripeRetrieveIndex >= 0, "Vault confirmation must retrieve the exact PaymentIntent")
 assert.ok(
-  confirmationTransactionIndex > stripeRetrieveIndex,
+  finalizerCallIndex > stripeRetrieveIndex,
   "provider verification must happen before local entitlement settlement"
 )
-assert.ok(paymentLockIndex > confirmationTransactionIndex, "confirmation must lock its Payment")
+assert.ok(paymentLockIndex >= 0, "shared Vault finalization must lock its Payment")
 assert.ok(lockedPaymentIndex > paymentLockIndex, "confirmation must re-read Payment after locking")
 assert.match(
   confirmation,
@@ -143,7 +149,7 @@ assert.match(
   "provider status, amount, currency, purchase kind, studio, and client must all match"
 )
 assert.match(
-  confirmation,
+  vaultFinalization,
   /refunds: \{[\s\S]*status: \{ notIn: \["FAILED", "CANCELED"\] \}/,
   "any committed or in-flight refund must be loaded under the Payment lock"
 )
@@ -153,17 +159,32 @@ assert.ok(
   refundLedgerIndex < paymentSucceededWriteIndex,
   "refund state must be rejected before Payment can be written SUCCEEDED"
 )
-assert.match(confirmation, /revokeVaultAccessForFullyRefundedPayment\(tx, lockedPayment\.id\)/)
-assert.match(confirmation, /pg_advisory_xact_lock\(hashtext\(\$\{paymentReference\}\)\)/)
+assert.match(vaultFinalization, /revokeVaultAccessForFullyRefundedPayment\(tx, lockedPayment\.id\)/)
+assert.match(vaultFinalization, /pg_advisory_xact_lock\(hashtext\(\$\{paymentReference\}\)\)/)
 assert.match(
-  confirmation,
+  vaultFinalization,
   /stripeSubscriptionId: paymentReference/,
   "paid Vault access must retain its exact local Payment reference"
 )
 assert.doesNotMatch(
-  confirmation.slice(0, confirmationTransactionIndex),
+  confirmation.slice(0, finalizerCallIndex),
   /status: "SUCCEEDED"/,
   "confirmation must not settle Payment outside the locked transaction"
+)
+assert.match(
+  createIntent,
+  /const payment = await db\.payment\.create[\s\S]*metadata: \{[\s\S]*paymentId: payment\.id/,
+  "Vault checkout must persist a Payment before creating the provider object and include its recovery id"
+)
+assert.match(
+  createIntent,
+  /idempotencyKey: `vault-subscription-intent:\$\{payment\.id\}:v1`/,
+  "Vault PaymentIntent creation must be provider-idempotent"
+)
+assert.match(
+  stripeWebhook,
+  /metadata\?\.type === "vault_subscription"[\s\S]*metadata\?\.paymentId[\s\S]*finalizeVerifiedVaultPaymentSuccess/,
+  "the verified webhook must recover and finalize payment-linked Vault access"
 )
 
 assert.match(
@@ -251,7 +272,7 @@ assert.match(
 )
 assert.match(
   cancellation,
-  /No local cancellation change was made/,
+  /No local cancellation success was recorded/,
   "provider failures must not claim that local cancellation succeeded"
 )
 

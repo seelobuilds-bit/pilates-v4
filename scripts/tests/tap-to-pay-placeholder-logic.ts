@@ -23,8 +23,18 @@ assert.match(
 
 assert.match(
   mobilePaymentsRoute,
+  /route\.purpose === "CARD_PRESENT"[\s\S]*available\.has\("TERMINAL"\)/,
+  "Mobile Tap to Pay must require an exact card-present route with a verified terminal capability"
+)
+assert.match(
+  mobilePaymentsRoute,
+  /CARD_PRESENT_PRESENTATION_UNAVAILABLE/,
+  "Mobile Tap to Pay must fail closed until a real provider terminal presentation exists"
+)
+assert.doesNotMatch(
+  mobilePaymentsRoute,
   /origin:\s*"TAP_TO_PAY"[\s\S]*collectionMethod:\s*"TAP_TO_PAY"[\s\S]*cardPresent:\s*false/,
-  "Mobile in-person collection placeholders should not be marked card-present until a real SDK collection succeeds"
+  "Mobile must not create a fake payment record for an uncollected card-present charge"
 )
 
 assert.doesNotMatch(

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { PrismaClient } from "@prisma/client"
+import { requireProviderPaymentMigrationTarget } from "./lib/provider-payment-migration-target"
 
 type Probe =
   | { kind: "table"; table: string }
@@ -44,10 +45,14 @@ function loadEnvFile(filePath: string) {
   }
 }
 
-loadEnvFile(path.join(repoRoot, ".env.local"))
-loadEnvFile(path.join(repoRoot, ".env"))
-
-const databaseUrl = process.env.SQL_RLS_DATABASE_URL || process.env.DIRECT_URL || process.env.DATABASE_URL
+let databaseUrl: string | undefined
+if (process.env.PAYMENT_PROVIDER_MIGRATION_TEST_RUNTIME === "true") {
+  databaseUrl = requireProviderPaymentMigrationTarget(process.env).connectionUrl
+} else {
+  loadEnvFile(path.join(repoRoot, ".env.local"))
+  loadEnvFile(path.join(repoRoot, ".env"))
+  databaseUrl = process.env.SQL_RLS_DATABASE_URL || process.env.DIRECT_URL || process.env.DATABASE_URL
+}
 
 if (!databaseUrl) {
   console.error("Missing database URL. Set SQL_RLS_DATABASE_URL, DIRECT_URL, or DATABASE_URL.")
@@ -393,6 +398,84 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_provider_agnostic_payments.sql",
+    required: false,
+    pendingReason:
+      "Apply the additive provider-payment foundation before enabling provider-neutral account connection, routing, charging, recurring billing, refunds, or webhooks.",
+    probes: [
+      { kind: "enum", name: "PaymentProvider" },
+      { kind: "enumValue", name: "PaymentProvider", value: "STRIPE" },
+      { kind: "enumValue", name: "PaymentProvider", value: "RYFT" },
+      { kind: "enumValue", name: "PaymentProvider", value: "REVOLUT" },
+      { kind: "enumValue", name: "PaymentProvider", value: "MOLLIE" },
+      { kind: "enumValue", name: "PaymentProvider", value: "SQUARE" },
+      { kind: "enumValue", name: "PaymentProvider", value: "PAYPAL_BRAINTREE" },
+      { kind: "enumValue", name: "PaymentProvider", value: "CHECKOUT_COM" },
+      { kind: "enumValue", name: "PaymentProvider", value: "ADYEN" },
+      { kind: "enumValue", name: "PaymentProvider", value: "WORLDPAY" },
+      { kind: "enumValue", name: "PaymentProvider", value: "SUMUP" },
+      { kind: "enumValue", name: "PaymentOrigin", value: "CREDIT_PURCHASE" },
+      { kind: "enumValue", name: "PaymentOrigin", value: "MEMBERSHIP" },
+      { kind: "enumValue", name: "PaymentOrigin", value: "VAULT" },
+      { kind: "enumValue", name: "PaymentOrigin", value: "MANUAL" },
+      { kind: "enum", name: "PaymentProviderEnvironment" },
+      { kind: "enum", name: "PaymentProviderCapability" },
+      { kind: "enum", name: "PaymentRoutePurpose" },
+      { kind: "enum", name: "PaymentOperationStatus" },
+      { kind: "enum", name: "PaymentDisputeStatus" },
+      { kind: "enum", name: "ProviderWebhookEventStatus" },
+      { kind: "table", table: "PaymentProviderAccount" },
+      { kind: "table", table: "PaymentProviderCredentialVersion" },
+      { kind: "table", table: "PaymentProviderAccountCapability" },
+      { kind: "table", table: "PaymentRoute" },
+      { kind: "table", table: "ProviderCustomer" },
+      { kind: "table", table: "ProviderPaymentMethod" },
+      { kind: "table", table: "StoredPaymentMandate" },
+      { kind: "table", table: "ProviderBillingAgreement" },
+      { kind: "table", table: "PaymentOperation" },
+      { kind: "table", table: "PaymentOperationAttempt" },
+      { kind: "table", table: "PaymentDispute" },
+      { kind: "table", table: "ProviderWebhookEndpoint" },
+      { kind: "table", table: "ProviderWebhookEvent" },
+      { kind: "column", table: "Payment", column: "amountMinor" },
+      { kind: "column", table: "Payment", column: "provider" },
+      { kind: "column", table: "Payment", column: "providerAccountId" },
+      { kind: "column", table: "Payment", column: "paymentRouteId" },
+      { kind: "column", table: "PaymentRefund", column: "provider" },
+      { kind: "column", table: "PaymentRefund", column: "providerAccountId" },
+      { kind: "column", table: "MembershipBillingAttempt", column: "paymentOperationId" },
+      { kind: "column", table: "MembershipBillingAttempt", column: "providerBillingAgreementId" },
+      { kind: "constraint", name: "PaymentRoute_scope_check" },
+      { kind: "validatedConstraint", name: "PaymentRoute_scope_check" },
+      { kind: "constraint", name: "ProviderBillingAgreement_one_parent_check" },
+      { kind: "validatedConstraint", name: "ProviderBillingAgreement_one_parent_check" },
+      { kind: "constraint", name: "PaymentOperation_request_check" },
+      { kind: "validatedConstraint", name: "PaymentOperation_request_check" },
+      { kind: "constraint", name: "PaymentOperationAttempt_attemptNumber_check" },
+      { kind: "validatedConstraint", name: "PaymentOperationAttempt_attemptNumber_check" },
+      { kind: "constraint", name: "PaymentDispute_shape_check" },
+      { kind: "validatedConstraint", name: "PaymentDispute_shape_check" },
+      { kind: "validatedConstraint", name: "PaymentDispute_providerAccountId_fkey" },
+      { kind: "validatedConstraint", name: "PaymentDispute_studioId_fkey" },
+      { kind: "validatedConstraint", name: "PaymentDispute_paymentId_fkey" },
+      { kind: "validatedConstraint", name: "Payment_provider_currency_check" },
+      { kind: "validatedConstraint", name: "PaymentRefund_provider_money_check" },
+      { kind: "constraint", name: "PaymentProviderCredentialVersion_shape_check" },
+      { kind: "validatedConstraint", name: "PaymentProviderCredentialVersion_shape_check" },
+      { kind: "validatedConstraint", name: "Payment_providerAccountId_fkey" },
+      { kind: "validatedConstraint", name: "PaymentRefund_providerAccountId_fkey" },
+      { kind: "validatedConstraint", name: "MembershipBillingAttempt_paymentOperationId_fkey" },
+      { kind: "index", name: "PaymentRoute_one_active_exact_scope_key" },
+      { kind: "index", name: "ProviderBillingAgreement_clientBookingPlan_one_active_key" },
+      { kind: "index", name: "ProviderBillingAgreement_vaultSubscriber_one_active_key" },
+      { kind: "index", name: "ProviderBillingAgreement_vaultBundleSubscription_one_active_key" },
+      { kind: "index", name: "PaymentOperation_providerAccountId_operationKey_key" },
+      { kind: "index", name: "PaymentOperation_studioId_operationKey_key" },
+      { kind: "index", name: "PaymentDispute_providerAccountId_providerDisputeId_key" },
+      { kind: "index", name: "ProviderWebhookEvent_endpointId_providerEventId_key" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_booking_payment_settlement_plan.sql",
     probes: [
       { kind: "column", table: "Payment", column: "bookingSettlementPlan" },
@@ -563,6 +646,19 @@ const flaggedGrantTables = [
   "ClientCreditLedger",
   "PaymentRefund",
   "MembershipBillingAttempt",
+  "PaymentProviderAccount",
+  "PaymentProviderCredentialVersion",
+  "PaymentProviderAccountCapability",
+  "PaymentRoute",
+  "ProviderCustomer",
+  "ProviderPaymentMethod",
+  "StoredPaymentMandate",
+  "ProviderBillingAgreement",
+  "PaymentOperation",
+  "PaymentOperationAttempt",
+  "PaymentDispute",
+  "ProviderWebhookEndpoint",
+  "ProviderWebhookEvent",
   "CampaignDelivery",
   "CampaignExclusionTarget",
   "Promotion",

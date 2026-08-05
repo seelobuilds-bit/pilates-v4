@@ -1300,6 +1300,25 @@ export default function SettingsPage() {
             this browser and resets whenever someone enters the demo again.
           </div>
         )}
+        <Card className="border-violet-200 bg-violet-50/50 shadow-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <CreditCard className="h-5 w-5 text-violet-600" />
+              Payment processors and location routing
+            </CardTitle>
+            <CardDescription>
+              Add studio-owned accounts for supported processors, rotate credentials, switch providers, and route each location without an app update.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link href="/studio/settings/payment-providers">
+              <Button className="bg-violet-600 hover:bg-violet-700">
+                Manage payment processors
+                <ChevronRight className="ml-2 h-4 w-4" />
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
         {/* Stripe Payments */}
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">

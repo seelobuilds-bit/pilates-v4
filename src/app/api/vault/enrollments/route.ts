@@ -3,6 +3,10 @@ import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { summarizeVaultEnrollments } from "@/lib/vault/analytics"
+import {
+  currentVaultSubscriptionAccessWhere,
+  sessionCanOwnVaultAudience,
+} from "@/lib/vault-access"
 
 // GET - Fetch enrollments
 export async function GET(request: NextRequest) {
@@ -127,7 +131,11 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { courseId, affiliateCode, paymentInfo } = body
+    const { courseId, affiliateCode } = body
+
+    if (session.user.isDemoSession) {
+      return NextResponse.json({ error: "Demo sessions cannot create enrollments" }, { status: 403 })
+    }
 
     // Get the course
     const course = await db.vaultCourse.findUnique({
@@ -138,11 +146,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Course not found" }, { status: 404 })
     }
 
+    if (!session.user.studioId || session.user.studioId !== course.studioId) {
+      return NextResponse.json({ error: "Course not found" }, { status: 404 })
+    }
+
+    if (!sessionCanOwnVaultAudience(session.user, course.audience)) {
+      return NextResponse.json({ error: "This course is not available for your account type" }, { status: 403 })
+    }
+
     const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
     if (disabledResponse) return disabledResponse
 
     if (!course.isPublished) {
       return NextResponse.json({ error: "Course is not available" }, { status: 400 })
+    }
+
+    // Paid course checkout has never had a provider-verified server flow. Do
+    // not accept omitted or browser-authored payment claims as proof of sale.
+    if (course.pricingType !== "FREE") {
+      return NextResponse.json(
+        { error: "Paid course checkout is not available yet. No enrollment was created." },
+        { status: 409 }
+      )
     }
 
     // Check if already enrolled
@@ -183,7 +208,8 @@ export async function POST(request: NextRequest) {
       courseId,
       status: "ACTIVE",
       expiresAt,
-      affiliateLinkId: affiliateLink?.id
+      affiliateLinkId: affiliateLink?.id,
+      paidAmount: 0,
     }
 
     // In dashboard context, use teacherId or userId (clientId is for booking frontend)
@@ -191,14 +217,6 @@ export async function POST(request: NextRequest) {
       enrollmentData.teacherId = session.user.teacherId
     } else {
       enrollmentData.userId = session.user.id
-    }
-
-    // Add payment info if provided
-    if (paymentInfo) {
-      enrollmentData.paidAmount = paymentInfo.amount
-      enrollmentData.paidAt = new Date()
-      enrollmentData.paymentMethod = paymentInfo.method
-      enrollmentData.transactionId = paymentInfo.transactionId
     }
 
     // Create enrollment
@@ -210,31 +228,6 @@ export async function POST(request: NextRequest) {
     })
 
     // Note: Community chat is now subscription-tier only, not per-course enrollment
-
-    // Record affiliate sale if applicable
-    if (affiliateLink && paymentInfo?.amount > 0) {
-      const commissionRate = affiliateLink.customCommission ?? course.affiliateCommission
-      const commissionAmount = (paymentInfo.amount * commissionRate) / 100
-
-      await db.vaultAffiliateSale.create({
-        data: {
-          affiliateLinkId: affiliateLink.id,
-          saleAmount: paymentInfo.amount,
-          commissionRate,
-          commissionAmount,
-          enrollmentId: enrollment.id
-        }
-      })
-
-      // Update affiliate link stats
-      await db.vaultAffiliateLink.update({
-        where: { id: affiliateLink.id },
-        data: {
-          conversions: { increment: 1 },
-          totalEarnings: { increment: commissionAmount }
-        }
-      })
-    }
 
     // Update course enrollment count
     await db.vaultCourse.update({
@@ -261,8 +254,18 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json()
     const { enrollmentId, lessonId, action } = body
 
-    const enrollment = await db.vaultEnrollment.findUnique({
-      where: { id: enrollmentId },
+    const ownershipConditions: Array<Record<string, string>> = [
+      { userId: session.user.id },
+    ]
+    if (session.user.teacherId) {
+      ownershipConditions.push({ teacherId: session.user.teacherId })
+    }
+
+    const enrollment = await db.vaultEnrollment.findFirst({
+      where: {
+        id: enrollmentId,
+        OR: ownershipConditions,
+      },
       include: {
         course: {
           include: {
@@ -280,8 +283,54 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Enrollment not found" }, { status: 404 })
     }
 
+    if (!session.user.studioId || session.user.studioId !== enrollment.course.studioId) {
+      return NextResponse.json({ error: "Enrollment not found" }, { status: 404 })
+    }
+
+    if (
+      (enrollment.status !== "ACTIVE" && enrollment.status !== "COMPLETED") ||
+      (enrollment.expiresAt && enrollment.expiresAt <= new Date())
+    ) {
+      return NextResponse.json({ error: "Enrollment access has expired" }, { status: 403 })
+    }
+
+    if (enrollment.course.pricingType !== "FREE") {
+      const subscriptionIdentity = session.user.teacherId
+        ? { teacherId: session.user.teacherId }
+        : { userId: session.user.id }
+      const currentSubscription = enrollment.subscriptionId
+        ? await db.vaultSubscriber.findFirst({
+            where: {
+              id: enrollment.subscriptionId,
+              ...subscriptionIdentity,
+              plan: {
+                studioId: enrollment.course.studioId,
+                ...(enrollment.course.audience === "ALL"
+                  ? {}
+                  : { audience: enrollment.course.audience }),
+              },
+              ...currentVaultSubscriptionAccessWhere(),
+            },
+            select: { id: true },
+          })
+        : null
+      if (!enrollment.course.includeInSubscription || !currentSubscription) {
+        return NextResponse.json(
+          { error: "Paid course access has not been verified" },
+          { status: 403 }
+        )
+      }
+    }
+
     const disabledResponse = await requireStudioFeatureGate(enrollment.course.studioId, "vaultEnabled", "Vault")
     if (disabledResponse) return disabledResponse
+
+    const courseLessonIds = new Set(
+      enrollment.course.modules.flatMap((module) => module.lessons.map((lesson) => lesson.id))
+    )
+    if (lessonId && !courseLessonIds.has(lessonId)) {
+      return NextResponse.json({ error: "Lesson not found in this enrollment" }, { status: 404 })
+    }
 
     // Mark lesson as complete
     if (action === "completeLesson" && lessonId) {
@@ -371,9 +420,6 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update enrollment" }, { status: 500 })
   }
 }
-
-
-
 
 
 

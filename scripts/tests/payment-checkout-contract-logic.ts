@@ -1,0 +1,117 @@
+import assert from "node:assert/strict"
+import {
+  CheckoutContractError,
+  assertHostedCheckoutUrl,
+  createCheckoutAccessToken,
+  createCheckoutEnvelope,
+  parseCheckoutClientCapabilities,
+  selectCheckoutPresentation,
+  verifyCheckoutAccessToken,
+  type CheckoutPresentation,
+} from "../../src/lib/payments/checkout-contract"
+
+const secret = "checkout-test-secret-that-is-at-least-thirty-two-bytes"
+const now = new Date("2026-08-04T12:00:00.000Z")
+const token = createCheckoutAccessToken({
+  checkoutId: "payment_1",
+  purpose: "BOOKING",
+  action: "STATUS",
+  expiresAt: new Date("2026-08-04T13:00:00.000Z"),
+  secret,
+  now,
+})
+assert.deepEqual(verifyCheckoutAccessToken({ token, secret, expectedAction: "STATUS", now }), {
+  version: 1,
+  checkoutId: "payment_1",
+  purpose: "BOOKING",
+  action: "STATUS",
+  expiresAt: 1785848400,
+})
+assert.throws(
+  () => verifyCheckoutAccessToken({ token: `${token}x`, secret, expectedAction: "STATUS", now }),
+  CheckoutContractError
+)
+assert.throws(
+  () => verifyCheckoutAccessToken({ token, secret, expectedAction: "COMPLETE", now }),
+  CheckoutContractError
+)
+assert.throws(
+  () => verifyCheckoutAccessToken({ token, secret, expectedAction: "STATUS", now: new Date("2026-08-04T13:00:00.000Z") }),
+  /expired/
+)
+
+assert.equal(
+  assertHostedCheckoutUrl({
+    provider: "STRIPE",
+    url: "https://checkout.stripe.com/c/pay/test",
+    allowedOrigins: ["https://checkout.stripe.com"],
+  }),
+  "https://checkout.stripe.com/c/pay/test"
+)
+assert.throws(
+  () => assertHostedCheckoutUrl({
+    provider: "STRIPE",
+    url: "https://evil.example/steal",
+    allowedOrigins: ["https://checkout.stripe.com"],
+  }),
+  /not allow-listed/
+)
+
+const hosted = {
+  kind: "HOSTED_REDIRECT" as const,
+  url: "https://current.test/pay/payment_1",
+  expiresAt: null,
+}
+const native: CheckoutPresentation = {
+  kind: "NATIVE_STRIPE",
+  intent: "PAYMENT",
+  clientSecret: "pi_secret",
+  customerId: "cus_test",
+  ephemeralKeySecret: "ephkey_test",
+  publishableKey: "pk_test",
+  stripeAccountId: "acct_test",
+  merchantDisplayName: "Studio One",
+  returnUrl: "current://payment-return",
+  fallback: hosted,
+}
+assert.equal(
+  selectCheckoutPresentation({
+    available: native,
+    capabilities: parseCheckoutClientCapabilities("native_stripe_v1"),
+  }).kind,
+  "NATIVE_STRIPE"
+)
+assert.equal(
+  selectCheckoutPresentation({
+    available: native,
+    capabilities: parseCheckoutClientCapabilities(null),
+  }).kind,
+  "HOSTED_REDIRECT"
+)
+
+assert.doesNotThrow(() => createCheckoutEnvelope({
+  version: 1,
+  checkoutId: "payment_1",
+  provider: "STRIPE",
+  purpose: "BOOKING",
+  status: "REQUIRES_ACTION",
+  amount: { minor: 2500, currency: "eur" },
+  presentation: native,
+  statusUrl: "https://current.test/api/payments/payment_1/status",
+  completeUrl: "https://current.test/api/payments/payment_1/complete",
+  cancelUrl: "https://current.test/payment-cancelled",
+}))
+assert.throws(() => createCheckoutEnvelope({
+  version: 1,
+  checkoutId: "payment_1",
+  provider: "STRIPE",
+  purpose: "BOOKING",
+  status: "SUCCEEDED",
+  amount: { minor: 2500, currency: "eur" },
+  presentation: hosted,
+  statusUrl: "https://current.test/status",
+  completeUrl: "https://current.test/complete",
+  cancelUrl: null,
+}), /Terminal/)
+
+console.log("provider-neutral checkout contract logic passed")

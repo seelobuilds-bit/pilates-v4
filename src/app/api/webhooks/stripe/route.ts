@@ -48,6 +48,7 @@ import {
   lockVaultProviderTransition,
   resolveVaultProviderLocalStatus,
 } from "@/lib/vault-subscription-safety"
+import { finalizeVerifiedVaultPaymentSuccess } from "@/lib/vault-payment-finalization"
 import {
   finalizeBookingPaymentSettlement,
   type SettledBooking,
@@ -974,6 +975,36 @@ async function resolveSucceededPaymentIntentPayment(
 
   if (paymentByProviderId) return paymentByProviderId
 
+  if (paymentIntent.metadata?.type === "vault_subscription") {
+    const paymentId = paymentIntent.metadata?.paymentId
+    if (!paymentId) {
+      throw new Error("Vault PaymentIntent metadata has no Payment id")
+    }
+    const paymentByMetadata = await db.payment.findUnique({ where: { id: paymentId } })
+    if (!paymentByMetadata) {
+      throw new Error("Vault PaymentIntent metadata Payment was not found")
+    }
+    if (
+      paymentByMetadata.studioId !== paymentIntent.metadata?.studioId ||
+      paymentByMetadata.clientId !== paymentIntent.metadata?.clientId ||
+      paymentByMetadata.stripeProcessor !== context.processor ||
+      !context.accountScopeId ||
+      paymentByMetadata.stripeConnectedAccountId !== context.accountScopeId ||
+      (paymentByMetadata.stripePaymentIntentId !== null &&
+        paymentByMetadata.stripePaymentIntentId !== paymentIntent.id) ||
+      !guardWebhookAccountScope(
+        context,
+        paymentByMetadata.stripeConnectedAccountId,
+        "Payment",
+        paymentByMetadata.id
+      )
+    ) {
+      throw new Error("Vault metadata fallback Payment identity does not match")
+    }
+    assertExactSucceededPaymentIntentForPayment(paymentIntent, paymentByMetadata)
+    return paymentByMetadata
+  }
+
   // Stripe can deliver payment_intent.succeeded before the create-intent
   // request has attached the provider id to the already-persisted Payment.
   // Resolve that narrow race only through the exact hashed entitlement plan
@@ -1096,6 +1127,59 @@ async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, conte
     return
   }
   assertExactSucceededPaymentIntentForPayment(paymentIntent, payment)
+
+  if (paymentIntent.metadata?.type === "vault_subscription") {
+    const metadata = paymentIntent.metadata
+    const interval = metadata.interval
+    const expectedProcessorMetadata =
+      context.processor === STRIPE_PROCESSOR_BACKUP ? "backup" : "primary"
+    if (
+      (metadata.paymentId && metadata.paymentId !== payment.id) ||
+      metadata.studioId !== payment.studioId ||
+      metadata.clientId !== payment.clientId ||
+      !metadata.planId ||
+      (interval !== "monthly" && interval !== "yearly") ||
+      metadata.currentStripeProcessor !== expectedProcessorMetadata ||
+      !context.accountScopeId
+    ) {
+      throw new Error("Vault PaymentIntent metadata does not match its Payment")
+    }
+
+    const { chargeId } = assertExactSucceededPaymentIntentForPayment(
+      paymentIntent,
+      payment
+    )
+    const latestCharge =
+      typeof paymentIntent.latest_charge === "object" && paymentIntent.latest_charge
+        ? paymentIntent.latest_charge
+        : null
+    const result = await finalizeVerifiedVaultPaymentSuccess({
+      paymentId: payment.id,
+      paymentIntentId: paymentIntent.id,
+      chargeId,
+      amountMinor: paymentIntent.amount,
+      amountReceivedMinor: paymentIntent.amount_received,
+      currency: paymentIntent.currency,
+      studioId: payment.studioId,
+      clientId: payment.clientId,
+      planId: metadata.planId,
+      interval,
+      accountScopeId: context.accountScopeId,
+      processor: context.processor,
+      receiptUrl: latestCharge?.receipt_url || null,
+    })
+    if (result.kind !== "CONFIRMED") {
+      throw new Error(`Vault payment finalization did not complete: ${result.kind}`)
+    }
+
+    void resyncMembershipExpiringAutomationJobsForClient(
+      payment.studioId,
+      payment.clientId
+    ).catch((automationError) => {
+      console.error("[WEBHOOK] Failed to resync Vault membership automations:", automationError)
+    })
+    return
+  }
 
   if (paymentIntent.metadata?.purchaseKind === "gift_credits") {
     if (!context.accountScopeId) throw new Error("Gift webhook account scope is missing")

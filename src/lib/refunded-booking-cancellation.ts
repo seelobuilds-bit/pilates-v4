@@ -12,9 +12,9 @@ import { PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION } from "./payment-refund-ser
 import { buildWaitlistClaimUrl, getAppBaseUrl } from "./studio-links"
 import { processWaitlistQueue } from "./waitlist"
 
-// A refund can remain pending until after attendance is marked. Once Stripe
-// succeeds for the exact booking operation, the returned money is authoritative
-// and the booking must not remain COMPLETED/NO_SHOW.
+// A refund can remain pending until after attendance is marked. Once the
+// payment provider succeeds for the exact booking operation, the returned
+// money is authoritative and the booking must not remain COMPLETED/NO_SHOW.
 const CANCELLABLE_BOOKING_STATUSES = new Set([
   "PENDING",
   "CONFIRMED",
@@ -35,6 +35,9 @@ type EligibleRefundAttempt = Pick<
   | "bookingId"
   | "operationKey"
   | "stripeRefundId"
+  | "providerRefundId"
+  | "provider"
+  | "providerAccountId"
   | "amountMinor"
   | "currency"
   | "source"
@@ -42,11 +45,17 @@ type EligibleRefundAttempt = Pick<
   | "status"
 >
 
+type ExactBookingCancellationRefundAttempt = EligibleRefundAttempt & {
+  bookingId: string
+  refundProvider: string
+  refundReference: string
+}
+
 type CancellationClaim =
   | { ignored: true; reason: string }
   | {
       ignored: false
-      attempt: EligibleRefundAttempt & { bookingId: string; stripeRefundId: string }
+      attempt: ExactBookingCancellationRefundAttempt
       bookingId: string
       classSessionId: string
       cancelledAt: Date
@@ -64,14 +73,51 @@ export type RefundedBookingCancellationResult =
     }
 
 export function isSucceededBookingCancellationRefund(
-  refund: Pick<PaymentRefund, "source" | "status" | "bookingId" | "stripeRefundId">
+  refund: Pick<
+    PaymentRefund,
+    | "source"
+    | "status"
+    | "bookingId"
+    | "stripeRefundId"
+    | "providerRefundId"
+    | "provider"
+    | "providerAccountId"
+  >
 ) {
   return Boolean(
     refund.source === PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION &&
       refund.status === "SUCCEEDED" &&
       refund.bookingId &&
-      refund.stripeRefundId
+      exactBookingCancellationRefundIdentity(refund)
   )
+}
+
+function exactBookingCancellationRefundIdentity(
+  refund: Pick<
+    PaymentRefund,
+    | "stripeRefundId"
+    | "providerRefundId"
+    | "provider"
+    | "providerAccountId"
+  >
+) {
+  if (
+    refund.providerRefundId &&
+    refund.provider &&
+    refund.providerAccountId
+  ) {
+    return {
+      refundProvider: refund.provider,
+      refundReference: refund.providerRefundId,
+    }
+  }
+  if (refund.stripeRefundId) {
+    return {
+      refundProvider: "STRIPE",
+      refundReference: refund.stripeRefundId,
+    }
+  }
+  return null
 }
 
 export function resolveRefundCancellationType(
@@ -148,12 +194,13 @@ async function lockBooking(tx: Prisma.TransactionClient, bookingId: string) {
 }
 
 function buildCancellationAudit(
-  attempt: EligibleRefundAttempt & { bookingId: string; stripeRefundId: string }
+  attempt: ExactBookingCancellationRefundAttempt
 ) {
   return [
-    "Client cancellation finalized after Stripe confirmed the refund",
+    "Client cancellation finalized after the payment provider confirmed the refund",
     `paymentRefundAttemptId=${attempt.id}`,
-    `stripeRefundId=${attempt.stripeRefundId}`,
+    `refundProvider=${attempt.refundProvider}`,
+    `providerRefundId=${attempt.refundReference}`,
     `paymentId=${attempt.paymentId}`,
     `operationKey=${normalizedSingleLine(attempt.operationKey)}`,
     `reason=${normalizedSingleLine(attempt.reason) || "unspecified"}`,
@@ -172,6 +219,9 @@ async function claimExactBookingCancellation(
       status: true,
       bookingId: true,
       stripeRefundId: true,
+      providerRefundId: true,
+      provider: true,
+      providerAccountId: true,
       booking: { select: { classSessionId: true } },
     },
   })
@@ -206,10 +256,8 @@ async function claimExactBookingCancellation(
         reason: "Refund no longer qualifies for booking cancellation finalization",
       }
     }
-    if (
-      attempt.bookingId !== seedBookingId ||
-      attempt.stripeRefundId === null
-    ) {
+    const refundIdentity = exactBookingCancellationRefundIdentity(attempt)
+    if (attempt.bookingId !== seedBookingId || !refundIdentity) {
       throw new Error("Payment refund exact-booking identity changed during finalization")
     }
 
@@ -236,7 +284,7 @@ async function claimExactBookingCancellation(
     const exactAttempt = {
       ...attempt,
       bookingId: seedBookingId,
-      stripeRefundId: attempt.stripeRefundId,
+      ...refundIdentity,
     }
     if (!resolveRefundCancellationType(exactAttempt.reason)) {
       throw new Error("Succeeded refund has no recognized immutable cancellation policy reason")
@@ -710,7 +758,8 @@ export async function finalizeSucceededBookingCancellationRefund(
 
   console.log("[WEBHOOK] Finalized booking from exact succeeded refund attempt", {
     paymentRefundId: claim.attempt.id,
-    stripeRefundId: claim.attempt.stripeRefundId,
+    refundProvider: claim.attempt.refundProvider,
+    providerRefundId: claim.attempt.refundReference,
     bookingId: booking.id,
     newlyCancelled: claim.newlyCancelled,
   })

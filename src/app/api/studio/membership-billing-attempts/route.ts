@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
+import { collectSubscriptionBillingBacklog } from "@/lib/payments/subscription-billing-backlog-repository"
 
 export const dynamic = "force-dynamic"
 
@@ -38,6 +39,24 @@ export async function GET(request: NextRequest) {
   const attemptInclude = {
     client: { select: { firstName: true, lastName: true, email: true } },
     clientBookingPlan: { select: { title: true, status: true } },
+    payment: {
+      select: {
+        provider: true,
+        providerTransactionId: true,
+        providerAccount: { select: { id: true, label: true } },
+      },
+    },
+    paymentOperation: {
+      select: { id: true, status: true, providerResourceId: true },
+    },
+    providerBillingAgreement: {
+      select: {
+        id: true,
+        billingMode: true,
+        status: true,
+        providerAccount: { select: { id: true, provider: true, label: true } },
+      },
+    },
   } as const
   const attempts = await db.membershipBillingAttempt.findMany({
     where: { studioId: auth.studioId, createdAt: { gte: from, lte: to } },
@@ -61,6 +80,11 @@ export async function GET(request: NextRequest) {
       "bucket",
       "retry_decision",
       "status",
+      "provider",
+      "provider_account",
+      "provider_payment_reference",
+      "provider_operation_status",
+      "billing_mode",
       "stripe_payment_intent_id",
     ]
     const rows = attempts.map((attempt) => [
@@ -77,6 +101,12 @@ export async function GET(request: NextRequest) {
       attempt.failureBucket,
       attempt.retryDecision,
       attempt.status,
+      attempt.payment?.provider || attempt.providerBillingAgreement?.providerAccount.provider,
+      attempt.payment?.providerAccount?.label ||
+        attempt.providerBillingAgreement?.providerAccount.label,
+      attempt.payment?.providerTransactionId || attempt.paymentOperation?.providerResourceId,
+      attempt.paymentOperation?.status,
+      attempt.providerBillingAgreement?.billingMode,
       attempt.stripePaymentIntentId,
     ])
     const csv = [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n")
@@ -94,7 +124,7 @@ export async function GET(request: NextRequest) {
     resolvedAt: null,
     retryDecision: { in: [...ACTION_REQUIRED_DECISIONS] },
   }
-  const [actionRequiredCount, actionRequired] = await Promise.all([
+  const [actionRequiredCount, actionRequired, billingBacklog] = await Promise.all([
     db.membershipBillingAttempt.count({ where: actionRequiredWhere }),
     db.membershipBillingAttempt.findMany({
       where: actionRequiredWhere,
@@ -102,10 +132,16 @@ export async function GET(request: NextRequest) {
       orderBy: { createdAt: "desc" },
       take: 25,
     }),
+    collectSubscriptionBillingBacklog({
+      now,
+      studioId: auth.studioId,
+      exampleLimit: 25,
+    }),
   ])
   return NextResponse.json(
     {
       actionRequiredCount,
+      billingBacklog,
       actionRequired: actionRequired.map((attempt) => ({
         id: attempt.id,
         subscriptionId: attempt.clientBookingPlanId,
@@ -114,6 +150,16 @@ export async function GET(request: NextRequest) {
         memberName: `${attempt.client.firstName} ${attempt.client.lastName}`.trim(),
         memberEmail: attempt.client.email,
         decision: attempt.retryDecision,
+        provider:
+          attempt.payment?.provider ||
+          attempt.providerBillingAgreement?.providerAccount.provider ||
+          null,
+        providerAccount:
+          attempt.payment?.providerAccount?.label ||
+          attempt.providerBillingAgreement?.providerAccount.label ||
+          null,
+        providerOperationStatus: attempt.paymentOperation?.status || null,
+        billingMode: attempt.providerBillingAgreement?.billingMode || null,
         createdAt: attempt.createdAt.toISOString(),
       })),
     },

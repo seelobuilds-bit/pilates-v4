@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import type { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -12,6 +13,7 @@ import {
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { lockClassSession } from "@/lib/db-locks"
+import { inferLocationCurrency } from "@/lib/location-currency"
 import {
   expireWaitlistHolds,
   getClassAvailabilityWithWaitlist,
@@ -48,6 +50,16 @@ import {
   releasePromotionReservation,
   reservePromotionForCheckout,
 } from "@/lib/promotions"
+import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import {
+  getProviderCheckoutService,
+  paymentProviderRuntimeEnvironment,
+} from "@/lib/payments/provider-platform-runtime"
+import {
+  createProviderRecurringConsentEvidence,
+  prepareProviderRecurringCheckoutCustomer,
+  ProviderRecurringCheckoutError,
+} from "@/lib/payments/provider-recurring-checkout"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -68,6 +80,12 @@ function normalizeSeatQuantity(value: unknown) {
 }
 
 function normalizePromotionAttemptId(value: unknown) {
+  if (typeof value !== "string") return null
+  const normalized = value.trim()
+  return /^[A-Za-z0-9_-]{8,100}$/.test(normalized) ? normalized : null
+}
+
+function normalizePaymentAttemptId(value: unknown) {
   if (typeof value !== "string") return null
   const normalized = value.trim()
   return /^[A-Za-z0-9_-]{8,100}$/.test(normalized) ? normalized : null
@@ -131,6 +149,11 @@ export async function POST(
     } = body
     const promotionCode = normalizePromotionCode(body?.promotionCode)
     const promotionAttemptId = normalizePromotionAttemptId(body?.promotionAttemptId)
+    const paymentAttemptId = normalizePaymentAttemptId(body?.paymentAttemptId)
+    const presentedCurrency =
+      typeof body?.currency === "string" && body.currency.trim()
+        ? normalizeCurrencyCode(body.currency)
+        : null
     if (promotionCode && !promotionAttemptId) {
       return NextResponse.json({ error: "Apply the discount code again before paying." }, { status: 400 })
     }
@@ -309,17 +332,89 @@ export async function POST(
       )
     }
 
-    const paymentRoute = resolveStripePaymentRoute(studio, {
-      locationId: classSession.location.id,
-      currency: studio.stripeCurrency,
-    })
-    try {
-      await verifyStripePaymentRouteCanCharge(paymentRoute)
-    } catch (error) {
+    const providerEnvironment = paymentProviderRuntimeEnvironment()
+    const locationAccountCurrency = studio.stripeAccounts.find(
+      (account) =>
+        account.locationId === classSession.location.id &&
+        account.disabledAt === null &&
+        account.status !== "DISABLED"
+    )?.currency
+    const requestedCurrency = normalizeCurrencyCode(
+      locationAccountCurrency ||
+        inferLocationCurrency(classSession.location, studio.stripeCurrency || "usd")
+    )
+    if (presentedCurrency && presentedCurrency !== requestedCurrency) {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "This studio has not set up payments yet" },
-        { status: 400 }
+        {
+          error:
+            "The displayed price currency changed before checkout. Refresh the booking page before paying.",
+          code: "PAYMENT_PRICE_CURRENCY_CHANGED",
+        },
+        { status: 409 }
       )
+    }
+    // The mere presence of an exact provider-neutral route means the studio
+    // has opted this location/currency into the new layer. An inactive or
+    // broken configured route must fail closed and must never fall through to
+    // a different Stripe account.
+    const configuredGenericRoutes = await db.paymentRoute.findMany({
+        where: {
+          studioId: studio.id,
+          locationId: classSession.location.id,
+          locationScopeKey: paymentLocationScopeKey(classSession.location.id),
+          purpose: "ON_SESSION",
+          environment: providerEnvironment,
+        },
+        select: {
+          id: true,
+          currency: true,
+          status: true,
+          effectiveFrom: true,
+          effectiveUntil: true,
+        },
+        orderBy: [{ version: "desc" }, { createdAt: "desc" }],
+      })
+    const genericRouteConfigured = configuredGenericRoutes.length > 0
+    if (genericRouteConfigured) {
+      const routeNow = new Date()
+      const effectiveRoutes = configuredGenericRoutes.filter(
+        (route) =>
+          route.status === "ACTIVE" &&
+          (!route.effectiveFrom || route.effectiveFrom <= routeNow) &&
+          (!route.effectiveUntil || route.effectiveUntil > routeNow)
+      )
+      const currencyRoutes = effectiveRoutes.length > 0
+        ? effectiveRoutes
+        : configuredGenericRoutes.slice(0, 1)
+      const configuredCurrencies = Array.from(
+        new Set(currencyRoutes.map((route) => normalizeCurrencyCode(route.currency)))
+      )
+      if (!configuredCurrencies.includes(requestedCurrency)) {
+        return NextResponse.json(
+          {
+            error:
+              `No payment route matches the authoritative ${requestedCurrency.toUpperCase()} booking price. The studio must correct the location route before taking payment.`,
+            code: "PAYMENT_ROUTE_CURRENCY_MISMATCH",
+          },
+          { status: 409 }
+        )
+      }
+    }
+    const paymentRoute = genericRouteConfigured
+      ? null
+      : resolveStripePaymentRoute(studio, {
+          locationId: classSession.location.id,
+          currency: studio.stripeCurrency,
+        })
+    if (paymentRoute) {
+      try {
+        await verifyStripePaymentRouteCanCharge(paymentRoute)
+      } catch (error) {
+        return NextResponse.json(
+          { error: error instanceof Error ? error.message : "This studio has not set up payments yet" },
+          { status: 400 }
+        )
+      }
     }
 
     const bookingFlow = resolveClassBookingFlowForLocation({
@@ -465,27 +560,31 @@ export async function POST(
       return validWaitlistClaim?.id || null
     })
 
-    const runtime = getStripeRuntimeForRoute(paymentRoute)
-    const stripe = runtime.stripe
-    const stripeCustomerId = await ensureStripeCustomerForRuntime({
-      runtime,
-      legacyStudioStripeAccountId: studio.stripeAccountId,
-      client: {
-        id: client.id,
-        email: client.email,
-        firstName: client.firstName,
-        lastName: client.lastName,
-        studioId: studio.id,
-        stripeCustomerId: client.stripeCustomerId,
-      },
-    })
-    const savedCard = await resolveCustomerCardOnFileForRuntime({
-      runtime,
-      customerId: stripeCustomerId,
-    }).catch((error) => {
-      console.error("Failed to resolve saved card for booking checkout:", error)
-      return null
-    })
+    const runtime = paymentRoute ? getStripeRuntimeForRoute(paymentRoute) : null
+    const stripe = runtime?.stripe || null
+    const stripeCustomerId = runtime
+      ? await ensureStripeCustomerForRuntime({
+          runtime,
+          legacyStudioStripeAccountId: studio.stripeAccountId,
+          client: {
+            id: client.id,
+            email: client.email,
+            firstName: client.firstName,
+            lastName: client.lastName,
+            studioId: studio.id,
+            stripeCustomerId: client.stripeCustomerId,
+          },
+        })
+      : null
+    const savedCard = runtime && stripeCustomerId
+      ? await resolveCustomerCardOnFileForRuntime({
+          runtime,
+          customerId: stripeCustomerId,
+        }).catch((error) => {
+          console.error("Failed to resolve saved card for booking checkout:", error)
+          return null
+        })
+      : null
 
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     let attributedTrackingCode: string | null = null
@@ -502,7 +601,7 @@ export async function POST(
       }
     }
 
-    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
+    const currency = normalizeCurrencyCode(paymentRoute?.currency || requestedCurrency)
     const reservePromotion = async (subtotalMinor: number) => {
       if (!promotionCode || !promotionAttemptId) return null
       const reservation = await reservePromotionForCheckout({
@@ -703,6 +802,134 @@ export async function POST(
         },
       })
       const bookingSettlementPlanHash = hashBookingSettlementPlan(bookingSettlementPlan)
+      if (genericRouteConfigured) {
+        if (!paymentAttemptId) {
+          return NextResponse.json(
+            {
+              error: "Refresh checkout and try again.",
+              code: "PAYMENT_ATTEMPT_ID_REQUIRED",
+            },
+            { status: 400 }
+          )
+        }
+        const configuredBaseUrl = process.env.PAYMENT_CHECKOUT_BASE_URL?.trim()
+        if (!configuredBaseUrl) {
+          throw new Error("Provider checkout base URL is not configured")
+        }
+        const consent = createProviderRecurringConsentEvidence({
+          request: body?.recurringConsent,
+          checkoutBaseUrl: configuredBaseUrl,
+          source: body?.returnSource === "embed" ? "web_embed" : "web_booking",
+          evidence: {
+            bookingType: "recurring",
+            offerId: bookingOffer.id,
+            locationId: classSession.location.id,
+            currency,
+            amountMinor: recurringAmountMinor,
+            billingInterval: bookingOffer.billingInterval,
+            billingIntervalCount: bookingOffer.intervalCount,
+            bookingSettlementPlanHash,
+          },
+        })
+        const recurringCustomer = await prepareProviderRecurringCheckoutCustomer({
+          studioId: studio.id,
+          client: {
+            id: client.id,
+            email: client.email,
+            firstName: client.firstName,
+            lastName: client.lastName,
+            phone: client.phone,
+          },
+          locationId: classSession.location.id,
+          currency,
+        })
+        const accountUrl = new URL(
+          `/${encodeURIComponent(subdomain)}/account`,
+          configuredBaseUrl
+        )
+        accountUrl.searchParams.set("payment_return", "booking")
+        const checkoutResult = await getProviderCheckoutService().start({
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.location.id,
+          amountMinor: recurringAmountMinor,
+          currency,
+          description: `${classSession.classType.name} - ${recurringLabel}`,
+          purpose: "BOOKING",
+          origin: "BOOKING",
+          collectionMethod: "ONLINE",
+          operationKey: `booking:${studio.id}:${client.id}:${paymentAttemptId}`,
+          metadata: {
+            bookingSettlementPlanHash,
+            classSessionId: classSession.id,
+            locationId: classSession.location.id,
+            bookingType: "recurring",
+            recurringConsentVersion: String(consent.version),
+            recurringConsentTermsHash: consent.termsTextHash,
+          },
+          requestFingerprintPayload: {
+            version: 1,
+            studioId: studio.id,
+            clientId: client.id,
+            locationId: classSession.location.id,
+            amountMinor: recurringAmountMinor,
+            currency,
+            bookingSettlementPlanHash,
+            paymentAttemptId,
+            recurringConsentVersion: consent.version,
+            recurringConsentTermsHash: consent.termsTextHash,
+          },
+          clientReturnUrl: accountUrl.toString(),
+          clientCancelUrl: accountUrl.toString(),
+          environment: providerEnvironment,
+          savePaymentMethod: true,
+          storedCredentialUsage: "RECURRING",
+          expectedProviderAccountId:
+            recurringCustomer.route.providerAccountId,
+          providerCustomerId: recurringCustomer.externalCustomerId,
+          localMetadata: {
+            version: 1,
+            subdomain,
+            trackingCode: attributedTrackingCode,
+            bookingSettlementPlanHash,
+            recurringConsent: {
+              version: consent.version,
+              source: consent.source,
+              termsTextHash: consent.termsTextHash,
+              termsUrl: consent.termsUrl,
+              consentedAt: consent.consentedAt.toISOString(),
+              evidence: consent.evidence,
+            },
+          },
+          paymentData: {
+            subtotalAmountMinor: recurringSubtotalMinor,
+            discountAmountMinor: promotion?.discountAmountMinor || 0,
+            bookingCashAllocations:
+              bookingCashAllocations as Prisma.InputJsonValue,
+            bookingSettlementPlan:
+              bookingSettlementPlan as Prisma.InputJsonValue,
+            bookingSettlementPlanHash,
+            promotionRedemptionId: promotion?.redemptionId || null,
+            initialProviderCustomerRefId:
+              recurringCustomer.providerCustomerRefId,
+          },
+        })
+        return NextResponse.json({
+          checkout: checkoutResult.checkout,
+          paymentId: checkoutResult.paymentId,
+          amount: recurringAmountMinor,
+          currency,
+          bookingType: "recurring",
+          offerId: bookingOffer.id,
+          creditsPurchased: creditsPerInterval,
+          quantity: seatQuantity,
+          autoRenew: true,
+        })
+      }
+
+      if (!stripe || !runtime || !stripeCustomerId || !paymentRoute) {
+        throw new Error("Legacy recurring checkout route is unavailable")
+      }
       const paymentIntent = await stripe.paymentIntents.create(
         {
           amount: recurringAmountMinor,
@@ -935,6 +1162,138 @@ export async function POST(
     })
     const bookingSettlementPlanHash = hashBookingSettlementPlan(bookingSettlementPlan)
 
+    if (genericRouteConfigured) {
+      if (!paymentAttemptId) {
+        return NextResponse.json(
+          {
+            error: "Refresh checkout and try again.",
+            code: "PAYMENT_ATTEMPT_ID_REQUIRED",
+          },
+          { status: 400 }
+        )
+      }
+      const configuredBaseUrl = process.env.PAYMENT_CHECKOUT_BASE_URL?.trim()
+      if (!configuredBaseUrl) {
+        throw new Error("Provider checkout base URL is not configured")
+      }
+      const recurringSetup = autoRenew
+        ? {
+            consent: createProviderRecurringConsentEvidence({
+              request: body?.recurringConsent,
+              checkoutBaseUrl: configuredBaseUrl,
+              source:
+                body?.returnSource === "embed" ? "web_embed" : "web_booking",
+              evidence: {
+                bookingType: "pack",
+                offerId: bookingOffer.id,
+                locationId: classSession.location.id,
+                currency,
+                amountMinor,
+                creditsPerRenewal: creditsPurchased,
+                bookingSettlementPlanHash,
+              },
+            }),
+            customer: await prepareProviderRecurringCheckoutCustomer({
+              studioId: studio.id,
+              client: {
+                id: client.id,
+                email: client.email,
+                firstName: client.firstName,
+                lastName: client.lastName,
+                phone: client.phone,
+              },
+              locationId: classSession.location.id,
+              currency,
+            }),
+          }
+        : null
+      const accountUrl = new URL(`/${encodeURIComponent(subdomain)}/account`, configuredBaseUrl)
+      accountUrl.searchParams.set("payment_return", "booking")
+      const checkoutResult = await getProviderCheckoutService().start({
+        studioId: studio.id,
+        clientId: client.id,
+        locationId: classSession.location.id,
+        amountMinor,
+        currency,
+        description: `${classSession.classType.name} - ${bookingOffer.label}`,
+        purpose: "BOOKING",
+        origin: "BOOKING",
+        collectionMethod: "ONLINE",
+        operationKey: `booking:${studio.id}:${client.id}:${paymentAttemptId}`,
+        metadata: {
+          bookingSettlementPlanHash,
+          classSessionId: classSession.id,
+          locationId: classSession.location.id,
+          bookingType,
+        },
+        requestFingerprintPayload: {
+          version: 1,
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.location.id,
+          amountMinor,
+          currency,
+          bookingSettlementPlanHash,
+          paymentAttemptId,
+          recurringConsentVersion: recurringSetup?.consent.version || null,
+          recurringConsentTermsHash:
+            recurringSetup?.consent.termsTextHash || null,
+        },
+        clientReturnUrl: accountUrl.toString(),
+        clientCancelUrl: accountUrl.toString(),
+        environment: providerEnvironment,
+        savePaymentMethod: Boolean(recurringSetup),
+        storedCredentialUsage: recurringSetup ? "RECURRING" : undefined,
+        expectedProviderAccountId:
+          recurringSetup?.customer.route.providerAccountId,
+        providerCustomerId: recurringSetup?.customer.externalCustomerId,
+        localMetadata: {
+          version: 1,
+          subdomain,
+          trackingCode: attributedTrackingCode,
+          bookingSettlementPlanHash,
+          ...(recurringSetup
+            ? {
+                recurringConsent: {
+                  version: recurringSetup.consent.version,
+                  source: recurringSetup.consent.source,
+                  termsTextHash: recurringSetup.consent.termsTextHash,
+                  termsUrl: recurringSetup.consent.termsUrl,
+                  consentedAt:
+                    recurringSetup.consent.consentedAt.toISOString(),
+                  evidence: recurringSetup.consent.evidence,
+                },
+              }
+            : {}),
+        },
+        paymentData: {
+          subtotalAmountMinor: subtotalMinor,
+          discountAmountMinor: promotion?.discountAmountMinor || 0,
+          bookingCashAllocations: bookingCashAllocations as Prisma.InputJsonValue,
+          bookingSettlementPlan: bookingSettlementPlan as Prisma.InputJsonValue,
+          bookingSettlementPlanHash,
+          promotionRedemptionId: promotion?.redemptionId || null,
+          initialProviderCustomerRefId:
+            recurringSetup?.customer.providerCustomerRefId,
+        },
+      })
+      return NextResponse.json({
+        checkout: checkoutResult.checkout,
+        paymentId: checkoutResult.paymentId,
+        amount: amountMinor,
+        currency,
+        bookingType,
+        offerId: bookingOffer.id,
+        creditsPurchased,
+        quantity: seatQuantity,
+        autoRenew,
+      })
+    }
+
+    if (!stripe || !runtime || !stripeCustomerId || !paymentRoute) {
+      throw new Error("Legacy Stripe checkout route is unavailable")
+    }
+
     const paymentIntent = await stripe.paymentIntents.create(
       {
         amount: amountMinor,
@@ -1048,6 +1407,12 @@ export async function POST(
       return NextResponse.json(
         { error: promotionError.error, code: promotionError.code },
         { status: promotionError.status }
+      )
+    }
+    if (error instanceof ProviderRecurringCheckoutError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.code === "RECURRING_CONSENT_REQUIRED" ? 400 : 409 }
       )
     }
     const message = error instanceof Error ? error.message : "Failed to create payment"

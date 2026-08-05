@@ -24,6 +24,10 @@ export async function GET() {
             currency: true,
           },
         },
+        paymentProviderAccounts: {
+          where: { status: { notIn: ["DISABLED", "REVOKED"] } },
+          select: { defaultCurrency: true, supportedCurrencies: true },
+        },
       },
     }),
     db.location.findMany({
@@ -44,6 +48,10 @@ export async function GET() {
       defaultCurrency,
       ...paymentCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
       ...(studio?.stripeAccounts || []).map((account) => account.currency?.toLowerCase()).filter(Boolean),
+      ...(studio?.paymentProviderAccounts || []).flatMap((account) => [
+        ...(account.defaultCurrency ? [account.defaultCurrency.toLowerCase()] : []),
+        ...account.supportedCurrencies.map((currency) => currency.toLowerCase()),
+      ]),
     ])
   ).sort()
 

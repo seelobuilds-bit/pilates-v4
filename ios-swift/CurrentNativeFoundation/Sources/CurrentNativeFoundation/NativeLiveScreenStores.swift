@@ -380,15 +380,33 @@ public final class ClientBookingsStore: ObservableObject {
     @Published public private(set) var mutatingCardId: String?
     @Published public private(set) var errorMessage: String?
     @Published public private(set) var pendingPaymentSheet: MobileBookingPaymentSheet?
+    @Published public private(set) var pendingProviderCheckout: MobileProviderCheckoutEnvelope?
+    @Published public private(set) var pendingWebCheckoutURL: URL?
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
     private let token: String
+    private let attemptStore: MobileBookingAttemptStoring
+    private let providerPollAttempts: Int
+    private let providerPollDelay: @Sendable () async -> Void
+    private var pendingPaymentSheetClassSessionID: String?
 
-    public init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+    public init(
+        baseURL: URL,
+        token: String,
+        client: NativeFeatureClientProtocol = NativeFeatureClient(),
+        attemptStore: MobileBookingAttemptStoring = MobileBookingAttemptStore(),
+        providerPollAttempts: Int = 5,
+        providerPollDelay: @escaping @Sendable () async -> Void = {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+        }
+    ) {
         self.baseURL = baseURL
         self.token = token
         self.client = client
+        self.attemptStore = attemptStore
+        self.providerPollAttempts = max(providerPollAttempts, 1)
+        self.providerPollDelay = providerPollDelay
     }
 
     public func load(availableDate: Date = Date()) async {
@@ -414,26 +432,80 @@ public final class ClientBookingsStore: ObservableObject {
     public func book(
         classSessionId: String,
         useCredit: Bool,
-        futureMembershipPlanId: String?
+        futureMembershipPlanId: String?,
+        requireProviderCheckout: Bool = false,
+        availableDate: Date = Date()
     ) async -> Bool {
         mutatingCardId = classSessionId
         defer { mutatingCardId = nil }
         pendingPaymentSheet = nil
+        pendingPaymentSheetClassSessionID = nil
+        pendingProviderCheckout = nil
+        pendingWebCheckoutURL = nil
         do {
+            let paymentAttemptID = attemptStore.attemptID(for: classSessionId)
             let response = try await client.bookClass(
                 baseURL: baseURL,
                 bearerToken: token,
                 classSessionId: classSessionId,
                 useCredit: useCredit,
-                futureMembershipPlanId: useCredit ? futureMembershipPlanId : nil
+                futureMembershipPlanId: useCredit ? futureMembershipPlanId : nil,
+                paymentAttemptId: paymentAttemptID,
+                requireProviderCheckout: requireProviderCheckout
             )
-            if response.requiresPaymentSheet == true, let paymentSheet = response.paymentSheet {
-                pendingPaymentSheet = paymentSheet
+            if response.requiresWebCheckout == true {
+                let checkoutURL = try validatedSecureCheckoutURL(response.checkoutUrl)
+                // The server returns this before any provider write. The web
+                // flow owns its own operation key and versioned consent.
+                attemptStore.clearAttemptID(for: classSessionId)
+                pendingWebCheckoutURL = checkoutURL
                 errorMessage = nil
                 return false
             }
+            if response.requiresProviderCheckout == true {
+                guard let checkout = response.checkout else {
+                    throw MobileCheckoutValidationError.unsupportedEnvelope
+                }
+                switch checkout.status {
+                case "FAILED", "CANCELED":
+                    attemptStore.clearAttemptID(for: classSessionId)
+                    throw NativeBootstrapClientError.message(
+                        response.message ?? "Payment was not completed."
+                    )
+                case "MANUAL_REVIEW":
+                    throw NativeBootstrapClientError.message(
+                        response.message ?? "Payment needs review. Do not try to pay again until the studio confirms it."
+                    )
+                case "REQUIRES_ACTION":
+                    _ = try checkout.validatedHostedURLForBooking()
+                    pendingProviderCheckout = checkout
+                    errorMessage = nil
+                    return false
+                case "PROCESSING", "SUCCEEDED":
+                    _ = try checkout.validatedHostedURLForBooking()
+                    pendingProviderCheckout = checkout
+                    return await confirmProviderCheckout(
+                        classSessionId: classSessionId,
+                        availableDate: availableDate
+                    )
+                default:
+                    throw MobileCheckoutValidationError.unsupportedEnvelope
+                }
+            }
+            if response.requiresPaymentSheet == true, let paymentSheet = response.paymentSheet {
+                pendingPaymentSheet = paymentSheet
+                pendingPaymentSheetClassSessionID = classSessionId
+                errorMessage = nil
+                return false
+            }
+            guard response.success else {
+                throw NativeBootstrapClientError.message(
+                    response.message ?? "The booking was not completed."
+                )
+            }
+            attemptStore.clearAttemptID(for: classSessionId)
             errorMessage = nil
-            await load()
+            await load(availableDate: availableDate)
             return true
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -442,6 +514,7 @@ public final class ClientBookingsStore: ObservableObject {
     }
 
     public func confirmPaymentSheet(paymentIntentId: String, paymentId: String, availableDate: Date = Date()) async -> Bool {
+        let classSessionID = pendingPaymentSheetClassSessionID
         do {
             _ = try await client.confirmPaymentSheetBooking(
                 baseURL: baseURL,
@@ -449,7 +522,11 @@ public final class ClientBookingsStore: ObservableObject {
                 paymentIntentId: paymentIntentId,
                 paymentId: paymentId
             )
+            if let classSessionID {
+                attemptStore.clearAttemptID(for: classSessionID)
+            }
             pendingPaymentSheet = nil
+            pendingPaymentSheetClassSessionID = nil
             errorMessage = nil
             await load(availableDate: availableDate)
             return true
@@ -461,6 +538,65 @@ public final class ClientBookingsStore: ObservableObject {
 
     public func clearPendingPaymentSheet() {
         pendingPaymentSheet = nil
+        pendingPaymentSheetClassSessionID = nil
+    }
+
+    public func clearPendingWebCheckout() {
+        pendingWebCheckoutURL = nil
+    }
+
+    public func confirmProviderCheckout(
+        classSessionId: String,
+        availableDate: Date = Date()
+    ) async -> Bool {
+        guard let checkout = pendingProviderCheckout else {
+            errorMessage = "The payment checkout is no longer available. Reopen this class to check the same attempt."
+            return false
+        }
+
+        do {
+            for pollIndex in 0 ..< providerPollAttempts {
+                let completion = try await client.confirmProviderCheckout(
+                    baseURL: baseURL,
+                    bearerToken: token,
+                    checkoutId: checkout.checkoutId
+                )
+                switch completion.status {
+                case "SUCCEEDED" where completion.success:
+                    attemptStore.clearAttemptID(for: classSessionId)
+                    pendingProviderCheckout = nil
+                    errorMessage = nil
+                    await load(availableDate: availableDate)
+                    return true
+                case "FAILED":
+                    attemptStore.clearAttemptID(for: classSessionId)
+                    pendingProviderCheckout = nil
+                    errorMessage = completion.message ?? "Payment was not completed."
+                    return false
+                case "MANUAL_REVIEW":
+                    pendingProviderCheckout = nil
+                    errorMessage = completion.message ?? "Payment needs review. Do not try to pay again until the studio confirms it."
+                    return false
+                case "PROCESSING":
+                    if pollIndex + 1 < providerPollAttempts {
+                        await providerPollDelay()
+                    }
+                default:
+                    pendingProviderCheckout = nil
+                    errorMessage = "Payment could not be matched safely. Do not try to pay again until the studio confirms it."
+                    return false
+                }
+            }
+            pendingProviderCheckout = nil
+            errorMessage = "Payment is still being confirmed. Do not pay again; reopen this class later to check the same attempt."
+            return false
+        } catch {
+            // The stable attempt remains stored. Reopening this class replays
+            // the exact provider operation instead of creating another charge.
+            pendingProviderCheckout = nil
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
     }
 
     public func setPaymentError(_ message: String) {
@@ -1224,6 +1360,7 @@ enum NativeLiveMapper {
                 availableCredits: $0.availableCredits,
                 useCredit: useCredit,
                 futureMembershipPlanId: useCredit ? $0.futureMembershipPlanId : nil,
+                requireProviderCheckout: !useCredit && $0.canCheckoutInApp == true,
                 actionKind: .book
             )
         }

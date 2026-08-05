@@ -208,6 +208,9 @@ export default function ReportMetricDetailScreen() {
     return [
       { label: "Window", value: appliedRangeLabel },
       { label: "Metric", value: metric.label },
+      ...(metric.id === "revenue" && data.revenueBasis
+        ? [{ label: "Basis", value: data.revenueBasis.description }]
+        : []),
       {
         label: "Updated",
         value: reportLoading

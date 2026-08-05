@@ -13,6 +13,11 @@ import {
   deliverGiftPurchase,
   settlePaidGiftPurchase,
 } from "@/lib/gift-credit-purchases"
+import {
+  finalizeGenericCreditCheckout,
+  ProviderCreditFinalizationError,
+} from "@/lib/payments/provider-credit-purchase"
+import { parseProviderCheckoutRequestMetadata } from "@/lib/payments/provider-checkout-service"
 
 export async function POST(
   request: NextRequest,
@@ -21,13 +26,15 @@ export async function POST(
   try {
     const { subdomain } = await params
     const body = await request.json()
+    const checkoutId =
+      typeof body?.checkoutId === "string" ? body.checkoutId.trim() : null
     const paymentIntentId =
       typeof body?.paymentIntentId === "string" ? body.paymentIntentId : null
     const paymentId = typeof body?.paymentId === "string" ? body.paymentId : null
 
-    if (!paymentIntentId || !paymentId) {
+    if (!checkoutId && (!paymentIntentId || !paymentId)) {
       return NextResponse.json(
-        { error: "paymentIntentId and paymentId are required" },
+        { error: "checkoutId or paymentIntentId and paymentId are required" },
         { status: 400 }
       )
     }
@@ -46,6 +53,43 @@ export async function POST(
         { error: "Please sign in again to complete this purchase" },
         { status: 401 }
       )
+    }
+
+    if (checkoutId) {
+      const operation = await db.paymentOperation.findFirst({
+        where: {
+          id: checkoutId,
+          studioId: studio.id,
+          payment: {
+            studioId: studio.id,
+            clientId: decoded.clientId,
+          },
+        },
+        select: {
+          id: true,
+          requestMetadata: true,
+          payment: { select: { id: true } },
+        },
+      })
+      const metadata = parseProviderCheckoutRequestMetadata(
+        operation?.requestMetadata
+      )
+      if (
+        !operation?.payment ||
+        !metadata ||
+        (metadata.purpose !== "CREDIT_PURCHASE" &&
+          metadata.purpose !== "GIFT_CREDIT_PURCHASE")
+      ) {
+        return NextResponse.json(
+          { error: "Credit checkout not found" },
+          { status: 404 }
+        )
+      }
+      const result = await finalizeGenericCreditCheckout(operation.id)
+      return NextResponse.json({
+        success: true,
+        ...result,
+      })
     }
 
     const payment = await db.payment.findFirst({
@@ -193,6 +237,18 @@ export async function POST(
     })
   } catch (error) {
     console.error("Error confirming credit purchase:", error)
+    if (error instanceof ProviderCreditFinalizationError) {
+      const status =
+        error.code === "CHECKOUT_NOT_FOUND"
+          ? 404
+          : error.code === "CHECKOUT_NOT_SUCCEEDED"
+            ? 409
+            : 409
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status }
+      )
+    }
     return NextResponse.json(
       { error: "Failed to confirm credit purchase" },
       { status: 500 }

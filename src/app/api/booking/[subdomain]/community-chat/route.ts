@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientToken } from "@/lib/client-auth"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
 
 // GET - Fetch community chat messages
 export async function GET(
@@ -44,10 +45,8 @@ export async function GET(
       where: {
         clientId: decoded.clientId,
         planId,
-        OR: [
-          { status: "active" },
-          { status: "cancelled", currentPeriodEnd: { gt: now } },
-        ],
+        plan: { studioId: studio.id },
+        ...currentVaultSubscriptionAccessWhere(now),
       }
     })
 
@@ -144,10 +143,8 @@ export async function POST(
       where: {
         clientId: decoded.clientId,
         planId,
-        OR: [
-          { status: "active" },
-          { status: "cancelled", currentPeriodEnd: { gt: now } },
-        ],
+        plan: { studioId: studio.id },
+        ...currentVaultSubscriptionAccessWhere(now),
       }
     })
 
@@ -212,8 +209,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to send message" }, { status: 500 })
   }
 }
-
-
 
 
 

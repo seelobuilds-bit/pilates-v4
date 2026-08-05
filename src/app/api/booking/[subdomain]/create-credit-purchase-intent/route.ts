@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { ClientCreditGrantKind, Prisma } from "@prisma/client"
+import { ClientCreditGrantKind, Prisma, type PaymentOrigin } from "@prisma/client"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -45,6 +45,26 @@ import {
   parseCreditPurchaseStoredSettlementPlan,
   type CreditPurchaseSettlementPlanV1,
 } from "@/lib/credit-purchase-settlement-plan"
+import {
+  buildProviderCreditPurchasePlan,
+  hashProviderCreditPurchasePlan,
+  parseProviderCreditPurchasePlan,
+  providerCreditPurchaseAutoRenews,
+} from "@/lib/payments/provider-credit-purchase"
+import {
+  createProviderRecurringConsentEvidence,
+  prepareProviderRecurringCheckoutCustomer,
+} from "@/lib/payments/provider-recurring-checkout"
+import {
+  getProviderCheckoutPublicConfiguration,
+  getProviderCheckoutService,
+  paymentProviderRuntimeEnvironment,
+} from "@/lib/payments/provider-platform-runtime"
+import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import { inferLocationCurrency } from "@/lib/location-currency"
+import { buildPaymentOperationKey } from "@/lib/payments/payment-operations"
+import { createProviderCheckoutEnvelopeFromState } from "@/lib/payments/provider-checkout-service"
+import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-service"
 
 class CreditPurchaseAttemptMismatchError extends Error {}
 
@@ -159,6 +179,10 @@ export async function POST(
     const purchaseAttemptId = normalizePurchaseAttemptId(body?.purchaseAttemptId)
     const promotionCode = normalizePromotionCode(body?.promotionCode)
     const promotionAttemptId = normalizePromotionAttemptId(body?.promotionAttemptId)
+    const presentedCurrency =
+      typeof body?.currency === "string" && body.currency.trim()
+        ? normalizeCurrencyCode(body.currency)
+        : null
     if (promotionCode && purchaseFor === "gift") {
       return NextResponse.json({ error: "Discount codes are not available for gift purchases." }, { status: 400 })
     }
@@ -230,12 +254,20 @@ export async function POST(
           email: true,
           firstName: true,
           lastName: true,
+          phone: true,
           stripeCustomerId: true,
         },
       }),
       db.location.findFirst({
         where: { id: locationId, studioId: studio.id, isActive: true },
-        select: { id: true, name: true },
+        select: {
+          id: true,
+          name: true,
+          city: true,
+          state: true,
+          zipCode: true,
+          timezone: true,
+        },
       }),
       db.classType.findFirst({
         where: { id: classTypeId, studioId: studio.id, isActive: true },
@@ -257,26 +289,6 @@ export async function POST(
     if (!classType) {
       return NextResponse.json({ error: "Credit type not found" }, { status: 404 })
     }
-
-    const paymentRoute = resolveStripePaymentRoute(studio, {
-      locationId: location.id,
-      currency: studio.stripeCurrency,
-    })
-    try {
-      await verifyStripePaymentRouteCanCharge(paymentRoute)
-    } catch (error) {
-      return NextResponse.json(
-        { error: error instanceof Error ? error.message : "This studio has not set up payments for the selected location yet" },
-        { status: 400 }
-      )
-    }
-    if (!paymentRoute.accountScopeId) {
-      return NextResponse.json(
-        { error: "The payment account could not be identified" },
-        { status: 400 }
-      )
-    }
-    const accountScopeId = paymentRoute.accountScopeId
 
     const bookingFlow = resolveClassBookingFlowForLocation({
       studioConfig: studio.appConfig?.bookingFlowConfig,
@@ -382,29 +394,37 @@ export async function POST(
       }
     }
 
-    const runtime = getStripeRuntimeForRoute(paymentRoute)
-    const stripe = runtime.stripe
-    const stripeCustomerId = await ensureStripeCustomerForRuntime({
-      runtime,
-      legacyStudioStripeAccountId: studio.stripeAccountId,
-      client: {
-        id: client.id,
-        email: client.email,
-        firstName: client.firstName,
-        lastName: client.lastName,
+    const providerEnvironment = paymentProviderRuntimeEnvironment()
+    const providerRouteCandidates = await db.paymentRoute.findMany({
+      where: {
         studioId: studio.id,
-        stripeCustomerId: client.stripeCustomerId,
+        locationId: location.id,
+        locationScopeKey: paymentLocationScopeKey(location.id),
+        purpose: "ON_SESSION",
+        environment: providerEnvironment,
       },
+      select: { currency: true },
     })
-    const savedCard = await resolveCustomerCardOnFileForRuntime({
-      runtime,
-      customerId: stripeCustomerId,
-    }).catch((error) => {
-      console.error("Failed to resolve saved card for credit checkout:", error)
-      return null
-    })
-
-    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
+    const locationAccountCurrency = studio.stripeAccounts.find(
+      (account) =>
+        account.locationId === location.id &&
+        account.disabledAt === null &&
+        account.status !== "DISABLED"
+    )?.currency
+    const currency = normalizeCurrencyCode(
+      locationAccountCurrency ||
+        inferLocationCurrency(location, studio.stripeCurrency || "usd")
+    )
+    if (presentedCurrency && presentedCurrency !== currency) {
+      return NextResponse.json(
+        {
+          error:
+            "The displayed price currency changed before checkout. Refresh the booking page before paying.",
+          code: "PAYMENT_PRICE_CURRENCY_CHANGED",
+        },
+        { status: 409 }
+      )
+    }
     let creditsPurchased = bookingType === "single" ? singleCreditQuantity : 1
     if (bookingType === "pack" || bookingType === "intro") {
       creditsPurchased = packSize
@@ -439,26 +459,440 @@ export async function POST(
         ? bookingOffer.expiresAfterDays
         : null
 
+    let normalizedGiftRecipient: {
+      firstName: string
+      lastName: string
+      email: string
+      personalMessage: string | null
+      claimExpiresAfterDays: number | null
+    } | null = null
     if (purchaseFor === "gift") {
       const recipient = body?.giftRecipient
-      let recipientFirstName: string
-      let recipientLastName: string
-      let recipientEmail: string
-      let personalMessage: string | null
       try {
-        recipientFirstName = normalizeGiftName(recipient?.firstName, "Recipient first name")
-        recipientLastName = normalizeGiftName(recipient?.lastName, "Recipient last name")
-        recipientEmail = normalizeGiftEmail(recipient?.email)
-        personalMessage = normalizeGiftMessage(recipient?.message, giftConfig.allowPersonalMessage)
+        normalizedGiftRecipient = {
+          firstName: normalizeGiftName(recipient?.firstName, "Recipient first name"),
+          lastName: normalizeGiftName(recipient?.lastName, "Recipient last name"),
+          email: normalizeGiftEmail(recipient?.email),
+          personalMessage: normalizeGiftMessage(
+            recipient?.message,
+            giftConfig.allowPersonalMessage
+          ),
+          claimExpiresAfterDays: giftConfig.claimExpiresAfterDays,
+        }
       } catch (error) {
-        return NextResponse.json({ error: error instanceof Error ? error.message : "Recipient details are invalid" }, { status: 400 })
+        return NextResponse.json(
+          {
+            error:
+              error instanceof Error
+                ? error.message
+                : "Recipient details are invalid",
+          },
+          { status: 400 }
+        )
       }
-      if (!/^\S+@\S+\.\S+$/.test(recipientEmail) || recipientEmail.length > 320) {
-        return NextResponse.json({ error: "A valid recipient email is required" }, { status: 400 })
+      const checkedRecipient = normalizedGiftRecipient
+      if (
+        !checkedRecipient ||
+        !/^\S+@\S+\.\S+$/.test(checkedRecipient.email) ||
+        checkedRecipient.email.length > 320
+      ) {
+        return NextResponse.json(
+          { error: "A valid recipient email is required" },
+          { status: 400 }
+        )
       }
-      if (recipientEmail === normalizeGiftEmail(client.email)) {
-        return NextResponse.json({ error: "Use the normal credit purchase option when buying for yourself" }, { status: 400 })
+      if (checkedRecipient.email === normalizeGiftEmail(client.email)) {
+        return NextResponse.json(
+          {
+            error:
+              "Use the normal credit purchase option when buying for yourself",
+          },
+          { status: 400 }
+        )
       }
+    }
+
+    const genericRouteConfigured = providerRouteCandidates.some(
+      (route) => normalizeCurrencyCode(route.currency) === currency
+    )
+    if (providerRouteCandidates.length > 0 && !genericRouteConfigured) {
+      return NextResponse.json(
+        {
+          error:
+            `No payment route matches the authoritative ${currency.toUpperCase()} credit price. The studio must correct the location route before taking payment.`,
+          code: "PAYMENT_ROUTE_CURRENCY_MISMATCH",
+        },
+        { status: 409 }
+      )
+    }
+
+    const startProviderNeutralCheckout = async (input: {
+      finalAmountMinor: number
+      discountAmountMinor: number
+      promotionRedemptionId: string | null
+    }) => {
+      if (!purchaseAttemptId) {
+        throw new CreditPurchaseAttemptMismatchError(
+          "A durable purchase attempt is required"
+        )
+      }
+      // Renewable products need a verified reusable mandate and billing
+      // agreement, not merely a successful one-off hosted checkout. Never
+      // create a silently non-renewing membership or pack.
+      if (bookingType === "recurring") {
+        await releasePromotionReservation(input.promotionRedemptionId)
+        promotionRedemptionId = null
+        return NextResponse.json(
+          {
+            error:
+              "This renewable credit option needs a new payment-method agreement before it can use the selected provider.",
+            code: "PROVIDER_RECURRING_AGREEMENT_REQUIRED",
+          },
+          { status: 409 }
+        )
+      }
+      if (autoRenew && (bookingType !== "pack" || purchaseFor !== "self")) {
+        await releasePromotionReservation(input.promotionRedemptionId)
+        promotionRedemptionId = null
+        return NextResponse.json(
+          {
+            error: "Only a class pack bought for your own account can auto-renew.",
+            code: "PROVIDER_RECURRING_AGREEMENT_REQUIRED",
+          },
+          { status: 409 }
+        )
+      }
+      if (input.finalAmountMinor <= 0) {
+        await releasePromotionReservation(input.promotionRedemptionId)
+        promotionRedemptionId = null
+        return NextResponse.json(
+          {
+            error:
+              "A fully discounted credit purchase must be completed without opening a provider checkout.",
+            code: "ZERO_VALUE_PROVIDER_CHECKOUT_UNSUPPORTED",
+          },
+          { status: 409 }
+        )
+      }
+      const plan = buildProviderCreditPurchasePlan({
+        purchaseKind:
+          purchaseFor === "gift" ? "gift_credits" : "credits_only",
+        purchaseAttemptId,
+        purchaseStartedAt: intervalStart.toISOString(),
+        studioId: studio.id,
+        clientId: client.id,
+        locationId: location.id,
+        locationName: location.name,
+        classTypeId: classType.id,
+        classTypeName: classType.name,
+        currency,
+        paymentAmountMinor: input.finalAmountMinor,
+        subtotalAmountMinor: subtotalMinor,
+        discountAmountMinor: input.discountAmountMinor,
+        bookingType,
+        offerId: bookingOffer.id,
+        offerLabel: purchaseOfferLabel,
+        creditsPurchased,
+        packExpiresAfterDays: expiresAfterDays,
+        ...(bookingType === "pack" && autoRenew
+          ? {
+              autoRenew: true as const,
+              renewalAmountMinor: subtotalMinor,
+            }
+          : {}),
+        promotionRedemptionId: input.promotionRedemptionId,
+        giftRecipient: normalizedGiftRecipient,
+      })
+      const planHash = hashProviderCreditPurchasePlan(plan)
+      const returnSource = body?.returnSource === "embed" ? "embed" : "book"
+      const checkoutOrigin = getProviderCheckoutPublicConfiguration().checkoutBaseUrl
+      const returnUrl = new URL(
+        `/${encodeURIComponent(subdomain)}/${returnSource}`,
+        checkoutOrigin
+      )
+      returnUrl.searchParams.set("payment_view", "credits")
+      const existingAttempts = await db.payment.findMany({
+        where: {
+          studioId: studio.id,
+          clientId: client.id,
+          bookingSettlementPlan: {
+            path: ["purchaseAttemptId"],
+            equals: purchaseAttemptId,
+          },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          amount: true,
+          amountMinor: true,
+          currency: true,
+          status: true,
+          origin: true,
+          locationId: true,
+          providerAccountId: true,
+          bookingSettlementPlan: true,
+          bookingSettlementPlanHash: true,
+          promotionRedemption: { select: { id: true } },
+          paymentOperations: {
+            where: { type: "CREATE_PAYMENT" },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            select: { id: true },
+          },
+        },
+      })
+      if (existingAttempts.length > 1) {
+        throw new CreditPurchaseAttemptMismatchError(
+          "Duplicate credit-purchase attempts require manual review"
+        )
+      }
+      const existing = existingAttempts[0]
+      if (existing) {
+        let storedPlan
+        try {
+          storedPlan = parseProviderCreditPurchasePlan(
+            existing.bookingSettlementPlan
+          )
+        } catch {
+          throw new CreditPurchaseAttemptMismatchError(
+            "This purchase attempt belongs to an incompatible historical checkout. Start a new checkout."
+          )
+        }
+        const mismatch =
+          hashProviderCreditPurchasePlan(storedPlan) !== planHash ||
+          existing.bookingSettlementPlanHash !== planHash ||
+          JSON.stringify(storedPlan) !== JSON.stringify(plan) ||
+          (existing.amountMinor ?? existing.amount) !== input.finalAmountMinor ||
+          normalizeCurrencyCode(existing.currency) !== currency ||
+          existing.locationId !== location.id ||
+          existing.origin !==
+            (purchaseFor === "gift" ? "GIFT" : "CREDIT_PURCHASE") ||
+          (existing.promotionRedemption?.id || null) !==
+            input.promotionRedemptionId ||
+          existing.status === "REFUNDED" ||
+          existing.status === "PARTIALLY_REFUNDED" ||
+          !existing.providerAccountId ||
+          !existing.paymentOperations[0]
+        if (mismatch) {
+          throw new CreditPurchaseAttemptMismatchError(
+            "This credit-purchase attempt no longer matches its original payment. Start a new checkout."
+          )
+        }
+        const state = await loadProviderCheckoutOperation(
+          existing.paymentOperations[0].id
+        )
+        if (!state) {
+          throw new CreditPurchaseAttemptMismatchError(
+            "This credit-purchase attempt requires manual review"
+          )
+        }
+        const configuration = getProviderCheckoutPublicConfiguration()
+        promotionRedemptionId = null
+        return NextResponse.json({
+          checkout: createProviderCheckoutEnvelopeFromState({
+            state,
+            purpose:
+              purchaseFor === "gift"
+                ? "GIFT_CREDIT_PURCHASE"
+                : "CREDIT_PURCHASE",
+            checkoutBaseUrl: configuration.checkoutBaseUrl,
+            checkoutAccessSecret: configuration.checkoutAccessSecret,
+            cancelUrl: returnUrl.toString(),
+          }),
+          paymentId: existing.id,
+          amount: input.finalAmountMinor,
+          currency,
+          bookingType,
+          offerId: bookingOffer.id,
+          creditsPurchased,
+          autoRenew: providerCreditPurchaseAutoRenews(storedPlan),
+          locationName: location.name,
+          classTypeName: classType.name,
+          purchaseFor,
+        })
+      }
+      const recurringSetup = providerCreditPurchaseAutoRenews(plan)
+        ? {
+            consent: createProviderRecurringConsentEvidence({
+              request: body?.recurringConsent,
+              checkoutBaseUrl: checkoutOrigin,
+              source:
+                body?.returnSource === "embed" ? "web_embed" : "web_booking",
+              evidence: {
+                purchaseKind: "credits_only",
+                bookingType: "pack",
+                offerId: bookingOffer.id,
+                locationId: location.id,
+                currency,
+                amountMinor: input.finalAmountMinor,
+                renewalAmountMinor: plan.renewalAmountMinor,
+                creditsPurchased,
+                providerCreditSettlementPlanHash: planHash,
+              },
+            }),
+            customer: await prepareProviderRecurringCheckoutCustomer({
+              studioId: studio.id,
+              client: {
+                id: client.id,
+                email: client.email,
+                firstName: client.firstName,
+                lastName: client.lastName,
+                phone: client.phone,
+              },
+              locationId: location.id,
+              currency,
+            }),
+          }
+        : null
+      const started = await getProviderCheckoutService().start({
+        studioId: studio.id,
+        clientId: client.id,
+        locationId: location.id,
+        amountMinor: input.finalAmountMinor,
+        currency,
+        description: `${purchaseOfferLabel} - ${location.name}`,
+        purpose:
+          purchaseFor === "gift"
+            ? "GIFT_CREDIT_PURCHASE"
+            : "CREDIT_PURCHASE",
+        origin: (purchaseFor === "gift" ? "GIFT" : "CREDIT_PURCHASE") as PaymentOrigin,
+        collectionMethod: "ONLINE",
+        operationKey: buildPaymentOperationKey({
+          type: "credit-purchase",
+          studioId: studio.id,
+          resourceId: `${client.id}:${purchaseAttemptId}`,
+        }),
+        metadata: {
+          purchaseKind: plan.purchaseKind,
+          providerCreditSettlementPlanHash: planHash,
+          creditPurchaseAttemptId: purchaseAttemptId,
+          ...(recurringSetup
+            ? {
+                recurringConsentVersion: String(
+                  recurringSetup.consent.version
+                ),
+                recurringConsentTermsHash:
+                  recurringSetup.consent.termsTextHash,
+              }
+            : {}),
+        },
+        requestFingerprintPayload: {
+          version: 1,
+          purpose: plan.purchaseKind,
+          planHash,
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: location.id,
+          amountMinor: input.finalAmountMinor,
+          currency,
+          recurringConsentVersion: recurringSetup?.consent.version || null,
+          recurringConsentTermsHash:
+            recurringSetup?.consent.termsTextHash || null,
+        },
+        clientReturnUrl: returnUrl.toString(),
+        clientCancelUrl: returnUrl.toString(),
+        environment: providerEnvironment,
+        savePaymentMethod: Boolean(recurringSetup),
+        storedCredentialUsage: recurringSetup ? "RECURRING" : undefined,
+        expectedProviderAccountId:
+          recurringSetup?.customer.route.providerAccountId,
+        providerCustomerId: recurringSetup?.customer.externalCustomerId,
+        localMetadata: recurringSetup
+          ? {
+              version: 1,
+              providerCreditSettlementPlanHash: planHash,
+              recurringConsent: {
+                version: recurringSetup.consent.version,
+                source: recurringSetup.consent.source,
+                termsTextHash: recurringSetup.consent.termsTextHash,
+                termsUrl: recurringSetup.consent.termsUrl,
+                consentedAt:
+                  recurringSetup.consent.consentedAt.toISOString(),
+                evidence: recurringSetup.consent.evidence,
+              },
+            }
+          : undefined,
+        paymentData: {
+          subtotalAmountMinor: subtotalMinor,
+          discountAmountMinor: input.discountAmountMinor,
+          bookingSettlementPlan: plan,
+          bookingSettlementPlanHash: planHash,
+          promotionRedemptionId: input.promotionRedemptionId,
+          initialProviderCustomerRefId:
+            recurringSetup?.customer.providerCustomerRefId,
+        },
+      })
+      promotionRedemptionId = null
+      return NextResponse.json({
+        checkout: started.checkout,
+        paymentId: started.paymentId,
+        amount: input.finalAmountMinor,
+        currency,
+        bookingType,
+        offerId: bookingOffer.id,
+        creditsPurchased,
+        autoRenew: providerCreditPurchaseAutoRenews(plan),
+        locationName: location.name,
+        classTypeName: classType.name,
+        purchaseFor,
+      })
+    }
+
+    if (purchaseFor === "gift") {
+      if (genericRouteConfigured) {
+        return startProviderNeutralCheckout({
+          finalAmountMinor: amountMinor,
+          discountAmountMinor: 0,
+          promotionRedemptionId: null,
+        })
+      }
+
+      const recipientFirstName = normalizedGiftRecipient!.firstName
+      const recipientLastName = normalizedGiftRecipient!.lastName
+      const recipientEmail = normalizedGiftRecipient!.email
+      const personalMessage = normalizedGiftRecipient!.personalMessage
+
+      const paymentRoute = resolveStripePaymentRoute(studio, {
+        locationId: location.id,
+        currency,
+      })
+      try {
+        await verifyStripePaymentRouteCanCharge(paymentRoute)
+      } catch (error) {
+        return NextResponse.json(
+          {
+            error:
+              error instanceof Error
+                ? error.message
+                : "This studio has not set up payments for the selected location yet",
+          },
+          { status: 400 }
+        )
+      }
+      if (!paymentRoute.accountScopeId) {
+        return NextResponse.json(
+          { error: "The payment account could not be identified" },
+          { status: 400 }
+        )
+      }
+      const runtime = getStripeRuntimeForRoute(paymentRoute)
+      const stripe = runtime.stripe
+      const stripeCustomerId = await ensureStripeCustomerForRuntime({
+        runtime,
+        legacyStudioStripeAccountId: studio.stripeAccountId,
+        client: {
+          id: client.id,
+          email: client.email,
+          firstName: client.firstName,
+          lastName: client.lastName,
+          studioId: studio.id,
+          stripeCustomerId: client.stripeCustomerId,
+        },
+      })
+      const savedCard = await resolveCustomerCardOnFileForRuntime({
+        runtime,
+        customerId: stripeCustomerId,
+      }).catch(() => null)
 
       const placeholderClaim = createGiftClaimToken()
       const claimExpiresAt = addGiftDays(new Date(), giftConfig.claimExpiresAfterDays)
@@ -579,9 +1013,65 @@ export async function POST(
     promotionRedemptionId = promotion?.redemptionId || null
     amountMinor = promotion?.finalAmountMinor ?? subtotalMinor
 
+    if (genericRouteConfigured) {
+      return startProviderNeutralCheckout({
+        finalAmountMinor: amountMinor,
+        discountAmountMinor: promotion?.discountAmountMinor || 0,
+        promotionRedemptionId: promotion?.redemptionId || null,
+      })
+    }
+
     if (!purchaseAttemptId) {
       throw new Error("A durable purchase attempt is required")
     }
+
+    // Compatibility tail only: legacy Stripe routing is used exclusively when
+    // this exact location/currency has no provider-neutral route configured.
+    const paymentRoute = resolveStripePaymentRoute(studio, {
+      locationId: location.id,
+      currency,
+    })
+    try {
+      await verifyStripePaymentRouteCanCharge(paymentRoute)
+    } catch (error) {
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : "This studio has not set up payments for the selected location yet",
+        },
+        { status: 400 }
+      )
+    }
+    if (!paymentRoute.accountScopeId) {
+      return NextResponse.json(
+        { error: "The payment account could not be identified" },
+        { status: 400 }
+      )
+    }
+    const accountScopeId = paymentRoute.accountScopeId
+    const runtime = getStripeRuntimeForRoute(paymentRoute)
+    const stripe = runtime.stripe
+    const stripeCustomerId = await ensureStripeCustomerForRuntime({
+      runtime,
+      legacyStudioStripeAccountId: studio.stripeAccountId,
+      client: {
+        id: client.id,
+        email: client.email,
+        firstName: client.firstName,
+        lastName: client.lastName,
+        studioId: studio.id,
+        stripeCustomerId: client.stripeCustomerId,
+      },
+    })
+    const savedCard = await resolveCustomerCardOnFileForRuntime({
+      runtime,
+      customerId: stripeCustomerId,
+    }).catch((error) => {
+      console.error("Failed to resolve saved card for credit checkout:", error)
+      return null
+    })
 
     // Persist the complete commercial entitlement before asking Stripe to
     // charge. Both the browser callback and webhook settle this same hashed
@@ -889,6 +1379,29 @@ export async function POST(
           code: "CREDIT_PURCHASE_ATTEMPT_MISMATCH",
         },
         { status: 409 }
+      )
+    }
+    const paymentCode =
+      error && typeof error === "object" && "code" in error
+        ? String(error.code)
+        : null
+    if (
+      paymentCode?.startsWith("PAYMENT_ROUTE_") ||
+      paymentCode?.startsWith("CHECKOUT_") ||
+      paymentCode === "PAYMENT_OPERATION_CONFLICT"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : "The selected location's payment account is unavailable",
+          code: paymentCode,
+        },
+        {
+          status:
+            paymentCode === "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN" ? 409 : 503,
+        }
       )
     }
     return NextResponse.json({ error: "Failed to create credit purchase" }, { status: 500 })

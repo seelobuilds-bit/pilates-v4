@@ -6,6 +6,7 @@ import {
   getStripeRequestOptions,
   getStripeRuntime,
   STRIPE_PROCESSOR_PRIMARY,
+  verifyStripeProcessorCanCharge,
 } from "@/lib/stripe-payment-processor"
 
 export async function POST(
@@ -99,6 +100,20 @@ export async function POST(
     const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId
     if (!accountScopeId) {
       return NextResponse.json({ error: "Payment account not found" }, { status: 400 })
+    }
+    try {
+      await verifyStripeProcessorCanCharge(
+        payment.stripeProcessor,
+        accountScopeId
+      )
+    } catch {
+      return NextResponse.json(
+        {
+          error:
+            "This historical payment account is read-only. Please use a studio-owned payment account.",
+        },
+        { status: 409 }
+      )
     }
     const runtime = getStripeRuntime(payment.stripeProcessor, accountScopeId)
 

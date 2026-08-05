@@ -2,6 +2,27 @@
 import SwiftUI
 #if os(iOS)
 import UIKit
+import SafariServices
+#endif
+
+#if os(iOS)
+private struct NativeSecureCheckoutSheet: Identifiable {
+    let id: String
+    let url: URL
+}
+
+private struct NativeSecureCheckoutView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let configuration = SFSafariViewController.Configuration()
+        configuration.entersReaderIfAvailable = false
+        configuration.barCollapsingEnabled = true
+        return SFSafariViewController(url: url, configuration: configuration)
+    }
+
+    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+}
 #endif
 #if canImport(StripePaymentSheet)
 import StripePaymentSheet
@@ -451,6 +472,10 @@ struct ClientBookingsLiveScreen: View {
     @StateObject private var store: ClientBookingsStore
     @State private var selectedDate = Date()
     @State private var paymentSheetPayload: MobileBookingPaymentSheet?
+#if os(iOS)
+    @State private var secureCheckoutSheet: NativeSecureCheckoutSheet?
+    @State private var providerCheckoutClassSessionID: String?
+#endif
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -481,15 +506,33 @@ struct ClientBookingsLiveScreen: View {
                                 _ = await store.book(
                                     classSessionId: card.id,
                                     useCredit: card.useCredit,
-                                    futureMembershipPlanId: card.futureMembershipPlanId
+                                    futureMembershipPlanId: card.futureMembershipPlanId,
+                                    requireProviderCheckout: card.requireProviderCheckout,
+                                    availableDate: selectedDate
                                 )
                                 if let pendingPaymentSheet = store.pendingPaymentSheet {
                                     paymentSheetPayload = pendingPaymentSheet
                                 }
-                                await store.load(availableDate: selectedDate)
+#if os(iOS)
+                                if
+                                    let providerCheckout = store.pendingProviderCheckout,
+                                    let hostedURL = try? providerCheckout.validatedHostedURLForBooking()
+                                {
+                                    providerCheckoutClassSessionID = card.id
+                                    secureCheckoutSheet = NativeSecureCheckoutSheet(
+                                        id: "provider-\(providerCheckout.checkoutId)",
+                                        url: hostedURL
+                                    )
+                                } else if let webCheckoutURL = store.pendingWebCheckoutURL {
+                                    providerCheckoutClassSessionID = nil
+                                    secureCheckoutSheet = NativeSecureCheckoutSheet(
+                                        id: "web-\(card.id)",
+                                        url: webCheckoutURL
+                                    )
+                                }
+#endif
                             case .cancel:
                                 _ = await store.cancel(bookingId: card.id)
-                                await store.load(availableDate: selectedDate)
                             case .none:
                                 break
                             }
@@ -498,6 +541,25 @@ struct ClientBookingsLiveScreen: View {
                 )
             }
         }
+#if os(iOS)
+        .sheet(item: $secureCheckoutSheet, onDismiss: {
+            if let classSessionID = providerCheckoutClassSessionID {
+                providerCheckoutClassSessionID = nil
+                Task {
+                    _ = await store.confirmProviderCheckout(
+                        classSessionId: classSessionID,
+                        availableDate: selectedDate
+                    )
+                }
+            } else {
+                store.clearPendingWebCheckout()
+                Task { await store.load(availableDate: selectedDate) }
+            }
+        }) { presentation in
+            NativeSecureCheckoutView(url: presentation.url)
+                .ignoresSafeArea()
+        }
+#endif
 #if os(iOS) && canImport(StripePaymentSheet)
         .sheet(item: $paymentSheetPayload, onDismiss: {
             store.clearPendingPaymentSheet()

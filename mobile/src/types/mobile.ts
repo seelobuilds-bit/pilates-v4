@@ -187,6 +187,11 @@ export interface MobileReportsResponse {
     start: string
     end: string
   }
+  revenueBasis: {
+    kind: "SALE_PERIOD_AFTER_REFUNDS"
+    label: "Sale-period revenue after refunds"
+    description: string
+  } | null
   metrics: MobileReportMetric[]
   highlights: MobileReportHighlight[]
   series: MobileReportSeriesPoint[]
@@ -201,6 +206,7 @@ export interface MobileScheduleItem {
   futureMembershipPlanId?: string | null
   canBook?: boolean
   canCheckoutOnWeb?: boolean
+  canCheckoutInApp?: boolean
   bookingActionLabel?: string | null
   bookingActionDescription?: string | null
   startTime: string
@@ -284,6 +290,7 @@ export interface MobileScheduleDetailResponse {
   futureMembershipPlanId?: string | null
   canBook?: boolean
   canCheckoutOnWeb?: boolean
+  canCheckoutInApp?: boolean
   bookingActionLabel?: string | null
   bookingActionDescription?: string | null
   recentBookings?: {
@@ -388,6 +395,72 @@ export interface MobileClientDetailBooking {
       name: string
     }
   }
+}
+
+export type MobilePaymentProvider =
+  | "STRIPE"
+  | "RYFT"
+  | "REVOLUT"
+  | "MOLLIE"
+  | "SQUARE"
+  | "PAYPAL_BRAINTREE"
+  | "CHECKOUT_COM"
+  | "ADYEN"
+  | "WORLDPAY"
+  | "SUMUP"
+
+export interface MobileProviderCheckoutEnvelope {
+  version: 1
+  checkoutId: string
+  provider: MobilePaymentProvider
+  purpose:
+    | "BOOKING"
+    | "CREDIT_PURCHASE"
+    | "GIFT_CREDIT_PURCHASE"
+    | "VAULT_PLAN_ACCESS"
+    | "VAULT_COURSE"
+    | "STORE_ORDER"
+    | "MEMBERSHIP_PAYMENT_METHOD_UPDATE"
+    | "MANUAL_CUSTOMER_ACTION"
+  status:
+    | "REQUIRES_ACTION"
+    | "PROCESSING"
+    | "SUCCEEDED"
+    | "FAILED"
+    | "CANCELED"
+    | "MANUAL_REVIEW"
+  amount: { minor: number; currency: string } | null
+  presentation: {
+    kind: "HOSTED_REDIRECT"
+    url: string
+    expiresAt: string | null
+  } | null
+  statusUrl: string
+  completeUrl: string
+  cancelUrl: string | null
+}
+
+export interface MobileBookClassResponse {
+  success: boolean
+  bookingId?: string
+  status?: string
+  paymentId?: string
+  requiresWebCheckout?: boolean
+  checkoutUrl?: string
+  message?: string
+  requiresProviderCheckout?: boolean
+  requiresPaymentSheet?: boolean
+  checkout?: MobileProviderCheckoutEnvelope
+}
+
+export interface MobileProviderCheckoutCompletion {
+  success: boolean
+  status: "SUCCEEDED" | "PROCESSING" | "FAILED" | "MANUAL_REVIEW"
+  paymentId: string
+  bookingId?: string
+  bookingIds?: string[]
+  replay?: boolean
+  message?: string
 }
 
 export interface MobileClientDetailResponse {
@@ -718,6 +791,13 @@ export interface MobilePaymentSummary {
   failureMessage: string | null
   refundedAmount: number | null
   bookingCount: number
+  provider: MobilePaymentProvider | null
+  providerAccount: {
+    id: string
+    label: string
+    provider: MobilePaymentProvider
+  } | null
+  providerTransactionId: string | null
   client: {
     id: string
     firstName: string
@@ -744,6 +824,17 @@ export interface MobilePaymentsResponse {
   stats: MobilePaymentsStats
 }
 
+export interface MobileCreatePaymentResponse {
+  ok: boolean
+  payment: {
+    id: string
+    status: MobilePaymentStatus
+    amount: number
+    origin: string
+    collectionMethod: string
+  }
+}
+
 export interface MobilePaymentDetailResponse {
   role: "OWNER"
   studio: StudioSummary
@@ -759,6 +850,15 @@ export interface MobilePaymentDetailResponse {
     failureMessage: string | null
     refundedAmount: number | null
     refundedAt: string | null
+    provider: MobilePaymentProvider | null
+    providerAccount: {
+      id: string
+      label: string
+      provider: MobilePaymentProvider
+    } | null
+    providerSessionId: string | null
+    providerTransactionId: string | null
+    providerChargeId: string | null
     stripePaymentIntentId: string | null
     stripeChargeId: string | null
     stripeRefundId: string | null

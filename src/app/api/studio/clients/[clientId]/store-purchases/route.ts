@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -13,6 +15,20 @@ import {
   getStripeRuntimeForRoute,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
+import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import { resolvePaymentRouteFromDatabase } from "@/lib/payments/payment-routing-service"
+import {
+  providerRouteCutoverDecision,
+  ProviderRouteCutoverError,
+} from "@/lib/payments/provider-route-cutover"
+import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
+import { chargeProviderSavedPaymentMethod } from "@/lib/payments/provider-saved-method-charge-service"
+import {
+  buildProviderStoreOrderPlan,
+  cancelUnlinkedProviderStoreOrder,
+  hashProviderStoreOrderPlan,
+  settleGenericStoreCheckout,
+} from "@/lib/payments/provider-store-order"
 
 type CollectionMethod = "CARD_ON_FILE" | "TAP_TO_PAY"
 
@@ -250,30 +266,37 @@ export async function GET(
       take: 100,
     })
 
-    const recentOrders = await db.merchOrder.findMany({
-      where: {
-        storeId: store.id,
-        clientId,
-      },
-      select: {
-        id: true,
-        orderNumber: true,
-        paymentStatus: true,
-        paymentMethod: true,
-        paymentId: true,
-        status: true,
-        total: true,
-        createdAt: true,
-        initiatedByUser: {
-          select: {
-            firstName: true,
-            lastName: true,
+    const [recentOrders, locations] = await Promise.all([
+      db.merchOrder.findMany({
+        where: {
+          storeId: store.id,
+          clientId,
+        },
+        select: {
+          id: true,
+          orderNumber: true,
+          paymentStatus: true,
+          paymentMethod: true,
+          paymentId: true,
+          status: true,
+          total: true,
+          createdAt: true,
+          initiatedByUser: {
+            select: {
+              firstName: true,
+              lastName: true,
+            },
           },
         },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 8,
-    })
+        orderBy: { createdAt: "desc" },
+        take: 8,
+      }),
+      db.location.findMany({
+        where: { studioId: access.studio.id, isActive: true },
+        select: { id: true, name: true },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+      }),
+    ])
 
     return NextResponse.json({
       store: {
@@ -325,6 +348,7 @@ export async function GET(
           },
         })),
       })),
+      locations,
       recentOrders,
     })
   } catch (error) {
@@ -349,6 +373,8 @@ export async function POST(
     const collectionMethod = normalizeCollectionMethod(body?.collectionMethod)
     const note = String(body?.note || "").trim()
     const locationId = typeof body?.locationId === "string" && body.locationId.trim() ? body.locationId.trim() : null
+    const purchaseAttemptId =
+      typeof body?.purchaseAttemptId === "string" ? body.purchaseAttemptId.trim() : ""
 
     if (!studioProductId) {
       return NextResponse.json({ error: "Select a product" }, { status: 400 })
@@ -358,6 +384,19 @@ export async function POST(
     }
     if (!collectionMethod) {
       return NextResponse.json({ error: "Select how to collect payment" }, { status: 400 })
+    }
+    if (locationId) {
+      const location = await db.location.findFirst({
+        where: {
+          id: locationId,
+          studioId: access.studio.id,
+          isActive: true,
+        },
+        select: { id: true },
+      })
+      if (!location) {
+        return NextResponse.json({ error: "Selected location is not available" }, { status: 400 })
+      }
     }
 
     const store = await ensureStore(access.client.studioId, access.studio.name)
@@ -422,15 +461,6 @@ export async function POST(
     const taxAmount = 0
     const discount = 0
     const total = subtotal + shippingCost + taxAmount - discount
-    const paymentRoute = resolveStripePaymentRoute(access.studio, {
-      locationId,
-      currency: access.studio.stripeCurrency,
-    })
-    const currency = paymentRoute.currency || (access.studio.stripeCurrency || "usd").toLowerCase()
-    const totalInCents = toMinorCurrencyAmount(total, currency)
-    const orderNumber = buildOrderNumber()
-    const orderPaymentStatus = collectionMethod === "CARD_ON_FILE" ? "processing" : "pending"
-    const orderStatus = collectionMethod === "CARD_ON_FILE" ? "PROCESSING" : "PENDING"
     const stockReservations = buildStockReservations(
       selectedVariant
         ? [
@@ -444,7 +474,287 @@ export async function POST(
           ]
         : []
     )
+    const providerEnvironment = paymentProviderRuntimeEnvironment()
+    const configuredProviderRoutes = await db.paymentRoute.findMany({
+      where: {
+        studioId: access.studio.id,
+        locationId,
+        locationScopeKey: paymentLocationScopeKey(locationId),
+        environment: providerEnvironment,
+      },
+      select: { purpose: true, currency: true },
+    })
+    let providerDecision
+    try {
+      providerDecision = providerRouteCutoverDecision({
+        configuredRoutes: configuredProviderRoutes,
+        requiredPurpose:
+          collectionMethod === "CARD_ON_FILE" ? "OFF_SESSION" : "CARD_PRESENT",
+        preferredCurrency: access.studio.stripeCurrency || "usd",
+      })
+    } catch (error) {
+      if (error instanceof ProviderRouteCutoverError) {
+        return NextResponse.json(
+          { error: error.message, code: error.code },
+          { status: 409 }
+        )
+      }
+      throw error
+    }
 
+    if (providerDecision.useProviderLayer && collectionMethod === "TAP_TO_PAY") {
+      return NextResponse.json(
+        {
+          error:
+            "Card-present collection is configured for this location, but this server screen has no verified terminal handoff yet.",
+          code: "PROVIDER_CARD_PRESENT_HANDOFF_REQUIRED",
+        },
+        { status: 409 }
+      )
+    }
+
+    if (providerDecision.useProviderLayer) {
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(purchaseAttemptId)) {
+        return NextResponse.json(
+          {
+            error: "Refresh the client profile and try the purchase again.",
+            code: "STORE_PURCHASE_ATTEMPT_REQUIRED",
+          },
+          { status: 400 }
+        )
+      }
+      const currency = providerDecision.currency
+      const totalInCents = toMinorCurrencyAmount(total, currency)
+      const operationKey = `staff-store-order:${access.studio.id}:${access.client.id}:${purchaseAttemptId}`
+      const deterministicOrderId = `provider_staff_store_${createHash("sha256")
+        .update(operationKey)
+        .digest("hex")
+        .slice(0, 32)}`
+      let providerOrder: Awaited<ReturnType<typeof db.merchOrder.findUnique>> = null
+      let createAttempts = 0
+      while (!providerOrder && createAttempts < 5) {
+        createAttempts += 1
+        try {
+          providerOrder = await db.$transaction(async (tx) => {
+            const existing = await tx.merchOrder.findUnique({
+              where: { id: deterministicOrderId },
+            })
+            if (existing) {
+              if (
+                existing.storeId !== store.id ||
+                existing.clientId !== access.client.id ||
+                existing.paymentMethod !== "CARD_ON_FILE"
+              ) {
+                throw new Error("Store purchase attempt belongs to another order")
+              }
+              return existing
+            }
+            await reserveVariantStock(tx, stockReservations)
+            return tx.merchOrder.create({
+              data: {
+                id: deterministicOrderId,
+                orderNumber: buildOrderNumber(),
+                storeId: store.id,
+                clientId: access.client.id,
+                customerEmail: access.client.email,
+                customerName: `${access.client.firstName} ${access.client.lastName}`.trim(),
+                customerPhone: access.client.phone,
+                shippingName: `${access.client.firstName} ${access.client.lastName}`.trim(),
+                shippingAddress: `In-studio purchase at ${access.studio.name}`,
+                shippingAddress2: note || null,
+                shippingCity: access.studio.name,
+                shippingState: access.studio.country,
+                shippingZip: "IN-STUDIO",
+                shippingCountry: access.studio.country,
+                subtotal,
+                shippingCost,
+                taxAmount,
+                discount,
+                total,
+                paymentStatus: "pending",
+                paymentMethod: "CARD_ON_FILE",
+                status: "PENDING",
+                fulfillmentMethod: "IN_STUDIO",
+                notes: note || "Created from provider-neutral client profile purchase",
+                initiatedByUserId: access.session.user.id,
+                items: {
+                  create: [
+                    {
+                      studioProductId: storeProduct.id,
+                      variantId: selectedVariant?.variant.id || null,
+                      productName: storeProduct.customTitle || storeProduct.product.name,
+                      variantName: selectedVariant?.variant.name || null,
+                      quantity,
+                      unitPrice: price,
+                      totalPrice: subtotal,
+                      hasCustomLogo: storeProduct.hasCustomLogo,
+                      logoUrl: storeProduct.logoUrl || null,
+                    },
+                  ],
+                },
+              },
+            })
+          })
+        } catch (error) {
+          if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
+            throw error
+          }
+          providerOrder = await db.merchOrder.findUnique({
+            where: { id: deterministicOrderId },
+          })
+        }
+      }
+      if (!providerOrder) {
+        return NextResponse.json({ error: "Failed to reserve store order" }, { status: 500 })
+      }
+
+      const plan = buildProviderStoreOrderPlan({
+        orderId: providerOrder.id,
+        orderNumber: providerOrder.orderNumber,
+        storeId: store.id,
+        studioId: access.studio.id,
+        clientId: access.client.id,
+        locationId,
+        currency,
+        subtotalMinor: toMinorCurrencyAmount(subtotal, currency),
+        shippingMinor: 0,
+        taxMinor: 0,
+        discountMinor: 0,
+        totalMinor: totalInCents,
+        fulfillmentMethod: "IN_STUDIO",
+        items: [
+          {
+            studioProductId: storeProduct.id,
+            variantId: selectedVariant?.variant.id || null,
+            quantity,
+            unitPriceMinor: toMinorCurrencyAmount(price, currency),
+            totalPriceMinor: toMinorCurrencyAmount(subtotal, currency),
+          },
+        ],
+      })
+      const planHash = hashProviderStoreOrderPlan(plan)
+      try {
+        const route = await resolvePaymentRouteFromDatabase({
+          studioId: access.studio.id,
+          locationId,
+          currency,
+          purpose: "OFF_SESSION",
+          environment: providerEnvironment,
+        })
+        const charged = await chargeProviderSavedPaymentMethod({
+          studioId: access.studio.id,
+          clientId: access.client.id,
+          initiatedByUserId: access.session.user.id,
+          locationId,
+          amountMinor: totalInCents,
+          currency,
+          description: `${describeCollectionMethod(collectionMethod)} for ${storeProduct.customTitle || storeProduct.product.name}`.trim(),
+          origin: "STORE",
+          purpose: "STORE_ORDER",
+          operationKey,
+          route,
+          metadata: {
+            source: "provider_staff_store_purchase",
+            orderId: providerOrder.id,
+            providerStoreOrderPlanHash: planHash,
+          },
+          requestFingerprintPayload: {
+            version: 1,
+            purpose: "STORE_ORDER",
+            studioId: access.studio.id,
+            clientId: access.client.id,
+            locationId,
+            amountMinor: totalInCents,
+            currency,
+            planHash,
+            purchaseAttemptId,
+          },
+          localMetadata: {
+            providerStoreOrderPlan: plan,
+            providerStoreOrderPlanHash: planHash,
+          },
+          paymentData: {
+            subtotalAmountMinor: plan.subtotalMinor,
+            discountAmountMinor: plan.discountMinor,
+            merchOrder: {
+              orderId: providerOrder.id,
+              locationId,
+              amountMinor: totalInCents,
+              currency,
+              settlementPlanHash: planHash,
+            },
+          },
+        })
+        if (["SUCCEEDED", "TERMINAL_FAILED", "CANCELED"].includes(charged.status)) {
+          await settleGenericStoreCheckout(charged.operationId)
+        }
+        if (charged.status !== "SUCCEEDED") {
+          return NextResponse.json(
+            {
+              error:
+                charged.status === "OUTCOME_UNKNOWN"
+                  ? "The provider outcome is uncertain. The order is reserved for manual review and has not been fulfilled."
+                  : charged.status === "REQUIRES_ACTION"
+                    ? "The saved payment method requires customer action and the order was not fulfilled."
+                    : "The saved payment method was not charged and the order was not fulfilled.",
+              code: `PROVIDER_STORE_${charged.status}`,
+              paymentId: charged.payment.id,
+              orderId: providerOrder.id,
+            },
+            { status: 409 }
+          )
+        }
+        const settledOrder = await db.merchOrder.findUniqueOrThrow({
+          where: { id: providerOrder.id },
+        })
+        return NextResponse.json({
+          ok: true,
+          order: {
+            id: settledOrder.id,
+            orderNumber: settledOrder.orderNumber,
+            total: settledOrder.total,
+            paymentStatus: settledOrder.paymentStatus,
+            paymentMethod: settledOrder.paymentMethod,
+            status: settledOrder.status,
+            paidAt: settledOrder.paidAt?.toISOString() || null,
+          },
+          payment: {
+            id: charged.payment.id,
+            status: charged.payment.status,
+            collectionMethod: charged.payment.collectionMethod,
+            amount: toMajorCurrencyAmount(charged.payment.amount, charged.payment.currency),
+            receiptUrl: charged.payment.receiptUrl,
+          },
+        })
+      } catch (error) {
+        const released = await cancelUnlinkedProviderStoreOrder(
+          providerOrder.id,
+          "Provider saved-method charge did not start; reserved inventory was restored."
+        )
+        const message = error instanceof Error ? error.message : "Failed to charge saved payment method"
+        return NextResponse.json(
+          {
+            error: released
+              ? message
+              : "The provider outcome requires manual review. The order has not been fulfilled.",
+            code: released
+              ? "PROVIDER_STORE_CHARGE_NOT_STARTED"
+              : "PROVIDER_STORE_CHARGE_REQUIRES_REVIEW",
+          },
+          { status: 409 }
+        )
+      }
+    }
+
+    const paymentRoute = resolveStripePaymentRoute(access.studio, {
+      locationId,
+      currency: access.studio.stripeCurrency,
+    })
+    const currency = paymentRoute.currency || (access.studio.stripeCurrency || "usd").toLowerCase()
+    const totalInCents = toMinorCurrencyAmount(total, currency)
+    const orderNumber = buildOrderNumber()
+    const orderPaymentStatus = collectionMethod === "CARD_ON_FILE" ? "processing" : "pending"
+    const orderStatus = collectionMethod === "CARD_ON_FILE" ? "PROCESSING" : "PENDING"
     if (collectionMethod === "CARD_ON_FILE") {
       try {
         await verifyStripePaymentRouteCanCharge(paymentRoute)

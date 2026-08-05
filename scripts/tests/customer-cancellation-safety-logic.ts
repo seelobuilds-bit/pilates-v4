@@ -205,7 +205,7 @@ for (const [label, source, pastGate] of [
   )
   assert.match(
     source,
-    /New customer cancellations never create a Stripe refund[\s\S]*if \(existingRefundAttempt\)/,
+    /New customer cancellations never create a payment-provider refund[\s\S]*if \(existingRefundAttempt\)/,
     `${label} cancellation may only execute the legacy refund path for an already-persisted attempt`
   )
   assert.doesNotMatch(
@@ -322,9 +322,23 @@ assert.match(
   /succeededCardIntent[\s\S]*post-charge rollback[\s\S]*please do not try to pay again/i,
   "saved-card post-charge errors must not invite a second payment"
 )
-assert.match(
-  mobileBooking,
-  /async function createMobileSubscriptionPaymentSheet[\s\S]*const existingMembership = await db\.clientBookingPlan\.findFirst[\s\S]*if \(existingMembership\)[\s\S]*const paymentIntent = await runtime\.stripe\.paymentIntents\.create/,
+const mobileSubscriptionCheckout = mobileBooking.slice(
+  mobileBooking.indexOf("async function createMobileSubscriptionPaymentSheet"),
+  mobileBooking.indexOf("async function tryBookPaidClassWithSavedCard")
+)
+const existingMembershipGuard = mobileSubscriptionCheckout.indexOf(
+  "const existingMembership = await db.clientBookingPlan.findFirst"
+)
+const existingMembershipRejection = mobileSubscriptionCheckout.indexOf(
+  "if (existingMembership)"
+)
+const subscriptionProviderWrite = mobileSubscriptionCheckout.indexOf(
+  "runtime.stripe.paymentIntents.create("
+)
+assert.ok(
+  existingMembershipGuard >= 0 &&
+    existingMembershipRejection > existingMembershipGuard &&
+    subscriptionProviderWrite > existingMembershipRejection,
   "mobile checkout must reject an existing membership before charging through another processor"
 )
 

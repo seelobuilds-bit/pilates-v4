@@ -370,6 +370,12 @@ export default function ReportsScreen() {
                 )
               })}
             </View>
+            {data.role === "OWNER" && data.revenueBasis ? (
+              <View style={styles.sectionCard}>
+                <Text style={styles.sectionTitle}>{data.revenueBasis.label}</Text>
+                <Text style={styles.emptyText}>{data.revenueBasis.description}</Text>
+              </View>
+            ) : null}
             {visibleMetrics.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>No numbers yet</Text>

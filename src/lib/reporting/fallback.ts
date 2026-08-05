@@ -1,9 +1,11 @@
 import { buildClientSummary } from "./retention"
 import { buildEmptyChurnMeta } from "./retention-churn"
 import { buildStudioReportPayload } from "./studio-report-payload"
+import { SALE_PERIOD_REVENUE_BASIS } from "./revenue-basis"
 
 function buildEmptyRevenueSummary() {
   return {
+    basis: SALE_PERIOD_REVENUE_BASIS,
     total: 0,
     previousTotal: 0,
     byLocation: [] as Array<{ location: string; revenue: number; percentage: number }>,

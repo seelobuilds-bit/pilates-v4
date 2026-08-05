@@ -136,9 +136,10 @@ for (const bookingPage of [directBookingPage, embeddedBookingPage]) {
   )
 }
 for (const route of [webCancel, mobileCancel]) {
-  assert.match(route, /resolveRefundableBookingCashMinor/)
-  assert.match(route, /REFUND_ALLOCATION_UNKNOWN/)
+  assert.match(route, /grantDirectPaymentCancellationCredit/)
+  assert.match(route, /PAYMENT_NOT_CREDIT_ELIGIBLE/)
   assert.match(route, /BENEFIT_PAYMENT_ALLOCATION_UNKNOWN/)
+  assert.match(route, /existingRefundAttempt\.amountMinor/)
   assert.doesNotMatch(route, /cumulativeRefundedAmount/)
 }
 

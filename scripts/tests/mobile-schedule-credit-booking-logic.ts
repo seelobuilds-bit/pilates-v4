@@ -86,7 +86,7 @@ function run() {
   assert.match(scheduleDetailScreen, /data\.canCheckoutOnWeb && !data\.canBook/)
   assert.match(scheduleDetailScreen, /Credits available/)
   assert.match(scheduleDetailScreen, /data\.bookingActionLabel/)
-  assert.match(scheduleDetailScreen, /useCredit: data\.session\.classType\.price > 0/)
+  assert.match(scheduleDetailScreen, /useCredit:\s*data\.session\.classType\.price > 0/)
   assert.match(scheduleDetailScreen, /futureMembershipPlanId: data\.futureMembershipPlanId \|\| null/)
 
   const mobileTypes = read("mobile/src/types/mobile.ts")
@@ -96,7 +96,7 @@ function run() {
   assert.match(mobileTypes, /bookingActionDescription\?: string \| null/)
 
   const mobileApi = read("mobile/src/lib/api.ts")
-  assert.match(mobileApi, /options: \{ useCredit: boolean; futureMembershipPlanId\?: string \| null \}/)
+  assert.match(mobileApi, /options: \{[\s\S]*useCredit: boolean[\s\S]*futureMembershipPlanId\?: string \| null/)
   assert.match(mobileApi, /useCredit: options\.useCredit/)
   assert.match(mobileApi, /futureMembershipPlanId: options\.futureMembershipPlanId \|\| null/)
 
@@ -110,7 +110,7 @@ function run() {
   assert.match(nativeClient, /bookingActionDescription: String\?/)
   assert.match(
     nativeClient,
-    /func bookClass\([\s\S]*classSessionId: String,[\s\S]*useCredit: Bool,[\s\S]*futureMembershipPlanId: String\?[\s\S]*?\) async throws -> MobileBookingMutationResponse/,
+    /func bookClass\([\s\S]*classSessionId: String,[\s\S]*useCredit: Bool,[\s\S]*futureMembershipPlanId: String\?,[\s\S]*paymentAttemptId: String,[\s\S]*requireProviderCheckout: Bool[\s\S]*?\) async throws -> MobileBookingMutationResponse/,
   )
   assert.match(nativeClient, /BookingCreatePayload\([\s\S]*classSessionId: classSessionId,[\s\S]*useCredit: useCredit,[\s\S]*futureMembershipPlanId: futureMembershipPlanId/)
 
@@ -122,12 +122,15 @@ function run() {
   assert.match(nativeBookingsStore, /hasCurrentCredit \|\| hasExactFutureMembershipCredit/)
   assert.match(nativeBookingsStore, /futureMembershipPlanId: useCredit \? \$0\.futureMembershipPlanId : nil/)
   assert.match(nativeBookingsStore, /useCredit: useCredit,[\s\S]*futureMembershipPlanId: useCredit \? futureMembershipPlanId : nil/)
+  assert.match(nativeBookingsStore, /paymentAttemptId: paymentAttemptID/)
+  assert.match(nativeBookingsStore, /requireProviderCheckout: requireProviderCheckout/)
 
   const nativeBookingModels = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeScheduleModels.swift")
   assert.match(nativeBookingModels, /bookingActionDescription: String\?/)
   assert.match(nativeBookingModels, /availableCredits: Int\?/)
   assert.match(nativeBookingModels, /useCredit: Bool/)
   assert.match(nativeBookingModels, /futureMembershipPlanId: String\?/)
+  assert.match(nativeBookingModels, /requireProviderCheckout: Bool/)
 
   const nativeBookingsScreen = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift")
   assert.match(nativeBookingsScreen, /StripePaymentSheet/)
@@ -135,6 +138,7 @@ function run() {
   assert.match(nativeBookingsScreen, /\.sheet\(item: \$paymentSheetPayload/)
   assert.match(nativeBookingsScreen, /useCredit: card\.useCredit/)
   assert.match(nativeBookingsScreen, /futureMembershipPlanId: card\.futureMembershipPlanId/)
+  assert.match(nativeBookingsScreen, /requireProviderCheckout: card\.requireProviderCheckout/)
 
   const nativeRootScreens = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeRootScreens.swift")
   assert.match(nativeRootScreens, /card\.bookingActionDescription/)

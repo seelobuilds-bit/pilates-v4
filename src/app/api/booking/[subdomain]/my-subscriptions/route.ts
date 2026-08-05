@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { visibleVaultSubscriptionsWhere } from "@/lib/vault-access"
 import { getMembershipIntervalEnd, readMembershipPauseState } from "@/lib/client-booking-plans"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import {
@@ -12,6 +13,12 @@ import {
 import { resolveMembershipCreditProjection } from "./membership-credit-projection"
 import { creditGrantPaymentEligibilityWhere } from "@/lib/location-scoped-credits"
 import { privateJson } from "@/lib/private-api-response"
+import { resolveSingleProviderBillingAuthority } from "@/lib/payments/provider-billing-authority"
+import { providerAccountSettlementTransition } from "@/lib/payments/provider-switch-safety"
+import {
+  vaultBundlePaymentRecoveryDecision,
+  vaultPaymentRecoveryBoundary,
+} from "@/lib/payments/provider-vault-payment-method-recovery"
 
 function wasPlanRevokedForFullRefund(metadata: unknown) {
   return Boolean(
@@ -256,14 +263,11 @@ export async function GET(
 
     // Get client's vault subscriptions
     const now = new Date()
-    const [subscriptions, bookingPlans] = await Promise.all([
+    const [subscriptions, bundleSubscriptions, bookingPlans] = await Promise.all([
       db.vaultSubscriber.findMany({
         where: {
           clientId: client.id,
-          OR: [
-            { status: "active" },
-            { status: "cancelled", currentPeriodEnd: { gt: now } },
-          ],
+          ...visibleVaultSubscriptionsWhere(),
         },
         include: {
           plan: {
@@ -282,9 +286,58 @@ export async function GET(
                 }
               }
             }
-          }
+          },
+          providerBillingAgreements: {
+            orderBy: [{ version: "desc" }, { createdAt: "desc" }],
+            select: {
+              id: true,
+              version: true,
+              billingMode: true,
+              status: true,
+              externalSubscriptionId: true,
+              cancelAtPeriodEnd: true,
+              canceledAt: true,
+              currentPeriodStart: true,
+              currentPeriodEnd: true,
+              metadata: true,
+            },
+          },
         },
         orderBy: { createdAt: "desc" }
+      }),
+      db.vaultBundleSubscription.findMany({
+        where: {
+          clientId: client.id,
+          bundle: { studioId: studio.id },
+          status: {
+            in: [
+              "active",
+              "cancelled",
+              "past_due",
+              "payment_method_required",
+              "manual_review",
+              "broken",
+            ],
+          },
+        },
+        select: {
+          id: true,
+          status: true,
+          startedAt: true,
+          cancelledAt: true,
+          currentPeriodStart: true,
+          currentPeriodEnd: true,
+          bundle: {
+            select: {
+              id: true,
+              title: true,
+              currency: true,
+              subscriptionInterval: true,
+              isSubscription: true,
+            },
+          },
+        },
+        orderBy: { startedAt: "desc" },
       }),
       db.clientBookingPlan.findMany({
         where: {
@@ -434,7 +487,112 @@ export async function GET(
       })
     )
 
-    return privateJson({ subscriptions, bookingPlans: bookingPlansWithReservations })
+    const recoveryStatuses = new Set([
+      "past_due",
+      "paused",
+      "authentication_required",
+      "payment_method_required",
+      "manual_review",
+      "broken",
+      "unpaid",
+    ])
+    const subscriptionsWithRecovery = subscriptions.map(
+      ({ providerBillingAgreements, ...subscription }) => {
+        if (!recoveryStatuses.has(subscription.status)) {
+          return { ...subscription, providerPaymentRecovery: null }
+        }
+        const authority = resolveSingleProviderBillingAuthority(
+          providerBillingAgreements
+        )
+        if (authority.kind === "AMBIGUOUS") {
+          return {
+            ...subscription,
+            providerPaymentRecovery: {
+              eligible: false,
+              reason: "AMBIGUOUS_BILLING_AUTHORITY",
+              message:
+                "Billing remains stopped because more than one payment authority may still exist. The studio must review this subscription.",
+              paidAccessUntil: subscription.currentPeriodEnd,
+            },
+          }
+        }
+        if (authority.kind !== "EXACT") {
+          return {
+            ...subscription,
+            providerPaymentRecovery: {
+              eligible: false,
+              reason: "BILLING_AUTHORITY_REVIEW_REQUIRED",
+              message:
+                "Billing remains stopped until the studio reviews the previous payment account.",
+              paidAccessUntil: subscription.currentPeriodEnd,
+            },
+          }
+        }
+        const agreement = authority.authority
+        const boundary = vaultPaymentRecoveryBoundary({
+          billingMode: agreement.billingMode,
+          externalSubscriptionId: agreement.externalSubscriptionId,
+          agreementStatus: agreement.status,
+          agreementCancelAtPeriodEnd: agreement.cancelAtPeriodEnd,
+          agreementCanceledAt: agreement.canceledAt,
+          agreementCurrentPeriodStart: agreement.currentPeriodStart,
+          agreementCurrentPeriodEnd: agreement.currentPeriodEnd,
+          agreementTransitionReason: providerAccountSettlementTransition({
+            agreementStatus: agreement.status,
+            agreementMetadata: agreement.metadata,
+          }),
+          subscriberStatus: subscription.status,
+          subscriberCanceledAt: subscription.cancelledAt,
+          subscriberCurrentPeriodStart: subscription.currentPeriodStart,
+          subscriberCurrentPeriodEnd: subscription.currentPeriodEnd,
+          now,
+        })
+        if (boundary.eligible) {
+          return {
+            ...subscription,
+            providerPaymentRecovery: {
+              eligible: true,
+              reason: "NEW_PAYMENT_METHOD_REQUIRED",
+              message:
+                "Add a new payment method for the studio's current processor. Your paid access is unchanged and no charge is made today.",
+              paidAccessUntil: subscription.currentPeriodEnd,
+              resumesAt: boundary.effectiveAt,
+            },
+          }
+        }
+        const providerManaged = boundary.reason === "PROVIDER_MANAGED"
+        return {
+          ...subscription,
+          providerPaymentRecovery: {
+            eligible: false,
+            reason: boundary.reason,
+            message: providerManaged
+              ? "This subscription may still be active with the previous processor. The studio must reconcile it before replacement billing can be created."
+              : "Billing remains stopped because this subscription needs a studio safety review.",
+            paidAccessUntil: subscription.currentPeriodEnd,
+          },
+        }
+      }
+    )
+
+    const bundleRecovery = vaultBundlePaymentRecoveryDecision()
+    const bundleSubscriptionsWithRecovery = bundleSubscriptions.map(
+      (subscription) => ({
+        ...subscription,
+        providerPaymentRecovery: recoveryStatuses.has(subscription.status)
+          ? {
+              ...bundleRecovery,
+              paidAccessUntil: subscription.currentPeriodEnd,
+            }
+          : null,
+      })
+    )
+
+    return privateJson({
+      subscriptions: subscriptionsWithRecovery,
+      bundleSubscriptions: bundleSubscriptionsWithRecovery,
+      bookingPlans: bookingPlansWithReservations,
+    })
   } catch (error) {
     console.error("Failed to fetch subscriptions:", error)
     return privateJson({ error: "Failed to fetch subscriptions" }, { status: 500 })

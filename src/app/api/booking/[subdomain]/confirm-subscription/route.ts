@@ -1,8 +1,7 @@
-import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientToken } from "@/lib/client-auth"
-import { normalizeCurrencyCode, toMajorCurrencyAmount } from "@/lib/currency-minor-units"
+import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { setCustomerDefaultCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
 import {
   getStripeRequestOptions,
@@ -11,10 +10,7 @@ import {
   STRIPE_PROCESSOR_PRIMARY,
 } from "@/lib/stripe-payment-processor"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
-import {
-  buildVaultPaymentReference,
-  revokeVaultAccessForFullyRefundedPayment,
-} from "@/lib/vault-subscription-safety"
+import { finalizeVerifiedVaultPaymentSuccess } from "@/lib/vault-payment-finalization"
 
 function stripeObjectId(value: { id: string } | string | null | undefined) {
   return typeof value === "string" ? value : value?.id || null
@@ -75,6 +71,20 @@ export async function POST(
     if (!payment) {
       return NextResponse.json({ error: "Payment record not found" }, { status: 404 })
     }
+    if (
+      payment.providerAccountId ||
+      payment.providerTransactionId ||
+      payment.providerSessionId
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Provider-neutral Vault payments must be confirmed through their canonical checkout.",
+          code: "PROVIDER_CHECKOUT_CONFIRMATION_REQUIRED",
+        },
+        { status: 409 }
+      )
+    }
     const accountScopeId = payment.stripeConnectedAccountId
     if (
       payment.stripePaymentIntentId !== paymentIntentId ||
@@ -130,204 +140,24 @@ export async function POST(
       )
     }
 
-    const paymentReference = buildVaultPaymentReference(payment.id)
-    const paidAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
-    const result = await db.$transaction(async (tx) => {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`
-      )
-      const lockedPayment = await tx.payment.findFirst({
-        where: {
-          id: payment.id,
-          studioId: studio.id,
-          clientId: decoded.clientId,
-        },
-        select: {
-          id: true,
-          amount: true,
-          currency: true,
-          status: true,
-          createdAt: true,
-          stripePaymentIntentId: true,
-          stripeChargeId: true,
-          stripeConnectedAccountId: true,
-          stripeProcessor: true,
-          refunds: {
-            where: { status: { notIn: ["FAILED", "CANCELED"] } },
-            orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
-            take: 1,
-            select: { id: true, status: true },
-          },
-        },
-      })
-
-      if (!lockedPayment) return { kind: "PAYMENT_MISSING" as const }
-      if (
-        lockedPayment.stripePaymentIntentId !== paymentIntentId ||
-        lockedPayment.stripeConnectedAccountId !== payment.stripeConnectedAccountId ||
-        lockedPayment.stripeProcessor !== payment.stripeProcessor ||
-        lockedPayment.amount !== paymentIntent.amount ||
-        normalizeCurrencyCode(lockedPayment.currency) !==
-          normalizeCurrencyCode(paymentIntent.currency) ||
-        (lockedPayment.stripeChargeId && lockedPayment.stripeChargeId !== latestChargeId)
-      ) {
-        return { kind: "PAYMENT_MISMATCH" as const }
-      }
-
-      if (
-        lockedPayment.status === "REFUNDED" ||
-        lockedPayment.status === "PARTIALLY_REFUNDED"
-      ) {
-        if (lockedPayment.status === "REFUNDED") {
-          await revokeVaultAccessForFullyRefundedPayment(tx, lockedPayment.id)
-        }
-        return { kind: "PAYMENT_REFUNDED" as const }
-      }
-      if (lockedPayment.refunds.length > 0) {
-        return { kind: "PAYMENT_REFUND_CONFLICT" as const }
-      }
-      if (
-        lockedPayment.status !== "PENDING" &&
-        lockedPayment.status !== "PROCESSING" &&
-        lockedPayment.status !== "SUCCEEDED"
-      ) {
-        return { kind: "PAYMENT_STATE_CONFLICT" as const }
-      }
-
-      // The Payment lock serializes against refund reservation. This advisory
-      // lock additionally prevents two confirmation requests from creating two
-      // access rows before either row exists to lock.
-      await tx.$queryRaw(
-        Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${paymentReference}))`
-      )
-
-      const plan = await tx.vaultSubscriptionPlan.findFirst({
-        where: { id: planId, studioId: studio.id },
-        include: { communityChat: true },
-      })
-      if (!plan) return { kind: "PLAN_MISSING" as const }
-
-      const referencedSubscriptions = await tx.vaultSubscriber.findMany({
-        where: { stripeSubscriptionId: paymentReference },
-        include: {
-          chatMembership: true,
-          plan: {
-            select: { id: true, name: true, audience: true },
-          },
-        },
-        take: 2,
-      })
-      if (referencedSubscriptions.length > 1) {
-        return { kind: "ENTITLEMENT_REFERENCE_CONFLICT" as const }
-      }
-
-      let subscription = referencedSubscriptions[0] || null
-      if (
-        subscription &&
-        (subscription.clientId !== decoded.clientId ||
-          subscription.planId !== plan.id ||
-          subscription.stripeConnectedAccountId !== runtime.accountScopeId ||
-          subscription.stripeProcessor !== runtime.processor)
-      ) {
-        return { kind: "ENTITLEMENT_REFERENCE_CONFLICT" as const }
-      }
-      if (subscription?.status === "refunded") {
-        return { kind: "ENTITLEMENT_REVOKED" as const }
-      }
-
-      // A confirmation completed immediately before this deployment may have
-      // created the old unlinked row. Adopt it only when every available local
-      // payment attribute matches and exactly one candidate exists.
-      if (!subscription) {
-        const legacyCandidates = await tx.vaultSubscriber.findMany({
-          where: {
-            clientId: decoded.clientId,
-            planId: plan.id,
-            stripeSubscriptionId: null,
-            stripeConnectedAccountId: runtime.accountScopeId,
-            stripeProcessor: runtime.processor,
-            paidAmount,
-            createdAt: { gte: lockedPayment.createdAt },
-          },
-          include: {
-            chatMembership: true,
-            plan: {
-              select: { id: true, name: true, audience: true },
-            },
-          },
-          orderBy: { createdAt: "asc" },
-          take: 2,
-        })
-        if (legacyCandidates.length === 1) {
-          subscription = await tx.vaultSubscriber.update({
-            where: { id: legacyCandidates[0].id },
-            data: { stripeSubscriptionId: paymentReference },
-            include: {
-              chatMembership: true,
-              plan: {
-                select: { id: true, name: true, audience: true },
-              },
-            },
-          })
-        }
-      }
-
-      const now = new Date()
-      if (!subscription) {
-        const periodEnd = new Date(now)
-        if (interval === "monthly") periodEnd.setMonth(periodEnd.getMonth() + 1)
-        else periodEnd.setFullYear(periodEnd.getFullYear() + 1)
-
-        subscription = await tx.vaultSubscriber.create({
-          data: {
-            clientId: decoded.clientId,
-            planId: plan.id,
-            interval,
-            status: "active",
-            currentPeriodStart: now,
-            currentPeriodEnd: periodEnd,
-            paidAmount,
-            stripeSubscriptionId: paymentReference,
-            stripeConnectedAccountId: runtime.accountScopeId,
-            stripeProcessor: runtime.processor,
-          },
-          include: {
-            chatMembership: true,
-            plan: {
-              select: { id: true, name: true, audience: true },
-            },
-          },
-        })
-      }
-
-      if (
-        subscription.status === "active" &&
-        plan.communityChat?.isEnabled &&
-        !subscription.chatMembership
-      ) {
-        await tx.vaultSubscriptionChatMember.create({
-          data: {
-            chatId: plan.communityChat.id,
-            subscriberId: subscription.id,
-            role: "member",
-          },
-        })
-      }
-
-      await tx.payment.update({
-        where: { id: lockedPayment.id },
-        data: {
-          status: "SUCCEEDED",
-          stripeChargeId: latestChargeId,
-          stripePaymentIntentId: paymentIntentId,
-          stripeConnectedAccountId: runtime.accountScopeId,
-          stripeProcessor: runtime.processor,
-          failureMessage: null,
-        },
-      })
-
-      return { kind: "CONFIRMED" as const, subscription }
-    }, { maxWait: 10_000, timeout: 30_000 })
+    const result = await finalizeVerifiedVaultPaymentSuccess({
+      paymentId: payment.id,
+      paymentIntentId,
+      chargeId: latestChargeId,
+      amountMinor: paymentIntent.amount,
+      amountReceivedMinor: paymentIntent.amount_received,
+      currency: paymentIntent.currency,
+      studioId: studio.id,
+      clientId: decoded.clientId,
+      planId,
+      interval,
+      accountScopeId: runtime.accountScopeId,
+      processor: runtime.processor,
+      receiptUrl:
+        typeof paymentIntent.latest_charge === "object" && paymentIntent.latest_charge
+          ? paymentIntent.latest_charge.receipt_url
+          : null,
+    })
 
     if (result.kind === "PAYMENT_MISSING") {
       return NextResponse.json({ error: "Payment record not found" }, { status: 404 })

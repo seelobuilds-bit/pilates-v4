@@ -1,0 +1,142 @@
+import Foundation
+
+public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable {
+    public struct Amount: Decodable, Sendable {
+        public let minor: Int
+        public let currency: String
+    }
+
+    public struct Presentation: Decodable, Sendable {
+        public let kind: String
+        public let url: String
+        public let expiresAt: String?
+    }
+
+    public let version: Int
+    public let checkoutId: String
+    public let provider: String
+    public let purpose: String
+    public let status: String
+    public let amount: Amount?
+    public let presentation: Presentation?
+    public let statusUrl: String
+    public let completeUrl: String
+    public let cancelUrl: String?
+
+    public var id: String { checkoutId }
+
+    public func validatedHostedURLForBooking() throws -> URL? {
+        guard version == 1, purpose == "BOOKING", Self.isValidCheckoutID(checkoutId) else {
+            throw MobileCheckoutValidationError.unsupportedEnvelope
+        }
+        let supportedStatuses = [
+            "REQUIRES_ACTION",
+            "PROCESSING",
+            "SUCCEEDED",
+            "FAILED",
+            "CANCELED",
+            "MANUAL_REVIEW",
+        ]
+        guard supportedStatuses.contains(status) else {
+            throw MobileCheckoutValidationError.unsupportedEnvelope
+        }
+        guard let presentation else {
+            if status == "REQUIRES_ACTION" {
+                throw MobileCheckoutValidationError.unsupportedPresentation
+            }
+            return nil
+        }
+        guard presentation.kind == "HOSTED_REDIRECT" else {
+            throw MobileCheckoutValidationError.unsupportedPresentation
+        }
+        return try validatedSecureCheckoutURL(presentation.url)
+    }
+
+    private static func isValidCheckoutID(_ value: String) -> Bool {
+        value.range(
+            of: "^[A-Za-z0-9_-]{8,200}$",
+            options: .regularExpression
+        ) != nil
+    }
+}
+
+public struct MobileProviderCheckoutCompletion: Decodable, Sendable {
+    public let success: Bool
+    public let status: String
+    public let paymentId: String
+    public let bookingId: String?
+    public let bookingIds: [String]?
+    public let replay: Bool?
+    public let message: String?
+}
+
+public enum MobileCheckoutValidationError: LocalizedError, Equatable {
+    case unsupportedEnvelope
+    case unsupportedPresentation
+    case insecureURL
+    case missingWebCheckout
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupportedEnvelope:
+            "The studio returned an unsupported payment checkout."
+        case .unsupportedPresentation:
+            "This payment provider cannot be presented safely in the current app."
+        case .insecureURL:
+            "The payment checkout link is not secure."
+        case .missingWebCheckout:
+            "The studio did not return a web checkout link."
+        }
+    }
+}
+
+public func validatedSecureCheckoutURL(_ value: String?) throws -> URL {
+    guard let value, let url = URL(string: value), !value.isEmpty else {
+        throw MobileCheckoutValidationError.missingWebCheckout
+    }
+    guard
+        url.scheme?.lowercased() == "https",
+        url.host != nil,
+        url.user == nil,
+        url.password == nil
+    else {
+        throw MobileCheckoutValidationError.insecureURL
+    }
+    return url
+}
+
+@MainActor
+public protocol MobileBookingAttemptStoring: AnyObject {
+    func attemptID(for classSessionID: String) -> String
+    func clearAttemptID(for classSessionID: String)
+}
+
+@MainActor
+public final class MobileBookingAttemptStore: MobileBookingAttemptStoring {
+    private static let keyPrefix = "current.native.booking-payment-attempt.v1."
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    public func attemptID(for classSessionID: String) -> String {
+        let key = Self.keyPrefix + classSessionID
+        if
+            let existing = defaults.string(forKey: key),
+            existing.range(
+                of: "^[A-Za-z0-9_-]{8,100}$",
+                options: .regularExpression
+            ) != nil
+        {
+            return existing
+        }
+        let created = "mobile_" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        defaults.set(created, forKey: key)
+        return created
+    }
+
+    public func clearAttemptID(for classSessionID: String) {
+        defaults.removeObject(forKey: Self.keyPrefix + classSessionID)
+    }
+}

@@ -10,6 +10,12 @@ import {
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { isBackupStripeEnabledForStudio } from "@/lib/stripe-payment-processor"
 import { parseGiftCreditConfig } from "@/lib/gift-credit-config"
+import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
+import { listAvailablePaymentRoutes } from "@/lib/payments/payment-routing"
+import {
+  PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+  toPaymentRouteCandidate,
+} from "@/lib/payments/payment-routing-service"
 
 export const dynamic = "force-dynamic"
 
@@ -21,6 +27,8 @@ export async function GET(
 ) {
   try {
     const { subdomain } = await params
+    const providerEnvironment = paymentProviderRuntimeEnvironment()
+    const now = new Date()
     
     const studio = await db.studio.findUnique({
       where: { subdomain },
@@ -50,6 +58,14 @@ export async function GET(
             chargesEnabled: true,
             onboardingComplete: true,
           },
+        },
+        paymentRoutes: {
+          where: {
+            purpose: "ON_SESSION",
+            environment: providerEnvironment,
+          },
+          include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+          orderBy: { version: "desc" },
         },
         typographyConfig: {
           select: {
@@ -106,6 +122,11 @@ export async function GET(
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
+    const availableProviderRoutes = listAvailablePaymentRoutes(
+      studio.paymentRoutes.map(toPaymentRouteCandidate),
+      now
+    )
+    const providerLayerConfigured = studio.paymentRoutes.length > 0
     const defaultCurrency = (studio.stripeCurrency || "usd").toLowerCase()
     const configuredCurrencyByLocationId = new Map(
       studio.stripeAccounts
@@ -115,13 +136,16 @@ export async function GET(
     const activePaymentAccounts = studio.stripeAccounts.filter((account) => account.chargesEnabled && account.onboardingComplete)
     const locationCurrencies = studio.locations.map((location) => ({
       locationId: location.id,
-      currency: configuredCurrencyByLocationId.get(location.id) || inferLocationCurrency(location, defaultCurrency),
+      currency:
+        configuredCurrencyByLocationId.get(location.id) ||
+        inferLocationCurrency(location, defaultCurrency),
     }))
     const paymentCurrencies = Array.from(
       new Set([
         defaultCurrency,
         ...locationCurrencies.map((entry) => entry.currency),
         ...activePaymentAccounts.map((account) => account.currency?.toLowerCase()).filter(Boolean),
+        ...availableProviderRoutes.map((route) => route.currency.toLowerCase()),
       ])
     ).sort()
 
@@ -164,9 +188,11 @@ export async function GET(
         .filter((teacher) => !hiddenTeacherIds.has(teacher.id))
         .map((teacher) => presentTeacher(teacher, presentation)),
       stripeEnabled:
-        isBackupStripeEnabledForStudio(studio) ||
-        (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
-        activePaymentAccounts.length > 0,
+        providerLayerConfigured
+          ? availableProviderRoutes.length > 0
+          : isBackupStripeEnabledForStudio(studio) ||
+            (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
+            activePaymentAccounts.length > 0,
       hasStore: studio.merchStore?.isEnabled ?? false,
       hasVault: studio.vaultSubscriptionPlans.length > 0
     }, {

@@ -292,14 +292,22 @@ export async function fetchStandalonePaymentsWindow(args: {
       studioId,
       ...(currency ? { currency } : {}),
       status: { notIn: ["FAILED", "PENDING", "PROCESSING"] },
-      createdAt: {
-        gte: startDate,
-        lt: endDate,
-      },
       merchOrder: null,
+      AND: [
+        {
+          OR: [
+            { settledAt: { gte: startDate, lt: endDate } },
+            {
+              settledAt: null,
+              createdAt: { gte: startDate, lt: endDate },
+            },
+          ],
+        },
+      ],
       ...(locationId
         ? {
             OR: [
+              { locationId },
               {
                 bookings: {
                   some: {
@@ -338,6 +346,8 @@ export async function fetchStandalonePaymentsWindow(args: {
       status: true,
       refundedAmount: true,
       bookingCashAllocations: true,
+      locationId: true,
+      providerLocation: { select: { id: true, name: true } },
       refunds: {
         select: {
           amountMinor: true,
@@ -374,21 +384,29 @@ export async function fetchStandalonePaymentsWindow(args: {
       },
       description: true,
       createdAt: true,
+      settledAt: true,
     },
   })
 
   return payments.map((payment) => ({
     ...payment,
     reportingLocationFallback:
-      payment.bookings.length === 0 &&
+      payment.providerLocation ||
+      (payment.bookings.length === 0 &&
       payment.creditGrants.every((grant) => !grant.locationId)
         ? resolveDescriptionLinkedPaymentLocation(payment.description, locations)
-        : null,
+        : null),
   }))
 }
 
 async function fetchStudioPaymentCurrencies(studioId: string) {
-  const [studio, paymentRows, accountRows, locationCurrencyById] = await Promise.all([
+  const [
+    studio,
+    paymentRows,
+    accountRows,
+    providerAccountRows,
+    locationCurrencyById,
+  ] = await Promise.all([
     db.studio.findUnique({
       where: { id: studioId },
       select: { stripeCurrency: true },
@@ -403,6 +421,10 @@ async function fetchStudioPaymentCurrencies(studioId: string) {
       distinct: ["currency"],
       select: { currency: true },
     }),
+    db.paymentProviderAccount.findMany({
+      where: { studioId, status: { notIn: ["DISABLED", "REVOKED"] } },
+      select: { defaultCurrency: true, supportedCurrencies: true },
+    }),
     fetchLocationCurrencyContext(studioId),
   ])
   return Array.from(
@@ -410,6 +432,10 @@ async function fetchStudioPaymentCurrencies(studioId: string) {
       studio?.stripeCurrency?.toLowerCase() || "usd",
       ...paymentRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
       ...accountRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
+      ...providerAccountRows.flatMap((row) => [
+        ...(row.defaultCurrency ? [row.defaultCurrency.toLowerCase()] : []),
+        ...row.supportedCurrencies.map((currency) => currency.toLowerCase()),
+      ]),
       ...Array.from(locationCurrencyById.values()).map((currency) => currency.toLowerCase()),
     ])
   ).sort()

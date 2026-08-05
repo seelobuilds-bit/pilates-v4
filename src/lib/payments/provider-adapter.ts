@@ -1,0 +1,230 @@
+import type {
+  PaymentProviderCapability,
+  PaymentProviderName,
+  ProviderCheckoutSession,
+  ProviderCustomerRequest,
+  ProviderCustomerResult,
+  ProviderExecutionContext,
+  ProviderPaymentMethod,
+  ProviderPaymentMethodSetupRequest,
+  ProviderPaymentMethodSetupResult,
+  ProviderPaymentMethodSetupVerification,
+  ProviderPaymentRequest,
+  ProviderPaymentResult,
+  ProviderReconciliationPage,
+  ProviderReconciliationWindow,
+  ProviderRefundRequest,
+  ProviderRefundRetrieveRequest,
+  ProviderRefundResult,
+  ProviderSubscriptionRequest,
+  ProviderSubscriptionResult,
+  ProviderWebhookEvent,
+  ProviderWebhookRequest,
+} from "./provider-types"
+
+export type ProviderAccountHealth = {
+  valid: boolean
+  chargesEnabled: boolean
+  /** null means this provider's account API cannot verify payout state. */
+  payoutsEnabled: boolean | null
+  merchantId: string | null
+  businessName: string | null
+  country: string | null
+  defaultCurrency: string | null
+  problems: string[]
+  capabilities: PaymentProviderCapability[]
+}
+
+export interface PaymentProviderAdapter {
+  readonly provider: PaymentProviderName
+  readonly capabilities: ReadonlySet<PaymentProviderCapability>
+  /**
+   * True only when the adapter's hosted payment flow can attach the payment
+   * to an exact provider customer and establish a reusable off-session method.
+   * General saved-method support is not sufficient (for example, a provider
+   * may only vault cards through an embedded SDK).
+   */
+  readonly hostedCheckoutCanSavePaymentMethod?: true
+  /**
+   * Declares how an asynchronous refund reaches a verified terminal state.
+   * Refund capabilities are ignored unless this observation path exists.
+   */
+  readonly refundSettlementObservation?: "RECONCILIATION" | "SIGNED_WEBHOOK"
+  readonly providerSubscriptionLifecycle?: "IMMEDIATE_CANCEL_ONLY" | "PERIOD_END_CANCEL_RESUME"
+
+  inspectAccount(context: ProviderExecutionContext): Promise<ProviderAccountHealth>
+
+  createCheckoutSession?(
+    context: ProviderExecutionContext,
+    request: ProviderPaymentRequest
+  ): Promise<ProviderCheckoutSession>
+
+  retrievePayment?(
+    context: ProviderExecutionContext,
+    providerPaymentId: string
+  ): Promise<ProviderPaymentResult>
+
+  capturePayment?(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    amountMinor: number | null,
+    idempotencyKey: string
+  ): Promise<ProviderPaymentResult>
+
+  cancelPayment?(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    idempotencyKey: string
+  ): Promise<ProviderPaymentResult>
+
+  chargeSavedPaymentMethod?(
+    context: ProviderExecutionContext,
+    request: ProviderPaymentRequest
+  ): Promise<ProviderPaymentResult>
+
+  createRefund?(
+    context: ProviderExecutionContext,
+    request: ProviderRefundRequest
+  ): Promise<ProviderRefundResult>
+
+  /**
+   * Read one already-created refund by its immutable provider identifiers.
+   * This must be a read-only provider call and must never create or retry a
+   * refund as a side effect.
+   */
+  retrieveRefund?(
+    context: ProviderExecutionContext,
+    request: ProviderRefundRetrieveRequest
+  ): Promise<ProviderRefundResult>
+
+  createCustomer?(
+    context: ProviderExecutionContext,
+    request: ProviderCustomerRequest
+  ): Promise<ProviderCustomerResult>
+
+  createPaymentMethodSetup?(
+    context: ProviderExecutionContext,
+    request: ProviderPaymentMethodSetupRequest
+  ): Promise<ProviderPaymentMethodSetupResult>
+
+  /**
+   * Read the exact setup back from the provider. Omission is intentional for
+   * adapters that cannot prove customer, usage and method identity.
+   */
+  retrievePaymentMethodSetup?(
+    context: ProviderExecutionContext,
+    providerSetupId: string
+  ): Promise<ProviderPaymentMethodSetupVerification>
+
+  listPaymentMethods?(
+    context: ProviderExecutionContext,
+    providerCustomerId: string
+  ): Promise<ProviderPaymentMethod[]>
+
+  deletePaymentMethod?(
+    context: ProviderExecutionContext,
+    providerPaymentMethodId: string
+  ): Promise<void>
+
+  createSubscription?(
+    context: ProviderExecutionContext,
+    request: ProviderSubscriptionRequest
+  ): Promise<ProviderSubscriptionResult>
+
+  retrieveSubscription?(
+    context: ProviderExecutionContext,
+    providerSubscriptionId: string
+  ): Promise<ProviderSubscriptionResult>
+
+  cancelSubscription?(
+    context: ProviderExecutionContext,
+    providerSubscriptionId: string,
+    atPeriodEnd: boolean,
+    idempotencyKey: string
+  ): Promise<ProviderSubscriptionResult>
+
+  /**
+   * Remove a provider-managed end-of-period cancellation when the processor
+   * exposes a verifiable resume operation. Adapters must omit this capability
+   * when the provider cannot confirm the resulting subscription state.
+   */
+  resumeSubscription?(
+    context: ProviderExecutionContext,
+    providerSubscriptionId: string,
+    idempotencyKey: string
+  ): Promise<ProviderSubscriptionResult>
+
+  verifyAndNormalizeWebhook?(
+    context: ProviderExecutionContext,
+    request: ProviderWebhookRequest
+  ): Promise<ProviderWebhookEvent[]>
+
+  reconcile?(
+    context: ProviderExecutionContext,
+    window: ProviderReconciliationWindow
+  ): Promise<ProviderReconciliationPage>
+}
+
+export function paymentProviderAdapterCapabilityIsExecutable(
+  adapter: PaymentProviderAdapter,
+  capability: PaymentProviderCapability
+): boolean {
+  switch (capability) {
+    case "ACCOUNT_CONNECTION":
+    case "ACCOUNT_HEALTH":
+      return typeof adapter.inspectAccount === "function"
+    case "HOSTED_CHECKOUT":
+    case "EMBEDDED_CHECKOUT":
+    case "NATIVE_CHECKOUT":
+      return typeof adapter.createCheckoutSession === "function"
+    case "PAYMENTS":
+      return typeof adapter.createCheckoutSession === "function" ||
+        typeof adapter.chargeSavedPaymentMethod === "function"
+    case "MANUAL_CAPTURE":
+      return typeof adapter.capturePayment === "function" &&
+        typeof adapter.cancelPayment === "function"
+    case "FULL_REFUNDS":
+    case "PARTIAL_REFUNDS":
+      return typeof adapter.createRefund === "function" &&
+        (adapter.refundSettlementObservation === "RECONCILIATION"
+          ? typeof adapter.retrieveRefund === "function" ||
+            typeof adapter.reconcile === "function"
+          : adapter.refundSettlementObservation === "SIGNED_WEBHOOK"
+            ? typeof adapter.verifyAndNormalizeWebhook === "function"
+            : false)
+    case "CUSTOMERS":
+      return typeof adapter.createCustomer === "function"
+    case "SAVED_PAYMENT_METHODS":
+      return typeof adapter.listPaymentMethods === "function" &&
+        typeof adapter.deletePaymentMethod === "function"
+    case "OFF_SESSION_PAYMENTS":
+      return typeof adapter.chargeSavedPaymentMethod === "function"
+    case "PROVIDER_SUBSCRIPTIONS":
+      return paymentProviderAdapterSupportsManagedSubscriptionLifecycle(adapter)
+    case "WEBHOOKS":
+      return typeof adapter.verifyAndNormalizeWebhook === "function"
+    case "PAYMENT_RECONCILIATION":
+      return typeof adapter.reconcile === "function"
+    case "TERMINAL":
+      return false
+  }
+  return false
+}
+
+export function paymentProviderAdapterSupportsSavedMethodSetup(
+  adapter: PaymentProviderAdapter
+) {
+  return typeof adapter.createPaymentMethodSetup === "function" &&
+    typeof adapter.retrievePaymentMethodSetup === "function" &&
+    typeof adapter.chargeSavedPaymentMethod === "function"
+}
+
+export function paymentProviderAdapterSupportsManagedSubscriptionLifecycle(
+  adapter: PaymentProviderAdapter
+) {
+  return adapter.providerSubscriptionLifecycle === "PERIOD_END_CANCEL_RESUME" &&
+    typeof adapter.createSubscription === "function" &&
+    typeof adapter.retrieveSubscription === "function" &&
+    typeof adapter.cancelSubscription === "function" &&
+    typeof adapter.resumeSubscription === "function"
+}

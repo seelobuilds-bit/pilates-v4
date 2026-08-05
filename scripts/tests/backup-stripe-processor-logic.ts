@@ -224,7 +224,11 @@ try {
     true,
     "a valid backup signing secret and runtime identity should enable backup webhook verification"
   )
-  assert.equal(isBackupStripeEnabledForStudio(restrictedMultiCurrencyStudio), true)
+  assert.equal(
+    isBackupStripeEnabledForStudio(restrictedMultiCurrencyStudio),
+    false,
+    "the platform-owned backup account must remain read-only even when its historical runtime is configured"
+  )
   assert.equal(
     isBackupStripeRequestedForStudio(restrictedMultiCurrencyStudio),
     true,
@@ -341,8 +345,11 @@ try {
     assert.equal(route.accountScopeId, "acct_backup123")
     assert.equal(route.connectedAccountId, null)
     assert.equal(route.publishableKey, "pk_test_backup")
-    assert.equal(route.chargesEnabled, true)
-    assert.doesNotThrow(() => assertStripePaymentRouteCanCharge(route))
+    assert.equal(route.chargesEnabled, false)
+    assert.throws(
+      () => assertStripePaymentRouteCanCharge(route),
+      /platform backup Stripe account is read-only/
+    )
   }
   assert.equal(gbpBackupRoute.currency, "gbp")
   assert.equal(eurBackupRoute.currency, "eur")
@@ -369,9 +376,10 @@ try {
     locationId: "loc_ie",
   })
   assert.equal(independentBackupRoute.processor, STRIPE_PROCESSOR_BACKUP)
-  assert.doesNotThrow(
+  assert.throws(
     () => assertStripePaymentRouteCanCharge(independentBackupRoute),
-    "backup charging should not depend on primary Stripe credentials"
+    /platform backup Stripe account is read-only/,
+    "a configured standalone account must remain read-only for new studio payments"
   )
 
   setTestEnv({
@@ -414,7 +422,7 @@ try {
   assert.equal(blockedBackupRoute.chargesEnabled, false)
   assert.throws(
     () => assertStripePaymentRouteCanCharge(blockedBackupRoute),
-    /Backup Stripe is enabled but incomplete/
+    /platform backup Stripe account is read-only/
   )
 
   setTestEnv({
@@ -509,9 +517,39 @@ try {
   assert.doesNotMatch(processorSource, /STRIPE_BACKUP_STUDIOS|STRIPE_BACKUP_EXPIRES_AT/)
   assert.match(processorSource, /accountScopeId: backup\.accountId \|\| null/)
   assert.match(processorSource, /connectedAccountId: null/)
+  assert.match(
+    processorSource,
+    /platform backup Stripe account is read-only; this studio must select a studio-owned payment account/,
+    "the historical standalone runtime must fail closed for every new charge path"
+  )
   assert.match(processorSource, /runtime\.connectedAccountId[\s\S]*stripeAccount: runtime\.connectedAccountId/)
   assert.match(processorSource, /getBackupStripe\(\)\.accounts\.retrieve\(\)/)
   assert.match(processorSource, /assertBackupStripeAccountOwnership\(account, backup\.accountId\)/)
+
+  const savedCardChargeRoute = readFileSync(
+    join(
+      root,
+      "src/app/api/booking/[subdomain]/charge-saved-card/route.ts"
+    ),
+    "utf8"
+  )
+  assert.match(
+    savedCardChargeRoute,
+    /await verifyStripeProcessorCanCharge\([\s\S]*payment\.stripeProcessor,[\s\S]*accountScopeId[\s\S]*const runtime = getStripeRuntime/,
+    "saved-card confirmation must reject the platform backup before provider access"
+  )
+  const vaultResumeRoute = readFileSync(
+    join(
+      root,
+      "src/app/api/booking/[subdomain]/renew-subscription/route.ts"
+    ),
+    "utf8"
+  )
+  assert.match(
+    vaultResumeRoute,
+    /currentProcessor === STRIPE_PROCESSOR_BACKUP[\s\S]*PLATFORM_ACCOUNT_READ_ONLY[\s\S]*const runtime = getStripeRuntime/,
+    "subscription resume must reject the platform backup before provider access"
+  )
 
   const bookingPlanSource = readFileSync(
     join(root, "src/lib/client-booking-plans.ts"),
@@ -525,7 +563,7 @@ try {
     "isBackupStripeRequestedForStudio(currentStudioRouting)"
   )
   const dueEvaluation = membershipWorker.indexOf("isMembershipRebillingDue")
-  const planClaim = membershipWorker.indexOf("clientBookingPlan.updateMany")
+  const planClaim = membershipWorker.indexOf("const claim =")
   assert.ok(
     backupToggleGuard >= 0 &&
       dueEvaluation > backupToggleGuard &&
@@ -587,7 +625,7 @@ try {
     )
     assert.match(
       routeSource,
-      /getStripeRequestOptions\(runtime\)/,
+      /getStripeRequestOptions\(runtime(?:,|\))/,
       `${routePath} should omit Connect options for standalone backup calls`
     )
   }
@@ -645,7 +683,12 @@ try {
   assert.match(mobileBookingSource, /resolveStripePaymentRoute\(/)
   assert.match(mobileBookingSource, /backupStripeEnabled: true/)
   assert.match(mobileBookingSource, /await verifyStripeProcessorCanCharge\(selection\.stripeProcessor, selection\.paymentAccountId\)/)
-  assert.match(mobileBookingSource, /stripeProcessor: paymentRoute\.processor/)
+  assert.match(mobileBookingSource, /stripeProcessor: paymentRoute\?\.processor \|\|/)
+  assert.match(
+    mobileBookingSource,
+    /if \(genericRouteConfigured\)[\s\S]*createMobileProviderCheckout/,
+    "mobile booking should use legacy Stripe only when no provider-neutral route exists"
+  )
   assert.match(mobileBookingSource, /getStripeRuntime\(selection\.stripeProcessor, selection\.paymentAccountId\)/)
   assert.match(mobileBookingSource, /stripeProcessor: selection\.stripeProcessor/)
   assert.match(mobileBookingSource, /idempotencyKey: `mobile-card-booking:/)
@@ -705,10 +748,14 @@ try {
   )
   assert.match(membershipSource, /getStripeRuntime\(stripeProcessor, plan\.stripeConnectedAccountId\)/)
   assert.match(membershipSource, /getStripeRequestOptions\(runtime/)
-  assert.match(membershipSource, /idempotencyKey: `pack-auto-renew:/)
+  assert.match(
+    membershipSource,
+    /idempotencyKey: renewalClaim\.stripeIdempotencyKey/,
+    "legacy pack refills should use the deterministic plan-and-cycle claim key"
+  )
 
   const packRenewalStart = membershipSource.indexOf(
-    "export async function triggerClientPackAutoRenew"
+    "async function claimLegacyStripePackRenewal"
   )
   const membershipRebillingStart = membershipSource.indexOf(
     "export async function processDueClientMembershipRebilling"

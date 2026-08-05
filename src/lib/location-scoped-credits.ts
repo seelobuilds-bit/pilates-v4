@@ -761,7 +761,7 @@ function creditGrantTransitionLockKey(input: {
   ].join(":")
 }
 
-async function lockCreditGrantTransition(
+export async function lockClientCreditGrantTransition(
   tx: CreditTx,
   input: {
     studioId: string
@@ -795,7 +795,7 @@ async function materializeLegacyBalanceBeforeFirstGrant(
   }
 ) {
   const locationScoped = usesLocationScopedCredits(input.studio)
-  await lockCreditGrantTransition(tx, { ...input, locationScoped })
+  await lockClientCreditGrantTransition(tx, { ...input, locationScoped })
 
   const scopeWhere = {
     studioId: input.studioId,
@@ -1885,7 +1885,7 @@ export async function decrementClientCredits(
   // A first grant can appear after candidate selection but before a legacy
   // cache debit. Share the transition lock with grant writers, then restart
   // selection so the new grant—not an untracked cache row—is decremented.
-  await lockCreditGrantTransition(tx, { ...input, locationScoped })
+  await lockClientCreditGrantTransition(tx, { ...input, locationScoped })
 
   const grantHistory = await tx.clientCreditGrant.count({
     where: {
@@ -2065,7 +2065,7 @@ export async function decrementClientCredit(
   }
 
   // Close the same first-grant/legacy-debit race as the batch path above.
-  await lockCreditGrantTransition(tx, { ...input, locationScoped })
+  await lockClientCreditGrantTransition(tx, { ...input, locationScoped })
 
   const grantHistory = await tx.clientCreditGrant.count({
     where: {
@@ -2897,15 +2897,24 @@ export async function findAutoRenewPackPlanForCreditBalance(
     locationId?: string | null
   }
 ) {
-  return tx.clientBookingPlan.findFirst({
+  const candidates = await tx.clientBookingPlan.findMany({
     where: {
       studioId: input.studioId,
       clientId: input.clientId,
-      kind: { in: ["PACK", "package"] },
-      status: "active",
+      kind: "PACK",
+      // A legacy Stripe refill keeps the plan in billing while its durable
+      // cycle claim is in flight. A retry may re-enter that exact claim; the
+      // deterministic Stripe idempotency key and Payment identity prevent a
+      // second charge or grant after a worker crash.
+      status: { in: ["active", "billing"] },
       autoRenew: true,
       ...(usesLocationScopedCredits(input.studio) ? { locationId: input.locationId || null } : {}),
     },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 2,
     select: { id: true },
   })
+  // Historical or concurrent duplicate auto-renew plans must fail closed. An
+  // arbitrary findFirst here could charge the wrong provider account or price.
+  return candidates.length === 1 ? candidates[0] : null
 }
