@@ -46,6 +46,7 @@ import {
   X,
   KeyRound,
   Copy,
+  Pencil,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -377,6 +378,10 @@ export default function ClientDetailPage({
   const [refundingPaymentId, setRefundingPaymentId] = useState<string | null>(null)
   const [paymentActionFeedback, setPaymentActionFeedback] = useState<Record<string, { type: "success" | "error"; text: string }>>({})
   const [cancellingPlanId, setCancellingPlanId] = useState<string | null>(null)
+  const [editingContact, setEditingContact] = useState(false)
+  const [contactDraft, setContactDraft] = useState({ firstName: "", lastName: "", email: "", phone: "" })
+  const [savingContact, setSavingContact] = useState(false)
+  const [contactError, setContactError] = useState<string | null>(null)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
   const [creditAdjustmentType, setCreditAdjustmentType] = useState<CreditAdjustmentType>("GENERAL")
@@ -845,6 +850,69 @@ export default function ClientDetailPage({
       window.alert(creditError instanceof Error ? creditError.message : "Failed to update location credits")
     } finally {
       setUpdatingLocationCredits(false)
+    }
+  }
+
+  function startEditingContact() {
+    if (!client) return
+    setContactDraft({
+      firstName: client.firstName,
+      lastName: client.lastName,
+      email: client.email,
+      phone: client.phone || "",
+    })
+    setContactError(null)
+    setEditingContact(true)
+  }
+
+  function cancelEditingContact() {
+    setEditingContact(false)
+    setContactError(null)
+  }
+
+  async function saveContactDetails() {
+    if (!client) return
+
+    setSavingContact(true)
+    setContactError(null)
+    try {
+      const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: contactDraft.firstName,
+          lastName: contactDraft.lastName,
+          email: contactDraft.email,
+          phone: contactDraft.phone,
+        }),
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to update contact details")
+      }
+
+      setClient((prev) =>
+        prev
+          ? {
+              ...prev,
+              firstName: data.firstName,
+              lastName: data.lastName,
+              email: data.email,
+              phone: data.phone,
+              marketingSmsOptIn: data.marketingSmsOptIn,
+            }
+          : prev
+      )
+      setEditingContact(false)
+    } catch (contactUpdateError) {
+      setContactError(
+        contactUpdateError instanceof Error
+          ? contactUpdateError.message
+          : "Failed to update contact details"
+      )
+    } finally {
+      setSavingContact(false)
     }
   }
 
@@ -2521,22 +2589,118 @@ export default function ClientDetailPage({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card className="border-0 shadow-sm">
               <CardContent className="p-6">
-                <h3 className="font-semibold text-gray-900 mb-4">Contact Information</h3>
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h3 className="font-semibold text-gray-900">Contact Information</h3>
+                  {!editingContact ? (
+                    <Button type="button" variant="outline" size="sm" onClick={startEditingContact}>
+                      <Pencil className="mr-2 h-4 w-4" />
+                      Edit
+                    </Button>
+                  ) : null}
+                </div>
                 <div className="space-y-4">
-                  <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                    <Mail className="h-5 w-5 text-gray-400" />
-                    <div>
-                      <p className="text-sm text-gray-500">Email</p>
-                      <p className="font-medium text-gray-900">{client.email}</p>
+                  {editingContact ? (
+                    <div className="space-y-4 rounded-lg bg-gray-50 p-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="client-first-name">First name</Label>
+                          <Input
+                            id="client-first-name"
+                            value={contactDraft.firstName}
+                            onChange={(event) =>
+                              setContactDraft((prev) => ({ ...prev, firstName: event.target.value }))
+                            }
+                            className="bg-white"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="client-last-name">Last name</Label>
+                          <Input
+                            id="client-last-name"
+                            value={contactDraft.lastName}
+                            onChange={(event) =>
+                              setContactDraft((prev) => ({ ...prev, lastName: event.target.value }))
+                            }
+                            className="bg-white"
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="client-email">Email</Label>
+                        <Input
+                          id="client-email"
+                          type="email"
+                          value={contactDraft.email}
+                          onChange={(event) =>
+                            setContactDraft((prev) => ({ ...prev, email: event.target.value }))
+                          }
+                          className="bg-white"
+                        />
+                        <p className="text-xs text-gray-500">
+                          This is the email the client signs in with. Changing it changes their login.
+                        </p>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="client-phone">Phone</Label>
+                        <Input
+                          id="client-phone"
+                          type="tel"
+                          value={contactDraft.phone}
+                          onChange={(event) =>
+                            setContactDraft((prev) => ({ ...prev, phone: event.target.value }))
+                          }
+                          placeholder="Not provided"
+                          className="bg-white"
+                        />
+                        {client.marketingSmsOptIn && !contactDraft.phone.trim() ? (
+                          <p className="text-xs text-amber-700">
+                            Removing the phone number will also turn off SMS marketing consent.
+                          </p>
+                        ) : null}
+                      </div>
+                      {contactError ? (
+                        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                          {contactError}
+                        </div>
+                      ) : null}
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Button
+                          type="button"
+                          onClick={() => void saveContactDetails()}
+                          disabled={savingContact}
+                        >
+                          {savingContact ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                          Save changes
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={cancelEditingContact}
+                          disabled={savingContact}
+                          className="bg-white"
+                        >
+                          Cancel
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                    <Phone className="h-5 w-5 text-gray-400" />
-                    <div>
-                      <p className="text-sm text-gray-500">Phone</p>
-                      <p className="font-medium text-gray-900">{client.phone || "Not provided"}</p>
-                    </div>
-                  </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                        <Mail className="h-5 w-5 text-gray-400" />
+                        <div>
+                          <p className="text-sm text-gray-500">Email</p>
+                          <p className="font-medium text-gray-900">{client.email}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                        <Phone className="h-5 w-5 text-gray-400" />
+                        <div>
+                          <p className="text-sm text-gray-500">Phone</p>
+                          <p className="font-medium text-gray-900">{client.phone || "Not provided"}</p>
+                        </div>
+                      </div>
+                    </>
+                  )}
                   <div className="space-y-3 rounded-lg bg-gray-50 p-3">
                     <div>
                       <p className="text-sm font-medium text-gray-900">Marketing consent</p>

@@ -6,6 +6,7 @@ import { loadClientEntityReport } from "@/lib/reporting/entity-loaders"
 import { getSession } from "@/lib/session"
 import { resyncClientBirthdayAutomationJobs } from "@/lib/automation-jobs"
 import { marketingConsentUpdateData } from "@/lib/marketing/consent"
+import { buildClientContactUpdate } from "@/lib/client-contact-update"
 
 function parseOptionalBirthday(value: unknown, fallback: Date | null) {
   if (value === undefined) return fallback
@@ -77,12 +78,36 @@ export async function PATCH(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
+    const contact = buildClientContactUpdate({ body, current: existingClient })
+    if (!contact.ok) {
+      return NextResponse.json({ error: contact.error }, { status: 400 })
+    }
+
+    // Clients sign in with their email, and the unique index on [email, studioId]
+    // is case-sensitive while login matching is not. Check case-insensitively so
+    // an edit cannot create a second account the login lookup would pick between.
+    if (contact.emailChanged) {
+      const emailInUse = await db.client.findFirst({
+        where: {
+          studioId: session.user.studioId,
+          id: { not: clientId },
+          email: { equals: contact.nextEmail, mode: "insensitive" },
+        },
+        select: { id: true },
+      })
+
+      if (emailInUse) {
+        return NextResponse.json(
+          { error: "Another client at this studio already uses that email" },
+          { status: 409 }
+        )
+      }
+    }
+
     const updatedClient = await db.client.update({
       where: { id: clientId },
       data: {
-        firstName: body.firstName,
-        lastName: body.lastName,
-        phone: body.phone,
+        ...contact.changes,
         birthday: parseOptionalBirthday(body.birthday, existingClient.birthday),
         isActive: body.isActive,
         healthIssues:
@@ -100,7 +125,7 @@ export async function PATCH(
         ...marketingConsentUpdateData({
           body,
           current: existingClient,
-          phone: typeof body.phone === "string" ? body.phone : existingClient.phone,
+          phone: contact.nextPhone,
           source: "OWNER",
         }),
       }
@@ -114,6 +139,18 @@ export async function PATCH(
 
     return NextResponse.json(updatedClient)
   } catch (error) {
+    // The pre-check above can still lose a race against a concurrent write, so
+    // surface the unique-index violation as a conflict instead of a 500.
+    if (
+      error &&
+      typeof error === "object" &&
+      (error as { code?: string }).code === "P2002"
+    ) {
+      return NextResponse.json(
+        { error: "Another client at this studio already uses that email" },
+        { status: 409 }
+      )
+    }
     console.error("Error updating client:", error)
     return NextResponse.json({ error: "Failed to update client" }, { status: 500 })
   }

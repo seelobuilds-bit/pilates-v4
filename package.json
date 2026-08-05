@@ -64,6 +64,7 @@
     "test:schedule:timezone": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/schedule-timezone-logic.ts",
     "test:client-profile:communications": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-profile-communications-logic.ts",
     "test:client-profile:commerce": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-profile-commerce-logic.ts",
+    "test:client-profile:contact-details": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-contact-update-logic.ts",
     "test:clients:filters": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-list-filter-performance-logic.ts",
     "test:clients:location-credits": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-list-location-credits-logic.ts",
     "test:clients:manual-credits": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-manual-credit-adjustment-logic.ts",
