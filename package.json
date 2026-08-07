@@ -8,6 +8,8 @@
     "db:push": "prisma db push",
     "db:security:rls:all": "bash scripts/security/apply-rls-public-all.sh",
     "db:verify:sql-rls": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/verify-sql-rls-readiness.ts",
+    "support-access:configure": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/configure-studio-support-access.ts",
+    "test:support-access": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-support-access-logic.ts",
     "media:migrate:dry": "node scripts/migrate-blob-to-supabase.mjs",
     "media:migrate:apply": "node scripts/migrate-blob-to-supabase.mjs --apply",
     "typecheck": "tsc --noEmit",

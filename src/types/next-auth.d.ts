@@ -12,6 +12,17 @@ declare module "next-auth" {
       studioName: string | null
       teacherId: string | null
       isDemoSession?: boolean
+      supportAccess?: {
+        sessionId: string
+        actorUserId: string
+        actorEmail: string
+        studioId: string
+        studioName: string
+        reason: string
+        startedAt: string
+        expiresAt: string
+        fullAccess: true
+      }
     } & DefaultSession["user"]
   }
 
@@ -25,6 +36,17 @@ declare module "next-auth" {
     studioName: string | null
     teacherId: string | null
     isDemoSession?: boolean
+    supportAccess?: {
+      sessionId: string
+      actorUserId: string
+      actorEmail: string
+      studioId: string
+      studioName: string
+      reason: string
+      startedAt: string
+      expiresAt: string
+      fullAccess: true
+    }
   }
 }
 

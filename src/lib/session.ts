@@ -1,9 +1,74 @@
 import { getServerSession } from "next-auth"
 import { cache } from "react"
+import { cookies, headers } from "next/headers"
 import { authOptions } from "./auth"
+import {
+  STUDIO_SUPPORT_ACCESS_COOKIE,
+  isMutatingSupportRequest,
+  recordStudioSupportAction,
+  resolveActiveStudioSupportAccess,
+} from "./studio-support-access"
+
+export const getBaseSession = cache(async function getBaseSession() {
+  return getServerSession(authOptions)
+})
 
 export const getSession = cache(async function getSession() {
-  return getServerSession(authOptions)
+  const baseSession = await getBaseSession()
+  if (!baseSession?.user?.id || baseSession.user.role !== "HQ_ADMIN") {
+    return baseSession
+  }
+
+  const cookieStore = await cookies()
+  const token = cookieStore.get(STUDIO_SUPPORT_ACCESS_COOKIE)?.value || ""
+  if (!token) return baseSession
+
+  const access = await resolveActiveStudioSupportAccess({
+    actorUserId: baseSession.user.id,
+    token,
+  })
+  if (!access) return baseSession
+
+  const headerStore = await headers()
+  const requestMethod = headerStore.get("x-current-request-method")
+  const requestPath = headerStore.get("x-current-request-path")
+
+  if (isMutatingSupportRequest(requestMethod)) {
+    const forwardedFor =
+      headerStore.get("x-forwarded-for") ||
+      headerStore.get("cf-connecting-ip") ||
+      headerStore.get("x-real-ip") ||
+      ""
+    await recordStudioSupportAction(access, {
+      ipAddress: forwardedFor.split(",")[0]?.trim() || null,
+      userAgent: headerStore.get("user-agent")?.trim().slice(0, 2000) || null,
+      requestMethod,
+      requestPath,
+    })
+  }
+
+  return {
+    ...baseSession,
+    user: {
+      ...baseSession.user,
+      role: "OWNER",
+      studioId: access.studioId,
+      studioName: access.studioName,
+      teacherId: null,
+      isDemoSession: false,
+      supportAccess: {
+        sessionId: access.id,
+        actorUserId: access.actorUserId,
+        actorEmail: access.actorEmail,
+        studioId: access.studioId,
+        studioName: access.studioName,
+        reason: access.reason,
+        startedAt: access.startedAt.toISOString(),
+        expiresAt: access.expiresAt.toISOString(),
+        fullAccess: true as const,
+      },
+    },
+  }
 })
 
 export async function getCurrentUser() {
