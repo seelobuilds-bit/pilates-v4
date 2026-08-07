@@ -8,6 +8,10 @@ export default async function StudioLayout({
 }) {
   const session = await getSession()
 
+  if (session?.user?.role === "HQ_ADMIN") {
+    redirect("/hq/studios")
+  }
+
   if (!session?.user || session.user.role !== "OWNER") {
     redirect("/login")
   }

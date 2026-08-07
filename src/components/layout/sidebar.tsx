@@ -563,6 +563,16 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
     "Account"
   const sidebarInitials = `${sidebarFirstName?.[0] ?? ""}${sidebarLastName?.[0] ?? ""}`.trim() || sidebarDisplayName[0] || "A"
 
+  const handleSignOut = async () => {
+    if (session?.user?.supportAccess) {
+      await fetch("/api/support-access", {
+        method: "DELETE",
+        credentials: "include",
+      }).catch(() => null)
+    }
+    await signOut({ callbackUrl: "/login" })
+  }
+
   const renderLink = (link: NavLink) => {
     const Icon = link.icon
     const isActive = activeHref === link.href
@@ -779,7 +789,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
           </div>
         </div>
         <button
-          onClick={() => signOut({ callbackUrl: "/login" })}
+          onClick={handleSignOut}
           title={isCompact ? "Sign out" : undefined}
           className={cn(
             "mt-1 w-full rounded-lg py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900",

@@ -8,6 +8,10 @@ export default async function HQLayout({
 }) {
   const session = await getSession()
 
+  if (session?.user?.supportAccess) {
+    redirect("/studio")
+  }
+
   if (!session?.user || session.user.role !== "HQ_ADMIN") {
     redirect("/login")
   }

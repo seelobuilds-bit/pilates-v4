@@ -359,6 +359,21 @@ const readinessChecks: SqlReadinessCheck[] = [
     probes: [{ kind: "column", table: "Studio", column: "backupStripeEnabled" }],
   },
   {
+    sqlFile: "prisma/sql/add_studio_support_access.sql",
+    probes: [
+      { kind: "column", table: "User", column: "canImpersonateStudios" },
+      { kind: "table", table: "StudioSupportAccessSession" },
+      { kind: "table", table: "StudioSupportAccessEvent" },
+      { kind: "index", name: "StudioSupportAccessSession_tokenHash_key" },
+      { kind: "index", name: "StudioSupportAccessEvent_actorUserId_createdAt_idx" },
+      { kind: "constraint", name: "StudioSupportAccessSession_actorUserId_fkey" },
+      { kind: "constraint", name: "StudioSupportAccessSession_studioId_fkey" },
+      { kind: "constraint", name: "StudioSupportAccessEvent_sessionId_fkey" },
+      { kind: "constraint", name: "StudioSupportAccessSession_tokenHash_check" },
+      { kind: "constraint", name: "StudioSupportAccessSession_expiry_check" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_payment_refund_ledger.sql",
     probes: [
       { kind: "enum", name: "PaymentRefundStatus" },
@@ -567,6 +582,8 @@ const flaggedGrantTables = [
   "CampaignExclusionTarget",
   "Promotion",
   "PromotionRedemption",
+  "StudioSupportAccessSession",
+  "StudioSupportAccessEvent",
 ]
 
 function describeProbe(probe: Probe) {
