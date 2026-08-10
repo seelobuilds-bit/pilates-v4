@@ -114,6 +114,24 @@ export async function markProviderWebhookEndpointVerified(input: {
         },
       })
     }
+    // A newly connected account starts closed and cannot receive a route until a
+    // real provider event proves the current webhook credential. Unlock only an
+    // account that has never owned any route. An account that a studio stopped or
+    // switched away from has route history and must never be re-enabled merely
+    // because a late webhook arrives.
+    const routeHistoryCount = await tx.paymentRoute.count({
+      where: { providerAccountId: input.providerAccountId },
+    })
+    if (routeHistoryCount === 0) {
+      await tx.paymentProviderAccount.updateMany({
+        where: {
+          id: input.providerAccountId,
+          status: "ACTIVE",
+          acceptsNewPayments: false,
+        },
+        data: { acceptsNewPayments: true },
+      })
+    }
   })
   return Object.freeze({ status: "ACTIVE" as const, verifiedAt })
 }

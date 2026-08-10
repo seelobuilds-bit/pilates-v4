@@ -550,6 +550,222 @@ function operationProviderName(
   return operation.providerAccount.provider
 }
 
+function requiresSeparateVaultPaymentMethodSetup(context: Record<string, unknown>) {
+  const acquisition = context.recurringAcquisition
+  return Boolean(
+    acquisition &&
+      typeof acquisition === "object" &&
+      !Array.isArray(acquisition) &&
+      (acquisition as Record<string, unknown>).version === 1 &&
+      (acquisition as Record<string, unknown>).checkoutCanSavePaymentMethod === false &&
+      (acquisition as Record<string, unknown>).requiresPostPaymentSetup === true
+  )
+}
+
+async function finalizeVaultSubscriptionAwaitingPaymentMethod(input: {
+  loaded: NonNullable<Awaited<ReturnType<typeof loadVaultOperation>>>
+  payment: NonNullable<
+    NonNullable<Awaited<ReturnType<typeof loadVaultOperation>>>["payment"]
+  >
+  plan: ProviderVaultSubscriptionPlan
+}) {
+  const { loaded, payment, plan } = input
+  const providerCustomerRefId = payment.providerCustomerRefId
+  const providerTransactionId = payment.providerTransactionId
+  if (!providerCustomerRefId || !providerTransactionId) {
+    throw new ProviderVaultCheckoutError(
+      "VAULT_RECURRING_AUTHORITY_REQUIRED",
+      "The paid Vault subscription has no pinned provider customer for secure payment-method setup"
+    )
+  }
+  const paymentReference = buildVaultPaymentReference(payment.id)
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`
+    )
+    const [currentPayment, vaultPlan, providerCustomer, referenced] =
+      await Promise.all([
+        tx.payment.findFirst({
+          where: {
+            id: payment.id,
+            studioId: plan.studioId,
+            clientId: plan.clientId,
+            status: "SUCCEEDED",
+            providerAccountId: loaded.providerAccount.id,
+            providerTransactionId,
+            providerCustomerRefId,
+            locationId: null,
+            amount: plan.paymentAmountMinor,
+            currency: plan.currency,
+            bookingSettlementPlanHash: hashProviderVaultSettlementPlan(plan),
+          },
+          include: {
+            refunds: {
+              where: { status: { notIn: ["FAILED", "CANCELED"] } },
+              take: 1,
+              select: { id: true },
+            },
+          },
+        }),
+        tx.vaultSubscriptionPlan.findFirst({
+          where: {
+            id: plan.planId,
+            studioId: plan.studioId,
+            audience: { in: ["CLIENTS", "ALL"] },
+          },
+          select: { id: true },
+        }),
+        tx.providerCustomer.findFirst({
+          where: {
+            id: providerCustomerRefId,
+            providerAccountId: loaded.providerAccount.id,
+            studioId: plan.studioId,
+            clientId: plan.clientId,
+            status: "ACTIVE",
+          },
+          select: { id: true },
+        }),
+        tx.vaultSubscriber.findMany({
+          where: { stripeSubscriptionId: paymentReference },
+          include: { providerBillingAgreements: true },
+          take: 2,
+        }),
+      ])
+    if (
+      !currentPayment ||
+      currentPayment.refunds.length > 0 ||
+      !vaultPlan ||
+      !providerCustomer
+    ) {
+      throw new ProviderVaultCheckoutError(
+        "VAULT_REFUND_CONFLICT",
+        "The paid Vault subscription is no longer safe to prepare for recurring setup"
+      )
+    }
+    if (referenced.length > 1) {
+      throw new ProviderVaultCheckoutError(
+        "VAULT_ENTITLEMENT_CONFLICT",
+        "The Vault payment is linked to more than one subscription"
+      )
+    }
+    if (referenced[0]) {
+      const existing = referenced[0]
+      const agreements = existing.providerBillingAgreements
+      const agreement = agreements[0]
+      const metadata = agreement?.metadata
+      const agreementMetadata =
+        metadata && typeof metadata === "object" && !Array.isArray(metadata)
+          ? (metadata as Record<string, unknown>)
+          : null
+      if (
+        existing.clientId !== plan.clientId ||
+        existing.teacherId !== null ||
+        existing.userId !== null ||
+        existing.planId !== plan.planId ||
+        existing.interval !== plan.interval ||
+        existing.status !== "payment_method_required" ||
+        existing.stripeConnectedAccountId !== loaded.providerAccount.id ||
+        existing.stripeProcessor !== "PROVIDER_NEUTRAL" ||
+        agreements.length !== 1 ||
+        agreement?.status !== "PAUSED" ||
+        agreement.providerAccountId !== loaded.providerAccount.id ||
+        agreement.providerCustomerId !== providerCustomer.id ||
+        agreement.providerPaymentMethodId !== null ||
+        agreement.storedPaymentMandateId !== null ||
+        agreementMetadata?.source !== "provider_initial_vault_setup_pending" ||
+        agreementMetadata.initialPaymentId !== payment.id ||
+        agreementMetadata.noChargeAuthority !== true
+      ) {
+        throw new ProviderVaultCheckoutError(
+          "VAULT_ENTITLEMENT_CONFLICT",
+          "The paid Vault subscription setup identity no longer matches"
+        )
+      }
+      return {
+        kind: "SUBSCRIPTION_PAYMENT_METHOD_REQUIRED" as const,
+        subscription: existing,
+        agreementId: agreement.id,
+        paymentId: payment.id,
+      }
+    }
+
+    const now = new Date()
+    const conflicting = await tx.vaultSubscriber.findFirst({
+      where: {
+        clientId: plan.clientId,
+        planId: plan.planId,
+        OR: [
+          currentVaultSubscriptionAccessWhere(now),
+          {
+            status: "pending_payment",
+            currentPeriodEnd: { gt: now },
+          },
+          {
+            providerBillingAgreements: {
+              some: { status: { in: ["ACTIVE", "PENDING"] } },
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    })
+    if (conflicting) {
+      throw new ProviderVaultCheckoutError(
+        "VAULT_ENTITLEMENT_CONFLICT",
+        "Client already has a different Vault subscription entitlement"
+      )
+    }
+    const currentPeriodStart = now
+    const currentPeriodEnd = vaultPeriodEnd(currentPeriodStart, plan.interval)
+    const subscription = await tx.vaultSubscriber.create({
+      data: {
+        clientId: plan.clientId,
+        planId: plan.planId,
+        interval: plan.interval,
+        status: "payment_method_required",
+        startedAt: currentPeriodStart,
+        currentPeriodStart,
+        currentPeriodEnd,
+        paidAmount: toMajorCurrencyAmount(plan.paymentAmountMinor, plan.currency),
+        stripeSubscriptionId: paymentReference,
+        stripeConnectedAccountId: loaded.providerAccount.id,
+        stripeProcessor: "PROVIDER_NEUTRAL",
+      },
+    })
+    const agreement = await tx.providerBillingAgreement.create({
+      data: {
+        studioId: plan.studioId,
+        vaultSubscriberId: subscription.id,
+        providerAccountId: loaded.providerAccount.id,
+        providerCustomerId: providerCustomer.id,
+        version: 1,
+        billingMode: "CURRENT_SCHEDULED",
+        status: "PAUSED",
+        effectiveFrom: currentPeriodStart,
+        currentPeriodStart,
+        currentPeriodEnd,
+        metadata: {
+          version: 1,
+          source: "provider_initial_vault_setup_pending",
+          initialPaymentId: payment.id,
+          checkoutOperationId: loaded.id,
+          providerVaultSettlementPlanHash:
+            payment.bookingSettlementPlanHash || "",
+          vaultPlanId: plan.planId,
+          interval: plan.interval,
+          noChargeAuthority: true,
+        },
+      },
+    })
+    return {
+      kind: "SUBSCRIPTION_PAYMENT_METHOD_REQUIRED" as const,
+      subscription,
+      agreementId: agreement.id,
+      paymentId: payment.id,
+    }
+  })
+}
+
 async function finalizeGenericVaultSubscription(_input: {
   loaded: NonNullable<Awaited<ReturnType<typeof loadVaultOperation>>>
   payment: NonNullable<
@@ -560,6 +776,23 @@ async function finalizeGenericVaultSubscription(_input: {
 }) {
   const { loaded, payment, plan, context } = _input
   const consent = parsePersistedRecurringConsent(context.recurringConsent)
+  if (
+    !consent ||
+    consent.version !== plan.recurringConsentVersion ||
+    consent.termsTextHash !== plan.recurringConsentTermsTextHash
+  ) {
+    throw new ProviderVaultCheckoutError(
+      "VAULT_RECURRING_AUTHORITY_REQUIRED",
+      "The recurring payment authorisation does not match this Vault purchase"
+    )
+  }
+  if (requiresSeparateVaultPaymentMethodSetup(context)) {
+    return finalizeVaultSubscriptionAwaitingPaymentMethod({
+      loaded,
+      payment,
+      plan,
+    })
+  }
   const externalCustomerId = responseReference(
     loaded.responseMetadata,
     "customerId"
@@ -573,9 +806,6 @@ async function finalizeGenericVaultSubscription(_input: {
     "mandateId"
   )
   if (
-    !consent ||
-    consent.version !== plan.recurringConsentVersion ||
-    consent.termsTextHash !== plan.recurringConsentTermsTextHash ||
     !externalCustomerId ||
     !externalPaymentMethodId ||
     !payment.providerCustomerRefId ||

@@ -1,23 +1,8 @@
 import type { Metadata } from "next"
-import { DM_Sans, Instrument_Serif } from "next/font/google"
 import Script from "next/script"
 import "./globals.css"
 import { Providers } from "@/components/providers"
 import { getSession } from "@/lib/session"
-
-const dmSans = DM_Sans({
-  subsets: ["latin"],
-  weight: ["300", "400", "500"],
-  style: ["normal", "italic"],
-  variable: "--font-body",
-})
-
-const instrumentSerif = Instrument_Serif({
-  subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
-  variable: "--font-display",
-})
 
 export const metadata: Metadata = {
   title: "CURRENT - Studio Management",
@@ -34,7 +19,15 @@ export default async function RootLayout({
 
   return (
     <html lang="en">
-      <body className={`${dmSans.variable} ${instrumentSerif.variable} app-brand-scope`}>
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300..500;1,300..500&family=Instrument+Serif:ital@0;1&family=Urbanist:wght@200..700&display=swap"
+        />
+      </head>
+      <body className="app-brand-scope">
         {shouldLoadClarity ? (
           <Script id="microsoft-clarity" strategy="afterInteractive">
             {`(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window, document, "clarity", "script", "w4af4j7le3");`}

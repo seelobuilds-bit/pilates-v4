@@ -4,6 +4,10 @@ import { db } from "@/lib/db"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
+import {
+  legacyStudioStripeInfrastructureEnabled,
+  legacyStudioStripeInfrastructureRetiredResponse,
+} from "@/lib/payments/legacy-studio-stripe-infrastructure"
 
 export const dynamic = "force-dynamic"
 
@@ -46,6 +50,9 @@ function serializeAccount(account: StripeAccountRecord) {
 }
 
 export async function GET() {
+  if (!legacyStudioStripeInfrastructureEnabled()) {
+    return legacyStudioStripeInfrastructureRetiredResponse()
+  }
   const auth = await requireOwnerStudioAccess()
   if ("error" in auth) return auth.error
 
@@ -79,6 +86,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  if (!legacyStudioStripeInfrastructureEnabled()) {
+    return legacyStudioStripeInfrastructureRetiredResponse()
+  }
   const auth = await requireOwnerStudioAccess()
   if ("error" in auth) return auth.error
 

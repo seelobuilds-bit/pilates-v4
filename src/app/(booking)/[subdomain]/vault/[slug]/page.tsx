@@ -6,6 +6,10 @@ import Image from "next/image"
 import { useSearchParams } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import {
+  ProviderEmbeddedCheckout,
+  type ProviderCheckoutEnvelope,
+} from "@/components/payments/provider-embedded-checkout"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CourseChat } from "@/components/vault/course-chat"
@@ -99,6 +103,7 @@ export default function CourseDetailPage({
   const [course, setCourse] = useState<Course | null>(null)
   const [enrolling, setEnrolling] = useState(false)
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
+  const [providerCheckout, setProviderCheckout] = useState<ProviderCheckoutEnvelope | null>(null)
   const confirmingCheckoutRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -254,6 +259,7 @@ export default function CourseDetailPage({
               courseId: course.id,
               affiliateCode,
               purchaseAttemptId,
+              checkoutPresentation: "EMBEDDED_WEB",
             }),
           }
         )
@@ -263,9 +269,16 @@ export default function CourseDetailPage({
         }
         if (
           data.checkoutMode !== "PROVIDER_CHECKOUT" ||
-          data.checkout?.purpose !== "VAULT_COURSE" ||
-          data.checkout?.presentation?.kind !== "HOSTED_REDIRECT"
+          data.checkout?.purpose !== "VAULT_COURSE"
         ) {
+          throw new Error("The studio did not return a supported course checkout")
+        }
+        if (data.checkout.presentation?.kind === "EMBEDDED_WEB") {
+          setProviderCheckout(data.checkout as ProviderCheckoutEnvelope)
+          setEnrolling(false)
+          return
+        }
+        if (data.checkout.presentation?.kind !== "HOSTED_REDIRECT") {
           throw new Error("The studio did not return a supported course checkout")
         }
         const checkoutUrl = new URL(data.checkout.presentation.url)
@@ -345,6 +358,34 @@ export default function CourseDetailPage({
   }
 
   const completedLessons = course.enrollment?.progress.filter(p => p.isCompleted).length || 0
+
+  if (providerCheckout) {
+    return (
+      <div className="min-h-screen bg-gray-50 px-4 py-12">
+        <Card className="mx-auto max-w-2xl border-0 shadow-sm">
+          <CardContent className="p-6">
+            <h1 className="mb-5 text-xl font-semibold text-gray-900">Complete your card payment</h1>
+            <ProviderEmbeddedCheckout
+              checkout={providerCheckout}
+              onRestart={() => {
+                window.localStorage.removeItem(
+                  `vault_course_purchase_attempt:${resolvedParams.subdomain}:${resolvedParams.slug}`
+                )
+                setProviderCheckout(null)
+                setCheckoutError(null)
+              }}
+              onCancel={() => {
+                window.localStorage.removeItem(
+                  `vault_course_purchase_attempt:${resolvedParams.subdomain}:${resolvedParams.slug}`
+                )
+                setProviderCheckout(null)
+              }}
+            />
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -721,9 +762,6 @@ export default function CourseDetailPage({
     </div>
   )
 }
-
-
-
 
 
 

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
-import type { Prisma } from "@prisma/client"
 import Stripe from "stripe"
 
 function loadEnvFile(filePath: string) {
@@ -64,8 +63,14 @@ let connectedAccountIdForCleanup: string | null = null
 
 async function main() {
   const { db } = await import("../../src/lib/db")
-  const { processDueClientMembershipRebilling } = await import(
+  const {
+    processDueClientMembershipRebilling,
+    resolveInternalRebillingAccess,
+  } = await import(
     "../../src/lib/client-booking-plans"
+  )
+  const { assessLegacyMembershipRebillingSafety } = await import(
+    "../../src/lib/legacy-membership-rebilling-safety"
   )
 
   const existingStudios = await db.studio.findMany({
@@ -107,6 +112,10 @@ async function main() {
     },
   })
   studioId = studio.id
+  // The worker now fails closed unless a studio is explicitly allowlisted.
+  // Keep every pre-existing studio disabled and permit only this disposable
+  // test studio for the lifetime of this process.
+  process.env.INTERNAL_REBILLING_ALLOWED_STUDIOS = [studio.id, studio.subdomain].join(",")
   await db.systemEmailTemplate.create({
     data: {
       studioId: studio.id,
@@ -179,37 +188,16 @@ async function main() {
     return { client, customer, plan }
   }
 
-  async function forceRetryWindow(planId: string, daysAfterFirstFailure: number) {
-    const plan = await db.clientBookingPlan.findUniqueOrThrow({ where: { id: planId } })
-    assert.ok(plan.metadata && typeof plan.metadata === "object" && !Array.isArray(plan.metadata))
-    const metadata = { ...(plan.metadata as Record<string, unknown>) }
-    const state = metadata.membershipRebilling
-    assert.ok(state && typeof state === "object" && !Array.isArray(state))
-    const firstFailedAt = new Date(
-      Date.now() - daysAfterFirstFailure * 24 * 60 * 60 * 1000 - 60 * 1000
-    )
-    metadata.membershipRebilling = {
-      ...(state as Record<string, unknown>),
-      firstFailedAt: firstFailedAt.toISOString(),
-      nextRetryAt: new Date(0).toISOString(),
-    }
-    await db.clientBookingPlan.update({
-      where: { id: planId },
-      data: {
-        nextChargeAt: new Date(0),
-        lastBillingAttemptAt: new Date(0),
-        failedBillingAt: new Date(0),
-        metadata: metadata as Prisma.InputJsonValue,
-      },
-    })
-  }
-
+  const softRunNow = new Date()
+  const softDueAt = new Date(softRunNow.getTime() - 5 * 60 * 1000)
+  const softPeriodEnd = new Date(softDueAt)
+  softPeriodEnd.setMonth(softPeriodEnd.getMonth() + 1)
   const soft = await createPlan({
     label: "soft",
     paymentMethodFixture: "pm_card_chargeCustomerFail",
-    dueAt: new Date("2000-01-01T00:00:00.000Z"),
+    dueAt: softDueAt,
   })
-  const softFirst = await processDueClientMembershipRebilling(1)
+  const softFirst = await processDueClientMembershipRebilling(1, { now: softRunNow })
   assert.equal(softFirst.claimed, 1)
   assert.equal(softFirst.failed, 1)
   let softAttempts = await db.membershipBillingAttempt.findMany({
@@ -219,15 +207,26 @@ async function main() {
   assert.equal(softAttempts.length, 1)
   assert.equal(softAttempts[0].failureBucket, "SOFT")
   assert.equal(softAttempts[0].retryDecision, "RETRY_SCHEDULED")
-  assert.equal(softAttempts[0].billingPeriodEnd?.toISOString(), "2000-02-01T00:00:00.000Z")
-
-  // Make the plan look pollable without opening day three. The worker may
-  // inspect and reclaim it, but it must not make a second Stripe request.
-  await db.clientBookingPlan.update({
+  assert.equal(softAttempts[0].billingPeriodEnd?.toISOString(), softPeriodEnd.toISOString())
+  const softPlanAfterFirstFailure = await db.clientBookingPlan.findUniqueOrThrow({
     where: { id: soft.plan.id },
-    data: { nextChargeAt: new Date(0), lastBillingAttemptAt: new Date(0) },
   })
-  await processDueClientMembershipRebilling(1)
+  assert.ok(
+    softPlanAfterFirstFailure.metadata &&
+      typeof softPlanAfterFirstFailure.metadata === "object" &&
+      !Array.isArray(softPlanAfterFirstFailure.metadata)
+  )
+  const softFirstFailureState = (
+    softPlanAfterFirstFailure.metadata as Record<string, Record<string, unknown>>
+  ).membershipRebilling
+  assert.equal(typeof softFirstFailureState.firstFailedAt, "string")
+  const softFirstFailedAt = new Date(String(softFirstFailureState.firstFailedAt))
+
+  // The next retry is still in the future. Polling the worker must not make a
+  // second Stripe request before the exact retry window opens.
+  await processDueClientMembershipRebilling(1, {
+    now: new Date(softRunNow.getTime() + 30 * 1000),
+  })
   assert.equal(
     await db.membershipBillingAttempt.count({ where: { clientBookingPlanId: soft.plan.id } }),
     1
@@ -238,8 +237,28 @@ async function main() {
     [5, 3],
     [7, 4],
   ] as const) {
-    await forceRetryWindow(soft.plan.id, days)
-    const retryResult = await processDueClientMembershipRebilling(1)
+    const retryDueAt = new Date(
+      softFirstFailedAt.getTime() + days * 24 * 60 * 60 * 1000
+    )
+    const retryPlan = await db.clientBookingPlan.findUniqueOrThrow({
+      where: { id: soft.plan.id },
+      include: { studio: { select: { id: true, subdomain: true } } },
+    })
+    const retryNow = new Date(retryDueAt.getTime() + 30 * 1000)
+    assert.equal(resolveInternalRebillingAccess(retryPlan.studio).ok, true)
+    const retrySafety = assessLegacyMembershipRebillingSafety({
+      plan: retryPlan,
+      now: retryNow,
+      initialDueWindowHours: 24,
+    })
+    assert.equal(
+      retrySafety.eligible,
+      true,
+      `the fixture must enter an exact, safe retry window before invoking the worker (${retrySafety.reason})`
+    )
+    const retryResult = await processDueClientMembershipRebilling(1, {
+      now: retryNow,
+    })
     assert.equal(retryResult.claimed, 1)
     softAttempts = await db.membershipBillingAttempt.findMany({
       where: { clientBookingPlanId: soft.plan.id },
@@ -249,7 +268,7 @@ async function main() {
     assert.equal(softAttempts.at(-1)?.attemptNumber, expectedAttempts)
     assert.equal(
       softAttempts.at(-1)?.billingPeriodEnd?.toISOString(),
-      "2000-02-01T00:00:00.000Z"
+      softPeriodEnd.toISOString()
     )
   }
   const softFinalPlan = await db.clientBookingPlan.findUniqueOrThrow({
@@ -264,7 +283,7 @@ async function main() {
   const authentication = await createPlan({
     label: "authentication",
     paymentMethodFixture: "pm_card_authenticationRequired",
-    dueAt: new Date("2000-01-02T00:00:00.000Z"),
+    dueAt: new Date(Date.now() - 3 * 60 * 1000),
   })
   await processDueClientMembershipRebilling(1)
   const authenticationAttempt = await db.membershipBillingAttempt.findFirstOrThrow({
@@ -279,10 +298,13 @@ async function main() {
   assert.equal(authenticationPlan.status, "authentication_required")
   assert.equal(authenticationPlan.nextChargeAt, null)
 
+  const successDueAt = new Date(Date.now() - 60 * 1000)
+  const successPeriodEnd = new Date(successDueAt)
+  successPeriodEnd.setMonth(successPeriodEnd.getMonth() + 1)
   const success = await createPlan({
     label: "success",
     paymentMethodFixture: "pm_card_visa",
-    dueAt: new Date("2000-01-03T00:00:00.000Z"),
+    dueAt: successDueAt,
   })
   const successResult = await processDueClientMembershipRebilling(1)
   assert.equal(successResult.charged, 1)
@@ -298,9 +320,9 @@ async function main() {
   assert.equal(successAttempt.status, "SUCCEEDED")
   assert.equal(successAttempt.retryDecision, "PAID")
   assert.equal(successPlan.status, "active")
-  assert.equal(successPlan.currentIntervalStart?.toISOString(), "2000-01-03T00:00:00.000Z")
-  assert.equal(successPlan.currentIntervalEnd?.toISOString(), "2000-02-03T00:00:00.000Z")
-  assert.equal(successGrant.expiresAt?.toISOString(), "2000-02-03T00:00:00.000Z")
+  assert.equal(successPlan.currentIntervalStart?.toISOString(), successDueAt.toISOString())
+  assert.equal(successPlan.currentIntervalEnd?.toISOString(), successPeriodEnd.toISOString())
+  assert.equal(successGrant.expiresAt?.toISOString(), successPeriodEnd.toISOString())
 
   async function cleanupDatabase() {
     if (!studioId) return

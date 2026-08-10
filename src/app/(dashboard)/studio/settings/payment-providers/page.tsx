@@ -12,10 +12,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 
 type ProviderName =
-  | "STRIPE" | "RYFT" | "REVOLUT" | "MOLLIE" | "SQUARE"
-  | "PAYPAL_BRAINTREE" | "CHECKOUT_COM" | "ADYEN" | "WORLDPAY" | "SUMUP"
+  | "STRIPE" | "REVOLUT" | "MOLLIE" | "SQUARE" | "PAYPAL" | "SUMUP"
+type HistoricalProviderName = ProviderName | "RYFT" | "PAYPAL_BRAINTREE" | "CHECKOUT_COM" | "ADYEN" | "WORLDPAY"
 type Environment = "SANDBOX" | "LIVE"
-type RoutePurpose = "ON_SESSION" | "SAVED_METHOD_SETUP" | "OFF_SESSION" | "PROVIDER_SUBSCRIPTION" | "CARD_PRESENT"
+type RoutePurpose = "ON_SESSION" | "SAVED_METHOD_SETUP" | "OFF_SESSION"
 type SandboxReadiness = "USABLE" | "NOT_AVAILABLE"
 type LiveReadiness = "USABLE" | "CERTIFICATION_GATED" | "NOT_AVAILABLE"
 
@@ -31,7 +31,7 @@ type FlowReadiness = {
 }
 
 type ProviderReadiness = {
-  provider: ProviderName
+  provider: HistoricalProviderName
   liveEnabled: boolean
   usableSandboxFlowCount: number
   totalFlowCount: number
@@ -49,7 +49,7 @@ type CatalogEntry = {
 }
 type Account = {
   id: string
-  provider: ProviderName
+  provider: HistoricalProviderName
   environment: Environment
   externalMerchantAccountId: string
   label: string
@@ -62,6 +62,7 @@ type Account = {
   credentialVersions: Array<{
     version: number
     authScheme: string
+    publicConfig?: Record<string, unknown> | null
     status: string
     expiresAt: string | null
   }>
@@ -75,56 +76,85 @@ type PaymentRoute = {
   version: number
   status: string
   providerAccountId: string
-  providerAccount?: { provider?: ProviderName; label?: string }
+  providerAccount?: { provider?: HistoricalProviderName; label?: string }
 }
 type Location = { id: string; name: string; isActive?: boolean }
 
 type AuthDefinition = { scheme: string; fields: string[] }
 const AUTH: Record<ProviderName, AuthDefinition[]> = {
   STRIPE: [{ scheme: "API_KEY", fields: ["secretKey", "webhookSecret"] }, { scheme: "OAUTH2", fields: ["accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt", "tokenType", "webhookSecret"] }],
-  RYFT: [{ scheme: "API_KEY", fields: ["apiKey", "webhookSecret"] }],
   REVOLUT: [{ scheme: "API_KEY", fields: ["apiKey", "webhookSecret"] }],
   MOLLIE: [{ scheme: "API_KEY", fields: ["apiKey"] }, { scheme: "OAUTH2", fields: ["accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt", "tokenType"] }],
-  SQUARE: [{ scheme: "OAUTH2", fields: ["accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt", "tokenType", "webhookSecret"] }],
-  PAYPAL_BRAINTREE: [{ scheme: "KEY_PAIR", fields: ["publicKey", "privateKey"] }],
-  CHECKOUT_COM: [{ scheme: "API_KEY", fields: ["secretKey", "webhookSecret"] }],
-  ADYEN: [{ scheme: "API_KEY", fields: ["apiKey", "webhookSecret"] }],
-  WORLDPAY: [{ scheme: "BASIC", fields: ["username", "password"] }, { scheme: "API_KEY", fields: ["apiKey"] }],
-  SUMUP: [{ scheme: "API_KEY", fields: ["apiKey"] }, { scheme: "OAUTH2", fields: ["accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt", "tokenType"] }],
+  SQUARE: [{ scheme: "OAUTH2", fields: ["accessToken", "accessTokenExpiresAt", "clientId", "clientSecret", "refreshToken", "refreshTokenExpiresAt", "tokenType", "webhookSecret"] }],
+  PAYPAL: [{ scheme: "KEY_PAIR", fields: ["clientId", "clientSecret", "webhookId"] }],
+  SUMUP: [{ scheme: "API_KEY", fields: ["apiKey"] }, { scheme: "OAUTH2", fields: ["accessToken", "accessTokenExpiresAt", "clientId", "clientSecret", "refreshToken", "refreshTokenExpiresAt", "tokenType"] }],
 }
-const DEDICATED_WEBHOOK_SECRET_PROVIDERS = new Set<ProviderName>([
-  "STRIPE", "RYFT", "REVOLUT", "SQUARE", "CHECKOUT_COM", "ADYEN",
+const ONBOARDING_AUTH: Record<ProviderName, AuthDefinition[]> = {
+  ...AUTH,
+  STRIPE: [AUTH.STRIPE[0]],
+  MOLLIE: [AUTH.MOLLIE[0]],
+}
+const DEDICATED_WEBHOOK_SECRET_PROVIDERS = new Set<HistoricalProviderName>([
+  "STRIPE", "REVOLUT", "SQUARE", "PAYPAL",
 ])
 const PUBLIC_FIELDS: Partial<Record<ProviderName, string[]>> = {
   STRIPE: ["publishableKey"],
-  RYFT: ["publicKey"],
-  CHECKOUT_COM: ["merchantCountry", "apiBaseUrl"],
-  ADYEN: ["liveEndpointPrefix"],
+  REVOLUT: ["publicToken"],
+  SQUARE: ["applicationId", "merchantCountry"],
+  SUMUP: ["merchantCountry", "googlePayMerchantId", "googlePayMerchantName"],
 }
 const PURPOSE_CAPABILITIES: Record<RoutePurpose, string[]> = {
-  ON_SESSION: ["HOSTED_CHECKOUT", "PAYMENTS"],
-  SAVED_METHOD_SETUP: ["CUSTOMERS", "SAVED_PAYMENT_METHODS"],
-  OFF_SESSION: ["OFF_SESSION_PAYMENTS"],
-  PROVIDER_SUBSCRIPTION: ["PROVIDER_SUBSCRIPTIONS"],
-  CARD_PRESENT: ["TERMINAL"],
+  ON_SESSION: ["PAYMENTS", "HOSTED_CHECKOUT", "EMBEDDED_CHECKOUT", "FULL_REFUNDS", "PARTIAL_REFUNDS", "WEBHOOKS", "PAYMENT_RECONCILIATION"],
+  SAVED_METHOD_SETUP: ["CUSTOMERS", "SAVED_PAYMENT_METHODS", "WEBHOOKS"],
+  OFF_SESSION: ["PAYMENTS", "CUSTOMERS", "SAVED_PAYMENT_METHODS", "OFF_SESSION_PAYMENTS", "FULL_REFUNDS", "PARTIAL_REFUNDS", "WEBHOOKS", "PAYMENT_RECONCILIATION"],
 }
+const REQUIRED_ROUTE_PURPOSES: readonly RoutePurpose[] = [
+  "ON_SESSION",
+  "SAVED_METHOD_SETUP",
+  "OFF_SESSION",
+]
 
 function label(value: string) {
   return value
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replaceAll("_", " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
 function accountHasClientRoutableCredential(account: Account) {
+  if (!(account.provider in AUTH)) return false
   const activeCredentials = account.credentialVersions.filter(
     (credential) => credential.status === "ACTIVE"
   )
   return (
     activeCredentials.length === 1 &&
-    AUTH[account.provider].some(
+    ONBOARDING_AUTH[account.provider as ProviderName].some(
       (definition) => definition.scheme === activeCredentials[0].authScheme
     )
   )
+}
+
+function accountSupportsRoutePurpose(account: Account, purpose: RoutePurpose) {
+  const available = new Set(
+    account.capabilities
+      .filter((capability) => capability.status === "AVAILABLE")
+      .map((capability) => capability.capability)
+  )
+  return PURPOSE_CAPABILITIES[purpose].every((capability) => available.has(capability))
+}
+
+function accountSupportsAllPaymentFunctions(account: Account) {
+  return REQUIRED_ROUTE_PURPOSES.every((purpose) =>
+    accountSupportsRoutePurpose(account, purpose)
+  )
+}
+
+function accountReadinessLabel(account: Account) {
+  if (!account.acceptsNewPayments) return "New payments stopped"
+  if (!accountSupportsAllPaymentFunctions(account)) {
+    return "Connected, but complete location routing is blocked by missing capabilities"
+  }
+  return "Ready for complete location routing"
 }
 
 function locationSwitchBlockerMessage(value: unknown) {
@@ -163,18 +193,18 @@ export default function PaymentProviderSettingsPage() {
   const [authScheme, setAuthScheme] = useState("API_KEY")
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [publicConfig, setPublicConfig] = useState<Record<string, string>>({})
+  const [sumupRecurringCertified, setSumupRecurringCertified] = useState(false)
 
   const [routeAccountId, setRouteAccountId] = useState("")
   const [routeLocationId, setRouteLocationId] = useState("GLOBAL")
   const [routeCurrency, setRouteCurrency] = useState("EUR")
-  const [routePurpose, setRoutePurpose] = useState<RoutePurpose>("ON_SESSION")
   const [switchSourceAccountId, setSwitchSourceAccountId] = useState("")
   const [switchReplacementAccountId, setSwitchReplacementAccountId] = useState("")
   const [switchLocationId, setSwitchLocationId] = useState("")
   const [switchCurrency, setSwitchCurrency] = useState("EUR")
   const [readinessProvider, setReadinessProvider] = useState<ProviderName>("STRIPE")
 
-  const authDefinitions = AUTH[provider]
+  const authDefinitions = (editingAccountId ? AUTH : ONBOARDING_AUTH)[provider]
   const activeAuth = authDefinitions.find((item) => item.scheme === authScheme) || authDefinitions[0]
   const selectedRouteAccount = accounts.find((account) => account.id === routeAccountId)
   const selectedReadiness = catalog.find((item) => item.provider === readinessProvider) || catalog[0]
@@ -183,7 +213,8 @@ export default function PaymentProviderSettingsPage() {
       (account) =>
         account.status === "ACTIVE" &&
         account.environment === runtimeEnvironment &&
-        accountHasClientRoutableCredential(account)
+        accountHasClientRoutableCredential(account) &&
+        accountSupportsAllPaymentFunctions(account)
     ),
     [accounts, runtimeEnvironment]
   )
@@ -214,7 +245,8 @@ export default function PaymentProviderSettingsPage() {
         (account) =>
           account.status === "ACTIVE" &&
           account.environment === loadedRuntimeEnvironment &&
-          accountHasClientRoutableCredential(account)
+          accountHasClientRoutableCredential(account) &&
+          accountSupportsAllPaymentFunctions(account)
       )
       setRouteAccountId((current) =>
         routableAccounts.some((account) => account.id === current)
@@ -250,21 +282,60 @@ export default function PaymentProviderSettingsPage() {
   useEffect(() => { void reload() }, [])
 
   useEffect(() => {
+    if (editingAccountId) return
     const first = AUTH[provider][0]
     setAuthScheme(first.scheme)
     setSecrets({})
     setPublicConfig({})
-  }, [provider])
+    setSumupRecurringCertified(false)
+  }, [editingAccountId, provider])
 
   useEffect(() => {
     if (!selectedRouteAccount) return
     setRouteCurrency((selectedRouteAccount.defaultCurrency || selectedRouteAccount.supportedCurrencies[0] || "EUR").toUpperCase())
   }, [selectedRouteAccount?.id])
 
+  useEffect(() => {
+    if (eligibleRouteAccounts.some((account) => account.id === routeAccountId)) return
+    setRouteAccountId(eligibleRouteAccounts[0]?.id || "")
+  }, [eligibleRouteAccounts, routeAccountId])
+
   const accountNames = useMemo(
     () => new Map(accounts.map((account) => [account.id, `${account.label} · ${label(account.provider)}`])),
     [accounts]
   )
+  const routeBundles = useMemo(() => {
+    const grouped = new Map<string, PaymentRoute[]>()
+    for (const route of routes) {
+      if (
+        route.status !== "ACTIVE" ||
+        !REQUIRED_ROUTE_PURPOSES.includes(route.purpose)
+      ) continue
+      const key = [
+        route.environment,
+        route.locationId || "GLOBAL",
+        route.currency.toUpperCase(),
+      ].join(":")
+      const current = grouped.get(key) || []
+      current.push(route)
+      grouped.set(key, current)
+    }
+    return [...grouped.entries()].map(([key, bundleRoutes]) => {
+      const accountIds = new Set(bundleRoutes.map((route) => route.providerAccountId))
+      const purposes = new Set(bundleRoutes.map((route) => route.purpose))
+      return {
+        key,
+        routes: bundleRoutes,
+        representative: bundleRoutes[0],
+        providerAccountId: accountIds.size === 1
+          ? bundleRoutes[0].providerAccountId
+          : null,
+        ready:
+          accountIds.size === 1 &&
+          REQUIRED_ROUTE_PURPOSES.every((purpose) => purposes.has(purpose)),
+      }
+    })
+  }, [routes])
 
   function resetAccountForm() {
     setEditingAccountId(null)
@@ -275,19 +346,31 @@ export default function PaymentProviderSettingsPage() {
     setCurrency("EUR")
     setSecrets({})
     setPublicConfig({})
+    setSumupRecurringCertified(false)
   }
 
   function beginRotation(account: Account) {
+    if (!(account.provider in AUTH)) {
+      setNotice({ kind: "error", text: "This retired processor cannot be reconnected. Switch its routes to one of the supported processors." })
+      return
+    }
     setEditingAccountId(account.id)
-    setProvider(account.provider)
+    setProvider(account.provider as ProviderName)
     setEnvironment(account.environment)
     setMerchantId(account.externalMerchantAccountId)
     setAccountLabel(account.label)
     setCurrency((account.defaultCurrency || "EUR").toUpperCase())
-    const scheme = AUTH[account.provider].find((item) => item.scheme === account.credentialVersions[0]?.authScheme)?.scheme || AUTH[account.provider][0].scheme
+    const definitions = AUTH[account.provider as ProviderName]
+    const scheme = definitions.find((item) => item.scheme === account.credentialVersions[0]?.authScheme)?.scheme || definitions[0].scheme
     setAuthScheme(scheme)
     setSecrets({})
-    setPublicConfig({})
+    setPublicConfig(Object.fromEntries(
+      Object.entries(account.credentialVersions[0]?.publicConfig || {})
+        .filter((entry): entry is [string, string] => typeof entry[1] === "string")
+    ))
+    setSumupRecurringCertified(
+      account.credentialVersions[0]?.publicConfig?.recurringPaymentsCertified === true
+    )
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
@@ -303,10 +386,11 @@ export default function PaymentProviderSettingsPage() {
             .filter(([, value]) => value.length > 0)
         ),
       }
-      const publicFields = (PUBLIC_FIELDS[provider] || []).filter(
-        (field) => !(provider === "ADYEN" && environment === "SANDBOX" && field === "liveEndpointPrefix")
-      )
-      const cleanPublic = Object.fromEntries(publicFields.filter((field) => publicConfig[field]?.trim()).map((field) => [field, publicConfig[field].trim()]))
+      const publicFields = PUBLIC_FIELDS[provider] || []
+      const cleanPublic: Record<string, unknown> = Object.fromEntries(publicFields.filter((field) => publicConfig[field]?.trim()).map((field) => [field, publicConfig[field].trim()]))
+      if (provider === "SUMUP") {
+        cleanPublic.recurringPaymentsCertified = sumupRecurringCertified
+      }
       const response = await fetch(
         editingAccountId
           ? `/api/studio/payment-providers/accounts/${encodeURIComponent(editingAccountId)}/rotate`
@@ -324,7 +408,10 @@ export default function PaymentProviderSettingsPage() {
         }
       )
       await responseJson(response)
-      setNotice({ kind: "ok", text: editingAccountId ? "Credentials checked and rotated. Webhook verification is pending until the processor sends a valid event with the new secret." : DEDICATED_WEBHOOK_SECRET_PROVIDERS.has(provider) && !credential.secrets.webhookSecret ? "Studio-owned processor account added. Copy its webhook URL, register that URL in the processor, then use Rotate credentials to save the generated webhook secret." : "Studio-owned processor account checked and added. Webhook verification is pending until the processor sends its first valid event." })
+      const hasWebhookCredential = provider === "PAYPAL"
+        ? Boolean(credential.secrets.webhookId)
+        : Boolean(credential.secrets.webhookSecret)
+      setNotice({ kind: "ok", text: editingAccountId ? "Credentials checked and rotated. Webhook verification is pending until the processor sends a valid event with the current verification credential." : DEDICATED_WEBHOOK_SECRET_PROVIDERS.has(provider) && !hasWebhookCredential ? "Studio-owned processor account added. Copy its webhook URL, register that URL in the processor, then use Rotate credentials to save the generated webhook verification credential." : "Studio-owned processor account checked and added. Webhook verification is pending until the processor sends its first valid event." })
       resetAccountForm()
       await reload()
     } catch (error) {
@@ -398,7 +485,7 @@ export default function PaymentProviderSettingsPage() {
       const readiness = data.endpoint?.status === "ACTIVE" && data.endpoint?.lastVerifiedAt
         ? "This webhook has received a verified event."
         : DEDICATED_WEBHOOK_SECRET_PROVIDERS.has(account.provider)
-          ? "Now register it in the processor, then use Rotate credentials to add the generated webhook secret. It stays pending until Current verifies an event with that current secret."
+          ? "Now register it in the processor, then use Rotate credentials to add the generated webhook verification credential. It stays pending until Current verifies an event with that current credential."
           : "It stays pending until Current receives and verifies the first event."
       setNotice({ kind: "ok", text: `Webhook URL copied. Add it in the processor dashboard with the required payment, refund, subscription, and saved-method events. ${readiness}` })
     } catch (error) {
@@ -416,7 +503,8 @@ export default function PaymentProviderSettingsPage() {
     if (
       selectedRouteAccount.status !== "ACTIVE" ||
       selectedRouteAccount.environment !== runtimeEnvironment ||
-      !accountHasClientRoutableCredential(selectedRouteAccount)
+      !accountHasClientRoutableCredential(selectedRouteAccount) ||
+      !accountSupportsAllPaymentFunctions(selectedRouteAccount)
     ) {
       setNotice({ kind: "error", text: `Choose an active ${runtimeEnvironment === "LIVE" ? "live" : "sandbox / test"} processor account for this server.` })
       return
@@ -428,12 +516,12 @@ export default function PaymentProviderSettingsPage() {
         body: JSON.stringify({
           providerAccountId: selectedRouteAccount.id,
           locationId: routeLocationId === "GLOBAL" ? null : routeLocationId,
-          currency: routeCurrency.trim().toUpperCase(), purpose: routePurpose,
+          currency: routeCurrency.trim().toUpperCase(),
           environment: runtimeEnvironment,
-          requiredCapabilities: PURPOSE_CAPABILITIES[routePurpose],
+          applyToAllPaymentFunctions: true,
         }),
       }))
-      setNotice({ kind: "ok", text: "Route activated server-side. New checkouts use it immediately; no app release is needed." })
+      setNotice({ kind: "ok", text: "This account now handles checkout, saved cards, renewals, refunds, and reporting for the selected location. No app release is needed." })
       await reload()
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to activate route" })
@@ -442,12 +530,12 @@ export default function PaymentProviderSettingsPage() {
     }
   }
 
-  async function retireRoute(route: PaymentRoute) {
-    if (!window.confirm("Retire this route for new transactions? Existing payments and subscriptions remain pinned to their original account.")) return
+  async function retireRouteBundle(route: PaymentRoute) {
+    if (!window.confirm("Stop this processor account for every new payment function at this location? Existing payments, refunds, and subscriptions remain pinned to their original account.")) return
     setBusy(`route:${route.id}`)
     try {
       await responseJson(await fetch(`/api/studio/payment-providers/routes/${encodeURIComponent(route.id)}`, { method: "DELETE" }))
-      setNotice({ kind: "ok", text: "Route retired." })
+      setNotice({ kind: "ok", text: "This location no longer has an active processor account for new payments." })
       await reload()
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to retire route" })
@@ -626,11 +714,22 @@ export default function PaymentProviderSettingsPage() {
                   field.toLowerCase().includes("secret") ||
                   field === "password"
                 )
-                return <div key={field} className={`space-y-2 ${field === "privateKey" ? "sm:col-span-2" : ""}`}><Label>{label(field)}{field === "webhookSecret" && <span className="ml-1 text-xs font-normal text-gray-500">({editingAccountId ? "required to finish webhook setup" : "optional for initial add"})</span>}{isExpiry && <span className="ml-1 text-xs font-normal text-gray-500">(optional ISO timestamp)</span>}</Label>{field === "privateKey" ? <Textarea value={secrets[field] || ""} onChange={(event) => setSecrets((current) => ({ ...current, [field]: event.target.value }))} rows={4} autoComplete="off" /> : <Input type={isSecret ? "password" : "text"} placeholder={isExpiry ? "2026-09-30T12:00:00.000Z" : undefined} value={secrets[field] || ""} onChange={(event) => setSecrets((current) => ({ ...current, [field]: event.target.value }))} autoComplete="off" />}</div>
+                const expiryHelp = provider === "SUMUP"
+                  ? "required ISO timestamp"
+                  : provider === "SQUARE"
+                    ? "required only for expiring OAuth tokens"
+                    : "optional ISO timestamp"
+                return <div key={field} className={`space-y-2 ${field === "privateKey" ? "sm:col-span-2" : ""}`}><Label>{label(field)}{(field === "webhookSecret" || field === "webhookId") && <span className="ml-1 text-xs font-normal text-gray-500">({editingAccountId ? "required to finish webhook setup" : "optional for initial add"})</span>}{isExpiry && <span className="ml-1 text-xs font-normal text-gray-500">({expiryHelp})</span>}</Label>{field === "privateKey" ? <Textarea value={secrets[field] || ""} onChange={(event) => setSecrets((current) => ({ ...current, [field]: event.target.value }))} rows={4} autoComplete="off" /> : <Input type={isSecret ? "password" : "text"} placeholder={isExpiry ? "2026-09-30T12:00:00.000Z" : undefined} value={secrets[field] || ""} onChange={(event) => setSecrets((current) => ({ ...current, [field]: event.target.value }))} autoComplete="off" />}</div>
               })}
-              {(PUBLIC_FIELDS[provider] || []).filter((field) => !(provider === "ADYEN" && environment === "SANDBOX" && field === "liveEndpointPrefix")).map((field) => <div key={field} className="space-y-2"><Label>{label(field)} <span className="text-xs text-gray-500">(public)</span></Label><Input value={publicConfig[field] || ""} onChange={(event) => setPublicConfig((current) => ({ ...current, [field]: event.target.value }))} /></div>)}
+              {(PUBLIC_FIELDS[provider] || []).map((field) => <div key={field} className="space-y-2"><Label>{label(field)} <span className="text-xs text-gray-500">(public)</span></Label><Input value={publicConfig[field] || ""} onChange={(event) => setPublicConfig((current) => ({ ...current, [field]: event.target.value }))} /></div>)}
+              {provider === "SUMUP" && <div className="space-y-2 sm:col-span-2 lg:col-span-3"><label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={sumupRecurringCertified} onChange={(event) => setSumupRecurringCertified(event.target.checked)} /><span><span className="block font-medium">SumUp recurring payments are approved and certified</span><span className="mt-1 block text-xs">Only select this after SumUp has approved saved-card tokenisation and merchant-initiated recurring payments for this exact account, and a real sandbox card setup plus one off-session charge has passed. Until then, CURRENT will allow one-time payments and refunds but will block this account from membership routing.</span></span></label></div>}
             </div>
-            {!editingAccountId && DEDICATED_WEBHOOK_SECRET_PROVIDERS.has(provider) && <p className="text-xs text-gray-600">Two-step webhook setup: you may add the merchant account without the webhook secret, copy the generated webhook URL below, register it in the processor dashboard, then choose Rotate credentials and save the processor-generated webhook secret. The webhook remains pending throughout.</p>}
+            {provider === "SQUARE" && <p className="text-xs text-gray-600">For the simplest studio-owned Square connection, enter the studio application&apos;s personal or Sandbox access token, public Application ID, and the two-letter country of the Square seller account (for example IE or GB). The country is required for Apple Pay and Google Pay. Leave the expiry, client secret and refresh-token fields blank for a non-expiring personal or Sandbox token. If the studio supplies an expiring OAuth token instead, its exact expiry, client ID, client secret and refresh token are all required so Current can renew it safely.</p>}
+            {provider === "REVOLUT" && <p className="text-xs text-gray-600">Enter the Merchant API public key as Public Token. Current uses it only in the browser to render eligible Revolut Pay, Apple Pay and Google Pay buttons; the Sandbox secret API key stays encrypted server-side.</p>}
+            {provider === "SUMUP" && authScheme === "API_KEY" && <p className="text-xs text-gray-600">For a studio-owned SumUp account, enter the merchant&apos;s own API key. It remains server-side and is encrypted in the credential vault. SumUp can be connected for one-time payments and refunds while recurring approval is pending, but it cannot become a complete location route until saved cards and an off-session charge are certified.</p>}
+            {provider === "SUMUP" && authScheme === "OAUTH2" && <p className="text-xs text-gray-600">For delegated SumUp OAuth, use a merchant-user authorization-code token. Access-token expiry, client ID, client secret and refresh token are required; a client-credentials token is not accepted.</p>}
+            {provider === "SUMUP" && <p className="text-xs text-gray-600">For SumUp wallets, enter the studio&apos;s two-letter merchant country. Google Pay also requires the Google merchant ID and merchant name issued during SumUp/Google wallet onboarding; enter both or leave both blank. Apple Pay and Google Pay only appear when SumUp returns them for this exact checkout, device and verified staging or live domain.</p>}
+            {!editingAccountId && DEDICATED_WEBHOOK_SECRET_PROVIDERS.has(provider) && <p className="text-xs text-gray-600">Two-step webhook setup: you may add the merchant account without its webhook verification credential, copy the generated webhook URL below, register it in the processor dashboard, then choose Rotate credentials and save the processor-generated secret or webhook ID. The webhook remains pending until Current verifies a real event.</p>}
             <div className="flex flex-wrap gap-2"><Button onClick={saveAccount} disabled={busy === "account"}>{busy === "account" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{editingAccountId ? "Verify and rotate" : "Verify and add account"}</Button>{editingAccountId && <Button variant="outline" onClick={resetAccountForm}>Cancel rotation</Button>}</div>
           </CardContent>
         </Card>
@@ -641,30 +740,33 @@ export default function PaymentProviderSettingsPage() {
             {accounts.length === 0 ? <p className="text-sm text-gray-500">No provider-neutral account has been added.</p> : accounts.map((account) => {
               const available = account.capabilities.filter((capability) => capability.status === "AVAILABLE").length
               const webhookCapability = account.capabilities.find((capability) => capability.capability === "WEBHOOKS")
-              const unsupportedBraintreeOAuth = account.provider === "PAYPAL_BRAINTREE" && account.credentialVersions[0]?.authScheme !== "KEY_PAIR"
+              const retiredProvider = !(account.provider in AUTH)
               const credentialExpiry = account.credentialVersions[0]?.expiresAt
               const credentialExpiryTime = credentialExpiry ? Date.parse(credentialExpiry) : null
               const credentialExpiresSoon = credentialExpiryTime !== null && credentialExpiryTime <= Date.now() + 7 * 24 * 60 * 60 * 1000
-              return <div key={account.id} className="rounded-lg border bg-white p-4"><div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-gray-900">{account.label}</p><Badge variant="outline">{label(account.provider)}</Badge><Badge className={account.status === "ACTIVE" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}>{label(account.status)}</Badge><Badge variant="outline">{account.environment}</Badge>{webhookCapability && <Badge className={webhookCapability.status === "AVAILABLE" ? "bg-emerald-100 text-emerald-800" : webhookCapability.status === "PENDING" ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}>Webhook {webhookCapability.status === "AVAILABLE" ? "verified" : label(webhookCapability.status).toLowerCase()}</Badge>}{credentialExpiresSoon && <Badge className="bg-red-100 text-red-800">OAuth token {credentialExpiryTime! <= Date.now() ? "expired" : "expires soon"}</Badge>}{unsupportedBraintreeOAuth && <Badge className="bg-red-100 text-red-800">Unsupported credential</Badge>}</div><p className="mt-1 text-xs text-gray-500">{account.externalMerchantAccountId} · {available} verified capabilities · credential v{account.credentialVersions[0]?.version || "?"}</p><p className="mt-1 text-xs text-gray-500">{account.acceptsNewPayments ? "Accepting new payments" : "New payments stopped"}{account.lastValidatedAt ? ` · checked ${new Date(account.lastValidatedAt).toLocaleString()}` : ""}{credentialExpiry ? ` · token expires ${new Date(credentialExpiry).toLocaleString()}` : ""}</p>{unsupportedBraintreeOAuth && <p className="mt-2 text-xs text-red-700">Braintree OAuth cannot verify webhooks safely. This account is excluded from new routes; add a replacement Braintree account using its public/private key pair, then switch routes.</p>}</div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => void accountAction(account, "revalidate")} disabled={busy === `revalidate:${account.id}`}>Revalidate</Button><Button size="sm" variant="outline" onClick={() => beginRotation(account)} disabled={unsupportedBraintreeOAuth}>Rotate credentials</Button><Button size="sm" variant="outline" onClick={() => void copyWebhook(account)}><Copy className="mr-1 h-3.5 w-3.5" />Webhook URL</Button>{account.acceptsNewPayments && <><Button size="sm" variant="outline" onClick={() => void accountAction(account, "transition", "PLANNED_SWITCH")}>Switch away</Button><Button size="sm" variant="outline" className="border-red-200 text-red-700" onClick={() => void accountAction(account, "transition", "ACCOUNT_LOST")}><AlertTriangle className="mr-1 h-3.5 w-3.5" />Account lost</Button></>}</div></div></div>
+              return <div key={account.id} className="rounded-lg border bg-white p-4"><div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-gray-900">{account.label}</p><Badge variant="outline">{label(account.provider)}</Badge><Badge className={account.status === "ACTIVE" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}>{label(account.status)}</Badge><Badge variant="outline">{account.environment}</Badge>{retiredProvider && <Badge className="bg-red-100 text-red-800">Retired processor</Badge>}{webhookCapability && <Badge className={webhookCapability.status === "AVAILABLE" ? "bg-emerald-100 text-emerald-800" : webhookCapability.status === "PENDING" ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}>Webhook {webhookCapability.status === "AVAILABLE" ? "verified" : label(webhookCapability.status).toLowerCase()}</Badge>}{credentialExpiresSoon && <Badge className="bg-red-100 text-red-800">OAuth token {credentialExpiryTime! <= Date.now() ? "expired" : "expires soon"}</Badge>}</div><p className="mt-1 text-xs text-gray-500">{account.externalMerchantAccountId} · {available} verified capabilities · credential v{account.credentialVersions[0]?.version || "?"}</p><p className="mt-1 text-xs text-gray-500">{accountReadinessLabel(account)}{account.lastValidatedAt ? ` · checked ${new Date(account.lastValidatedAt).toLocaleString()}` : ""}{credentialExpiry ? ` · token expires ${new Date(credentialExpiry).toLocaleString()}` : ""}</p>{retiredProvider && <p className="mt-2 text-xs text-red-700">This processor is retained only so old transactions, refunds, and reports stay readable. It cannot receive new routes or credential rotations. Switch active routes to a supported processor.</p>}</div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => void accountAction(account, "revalidate")} disabled={retiredProvider || busy === `revalidate:${account.id}`}>Revalidate</Button><Button size="sm" variant="outline" onClick={() => beginRotation(account)} disabled={retiredProvider}>Rotate credentials</Button><Button size="sm" variant="outline" onClick={() => void copyWebhook(account)}><Copy className="mr-1 h-3.5 w-3.5" />Webhook URL</Button>{account.acceptsNewPayments && <><Button size="sm" variant="outline" onClick={() => void accountAction(account, "transition", "PLANNED_SWITCH")}>Switch away</Button><Button size="sm" variant="outline" className="border-red-200 text-red-700" onClick={() => void accountAction(account, "transition", "ACCOUNT_LOST")}><AlertTriangle className="mr-1 h-3.5 w-3.5" />Account lost</Button></>}</div></div></div>
             })}
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Location routing</CardTitle><CardDescription>Activating the same location, currency, purpose, and environment again creates a new server-side version and retires the old route.</CardDescription>{runtimeEnvironment ? <p className="text-sm text-gray-600">This server is in <span className="font-medium text-gray-900">{runtimeEnvironment === "LIVE" ? "live" : "sandbox / test"}</span> payment mode. Only matching accounts can be used for new routes.</p> : <p className="text-sm text-red-700">The server payment mode could not be confirmed. Route activation is disabled.</p>}</CardHeader>
+          <CardHeader><CardTitle>Processor account for each location</CardTitle><CardDescription>Choose one account. It will handle card payments, saved cards, Current-managed memberships, credit packs, refunds, and reporting for that location.</CardDescription>{runtimeEnvironment ? <p className="text-sm text-gray-600">This server is in <span className="font-medium text-gray-900">{runtimeEnvironment === "LIVE" ? "live" : "sandbox / test"}</span> payment mode. Only a fully capable matching account can be selected.</p> : <p className="text-sm text-red-700">The server payment mode could not be confirmed. Account activation is disabled.</p>}</CardHeader>
           <CardContent className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-2 lg:col-span-2"><Label>Processor account</Label><Select value={routeAccountId} onValueChange={setRouteAccountId}><SelectTrigger><SelectValue placeholder="Choose an account" /></SelectTrigger><SelectContent>{eligibleRouteAccounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.label} · {label(account.provider)} · {account.environment}</SelectItem>)}</SelectContent></Select></div>
               <div className="space-y-2"><Label>Location</Label><Select value={routeLocationId} onValueChange={setRouteLocationId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="GLOBAL">Studio-level / transactions without a location</SelectItem>{locations.map((location) => <SelectItem key={location.id} value={location.id}>{location.name}</SelectItem>)}</SelectContent></Select></div>
               <div className="space-y-2"><Label>Currency</Label><Input value={routeCurrency} maxLength={3} onChange={(event) => setRouteCurrency(event.target.value.toUpperCase())} /></div>
-              <div className="space-y-2 lg:col-span-2"><Label>Purpose</Label><Select value={routePurpose} onValueChange={(value) => setRoutePurpose(value as RoutePurpose)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ON_SESSION">Customer checkout</SelectItem><SelectItem value="SAVED_METHOD_SETUP">Save / replace payment method</SelectItem><SelectItem value="OFF_SESSION">Current-scheduled renewals</SelectItem><SelectItem value="PROVIDER_SUBSCRIPTION">Processor-managed subscriptions</SelectItem><SelectItem value="CARD_PRESENT">Card present / terminal</SelectItem></SelectContent></Select></div>
             </div>
-            <Button onClick={activateRoute} disabled={!selectedRouteAccount || !runtimeEnvironment || selectedRouteAccount.status !== "ACTIVE" || selectedRouteAccount.environment !== runtimeEnvironment || !accountHasClientRoutableCredential(selectedRouteAccount) || busy === "route"}>{busy === "route" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Activate route</Button>
-            <div className="space-y-2 border-t pt-4">{routes.length === 0 ? <p className="text-sm text-gray-500">No routes configured.</p> : routes.map((route) => <div key={route.id} className="flex flex-col gap-2 rounded-lg border bg-white p-3 sm:flex-row sm:items-center sm:justify-between"><div className="text-sm"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{accountNames.get(route.providerAccountId) || route.providerAccountId}</span><Badge variant="outline">{route.purpose}</Badge><Badge className={route.status === "ACTIVE" ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-700"}>{route.status}</Badge></div><p className="mt-1 text-xs text-gray-500">{locations.find((location) => location.id === route.locationId)?.name || "Studio-level / transactions without a location"} · {route.currency.toUpperCase()} · {route.environment} · version {route.version}</p></div>{route.status === "ACTIVE" && <Button size="sm" variant="outline" onClick={() => void retireRoute(route)} disabled={busy === `route:${route.id}`}>Retire</Button>}</div>)}</div>
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">One click applies this account to customer checkout, securely saving or replacing a card, and automatic rebilling. Those functions cannot be split across processors.</div>
+            <Button onClick={activateRoute} disabled={!selectedRouteAccount || !runtimeEnvironment || selectedRouteAccount.status !== "ACTIVE" || selectedRouteAccount.environment !== runtimeEnvironment || !accountHasClientRoutableCredential(selectedRouteAccount) || !accountSupportsAllPaymentFunctions(selectedRouteAccount) || busy === "route"}>{busy === "route" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Use this account for the location</Button>
+            <div className="space-y-2 border-t pt-4">{routeBundles.length === 0 ? <p className="text-sm text-gray-500">No location processor accounts configured.</p> : routeBundles.map((bundle) => {
+              const route = bundle.representative
+              return <div key={bundle.key} className={`flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between ${bundle.ready ? "bg-white" : "border-red-200 bg-red-50"}`}><div className="text-sm"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{bundle.providerAccountId ? accountNames.get(bundle.providerAccountId) || bundle.providerAccountId : "Conflicting processor accounts"}</span><Badge className={bundle.ready ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}>{bundle.ready ? "Everything active" : "Needs repair"}</Badge></div><p className="mt-1 text-xs text-gray-500">{locations.find((location) => location.id === route.locationId)?.name || "Studio-level / transactions without a location"} · {route.currency.toUpperCase()} · {route.environment}</p>{!bundle.ready && <p className="mt-1 text-xs text-red-700">Checkout, saved-card setup, and rebilling are not all pinned to one account. Re-activate the intended account to repair this safely.</p>}</div><Button size="sm" variant="outline" onClick={() => void retireRouteBundle(route)} disabled={busy === `route:${route.id}`}>Stop for this location</Button></div>
+            })}</div>
             <div className="space-y-4 border-t pt-5">
               <div>
                 <p className="font-medium text-gray-900">Finish a location switch safely</p>
-                <p className="mt-1 text-sm text-gray-600">First activate every new-transaction route for the replacement account, including Current-scheduled renewals and save / replace payment method. Then use this step to pause only the old Current-scheduled plans at this location. It will not disable a shared account or move saved cards. If an external processor-managed subscription still exists in this location scope, the entire switch is blocked until every schedule is audited and then migrated or confirmed cancelled with the processor.</p>
+                <p className="mt-1 text-sm text-gray-600">First select the replacement account above; Current activates every new-payment function together. Then use this step to pause the old Current-scheduled plans at this location. It will not disable a shared account or move saved cards. If an external processor-managed subscription still exists in this location scope, the switch is blocked until every schedule is audited and then migrated or confirmed cancelled with the processor.</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="space-y-2"><Label>Old processor account</Label><Select value={switchSourceAccountId} onValueChange={setSwitchSourceAccountId}><SelectTrigger><SelectValue placeholder="Choose old account" /></SelectTrigger><SelectContent>{eligibleRouteAccounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.label} · {label(account.provider)}</SelectItem>)}</SelectContent></Select></div>

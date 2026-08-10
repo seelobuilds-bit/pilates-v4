@@ -21,6 +21,7 @@ import {
   getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntime,
+  isBackupStripeRequestedForStudio,
   resolveStripePaymentRoute,
   verifyStripeProcessorCanCharge,
   type StripeProcessor,
@@ -1817,8 +1818,12 @@ export async function POST(request: NextRequest) {
     const availableGenericRoutes = listAvailablePaymentRoutes(
       configuredGenericRoutes.map(toPaymentRouteCandidate)
     )
-    const providerLayerConfigured = configuredGenericRoutes.length > 0
-    const genericRouteConfigured = availableGenericRoutes.length > 0
+    const emergencyBackupRequested =
+      isBackupStripeRequestedForStudio(studio)
+    const providerLayerConfigured =
+      configuredGenericRoutes.length > 0 && !emergencyBackupRequested
+    const genericRouteConfigured =
+      availableGenericRoutes.length > 0 && !emergencyBackupRequested
     let genericCurrency: string | null = null
     const providerPaymentNotExpected =
       useCredit || classSession.classType.price <= 0
@@ -1971,7 +1976,11 @@ export async function POST(request: NextRequest) {
 
     if (bookingSelection.amountMinor > 0 && !canUseCredit) {
 
-      if (requireProviderCheckout && !genericRouteConfigured) {
+      if (
+        requireProviderCheckout &&
+        !genericRouteConfigured &&
+        !emergencyBackupRequested
+      ) {
         return NextResponse.json(
           {
             error:

@@ -47,6 +47,48 @@ export async function POST(request: NextRequest) {
         ...result,
       })
     }
+    const requestedMembershipPlanId =
+      typeof body?.membershipPlanId === "string"
+        ? body.membershipPlanId.trim()
+        : ""
+    if (
+      requestedMembershipPlanId &&
+      !/^[a-z0-9]{10,64}$/.test(requestedMembershipPlanId)
+    ) {
+      return NextResponse.json(
+        { error: "membershipPlanId is invalid" },
+        { status: 400 }
+      )
+    }
+    if (requestedMembershipPlanId) {
+      const targetedRun = await withRecurringBillingRunLease(() =>
+        processDueProviderNeutralMembershipRebilling(1, {
+          now: ranAt,
+          maxProviderCallsPerRun: 1,
+          planId: requestedMembershipPlanId,
+        })
+      )
+      return NextResponse.json({
+        ok: true,
+        ranAt: ranAt.toISOString(),
+        targetedMembershipPlanId: requestedMembershipPlanId,
+        recurringBillingProviderCallBudget: {
+          totalMaximum: 1,
+          providerCallsStarted: targetedRun.acquired
+            ? targetedRun.value.providerCallsStarted
+            : 0,
+          runLease: targetedRun.acquired
+            ? { acquired: true }
+            : { acquired: false, reason: targetedRun.reason },
+        },
+        membershipRebilling: null,
+        providerNeutralMembershipRebilling: targetedRun.acquired
+          ? targetedRun.value
+          : null,
+        providerNeutralPackRefillRecovery: null,
+        providerNeutralVaultRebilling: null,
+      })
+    }
     // Capture visibility before any worker claims a row. This read-only scan is
     // intentionally not restricted by billing enablement or studio allowlists.
     const subscriptionBillingBacklog = await collectSubscriptionBillingBacklog({

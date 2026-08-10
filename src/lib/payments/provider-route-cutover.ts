@@ -1,4 +1,5 @@
 import type { PaymentRoutePurpose } from "./payment-routing"
+import { legacyStudioStripeInfrastructureEnabled } from "./legacy-studio-stripe-infrastructure"
 import { normalizePaymentCurrency } from "./provider-types"
 
 export class ProviderRouteCutoverError extends Error {
@@ -21,9 +22,25 @@ export function providerRouteCutoverDecision(input: {
   }>
   requiredPurpose: PaymentRoutePurpose
   preferredCurrency: string
+  emergencyBackupRequested?: boolean
 }) {
   const preferredCurrency = normalizePaymentCurrency(input.preferredCurrency)
+  // The HQ emergency switch intentionally sits above studio-owned routes for
+  // new attempts. Historical and already-pinned operations remain owned by
+  // their original processor and do not use this cutover decision.
+  if (input.emergencyBackupRequested) {
+    return {
+      useProviderLayer: false as const,
+      currency: preferredCurrency,
+    }
+  }
   if (input.configuredRoutes.length === 0) {
+    if (!legacyStudioStripeInfrastructureEnabled()) {
+      throw new ProviderRouteCutoverError(
+        "PROVIDER_ROUTE_PURPOSE_MISSING",
+        `This location has no active ${input.requiredPurpose} payment processor route`
+      )
+    }
     return {
       useProviderLayer: false as const,
       currency: preferredCurrency,

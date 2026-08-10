@@ -36,6 +36,7 @@ import {
 } from "./provider-settlement-retry"
 import { providerPaymentMethodAuthorityLockKey } from "./provider-payment-method-authority-lock"
 import { getPaymentProviderAccountService } from "./provider-account-runtime"
+import { completeApprovedProviderCheckout } from "./provider-adapter"
 import {
   dedupeRenewalAuthorityLossReservationTargets,
   renewalAuthorityLossReservationTarget,
@@ -490,21 +491,24 @@ async function processPaymentWebhook(
   ).has(current.resourceId)
   if (
     operation.status === "SUCCEEDED" &&
-    signedResourceMatchesPinnedPayment
+    signedResourceMatchesPinnedPayment &&
+    (payment.status === "REFUNDED" || payment.status === "PARTIALLY_REFUNDED")
   ) {
-    await settlePaymentWebhookOperationDurably(operation)
+    // Refund webhooks own refund and entitlement reversal. A later provider
+    // payment update must not replay the original successful settlement and
+    // attempt to recreate credits that were just revoked.
     return "PROCESSED" as const
   }
   if (
-    ["TERMINAL_FAILED", "CANCELED"].includes(operation.status) &&
+    operation.status === "SUCCEEDED" &&
     signedResourceMatchesPinnedPayment
   ) {
     await settlePaymentWebhookOperationDurably(operation)
     return "PROCESSED" as const
   }
-
   const execution = await getPaymentProviderExecutionResolver().resolve({
     providerAccountId: event.providerAccount.id,
+    credentialVersionId: operation.credentialVersionId,
     expectedStudioId: event.providerAccount.studioId,
     locationId: payment.locationId,
     purpose: "WEBHOOK",
@@ -516,7 +520,7 @@ async function processPaymentWebhook(
   // Retrieve the exact resource named by the signed webhook. Hosted-session
   // ids are not interchangeable with payment ids for every provider.
   const retrievalId = current.resourceId
-  const result = await execution.adapter.retrievePayment(
+  let result = await execution.adapter.retrievePayment(
     execution.context,
     retrievalId
   )
@@ -544,13 +548,37 @@ async function processPaymentWebhook(
   ) {
     throw new Error("PAYMENT_IDENTITY_MISMATCH")
   }
+  const locallyTerminalBeforeCanonicalRead =
+    operation.status === "TERMINAL_FAILED" || operation.status === "CANCELED"
   if (
     operation.status === "SUCCEEDED" ||
-    operation.status === "TERMINAL_FAILED" ||
-    operation.status === "CANCELED"
+    (locallyTerminalBeforeCanonicalRead && result.status !== "SUCCEEDED")
   ) {
     await settlePaymentWebhookOperationDurably(operation)
     return "PROCESSED" as const
+  }
+  // Never capture or otherwise advance a payment after the customer abandoned
+  // it locally. We only accept an already-canonical SUCCEEDED result, which
+  // covers the narrow race where the provider took money just before Cancel.
+  if (!locallyTerminalBeforeCanonicalRead) {
+    result = await completeApprovedProviderCheckout({
+      adapter: execution.adapter,
+      context: execution.context,
+      providerPaymentId: retrievalId,
+      idempotencyKey: operation.id,
+      result,
+    })
+  }
+  // Completion is a provider write. Re-check the returned canonical identity
+  // before recording any outcome, even though the approved order was already
+  // matched above. Only adapters with an explicit idempotent recovery contract
+  // can perform this background completion.
+  if (
+    !providerPaymentResultIdentityMatches(candidate, result) ||
+    (!signedResourceMatchesPinnedPayment &&
+      !providerPaymentResultHasExactReference(candidate, result))
+  ) {
+    throw new Error("PAYMENT_IDENTITY_MISMATCH")
   }
   const currentMetadata =
     operation.responseMetadata &&
@@ -1333,12 +1361,20 @@ async function processClaimedWebhook(
 export async function processProviderWebhookInbox(input: {
   limit?: number
   workerId?: string
+  eventIds?: string[]
 }) {
-  const limit = Math.min(100, Math.max(1, Math.trunc(input.limit || 25)))
+  const eventIds = input.eventIds
+    ? [...new Set(input.eventIds.filter((id) => typeof id === "string" && id.length > 0))]
+        .slice(0, 100)
+    : null
+  const limit = eventIds
+    ? Math.max(1, eventIds.length)
+    : Math.min(100, Math.max(1, Math.trunc(input.limit || 25)))
   const workerId = input.workerId || `provider-webhooks:${process.pid}`
   const now = new Date()
   const candidates = await db.providerWebhookEvent.findMany({
     where: {
+      ...(eventIds ? { id: { in: eventIds } } : {}),
       status: { in: ["RECEIVED", "PROCESSING", "RETRYABLE_FAILED"] },
       OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
       AND: [

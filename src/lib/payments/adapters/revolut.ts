@@ -1,5 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto"
+import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 import type { PaymentProviderAdapter, ProviderAccountHealth } from "../provider-adapter"
+import { DefinitiveProviderPaymentFailure } from "../provider-errors"
 import type {
   PaymentProviderCapability,
   ProviderExecutionContext,
@@ -8,12 +9,19 @@ import type {
   ProviderRefundResult,
   ProviderWebhookEvent,
 } from "../provider-types"
-import { assertMinorAmount, normalizePaymentCurrency } from "../provider-types"
 import {
+  assertMinorAmount,
+  fingerprintProviderSetupMetadata,
+  normalizePaymentCurrency,
+} from "../provider-types"
+import {
+  assertPositiveMinorAmount,
   assertStudioOwnedAccount,
   defaultProviderHttpClient,
   headerValue,
+  isDefinitivePaymentHttpFailure,
   isRecord,
+  parseProviderJson,
   requireProviderCredential,
   type ProviderHttpClient,
 } from "./http"
@@ -32,6 +40,31 @@ function optionalString(value: unknown) {
   return typeof value === "string" && value ? value : null
 }
 
+function optionalRevolutPublicToken(context: ProviderExecutionContext) {
+  const value = context.account.publicConfig?.publicToken
+  return typeof value === "string" && /^pk_[A-Za-z0-9_-]+$/.test(value.trim())
+    ? value.trim()
+    : ""
+}
+
+export function revolutProviderIdempotencyKey(value: string) {
+  const normalized = value.trim()
+  if (!normalized || /\p{Cc}/u.test(normalized)) {
+    throw new Error("Revolut idempotency key is invalid")
+  }
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(normalized)) {
+    return normalized.toLowerCase()
+  }
+  const digest = createHash("sha256").update(normalized).digest("hex")
+  return [
+    digest.slice(0, 8),
+    digest.slice(8, 12),
+    `5${digest.slice(13, 16)}`,
+    `a${digest.slice(17, 20)}`,
+    digest.slice(20, 32),
+  ].join("-")
+}
+
 function safeJson(raw: string, provider: string) {
   try { return requireObject(JSON.parse(raw), provider) } catch { throw new Error(`${provider} webhook payload is invalid`) }
 }
@@ -40,6 +73,7 @@ export const REVOLUT_PROVIDER_CAPABILITIES = new Set<PaymentProviderCapability>(
   "ACCOUNT_CONNECTION",
   "ACCOUNT_HEALTH",
   "HOSTED_CHECKOUT",
+  "EMBEDDED_CHECKOUT",
   "PAYMENTS",
   "MANUAL_CAPTURE",
   "FULL_REFUNDS",
@@ -51,14 +85,39 @@ export const REVOLUT_PROVIDER_CAPABILITIES = new Set<PaymentProviderCapability>(
   "PAYMENT_RECONCILIATION",
 ])
 
-function paymentStatus(value: unknown) {
-  switch (typeof value === "string" ? value.toLowerCase() : "") {
+function paymentStatus(orderStateValue: unknown, paymentStateValue: unknown) {
+  const orderState =
+    typeof orderStateValue === "string" ? orderStateValue.toLowerCase() : ""
+  const paymentState =
+    typeof paymentStateValue === "string" ? paymentStateValue.toLowerCase() : ""
+  switch (orderState) {
     case "completed": return "SUCCEEDED" as const
     case "cancelled": return "CANCELED" as const
     case "failed": return "FAILED" as const
-    case "pending": return "REQUIRES_ACTION" as const
-    default: return "PROCESSING" as const
   }
+  switch (paymentState) {
+    case "completed":
+    case "captured":
+      return "SUCCEEDED" as const
+    case "cancelled":
+      return "CANCELED" as const
+    case "declined":
+    case "soft_declined":
+    case "failed":
+      return "FAILED" as const
+    case "authentication_challenge":
+      return "REQUIRES_ACTION" as const
+  }
+  if (orderState === "pending" && !paymentState) return "REQUIRES_ACTION" as const
+  return "PROCESSING" as const
+}
+
+function revolutFailureCode(payment: Record<string, unknown>) {
+  return (
+    optionalString(payment.decline_reason) ||
+    optionalString(payment.decline_code) ||
+    optionalString(payment.failure_reason)
+  )
 }
 
 function refundStatus(value: unknown) {
@@ -95,17 +154,21 @@ function orderResult(context: ProviderExecutionContext, raw: unknown): ProviderP
     accountScopeId: context.account.accountScopeId,
     providerPaymentId: requiredString(order.id, "id", "Revolut"),
     providerChargeId: optionalString(latestPayment.id),
-    status: paymentStatus(order.state),
+    status: paymentStatus(order.state, latestPayment.state),
     amountMinor: requiredMinorAmount(order.amount),
     currency: normalizePaymentCurrency(order.currency),
-    failureCode: optionalString(latestPayment.decline_code),
-    failureMessage: optionalString(latestPayment.failure_reason),
+    failureCode: revolutFailureCode(latestPayment),
+    failureMessage:
+      optionalString(latestPayment.bank_message) ||
+      optionalString(latestPayment.failure_reason) ||
+      optionalString(latestPayment.decline_reason),
     customerId: order.customer && typeof order.customer === "object" ? optionalString((order.customer as Record<string, unknown>).id) : null,
     paymentMethodId: optionalString(method.id),
     requiresActionUrl: optionalString(order.checkout_url),
     providerCreatedAt: dateOrNull(order.created_at),
     rawReference: {
       state: optionalString(order.state),
+      paymentState: optionalString(latestPayment.state),
       outstandingAmount: typeof order.outstanding_amount === "number" ? order.outstanding_amount : null,
       refundedAmount: typeof order.refunded_amount === "number" ? order.refunded_amount : null,
       localPaymentId:
@@ -122,6 +185,20 @@ function refundedOrderResult(context: ProviderExecutionContext, raw: unknown): P
   const metadata = order.metadata && typeof order.metadata === "object" && !Array.isArray(order.metadata)
     ? order.metadata as Record<string, unknown>
     : {}
+  const merchantOrderData = order.merchant_order_data &&
+    typeof order.merchant_order_data === "object" &&
+    !Array.isArray(order.merchant_order_data)
+    ? order.merchant_order_data as Record<string, unknown>
+    : {}
+  const metadataAttemptId = optionalString(metadata.refundAttemptId)
+  const merchantReference = optionalString(merchantOrderData.reference)
+  if (
+    metadataAttemptId &&
+    merchantReference &&
+    metadataAttemptId !== merchantReference
+  ) {
+    throw new Error("Revolut refund returned conflicting attempt references")
+  }
   return {
     provider: "REVOLUT",
     accountScopeId: context.account.accountScopeId,
@@ -133,10 +210,19 @@ function refundedOrderResult(context: ProviderExecutionContext, raw: unknown): P
     providerCreatedAt: dateOrNull(order.created_at),
     rawReference: {
       state: optionalString(order.state),
-      refundAttemptId: optionalString(metadata.refundAttemptId),
+      refundAttemptId: metadataAttemptId || merchantReference,
       refundIdempotencyKey: optionalString(metadata.refundIdempotencyKey),
+      merchantReference,
     },
   }
+}
+
+function requireRevolutRefundAttemptId(metadata: Record<string, string>) {
+  const value = metadata.refundAttemptId?.trim()
+  if (!value || value.length > 255 || /\p{Cc}/u.test(value)) {
+    throw new Error("Revolut refund requires a valid immutable refund attempt id")
+  }
+  return value
 }
 
 function parseStoredMethodReference(value: string) {
@@ -168,7 +254,9 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
       Authorization: `Bearer ${requireProviderCredential(context, "Revolut", "apiKey")}`,
       "Content-Type": "application/json",
       "Revolut-Api-Version": "2026-04-20",
-      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      ...(idempotencyKey
+        ? { "Idempotency-Key": revolutProviderIdempotencyKey(idempotencyKey) }
+        : {}),
     }
   }
 
@@ -178,10 +266,7 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
       headers: this.headers(context, idempotencyKey),
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-    const text = await response.text()
-    if (!response.ok) throw new Error(`Revolut request failed with HTTP ${response.status}`)
-    if (!text) return {}
-    try { return JSON.parse(text) as unknown } catch { throw new Error("Revolut returned invalid JSON") }
+    return parseProviderJson("Revolut", response, ["x-request-id", "request-id"])
   }
 
   async inspectAccount(context: ProviderExecutionContext): Promise<ProviderAccountHealth> {
@@ -192,7 +277,10 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
     return {
       valid: true,
       chargesEnabled: true,
-      payoutsEnabled: true,
+      // The Merchant API key proves that this account can make authenticated
+      // payment calls, but Revolut does not expose payout readiness on this
+      // endpoint. Do not present an assumption as a verified capability.
+      payoutsEnabled: null,
       merchantId: context.account.externalMerchantAccountId,
       businessName: null,
       country: null,
@@ -204,14 +292,16 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
 
   async createCheckoutSession(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createCheckoutSession"]>>[1]) {
     assertStudioOwnedAccount(context)
-    if (request.presentationPreference && !["AUTO", "HOSTED_REDIRECT"].includes(request.presentationPreference)) {
-      throw new Error("Revolut adapter currently exposes its hosted checkout only")
+    if (request.presentationPreference === "NATIVE_SDK") {
+      throw new Error("Revolut native checkout is not enabled in this web adapter")
     }
-    if (request.savePaymentMethod && !request.customerId) {
-      throw new Error("Revolut payment-method saving requires an attached customer")
+    if (request.savePaymentMethod) {
+      throw new Error(
+        "Revolut recurring setup requires its Checkout Widget consent flow"
+      )
     }
     const body: Record<string, unknown> = {
-      amount: assertMinorAmount(request.amountMinor),
+      amount: assertPositiveMinorAmount(request.amountMinor),
       currency: normalizePaymentCurrency(request.currency).toUpperCase(),
       description: request.description,
       capture_mode: request.captureMode === "MANUAL" ? "manual" : "automatic",
@@ -223,13 +313,31 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
     const order = requireObject(await this.request(context, "POST", "/orders", body, request.idempotencyKey), "Revolut")
     const result = orderResult(context, order)
     if (!result.requiresActionUrl) throw new Error("Revolut did not return a hosted checkout URL")
+    const useEmbedded = request.presentationPreference === "EMBEDDED_WEB"
+    const orderToken = optionalString(order.token)
+    if (useEmbedded && !orderToken) {
+      throw new Error("Revolut did not return an embedded checkout token")
+    }
     return {
       provider: "REVOLUT" as const,
       accountScopeId: context.account.accountScopeId,
       providerPaymentId: result.providerPaymentId,
       providerSessionId: result.providerPaymentId,
       status: result.status,
-      presentation: { kind: "HOSTED_REDIRECT" as const, url: result.requiresActionUrl },
+      presentation: useEmbedded
+        ? {
+            kind: "EMBEDDED_WEB" as const,
+            sdk: "REVOLUT" as const,
+            clientSecret: orderToken!,
+            publicKey: optionalRevolutPublicToken(context),
+            sessionId: result.providerPaymentId,
+            providerConfig: {
+              environment: context.account.environment,
+              currency: normalizePaymentCurrency(request.currency).toUpperCase(),
+            },
+            fallbackUrl: result.requiresActionUrl,
+          }
+        : { kind: "HOSTED_REDIRECT" as const, url: result.requiresActionUrl },
       expiresAt: null,
       rawReference: result.rawReference,
     }
@@ -240,7 +348,7 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
   }
 
   async capturePayment(context: ProviderExecutionContext, providerPaymentId: string, amountMinor: number | null, idempotencyKey: string) {
-    const raw = await this.request(context, "POST", `/orders/${encodeURIComponent(providerPaymentId)}/capture`, amountMinor === null ? {} : { amount: assertMinorAmount(amountMinor) }, idempotencyKey)
+    const raw = await this.request(context, "POST", `/orders/${encodeURIComponent(providerPaymentId)}/capture`, amountMinor === null ? {} : { amount: assertPositiveMinorAmount(amountMinor) }, idempotencyKey)
     return orderResult(context, raw)
   }
 
@@ -256,31 +364,127 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
     }
     const stored = parseStoredMethodReference(request.paymentMethodId)
     if (request.customerId && request.customerId !== stored.customerId) throw new Error("Revolut saved method customer mismatch")
-    const order = requireObject(await this.request(context, "POST", "/orders", {
-      amount: assertMinorAmount(request.amountMinor),
-      currency: normalizePaymentCurrency(request.currency).toUpperCase(),
-      description: request.description,
-      customer: { id: stored.customerId },
-      capture_mode: request.captureMode === "MANUAL" ? "manual" : "automatic",
-      merchant_order_data: { reference: request.localPaymentId },
-      metadata: request.metadata,
-    }, request.idempotencyKey), "Revolut")
+    let order: Record<string, unknown>
+    try {
+      order = requireObject(await this.request(context, "POST", "/orders", {
+        amount: assertPositiveMinorAmount(request.amountMinor),
+        currency: normalizePaymentCurrency(request.currency).toUpperCase(),
+        description: request.description,
+        customer: { id: stored.customerId },
+        capture_mode: request.captureMode === "MANUAL" ? "manual" : "automatic",
+        merchant_order_data: { reference: request.localPaymentId },
+        metadata: request.metadata,
+      }, request.idempotencyKey), "Revolut")
+    } catch (error) {
+      if (isDefinitivePaymentHttpFailure(error)) {
+        const code =
+          optionalString(error.payload?.code) ||
+          optionalString(error.payload?.error_code) ||
+          "PROVIDER_REQUEST_REJECTED"
+        const detail =
+          optionalString(error.payload?.message) ||
+          optionalString(error.payload?.error)
+        throw new DefinitiveProviderPaymentFailure(
+          "REVOLUT",
+          code,
+          detail || "Revolut rejected the recurring payment request.",
+          error.requestId
+        )
+      }
+      throw error
+    }
     const orderId = requiredString(order.id, "id", "Revolut")
-    await this.request(context, "POST", `/orders/${encodeURIComponent(orderId)}/payments`, {
-      saved_payment_method: { type: stored.type, id: stored.methodId, initiator: "merchant" },
-    }, `${request.idempotencyKey}:pay`)
+    try {
+      await this.request(context, "POST", `/orders/${encodeURIComponent(orderId)}/payments`, {
+        saved_payment_method: { type: stored.type, id: stored.methodId, initiator: "merchant" },
+      }, `${request.idempotencyKey}:pay`)
+    } catch {
+      // The order ID is already durable. Re-read that exact order so a lost or
+      // declined payment response cannot cause a blind retry. If this read also
+      // fails, its error propagates and the operation remains outcome-unknown.
+      return this.retrievePayment(context, orderId)
+    }
     return this.retrievePayment(context, orderId)
   }
 
   async createRefund(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createRefund"]>>[1]) {
+    const parent = await this.retrievePayment(context, request.providerPaymentId)
+    if (parent.status !== "SUCCEEDED") {
+      throw new Error("Revolut refunds require a completed payment order")
+    }
+    if (parent.currency !== normalizePaymentCurrency(request.currency)) {
+      throw new Error("Revolut refund currency does not match the payment")
+    }
+    const refundAttemptId = requireRevolutRefundAttemptId(request.metadata)
     const raw = await this.request(context, "POST", `/orders/${encodeURIComponent(request.providerPaymentId)}/refund`, {
-      amount: assertMinorAmount(request.amountMinor),
+      amount: assertPositiveMinorAmount(request.amountMinor),
       currency: normalizePaymentCurrency(request.currency).toUpperCase(),
       description: request.reason || undefined,
-      merchant_order_data: { reference: `${request.localPaymentId}:refund` },
+      merchant_order_data: { reference: refundAttemptId },
       metadata: request.metadata,
     }, request.idempotencyKey)
     return refundedOrderResult(context, raw)
+  }
+
+  async retrieveRefund(
+    context: ProviderExecutionContext,
+    request: Parameters<NonNullable<PaymentProviderAdapter["retrieveRefund"]>>[1]
+  ) {
+    const raw = requireObject(await this.request(
+      context,
+      "GET",
+      `/orders/${encodeURIComponent(request.providerRefundId)}`
+    ), "Revolut")
+    if (optionalString(raw.type)?.toLowerCase() !== "refund") {
+      throw new Error("Revolut refund lookup returned a non-refund order")
+    }
+    const result = refundedOrderResult(context, raw)
+    if (
+      result.providerRefundId !== request.providerRefundId ||
+      result.providerPaymentId !== request.providerPaymentId
+    ) {
+      throw new Error("Revolut refund belongs to a different payment")
+    }
+    return result
+  }
+
+  async listPaymentRefunds(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    identity?: Readonly<{ refundAttemptId: string; idempotencyKey: string | null }>
+  ) {
+    if (!identity) throw new Error("Revolut refund listing requires an exact local identity")
+    const refundAttemptId = requireRevolutRefundAttemptId({
+      refundAttemptId: identity.refundAttemptId,
+    })
+    const query = new URLSearchParams({
+      limit: "100",
+      merchant_order_data_reference: refundAttemptId,
+    })
+    const raw = requireObject(await this.request(
+      context,
+      "GET",
+      `/orders?${query}`
+    ), "Revolut")
+    const rows = Array.isArray(raw.orders) ? raw.orders : []
+    if (rows.length >= 100) {
+      throw new Error("Revolut exact refund listing exceeded the safety limit")
+    }
+    const results: ProviderRefundResult[] = []
+    for (const value of rows) {
+      const row = requireObject(value, "Revolut")
+      if (optionalString(row.type)?.toLowerCase() !== "refund") continue
+      const providerRefundId = requiredString(row.id, "id", "Revolut")
+      const result = await this.retrieveRefund(context, {
+        providerPaymentId,
+        providerRefundId,
+      })
+      if (result.rawReference?.refundAttemptId !== refundAttemptId) {
+        throw new Error("Revolut refund did not preserve the exact attempt reference")
+      }
+      results.push(result)
+    }
+    return results
   }
 
   async createCustomer(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createCustomer"]>>[1]) {
@@ -288,19 +492,129 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
       email: request.email,
       full_name: [request.firstName, request.lastName].filter(Boolean).join(" ") || undefined,
       phone: request.phone || undefined,
-      metadata: request.metadata,
     }, request.idempotencyKey), "Revolut")
     return { providerCustomerId: requiredString(raw.id, "id", "Revolut"), email: optionalString(raw.email) }
   }
 
+  async createPaymentMethodSetup(
+    context: ProviderExecutionContext,
+    request: Parameters<NonNullable<PaymentProviderAdapter["createPaymentMethodSetup"]>>[1]
+  ) {
+    assertStudioOwnedAccount(context)
+    const metadata = {
+      ...request.metadata,
+      localClientId: request.localClientId,
+      usage: request.usage,
+      consentVersion: String(request.consentVersion),
+      consentTextHash: request.consentTextHash,
+    }
+    const setupFingerprint = `setup_${createHash("sha256")
+      .update(fingerprintProviderSetupMetadata(metadata))
+      .digest("hex")}`
+    const order = requireObject(await this.request(context, "POST", "/orders", {
+      amount: 0,
+      currency: normalizePaymentCurrency(request.currency).toUpperCase(),
+      description: "Authorise recurring payment method",
+      customer: { id: request.providerCustomerId },
+      capture_mode: "automatic",
+      redirect_url: request.returnUrl,
+      merchant_order_data: { reference: setupFingerprint },
+      metadata: { ...metadata, setupFingerprint },
+    }, request.idempotencyKey), "Revolut")
+    const orderId = requiredString(order.id, "id", "Revolut")
+    const token = requiredString(order.token, "token", "Revolut")
+    if (optionalString(isRecord(order.merchant_order_data) ? order.merchant_order_data.reference : null) !== setupFingerprint) {
+      throw new Error("Revolut returned a different setup reference")
+    }
+    return {
+      providerSetupId: orderId,
+      status: "REQUIRES_ACTION" as const,
+      presentation: {
+        kind: "EMBEDDED_WEB" as const,
+        sdk: "REVOLUT" as const,
+        clientSecret: token,
+        publicKey: "not-required",
+        sessionId: orderId,
+        providerConfig: {
+          environment: context.account.environment,
+          setupFingerprint,
+          customerName: request.customerName || "",
+          customerEmail: request.customerEmail || "",
+        },
+      },
+    }
+  }
+
+  async retrievePaymentMethodSetup(
+    context: ProviderExecutionContext,
+    providerSetupId: string
+  ) {
+    const order = requireObject(
+      await this.request(context, "GET", `/orders/${encodeURIComponent(providerSetupId)}`),
+      "Revolut"
+    )
+    if (requiredString(order.id, "id", "Revolut") !== providerSetupId) {
+      throw new Error("Revolut returned a different setup order")
+    }
+    if (requiredMinorAmount(order.amount) !== 0) {
+      throw new Error("Revolut setup order unexpectedly contains a charge")
+    }
+    const customerId = isRecord(order.customer) ? optionalString(order.customer.id) : null
+    const metadata = isRecord(order.metadata) ? order.metadata : {}
+    const setupFingerprint = optionalString(metadata.setupFingerprint)
+    const merchantReference = isRecord(order.merchant_order_data)
+      ? optionalString(order.merchant_order_data.reference)
+      : null
+    if (!customerId || !setupFingerprint || merchantReference !== setupFingerprint) {
+      throw new Error("Revolut setup order is missing exact customer evidence")
+    }
+    const result = orderResult(context, order)
+    let paymentMethod: ProviderPaymentMethod | null = null
+    if (result.status === "SUCCEEDED") {
+      const paymentList = Array.isArray(order.payments) && order.payments.length
+        ? order.payments
+        : await this.request(
+            context,
+            "GET",
+            `/orders/${encodeURIComponent(providerSetupId)}/payments`
+          )
+      const payments = Array.isArray(paymentList) ? paymentList.filter(isRecord) : []
+      const latest = payments.at(-1)
+      const rawMethod = latest && isRecord(latest.payment_method) ? latest.payment_method : null
+      const methodId = optionalString(rawMethod?.id)
+      const methodType = optionalString(rawMethod?.type)
+      if (!methodId || !methodType) {
+        throw new Error("Revolut completed setup did not save a payment method")
+      }
+      const methods = await this.listPaymentMethods(context, customerId)
+      paymentMethod = methods.find(
+        (method) => method.providerPaymentMethodId === `${customerId}:${methodType}:${methodId}`
+      ) || null
+      if (!paymentMethod?.reusable) {
+        throw new Error("Revolut payment method is not authorised for merchant-initiated renewals")
+      }
+    }
+    return {
+      providerSetupId,
+      status: result.status,
+      providerCustomerId: customerId,
+      providerMandateId: result.status === "SUCCEEDED" ? providerSetupId : null,
+      usage: metadata.usage === "RECURRING" ? "RECURRING" as const : null,
+      paymentMethod,
+      metadata: Object.fromEntries(
+        Object.entries(metadata).filter((entry): entry is [string, string] => typeof entry[1] === "string")
+      ),
+    }
+  }
+
   async listPaymentMethods(context: ProviderExecutionContext, providerCustomerId: string): Promise<ProviderPaymentMethod[]> {
-    const raw = await this.request(context, "GET", `/customers/${encodeURIComponent(providerCustomerId)}/payment-methods`)
+    const raw = await this.request(context, "GET", `/customers/${encodeURIComponent(providerCustomerId)}/payment-methods?only_merchant=true`)
     const rows = Array.isArray(raw) ? raw : requireObject(raw, "Revolut").payment_methods
     if (!Array.isArray(rows)) throw new Error("Revolut returned an invalid payment method list")
     return rows.map((value) => {
       const method = requireObject(value, "Revolut")
       const id = requiredString(method.id, "payment method id", "Revolut")
-      const type = requiredString(method.type, "payment method type", "Revolut")
+      const type = requiredString(method.type, "payment method type", "Revolut").toLowerCase()
       return {
         providerPaymentMethodId: `${providerCustomerId}:${type}:${id}`,
         providerCustomerId,
@@ -309,7 +623,7 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
         last4: optionalString(method.last_four),
         expiryMonth: typeof method.expiry_month === "number" ? method.expiry_month : null,
         expiryYear: typeof method.expiry_year === "number" ? method.expiry_year : null,
-        reusable: method.saved_for === "merchant",
+        reusable: typeof method.saved_for === "string" && method.saved_for.toLowerCase() === "merchant",
         status: "ACTIVE" as const,
       }
     })
@@ -338,6 +652,32 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
     const orderId = optionalString(payload.order_id)
     const disputeId = optionalString(payload.dispute_id)
     const isDisputeEvent = eventType.startsWith("DISPUTE_")
+    const isOrderEvent = !isDisputeEvent &&
+      !eventType.startsWith("SUBSCRIPTION_") &&
+      !eventType.startsWith("PAYOUT_")
+    let canonicalOrder: Record<string, unknown> | null = null
+    if (isOrderEvent) {
+      if (!orderId) throw new Error("Revolut order webhook is missing its order id")
+      canonicalOrder = requireObject(await this.request(
+        context,
+        "GET",
+        `/orders/${encodeURIComponent(orderId)}`
+      ), "Revolut")
+      if (requiredString(canonicalOrder.id, "id", "Revolut") !== orderId) {
+        throw new Error("Revolut webhook order identity does not match")
+      }
+      const signedReference = optionalString(payload.merchant_order_ext_ref)
+      const canonicalMerchantData = canonicalOrder.merchant_order_data &&
+        typeof canonicalOrder.merchant_order_data === "object" &&
+        !Array.isArray(canonicalOrder.merchant_order_data)
+        ? canonicalOrder.merchant_order_data as Record<string, unknown>
+        : {}
+      const canonicalReference = optionalString(canonicalMerchantData.reference)
+      if (signedReference && canonicalReference && signedReference !== canonicalReference) {
+        throw new Error("Revolut webhook merchant reference does not match the order")
+      }
+    }
+    const canonicalOrderType = optionalString(canonicalOrder?.type)?.toLowerCase()
     const resourceType: ProviderWebhookEvent["resourceType"] = eventType.startsWith("SUBSCRIPTION_")
       ? "SUBSCRIPTION"
       : eventType.startsWith("PAYOUT_")
@@ -346,12 +686,17 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
           ? disputeId && disputeId !== orderId
             ? "DISPUTE"
             : "UNKNOWN"
-          : "PAYMENT"
+          : canonicalOrderType === "refund"
+            ? "REFUND"
+            : "PAYMENT"
+    const refund = resourceType === "REFUND" && canonicalOrder
+      ? refundedOrderResult(context, canonicalOrder)
+      : null
     const resourceId = resourceType === "DISPUTE"
       ? disputeId
       : resourceType === "UNKNOWN"
         ? null
-        : orderId || optionalString(payload.subscription_id) || optionalString(payload.payout_id)
+        : refund?.providerRefundId || orderId || optionalString(payload.subscription_id) || optionalString(payload.payout_id)
     const providerEventResourceId = isDisputeEvent
       ? disputeId || createHmac("sha256", secret).update(request.rawBody).digest("hex")
       : resourceId || "unknown"
@@ -363,12 +708,16 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
       providerCreatedAt: new Date(Number(timestamp)),
       resourceType,
       resourceId,
-      normalizedStatus: eventType,
+      normalizedStatus: refund?.status || eventType,
       payload: {
         event: eventType,
         disputeId,
         orderId,
         merchantReference: optionalString(payload.merchant_order_ext_ref),
+        refundAttemptId: refund?.rawReference?.refundAttemptId || null,
+        providerPaymentId: refund?.providerPaymentId || null,
+        amountMinor: refund?.amountMinor ?? null,
+        currency: refund?.currency || null,
       },
     }]
   }
@@ -376,10 +725,12 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
   async reconcile(context: ProviderExecutionContext, window: Parameters<NonNullable<PaymentProviderAdapter["reconcile"]>>[1]) {
     const query = new URLSearchParams({
       limit: String(Math.min(100, Math.max(1, window.limit || 100))),
-      from_created_date: window.from.toISOString(),
-      to_created_date: window.to.toISOString(),
+      from: window.from.toISOString(),
+      to: window.to.toISOString(),
     })
-    if (window.cursor) query.set("page_token", window.cursor)
+    if (window.cursor) {
+      throw new Error("Revolut order reconciliation does not expose a documented cursor")
+    }
     const raw = await this.request(context, "GET", `/orders?${query}`)
     const page = Array.isArray(raw) ? { orders: raw } : requireObject(raw, "Revolut")
     const rows = Array.isArray(page.orders) ? page.orders : []
@@ -390,6 +741,9 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
       if (typeof order.type === "string" && order.type.toLowerCase() === "refund") refunds.push(refundedOrderResult(context, order))
       else payments.push(orderResult(context, order))
     }
-    return { payments, refunds, nextCursor: optionalString(page.next_page_token) }
+    if (rows.length >= Math.min(100, Math.max(1, window.limit || 100))) {
+      throw new Error("Revolut order reconciliation reached its non-pageable result limit")
+    }
+    return { payments, refunds, nextCursor: null }
   }
 }

@@ -87,6 +87,7 @@ const accountLossInput = {
   planNextChargeAt: null,
   planCurrentIntervalEnd: periodEnd,
   oldAgreement: {
+    id: "agreement_lost",
     providerAccountId: "account_lost",
     billingMode: "CURRENT_SCHEDULED" as const,
     status: "BROKEN",
@@ -135,6 +136,83 @@ assert.deepEqual(planProviderPaymentRecoveryBoundary(expiringPackAccountLoss), {
   switchBoundary: "NEXT_ZERO_CREDIT_REFILL",
   preserveOldAgreement: true,
 }, "an expiring pack switches on its next zero-credit refill, not its later expiry")
+
+const exhaustedBoundary = new Date("2026-08-03T12:00:00.000Z")
+const exhaustedMembership = {
+  ...accountLossInput,
+  planStatus: "paused",
+  planAutoRenew: true,
+  planNextChargeAt: null,
+  planCurrentIntervalEnd: exhaustedBoundary,
+  oldAgreement: {
+    ...accountLossInput.oldAgreement,
+    id: "agreement_exhausted",
+    providerAccountId: "account_active",
+    status: "ACTIVE",
+    currentPeriodEnd: exhaustedBoundary,
+    metadata: null,
+  },
+  oldAccount: {
+    ...accountLossInput.oldAccount,
+    id: "account_active",
+    status: "ACTIVE",
+    acceptsNewPayments: true,
+    disabledAt: null,
+    metadata: null,
+  },
+  replacementAccountId: "account_active",
+  finalMembershipBillingAttempt: {
+    providerBillingAgreementId: "agreement_exhausted",
+    billingPeriodStart: exhaustedBoundary,
+    billingPeriodEnd: new Date("2026-08-10T12:00:00.000Z"),
+    attemptNumber: 4,
+    status: "FAILED",
+    retryDecision: "SUBSCRIPTION_PAUSED",
+    completedAt: new Date("2026-08-04T11:00:00.000Z"),
+    resolvedAt: null,
+  },
+}
+assert.deepEqual(planProviderPaymentRecoveryBoundary(exhaustedMembership), {
+  recoveryKind: "STANDARD",
+  oldAgreementAction: "SUPERSEDE_AT_BOUNDARY",
+  newAgreementAction: "ACTIVATE_AT_BOUNDARY",
+  effectiveAt: now,
+  switchBoundary: null,
+  preserveOldAgreement: false,
+}, "a safely exhausted membership may restart from now after a new card is verified")
+assert.equal(planProviderPaymentRecoveryBoundary({
+  ...exhaustedMembership,
+  planStatus: "manual_review",
+}), null, "manual-review memberships never bypass reconciliation")
+assert.equal(planProviderPaymentRecoveryBoundary({
+  ...exhaustedMembership,
+  finalMembershipBillingAttempt: {
+    ...exhaustedMembership.finalMembershipBillingAttempt,
+    retryDecision: "PROVIDER_OUTCOME_UNKNOWN",
+  },
+}), null, "an uncertain provider outcome never permits automatic restart")
+assert.equal(planProviderPaymentRecoveryBoundary({
+  ...exhaustedMembership,
+  finalMembershipBillingAttempt: {
+    ...exhaustedMembership.finalMembershipBillingAttempt,
+    providerBillingAgreementId: "agreement_other",
+  },
+}), null, "retry exhaustion must belong to the exact old billing agreement")
+assert.deepEqual(planProviderPaymentRecoveryBoundary({
+  ...exhaustedMembership,
+  finalMembershipBillingAttempt: {
+    ...exhaustedMembership.finalMembershipBillingAttempt,
+    status: "SKIPPED",
+    attemptNumber: 3,
+  },
+}), {
+  recoveryKind: "STANDARD",
+  oldAgreementAction: "SUPERSEDE_AT_BOUNDARY",
+  newAgreementAction: "ACTIVATE_AT_BOUNDARY",
+  effectiveAt: now,
+  switchBoundary: null,
+  preserveOldAgreement: false,
+}, "an exhausted final retry window has the same safe recovery path")
 assert.deepEqual(
   planProviderPaymentRecoveryBoundary({
     ...expiringPackAccountLoss,
@@ -413,11 +491,12 @@ assert.match(
 )
 assert.match(
   recoverySource,
-  /providerBillingAgreement\.create[\s\S]*status: "ACTIVE"[\s\S]*effectiveFrom: boundary[\s\S]*providerBillingAgreement\.update[\s\S]*status: "SUPERSEDED"/
+  /replacementAgreementId = randomUUID\(\)[\s\S]*providerBillingAgreement\.update[\s\S]*status: "SUPERSEDED"[\s\S]*providerBillingAgreement\.create[\s\S]*id: replacementAgreementId[\s\S]*status: "ACTIVE"[\s\S]*effectiveFrom: boundary/,
+  "the old authority is retired before the replacement meets the one-active-agreement constraint"
 )
 assert.match(
   recoverySource,
-  /providerBillingAgreement\.create[\s\S]*status: "SUPERSEDED"[\s\S]*originalStatus: oldAgreement\.status[\s\S]*replacementAgreementId: agreement\.id[\s\S]*auditLineagePreserved: true[\s\S]*chargingAuthorityTerminalized: true/,
+  /providerBillingAgreement\.update[\s\S]*status: "SUPERSEDED"[\s\S]*originalStatus: oldAgreement\.status[\s\S]*replacementAgreementId[\s\S]*auditLineagePreserved: true[\s\S]*chargingAuthorityTerminalized: true/,
   "account-loss recovery preserves source audit lineage while terminalizing its authority"
 )
 assert.match(
@@ -497,6 +576,40 @@ const accountSource = readFileSync(
 assert.match(accountSource, /PROVIDER_RECURRING_CONSENT_TEXT/)
 assert.match(accountSource, /does not copy the old card and it does not charge you today/)
 assert.match(accountSource, /billingOwner", "provider-neutral"/)
+assert.match(
+  recoverySource,
+  /customerName: \[plan\.client\.firstName, plan\.client\.lastName\][\s\S]*customerEmail: plan\.client\.email/,
+  "provider setup must prefill the authenticated client's own name and email"
+)
+assert.match(accountSource, /Name on card[\s\S]*Billing country code[\s\S]*Billing postcode[\s\S]*Billing city[\s\S]*Billing street/)
+assert.match(
+  accountSource,
+  /savePaymentMethodFor: "merchant"[\s\S]*name: normalizedName[\s\S]*email: normalizedEmail[\s\S]*billingAddress:/,
+  "Revolut recurring setup must submit its production-required customer and billing data"
+)
+assert.match(
+  accountSource,
+  /intent: "STORE"[\s\S]*customerInitiated: true[\s\S]*billingContact:[\s\S]*givenName[\s\S]*email: squareCustomerEmail/,
+  "Square recurring setup must provide buyer identity data to its SCA-aware tokenization flow"
+)
+const squareSetupSource = accountSource.match(
+  /function SquarePaymentMethodSetup[\s\S]*?function RevolutPaymentMethodSetup/
+)?.[0] || ""
+assert.doesNotMatch(
+  squareSetupSource,
+  /currencyCode:/,
+  "Square STORE tokenization must not send charge-only currency fields"
+)
+assert.match(
+  squareSetupSource,
+  /countryCode: billingAddress\.countryCode[\s\S]*postalCode: billingAddress\.postalCode[\s\S]*city: billingAddress\.city[\s\S]*addressLines: \[billingAddress\.street/,
+  "Square recurring setup must send the customer-entered billing address used for stored-card verification"
+)
+assert.match(
+  squareSetupSource,
+  /disabled=\{!ready \|\| !billingAddressIsValid \|\| submitting\}/,
+  "Square must not submit stored-card verification with an incomplete billing address"
+)
 
 const sql = readFileSync(
   join(process.cwd(), "prisma/sql/add_provider_agnostic_payments.sql"),

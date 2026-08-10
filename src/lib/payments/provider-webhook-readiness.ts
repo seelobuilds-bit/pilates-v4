@@ -54,6 +54,12 @@ export function providerCredentialHasRequiredWebhookSecret(input: {
   provider: PaymentProviderName
   secrets: Readonly<Record<string, string>>
 }) {
+  if (input.provider === "PAYPAL") {
+    return (
+      typeof input.secrets.webhookId === "string" &&
+      input.secrets.webhookId.trim().length > 0
+    )
+  }
   if (input.provider === "PAYPAL_BRAINTREE") {
     return (
       typeof input.secrets.publicKey === "string" &&

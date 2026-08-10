@@ -15,22 +15,68 @@ const fulfillment = readFileSync(
   "utf8"
 )
 
+assert.match(source, /eventIds\?: string\[\]/)
+assert.match(source, /eventIds \? \{ id: \{ in: eventIds \} \} : \{\}/)
+assert.match(cron, /getAll\("eventId"\)/)
+assert.match(cron, /requestedEventIds\.length > 25/)
+assert.match(cron, /eventIds: requestedEventIds\.length > 0/)
+assert.match(cron, /Math\.min\(5, requested\)/)
+assert.match(
+  cron,
+  /if \(requestedEventIds\.length > 0\) \{[\s\S]*targeted: true[\s\S]*webhooks[\s\S]*ranAt/,
+  "targeted recovery must not continue into unrelated global reconciliation work"
+)
+
 assert.match(source, /FOR UPDATE/)
 assert.match(source, /canClaimProviderWebhookEvent/)
 assert.match(source, /providerAccountId: event\.providerAccount\.id/)
 assert.match(source, /providerPaymentResultIdentityMatches\(candidate, result\)/)
 assert.match(source, /providerPaymentResultHasExactReference\(candidate, result\)/)
+assert.match(source, /credentialVersionId: operation\.credentialVersionId/)
+assert.match(source, /completeApprovedProviderCheckout/)
 assert.match(source, /providerWebhookPaymentReferenceAliases/)
 assert.match(source, /providerResourceId: \{ in: signedProviderReferences \}/)
 assert.match(source, /providerTransactionId: \{ in: signedProviderReferences \}/)
 assert.match(source, /resourcePayment\.id !== hintedPaymentId/)
 assert.match(source, /signedResourceMatchesPinnedPayment/)
+assert.match(
+  source,
+  /operation\.status === "SUCCEEDED"[\s\S]*signedResourceMatchesPinnedPayment[\s\S]*payment\.status === "REFUNDED"[\s\S]*payment\.status === "PARTIALLY_REFUNDED"[\s\S]*return "PROCESSED" as const/,
+  "a payment update after a confirmed refund must not replay the original entitlement settlement"
+)
 assert.match(source, /recordProviderPaymentOperationOutcome/)
 assert.match(source, /settleTerminalProviderCheckout/)
 assert.match(source, /settleTerminalProviderCheckoutDurably/)
 assert.match(source, /PROVIDER_SETTLEMENT_RETRY_REQUIRED/)
 assert.match(source, /providerSettlementRetryAt/)
 assert.match(source, /settlePaymentWebhookOperationDurably\(terminal\)/)
+const paymentWebhookStart = source.indexOf("async function processPaymentWebhook")
+const paymentWebhookEnd = source.indexOf(
+  "async function processRefundWebhook",
+  paymentWebhookStart
+)
+assert.ok(paymentWebhookStart >= 0 && paymentWebhookEnd > paymentWebhookStart)
+const paymentWebhook = source.slice(paymentWebhookStart, paymentWebhookEnd)
+const firstIdentityCheck = paymentWebhook.indexOf(
+  "providerPaymentResultIdentityMatches(candidate, result)"
+)
+const approvedCompletion = paymentWebhook.indexOf(
+  "completeApprovedProviderCheckout"
+)
+const secondIdentityCheck = paymentWebhook.indexOf(
+  "providerPaymentResultIdentityMatches(candidate, result)",
+  firstIdentityCheck + 1
+)
+const outcomeWrite = paymentWebhook.indexOf(
+  "recordProviderPaymentOperationOutcome"
+)
+assert.ok(
+  firstIdentityCheck >= 0 &&
+    approvedCompletion > firstIdentityCheck &&
+    secondIdentityCheck > approvedCompletion &&
+    outcomeWrite > secondIdentityCheck,
+  "a signed approved checkout may complete only after its first exact identity check, and the completed result must be checked again before recording"
+)
 const durableSettlementStart = source.indexOf(
   "async function settlePaymentWebhookOperationDurably"
 )

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
-import { createHmac } from "node:crypto"
-import { AdyenPaymentProviderAdapter } from "../../src/lib/payments/adapters/adyen"
 import type { ProviderHttpClient, ProviderHttpResponse } from "../../src/lib/payments/adapters/http"
 import { SumUpPaymentProviderAdapter } from "../../src/lib/payments/adapters/sumup"
-import { WorldpayPaymentProviderAdapter } from "../../src/lib/payments/adapters/worldpay"
-import { getProviderCatalogEntry } from "../../src/lib/payments/provider-registry"
+import {
+  DefinitiveProviderPaymentFailure,
+  DefinitiveProviderRefundFailure,
+} from "../../src/lib/payments/provider-errors"
 import type { ProviderExecutionContext, ProviderPaymentRequest } from "../../src/lib/payments/provider-types"
 
 class JsonResponse implements ProviderHttpResponse {
@@ -21,7 +21,8 @@ class JsonResponse implements ProviderHttpResponse {
 function context(
   provider: ProviderExecutionContext["account"]["provider"],
   credentials: Record<string, string>,
-  externalMerchantAccountId: string
+  externalMerchantAccountId: string,
+  publicConfig?: Readonly<Record<string, unknown>>
 ): ProviderExecutionContext {
   return {
     account: {
@@ -33,6 +34,7 @@ function context(
       connectionType: "API_CREDENTIALS",
       credentialRef: "pcv1:memory:72cff2cc-a457-4aec-8873-005962daf6a1",
       credentialVersion: 1,
+      publicConfig,
       environment: "SANDBOX",
       studioId: "studio_1",
       locationId: "location_1",
@@ -56,80 +58,19 @@ const paymentRequest: ProviderPaymentRequest = {
   metadata: { localPaymentId: "payment_local_1" },
 }
 
-async function adyenTests() {
-  const calls: Array<{ url: string; method: string; headers: Record<string, string>; body?: Record<string, unknown> }> = []
-  const hmacKey = "44782DEF547AAA06C910C43932B1EB0C71FC68D9D0C057550C48EC2ACF6BA056"
-  const ctx = context("ADYEN", { apiKey: "adyen_api_key", webhookSecret: hmacKey }, "CurrentStudioECOM")
-  const http: ProviderHttpClient = async (url, init) => {
-    calls.push({ url, method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined })
-    if (url.endsWith("/v72/paymentMethods")) return new JsonResponse(200, { paymentMethods: [{ type: "scheme" }] })
-    if (url.endsWith("/v72/payments")) return new JsonResponse(200, {
-      pspReference: "881234567890", resultCode: "Authorised", merchantReference: "payment_local_1",
-      additionalData: { "recurring.recurringDetailReference": "stored_method_1", networkTxReference: "network_1" },
-    })
-    if (url.includes("/refunds")) return new JsonResponse(201, {
-      merchantAccount: "CurrentStudioECOM", pspReference: "refund_psp_1", status: "received",
-    })
-    if (url.includes("/storedPaymentMethods?") && init.method === "GET") return new JsonResponse(200, {
-      storedPaymentMethods: [{ id: "stored_method_1", type: "scheme", brand: "visa", lastFour: "1111", mandate: { status: "active" } }],
-    })
-    if (url.includes("/storedPaymentMethods/") && init.method === "DELETE") return new JsonResponse(204, undefined)
-    return new JsonResponse(404, {})
-  }
-  const adapter = new AdyenPaymentProviderAdapter(http)
-  assert.equal((await adapter.inspectAccount(ctx)).valid, true)
-  assert.equal(adapter.capabilities.has("HOSTED_CHECKOUT"), false)
-  assert.equal("createCheckoutSession" in adapter, false)
-  assert.equal(getProviderCatalogEntry("ADYEN").hostedCheckoutFallback, false)
-
-  const charged = await adapter.chargeSavedPaymentMethod(ctx, paymentRequest)
-  assert.equal(charged.status, "SUCCEEDED")
-  const chargeCall = calls.find((call) => call.url.endsWith("/payments"))!
-  assert.equal((chargeCall.body?.paymentMethod as { storedPaymentMethodId: string }).storedPaymentMethodId, "stored_method_1")
-  assert.equal(chargeCall.body?.shopperInteraction, "ContAuth")
-  assert.equal(chargeCall.body?.recurringProcessingModel, "Subscription")
-
-  const refund = await adapter.createRefund(ctx, {
-    localPaymentId: "payment_local_1", providerPaymentId: "881234567890", amountMinor: 500,
-    currency: "EUR", idempotencyKey: "refund:adyen:1", metadata: {},
-  })
-  assert.equal(refund.providerRefundId, "refund_psp_1")
-  const methods = await adapter.listPaymentMethods(ctx, "client_current_1")
-  assert.equal(methods[0].last4, "1111")
-  await adapter.deletePaymentMethod(ctx, methods[0].providerPaymentMethodId)
-
-  const item: Record<string, unknown> = {
-    pspReference: "881234567890",
-    originalReference: "",
-    merchantAccountCode: "CurrentStudioECOM",
-    merchantReference: "payment_local_1",
-    amount: { value: 2599, currency: "EUR" },
-    eventCode: "AUTHORISATION",
-    eventDate: "2026-08-04T12:00:00Z",
-    success: "true",
-    additionalData: {},
-  }
-  const signed = ["881234567890", "", "CurrentStudioECOM", "payment_local_1", "2599", "EUR", "AUTHORISATION", "true"].join(":")
-  ;(item.additionalData as Record<string, unknown>).hmacSignature = createHmac("sha256", Buffer.from(hmacKey, "hex"))
-    .update(signed).digest("base64")
-  const rawBody = JSON.stringify({ live: "false", notificationItems: [{ NotificationRequestItem: item }] })
-  const events = await adapter.verifyAndNormalizeWebhook(ctx, { rawBody, headers: {} })
-  assert.equal(events[0].resourceId, "881234567890")
-  assert.equal(events[0].normalizedStatus, "SUCCEEDED")
-  await assert.rejects(() => adapter.verifyAndNormalizeWebhook(ctx, {
-    rawBody: rawBody.replace("payment_local_1", "tampered"), headers: {},
-  }), /signature is invalid/)
-
-  const liveContext = { ...ctx, account: { ...ctx.account, environment: "LIVE" as const } }
-  await assert.rejects(
-    () => adapter.chargeSavedPaymentMethod(liveContext, paymentRequest),
-    /liveEndpointPrefix/
-  )
-}
-
 async function sumupTests() {
-  const calls: Array<{ url: string; method: string; body?: Record<string, unknown> }> = []
-  const ctx = context("SUMUP", { apiKey: "sumup_api_key" }, "MH4H92C7")
+  const calls: Array<{ url: string; method: string; authorization?: string; body?: Record<string, unknown> }> = []
+  const ctx = context(
+    "SUMUP",
+    { apiKey: "sumup_studio_api_key" },
+    "MH4H92C7",
+    {
+      recurringPaymentsCertified: false,
+      merchantCountry: "IE",
+      googlePayMerchantId: "123456789012345678",
+      googlePayMerchantName: "Test Pilates Studio",
+    }
+  )
   const checkout = {
     checkout_reference: "current:payment:1", amount: 25.99, currency: "EUR", merchant_code: "MH4H92C7",
     id: "checkout_1", status: "PENDING", date: "2026-08-04T12:00:00Z",
@@ -147,37 +88,156 @@ async function sumupTests() {
     merchant_code: "MH4H92C7", payment_type: "ECOM",
   }
   let createCount = 0
+  let refundPosted = false
+  let refundPostCount = 0
+  let refundObservationReads = 0
+  let instrumentActive = true
+  let setupCreateCount = 0
+  let setupFingerprint = ""
+  const createdCheckouts = new Map<string, Record<string, unknown>>()
   const http: ProviderHttpClient = async (url, init) => {
-    calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : undefined })
-    if (url.endsWith("/v0.1/merchants/MH4H92C7")) return new JsonResponse(200, {
-      merchant_code: "MH4H92C7", default_currency: "EUR", company: { name: "SumUp Studio", address: { country: "IE" } },
+    const headers = init.headers as Record<string, string>
+    calls.push({ url, method: init.method, authorization: headers.Authorization, body: init.body ? JSON.parse(init.body) : undefined })
+    if (url.endsWith("/v1/merchants/MH4H92C7")) return new JsonResponse(200, {
+      merchant_code: "MH4H92C7", default_currency: "EUR", sandbox: true,
+      company: { name: "SumUp Studio", address: { country: "IE" } },
     })
+    if (url.includes("/v0.1/checkouts?checkout_reference=") && init.method === "GET") {
+      const reference = new URL(url).searchParams.get("checkout_reference") || ""
+      const existing = createdCheckouts.get(reference)
+      return new JsonResponse(200, existing ? [existing] : [])
+    }
     if (url.endsWith("/v0.1/checkouts") && init.method === "POST") {
+      const body = init.body ? JSON.parse(init.body) : {}
+      if (body.purpose === "SETUP_RECURRING_PAYMENT") {
+        setupCreateCount += 1
+        setupFingerprint = body.checkout_reference
+        const created = {
+          id: "checkout_setup", checkout_reference: setupFingerprint, status: "PENDING",
+          amount: 1, currency: "EUR", merchant_code: "MH4H92C7",
+          customer_id: "client_current_1", purpose: "SETUP_RECURRING_PAYMENT",
+        }
+        createdCheckouts.set(body.checkout_reference, created)
+        return new JsonResponse(201, created)
+      }
       createCount += 1
-      return new JsonResponse(201, createCount === 1 ? checkout : { ...checkout, id: "checkout_2", hosted_checkout_url: undefined })
+      const created = createCount === 1
+        ? checkout
+        : { ...checkout, id: "checkout_2", hosted_checkout_url: undefined }
+      createdCheckouts.set(body.checkout_reference, { ...created, purpose: "CHECKOUT" })
+      return new JsonResponse(201, created)
     }
     if (url.endsWith("/v0.1/checkouts/checkout_2") && init.method === "PUT") return new JsonResponse(200, { ...processed, id: "checkout_2" })
     if (url.endsWith("/v0.1/checkouts/checkout_1") && init.method === "GET") return new JsonResponse(200, processed)
-    if (url.includes("/payments/transaction_1/refunds")) return new JsonResponse(202, {})
+    if (url.endsWith("/v0.1/checkouts/checkout_setup") && init.method === "GET") return new JsonResponse(200, {
+      ...processed,
+      id: "checkout_setup",
+      checkout_reference: setupFingerprint,
+      amount: 1,
+      merchant_code: "MH4H92C7",
+      customer_id: "client_current_1",
+      purpose: "SETUP_RECURRING_PAYMENT",
+    })
+    if (url.endsWith("/v0.1/me/refund/transaction_1") && init.method === "POST") {
+      refundPosted = true
+      refundPostCount += 1
+      return new JsonResponse(204, undefined)
+    }
     if (url.endsWith("/v0.1/customers") && init.method === "POST") return new JsonResponse(201, {
       customer_id: "client_current_1", personal_details: { email: "member@test.ie" },
     })
     if (url.endsWith("/payment-instruments") && init.method === "GET") return new JsonResponse(200, [{
-      token: "token_1", card: { type: "VISA", last_4_digits: "1111" }, mandate: { status: "active", merchant_code: "MH4H92C7" },
+      token: "token_1", active: instrumentActive,
+      card: { type: "VISA", last_4_digits: "1111" }, mandate: { status: "active", merchant_code: "MH4H92C7" },
     }])
     if (url.includes("/payment-instruments/") && init.method === "DELETE") return new JsonResponse(204, undefined)
+    if (url.includes("/transactions?id=transaction_1")) return new JsonResponse(200, {
+      ...transaction,
+      transaction_events: refundPosted ? [{
+        id: "refund_event_1", event_type: "REFUND", status: "SUCCESSFUL", amount: 5,
+        timestamp: "2026-08-04T12:10:00Z",
+      }] : [],
+    })
+    if (url.includes("/transactions/history?") && url.includes("transaction_code=TXN1")) {
+      if (refundPosted) refundObservationReads += 1
+      return new JsonResponse(200, refundPosted && refundObservationReads > 1 ? [{
+        id: "refund_event_1", transaction_id: "transaction_1", transaction_code: "TXN1",
+        type: "REFUND", status: "REFUNDED", amount: 5, currency: "EUR",
+        timestamp: "2026-08-04T12:10:00Z",
+      }] : [])
+    }
     if (url.includes("/v2.1/merchants/MH4H92C7/transactions")) return new JsonResponse(200, [transaction])
-    return new JsonResponse(404, {})
+    throw new Error(`Unexpected SumUp request ${init.method} ${url}`)
   }
   const adapter = new SumUpPaymentProviderAdapter(http, () => "https://current.test")
   assert.equal("hostedCheckoutCanSavePaymentMethod" in adapter, false)
-  assert.equal((await adapter.inspectAccount(ctx)).merchantId, "MH4H92C7")
+  const approvalPendingHealth = await adapter.inspectAccount(ctx)
+  assert.equal(approvalPendingHealth.merchantId, "MH4H92C7")
+  assert.equal(approvalPendingHealth.capabilities.includes("PAYMENTS"), true)
+  assert.equal(approvalPendingHealth.capabilities.includes("FULL_REFUNDS"), true)
+  assert.equal(approvalPendingHealth.capabilities.includes("SAVED_PAYMENT_METHODS"), false)
+  assert.equal(approvalPendingHealth.capabilities.includes("OFF_SESSION_PAYMENTS"), false)
+  assert.match(approvalPendingHealth.problems.join(" "), /support approval.*off-session charge/i)
+  const recurringCertifiedHealth = await adapter.inspectAccount(
+    context(
+      "SUMUP",
+      { apiKey: "sumup_studio_api_key" },
+      "MH4H92C7",
+      { recurringPaymentsCertified: true }
+    )
+  )
+  assert.equal(recurringCertifiedHealth.capabilities.includes("SAVED_PAYMENT_METHODS"), true)
+  assert.equal(recurringCertifiedHealth.capabilities.includes("OFF_SESSION_PAYMENTS"), true)
+  assert.equal(recurringCertifiedHealth.problems.length, 0)
+  assert.equal(calls.at(-1)?.authorization, "Bearer sumup_studio_api_key")
+  assert.equal((await adapter.inspectAccount(
+    context("SUMUP", { accessToken: "sumup_merchant_user_access_token" }, "MH4H92C7")
+  )).merchantId, "MH4H92C7")
+  assert.equal(calls.at(-1)?.authorization, "Bearer sumup_merchant_user_access_token")
+  const wrongEnvironmentAdapter = new SumUpPaymentProviderAdapter(async () => new JsonResponse(200, {
+    merchant_code: "MH4H92C7", default_currency: "EUR", sandbox: false,
+  }))
+  await assert.rejects(
+    () => wrongEnvironmentAdapter.inspectAccount(ctx),
+    /does not match the configured Sandbox or Live environment/
+  )
   const hosted = await adapter.createCheckoutSession(ctx, paymentRequest)
   assert.equal(hosted.presentation.kind, "HOSTED_REDIRECT")
   const hostedCall = calls.find((call) => call.url.endsWith("/checkouts") && call.body?.hosted_checkout)!
   assert.deepEqual(hostedCall.body?.hosted_checkout, { enabled: true })
   assert.equal(hostedCall.body?.amount, 25.99)
   assert.equal(hostedCall.body?.return_url, "https://current.test/api/payments/webhooks/SUMUP/account_SUMUP")
+  const hostedRetry = await adapter.createCheckoutSession(ctx, paymentRequest)
+  assert.equal(hostedRetry.providerPaymentId, hosted.providerPaymentId)
+  assert.equal(createCount, 1, "SumUp checkout retries must reuse the unique checkout reference")
+  const embedded = await adapter.createCheckoutSession(ctx, {
+    ...paymentRequest,
+    presentationPreference: "EMBEDDED_WEB",
+  })
+  assert.equal(embedded.providerPaymentId, hosted.providerPaymentId)
+  assert.equal(embedded.presentation.kind, "EMBEDDED_WEB")
+  assert.equal(
+    embedded.presentation.kind === "EMBEDDED_WEB" ? embedded.presentation.sdk : null,
+    "SUMUP"
+  )
+  assert.equal(
+    embedded.presentation.kind === "EMBEDDED_WEB" ? embedded.presentation.sessionId : null,
+    "checkout_1"
+  )
+  assert.deepEqual(
+    embedded.presentation.kind === "EMBEDDED_WEB"
+      ? embedded.presentation.providerConfig
+      : null,
+    {
+      currency: "EUR",
+      amountMinor: 2599,
+      environment: "SANDBOX",
+      merchantCountry: "IE",
+      googlePayMerchantId: "123456789012345678",
+      googlePayMerchantName: "Test Pilates Studio",
+    }
+  )
+  assert.equal(createCount, 1, "switching the same SumUp checkout to its widget must not create a second charge")
   await assert.rejects(
     () => adapter.createCheckoutSession(ctx, {
       ...paymentRequest,
@@ -194,17 +254,165 @@ async function sumupTests() {
   assert.equal(customer.providerCustomerId, "client_current_1")
   const methods = await adapter.listPaymentMethods(ctx, "client_current_1")
   assert.equal(methods[0].last4, "1111")
-  const charged = await adapter.chargeSavedPaymentMethod(ctx, { ...paymentRequest, paymentMethodId: methods[0].providerPaymentMethodId })
+  instrumentActive = false
+  const disabledMethods = await adapter.listPaymentMethods(ctx, "client_current_1")
+  assert.equal(disabledMethods[0].reusable, false)
+  assert.equal(disabledMethods[0].status, "INACTIVE")
+  instrumentActive = true
+  const charged = await adapter.chargeSavedPaymentMethod(ctx, {
+    ...paymentRequest,
+    localPaymentId: "payment_local_saved_1",
+    idempotencyKey: "current:payment:saved:1",
+    paymentMethodId: methods[0].providerPaymentMethodId,
+  })
   assert.equal(charged.providerChargeId, "transaction_1")
   const processCall = calls.find((call) => call.method === "PUT")!
   assert.equal(processCall.body?.token, "token_1")
+  const recoveredDeclineAdapter = new SumUpPaymentProviderAdapter(async (url, init) => {
+    if (url.includes("/v0.1/checkouts?checkout_reference=") && init.method === "GET") {
+      return new JsonResponse(200, [])
+    }
+    if (url.endsWith("/v0.1/checkouts") && init.method === "POST") {
+      return new JsonResponse(201, {
+        ...checkout,
+        id: "checkout_recovered_decline",
+        checkout_reference: "current:payment:sumup:declined",
+      })
+    }
+    if (url.endsWith("/v0.1/checkouts/checkout_recovered_decline") && init.method === "PUT") {
+      return new JsonResponse(402, {
+        error_code: "INSUFFICIENT_FUNDS",
+        message: "The card has insufficient funds.",
+      })
+    }
+    if (url.endsWith("/v0.1/checkouts/checkout_recovered_decline") && init.method === "GET") {
+      return new JsonResponse(200, {
+        ...checkout,
+        id: "checkout_recovered_decline",
+        checkout_reference: "current:payment:sumup:declined",
+        status: "FAILED",
+        failure_code: "INSUFFICIENT_FUNDS",
+        failure_message: "The card has insufficient funds.",
+      })
+    }
+    throw new Error(`Unexpected SumUp recovery request ${init.method} ${url}`)
+  }, () => "https://current.test", [])
+  const recoveredDecline = await recoveredDeclineAdapter.chargeSavedPaymentMethod(ctx, {
+    ...paymentRequest,
+    localPaymentId: "payment_local_sumup_declined",
+    idempotencyKey: "current:payment:sumup:declined",
+    paymentMethodId: methods[0].providerPaymentMethodId,
+  })
+  assert.equal(recoveredDecline.status, "FAILED")
+  assert.equal(recoveredDecline.failureCode, "INSUFFICIENT_FUNDS")
+  const rejectedBeforeCheckoutAdapter = new SumUpPaymentProviderAdapter(async (url, init) => {
+    if (url.includes("/v0.1/checkouts?checkout_reference=") && init.method === "GET") {
+      return new JsonResponse(200, [])
+    }
+    if (url.endsWith("/v0.1/checkouts") && init.method === "POST") {
+      return new JsonResponse(422, {
+        error_code: "INVALID_CARD",
+        message: "The saved card cannot be used.",
+      })
+    }
+    throw new Error(`Unexpected rejected SumUp request ${init.method} ${url}`)
+  }, () => "https://current.test")
+  await assert.rejects(
+    () => rejectedBeforeCheckoutAdapter.chargeSavedPaymentMethod(ctx, {
+      ...paymentRequest,
+      localPaymentId: "payment_local_sumup_rejected",
+      idempotencyKey: "current:payment:sumup:rejected",
+      paymentMethodId: methods[0].providerPaymentMethodId,
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof DefinitiveProviderPaymentFailure)
+      assert.equal(error.failureCode, "INVALID_CARD")
+      return true
+    }
+  )
   await adapter.deletePaymentMethod(ctx, methods[0].providerPaymentMethodId)
+
+  const setup = await adapter.createPaymentMethodSetup(ctx, {
+    localClientId: "client_current_1", providerCustomerId: "client_current_1",
+    currency: "EUR", usage: "RECURRING", returnUrl: "https://current.test/account",
+    idempotencyKey: "setup:sumup:1", consentVersion: 1,
+    consentTextHash: "a".repeat(64), metadata: { localClientId: "client_current_1" },
+  })
+  assert.equal(setup.providerSetupId, "checkout:checkout_setup")
+  assert.equal(setup.presentation?.kind, "EMBEDDED_WEB")
+  const retriedSetup = await adapter.createPaymentMethodSetup(ctx, {
+    localClientId: "client_current_1", providerCustomerId: "client_current_1",
+    currency: "EUR", usage: "RECURRING", returnUrl: "https://current.test/account",
+    idempotencyKey: "setup:sumup:1", consentVersion: 1,
+    consentTextHash: "a".repeat(64), metadata: { localClientId: "client_current_1" },
+  })
+  assert.equal(retriedSetup.providerSetupId, setup.providerSetupId)
+  assert.equal(setupCreateCount, 1, "SumUp recurring-setup retries must reuse the unique checkout reference")
+  const verifiedSetup = await adapter.retrievePaymentMethodSetup(ctx, setup.providerSetupId)
+  assert.equal(verifiedSetup.status, "SUCCEEDED")
+  assert.equal(verifiedSetup.providerMandateId, "token_1")
+  assert.equal(verifiedSetup.paymentMethod?.last4, "1111")
 
   const refund = await adapter.createRefund(ctx, {
     localPaymentId: "payment_local_1", providerPaymentId: "checkout:checkout_1", amountMinor: 500,
     currency: "EUR", idempotencyKey: "refund:sumup:1", metadata: {},
   })
-  assert.equal(refund.status, "PROCESSING")
+  assert.equal(refund.status, "SUCCEEDED")
+  assert.equal(refund.providerRefundId, "refund_event_1")
+  assert.equal(refundObservationReads, 2, "SumUp refunds must tolerate a briefly delayed transaction event")
+  const refundCall = calls.find((call) => call.url.endsWith("/v0.1/me/refund/transaction_1"))!
+  assert.deepEqual(refundCall.body, { amount: 5 })
+  assert.equal(
+    calls.some((call) => call.url.includes("/v1.0/merchants/") && call.url.includes("/payments/") && call.url.includes("/refunds")),
+    false,
+    "SumUp refunds must use the documented transaction refund endpoint; its merchant payment-refund endpoint can turn a partial request into a full refund"
+  )
+  assert.equal((await adapter.retrieveRefund(ctx, {
+    providerRefundId: refund.providerRefundId,
+    providerPaymentId: refund.providerPaymentId,
+  })).amountMinor, 500)
+  const listedRefunds = await adapter.listPaymentRefunds(ctx, refund.providerPaymentId)
+  assert.deepEqual(listedRefunds.map((item) => item.providerRefundId), ["refund_event_1"])
+  await assert.rejects(
+    () => adapter.createRefund(ctx, {
+      localPaymentId: "payment_local_1", providerPaymentId: "checkout:checkout_1", amountMinor: 500,
+      currency: "EUR", idempotencyKey: "refund:sumup:retry", metadata: {},
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof DefinitiveProviderRefundFailure)
+      assert.equal(error.failureCode, "EXTERNAL_REFUND_RECONCILIATION_REQUIRED")
+      assert.match(error.message, /matching SumUp refund already exists/)
+      return true
+    }
+  )
+  await assert.rejects(
+    () => adapter.createRefund(ctx, {
+      localPaymentId: "payment_local_1", providerPaymentId: "checkout:checkout_1", amountMinor: 400,
+      currency: "EUR", idempotencyKey: "refund:sumup:external-partial", metadata: {},
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof DefinitiveProviderRefundFailure)
+      assert.equal(error.failureCode, "EXTERNAL_REFUND_RECONCILIATION_REQUIRED")
+      assert.match(error.message, /provider-side refunds/)
+      return true
+    }
+  )
+  assert.equal(refundPostCount, 1, "an uncertain SumUp refund must never be blindly repeated")
+
+  const ambiguousAdapter = new SumUpPaymentProviderAdapter(async (url, init) => {
+    if (url.includes("/v0.1/checkouts?checkout_reference=") && init.method === "GET") {
+      return new JsonResponse(200, [])
+    }
+    if (url.endsWith("/v0.1/checkouts/checkout_1")) return new JsonResponse(200, processed)
+    if (url.endsWith("/v0.1/me/refund/transaction_1") && init.method === "POST") return new JsonResponse(204, undefined)
+    if (url.includes("/transactions?id=transaction_1")) return new JsonResponse(200, transaction)
+    if (url.includes("/transactions/history?") && url.includes("transaction_code=TXN1")) return new JsonResponse(200, [])
+    return new JsonResponse(404, {})
+  }, () => "https://current.test", [])
+  await assert.rejects(() => ambiguousAdapter.createRefund(ctx, {
+    localPaymentId: "payment_local_1", providerPaymentId: "checkout:checkout_1", amountMinor: 500,
+    currency: "EUR", idempotencyKey: "refund:sumup:ambiguous", metadata: {},
+  }), /outcome is unknown and requires manual reconciliation/)
   const webhook = await adapter.verifyAndNormalizeWebhook(ctx, {
     rawBody: JSON.stringify({ event_type: "CHECKOUT_STATUS_CHANGED", id: "checkout_1" }), headers: {},
   })
@@ -215,55 +423,10 @@ async function sumupTests() {
   assert.ok(calls.some((call) => call.url.includes("transactions/history") && call.url.includes("types%5B%5D=PAYMENT")))
 }
 
-async function worldpayTests() {
-  const calls: Array<{ url: string; method: string; body?: Record<string, unknown>; authorization: string }> = []
-  const ctx = context("WORLDPAY", { username: "wp_user", password: "wp_password" }, "Current Studio")
-  const recurringUrl = "https://try.access.worldpay.com/payments/authorizations/recurring/token_link_1"
-  const queryUrl = "https://try.access.worldpay.com/api/payments/query_link_1"
-  const refundUrl = "https://try.access.worldpay.com/api/payments/query_link_1/partialRefunds"
-  const http: ProviderHttpClient = async (url, init) => {
-    calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : undefined, authorization: init.headers.Authorization })
-    if (url.includes("current-account-validation")) return new JsonResponse(404, {})
-    if (url === recurringUrl) return new JsonResponse(201, {
-      outcome: "authorized", paymentId: "worldpay_payment_1", _links: { self: { href: queryUrl } },
-    })
-    if (url === queryUrl) return new JsonResponse(200, {
-      lastEvent: "Settled", _actions: { partiallyRefundPayment: { href: refundUrl, method: "POST" } },
-    })
-    if (url === refundUrl) return new JsonResponse(202, { outcome: "sentForRefund", paymentId: "worldpay_refund_1" })
-    return new JsonResponse(404, {})
-  }
-  const adapter = new WorldpayPaymentProviderAdapter(http)
-  assert.equal(getProviderCatalogEntry("WORLDPAY").credentialMode, "BASIC")
-  assert.equal((await adapter.inspectAccount(ctx)).valid, true)
-  assert.equal(adapter.capabilities.has("HOSTED_CHECKOUT"), false)
-  assert.equal(adapter.capabilities.has("WEBHOOKS"), false)
-
-  const charged = await adapter.chargeSavedPaymentMethod(ctx, { ...paymentRequest, paymentMethodId: recurringUrl })
-  assert.equal(charged.status, "SUCCEEDED")
-  const chargeCall = calls.find((call) => call.url === recurringUrl)!
-  assert.equal((chargeCall.body?.merchant as { entity: string }).entity, "Current Studio")
-  assert.equal((chargeCall.body?.instruction as { value: { amount: number } }).value.amount, 2599)
-  assert.ok(chargeCall.authorization.startsWith("Basic "))
-  assert.equal((await adapter.retrievePayment(ctx, charged.providerPaymentId)).status, "SUCCEEDED")
-
-  const refund = await adapter.createRefund(ctx, {
-    localPaymentId: "payment_local_1", providerPaymentId: charged.providerPaymentId, amountMinor: 500,
-    currency: "EUR", idempotencyKey: "refund:worldpay:1", metadata: {},
-  })
-  assert.equal(refund.providerRefundId, "worldpay_refund_1")
-  const refundCall = calls.find((call) => call.url === refundUrl)!
-  assert.equal((refundCall.body?.value as { amount: number }).amount, 500)
-  await assert.rejects(() => adapter.chargeSavedPaymentMethod(ctx, {
-    ...paymentRequest, paymentMethodId: "https://attacker.test/payments/authorizations/recurring/token",
-  }), /not allowed/)
-}
 
 async function main() {
-  await adyenTests()
   await sumupTests()
-  await worldpayTests()
-  console.log("Enterprise payment provider adapter logic passed")
+  console.log("SumUp payment provider adapter logic passed")
 }
 
 void main()

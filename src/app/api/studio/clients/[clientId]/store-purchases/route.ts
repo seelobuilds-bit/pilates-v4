@@ -13,6 +13,7 @@ import {
   getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntimeForRoute,
+  isBackupStripeRequestedForStudio,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
@@ -491,6 +492,8 @@ export async function POST(
         requiredPurpose:
           collectionMethod === "CARD_ON_FILE" ? "OFF_SESSION" : "CARD_PRESENT",
         preferredCurrency: access.studio.stripeCurrency || "usd",
+        emergencyBackupRequested:
+          isBackupStripeRequestedForStudio(access.studio),
       })
     } catch (error) {
       if (error instanceof ProviderRouteCutoverError) {

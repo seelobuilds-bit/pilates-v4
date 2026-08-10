@@ -74,6 +74,7 @@ const PROVIDER_LABELS: Readonly<Record<PaymentProviderName, string>> = {
   REVOLUT: "Revolut",
   MOLLIE: "Mollie",
   SQUARE: "Square",
+  PAYPAL: "PayPal",
   PAYPAL_BRAINTREE: "PayPal Braintree",
   CHECKOUT_COM: "Checkout.com",
   ADYEN: "Adyen",

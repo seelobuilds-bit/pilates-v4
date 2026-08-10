@@ -15,7 +15,10 @@ const offSessionCapabilities = [
   "CUSTOMERS",
   "SAVED_PAYMENT_METHODS",
   "OFF_SESSION_PAYMENTS",
+  "FULL_REFUNDS",
+  "PARTIAL_REFUNDS",
   "WEBHOOKS",
+  "PAYMENT_RECONCILIATION",
 ] as const
 
 type DeepMutable<T> =

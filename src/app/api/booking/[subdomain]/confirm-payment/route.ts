@@ -163,6 +163,25 @@ export async function POST(
       )
     }
 
+    // Provider-neutral Stripe payments deliberately retain their Stripe IDs
+    // as compatibility/reporting fields. Those IDs must never make the row
+    // eligible for this legacy confirmation endpoint: settlement belongs to
+    // the pinned PaymentOperation and its studio credential/account.
+    if (
+      payment.provider ||
+      payment.providerAccountId ||
+      payment.providerTransactionId ||
+      payment.providerSessionId
+    ) {
+      return NextResponse.json(
+        {
+          error: "Use provider checkout confirmation for this payment.",
+          code: "PROVIDER_CHECKOUT_CONFIRMATION_REQUIRED",
+        },
+        { status: 409 }
+      )
+    }
+
     const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId
     if (!accountScopeId) {
       return NextResponse.json({ error: "Payment account not found" }, { status: 400 })

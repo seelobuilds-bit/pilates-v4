@@ -19,6 +19,7 @@ import {
 } from "./provider-recurring-billing-service"
 import { parsePersistedRecurringConsent } from "./provider-recurring-checkout"
 import { getPaymentProviderExecutionResolver } from "./provider-platform-runtime"
+import { markProviderInitialRecurringSetupRequired } from "./provider-initial-recurring-setup"
 import type { PaymentProviderName } from "./provider-types"
 
 export class ProviderBookingFinalizationError extends Error {
@@ -215,6 +216,8 @@ function jsonRecord(value: unknown) {
 
 const PROVIDER_BOOKING_RENEWAL_REVIEW_MESSAGE =
   "Your paid booking and credits are available, but automatic renewal could not be activated. The studio must review the payment method before future charges."
+const PROVIDER_BOOKING_RECURRING_SETUP_MESSAGE =
+  "Your paid booking and credits are available. Automatic renewal is off until you finish secure payment-method setup in your account."
 
 async function markProviderBookingRenewalActivationReview(input: {
   planId: string
@@ -485,6 +488,18 @@ export async function finalizeGenericBookingCheckout(operationId: string) {
           "The pending recurring plan terms changed before activation"
         )
       }
+      const currentPeriodStart =
+        plan.renewal.kind === "MEMBERSHIP"
+          ? new Date(plan.renewal.currentIntervalStart)
+          : plan.benefit
+            ? new Date(plan.benefit.startsAt)
+            : null
+      const currentPeriodEnd =
+        plan.renewal.kind === "MEMBERSHIP"
+          ? new Date(plan.renewal.currentIntervalEnd)
+          : plan.benefit?.expiresAt
+            ? new Date(plan.benefit.expiresAt)
+            : null
       let recurringAuthority: Awaited<
         ReturnType<typeof verifyAndPersistRecurringAuthority>
       > | null = null
@@ -498,32 +513,47 @@ export async function finalizeGenericBookingCheckout(operationId: string) {
           "[BOOKING] Paid booking settled but recurring authority could not be activated:",
           error
         )
-        await markProviderBookingRenewalActivationReview({
-          planId: localPlan.id,
-          paymentId: payment.id,
-          settlementPlanHash: payment.bookingSettlementPlanHash,
-          reviewReason: "AUTHORITY_UNAVAILABLE",
-        }).catch((reviewError) => {
-          console.error(
-            "[BOOKING] Failed to mark recurring plan for review:",
-            reviewError
-          )
-        })
+        const setupPaused = payment.providerCustomerRefId
+          ? await markProviderInitialRecurringSetupRequired({
+              studioId: payment.studioId,
+              clientId: payment.clientId,
+              planId: localPlan.id,
+              planKind: expectedKind,
+              paymentId: payment.id,
+              providerAccountId: operation.providerAccount.id,
+              providerCustomerId: payment.providerCustomerRefId,
+              settlementPlanHash: payment.bookingSettlementPlanHash,
+              settlementPlanHashKey: "bookingSettlementPlanHash",
+              identityKey: "providerBookingRenewalIdentity",
+              currentPeriodStart,
+              currentPeriodEnd,
+              reviewMessage: PROVIDER_BOOKING_RECURRING_SETUP_MESSAGE,
+            })
+              .then(() => true)
+              .catch((setupError) => {
+                console.error(
+                  "[BOOKING] Failed to preserve the separate recurring setup bridge:",
+                  setupError
+                )
+                return false
+              })
+          : false
+        if (!setupPaused) {
+          await markProviderBookingRenewalActivationReview({
+            planId: localPlan.id,
+            paymentId: payment.id,
+            settlementPlanHash: payment.bookingSettlementPlanHash,
+            reviewReason: "AUTHORITY_UNAVAILABLE",
+          }).catch((reviewError) => {
+            console.error(
+              "[BOOKING] Failed to mark recurring plan for review:",
+              reviewError
+            )
+          })
+        }
       }
 
       if (recurringAuthority) {
-        const currentPeriodStart =
-          plan.renewal.kind === "MEMBERSHIP"
-            ? new Date(plan.renewal.currentIntervalStart)
-            : plan.benefit
-              ? new Date(plan.benefit.startsAt)
-              : null
-        const currentPeriodEnd =
-          plan.renewal.kind === "MEMBERSHIP"
-            ? new Date(plan.renewal.currentIntervalEnd)
-            : plan.benefit?.expiresAt
-              ? new Date(plan.benefit.expiresAt)
-              : null
         try {
           const agreement = await createVerifiedProviderBillingAgreement({
             studioId: payment.studioId,

@@ -101,6 +101,24 @@ export async function POST(
         { status: 404 }
       )
     }
+    // A provider-neutral Stripe payment can also have a compatibility
+    // stripePaymentIntentId. It must settle only through checkoutId so the
+    // pinned operation, account, credential, plan hash and recurring authority
+    // are all verified together.
+    if (
+      payment.provider ||
+      payment.providerAccountId ||
+      payment.providerTransactionId ||
+      payment.providerSessionId
+    ) {
+      return NextResponse.json(
+        {
+          error: "Use provider checkout confirmation for this credit purchase.",
+          code: "PROVIDER_CHECKOUT_CONFIRMATION_REQUIRED",
+        },
+        { status: 409 }
+      )
+    }
     if (payment.stripePaymentIntentId !== paymentIntentId) {
       return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
     }

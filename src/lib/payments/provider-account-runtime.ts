@@ -1,15 +1,11 @@
 import type { PrismaClient } from "@prisma/client"
 import { db } from "@/lib/db"
-import { BraintreePaymentProviderAdapter } from "./adapters/braintree"
-import { CheckoutComPaymentProviderAdapter } from "./adapters/checkout-com"
-import { AdyenPaymentProviderAdapter } from "./adapters/adyen"
 import { MolliePaymentProviderAdapter } from "./adapters/mollie"
+import { PayPalPaymentProviderAdapter } from "./adapters/paypal"
 import { RevolutPaymentProviderAdapter } from "./adapters/revolut"
-import { RyftPaymentProviderAdapter } from "./adapters/ryft"
 import { SquarePaymentProviderAdapter } from "./adapters/square"
 import { StripePaymentProviderAdapter } from "./adapters/stripe"
 import { SumUpPaymentProviderAdapter } from "./adapters/sumup"
-import { WorldpayPaymentProviderAdapter } from "./adapters/worldpay"
 import {
   PaymentCredentialVaultError,
   PaymentProviderCredentialVault,
@@ -43,6 +39,10 @@ class UnavailableProviderCredentialVault implements ProviderCredentialVaultPort 
   }
 
   async rotate(): Promise<never> {
+    return this.unavailable()
+  }
+
+  async refreshOAuthCredentials(): Promise<never> {
     return this.unavailable()
   }
 
@@ -101,14 +101,10 @@ export function getPaymentProviderRegistry() {
   if (!runtimeRegistry) {
     runtimeRegistry = new PaymentProviderRegistry()
       .register(new StripePaymentProviderAdapter())
-      .register(new RyftPaymentProviderAdapter())
       .register(new RevolutPaymentProviderAdapter())
       .register(new MolliePaymentProviderAdapter())
       .register(new SquarePaymentProviderAdapter())
-      .register(new BraintreePaymentProviderAdapter())
-      .register(new CheckoutComPaymentProviderAdapter())
-      .register(new AdyenPaymentProviderAdapter())
-      .register(new WorldpayPaymentProviderAdapter())
+      .register(new PayPalPaymentProviderAdapter())
       .register(new SumUpPaymentProviderAdapter())
   }
   return runtimeRegistry

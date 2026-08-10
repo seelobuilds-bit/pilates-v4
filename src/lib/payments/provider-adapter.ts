@@ -45,6 +45,21 @@ export interface PaymentProviderAdapter {
    * may only vault cards through an embedded SDK).
    */
   readonly hostedCheckoutCanSavePaymentMethod?: true
+  /** The embedded on-session checkout can establish recurring authority. */
+  readonly embeddedCheckoutCanSavePaymentMethod?: true
+  /**
+   * The processor can idempotently finish an already-approved setup by using
+   * the immutable provider setup id as its own confirmation token. This is
+   * intentionally opt-in: background recovery must remain read-only for every
+   * adapter that cannot make that exact guarantee.
+   */
+  readonly paymentMethodSetupRecoveryToken?: "PROVIDER_SETUP_ID"
+  /**
+   * A signed webhook or other trusted server recovery may idempotently finish
+   * an already-approved checkout after its canonical amount, currency, account
+   * and provider reference have matched the pinned local operation.
+   */
+  readonly approvedCheckoutRecovery?: "IDEMPOTENT_COMPLETION"
   /**
    * Declares how an asynchronous refund reaches a verified terminal state.
    * Refund capabilities are ignored unless this observation path exists.
@@ -59,9 +74,44 @@ export interface PaymentProviderAdapter {
     request: ProviderPaymentRequest
   ): Promise<ProviderCheckoutSession>
 
+  /**
+   * Replace an embedded placeholder that has not created any provider payment
+   * with one provider-hosted payment. This is intentionally opt-in: adapters
+   * must prove that the embedded reference is only a local placeholder and
+   * reuse the checkout's existing idempotency identity.
+   */
+  replaceUntouchedEmbeddedCheckoutWithHosted?(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    request: ProviderPaymentRequest
+  ): Promise<ProviderCheckoutSession>
+
   retrievePayment?(
     context: ProviderExecutionContext,
     providerPaymentId: string
+  ): Promise<ProviderPaymentResult>
+
+  /**
+   * Complete a customer-approved hosted checkout when the processor requires a
+   * separate merchant-side capture after approval (for example PayPal Orders).
+   * General recovery stays read-only; a signed customer return or an adapter's
+   * explicit idempotent-completion contract may authorize this exact write.
+   */
+  completeCheckoutPayment?(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    idempotencyKey: string
+  ): Promise<ProviderPaymentResult>
+
+  /**
+   * Completes a two-stage embedded checkout using a one-time token generated
+   * by the provider's PCI iframe (for example Square or Mollie Components).
+   */
+  completeEmbeddedCheckout?(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    providerConfirmationToken: string,
+    request: ProviderPaymentRequest
   ): Promise<ProviderPaymentResult>
 
   capturePayment?(
@@ -97,6 +147,22 @@ export interface PaymentProviderAdapter {
     request: ProviderRefundRetrieveRequest
   ): Promise<ProviderRefundResult>
 
+  /**
+   * List refunds attached to one exact provider payment. This is the preferred
+   * recovery path when a refund create call may have succeeded but its response
+   * (and therefore the provider refund id) was lost. Implementations must make
+   * read-only calls and prove every returned refund belongs to this payment and
+   * the configured provider account/location.
+   */
+  listPaymentRefunds?(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    identity?: Readonly<{
+      refundAttemptId: string
+      idempotencyKey: string | null
+    }>
+  ): Promise<ProviderRefundResult[]>
+
   createCustomer?(
     context: ProviderExecutionContext,
     request: ProviderCustomerRequest
@@ -106,6 +172,18 @@ export interface PaymentProviderAdapter {
     context: ProviderExecutionContext,
     request: ProviderPaymentMethodSetupRequest
   ): Promise<ProviderPaymentMethodSetupResult>
+
+  /**
+   * Exchanges a short-lived, browser-generated confirmation token for a
+   * permanent provider-side payment method. Providers that perform the whole
+   * setup inside their own hosted flow omit this method.
+   */
+  completePaymentMethodSetup?(
+    context: ProviderExecutionContext,
+    providerSetupId: string,
+    providerConfirmationToken: string,
+    request: ProviderPaymentMethodSetupRequest
+  ): Promise<ProviderPaymentMethodSetupVerification>
 
   /**
    * Read the exact setup back from the provider. Omission is intentional for
@@ -165,6 +243,68 @@ export interface PaymentProviderAdapter {
   ): Promise<ProviderReconciliationPage>
 }
 
+export function paymentProviderSetupConfirmationToken(input: {
+  adapter: PaymentProviderAdapter
+  providerSetupId: string
+  providerConfirmationToken?: string | null
+}) {
+  if (input.providerConfirmationToken) return input.providerConfirmationToken
+  return input.adapter.paymentMethodSetupRecoveryToken === "PROVIDER_SETUP_ID"
+    ? input.providerSetupId
+    : null
+}
+
+export async function resolveProviderPaymentMethodSetup(input: {
+  adapter: PaymentProviderAdapter
+  context: ProviderExecutionContext
+  providerSetupId: string
+  providerConfirmationToken?: string | null
+  request: ProviderPaymentMethodSetupRequest
+}) {
+  const confirmationToken = paymentProviderSetupConfirmationToken(input)
+  if (input.adapter.completePaymentMethodSetup && confirmationToken) {
+    return input.adapter.completePaymentMethodSetup(
+      input.context,
+      input.providerSetupId,
+      confirmationToken,
+      input.request
+    )
+  }
+  if (!input.adapter.retrievePaymentMethodSetup) {
+    throw new Error("The payment provider cannot verify this saved-method setup")
+  }
+  return input.adapter.retrievePaymentMethodSetup(
+    input.context,
+    input.providerSetupId
+  )
+}
+
+export async function completeApprovedProviderCheckout(input: {
+  adapter: PaymentProviderAdapter
+  context: ProviderExecutionContext
+  providerPaymentId: string
+  idempotencyKey: string
+  result: ProviderPaymentResult
+  explicitCustomerReturn?: boolean
+}) {
+  const canComplete =
+    input.explicitCustomerReturn === true ||
+    input.adapter.approvedCheckoutRecovery === "IDEMPOTENT_COMPLETION"
+  if (
+    canComplete &&
+    input.result.status === "REQUIRES_ACTION" &&
+    input.result.rawReference?.completionReady === true &&
+    input.adapter.completeCheckoutPayment
+  ) {
+    return input.adapter.completeCheckoutPayment(
+      input.context,
+      input.providerPaymentId,
+      input.idempotencyKey
+    )
+  }
+  return input.result
+}
+
 export function paymentProviderAdapterCapabilityIsExecutable(
   adapter: PaymentProviderAdapter,
   capability: PaymentProviderCapability
@@ -188,6 +328,7 @@ export function paymentProviderAdapterCapabilityIsExecutable(
       return typeof adapter.createRefund === "function" &&
         (adapter.refundSettlementObservation === "RECONCILIATION"
           ? typeof adapter.retrieveRefund === "function" ||
+            typeof adapter.listPaymentRefunds === "function" ||
             typeof adapter.reconcile === "function"
           : adapter.refundSettlementObservation === "SIGNED_WEBHOOK"
             ? typeof adapter.verifyAndNormalizeWebhook === "function"

@@ -27,6 +27,11 @@ const operationReread = boundary.indexOf(
 )
 assert.ok(advisoryLock >= 0 && operationReread > advisoryLock)
 assert.match(boundary, /providerPaymentMethodAuthorityLockKey\(\{/)
+assert.match(
+  boundary,
+  /pg_advisory_xact_lock[\s\S]*lockAuthorityRows\(tx, input\)[\s\S]*const now = requestedNow \|\| new Date\(\)/,
+  "the authority clock must be observed only after all write-boundary locks are held"
+)
 
 for (const table of [
   "PaymentOperation",

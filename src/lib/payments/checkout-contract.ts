@@ -55,9 +55,12 @@ export type CheckoutPresentation =
   | HostedRedirectPresentation
   | {
       kind: "EMBEDDED_WEB"
-      url: string
-      allowedOrigin: string
-      fallback: HostedRedirectPresentation
+      sdk: "STRIPE" | "SUMUP" | "SQUARE" | "REVOLUT" | "MOLLIE" | "PAYPAL"
+      clientSecret: string
+      publicKey: string
+      sessionId: string
+      providerConfig?: Record<string, unknown>
+      fallback: HostedRedirectPresentation | null
     }
   | {
       kind: "NATIVE_STRIPE"
@@ -82,6 +85,7 @@ export type CheckoutEnvelope = {
   presentation: CheckoutPresentation | null
   statusUrl: string
   completeUrl: string
+  abandonUrl: string
   cancelUrl: string | null
 }
 
@@ -164,7 +168,7 @@ export function parseCheckoutClientCapabilities(value: unknown): Set<CheckoutCli
 export function selectCheckoutPresentation(input: {
   available: CheckoutPresentation
   capabilities: ReadonlySet<CheckoutClientCapability>
-}) {
+}): CheckoutPresentation {
   if (input.available.kind === "HOSTED_REDIRECT") return input.available
   if (
     input.available.kind === "EMBEDDED_WEB" &&
@@ -178,7 +182,7 @@ export function selectCheckoutPresentation(input: {
   ) {
     return input.available
   }
-  return input.available.fallback
+  return input.available.fallback || input.available
 }
 
 export function createCheckoutEnvelope(input: CheckoutEnvelope): CheckoutEnvelope {
@@ -193,6 +197,7 @@ export function createCheckoutEnvelope(input: CheckoutEnvelope): CheckoutEnvelop
   }
   parseHttpsUrl(input.statusUrl, "statusUrl")
   parseHttpsUrl(input.completeUrl, "completeUrl")
+  parseHttpsUrl(input.abandonUrl, "abandonUrl")
   if (input.cancelUrl) parseHttpsUrl(input.cancelUrl, "cancelUrl")
   if ((input.status === "SUCCEEDED" || input.status === "FAILED" || input.status === "CANCELED") && input.presentation) {
     throw new CheckoutContractError("Terminal checkout responses cannot request another presentation")
@@ -203,7 +208,7 @@ export function createCheckoutEnvelope(input: CheckoutEnvelope): CheckoutEnvelop
   return input
 }
 
-type CheckoutAccessAction = "PRESENT" | "STATUS" | "COMPLETE"
+type CheckoutAccessAction = "PRESENT" | "STATUS" | "COMPLETE" | "ABANDON"
 type CheckoutAccessClaims = {
   version: 1
   checkoutId: string

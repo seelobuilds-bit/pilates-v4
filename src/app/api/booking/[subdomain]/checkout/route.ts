@@ -16,6 +16,12 @@ import {
   isInstantWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
+import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
+import {
+  legacyStudioStripeInfrastructureRetiredResponse,
+  legacyStudioStripeInfrastructureEnabled,
+} from "@/lib/payments/legacy-studio-stripe-infrastructure"
 
 // POST - Create a checkout session for booking
 export async function POST(
@@ -23,6 +29,9 @@ export async function POST(
   { params }: { params: Promise<{ subdomain: string }> }
 ) {
   try {
+    if (!legacyStudioStripeInfrastructureEnabled()) {
+      return legacyStudioStripeInfrastructureRetiredResponse()
+    }
     const { subdomain } = await params
     const body = await request.json()
     const { classSessionId, clientEmail, clientFirstName, clientLastName, trackingCode } = body
@@ -96,6 +105,30 @@ export async function POST(
 
     if (!classSession) {
       return NextResponse.json({ error: "Class not found" }, { status: 404 })
+    }
+
+    // This endpoint is the historical Stripe Checkout path. Once any
+    // provider-neutral route exists for the selected location, it must not be
+    // possible to bypass the owner-selected account by calling this URL
+    // directly. The current booking flow will use the canonical provider
+    // checkout endpoint and will itself report a missing ON_SESSION route.
+    const providerRouteConfigured = await db.paymentRoute.findFirst({
+      where: {
+        studioId: studio.id,
+        locationId: classSession.location.id,
+        locationScopeKey: paymentLocationScopeKey(classSession.location.id),
+        environment: paymentProviderRuntimeEnvironment(),
+      },
+      select: { id: true },
+    })
+    if (providerRouteConfigured) {
+      return NextResponse.json(
+        {
+          error: "This location uses the secure provider checkout.",
+          code: "PROVIDER_CHECKOUT_REQUIRED",
+        },
+        { status: 409 }
+      )
     }
 
     if (new Date(classSession.startTime) < new Date()) {

@@ -2,9 +2,16 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
+import {
+  legacyStudioStripeInfrastructureEnabled,
+  legacyStudioStripeInfrastructureRetiredResponse,
+} from "@/lib/payments/legacy-studio-stripe-infrastructure"
 
 // POST - Create an account session for embedded components
 export async function POST(request: NextRequest) {
+  if (!legacyStudioStripeInfrastructureEnabled()) {
+    return legacyStudioStripeInfrastructureRetiredResponse()
+  }
   try {
     if (!isStripeConfigured()) {
       return NextResponse.json({ 

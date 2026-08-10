@@ -134,6 +134,19 @@ assert.deepEqual(
   { useProviderLayer: true, currency: "gbp" },
   "an exact authoritative currency deterministically selects its matching route"
 )
+assert.deepEqual(
+  providerRouteCutoverDecision({
+    configuredRoutes: [
+      { purpose: "ON_SESSION", currency: "eur" },
+      { purpose: "OFF_SESSION", currency: "eur" },
+    ],
+    requiredPurpose: "ON_SESSION",
+    preferredCurrency: "eur",
+    emergencyBackupRequested: true,
+  }),
+  { useProviderLayer: false, currency: "eur" },
+  "the HQ emergency rail must override configured routes for new attempts"
+)
 assert.throws(
   () =>
     providerRouteCutoverDecision({
@@ -170,6 +183,10 @@ assert.doesNotMatch(
   "a public caller must not select a merchant account by submitting any active studio location ID"
 )
 assert.match(publicStoreRoute, /requiredPurpose: "ON_SESSION"/)
+assert.match(
+  publicStoreRoute,
+  /emergencyBackupRequested: isBackupStripeRequestedForStudio\(studio\)/
+)
 assert.match(publicStoreRoute, /getProviderCheckoutService\(\)\.start/)
 assert.match(publicStoreRoute, /purpose: "STORE_ORDER"/)
 assert.match(publicStoreRoute, /providerStoreOrderPlanHash: planHash/)
@@ -188,12 +205,14 @@ assert.match(staffStoreRoute, /chargeProviderSavedPaymentMethod/)
 assert.match(staffStoreRoute, /purpose: "STORE_ORDER"/)
 assert.match(staffStoreRoute, /settleGenericStoreCheckout/)
 assert.match(staffStoreRoute, /locations,/)
+assert.match(staffStoreRoute, /emergencyBackupRequested:/)
 
 const manualRoute = read("src/app/api/studio/stripe/charge/route.ts")
 assert.match(manualRoute, /requiredPurpose: mode === "CARD_ON_FILE" \? "OFF_SESSION" : "CARD_PRESENT"/)
 assert.match(manualRoute, /purpose: "MANUAL_CUSTOMER_ACTION"/)
 assert.match(manualRoute, /chargeProviderSavedPaymentMethod/)
 assert.match(manualRoute, /PROVIDER_CARD_PRESENT_HANDOFF_REQUIRED/)
+assert.match(manualRoute, /emergencyBackupRequested:/)
 
 const savedMethodService = read("src/lib/payments/provider-saved-method-charge-service.ts")
 assert.match(savedMethodService, /usage: "UNSCHEDULED"/)
@@ -255,19 +274,16 @@ assert.match(manualPaymentsPage, /fetch\("\/api\/studio\/payment-providers\/rout
 assert.match(manualPaymentsPage, /route\.environment === providerEnvironment/)
 assert.match(
   manualPaymentsPage,
-  /stripeStatus\?\.configured === false && !hasProviderPaymentAccount/
+  /The old Stripe-only setup is disabled here/
 )
 assert.match(
   manualPaymentsPage,
-  /!selectedAccountReady && !hasProviderPaymentAccount/
+  /!hasProviderPaymentAccount &&/
 )
-assert.ok(
-  manualPaymentsPage.indexOf('activeTab === "collection" ?') <
-    manualPaymentsPage.indexOf("stripeConnectInstance ?"),
-  "manual collection must render before the optional Stripe Connect provider"
-)
+assert.doesNotMatch(manualPaymentsPage, /stripeConnectInstance|ConnectPayments|ConnectPayouts/)
+assert.match(manualPaymentsPage, /\/api\/studio\/payment-providers\/charge/)
 assert.match(manualPaymentsPage, /locationId: selectedCollectionLocation\?\.id \|\| null/)
-assert.match(manualPaymentsPage, /Saved cards stay with the account where the client originally saved them/)
+assert.match(manualPaymentsPage, /Saved cards cannot be moved between processors/)
 
 const providerRoutesApi = read("src/app/api/studio/payment-providers/routes/route.ts")
 assert.match(providerRoutesApi, /runtimeEnvironment: paymentProviderRuntimeEnvironment\(\)/)

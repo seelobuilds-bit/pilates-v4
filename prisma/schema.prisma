@@ -1942,6 +1942,7 @@ enum PaymentProvider {
   REVOLUT
   MOLLIE
   SQUARE
+  PAYPAL
   PAYPAL_BRAINTREE
   CHECKOUT_COM
   ADYEN
@@ -2434,6 +2435,11 @@ model PaymentProviderCredentialVersion {
   expiresAt       DateTime?
   revokedAt       DateTime?
   lastValidatedAt DateTime?
+  oauthRefreshLeaseOwner     String?
+  oauthRefreshLeaseExpiresAt DateTime?
+  oauthRefreshedAt           DateTime?
+  oauthRefreshFailedAt       DateTime?
+  oauthRefreshFailureCode    String?
   createdByUserId String?
   createdAt       DateTime                        @default(now())
   updatedAt       DateTime                        @updatedAt

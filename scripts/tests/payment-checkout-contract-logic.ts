@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import {
   CheckoutContractError,
   assertHostedCheckoutUrl,
@@ -99,6 +101,7 @@ assert.doesNotThrow(() => createCheckoutEnvelope({
   presentation: native,
   statusUrl: "https://current.test/api/payments/payment_1/status",
   completeUrl: "https://current.test/api/payments/payment_1/complete",
+  abandonUrl: "https://current.test/api/payments/payment_1/abandon",
   cancelUrl: "https://current.test/payment-cancelled",
 }))
 assert.throws(() => createCheckoutEnvelope({
@@ -111,7 +114,24 @@ assert.throws(() => createCheckoutEnvelope({
   presentation: hosted,
   statusUrl: "https://current.test/status",
   completeUrl: "https://current.test/complete",
+  abandonUrl: "https://current.test/abandon",
   cancelUrl: null,
 }), /Terminal/)
+
+const embeddedClient = readFileSync(
+  join(process.cwd(), "src/components/payments/provider-embedded-checkout.tsx"),
+  "utf8"
+)
+assert.match(
+  embeddedClient,
+  /components=buttons,card-fields,applepay,googlepay/,
+  "PayPal must load its account wallet, card fields, Apple Pay and Google Pay components"
+)
+assert.match(embeddedClient, /paypal\.Applepay\(\)|paypal\.Applepay/)
+assert.match(embeddedClient, /paypal\.Googlepay\(\)|paypal\.Googlepay/)
+assert.match(embeddedClient, /confirmed\.status === "PAYER_ACTION_REQUIRED"/)
+assert.match(embeddedClient, /configuredAmountMinor === checkoutAmount\.minor/)
+assert.match(embeddedClient, /onPaymentMethodsLoad: \(\) => allowedPaymentMethods/)
+assert.match(embeddedClient, /\["card", "apple_pay", "google_pay"\]/)
 
 console.log("provider-neutral checkout contract logic passed")

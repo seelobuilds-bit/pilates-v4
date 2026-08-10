@@ -36,15 +36,24 @@ const webBooking = read("src/app/(booking)/[subdomain]/book/page.tsx")
 
 assert.match(bookRoute, /locationScopeKey: paymentLocationScopeKey\(classSession\.locationId\)/)
 assert.match(bookRoute, /purpose: "ON_SESSION"/)
-assert.match(bookRoute, /const providerLayerConfigured = configuredGenericRoutes\.length > 0/)
-assert.match(bookRoute, /const genericRouteConfigured = availableGenericRoutes\.length > 0/)
+assert.match(
+  bookRoute,
+  /configuredGenericRoutes\.length > 0 && !emergencyBackupRequested/
+)
+assert.match(
+  bookRoute,
+  /availableGenericRoutes\.length > 0 && !emergencyBackupRequested/
+)
 assert.match(bookRoute, /const availableGenericRoutes = listAvailablePaymentRoutes/)
 assert.match(bookRoute, /genericRouteConfigured[\s\S]*createMobileProviderCheckout/)
 assert.match(bookRoute, /PROVIDER_BILLING_AGREEMENT_REQUIRED/)
 assert.match(bookRoute, /buildBookingSettlementPlan/)
 assert.match(bookRoute, /bookingSettlementPlanHash/)
 assert.match(bookRoute, /getProviderCheckoutService\(\)\.start/)
-assert.match(bookRoute, /requireProviderCheckout && !genericRouteConfigured/)
+assert.match(
+  bookRoute,
+  /requireProviderCheckout &&[\s\S]*!genericRouteConfigured &&[\s\S]*!emergencyBackupRequested/
+)
 assert.match(bookRoute, /providerLayerConfigured && !genericRouteConfigured/)
 assert.match(bookRoute, /No backup merchant account was used/)
 assert.match(bookRoute, /PROVIDER_PAYMENT_ROUTE_CHANGED/)
@@ -56,7 +65,7 @@ assert.match(bookRoute, /requiresWebCheckout: true/)
 assert.match(bookRoute, /recurringConsent", "required"/)
 assert.ok(
   bookRoute.indexOf('requiresWebCheckout: true') <
-    bookRoute.indexOf('if \(requireProviderCheckout && !genericRouteConfigured\)'),
+    bookRoute.indexOf('requireProviderCheckout &&'),
   "recurring mobile handoff must occur before any provider or legacy payment write"
 )
 

@@ -200,6 +200,20 @@ function requireNonNegativeNumber(value: unknown, label: string) {
   return number
 }
 
+function requireNonNegativeCurrencyAmount(
+  value: unknown,
+  label: string,
+  currency: string
+) {
+  const amount = requireNonNegativeNumber(value, label)
+  // Settlement plans are persisted as JSONB. PostgreSQL normalizes JSON
+  // numbers, so an in-memory floating-point result such as 36 * 0.85
+  // (30.599999999999998) can round-trip as 30.6 and otherwise change the
+  // plan hash after a successful provider charge. Canonicalize all monetary
+  // values through the currency's minor units before the plan is hashed.
+  return toMajorCurrencyAmount(toMinorCurrencyAmount(amount, currency), currency)
+}
+
 function normalizeIsoDate(value: unknown, label: string) {
   const text = requireString(value, label)
   const date = new Date(text)
@@ -335,9 +349,10 @@ export function parseBookingSettlementPlan(value: unknown): BookingSettlementPla
         rawBenefit.expiresAt === null || rawBenefit.expiresAt === undefined
           ? null
           : normalizeIsoDate(rawBenefit.expiresAt, "benefit.expiresAt"),
-      amountPaidMajor: requireNonNegativeNumber(
+      amountPaidMajor: requireNonNegativeCurrencyAmount(
         rawBenefit.amountPaidMajor,
-        "benefit.amountPaidMajor"
+        "benefit.amountPaidMajor",
+        currency
       ),
     }
   }
@@ -370,9 +385,10 @@ export function parseBookingSettlementPlan(value: unknown): BookingSettlementPla
           rawRenewal.creditsPerRenewal,
           "renewal.creditsPerRenewal"
         ),
-        pricePerCycleMajor: requireNonNegativeNumber(
+        pricePerCycleMajor: requireNonNegativeCurrencyAmount(
           rawRenewal.pricePerCycleMajor,
-          "renewal.pricePerCycleMajor"
+          "renewal.pricePerCycleMajor",
+          currency
         ),
         expiresAfterDays:
           rawRenewal.expiresAfterDays === null || rawRenewal.expiresAfterDays === undefined
@@ -391,9 +407,10 @@ export function parseBookingSettlementPlan(value: unknown): BookingSettlementPla
         kind: "MEMBERSHIP",
         title: requireString(rawRenewal.title, "renewal.title"),
         description: requireString(rawRenewal.description, "renewal.description"),
-        pricePerCycleMajor: requireNonNegativeNumber(
+        pricePerCycleMajor: requireNonNegativeCurrencyAmount(
           rawRenewal.pricePerCycleMajor,
-          "renewal.pricePerCycleMajor"
+          "renewal.pricePerCycleMajor",
+          currency
         ),
         billingInterval,
         billingIntervalCount: requirePositiveInteger(

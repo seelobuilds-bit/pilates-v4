@@ -21,6 +21,7 @@ import {
   getPaymentProviderExecutionResolver,
   paymentProviderRuntimeEnvironment,
 } from "./provider-platform-runtime"
+import { isDefinitiveProviderPaymentFailure } from "./provider-errors"
 import { assertStoredPaymentAuthority } from "./stored-payment-authority"
 import {
   assertMinorAmount,
@@ -451,6 +452,10 @@ export async function chargeCurrentScheduledProviderAgreement(
     collectionMethod: "CARD_ON_FILE",
     route,
     credentialVersionId: execution.credentialVersionId,
+    // Link the exact recurring authority in the same transaction that creates
+    // the operation. A concurrent replay must never observe a RESERVED charge
+    // in a half-linked state and mistake it for an authority change.
+    providerBillingAgreementId: exact.agreement.id,
     operationType: "CHARGE_SAVED_METHOD",
     operationKey: input.operationKey,
     request: {
@@ -676,6 +681,16 @@ export async function chargeCurrentScheduledProviderAgreement(
       throw new Error("Canonical provider read returned a different payment")
     }
   } catch (error) {
+    if (isDefinitiveProviderPaymentFailure(error)) {
+      await recordProviderPaymentOperationOutcome({
+        operationId: reserved.operation.id,
+        status: "TERMINAL_FAILED",
+        providerRequestId: error.providerRequestId,
+        errorCode: error.failureCode || "PROVIDER_REQUEST_REJECTED",
+        errorMessage: error.message.slice(0, 500),
+      })
+      return { ...(await loadResult(reserved.operation.id)), replay: false }
+    }
     const message =
       error instanceof Error
         ? error.message.slice(0, 500)

@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client"
 import { PRISMA_TRANSACTION_OPTIONS } from "./db-runtime-config"
+import { createStudioReportInvalidationScheduler } from "./reporting/studio-report-invalidation-scheduler"
 
 const REPORT_MUTATION_MODELS = new Set([
   "Booking",
@@ -22,6 +23,7 @@ const REPORT_MUTATION_OPERATIONS = new Set([
 ])
 const reportWarmupTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let hasWarnedReportFreshnessUnavailable = false
+let reportFreshnessSchemaUnavailable = false
 const AUTO_WARM_REPORTS_ON_MUTATION = process.env.REPORT_AUTO_WARMUP === "true"
 
 const globalForPrisma = globalThis as unknown as {
@@ -64,6 +66,9 @@ function createBasePrismaClient() {
 
 function createPrismaClient() {
   const client = createBasePrismaClient()
+  const reportInvalidation = createStudioReportInvalidationScheduler((studioId) =>
+    markStudioReportsChanged(client, studioId)
+  )
 
   return client.$extends({
     query: {
@@ -75,7 +80,7 @@ function createPrismaClient() {
           }
 
           for (const studioId of collectStudioIdsFromReportMutation(args, result)) {
-            void markStudioReportsChanged(client, studioId)
+            reportInvalidation.schedule(studioId)
           }
           return result
         },
@@ -110,6 +115,7 @@ function collectStudioId(value: unknown, studioIds: Set<string>) {
 }
 
 async function markStudioReportsChanged(client: PrismaClient, studioId: string) {
+  if (reportFreshnessSchemaUnavailable) return
   try {
     await client.$executeRaw`
       INSERT INTO "StudioReportFreshness" ("studioId", "version", "updatedAt")
@@ -125,11 +131,22 @@ async function markStudioReportsChanged(client: PrismaClient, studioId: string) 
     `
     queueReportWarmup(studioId)
   } catch (error) {
+    if (isMissingReportFreshnessSchema(error)) {
+      reportFreshnessSchemaUnavailable = true
+    }
     if (!hasWarnedReportFreshnessUnavailable) {
       hasWarnedReportFreshnessUnavailable = true
       console.warn("Studio report live freshness skipped. Apply prisma/sql/add_studio_report_freshness.sql to enable it.", error)
     }
   }
+}
+
+function isMissingReportFreshnessSchema(error: unknown) {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false
+  if (error.code === "P2021") return true
+  if (error.code !== "P2010") return false
+  const databaseCode = error.meta?.code
+  return databaseCode === "42P01"
 }
 
 function queueReportWarmup(studioId: string) {

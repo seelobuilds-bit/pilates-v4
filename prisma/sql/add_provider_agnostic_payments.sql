@@ -205,10 +205,15 @@ ALTER TYPE "PaymentOrigin" ADD VALUE IF NOT EXISTS 'MANUAL';
 DO $$ BEGIN
   CREATE TYPE "PaymentProvider" AS ENUM (
     'STRIPE', 'RYFT', 'REVOLUT', 'MOLLIE', 'SQUARE',
-    'PAYPAL_BRAINTREE', 'CHECKOUT_COM', 'ADYEN', 'WORLDPAY', 'SUMUP'
+    'PAYPAL', 'PAYPAL_BRAINTREE', 'CHECKOUT_COM', 'ADYEN', 'WORLDPAY', 'SUMUP'
   );
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
+
+-- PAYPAL is the direct, studio-owned PayPal REST integration. The historical
+-- PAYPAL_BRAINTREE value remains readable but is no longer offered for new
+-- accounts or routes.
+ALTER TYPE "PaymentProvider" ADD VALUE IF NOT EXISTS 'PAYPAL';
 
 DO $$ BEGIN
   CREATE TYPE "PaymentProviderEnvironment" AS ENUM ('SANDBOX', 'LIVE');
@@ -362,12 +367,24 @@ CREATE TABLE IF NOT EXISTS "PaymentProviderCredentialVersion" (
   "expiresAt" TIMESTAMP(3),
   "revokedAt" TIMESTAMP(3),
   "lastValidatedAt" TIMESTAMP(3),
+  "oauthRefreshLeaseOwner" TEXT,
+  "oauthRefreshLeaseExpiresAt" TIMESTAMP(3),
+  "oauthRefreshedAt" TIMESTAMP(3),
+  "oauthRefreshFailedAt" TIMESTAMP(3),
+  "oauthRefreshFailureCode" TEXT,
   "createdByUserId" TEXT,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
   "providerAccountId" TEXT NOT NULL,
   CONSTRAINT "PaymentProviderCredentialVersion_pkey" PRIMARY KEY ("id")
 );
+
+ALTER TABLE "PaymentProviderCredentialVersion"
+  ADD COLUMN IF NOT EXISTS "oauthRefreshLeaseOwner" TEXT,
+  ADD COLUMN IF NOT EXISTS "oauthRefreshLeaseExpiresAt" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "oauthRefreshedAt" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "oauthRefreshFailedAt" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "oauthRefreshFailureCode" TEXT;
 
 CREATE TABLE IF NOT EXISTS "PaymentProviderAccountCapability" (
   "id" TEXT NOT NULL,
@@ -668,6 +685,130 @@ ALTER TABLE "MembershipBillingAttempt"
   ADD COLUMN IF NOT EXISTS "paymentOperationId" TEXT,
   ADD COLUMN IF NOT EXISTS "providerBillingAgreementId" TEXT;
 
+-- These compatibility columns pre-date the provider-neutral ledger. New
+-- provider-owned plans, Vault subscriptions, and refunds deliberately use a
+-- third marker so legacy Stripe workers can never claim their billing
+-- authority. Widen the old checks before any provider-neutral settlement can
+-- write those rows. Existing PRIMARY/BACKUP rows remain valid.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'ClientBookingPlan_stripeProcessor_check'
+      AND conrelid = '"ClientBookingPlan"'::regclass
+      AND pg_get_constraintdef(oid) LIKE '%PROVIDER_NEUTRAL%'
+  ) THEN
+    ALTER TABLE "ClientBookingPlan"
+      DROP CONSTRAINT IF EXISTS "ClientBookingPlan_stripeProcessor_check";
+    ALTER TABLE "ClientBookingPlan"
+      ADD CONSTRAINT "ClientBookingPlan_stripeProcessor_check"
+      CHECK ("stripeProcessor" IN ('PRIMARY', 'BACKUP', 'PROVIDER_NEUTRAL')) NOT VALID;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'VaultSubscriber_stripeProcessor_check'
+      AND conrelid = '"VaultSubscriber"'::regclass
+      AND pg_get_constraintdef(oid) LIKE '%PROVIDER_NEUTRAL%'
+  ) THEN
+    ALTER TABLE "VaultSubscriber"
+      DROP CONSTRAINT IF EXISTS "VaultSubscriber_stripeProcessor_check";
+    ALTER TABLE "VaultSubscriber"
+      ADD CONSTRAINT "VaultSubscriber_stripeProcessor_check"
+      CHECK ("stripeProcessor" IN ('PRIMARY', 'BACKUP', 'PROVIDER_NEUTRAL')) NOT VALID;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'PaymentRefund_stripeProcessor_check'
+      AND conrelid = '"PaymentRefund"'::regclass
+      AND pg_get_constraintdef(oid) LIKE '%PROVIDER_NEUTRAL%'
+  ) THEN
+    ALTER TABLE "PaymentRefund"
+      DROP CONSTRAINT IF EXISTS "PaymentRefund_stripeProcessor_check";
+    ALTER TABLE "PaymentRefund"
+      ADD CONSTRAINT "PaymentRefund_stripeProcessor_check"
+      CHECK ("stripeProcessor" IN ('PRIMARY', 'BACKUP', 'PROVIDER_NEUTRAL')) NOT VALID;
+  END IF;
+
+  -- The original refund-ledger lifecycle check predates provider-neutral
+  -- refunds and requires stripeRefundId for every successful refund. A
+  -- provider-owned Stripe account (like every other provider) records the
+  -- authoritative reference in providerRefundId instead. Widen the lifecycle
+  -- check without weakening the terminal-state requirements.
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'PaymentRefund_lifecycle_check'
+      AND conrelid = '"PaymentRefund"'::regclass
+      AND pg_get_constraintdef(oid) LIKE '%providerRefundId%'
+  ) THEN
+    ALTER TABLE "PaymentRefund"
+      DROP CONSTRAINT IF EXISTS "PaymentRefund_lifecycle_check";
+    ALTER TABLE "PaymentRefund"
+      ADD CONSTRAINT "PaymentRefund_lifecycle_check"
+      CHECK (
+        (
+          "status" = 'REQUESTING'
+          AND "source" <> 'LEGACY_BASELINE'
+          AND "completedAt" IS NULL
+        )
+        OR
+        (
+          "status" IN ('PENDING', 'REQUIRES_ACTION')
+          AND "source" <> 'LEGACY_BASELINE'
+          AND (
+            ("providerAccountId" IS NULL AND NULLIF(BTRIM("stripeRefundId"), '') IS NOT NULL)
+            OR
+            ("providerAccountId" IS NOT NULL AND NULLIF(BTRIM("providerRefundId"), '') IS NOT NULL)
+          )
+          AND "completedAt" IS NULL
+        )
+        OR
+        (
+          "status" = 'SUCCEEDED'
+          AND "source" <> 'LEGACY_BASELINE'
+          AND (
+            ("providerAccountId" IS NULL AND NULLIF(BTRIM("stripeRefundId"), '') IS NOT NULL)
+            OR
+            ("providerAccountId" IS NOT NULL AND NULLIF(BTRIM("providerRefundId"), '') IS NOT NULL)
+          )
+          AND "completedAt" IS NOT NULL
+        )
+        OR
+        (
+          "status" = 'SUCCEEDED'
+          AND "source" = 'LEGACY_BASELINE'
+          AND "stripeRefundId" IS NULL
+          AND "providerRefundId" IS NULL
+          AND "attemptNumber" = 1
+          AND "completedAt" IS NOT NULL
+        )
+        OR
+        (
+          "status" = 'FAILED'
+          AND "source" <> 'LEGACY_BASELINE'
+          AND NULLIF(BTRIM("failureReason"), '') IS NOT NULL
+          AND "completedAt" IS NOT NULL
+        )
+        OR
+        (
+          "status" = 'CANCELED'
+          AND "source" <> 'LEGACY_BASELINE'
+          AND (
+            ("providerAccountId" IS NULL AND NULLIF(BTRIM("stripeRefundId"), '') IS NOT NULL)
+            OR
+            ("providerAccountId" IS NOT NULL AND NULLIF(BTRIM("providerRefundId"), '') IS NOT NULL)
+          )
+          AND "completedAt" IS NOT NULL
+        )
+      ) NOT VALID;
+  END IF;
+END $$;
+
 -- Data-shape checks. They are added NOT VALID first so the lock window is
 -- predictable, then validated in a separate phase below.
 DO $$ BEGIN
@@ -700,6 +841,17 @@ DO $$ BEGIN
         ("status" = 'REVOKED' AND "revokedAt" IS NOT NULL)
         OR ("status" <> 'REVOKED' AND "revokedAt" IS NULL)
       )
+      AND (("oauthRefreshLeaseOwner" IS NULL) = ("oauthRefreshLeaseExpiresAt" IS NULL))
+      AND ("oauthRefreshFailureCode" IS NULL OR NULLIF(BTRIM("oauthRefreshFailureCode"), '') IS NOT NULL)
+    ) NOT VALID;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "PaymentProviderCredentialVersion" ADD CONSTRAINT "PaymentProviderCredentialVersion_oauth_refresh_check"
+    CHECK (
+      (("oauthRefreshLeaseOwner" IS NULL) = ("oauthRefreshLeaseExpiresAt" IS NULL))
+      AND ("oauthRefreshFailureCode" IS NULL OR NULLIF(BTRIM("oauthRefreshFailureCode"), '') IS NOT NULL)
     ) NOT VALID;
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
@@ -1350,6 +1502,7 @@ BEGIN;
 ALTER TABLE "PaymentProviderAccount" VALIDATE CONSTRAINT "PaymentProviderAccount_identity_check";
 ALTER TABLE "PaymentProviderAccount" VALIDATE CONSTRAINT "PaymentProviderAccount_disabledAt_check";
 ALTER TABLE "PaymentProviderCredentialVersion" VALIDATE CONSTRAINT "PaymentProviderCredentialVersion_shape_check";
+ALTER TABLE "PaymentProviderCredentialVersion" VALIDATE CONSTRAINT "PaymentProviderCredentialVersion_oauth_refresh_check";
 ALTER TABLE "PaymentRoute" VALIDATE CONSTRAINT "PaymentRoute_scope_check";
 ALTER TABLE "ProviderCustomer" VALIDATE CONSTRAINT "ProviderCustomer_external_id_check";
 ALTER TABLE "ProviderPaymentMethod" VALIDATE CONSTRAINT "ProviderPaymentMethod_shape_check";
@@ -1365,6 +1518,10 @@ ALTER TABLE "ProviderWebhookEvent" VALIDATE CONSTRAINT "ProviderWebhookEvent_sha
 ALTER TABLE "Payment" VALIDATE CONSTRAINT "Payment_amountMinor_check";
 ALTER TABLE "Payment" VALIDATE CONSTRAINT "Payment_provider_currency_check";
 ALTER TABLE "PaymentRefund" VALIDATE CONSTRAINT "PaymentRefund_provider_money_check";
+ALTER TABLE "PaymentRefund" VALIDATE CONSTRAINT "PaymentRefund_lifecycle_check";
+ALTER TABLE "ClientBookingPlan" VALIDATE CONSTRAINT "ClientBookingPlan_stripeProcessor_check";
+ALTER TABLE "VaultSubscriber" VALIDATE CONSTRAINT "VaultSubscriber_stripeProcessor_check";
+ALTER TABLE "PaymentRefund" VALIDATE CONSTRAINT "PaymentRefund_stripeProcessor_check";
 
 ALTER TABLE "PaymentProviderAccount" VALIDATE CONSTRAINT "PaymentProviderAccount_studioId_fkey";
 ALTER TABLE "PaymentProviderCredentialVersion" VALIDATE CONSTRAINT "PaymentProviderCredentialVersion_providerAccountId_fkey";
@@ -1433,19 +1590,22 @@ ALTER TABLE public."PaymentDispute" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."ProviderWebhookEndpoint" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."ProviderWebhookEvent" ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL PRIVILEGES ON TABLE public."PaymentProviderAccount" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."PaymentProviderCredentialVersion" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."PaymentProviderAccountCapability" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."PaymentRoute" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."ProviderCustomer" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."ProviderPaymentMethod" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."StoredPaymentMandate" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."ProviderBillingAgreement" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."PaymentOperation" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."PaymentOperationAttempt" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."PaymentDispute" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."ProviderWebhookEndpoint" FROM anon, authenticated;
-REVOKE ALL PRIVILEGES ON TABLE public."ProviderWebhookEvent" FROM anon, authenticated;
+-- Supabase grants new public-schema tables to service_role by default. These
+-- financial tables are accessed only through the server's direct PostgreSQL
+-- connection, so remove that RLS-bypassing path as well as browser roles.
+REVOKE ALL PRIVILEGES ON TABLE public."PaymentProviderAccount" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."PaymentProviderCredentialVersion" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."PaymentProviderAccountCapability" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."PaymentRoute" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."ProviderCustomer" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."ProviderPaymentMethod" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."StoredPaymentMandate" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."ProviderBillingAgreement" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."PaymentOperation" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."PaymentOperationAttempt" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."PaymentDispute" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."ProviderWebhookEndpoint" FROM anon, authenticated, service_role;
+REVOKE ALL PRIVILEGES ON TABLE public."ProviderWebhookEvent" FROM anon, authenticated, service_role;
 
 COMMIT;
 

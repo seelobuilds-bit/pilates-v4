@@ -54,6 +54,7 @@ export type CanonicalSetupAuthorityEvidence = SetupRecoveryRequestIdentity &
     provider: string
     accountScopeId: string
     externalPaymentMethodId: string
+    externalMandateId: string
     methodType: string
     methodBrand: string | null
     methodLast4: string | null
@@ -246,6 +247,7 @@ export function parseCanonicalSetupAuthorityEvidence(
   const externalPaymentMethodId = exactReference(
     response.providerPaymentMethodId
   )
+  const externalMandateId = exactReference(response.providerMandateId)
   const methodType = exactReference(response.methodType)
   const methodBrand = nullableShortText(response.methodBrand)
   const methodLast4 = nullableShortText(response.methodLast4)
@@ -268,6 +270,7 @@ export function parseCanonicalSetupAuthorityEvidence(
     !provider ||
     !accountScopeId ||
     !externalPaymentMethodId ||
+    !externalMandateId ||
     !methodType ||
     methodType !== methodType.toUpperCase() ||
     methodBrand === undefined ||
@@ -318,6 +321,7 @@ export function parseCanonicalSetupAuthorityEvidence(
     provider,
     accountScopeId,
     externalPaymentMethodId,
+    externalMandateId,
     methodType,
     methodBrand,
     methodLast4,

@@ -4,6 +4,14 @@
 
 @layer base {
   :root {
+    --font-body: "DM Sans", system-ui, sans-serif;
+    --font-display: "Instrument Serif", Georgia, serif;
+    --font-brand-preview-body: "DM Sans", system-ui, sans-serif;
+    --font-brand-preview-display: "Instrument Serif", Georgia, serif;
+    --font-live-home-body: "DM Sans", system-ui, sans-serif;
+    --font-live-home-display: "Instrument Serif", Georgia, serif;
+    --font-v6-body: "Urbanist", system-ui, sans-serif;
+    --font-v6-display: "Instrument Serif", Georgia, serif;
     --background: 40 33% 97%;
     --foreground: 0 0% 10.2%;
     --card: 36 24% 96%;
@@ -574,4 +582,26 @@
 .studio-brand-scope .bg-violet-50\/60,
 .studio-brand-scope .bg-purple-50\/60 {
   background-color: color-mix(in srgb, var(--studio-50) 60%, transparent) !important;
+}
+
+/* Square's Apple Pay method does not attach its own button. Safari renders
+   the official Apple-controlled button appearance for eligible buyers. */
+.square-apple-pay-button {
+  -webkit-appearance: -apple-pay-button;
+  -apple-pay-button-type: plain;
+  -apple-pay-button-style: black;
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 6px;
+}
+
+.payment-apple-pay-button {
+  -webkit-appearance: -apple-pay-button;
+  -apple-pay-button-type: buy;
+  -apple-pay-button-style: black;
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  border-radius: 6px;
 }

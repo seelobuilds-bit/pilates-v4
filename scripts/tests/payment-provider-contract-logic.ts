@@ -1,6 +1,12 @@
 import assert from "node:assert/strict"
+import { existsSync } from "node:fs"
+import { join } from "node:path"
 import type { PaymentProviderAdapter } from "../../src/lib/payments/provider-adapter"
-import { PaymentProviderRegistry, PAYMENT_PROVIDER_CATALOG } from "../../src/lib/payments/provider-registry"
+import {
+  PaymentProviderRegistry,
+  PAYMENT_PROVIDER_CATALOG,
+  paymentProviderCatalogAcceptsAuthScheme,
+} from "../../src/lib/payments/provider-registry"
 import {
   PaymentProviderCapabilityError,
   PaymentProviderConfigurationError,
@@ -10,21 +16,62 @@ import {
   paymentProviderScopeKey,
 } from "../../src/lib/payments/provider-types"
 import { isLivePaymentProviderEnabled } from "../../src/lib/payments/provider-live-gating"
+import { PROVIDER_HTTP_TIMEOUT_MS } from "../../src/lib/payments/adapters/http"
 
-assert.equal(PAYMENT_PROVIDER_CATALOG.length, 10)
+assert.equal(
+  PROVIDER_HTTP_TIMEOUT_MS,
+  12_000,
+  "one stalled processor request must stop before the scheduled worker's 60-second deadline"
+)
+
+assert.deepEqual(
+  PAYMENT_PROVIDER_CATALOG.map((entry) => entry.provider),
+  ["STRIPE", "REVOLUT", "MOLLIE", "SQUARE", "PAYPAL", "SUMUP"]
+)
 assert.equal(isLivePaymentProviderEnabled("STRIPE", ""), false)
 assert.equal(isLivePaymentProviderEnabled("STRIPE", "mollie, stripe"), true)
 assert.equal(isLivePaymentProviderEnabled("ADYEN", "stripe,not_a_provider"), false)
 assert.equal(
-  PAYMENT_PROVIDER_CATALOG.find((entry) => entry.provider === "PAYPAL_BRAINTREE")
-    ?.hostedCheckoutFallback,
-  false
+  PAYMENT_PROVIDER_CATALOG.find((entry) => entry.provider === "STRIPE")
+    ?.credentialMode,
+  "API_KEY",
+  "Stripe onboarding must not offer an unrefreshed OAuth token path"
 )
 assert.equal(
-  PAYMENT_PROVIDER_CATALOG.find((entry) => entry.provider === "PAYPAL_BRAINTREE")
+  PAYMENT_PROVIDER_CATALOG.find((entry) => entry.provider === "MOLLIE")
+    ?.credentialMode,
+  "API_KEY",
+  "Mollie onboarding must not offer a one-hour OAuth token without refresh"
+)
+assert.equal(
+  PAYMENT_PROVIDER_CATALOG.find((entry) => entry.provider === "PAYPAL")
     ?.credentialMode,
   "KEY_PAIR"
 )
+assert.equal(
+  PAYMENT_PROVIDER_CATALOG.find((entry) => entry.provider === "SUMUP")
+    ?.credentialMode,
+  "OAUTH_OR_API_KEY",
+  "SumUp must accept studio-owned API keys while retaining delegated OAuth"
+)
+assert.equal(
+  PAYMENT_PROVIDER_CATALOG.some((entry) => entry.provider === "RYFT"),
+  false
+)
+assert.equal(paymentProviderCatalogAcceptsAuthScheme("STRIPE", "API_KEY"), true)
+assert.equal(paymentProviderCatalogAcceptsAuthScheme("STRIPE", "OAUTH2"), false)
+assert.equal(paymentProviderCatalogAcceptsAuthScheme("MOLLIE", "OAUTH2"), false)
+assert.equal(paymentProviderCatalogAcceptsAuthScheme("SQUARE", "OAUTH2"), true)
+assert.equal(paymentProviderCatalogAcceptsAuthScheme("SUMUP", "API_KEY"), true)
+assert.equal(paymentProviderCatalogAcceptsAuthScheme("SUMUP", "OAUTH2"), true)
+assert.equal(paymentProviderCatalogAcceptsAuthScheme("RYFT", "API_KEY"), false)
+for (const retiredAdapter of ["ryft", "braintree", "checkout-com", "adyen", "worldpay"]) {
+  assert.equal(
+    existsSync(join(process.cwd(), `src/lib/payments/adapters/${retiredAdapter}.ts`)),
+    false,
+    `${retiredAdapter} must not retain an executable adapter after removal`
+  )
+}
 assert.equal(parsePaymentProvider(" stripe "), "STRIPE")
 assert.equal(parsePaymentProvider("checkout_com"), "CHECKOUT_COM")
 assert.throws(() => parsePaymentProvider("unknown"), PaymentProviderConfigurationError)

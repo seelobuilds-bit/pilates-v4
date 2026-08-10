@@ -7,6 +7,7 @@ import {
 } from "@/lib/currency-minor-units"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
+import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
 import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
 import {
   ProviderRouteCutoverError,
@@ -78,6 +79,7 @@ export async function POST(
         name: true,
         subdomain: true,
         stripeCurrency: true,
+        backupStripeEnabled: true,
       },
     })
     if (!studio) {
@@ -175,6 +177,8 @@ export async function POST(
           configuredRoutes,
           requiredPurpose: "ON_SESSION",
           preferredCurrency: course.currency,
+          emergencyBackupRequested:
+            isBackupStripeRequestedForStudio(studio),
         })
       } catch (error) {
         if (error instanceof ProviderRouteCutoverError) {
@@ -269,6 +273,10 @@ export async function POST(
         clientReturnUrl: returnUrl.toString(),
         clientCancelUrl: returnUrl.toString(),
         environment,
+        presentationPreference:
+          body?.checkoutPresentation === "EMBEDDED_WEB"
+            ? "EMBEDDED_WEB"
+            : "HOSTED_REDIRECT",
         savePaymentMethod: false,
         localMetadata: {
           providerVaultSettlementPlanHash: planHash,
@@ -350,6 +358,8 @@ export async function POST(
         configuredRoutes,
         requiredPurpose: "ON_SESSION",
         preferredCurrency: vaultPlan.currency,
+        emergencyBackupRequested:
+          isBackupStripeRequestedForStudio(studio),
       })
     } catch (error) {
       if (error instanceof ProviderRouteCutoverError) {
@@ -394,6 +404,10 @@ export async function POST(
         client,
         locationId: null,
         currency,
+        presentationPreference:
+          body?.checkoutPresentation === "EMBEDDED_WEB"
+            ? "EMBEDDED_WEB"
+            : "HOSTED_REDIRECT",
       })
     } catch (error) {
       if (error instanceof ProviderRecurringCheckoutError) {
@@ -422,6 +436,9 @@ export async function POST(
       configuration.checkoutBaseUrl
     )
     returnUrl.searchParams.set("payment_view", "vault")
+    if (recurring.requiresPostPaymentSetup) {
+      returnUrl.searchParams.set("recurring_setup", "required")
+    }
     const persistedConsent = {
       ...consent,
       consentedAt: consent.consentedAt.toISOString(),
@@ -456,13 +473,26 @@ export async function POST(
       clientReturnUrl: returnUrl.toString(),
       clientCancelUrl: returnUrl.toString(),
       environment,
-      savePaymentMethod: true,
-      storedCredentialUsage: "RECURRING",
+      presentationPreference:
+        body?.checkoutPresentation === "EMBEDDED_WEB"
+          ? "EMBEDDED_WEB"
+          : "HOSTED_REDIRECT",
+      savePaymentMethod: recurring.checkoutCanSavePaymentMethod,
+      storedCredentialUsage: recurring.checkoutCanSavePaymentMethod
+        ? "RECURRING"
+        : undefined,
       expectedProviderAccountId: recurring.route.providerAccountId,
       providerCustomerId: recurring.externalCustomerId,
       localMetadata: {
         providerVaultSettlementPlanHash: settlementPlanHash,
         recurringConsent: persistedConsent,
+        recurringAcquisition: {
+          version: 1,
+          checkoutCanSavePaymentMethod:
+            recurring.checkoutCanSavePaymentMethod,
+          requiresPostPaymentSetup: recurring.requiresPostPaymentSetup,
+          setupRouteId: recurring.setupRoute.routeId,
+        },
       },
       paymentData: {
         subtotalAmountMinor: amountMinor,

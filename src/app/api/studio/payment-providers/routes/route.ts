@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import {
-  activateStudioPaymentRoute,
+  activateStudioPaymentAccountRoutes,
   assertPaymentRouteRuntimeEnvironment,
   listStudioPaymentRoutes,
   parsePaymentProviderEnvironment,
-  parsePaymentRoutePurpose,
-  parseRequestedPaymentCapabilities,
 } from "@/lib/payments/payment-routing-service"
 import { PaymentRouteResolutionError } from "@/lib/payments/payment-routing"
 import { normalizePaymentCurrency } from "@/lib/payments/provider-types"
@@ -47,22 +45,29 @@ export async function POST(request: NextRequest) {
     if (typeof body?.providerAccountId !== "string" || !body.providerAccountId.trim()) {
       return NextResponse.json({ error: "Payment provider account is required" }, { status: 400 })
     }
+    if (body?.applyToAllPaymentFunctions !== true) {
+      return NextResponse.json(
+        {
+          error:
+            "Choose one processor account for the location. Checkout, saved cards, and renewals are always configured together.",
+        },
+        { status: 400 }
+      )
+    }
     const environment = parsePaymentProviderEnvironment(body.environment)
     assertPaymentRouteRuntimeEnvironment({
       requested: environment,
       runtime: paymentProviderRuntimeEnvironment(),
     })
-    const route = await activateStudioPaymentRoute({
+    const routes = await activateStudioPaymentAccountRoutes({
       studioId: auth.studioId,
       userId: auth.userId,
       providerAccountId: body.providerAccountId.trim(),
       locationId: optionalId(body.locationId),
       currency: normalizePaymentCurrency(body.currency),
-      purpose: parsePaymentRoutePurpose(body.purpose),
       environment,
-      requiredCapabilities: parseRequestedPaymentCapabilities(body.requiredCapabilities),
     })
-    return NextResponse.json({ route }, { status: 201 })
+    return NextResponse.json({ routes }, { status: 201 })
   } catch (error) {
     return routeError(error)
   }

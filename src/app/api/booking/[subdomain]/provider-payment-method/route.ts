@@ -32,6 +32,7 @@ export async function POST(
           planId?: unknown
           operationId?: unknown
           providerSetupId?: unknown
+          providerConfirmationToken?: unknown
           setupIntentId?: unknown
           recurringConsent?: unknown
         }
@@ -73,7 +74,7 @@ export async function POST(
           headers: { "Cache-Control": "no-store" },
         })
       }
-      if (result.presentation.kind !== "EMBEDDED_WEB") {
+      if (result.presentation.kind === "NATIVE_SDK") {
         throw new ProviderPlanPaymentMethodRecoveryError(
           "PROVIDER_UNSUPPORTED",
           "This processor's secure payment-method form is not supported yet. No charge was made.",
@@ -82,8 +83,13 @@ export async function POST(
       }
       return NextResponse.json(
         {
-          clientSecret: result.presentation.clientSecret,
-          publishableKey: result.presentation.publicKey,
+          presentation: result.presentation,
+          ...(result.presentation.kind === "EMBEDDED_WEB"
+            ? {
+                clientSecret: result.presentation.clientSecret,
+                publishableKey: result.presentation.publicKey,
+              }
+            : {}),
           connectedAccountId: null,
           operationId: result.operationId,
           providerSetupId: result.providerSetupId,
@@ -96,13 +102,40 @@ export async function POST(
 
     const operationId =
       typeof body?.operationId === "string" ? body.operationId.trim() : ""
-    const providerSetupId =
+    let providerSetupId =
       typeof body?.providerSetupId === "string"
         ? body.providerSetupId.trim()
         : typeof body?.setupIntentId === "string"
           ? body.setupIntentId.trim()
           : ""
-    if (!operationId || !providerSetupId) {
+    if (!operationId) {
+      return NextResponse.json(
+        { error: "The payment-method setup reference is missing." },
+        { status: 400 }
+      )
+    }
+    if (!providerSetupId) {
+      const operation = await db.paymentOperation.findFirst({
+        where: {
+          id: operationId,
+          studioId: studio.id,
+          type: "SETUP_PAYMENT_METHOD",
+        },
+        select: { providerResourceId: true, requestMetadata: true },
+      })
+      const metadata = operation?.requestMetadata
+      const exactPlan = metadata && typeof metadata === "object" && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>).planId
+        : null
+      if (exactPlan !== planId) {
+        return NextResponse.json(
+          { error: "The payment-method setup reference is missing." },
+          { status: 400 }
+        )
+      }
+      providerSetupId = operation?.providerResourceId || ""
+    }
+    if (!providerSetupId) {
       return NextResponse.json(
         { error: "The payment-method setup reference is missing." },
         { status: 400 }
@@ -114,6 +147,10 @@ export async function POST(
       planId,
       operationId,
       providerSetupId,
+      providerConfirmationToken:
+        typeof body?.providerConfirmationToken === "string"
+          ? body.providerConfirmationToken.trim()
+          : null,
     })
     return NextResponse.json(result, {
       headers: { "Cache-Control": "no-store" },

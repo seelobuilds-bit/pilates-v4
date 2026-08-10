@@ -110,6 +110,7 @@ const COMMON_API_KEY_FIELDS = [
 const COMMON_OAUTH_FIELDS = [
   "accessToken",
   "accessTokenExpiresAt",
+  "clientId",
   "clientSecret",
   "refreshToken",
   "refreshTokenExpiresAt",
@@ -135,7 +136,19 @@ const CREDENTIAL_SCHEMAS: Readonly<
     OAUTH2: { required: ["accessToken"], allowed: COMMON_OAUTH_FIELDS },
   },
   SQUARE: {
-    OAUTH2: { required: ["accessToken"], allowed: COMMON_OAUTH_FIELDS },
+    OAUTH2: {
+      required: ["accessToken"],
+      allowed: COMMON_OAUTH_FIELDS,
+    },
+  },
+  PAYPAL: {
+    KEY_PAIR: {
+      // PayPal only issues the Webhook ID after the account-specific Current URL
+      // has been registered. Initial account verification therefore uses the app
+      // credentials; credential rotation requires webhookId before routing.
+      required: ["clientId", "clientSecret"],
+      allowed: ["clientId", "clientSecret", "webhookId"],
+    },
   },
   PAYPAL_BRAINTREE: {
     KEY_PAIR: {
@@ -157,8 +170,20 @@ const CREDENTIAL_SCHEMAS: Readonly<
     },
   },
   SUMUP: {
-    API_KEY: { required: ["apiKey"], allowed: COMMON_API_KEY_FIELDS },
-    OAUTH2: { required: ["accessToken"], allowed: COMMON_OAUTH_FIELDS },
+    API_KEY: {
+      required: ["apiKey"],
+      allowed: COMMON_API_KEY_FIELDS,
+    },
+    OAUTH2: {
+      required: [
+        "accessToken",
+        "accessTokenExpiresAt",
+        "clientId",
+        "clientSecret",
+        "refreshToken",
+      ],
+      allowed: COMMON_OAUTH_FIELDS,
+    },
   },
 }
 
@@ -269,6 +294,23 @@ export function validatePaymentProviderCredentialPayload(
   if (secretKeys.length === 0 || secretKeys.length > schema.allowed.length) invalidPayload()
   if (secretKeys.some((key) => !schema.allowed.includes(key))) invalidPayload()
   if (schema.required.some((key) => !secretKeys.includes(key))) invalidPayload()
+  if (value.provider === "SQUARE" && value.authScheme === "OAUTH2") {
+    const refreshFields = [
+      "accessTokenExpiresAt",
+      "clientId",
+      "clientSecret",
+      "refreshToken",
+      "refreshTokenExpiresAt",
+    ]
+    const hasRefreshMaterial = refreshFields.some((key) => secretKeys.includes(key))
+    const completeRefreshMaterial = [
+      "accessTokenExpiresAt",
+      "clientId",
+      "clientSecret",
+      "refreshToken",
+    ].every((key) => secretKeys.includes(key))
+    if (hasRefreshMaterial !== completeRefreshMaterial) invalidPayload()
+  }
 
   const canonicalSecrets: Record<string, string> = {}
   let totalSecretBytes = 0

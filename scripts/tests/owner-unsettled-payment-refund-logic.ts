@@ -2,9 +2,13 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import {
+  assessOwnerSettledStripePaymentRefund,
   assessOwnerUnsettledPaymentRefund,
+  OWNER_SETTLED_STRIPE_REFUND_CONFIRMATION,
   OWNER_UNSETTLED_REFUND_CONFIRMATION,
+  ownerSettledStripeRefundOperationKey,
   ownerUnsettledRefundOperationKey,
+  type OwnerSettledStripeLocalPayment,
   type OwnerUnsettledLocalPayment,
   type OwnerUnsettledProviderPayment,
 } from "../../src/lib/owner-unsettled-payment-refund"
@@ -92,6 +96,48 @@ assert.equal(
 )
 assert.equal(OWNER_UNSETTLED_REFUND_CONFIRMATION, "REFUND_FULL_UNSETTLED_PAYMENT")
 
+const settledLocal: OwnerSettledStripeLocalPayment = {
+  ...local,
+  status: "SUCCEEDED",
+  bookingCount: 1,
+  creditGrants: [],
+}
+assert.deepEqual(assessOwnerSettledStripePaymentRefund(settledLocal, provider), {
+  displayStatus: "CHARGED",
+  refundEligible: true,
+  refundBlockedReason: null,
+})
+assert.equal(
+  assessOwnerSettledStripePaymentRefund(
+    { ...settledLocal, bookingCount: 2 },
+    provider
+  ).refundEligible,
+  false,
+  "multi-booking Stripe payments require a narrower refund decision"
+)
+assert.equal(
+  assessOwnerSettledStripePaymentRefund(
+    {
+      ...settledLocal,
+      creditGrants: [
+        { status: "ACTIVE", totalCredits: 5, remainingCredits: 4 },
+      ],
+    },
+    provider
+  ).refundEligible,
+  false,
+  "a Stripe payment with spent credits must not expose the full refund action"
+)
+assert.equal(
+  ownerSettledStripeRefundOperationKey(local.id),
+  ownerSettledStripeRefundOperationKey(local.id),
+  "settled Stripe refund retries must reuse the exact logical operation key"
+)
+assert.equal(
+  OWNER_SETTLED_STRIPE_REFUND_CONFIRMATION,
+  "REFUND_FULL_STRIPE_PAYMENT"
+)
+
 const routePath = path.join(
   process.cwd(),
   "src/app/api/studio/clients/[clientId]/payments/[paymentId]/provider/route.ts"
@@ -110,6 +156,41 @@ assert.match(routeSource, /executeReservedPaymentRefund\(reservation\.attempt\.i
 assert.match(routeSource, /OWNER_UNSETTLED_REFUND_CONFIRMATION/)
 assert.match(
   routeSource,
+  /isProviderNeutralPayment\(payment\)[\s\S]*providerNeutralPaymentResponse\(payment\)/,
+  "provider-neutral payments must be verified through their pinned provider account"
+)
+assert.match(
+  routeSource,
+  /requiredCapability: "FULL_REFUNDS"[\s\S]*execution\.adapter\.retrievePayment/,
+  "owner refunds must require the provider's verified refund capability and exact payment read"
+)
+assert.match(
+  routeSource,
+  /providerStatus === "SUCCEEDED" \|\|[\s\S]*providerStatus === "UNKNOWN" && payment\.status === "SUCCEEDED"[\s\S]*\? "CHARGED"/,
+  "a locally settled provider charge must not display UNKNOWN merely because used entitlements block a new refund check"
+)
+assert.match(
+  routeSource,
+  /REFUND_FULL_PROVIDER_PAYMENT[\s\S]*requestPaymentRefund\([\s\S]*owner-provider-full-refund:/,
+  "provider-neutral owner refunds must use the idempotent provider refund ledger"
+)
+assert.match(
+  routeSource,
+  /PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION[\s\S]*finalizeProviderBookingCancellationRefund/,
+  "a provider refund for one linked booking must cancel that exact booking only after refund success"
+)
+assert.match(
+  routeSource,
+  /OWNER_SETTLED_STRIPE_REFUND_CONFIRMATION[\s\S]*ownerSettledStripeRefundOperationKey[\s\S]*requestPaymentRefund/,
+  "settled backup and primary Stripe payments must use the durable refund ledger"
+)
+assert.match(
+  routeSource,
+  /ownerSettledStripeRefundOperationKey[\s\S]*finalizeSucceededBookingCancellationRefund/,
+  "a settled Stripe refund must immediately finalize its exact linked booking"
+)
+assert.match(
+  routeSource,
   /paymentIntent\.status !== "succeeded"[\s\S]*chargeId: null[\s\S]*amountRefunded: 0[\s\S]*hasRefundInFlight: false/,
   "incomplete Stripe attempts must return provider status without requiring a captured charge"
 )
@@ -121,8 +202,28 @@ const pagePath = path.join(
 const pageSource = readFileSync(pagePath, "utf8")
 assert.match(pageSource, /displayStatus === "CHARGED"/)
 assert.match(pageSource, /Stripe confirms this payment was charged/)
-assert.match(pageSource, /Only continue for the duplicate charge you intend to return/)
-assert.match(pageSource, /confirmation: "REFUND_FULL_UNSETTLED_PAYMENT"/)
+assert.match(pageSource, /Only continue for the duplicate unsettled charge you intend to return/)
+assert.match(pageSource, /"REFUND_FULL_PROVIDER_PAYMENT"[\s\S]*"REFUND_FULL_UNSETTLED_PAYMENT"/)
+assert.match(pageSource, /"REFUND_FULL_STRIPE_PAYMENT"/)
+assert.match(
+  pageSource,
+  /\["PENDING", "SUCCEEDED"\]\.includes\(payment\.status\)[\s\S]*stripePaymentIntentId/,
+  "the studio UI must verify settled pinned Stripe payments before exposing refunds"
+)
+assert.match(pageSource, /cancels the linked booking when applicable and revokes unused credits/)
+assert.match(pageSource, /<DialogTitle>Refund full payment\?<\/DialogTitle>/)
+assert.match(pageSource, /A confirmed refund cannot be undone/)
+assert.match(pageSource, /processor status could not be verified/i)
 assert.match(pageSource, /Refund full amount/)
+assert.doesNotMatch(
+  pageSource,
+  /href=\{payment\.receiptUrl \|\| stripeDashboardUrl \|\| "#"\}/,
+  "provider-neutral refunds must not render a dead Review in Stripe link"
+)
+assert.match(
+  pageSource,
+  /fetch\(`\/api\/studio\/clients\/\$\{resolvedParams\.clientId\}\?\$\{params\.toString\(\)\}`, \{[\s\S]*cache: "no-store"/,
+  "owner payment and booking history must not reuse stale browser cache after a live refund"
+)
 
 console.log("Owner unsettled payment refund safety checks passed")

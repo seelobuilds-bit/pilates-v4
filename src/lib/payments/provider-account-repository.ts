@@ -192,6 +192,29 @@ function healthData(
   }
 }
 
+export function providerHealthWithCurrencyFallback(
+  health: ProviderHealthWrite,
+  fallback: Readonly<{
+    defaultCurrency: string | null
+    supportedCurrencies: readonly string[]
+  }>
+): ProviderHealthWrite {
+  const defaultCurrency = health.defaultCurrency || fallback.defaultCurrency
+  const supportedCurrencies =
+    health.supportedCurrencies.length > 0
+      ? health.supportedCurrencies
+      : fallback.supportedCurrencies.length > 0
+        ? fallback.supportedCurrencies
+        : defaultCurrency
+          ? [defaultCurrency]
+          : []
+  return Object.freeze({
+    ...health,
+    defaultCurrency,
+    supportedCurrencies: Object.freeze([...supportedCurrencies]),
+  })
+}
+
 async function findPublic(
   client: Pick<Prisma.TransactionClient, "paymentProviderAccount">,
   studioId: string,
@@ -360,10 +383,14 @@ export class PrismaPaymentProviderAccountRepository
             label: input.label,
             ownership: "STUDIO_OWNED",
             connectionType: input.connectionType,
-            ...healthData({
-              ...input.health,
-              defaultCurrency: input.health.defaultCurrency || input.requestedDefaultCurrency,
-            }),
+            ...healthData(
+              providerHealthWithCurrencyFallback(input.health, {
+                defaultCurrency: input.requestedDefaultCurrency,
+                supportedCurrencies: input.requestedDefaultCurrency
+                  ? [input.requestedDefaultCurrency]
+                  : [],
+              })
+            ),
             credentialVersions: {
               create: {
                 version: 1,
@@ -422,6 +449,8 @@ export class PrismaPaymentProviderAccountRepository
           id: true,
           status: true,
           acceptsNewPayments: true,
+          defaultCurrency: true,
+          supportedCurrencies: true,
           ownership: true,
           connectionType: true,
           metadata: true,
@@ -465,7 +494,10 @@ export class PrismaPaymentProviderAccountRepository
       })
       await tx.paymentProviderAccount.update({
         where: { id: account.id },
-        data: healthData(input.health, account.acceptsNewPayments),
+        data: healthData(
+          providerHealthWithCurrencyFallback(input.health, account),
+          account.acceptsNewPayments
+        ),
       })
       await tx.providerWebhookEndpoint.updateMany({
         where: {
@@ -499,7 +531,12 @@ export class PrismaPaymentProviderAccountRepository
           id: true,
           credentialRef: true,
           providerAccount: {
-            select: { acceptsNewPayments: true, provider: true },
+            select: {
+              acceptsNewPayments: true,
+              provider: true,
+              defaultCurrency: true,
+              supportedCurrencies: true,
+            },
           },
         },
       })
@@ -511,7 +548,10 @@ export class PrismaPaymentProviderAccountRepository
       await tx.paymentProviderAccount.update({
         where: { id: input.accountId },
         data: healthData(
-          input.health,
+          providerHealthWithCurrencyFallback(
+            input.health,
+            credential.providerAccount
+          ),
           credential.providerAccount.acceptsNewPayments
         ),
       })

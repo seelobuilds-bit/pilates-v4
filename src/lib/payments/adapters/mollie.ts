@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto"
 import type { PaymentProviderAdapter, ProviderAccountHealth } from "../provider-adapter"
+import { DefinitiveProviderPaymentFailure } from "../provider-errors"
 import type {
   PaymentProviderCapability,
   ProviderExecutionContext,
@@ -8,12 +10,15 @@ import type {
   ProviderSubscriptionResult,
   ProviderWebhookEvent,
 } from "../provider-types"
-import { assertMinorAmount, normalizePaymentCurrency } from "../provider-types"
+import { normalizePaymentCurrency } from "../provider-types"
 import {
+  assertPositiveMinorAmount,
   assertStudioOwnedAccount,
   defaultProviderHttpClient,
   headerValue,
+  isDefinitivePaymentHttpFailure,
   isRecord,
+  parseProviderJson,
   requireProviderCredential,
   type ProviderHttpClient,
 } from "./http"
@@ -57,6 +62,15 @@ function withMollieModeQuery(context: ProviderExecutionContext, path: string) {
   return `${path}${separator}testmode=true`
 }
 
+function mollieIdempotencyKey(value: string) {
+  // Mollie rejects Idempotency-Key values longer than 100 characters. Keep
+  // short operation keys readable and deterministically hash longer internal
+  // operation identities so retries still reuse exactly one provider request.
+  return value.length <= 100
+    ? value
+    : `current:${createHash("sha256").update(value).digest("hex")}`
+}
+
 function assertMollieProfile(context: ProviderExecutionContext, resource: Record<string, unknown>) {
   const profileId = requiredString(resource.profileId, "profileId", "Mollie")
   if (profileId !== context.account.externalMerchantAccountId) {
@@ -81,17 +95,36 @@ function parseMollieSubscriptionReference(context: ProviderExecutionContext, val
   return { customerId, subscriptionId }
 }
 
+function molliePaymentMethodReference(customerId: string, mandateId: string) {
+  return `${customerId}:${mandateId}`
+}
+
+function parseMolliePaymentMethodReference(value: string) {
+  const [customerId, mandateId, extra] = value.split(":")
+  if (!customerId?.startsWith("cst_") || !mandateId?.startsWith("mdt_") || extra) {
+    throw new Error("Mollie payment method reference is invalid")
+  }
+  return { customerId, mandateId }
+}
+
+function mollieMandateIsReusable(mandate: Record<string, unknown>) {
+  if (mandate.status !== "valid") return false
+  if (!("scopes" in mandate)) return true
+  return Array.isArray(mandate.scopes) &&
+    mandate.scopes.includes("customer-not-present")
+}
+
 export const MOLLIE_PROVIDER_CAPABILITIES = new Set<PaymentProviderCapability>([
   "ACCOUNT_CONNECTION",
   "ACCOUNT_HEALTH",
   "HOSTED_CHECKOUT",
+  "EMBEDDED_CHECKOUT",
   "PAYMENTS",
   "FULL_REFUNDS",
   "PARTIAL_REFUNDS",
   "CUSTOMERS",
   "SAVED_PAYMENT_METHODS",
   "OFF_SESSION_PAYMENTS",
-  "PROVIDER_SUBSCRIPTIONS",
   "WEBHOOKS",
   "PAYMENT_RECONCILIATION",
 ])
@@ -159,6 +192,7 @@ function paymentResult(context: ProviderExecutionContext, raw: unknown): Provide
   const payment = requireObject(raw, "Mollie")
   const profileId = assertMollieProfile(context, payment)
   const amount = requireObject(payment.amount, "Mollie")
+  const details = isRecord(payment.details) ? payment.details : {}
   const metadata = isRecord(payment.metadata) ? payment.metadata : {}
   const currency = normalizePaymentCurrency(amount.currency)
   const links = payment._links && typeof payment._links === "object" ? payment._links as Record<string, unknown> : {}
@@ -170,7 +204,11 @@ function paymentResult(context: ProviderExecutionContext, raw: unknown): Provide
     status: mollieStatus(payment.status),
     amountMinor: valueToMinor(amount.value, currency),
     currency,
-    failureMessage: optionalString(payment.details),
+    failureCode: optionalString(details.failureReason),
+    failureMessage:
+      optionalString(details.failureMessage) ||
+      optionalString(details.bankReason) ||
+      optionalString(details.failureReason),
     customerId: optionalString(payment.customerId),
     paymentMethodId: optionalString(payment.mandateId),
     mandateId: optionalString(payment.mandateId),
@@ -215,6 +253,7 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
   readonly capabilities = MOLLIE_PROVIDER_CAPABILITIES
   readonly refundSettlementObservation = "RECONCILIATION" as const
   readonly hostedCheckoutCanSavePaymentMethod = true as const
+  readonly embeddedCheckoutCanSavePaymentMethod = true as const
 
   constructor(
     private readonly http: ProviderHttpClient = defaultProviderHttpClient,
@@ -235,10 +274,20 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
 
   private headers(context: ProviderExecutionContext, idempotencyKey?: string) {
     const token = requireProviderCredential(context, "Mollie", "apiKey", "accessToken")
+    if (context.credentials.apiKey) {
+      const environmentMatches = context.account.environment === "SANDBOX"
+        ? token.startsWith("test_")
+        : token.startsWith("live_")
+      if (!environmentMatches) {
+        throw new Error("Mollie API key does not match the configured Sandbox or Live environment")
+      }
+    }
     return {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
-      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      ...(idempotencyKey
+        ? { "Idempotency-Key": mollieIdempotencyKey(idempotencyKey) }
+        : {}),
     }
   }
 
@@ -248,36 +297,49 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       headers: this.headers(context, idempotencyKey),
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-    const text = await response.text()
-    if (!response.ok) throw new Error(`Mollie request failed with HTTP ${response.status}`)
-    if (!text) return {}
-    try { return JSON.parse(text) as unknown } catch { throw new Error("Mollie returned invalid JSON") }
+    return parseProviderJson("Mollie", response, ["x-request-id"])
   }
 
   async inspectAccount(context: ProviderExecutionContext): Promise<ProviderAccountHealth> {
     assertStudioOwnedAccount(context)
-    const profile = requireObject(await this.request(context, "GET", `/profiles/${encodeURIComponent(context.account.externalMerchantAccountId)}`), "Mollie")
+    const profilePath = usesMollieOrganizationCredential(context)
+      ? withMollieModeQuery(
+          context,
+          `/profiles/${encodeURIComponent(context.account.externalMerchantAccountId)}`
+        )
+      : "/profiles/me"
+    const profile = requireObject(
+      await this.request(context, "GET", profilePath),
+      "Mollie"
+    )
     const id = requiredString(profile.id, "id", "Mollie")
     const matches = id === context.account.externalMerchantAccountId
     const status = optionalString(profile.status)
-    const enabled = status === "verified" || status === "active"
+    // Mollie explicitly permits test-mode payments before live onboarding is
+    // verified. A profile that is blocked must still fail closed.
+    const enabled = context.account.environment === "SANDBOX"
+      ? status !== "blocked"
+      : status === "verified" || status === "active"
     return {
       valid: matches && enabled,
       chargesEnabled: matches && enabled,
-      payoutsEnabled: matches && enabled,
+      payoutsEnabled: context.account.environment === "LIVE" ? matches && enabled : null,
       merchantId: id,
       businessName: optionalString(profile.name),
       country: null,
       defaultCurrency: null,
-      problems: [...(!matches ? ["The credential belongs to a different Mollie profile"] : []), ...(!enabled ? [`Mollie profile is ${status || "not enabled"}`] : [])],
+      problems: [
+        ...(!matches ? ["The credential belongs to a different Mollie profile"] : []),
+        ...(!enabled ? [`Mollie profile is ${status || "not enabled"}`] : []),
+      ],
       capabilities: [...this.capabilities],
     }
   }
 
   async createCheckoutSession(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createCheckoutSession"]>>[1]) {
     assertStudioOwnedAccount(context)
-    if (request.presentationPreference && !["AUTO", "HOSTED_REDIRECT"].includes(request.presentationPreference)) {
-      throw new Error("Mollie adapter only supports hosted checkout")
+    if (request.presentationPreference === "NATIVE_SDK") {
+      throw new Error("Mollie native checkout is not enabled in this web adapter")
     }
     if (request.captureMode === "MANUAL") throw new Error("Mollie adapter does not expose manual capture")
     const currency = normalizePaymentCurrency(request.currency)
@@ -285,8 +347,33 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     if (request.savePaymentMethod && !request.customerId) {
       throw new Error("Mollie mandate setup requires a customer")
     }
+    if (request.presentationPreference === "EMBEDDED_WEB") {
+      const pendingReference = `mollie-pending:${request.localPaymentId}`
+      return {
+        provider: "MOLLIE" as const,
+        accountScopeId: context.account.accountScopeId,
+        providerPaymentId: pendingReference,
+        providerSessionId: pendingReference,
+        status: "REQUIRES_ACTION" as const,
+        presentation: {
+          kind: "EMBEDDED_WEB" as const,
+          sdk: "MOLLIE" as const,
+          clientSecret: pendingReference,
+          publicKey: context.account.externalMerchantAccountId,
+          sessionId: pendingReference,
+          providerConfig: {
+            currency: currency.toUpperCase(),
+            amountMinor: request.amountMinor,
+            environment: context.account.environment,
+            locale: "en_GB",
+          },
+        },
+        expiresAt: null,
+        rawReference: { localPaymentId: request.localPaymentId },
+      }
+    }
     const payment = requireObject(await this.request(context, "POST", "/payments", {
-      amount: { currency: currency.toUpperCase(), value: minorToValue(assertMinorAmount(request.amountMinor), currency) },
+      amount: { currency: currency.toUpperCase(), value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency) },
       description: request.description,
       redirectUrl: request.returnUrl,
       cancelUrl: request.cancelUrl || request.returnUrl,
@@ -310,6 +397,85 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     }
   }
 
+  async replaceUntouchedEmbeddedCheckoutWithHosted(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["createCheckoutSession"]>>[1]
+  ) {
+    // Mollie Components only creates a card token in the browser; there is no
+    // Mollie payment until completeEmbeddedCheckout runs. That makes this
+    // exact local placeholder safe to replace with one hosted Mollie payment.
+    // No other provider reference is accepted here.
+    if (providerPaymentId !== `mollie-pending:${request.localPaymentId}`) {
+      throw new Error("Mollie embedded checkout has already created a provider payment")
+    }
+    return this.createCheckoutSession(context, {
+      ...request,
+      presentationPreference: "HOSTED_REDIRECT",
+    })
+  }
+
+  async completeEmbeddedCheckout(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    providerConfirmationToken: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["createCheckoutSession"]>>[1]
+  ) {
+    assertStudioOwnedAccount(context)
+    if (providerPaymentId !== `mollie-pending:${request.localPaymentId}`) {
+      throw new Error("Mollie embedded checkout reference does not match")
+    }
+    if (
+      !providerConfirmationToken.trim() ||
+      providerConfirmationToken.length > 16_384 ||
+      /[\r\n\0]/.test(providerConfirmationToken)
+    ) {
+      throw new Error("Mollie card token is invalid")
+    }
+    const currency = normalizePaymentCurrency(request.currency)
+    if (request.savePaymentMethod && !request.customerId) {
+      throw new Error("Mollie mandate setup requires a customer")
+    }
+    let payment: unknown
+    try {
+      payment = await this.request(context, "POST", "/payments", {
+        amount: {
+          currency: currency.toUpperCase(),
+          value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency),
+        },
+        method: "creditcard",
+        cardToken: providerConfirmationToken,
+        description: request.description,
+        redirectUrl: request.returnUrl,
+        cancelUrl: request.cancelUrl || request.returnUrl,
+        webhookUrl: this.webhookUrl(context),
+        customerId: request.customerId || undefined,
+        sequenceType: request.savePaymentMethod ? "first" : "oneoff",
+        metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
+        ...molliePaymentScopeBody(context),
+      }, createHash("sha256")
+        .update(`mollie-embedded\0${request.idempotencyKey}\0${providerConfirmationToken}`)
+        .digest("hex"))
+    } catch (error) {
+      if (isDefinitivePaymentHttpFailure(error)) {
+        throw new DefinitiveProviderPaymentFailure(
+          "MOLLIE",
+          optionalString(error.payload?.title) || "CARD_DECLINED",
+          optionalString(error.payload?.detail) ||
+            optionalString(error.payload?.message) ||
+            "Mollie declined this card.",
+          error.requestId
+        )
+      }
+      throw error
+    }
+    const result = paymentResult(context, payment)
+    if (result.rawReference?.localPaymentId !== request.localPaymentId) {
+      throw new Error("Mollie embedded payment belongs to a different checkout")
+    }
+    return result
+  }
+
   async retrievePayment(context: ProviderExecutionContext, providerPaymentId: string) {
     return paymentResult(context, await this.request(
       context,
@@ -324,15 +490,36 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       throw new Error("Mollie recurring charging requires a customer and Current-verified Mollie mandate")
     }
     const currency = normalizePaymentCurrency(request.currency)
-    return paymentResult(context, await this.request(context, "POST", "/payments", {
-      amount: { currency: currency.toUpperCase(), value: minorToValue(assertMinorAmount(request.amountMinor), currency) },
-      description: request.description,
-      customerId: request.customerId,
-      mandateId: request.mandateId,
-      sequenceType: "recurring",
-      metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
-      ...molliePaymentScopeBody(context),
-    }, request.idempotencyKey))
+    try {
+      return paymentResult(context, await this.request(context, "POST", "/payments", {
+        amount: { currency: currency.toUpperCase(), value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency) },
+        description: request.description,
+        customerId: request.customerId,
+        mandateId: request.mandateId,
+        sequenceType: "recurring",
+        metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
+        ...molliePaymentScopeBody(context),
+      }, request.idempotencyKey))
+    } catch (error) {
+      if (isDefinitivePaymentHttpFailure(error)) {
+        const field = optionalString(error.payload?.field)
+        const code =
+          field === "mandateId"
+            ? "INVALID_MANDATE"
+            : optionalString(error.payload?.title) ||
+              "PROVIDER_REQUEST_REJECTED"
+        const detail =
+          optionalString(error.payload?.detail) ||
+          optionalString(error.payload?.message)
+        throw new DefinitiveProviderPaymentFailure(
+          "MOLLIE",
+          code,
+          detail || "Mollie rejected the recurring payment request.",
+          error.requestId
+        )
+      }
+      throw error
+    }
   }
 
   async createRefund(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createRefund"]>>[1]) {
@@ -341,7 +528,7 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     await this.retrievePayment(context, request.providerPaymentId)
     const currency = normalizePaymentCurrency(request.currency)
     const raw = requireObject(await this.request(context, "POST", `/payments/${encodeURIComponent(request.providerPaymentId)}/refunds`, {
-      amount: { currency: currency.toUpperCase(), value: minorToValue(assertMinorAmount(request.amountMinor), currency) },
+      amount: { currency: currency.toUpperCase(), value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency) },
       description: request.reason || undefined,
       metadata: request.metadata,
       ...mollieModeBody(context),
@@ -371,6 +558,46 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     )
   }
 
+  async listPaymentRefunds(
+    context: ProviderExecutionContext,
+    providerPaymentId: string
+  ) {
+    // Prove the parent payment belongs to this configured profile first. This
+    // matters for broad organization OAuth tokens that can see several profiles.
+    await this.retrievePayment(context, providerPaymentId)
+    const refunds: ProviderRefundResult[] = []
+    const seenCursors = new Set<string>()
+    const limit = 250
+    let cursor: string | null = null
+    for (let pageNumber = 0; pageNumber < 100; pageNumber += 1) {
+      const query = new URLSearchParams({ limit: String(limit) })
+      if (cursor) query.set("from", cursor)
+      const page = requireObject(await this.request(
+        context,
+        "GET",
+        withMollieModeQuery(
+          context,
+          `/payments/${encodeURIComponent(providerPaymentId)}/refunds?${query}`
+        )
+      ), "Mollie")
+      const embedded = requireObject(page._embedded || {}, "Mollie")
+      const rows = Array.isArray(embedded.refunds) ? embedded.refunds : []
+      const mapped = rows.map((row) => refundResult(context, row))
+      if (mapped.some((refund) => refund.providerPaymentId !== providerPaymentId)) {
+        throw new Error("Mollie refund listing returned a different payment")
+      }
+      refunds.push(...mapped)
+      if (rows.length < limit) return refunds
+      const nextCursor = mapped.at(-1)?.providerRefundId || null
+      if (!nextCursor || seenCursors.has(nextCursor)) {
+        throw new Error("Mollie refund listing cursor did not advance")
+      }
+      seenCursors.add(nextCursor)
+      cursor = nextCursor
+    }
+    throw new Error("Mollie refund listing exceeded the safety page limit")
+  }
+
   async createCustomer(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createCustomer"]>>[1]) {
     const customer = requireObject(await this.request(context, "POST", "/customers", {
       name: [request.firstName, request.lastName].filter(Boolean).join(" ") || undefined,
@@ -379,6 +606,99 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       ...mollieModeBody(context),
     }, request.idempotencyKey), "Mollie")
     return { providerCustomerId: requiredString(customer.id, "id", "Mollie"), email: optionalString(customer.email) }
+  }
+
+  async createPaymentMethodSetup(
+    context: ProviderExecutionContext,
+    request: Parameters<NonNullable<PaymentProviderAdapter["createPaymentMethodSetup"]>>[1]
+  ) {
+    assertStudioOwnedAccount(context)
+    const payment = requireObject(await this.request(context, "POST", "/payments", {
+      amount: {
+        currency: normalizePaymentCurrency(request.currency).toUpperCase(),
+        value: minorToValue(0, normalizePaymentCurrency(request.currency)),
+      },
+      method: "creditcard",
+      description: "Verify recurring payment method",
+      redirectUrl: request.returnUrl,
+      webhookUrl: this.webhookUrl(context),
+      customerId: request.providerCustomerId,
+      sequenceType: "first",
+      metadata: {
+        ...request.metadata,
+        localClientId: request.localClientId,
+        usage: request.usage,
+        consentVersion: String(request.consentVersion),
+        consentTextHash: request.consentTextHash,
+      },
+      ...molliePaymentScopeBody(context),
+    }, request.idempotencyKey), "Mollie")
+    const result = paymentResult(context, payment)
+    if (!result.requiresActionUrl) throw new Error("Mollie did not return a setup checkout URL")
+    return {
+      providerSetupId: result.providerPaymentId,
+      status: result.status,
+      presentation: {
+        kind: "HOSTED_REDIRECT" as const,
+        url: result.requiresActionUrl,
+      },
+    }
+  }
+
+  async retrievePaymentMethodSetup(
+    context: ProviderExecutionContext,
+    providerSetupId: string
+  ) {
+    const raw = requireObject(await this.request(
+      context,
+      "GET",
+      withMollieModeQuery(context, `/payments/${encodeURIComponent(providerSetupId)}`)
+    ), "Mollie")
+    const payment = paymentResult(context, raw)
+    const customerId = optionalString(raw.customerId)
+    const mandateId = optionalString(raw.mandateId)
+    const metadata = isRecord(raw.metadata) ? raw.metadata : {}
+    let method: ProviderPaymentMethod | null = null
+    if (payment.status === "SUCCEEDED") {
+      if (!customerId || !mandateId) {
+        throw new Error("Mollie succeeded setup is missing its customer or mandate")
+      }
+      const mandate = requireObject(await this.request(
+        context,
+        "GET",
+        withMollieModeQuery(
+          context,
+          `/customers/${encodeURIComponent(customerId)}/mandates/${encodeURIComponent(mandateId)}`
+        )
+      ), "Mollie")
+      const details = isRecord(mandate.details) ? mandate.details : {}
+      const reusable = mollieMandateIsReusable(mandate)
+      if (requiredString(mandate.id, "mandate.id", "Mollie") !== mandateId) {
+        throw new Error("Mollie setup mandate identity does not match")
+      }
+      method = {
+        providerPaymentMethodId: molliePaymentMethodReference(customerId, mandateId),
+        providerCustomerId: customerId,
+        type: optionalString(mandate.method)?.toUpperCase() || "CARD",
+        brand: optionalString(details.cardLabel),
+        last4: optionalString(details.cardNumber)?.slice(-4) || null,
+        expiryMonth: null,
+        expiryYear: null,
+        reusable,
+        status: reusable ? "ACTIVE" : mandate.status === "expired" ? "EXPIRED" : "INACTIVE",
+      }
+    }
+    return {
+      providerSetupId: payment.providerPaymentId,
+      status: payment.status,
+      providerCustomerId: customerId,
+      providerMandateId: payment.status === "SUCCEEDED" ? mandateId : null,
+      usage: metadata.usage === "RECURRING" ? "RECURRING" as const : null,
+      paymentMethod: method,
+      metadata: Object.fromEntries(
+        Object.entries(metadata).filter((entry): entry is [string, string] => typeof entry[1] === "string")
+      ),
+    }
   }
 
   async listPaymentMethods(context: ProviderExecutionContext, providerCustomerId: string): Promise<ProviderPaymentMethod[]> {
@@ -392,18 +712,37 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     return mandates.map((value) => {
       const mandate = requireObject(value, "Mollie")
       const details = mandate.details && typeof mandate.details === "object" ? mandate.details as Record<string, unknown> : {}
+      const reusable = mollieMandateIsReusable(mandate)
       return {
-        providerPaymentMethodId: requiredString(mandate.id, "mandate.id", "Mollie"),
+        providerPaymentMethodId: molliePaymentMethodReference(
+          providerCustomerId,
+          requiredString(mandate.id, "mandate.id", "Mollie")
+        ),
         providerCustomerId,
         type: optionalString(mandate.method)?.toUpperCase() || "UNKNOWN",
         brand: optionalString(details.cardLabel),
         last4: optionalString(details.cardNumber)?.slice(-4) || null,
         expiryMonth: null,
         expiryYear: null,
-        reusable: mandate.status === "valid",
-        status: mandate.status === "valid" ? "ACTIVE" as const : mandate.status === "expired" ? "EXPIRED" as const : "INACTIVE" as const,
+        reusable,
+        status: reusable ? "ACTIVE" as const : mandate.status === "expired" ? "EXPIRED" as const : "INACTIVE" as const,
       }
     })
+  }
+
+  async deletePaymentMethod(
+    context: ProviderExecutionContext,
+    providerPaymentMethodId: string
+  ) {
+    const { customerId, mandateId } = parseMolliePaymentMethodReference(
+      providerPaymentMethodId
+    )
+    await this.request(
+      context,
+      "DELETE",
+      `/customers/${encodeURIComponent(customerId)}/mandates/${encodeURIComponent(mandateId)}`,
+      mollieModeBody(context)
+    )
   }
 
   async createSubscription(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createSubscription"]>>[1]) {
@@ -413,7 +752,7 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     const intervalCount = request.interval === "YEAR" ? request.intervalCount * 12 : request.intervalCount
     if (request.interval === "YEAR" && intervalCount > 12) throw new Error("Mollie subscription intervals cannot exceed one year")
     const subscription = requireObject(await this.request(context, "POST", `/customers/${encodeURIComponent(request.providerCustomerId)}/subscriptions`, {
-      amount: { currency: currency.toUpperCase(), value: minorToValue(assertMinorAmount(request.amountMinor), currency) },
+      amount: { currency: currency.toUpperCase(), value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency) },
       interval: `${intervalCount} ${unit}`,
       startDate: request.startsAt.toISOString().slice(0, 10),
       description: request.description,

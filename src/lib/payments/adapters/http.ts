@@ -22,18 +22,24 @@ export class ProviderHttpError extends Error {
   constructor(
     readonly provider: string,
     readonly status: number,
-    readonly requestId: string | null
+    readonly requestId: string | null,
+    readonly payload: Record<string, unknown> | null = null
   ) {
     super(`${provider} request failed with status ${status}${requestId ? ` (request ${requestId})` : ""}`)
     this.name = "ProviderHttpError"
   }
 }
 
+export const PROVIDER_HTTP_TIMEOUT_MS = 12_000
+
 export function defaultProviderHttpClient(
   url: string,
   init: { method: string; headers: Record<string, string>; body?: string }
 ) {
-  return fetch(url, init)
+  return fetch(url, {
+    ...init,
+    signal: AbortSignal.timeout(PROVIDER_HTTP_TIMEOUT_MS),
+  })
 }
 
 export function assertStudioOwnedAccount(context: ProviderExecutionContext) {
@@ -69,30 +75,34 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
-export function recordAt(value: unknown, ...path: string[]) {
+function valueAt(value: unknown, path: readonly string[]) {
   let cursor: unknown = value
   for (const key of path) {
+    if (Array.isArray(cursor)) {
+      if (!/^\d+$/.test(key)) return null
+      const index = Number(key)
+      if (!Number.isSafeInteger(index) || index >= cursor.length) return null
+      cursor = cursor[index]
+      continue
+    }
     if (!isRecord(cursor)) return null
     cursor = cursor[key]
   }
+  return cursor
+}
+
+export function recordAt(value: unknown, ...path: string[]) {
+  const cursor = valueAt(value, path)
   return isRecord(cursor) ? cursor : null
 }
 
 export function stringAt(value: unknown, ...path: string[]) {
-  let cursor: unknown = value
-  for (const key of path) {
-    if (!isRecord(cursor)) return null
-    cursor = cursor[key]
-  }
+  const cursor = valueAt(value, path)
   return typeof cursor === "string" ? cursor : null
 }
 
 export function numberAt(value: unknown, ...path: string[]) {
-  let cursor: unknown = value
-  for (const key of path) {
-    if (!isRecord(cursor)) return null
-    cursor = cursor[key]
-  }
+  const cursor = valueAt(value, path)
   return typeof cursor === "number" && Number.isFinite(cursor) ? cursor : null
 }
 
@@ -103,16 +113,44 @@ export async function parseProviderJson(
 ): Promise<Record<string, unknown>> {
   const body = await response.text()
   const requestId = requestIdHeaders.map((name) => response.headers.get(name)).find(Boolean) || null
-  if (!response.ok) throw new ProviderHttpError(provider, response.status, requestId)
-  if (!body) return {}
   let parsed: unknown
-  try {
-    parsed = JSON.parse(body)
-  } catch {
-    throw new Error(`${provider} returned an invalid JSON response`)
+  if (body) {
+    try {
+      parsed = JSON.parse(body)
+    } catch {
+      if (!response.ok) {
+        throw new ProviderHttpError(provider, response.status, requestId)
+      }
+      throw new Error(`${provider} returned an invalid JSON response`)
+    }
   }
-  if (!isRecord(parsed)) throw new Error(`${provider} returned an invalid response shape`)
+  if (!response.ok) {
+    throw new ProviderHttpError(
+      provider,
+      response.status,
+      requestId,
+      isRecord(parsed) ? parsed : null
+    )
+  }
+  if (!body) return {}
+  if (!isRecord(parsed)) {
+    throw new Error(`${provider} returned an invalid response shape`)
+  }
   return parsed
+}
+
+/**
+ * These statuses are explicit rejections where the provider did not accept a
+ * new payment. Ambiguous transport/server outcomes, timeouts, idempotency
+ * conflicts and rate limits are intentionally excluded.
+ */
+export function isDefinitivePaymentHttpFailure(
+  error: unknown
+): error is ProviderHttpError {
+  return (
+    error instanceof ProviderHttpError &&
+    new Set([400, 401, 402, 403, 404, 422]).has(error.status)
+  )
 }
 
 export function constantTimeEqual(actual: string, expected: string) {

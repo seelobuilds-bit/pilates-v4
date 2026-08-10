@@ -78,6 +78,11 @@ assert.match(sql, /num_nonnulls\("clientBookingPlanId", "vaultSubscriberId", "va
 assert.match(sql, /"requestFingerprint" ~ '\^\[a-f0-9\]\{64\}\$'/, "operation fingerprints must be SHA-256 hex")
 assert.match(sql, /"attemptCount" >= 0/, "operation and webhook attempt counters must be nonnegative")
 assert.match(sql, /"attemptNumber" > 0/, "operation attempts must be positive")
+assert.match(
+  sql,
+  /PaymentRefund_lifecycle_check[\s\S]*providerAccountId[\s\S]*providerRefundId/,
+  "provider-neutral refund lifecycle rows must use their provider refund reference"
+)
 assert.match(sql, /"status" = 'REVOKED' AND "revokedAt" IS NOT NULL/, "revoked credentials need an audit timestamp")
 assert.match(
   sql,
@@ -149,7 +154,11 @@ assert.doesNotMatch(sql, /FOREIGN KEY[\s\S]*?ON DELETE (?:CASCADE|SET NULL)/, "p
 
 for (const table of newTables) {
   assert.match(sql, new RegExp(`ALTER TABLE public\\."${table}" ENABLE ROW LEVEL SECURITY;`), `${table} must enable RLS`)
-  assert.match(sql, new RegExp(`REVOKE ALL PRIVILEGES ON TABLE public\\."${table}" FROM anon, authenticated;`), `${table} must revoke direct public grants`)
+  assert.match(
+    sql,
+    new RegExp(`REVOKE ALL PRIVILEGES ON TABLE public\\."${table}" FROM anon, authenticated, service_role;`),
+    `${table} must revoke browser and Supabase service-role grants`
+  )
   assert.match(verifier, new RegExp(`"${table}"`), `${table} should be included in SQL/RLS readiness checks`)
 }
 const flaggedGrantTables = verifier.slice(

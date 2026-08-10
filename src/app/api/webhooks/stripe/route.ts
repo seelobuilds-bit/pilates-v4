@@ -136,6 +136,20 @@ function stripeObjectId(value: string | { id: string } | null | undefined) {
   return typeof value === "string" ? value : value?.id || null
 }
 
+function isProviderNeutralPaymentRecord(payment: {
+  provider?: string | null
+  providerAccountId?: string | null
+  providerTransactionId?: string | null
+  providerSessionId?: string | null
+}) {
+  return Boolean(
+    payment.provider ||
+      payment.providerAccountId ||
+      payment.providerTransactionId ||
+      payment.providerSessionId
+  )
+}
+
 function assertExactSucceededPaymentIntentForPayment(
   paymentIntent: Stripe.PaymentIntent,
   payment: {
@@ -454,6 +468,13 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, context:
   })
 
   if (!payment) return
+  if (isProviderNeutralPaymentRecord(payment)) {
+    console.log("[WEBHOOK] Legacy Stripe endpoint ignored provider-neutral checkout", {
+      paymentId: payment.id,
+      stripeCheckoutSessionId: session.id,
+    })
+    return
+  }
   if (!guardWebhookAccountScope(
     context,
     payment.stripeConnectedAccountId,
@@ -832,6 +853,10 @@ async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, con
         status: true,
         stripeProcessor: true,
         stripeConnectedAccountId: true,
+        provider: true,
+        providerAccountId: true,
+        providerTransactionId: true,
+        providerSessionId: true,
       },
     })
     const committedRefund = await tx.paymentRefund.findFirst({
@@ -846,6 +871,7 @@ async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, con
       !order ||
       order.paymentId !== paymentId ||
       !payment ||
+      isProviderNeutralPaymentRecord(payment) ||
       payment.stripeProcessor !== context.processor ||
       !guardWebhookAccountScope(
         context,
@@ -918,6 +944,10 @@ async function handleCheckoutExpired(session: Stripe.Checkout.Session, context: 
       status: true,
       stripeProcessor: true,
       stripeConnectedAccountId: true,
+      provider: true,
+      providerAccountId: true,
+      providerTransactionId: true,
+      providerSessionId: true,
     },
   })
 
@@ -926,6 +956,7 @@ async function handleCheckoutExpired(session: Stripe.Checkout.Session, context: 
     order.paymentId !== paymentId ||
     (order.paymentStatus === "paid" || order.paymentStatus === "refunded") ||
     !payment ||
+    isProviderNeutralPaymentRecord(payment) ||
     payment.status === "SUCCEEDED" ||
     payment.status === "REFUNDED" ||
     payment.status === "PARTIALLY_REFUNDED" ||
@@ -973,7 +1004,16 @@ async function resolveSucceededPaymentIntentPayment(
     where: { stripePaymentIntentId: paymentIntent.id, stripeProcessor: context.processor },
   })
 
-  if (paymentByProviderId) return paymentByProviderId
+  if (paymentByProviderId) {
+    if (isProviderNeutralPaymentRecord(paymentByProviderId)) {
+      console.log("[WEBHOOK] Legacy Stripe endpoint ignored provider-neutral PaymentIntent", {
+        paymentId: paymentByProviderId.id,
+        stripePaymentIntentId: paymentIntent.id,
+      })
+      return null
+    }
+    return paymentByProviderId
+  }
 
   if (paymentIntent.metadata?.type === "vault_subscription") {
     const paymentId = paymentIntent.metadata?.paymentId
@@ -985,6 +1025,7 @@ async function resolveSucceededPaymentIntentPayment(
       throw new Error("Vault PaymentIntent metadata Payment was not found")
     }
     if (
+      isProviderNeutralPaymentRecord(paymentByMetadata) ||
       paymentByMetadata.studioId !== paymentIntent.metadata?.studioId ||
       paymentByMetadata.clientId !== paymentIntent.metadata?.clientId ||
       paymentByMetadata.stripeProcessor !== context.processor ||
@@ -1030,6 +1071,7 @@ async function resolveSucceededPaymentIntentPayment(
     }
     const planHash = hashCreditPurchaseStoredSettlementPlan(plan)
     if (
+      isProviderNeutralPaymentRecord(paymentByMetadata) ||
       plan.kind !== "credit_purchase" ||
       paymentByMetadata.bookingSettlementPlanHash !== planHash ||
       plan.paymentId !== paymentByMetadata.id ||
@@ -1073,6 +1115,7 @@ async function resolveSucceededPaymentIntentPayment(
     throw new Error("Saved-card PaymentIntent metadata Payment was not found")
   }
   if (
+    isProviderNeutralPaymentRecord(paymentByMetadata) ||
     paymentByMetadata.origin !== "BOOKING" ||
     paymentByMetadata.collectionMethod !== "CARD_ON_FILE" ||
     paymentByMetadata.cardPresent ||
@@ -1782,6 +1825,13 @@ async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent, context:
   })
 
   if (payment) {
+    if (isProviderNeutralPaymentRecord(payment)) {
+      console.log("[WEBHOOK] Legacy Stripe endpoint ignored provider-neutral failed PaymentIntent", {
+        paymentId: payment.id,
+        stripePaymentIntentId: paymentIntent.id,
+      })
+      return
+    }
     if (!guardWebhookAccountScope(
       context,
       payment.stripeConnectedAccountId,
@@ -1856,6 +1906,10 @@ async function handleStorePaymentFailed(paymentIntent: Stripe.PaymentIntent, con
       status: true,
       stripeProcessor: true,
       stripeConnectedAccountId: true,
+      provider: true,
+      providerAccountId: true,
+      providerTransactionId: true,
+      providerSessionId: true,
     },
   })
 
@@ -1864,6 +1918,7 @@ async function handleStorePaymentFailed(paymentIntent: Stripe.PaymentIntent, con
     order.paymentId !== paymentId ||
     (order.paymentStatus === "paid" || order.paymentStatus === "refunded") ||
     !payment ||
+    isProviderNeutralPaymentRecord(payment) ||
     payment.status === "SUCCEEDED" ||
     payment.status === "REFUNDED" ||
     payment.status === "PARTIALLY_REFUNDED" ||

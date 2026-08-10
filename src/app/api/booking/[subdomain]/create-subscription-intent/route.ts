@@ -14,6 +14,10 @@ import {
 import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
 import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
+import {
+  legacyStudioStripeInfrastructureRetiredResponse,
+  legacyStudioStripeInfrastructureEnabled,
+} from "@/lib/payments/legacy-studio-stripe-infrastructure"
 
 // POST - Create a PaymentIntent for subscription payment
 export async function POST(
@@ -21,6 +25,9 @@ export async function POST(
   { params }: { params: Promise<{ subdomain: string }> }
 ) {
   try {
+    if (!legacyStudioStripeInfrastructureEnabled()) {
+      return legacyStudioStripeInfrastructureRetiredResponse()
+    }
     const { subdomain } = await params
 
     // Authenticate before touching payment setup so unauthenticated requests fail cleanly.

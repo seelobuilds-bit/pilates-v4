@@ -57,15 +57,39 @@ const supportedProviderPayloads = [
   { schemaVersion: 1, provider: "REVOLUT", environment: "SANDBOX", authScheme: "API_KEY", secrets: { apiKey: "revolut_private" } },
   { schemaVersion: 1, provider: "MOLLIE", environment: "LIVE", authScheme: "OAUTH2", secrets: { accessToken: "mollie_private" } },
   { schemaVersion: 1, provider: "SQUARE", environment: "LIVE", authScheme: "OAUTH2", secrets: { accessToken: "square_private" } },
+  { schemaVersion: 1, provider: "PAYPAL", environment: "SANDBOX", authScheme: "KEY_PAIR", secrets: { clientId: "paypal_client", clientSecret: "paypal_private" } },
   { schemaVersion: 1, provider: "PAYPAL_BRAINTREE", environment: "LIVE", authScheme: "KEY_PAIR", secrets: { privateKey: "braintree_private", publicKey: "braintree_public_identifier" } },
   { schemaVersion: 1, provider: "CHECKOUT_COM", environment: "LIVE", authScheme: "API_KEY", secrets: { secretKey: "checkout_private" } },
   { schemaVersion: 1, provider: "ADYEN", environment: "LIVE", authScheme: "API_KEY", secrets: { apiKey: "adyen_private" } },
   { schemaVersion: 1, provider: "WORLDPAY", environment: "LIVE", authScheme: "BASIC", secrets: { password: "worldpay_private", username: "worldpay_user" } },
-  { schemaVersion: 1, provider: "SUMUP", environment: "LIVE", authScheme: "OAUTH2", secrets: { accessToken: "sumup_private" } },
+  {
+    schemaVersion: 1,
+    provider: "SUMUP",
+    environment: "LIVE",
+    authScheme: "OAUTH2",
+    secrets: {
+      accessToken: "sumup_private",
+      accessTokenExpiresAt: "2030-01-01T12:00:00.000Z",
+      clientId: "sumup_client",
+      clientSecret: "sumup_client_secret",
+      refreshToken: "sumup_refresh",
+    },
+  },
+  { schemaVersion: 1, provider: "SUMUP", environment: "SANDBOX", authScheme: "API_KEY", secrets: { apiKey: "sumup_studio_api_key" } },
 ] as const
 for (const payload of supportedProviderPayloads) {
   assert.doesNotThrow(() => validatePaymentProviderCredentialPayload(payload))
 }
+
+assert.doesNotThrow(() =>
+  validatePaymentProviderCredentialPayload({
+    schemaVersion: 1,
+    provider: "SUMUP",
+    environment: "SANDBOX",
+    authScheme: "API_KEY",
+    secrets: { apiKey: "sumup_studio_api_key" },
+  })
+)
 
 assert.throws(
   () =>
@@ -87,6 +111,21 @@ assert.throws(
       leakedPublicConfig: { secretKey: stripeSecret },
     }),
   PaymentCredentialVaultError
+)
+assert.throws(
+  () =>
+    validatePaymentProviderCredentialPayload({
+      schemaVersion: 1,
+      provider: "SQUARE",
+      environment: "LIVE",
+      authScheme: "OAUTH2",
+      secrets: {
+        accessToken: "oauth_private",
+        accessTokenExpiresAt: "2030-01-01T12:00:00.000Z",
+      },
+    }),
+  PaymentCredentialVaultError,
+  "expiring Square OAuth credentials must include everything needed to refresh"
 )
 assert.throws(
   () =>
@@ -122,6 +161,9 @@ assert.throws(
       secrets: {
         accessToken: "oauth_private",
         accessTokenExpiresAt: "not-a-canonical-date",
+        clientId: "square_client",
+        clientSecret: "square_client_secret",
+        refreshToken: "square_refresh",
       },
     }),
   PaymentCredentialVaultError
@@ -222,6 +264,8 @@ async function testInMemoryLifecycle() {
     secrets: {
       accessToken: "old_access_token",
       accessTokenExpiresAt: "2026-08-05T12:00:00.000Z",
+      clientId: "square_client",
+      clientSecret: "square_client_secret",
       refreshToken: "old_refresh_token",
     },
   })
@@ -236,6 +280,8 @@ async function testInMemoryLifecycle() {
       secrets: {
         accessToken: "new_access_token",
         accessTokenExpiresAt: "2026-09-05T12:00:00.000Z",
+        clientId: "square_client",
+        clientSecret: "square_client_secret",
         refreshToken: "new_refresh_token",
       },
     },
@@ -312,7 +358,7 @@ async function testPostgresVaultBackend() {
         rows = [{ exists: storedValue !== null }]
       } else if (statement.includes("update_secret")) {
         storedValue = parameters[1] as string
-        rows = [{}]
+        rows = [{ updated: true }]
       } else if (statement.includes("delete from vault.secrets")) {
         if (storedValue !== null) {
           storedValue = null
@@ -328,6 +374,18 @@ async function testPostgresVaultBackend() {
     () => IDS.second
   )
   assert.equal(await postgresBackend.isAvailable(), true)
+  const availabilityCall = calls.find((call) => call.statement.includes("to_regclass"))
+  assert.ok(availabilityCall)
+  assert.match(
+    availabilityCall.statement,
+    /create_secret\(text,text,text,uuid\)/,
+    "Vault 0.3.1 create signature must be accepted"
+  )
+  assert.match(
+    availabilityCall.statement,
+    /update_secret\(uuid,text,text,text,uuid\)/,
+    "Vault 0.3.1 update signature must be accepted"
+  )
   const id = await postgresBackend.create(canonical)
   assert.equal(id, IDS.first)
   assert.equal(await postgresBackend.read(id), canonical)

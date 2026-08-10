@@ -54,10 +54,17 @@ the two actions from making in-flight financial operations unrecoverable.
 
 Routine OAuth access-token refresh is different: `refreshOAuthCredentials` updates the same Vault
 reference and is restricted to an `OAUTH2` payload with an identical provider/environment scope.
-Provider-specific validation still applies: PayPal/Braintree accepts only a
-`KEY_PAIR` payload because its webhook signatures require the studio's public
-and private keys. A Braintree `OAUTH2` payload is rejected on store, read,
-rotation, API account setup, and execution.
+Provider-specific validation still applies. Direct PayPal accepts only a
+`KEY_PAIR` payload containing its REST app Client ID and Client Secret, plus the
+account-specific Webhook ID after endpoint registration. Square accepts the
+studio application's personal/Sandbox access token without refresh fields. If
+any expiring Square OAuth refresh field is supplied, the exact access-token
+expiry, client ID, client secret and refresh token must all be present. SumUp
+accepts either a studio-owned merchant API key or a merchant-user OAuth
+authorization-code token; client-credentials tokens are rejected. SumUp OAuth
+also requires the issuing client ID, client secret, access-token expiry and
+refresh token. Refreshed Square and SumUp OAuth values replace the same encrypted
+Vault secret only while one durable credential-version lease is held.
 
 ## Test boundary
 

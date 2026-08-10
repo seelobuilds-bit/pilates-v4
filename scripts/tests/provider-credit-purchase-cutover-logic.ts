@@ -127,7 +127,9 @@ assert.match(createRoute, /genericRouteConfigured/)
 assert.match(createRoute, /getProviderCheckoutService\(\)\.start/)
 assert.match(createRoute, /bookingSettlementPlan: plan/)
 assert.match(createRoute, /bookingSettlementPlanHash: planHash/)
-assert.match(createRoute, /savePaymentMethod: Boolean\(recurringSetup\)/)
+assert.match(createRoute, /checkoutCanSavePaymentMethod === true/)
+assert.match(createRoute, /requiresPostPaymentSetup/)
+assert.match(createRoute, /recurring_setup", "required"/)
 assert.match(createRoute, /createProviderRecurringConsentEvidence/)
 assert.match(createRoute, /prepareProviderRecurringCheckoutCustomer/)
 assert.match(
@@ -149,8 +151,13 @@ assert.doesNotMatch(
 )
 assert.match(
   createRoute,
-  /providerRouteCandidates\.length > 0 && !genericRouteConfigured[\s\S]*PAYMENT_ROUTE_CURRENCY_MISMATCH/,
+  /providerRouteCandidates\.length > 0 &&[\s\S]*!providerRouteMatchesCurrency &&[\s\S]*!emergencyBackupRequested[\s\S]*PAYMENT_ROUTE_CURRENCY_MISMATCH/,
   "configured provider routing must fail closed when no route matches the product currency"
+)
+assert.match(
+  createRoute,
+  /providerRouteMatchesCurrency && !emergencyBackupRequested/,
+  "the HQ emergency rail must override provider credit-purchase routes"
 )
 assert.ok(
   createRoute.indexOf("if (genericRouteConfigured)") <
@@ -164,6 +171,11 @@ const confirmRoute = fs.readFileSync(
 )
 assert.match(confirmRoute, /payment:\s*\{\s*studioId: studio\.id,\s*clientId: decoded\.clientId/)
 assert.match(confirmRoute, /finalizeGenericCreditCheckout\(operation\.id\)/)
+assert.match(
+  confirmRoute,
+  /payment\.provider[\s\S]*payment\.providerAccountId[\s\S]*payment\.providerTransactionId[\s\S]*PROVIDER_CHECKOUT_CONFIRMATION_REQUIRED/,
+  "provider-neutral Stripe compatibility ids must not enter legacy credit confirmation"
+)
 
 const completeRoute = fs.readFileSync(
   "src/app/api/payments/checkouts/[checkoutId]/complete/route.ts",
@@ -244,6 +256,16 @@ for (const pagePath of [
   assert.match(page, /body: JSON\.stringify\(\{ checkoutId: providerCheckoutId \}\)/)
   assert.match(page, /\["CREDIT_PURCHASE", "GIFT_CREDIT_PURCHASE"\]/)
   assert.match(page, /if \(data\.checkout\)/)
+  assert.match(page, /mode !== "recurring"/)
+  assert.match(
+    page,
+    /Purchase a single credit or class pack to use later\./,
+    "credits-only checkout must not advertise unsupported schedule-free memberships"
+  )
+  assert.doesNotMatch(
+    page,
+    /Purchase a single credit, class pack, or membership to use later\./
+  )
 }
 
 console.log("provider credit purchase cutover logic passed")

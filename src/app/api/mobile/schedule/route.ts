@@ -6,6 +6,7 @@ import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import { listAvailableFutureMembershipCreditPlans } from "@/lib/client-booking-plans"
+import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
 import { listAvailablePaymentRoutes } from "@/lib/payments/payment-routing"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
 import {
@@ -281,6 +282,11 @@ export async function GET(request: NextRequest) {
           .filter((route) => route.locationId)
           .map((route) => route.locationId as string)
       )
+      if (isBackupStripeRequestedForStudio(studio)) {
+        for (const session of sessions) {
+          providerCheckoutLocations.add(session.location.id)
+        }
+      }
 
       const items = sessions.map((session) => {
         const booking = bookingsBySession.get(session.id)

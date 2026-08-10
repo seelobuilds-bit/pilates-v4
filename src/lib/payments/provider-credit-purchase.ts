@@ -17,6 +17,7 @@ import {
 } from "@/lib/location-scoped-credits"
 import { redeemPromotionForPayment } from "@/lib/promotions"
 import { verifyAndPersistRecurringAuthority } from "./provider-booking-finalization"
+import { markProviderInitialRecurringSetupRequired } from "./provider-initial-recurring-setup"
 import { createVerifiedProviderBillingAgreement } from "./provider-recurring-billing-service"
 import { normalizePaymentCurrency, type PaymentProviderName } from "./provider-types"
 
@@ -796,6 +797,8 @@ async function linkProviderNeutralPackPlan(input: {
 
 const PROVIDER_PACK_ACTIVATION_REVIEW_MESSAGE =
   "Your paid class-pack credits are available, but automatic refill could not be activated. The studio must review the payment method before future charges."
+const PROVIDER_PACK_RECURRING_SETUP_MESSAGE =
+  "Your paid class-pack credits are available. Automatic refill is off until you finish secure payment-method setup in your account."
 
 async function markProviderCreditPackActivationReview(input: {
   planId: string
@@ -1317,16 +1320,43 @@ export async function finalizeGenericCreditCheckout(
         "[PROVIDER CREDIT] Paid credits settled but recurring authority could not be activated",
         error
       )
-      await markProviderCreditPackActivationReview({
-        planId: result.recurringPlanId,
-        paymentId: seed.payment.id,
-        reviewReason: "AUTHORITY_UNAVAILABLE",
-      }).catch((reviewError) => {
-        console.error(
-          "[PROVIDER CREDIT] Failed to mark renewable pack for review",
-          reviewError
-        )
-      })
+      const setupPaused = seed.payment.providerCustomerRefId
+        ? await markProviderInitialRecurringSetupRequired({
+            studioId: plan.studioId,
+            clientId: plan.clientId,
+            planId: result.recurringPlanId,
+            planKind: "PACK",
+            paymentId: seed.payment.id,
+            providerAccountId: seed.providerAccount.id,
+            providerCustomerId: seed.payment.providerCustomerRefId,
+            settlementPlanHash: planHash,
+            settlementPlanHashKey: "providerCreditSettlementPlanHash",
+            identityKey: "providerCreditRenewalIdentity",
+            currentPeriodStart: null,
+            currentPeriodEnd: null,
+            reviewMessage: PROVIDER_PACK_RECURRING_SETUP_MESSAGE,
+          })
+            .then(() => true)
+            .catch((setupError) => {
+              console.error(
+                "[PROVIDER CREDIT] Failed to preserve the separate recurring setup bridge",
+                setupError
+              )
+              return false
+            })
+        : false
+      if (!setupPaused) {
+        await markProviderCreditPackActivationReview({
+          planId: result.recurringPlanId,
+          paymentId: seed.payment.id,
+          reviewReason: "AUTHORITY_UNAVAILABLE",
+        }).catch((reviewError) => {
+          console.error(
+            "[PROVIDER CREDIT] Failed to mark renewable pack for review",
+            reviewError
+          )
+        })
+      }
       return {
         kind: result.kind,
         paymentId: result.paymentId,

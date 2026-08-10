@@ -98,7 +98,7 @@ assert.doesNotMatch(
   "the DELETE route must never write account status directly"
 )
 const activationStart = routing.indexOf(
-  "export async function activateStudioPaymentRoute"
+  "async function activateStudioPaymentRoutes"
 )
 const retirementStart = routing.indexOf(
   "export async function retireStudioPaymentRoute",

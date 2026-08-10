@@ -10,6 +10,7 @@ import {
   getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntimeForRoute,
+  isBackupStripeRequestedForStudio,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import {
@@ -60,6 +61,7 @@ import {
   getProviderCheckoutService,
   paymentProviderRuntimeEnvironment,
 } from "@/lib/payments/provider-platform-runtime"
+import { legacyStudioStripeInfrastructureEnabled } from "@/lib/payments/legacy-studio-stripe-infrastructure"
 import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { buildPaymentOperationKey } from "@/lib/payments/payment-operations"
@@ -512,15 +514,37 @@ export async function POST(
       }
     }
 
-    const genericRouteConfigured = providerRouteCandidates.some(
+    const emergencyBackupRequested =
+      isBackupStripeRequestedForStudio(studio)
+    const providerRouteMatchesCurrency = providerRouteCandidates.some(
       (route) => normalizeCurrencyCode(route.currency) === currency
     )
-    if (providerRouteCandidates.length > 0 && !genericRouteConfigured) {
+    const genericRouteConfigured =
+      providerRouteMatchesCurrency && !emergencyBackupRequested
+    if (
+      providerRouteCandidates.length > 0 &&
+      !providerRouteMatchesCurrency &&
+      !emergencyBackupRequested
+    ) {
       return NextResponse.json(
         {
           error:
             `No payment route matches the authoritative ${currency.toUpperCase()} credit price. The studio must correct the location route before taking payment.`,
           code: "PAYMENT_ROUTE_CURRENCY_MISMATCH",
+        },
+        { status: 409 }
+      )
+    }
+    if (
+      !genericRouteConfigured &&
+      !emergencyBackupRequested &&
+      !legacyStudioStripeInfrastructureEnabled()
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "This location has no active payment processor. Ask the studio to finish payment setup.",
+          code: "PROVIDER_ROUTE_PURPOSE_MISSING",
         },
         { status: 409 }
       )
@@ -610,7 +634,14 @@ export async function POST(
         `/${encodeURIComponent(subdomain)}/${returnSource}`,
         checkoutOrigin
       )
-      returnUrl.searchParams.set("payment_view", "credits")
+      if (providerCreditPurchaseAutoRenews(plan)) {
+        returnUrl.pathname = `/${encodeURIComponent(subdomain)}/account`
+        returnUrl.search = ""
+        returnUrl.searchParams.set("tab", "subscriptions")
+        returnUrl.searchParams.set("payment_return", "credits")
+      } else {
+        returnUrl.searchParams.set("payment_view", "credits")
+      }
       const existingAttempts = await db.payment.findMany({
         where: {
           studioId: studio.id,
@@ -741,9 +772,16 @@ export async function POST(
               },
               locationId: location.id,
               currency,
+              presentationPreference:
+                body?.checkoutPresentation === "EMBEDDED_WEB"
+                  ? "EMBEDDED_WEB"
+                  : "HOSTED_REDIRECT",
             }),
           }
         : null
+      if (recurringSetup?.customer.requiresPostPaymentSetup) {
+        returnUrl.searchParams.set("recurring_setup", "required")
+      }
       const started = await getProviderCheckoutService().start({
         studioId: studio.id,
         clientId: client.id,
@@ -792,8 +830,16 @@ export async function POST(
         clientReturnUrl: returnUrl.toString(),
         clientCancelUrl: returnUrl.toString(),
         environment: providerEnvironment,
-        savePaymentMethod: Boolean(recurringSetup),
-        storedCredentialUsage: recurringSetup ? "RECURRING" : undefined,
+        presentationPreference:
+          body?.checkoutPresentation === "EMBEDDED_WEB"
+            ? "EMBEDDED_WEB"
+            : "HOSTED_REDIRECT",
+        savePaymentMethod:
+          recurringSetup?.customer.checkoutCanSavePaymentMethod === true,
+        storedCredentialUsage:
+          recurringSetup?.customer.checkoutCanSavePaymentMethod === true
+            ? "RECURRING"
+            : undefined,
         expectedProviderAccountId:
           recurringSetup?.customer.route.providerAccountId,
         providerCustomerId: recurringSetup?.customer.externalCustomerId,
@@ -809,6 +855,14 @@ export async function POST(
                 consentedAt:
                   recurringSetup.consent.consentedAt.toISOString(),
                 evidence: recurringSetup.consent.evidence,
+              },
+              recurringAcquisition: {
+                version: 1,
+                checkoutCanSavePaymentMethod:
+                  recurringSetup.customer.checkoutCanSavePaymentMethod,
+                requiresPostPaymentSetup:
+                  recurringSetup.customer.requiresPostPaymentSetup,
+                setupRouteId: recurringSetup.customer.setupRoute.routeId,
               },
             }
           : undefined,

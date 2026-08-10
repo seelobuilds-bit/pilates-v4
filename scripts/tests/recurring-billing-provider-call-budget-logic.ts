@@ -169,7 +169,6 @@ assert.match(
 
 for (const [name, source] of [
   ["legacy membership", legacyWorker],
-  ["provider-neutral membership", providerMembershipWorker],
   ["provider-neutral pack recovery", providerPackWorker],
 ] as const) {
   assert.match(
@@ -183,6 +182,16 @@ for (const [name, source] of [
     `${name} worker must fail closed and clamp its assigned call cap`
   )
 }
+assert.match(
+  providerMembershipWorker,
+  /options: \{[\s\S]*now\?: Date[\s\S]*maxProviderCallsPerRun\?: number[\s\S]*planId\?: string[\s\S]*\} = \{\}/,
+  "provider-neutral memberships must accept the shared run time, call cap, and an optional exact-plan target"
+)
+assert.match(
+  providerMembershipWorker,
+  /boundedRecurringBillingProviderCallBudget\(/,
+  "provider-neutral memberships must clamp their assigned call cap"
+)
 assert.match(
   vaultWorker,
   /boundedRecurringBillingProviderCallBudget\(/,

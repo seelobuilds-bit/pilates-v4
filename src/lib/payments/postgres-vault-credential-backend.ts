@@ -26,8 +26,14 @@ const AVAILABILITY_SQL = `
 select (
   to_regclass('vault.secrets') is not null
   and to_regclass('vault.decrypted_secrets') is not null
-  and to_regprocedure('vault.create_secret(text,text,text)') is not null
-  and to_regprocedure('vault.update_secret(uuid,text,text,text)') is not null
+  and (
+    to_regprocedure('vault.create_secret(text,text,text)') is not null
+    or to_regprocedure('vault.create_secret(text,text,text,uuid)') is not null
+  )
+  and (
+    to_regprocedure('vault.update_secret(uuid,text,text,text)') is not null
+    or to_regprocedure('vault.update_secret(uuid,text,text,text,uuid)') is not null
+  )
 ) as available
 `
 
@@ -47,7 +53,11 @@ select exists(select 1 from vault.secrets where id = $1::uuid) as exists
 `
 
 const REPLACE_SQL = `
-select vault.update_secret($1::uuid, $2::text, null, $3::text)
+with applied as materialized (
+  select vault.update_secret($1::uuid, $2::text, null, $3::text) as ignored
+)
+select true as updated
+from applied
 `
 
 const REVOKE_SQL = `
@@ -135,11 +145,12 @@ export class PostgresVaultPaymentCredentialBackend
       ])
       if (existence.rows.length !== 1) backendFailure()
       if (existence.rows[0].exists !== true) return false
-      await this.executor.executeSensitive(REPLACE_SQL, [
+      const result = await this.executor.executeSensitive<{ updated: boolean }>(REPLACE_SQL, [
         credentialId,
         serializedPayload,
         "Current payment provider credential (OAuth token refreshed)",
       ])
+      if (result.rows.length !== 1 || result.rows[0].updated !== true) backendFailure()
       return true
     } catch (error) {
       if (error instanceof PaymentCredentialVaultError) throw error

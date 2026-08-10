@@ -22,6 +22,8 @@ function run() {
     "provider-neutral refunds must carry an exact provider, account, and refund identity into booking finalization"
   )
   assert.match(finalizer, /\^CLIENT_\(FREE\|LATE\|NO_REFUND\)_V\\d\+\$/)
+  assert.match(finalizer, /\^OWNER_FULL\(\?:_STRIPE\)\?_REFUND_V\\d\+\$/)
+  assert.match(finalizer, /OWNER ISSUED A FULL REFUND THROUGH CURRENT/)
   assert.match(finalizer, /stripe-refund-booking-cancellation/)
   assert.match(finalizer, /\$\{sideEffect\}:complete/)
   const claim = finalizer.slice(
@@ -60,6 +62,20 @@ function run() {
 
   const genericFinalization = read(
     "src/lib/payments/provider-booking-refund-finalization.ts"
+  )
+  const ownerProviderRefundRoute = read(
+    "src/app/api/studio/clients/[clientId]/payments/[paymentId]/provider/route.ts"
+  )
+  assert.match(ownerProviderRefundRoute, /OWNER_FULL_REFUND_V1/)
+  assert.match(
+    ownerProviderRefundRoute,
+    /reason: OWNER_PROVIDER_NEUTRAL_REFUND_REASON/,
+    "owner-issued provider refunds must persist an immutable cancellation policy code"
+  )
+  assert.match(
+    ownerProviderRefundRoute,
+    /ownerSettledStripeRefundOperationKey[\s\S]*reason: "OWNER_FULL_REFUND_V1"[\s\S]*finalizeSucceededBookingCancellationRefund/,
+    "owner-issued settled Stripe refunds must immediately finalize the exact linked booking"
   )
   const refundService = read("src/lib/payment-refund-service.ts")
   assert.match(

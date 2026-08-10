@@ -1,6 +1,7 @@
 import type { PaymentOperationStatus, Prisma } from "@prisma/client"
 import type { ProviderCheckoutStoredState } from "./provider-checkout-service"
 import type { ResolvedProviderExecution } from "./provider-execution-resolver"
+import { completeApprovedProviderCheckout } from "./provider-adapter"
 import { providerPaymentResultMatchesExactReference } from "./provider-payment-reference"
 import {
   PROVIDER_SETTLEMENT_RETRY_REQUIRED,
@@ -71,6 +72,24 @@ function alreadyTerminal(status: PaymentOperationStatus) {
   return status === "SUCCEEDED" || status === "TERMINAL_FAILED" || status === "CANCELED"
 }
 
+function paymentResultMatchesCheckout(
+  state: ProviderCheckoutStoredState,
+  result: ProviderPaymentResult
+) {
+  return (
+    result.provider === state.provider &&
+    result.accountScopeId === state.accountScopeId &&
+    result.amountMinor === state.amountMinor &&
+    normalizePaymentCurrency(result.currency) === normalizePaymentCurrency(state.currency) &&
+    (!state.providerTransactionId ||
+      state.providerTransactionId === state.providerSessionId ||
+      providerPaymentResultMatchesExactReference(
+        state.providerTransactionId,
+        result
+      ))
+  )
+}
+
 function mergeResponseMetadata(
   current: unknown,
   next: Prisma.InputJsonObject
@@ -110,13 +129,28 @@ export class ProviderCheckoutRefreshService {
     return settled
   }
 
-  async refresh(operationId: string) {
+  async refresh(
+    operationId: string,
+    options: { completeApprovedPayment?: boolean } = {}
+  ) {
     const state = await this.dependencies.load(operationId)
     if (!state) {
       throw new ProviderCheckoutRefreshError("CHECKOUT_NOT_FOUND", "Checkout not found")
     }
     if (alreadyTerminal(state.status)) return this.settleTerminalState(state)
     if (state.status === "OUTCOME_UNKNOWN") return state
+
+    // Mollie Components creates the real payment only after the browser sends
+    // its one-time card token to the completion endpoint. Until then this is a
+    // local placeholder, not a Mollie payment ID, so it must never be sent to
+    // Mollie's payment-read API by an eager status poll.
+    if (
+      state.provider === "MOLLIE" &&
+      state.status === "REQUIRES_ACTION" &&
+      state.providerResourceId === `mollie-pending:${state.paymentId}`
+    ) {
+      return state
+    }
 
     const execution = await this.dependencies.resolveExecution({
       providerAccountId: state.providerAccountId,
@@ -159,20 +193,39 @@ export class ProviderCheckoutRefreshService {
       )
     }
 
-    const matches =
-      result.provider === state.provider &&
-      result.accountScopeId === state.accountScopeId &&
-      result.amountMinor === state.amountMinor &&
-      normalizePaymentCurrency(result.currency) === normalizePaymentCurrency(state.currency) &&
-      (!state.providerTransactionId ||
-        state.providerTransactionId === state.providerSessionId ||
-        providerPaymentResultMatchesExactReference(
-          state.providerTransactionId,
-          result
-        ))
-    if (!matches) {
+    if (!paymentResultMatchesCheckout(state, result)) {
       const safeMessage =
         "Provider status did not match the pinned account, amount, currency, or transaction."
+      await this.dependencies.record({
+        operationId: state.operationId,
+        status: "OUTCOME_UNKNOWN",
+        errorCode: "PROVIDER_PAYMENT_IDENTITY_MISMATCH",
+        errorMessage: safeMessage,
+      })
+      throw new ProviderCheckoutRefreshError(
+        "CHECKOUT_PROVIDER_MISMATCH",
+        safeMessage
+      )
+    }
+
+    try {
+      result = await completeApprovedProviderCheckout({
+        adapter: execution.adapter,
+        context: execution.context,
+        providerPaymentId: retrievalId,
+        idempotencyKey: state.operationId,
+        result,
+        explicitCustomerReturn: options.completeApprovedPayment === true,
+      })
+    } catch {
+      throw new ProviderCheckoutRefreshError(
+        "CHECKOUT_PROVIDER_READ_FAILED",
+        "The approved payment could not be completed safely"
+      )
+    }
+    if (!paymentResultMatchesCheckout(state, result)) {
+      const safeMessage =
+        "Completed provider status did not match the pinned account, amount, currency, or transaction."
       await this.dependencies.record({
         operationId: state.operationId,
         status: "OUTCOME_UNKNOWN",

@@ -116,6 +116,32 @@ in manual review and grants no new credits or access.
 
 ## Switching or losing an account
 
+### Emergency backup Stripe is not a silent subscription migration
+
+HQ may temporarily route new attempts through CURRENT's standalone emergency
+Stripe account. This is an incident exception to the studio-owned-account
+model. It sits above the studio's normal routes for new attempts, while every
+already-created payment, refund and webhook remains pinned to its original
+account.
+
+Turning on emergency backup pauses both legacy PRIMARY renewals and
+provider-neutral membership/pack renewals before they create a billing claim
+or provider call. It does not copy a customer, card, mandate or subscription to
+backup Stripe, and it never bulk-charges overdue periods. A customer who pays
+on backup creates separate backup-owned payment authority.
+
+Backup-funded packs and memberships use the one-period safety policy: packs do
+not auto-renew and memberships end at the paid period boundary. Returning to a
+permanent processor therefore keeps the existing CURRENT plan, paid credits,
+bookings and history, but requires a fresh customer card/mandate and consent on
+that permanent studio-owned account before the next renewal can be enabled.
+
+Before failback, stop new backup attempts and drain every pending or processing
+backup payment. Keep the backup credential and webhook available for historical
+refunds and reconciliation. Do not resume the original recurring worker until
+each plan has exactly one named owner for its next period: the old account, a
+newly authorised replacement account, or a deliberately paused/ending plan.
+
 There are two deliberately different planned-switch workflows:
 
 - **Location switch:** use this when one processor account is shared by more

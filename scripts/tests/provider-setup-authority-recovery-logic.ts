@@ -52,6 +52,7 @@ function planOperation(
     providerSetupId: "setup_1",
     providerCustomerId: "cus_1",
     providerPaymentMethodId: "pm_1",
+    providerMandateId: "mandate_1",
     methodType: "CARD",
     methodBrand: "visa",
     methodLast4: "4242",
@@ -155,6 +156,7 @@ for (const responseChange of [
   { methodBrand: "Visa" },
   { methodExpiryMonth: 1, methodExpiryYear: 2029 },
   { providerPaymentMethodId: "" },
+  { providerMandateId: "" },
 ]) {
   const base = planOperation()
   const operation = {

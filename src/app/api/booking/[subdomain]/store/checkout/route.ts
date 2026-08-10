@@ -10,6 +10,7 @@ import {
   getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntimeForRoute,
+  isBackupStripeRequestedForStudio,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { buildStockReservations, reserveVariantStock, restoreVariantStock } from "@/lib/store/inventory-reservations"
@@ -317,6 +318,7 @@ export async function POST(
         configuredRoutes: configuredProviderRoutes,
         requiredPurpose: "ON_SESSION",
         preferredCurrency: studio.stripeCurrency || "usd",
+        emergencyBackupRequested: isBackupStripeRequestedForStudio(studio),
       })
     } catch (error) {
       if (error instanceof ProviderRouteCutoverError) {
@@ -519,6 +521,10 @@ export async function POST(
           clientReturnUrl: returnUrl.toString(),
           clientCancelUrl: cancelUrl.toString(),
           environment: providerEnvironment,
+          presentationPreference:
+            body?.checkoutPresentation === "EMBEDDED_WEB"
+              ? "EMBEDDED_WEB"
+              : "HOSTED_REDIRECT",
           savePaymentMethod: false,
           localMetadata: {
             providerStoreOrderPlan: plan,

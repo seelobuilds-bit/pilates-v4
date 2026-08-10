@@ -170,7 +170,6 @@ export function BookingCheckoutPanel({
     ? Math.max(selectedPackOffer.packSize - bookedCreditCount, 0)
     : 0
   const recurringConsentRequired =
-    !creditsOnly &&
     (bookingType === "recurring" || (bookingType === "pack" && autoRenew))
 
   return (

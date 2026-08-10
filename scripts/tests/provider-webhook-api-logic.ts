@@ -24,6 +24,11 @@ assert.match(route, /selectProviderWebhookCredentialCandidates/)
 assert.match(route, /candidate\.credentialVersionId/)
 assert.match(route, /verifiedCandidate\.role === "CURRENT"/)
 assert.match(route, /markProviderWebhookEndpointVerified/)
+assert.match(
+  route,
+  /events\.every\([\s\S]*event\.webhookAccountVerified !== false[\s\S]*verifiedCandidate\.role === "CURRENT" && webhookAccountVerified/,
+  "a merely signed but account-unbound event must not unlock webhook-dependent routes"
+)
 assert.match(route, /MAX_WEBHOOK_BYTES/)
 assert.match(route, /verifyAndNormalizeWebhook/)
 assert.match(route, /storeVerifiedProviderWebhookEvent/)
@@ -33,6 +38,24 @@ assert.match(
   "only a successfully verified and safely stored event may activate webhook readiness"
 )
 assert.match(route, /duplicates:/)
+assert.match(route, /import \{ NextRequest, NextResponse \} from "next\/server"/)
+assert.doesNotMatch(route, /\bafter\s*\(\s*async/)
+assert.doesNotMatch(route, /processProviderWebhookInbox/)
+assert.doesNotMatch(
+  route,
+  /processProviderWebhookInbox\(\{[\s\S]{0,120}limit:/,
+  "request-time dispatch must not drain the unrelated global webhook backlog"
+)
+assert.match(
+  route,
+  /storeVerifiedProviderWebhookEvent[\s\S]*scheduled[\s\S]*provider-webhooks worker[\s\S]*return NextResponse\.json/,
+  "verified events must be stored durably and acknowledged without starting request-time processing"
+)
+assert.match(
+  route,
+  /scheduled[\s\S]*provider-webhooks worker applies it idempotently outside this request/,
+  "the webhook receiver must hand durable processing to the scheduled worker"
+)
 assert.doesNotMatch(route, /error instanceof Error[\s\S]*error\.message/)
 assert.match(accountRoute, /requireOwnerStudioAccess/)
 assert.match(accountRoute, /studioId: auth\.studioId/)

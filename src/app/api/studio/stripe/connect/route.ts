@@ -2,9 +2,16 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
+import {
+  legacyStudioStripeInfrastructureEnabled,
+  legacyStudioStripeInfrastructureRetiredResponse,
+} from "@/lib/payments/legacy-studio-stripe-infrastructure"
 
 // POST - Create Stripe Connect account and get onboarding link
 export async function POST() {
+  if (!legacyStudioStripeInfrastructureEnabled()) {
+    return legacyStudioStripeInfrastructureRetiredResponse()
+  }
   try {
     if (!isStripeConfigured()) {
       return NextResponse.json({ 
@@ -141,6 +148,9 @@ export async function POST() {
 
 // GET - Get Stripe account status
 export async function GET() {
+  if (!legacyStudioStripeInfrastructureEnabled()) {
+    return legacyStudioStripeInfrastructureRetiredResponse()
+  }
   try {
     const auth = await requireOwnerStudioAccess()
     if ("error" in auth) {
@@ -265,6 +275,9 @@ export async function GET() {
 
 // DELETE - Disconnect Stripe account
 export async function DELETE() {
+  if (!legacyStudioStripeInfrastructureEnabled()) {
+    return legacyStudioStripeInfrastructureRetiredResponse()
+  }
   try {
     const auth = await requireOwnerStudioAccess()
     if ("error" in auth) {

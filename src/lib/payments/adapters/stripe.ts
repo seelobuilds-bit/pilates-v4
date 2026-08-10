@@ -10,7 +10,8 @@ import type {
   ProviderRefundResult,
   ProviderWebhookEvent,
 } from "../provider-types"
-import { assertMinorAmount, normalizePaymentCurrency } from "../provider-types"
+import { normalizePaymentCurrency } from "../provider-types"
+import { assertPositiveMinorAmount } from "./http"
 
 export const STRIPE_PROVIDER_CAPABILITIES = new Set<PaymentProviderCapability>([
   "ACCOUNT_CONNECTION",
@@ -46,7 +47,14 @@ function requireCredential(context: ProviderExecutionContext, key: string) {
 function stripeClient(context: ProviderExecutionContext, factory: StripeClientFactory) {
   const secretKey = context.credentials.secretKey || context.credentials.accessToken
   if (!secretKey?.trim()) throw new Error("Stripe credential secretKey or accessToken is not configured")
-  return factory(secretKey.trim())
+  const normalized = secretKey.trim()
+  const environmentMatches = context.account.environment === "SANDBOX"
+    ? normalized.startsWith("sk_test_")
+    : normalized.startsWith("sk_live_")
+  if (!environmentMatches) {
+    throw new Error("Stripe credential does not match the configured Sandbox or Live environment")
+  }
+  return factory(normalized)
 }
 
 function requireStripePublishableKey(context: ProviderExecutionContext) {
@@ -54,7 +62,14 @@ function requireStripePublishableKey(context: ProviderExecutionContext) {
   if (typeof value !== "string" || !value.trim()) {
     throw new Error("Stripe public configuration publishableKey is not configured")
   }
-  return value.trim()
+  const normalized = value.trim()
+  const environmentMatches = context.account.environment === "SANDBOX"
+    ? normalized.startsWith("pk_test_")
+    : normalized.startsWith("pk_live_")
+  if (!environmentMatches) {
+    throw new Error("Stripe publishable key does not match the configured Sandbox or Live environment")
+  }
+  return normalized
 }
 
 type StripeReconciliationCursor = {
@@ -104,15 +119,29 @@ function assertDirectStudioAccount(context: ProviderExecutionContext) {
   }
 }
 
-function mapStripePaymentStatus(status: Stripe.PaymentIntent.Status) {
-  switch (status) {
+function mapStripePaymentStatus(intent: Stripe.PaymentIntent) {
+  switch (intent.status) {
     case "succeeded":
       return "SUCCEEDED" as const
     case "processing":
       return "PROCESSING" as const
+    case "requires_payment_method":
+      // Stripe has no separate terminal `failed` PaymentIntent status. A
+      // Current-scheduled off-session attempt returns to
+      // `requires_payment_method` with `last_payment_error` after a definitive
+      // decline. Preserve the local recurring marker so an ordinary
+      // customer-facing intent remains action-required while this exact
+      // automated attempt enters the controlled dunning decision.
+      if (
+        intent.last_payment_error &&
+        typeof intent.metadata?.providerBillingAgreementId === "string" &&
+        intent.metadata.providerBillingAgreementId
+      ) {
+        return "FAILED" as const
+      }
+      return "REQUIRES_ACTION" as const
     case "requires_action":
     case "requires_confirmation":
-    case "requires_payment_method":
       return "REQUIRES_ACTION" as const
     case "canceled":
       return "CANCELED" as const
@@ -156,10 +185,10 @@ function paymentIntentResult(
     accountScopeId: context.account.accountScopeId,
     providerPaymentId: intent.id,
     providerChargeId: latestCharge,
-    status: mapStripePaymentStatus(intent.status),
+    status: mapStripePaymentStatus(intent),
     amountMinor: intent.amount_received || intent.amount,
     currency: normalizePaymentCurrency(intent.currency),
-    failureCode: intent.last_payment_error?.code || intent.last_payment_error?.decline_code || null,
+    failureCode: intent.last_payment_error?.decline_code || intent.last_payment_error?.code || null,
     failureMessage: intent.last_payment_error?.message || null,
     customerId,
     paymentMethodId,
@@ -222,6 +251,30 @@ function stripeId(value: string | { id: string } | null | undefined) {
   return typeof value === "string" ? value : value?.id || null
 }
 
+function stripePaymentIntentIdFromError(error: unknown) {
+  if (!error || typeof error !== "object" || Array.isArray(error)) return null
+  const record = error as Record<string, unknown>
+  const raw =
+    record.raw && typeof record.raw === "object" && !Array.isArray(record.raw)
+      ? (record.raw as Record<string, unknown>)
+      : null
+  for (const candidate of [record.payment_intent, raw?.payment_intent]) {
+    if (typeof candidate === "string" && candidate.startsWith("pi_")) {
+      return candidate
+    }
+    if (
+      candidate &&
+      typeof candidate === "object" &&
+      !Array.isArray(candidate) &&
+      typeof (candidate as { id?: unknown }).id === "string" &&
+      (candidate as { id: string }).id.startsWith("pi_")
+    ) {
+      return (candidate as { id: string }).id
+    }
+  }
+  return null
+}
+
 function headerValue(
   headers: Readonly<Record<string, string | string[] | undefined>>,
   name: string
@@ -232,7 +285,8 @@ function headerValue(
 
 function normalizeStripeWebhookEvent(
   context: ProviderExecutionContext,
-  event: Stripe.Event
+  event: Stripe.Event,
+  webhookAccountVerified: boolean
 ): ProviderWebhookEvent {
   const object = event.data.object as unknown as Record<string, unknown>
   const objectId = typeof object.id === "string" ? object.id : null
@@ -269,6 +323,7 @@ function normalizeStripeWebhookEvent(
     providerEventId: event.id,
     eventType: event.type,
     providerCreatedAt: new Date(event.created * 1000),
+    webhookAccountVerified,
     resourceType,
     resourceId: objectId,
     normalizedStatus: typeof object.status === "string" ? object.status : null,
@@ -276,9 +331,61 @@ function normalizeStripeWebhookEvent(
   }
 }
 
+async function stripeWebhookResourceBelongsToAccount(
+  client: Stripe,
+  event: Stripe.Event
+) {
+  if (event.account) return true
+  const object = event.data.object as unknown as Record<string, unknown>
+  const objectId = typeof object.id === "string" ? object.id : ""
+  const objectType = typeof object.object === "string" ? object.object : ""
+  if (!objectId) return false
+
+  let canonical: { id?: string } | null = null
+  switch (objectType) {
+    case "payment_intent":
+      canonical = await client.paymentIntents.retrieve(objectId)
+      break
+    case "checkout.session":
+      canonical = await client.checkout.sessions.retrieve(objectId)
+      break
+    case "charge":
+      canonical = await client.charges.retrieve(objectId)
+      break
+    case "refund":
+      canonical = await client.refunds.retrieve(objectId)
+      break
+    case "setup_intent":
+      canonical = await client.setupIntents.retrieve(objectId)
+      break
+    case "payment_method":
+      canonical = await client.paymentMethods.retrieve(objectId)
+      break
+    case "subscription":
+      canonical = await client.subscriptions.retrieve(objectId)
+      break
+    case "invoice":
+      canonical = await client.invoices.retrieve(objectId)
+      break
+    case "account":
+      canonical = await client.accounts.retrieve(objectId)
+      break
+    case "dispute":
+      canonical = await client.disputes.retrieve(objectId)
+      break
+    case "payout":
+      canonical = await client.payouts.retrieve(objectId)
+      break
+    default:
+      return false
+  }
+  return canonical?.id === objectId
+}
+
 export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
   readonly provider = "STRIPE" as const
   readonly capabilities = STRIPE_PROVIDER_CAPABILITIES
+  readonly embeddedCheckoutCanSavePaymentMethod = true as const
   readonly refundSettlementObservation = "RECONCILIATION" as const
   readonly hostedCheckoutCanSavePaymentMethod = true as const
 
@@ -286,6 +393,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
 
   async inspectAccount(context: ProviderExecutionContext): Promise<ProviderAccountHealth> {
     assertDirectStudioAccount(context)
+    requireStripePublishableKey(context)
     const account = await stripeClient(context, this.factory).accounts.retrieve()
     const merchantMatches = account.id === context.account.externalMerchantAccountId
     const problems: string[] = []
@@ -311,7 +419,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
     request: ProviderPaymentRequest
   ): Promise<ProviderCheckoutSession> {
     assertDirectStudioAccount(context)
-    assertMinorAmount(request.amountMinor)
+    assertPositiveMinorAmount(request.amountMinor)
     const client = stripeClient(context, this.factory)
     const currency = normalizePaymentCurrency(request.currency)
     const preference = request.presentationPreference || "AUTO"
@@ -378,7 +486,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
       accountScopeId: context.account.accountScopeId,
       providerPaymentId: intent.id,
       providerSessionId: intent.id,
-      status: mapStripePaymentStatus(intent.status),
+      status: mapStripePaymentStatus(intent),
       presentation:
         kind === "NATIVE_SDK"
           ? {
@@ -390,6 +498,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
             }
           : {
               kind,
+              sdk: "STRIPE",
               clientSecret: intent.client_secret,
               publicKey,
               sessionId: intent.id,
@@ -419,7 +528,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
     amountMinor: number | null,
     idempotencyKey: string
   ) {
-    if (amountMinor !== null) assertMinorAmount(amountMinor)
+    if (amountMinor !== null) assertPositiveMinorAmount(amountMinor)
     const intent = await stripeClient(context, this.factory).paymentIntents.capture(
       providerPaymentId,
       { amount_to_capture: amountMinor ?? undefined },
@@ -449,27 +558,41 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
     if (!request.customerId || !request.paymentMethodId || !request.mandateId) {
       throw new Error("Stripe off-session charging requires a customer, payment method, and Current mandate")
     }
-    const intent = await stripeClient(context, this.factory).paymentIntents.create(
-      {
-        amount: assertMinorAmount(request.amountMinor),
-        currency: normalizePaymentCurrency(request.currency),
-        customer: request.customerId,
-        payment_method: request.paymentMethodId,
-        confirm: true,
-        off_session: true,
-        description: request.description,
-        metadata: request.metadata,
-      },
-      { idempotencyKey: request.idempotencyKey }
-    )
-    return paymentIntentResult(context, intent)
+    const client = stripeClient(context, this.factory)
+    try {
+      const intent = await client.paymentIntents.create(
+        {
+          amount: assertPositiveMinorAmount(request.amountMinor),
+          currency: normalizePaymentCurrency(request.currency),
+          customer: request.customerId,
+          payment_method: request.paymentMethodId,
+          confirm: true,
+          off_session: true,
+          description: request.description,
+          metadata: request.metadata,
+        },
+        { idempotencyKey: request.idempotencyKey }
+      )
+      return paymentIntentResult(context, intent)
+    } catch (error) {
+      const paymentIntentId = stripePaymentIntentIdFromError(error)
+      if (!paymentIntentId) throw error
+      // A card error can be returned as an exception even though Stripe
+      // created a PaymentIntent. Read that exact object with the same studio
+      // credential; if the canonical read itself fails, the caller correctly
+      // treats the write outcome as unknown and never retries blindly.
+      return paymentIntentResult(
+        context,
+        await client.paymentIntents.retrieve(paymentIntentId)
+      )
+    }
   }
 
   async createRefund(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createRefund"]>>[1]) {
     const refund = await stripeClient(context, this.factory).refunds.create(
       {
         payment_intent: request.providerPaymentId,
-        amount: assertMinorAmount(request.amountMinor),
+        amount: assertPositiveMinorAmount(request.amountMinor),
         reason: request.reason === "duplicate" || request.reason === "fraudulent" || request.reason === "requested_by_customer"
           ? request.reason
           : undefined,
@@ -490,6 +613,47 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
         request.providerRefundId
       )
     )
+  }
+
+  async listPaymentRefunds(
+    context: ProviderExecutionContext,
+    providerPaymentId: string
+  ) {
+    const client = stripeClient(context, this.factory)
+    // Prove the parent PaymentIntent is visible to this exact studio-owned
+    // Stripe account before accepting any child refund. This also prevents a
+    // stale or cross-account payment reference from becoming reconciliation
+    // evidence after a provider switch.
+    const parent = await client.paymentIntents.retrieve(providerPaymentId)
+    if (parent.id !== providerPaymentId) {
+      throw new Error("Stripe returned a different payment intent")
+    }
+
+    const refunds: ProviderRefundResult[] = []
+    const seenCursors = new Set<string>()
+    let cursor: string | null = null
+    for (let pageNumber = 0; pageNumber < 100; pageNumber += 1) {
+      const page: Stripe.ApiList<Stripe.Refund> = await client.refunds.list({
+        payment_intent: providerPaymentId,
+        limit: 100,
+        starting_after: cursor || undefined,
+      })
+      const mapped: ProviderRefundResult[] = page.data.map((refund) =>
+        refundResult(context, refund)
+      )
+      if (mapped.some((refund) => refund.providerPaymentId !== providerPaymentId)) {
+        throw new Error("Stripe refund listing returned a different payment intent")
+      }
+      refunds.push(...mapped)
+      if (!page.has_more) return refunds
+      const nextCursor: string | null = page.data.at(-1)?.id || null
+      if (!nextCursor || seenCursors.has(nextCursor)) {
+        throw new Error("Stripe refund listing cursor did not advance")
+      }
+      seenCursors.add(nextCursor)
+      cursor = nextCursor
+    }
+    throw new Error("Stripe refund listing exceeded the safety page limit")
   }
 
   async createCustomer(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createCustomer"]>>[1]) {
@@ -525,6 +689,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
       status: intent.status === "succeeded" ? "SUCCEEDED" as const : "REQUIRES_ACTION" as const,
       presentation: {
         kind: "EMBEDDED_WEB" as const,
+        sdk: "STRIPE" as const,
         clientSecret: intent.client_secret,
         publicKey: requireStripePublishableKey(context),
         sessionId: intent.id,
@@ -571,6 +736,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
       providerSetupId: intent.id,
       status: mapStripeSetupStatus(intent.status),
       providerCustomerId,
+      providerMandateId: intent.status === "succeeded" ? intent.id : null,
       usage: intent.usage === "off_session" ? "RECURRING" as const : null,
       paymentMethod,
       metadata: { ...intent.metadata },
@@ -609,7 +775,8 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
   ) {
     const signature = headerValue(request.headers, "stripe-signature")
     if (!signature) throw new Error("Stripe webhook signature is missing")
-    const event = stripeClient(context, this.factory).webhooks.constructEvent(
+    const client = stripeClient(context, this.factory)
+    const event = client.webhooks.constructEvent(
       request.rawBody,
       signature,
       requireCredential(context, "webhookSecret")
@@ -617,7 +784,13 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
     if (event.account && event.account !== context.account.externalMerchantAccountId) {
       throw new Error("Stripe webhook account does not match the configured studio account")
     }
-    return [normalizeStripeWebhookEvent(context, event)]
+    const webhookAccountVerified = await stripeWebhookResourceBelongsToAccount(
+      client,
+      event
+    )
+    return [
+      normalizeStripeWebhookEvent(context, event, webhookAccountVerified),
+    ]
   }
 
   async reconcile(

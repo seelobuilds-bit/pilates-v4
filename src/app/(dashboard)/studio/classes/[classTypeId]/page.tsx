@@ -145,11 +145,11 @@ export default function EditClassTypePage({
           params.set("days", reportPeriod === CUSTOM_PERIOD_VALUE ? DEFAULT_REPORT_PERIOD : reportPeriod)
         }
 
-        const [classTypeRes, locationsRes, settingsRes, stripeAccountsRes] = await Promise.all([
+        const [classTypeRes, locationsRes, settingsRes, paymentRoutesRes] = await Promise.all([
           fetch(`/api/studio/class-types/${resolvedParams.classTypeId}?${params.toString()}`),
           fetch("/api/studio/locations"),
           fetch("/api/studio/settings"),
-          fetch("/api/studio/stripe/accounts"),
+          fetch("/api/studio/payment-providers/routes"),
         ])
         
         if (!classTypeRes.ok) {
@@ -175,12 +175,12 @@ export default function EditClassTypePage({
         setUseBookingFlowOverride(Boolean(parsedClassBookingFlow))
         setBookingFlowOverride(parsedClassBookingFlow)
         
-        const stripeAccountsData = stripeAccountsRes.ok ? await stripeAccountsRes.json() : null
+        const paymentRoutesData = paymentRoutesRes.ok ? await paymentRoutesRes.json() : null
         const currencyByLocationId = new Map<string, string>()
-        if (Array.isArray(stripeAccountsData?.accounts)) {
-          for (const account of stripeAccountsData.accounts) {
-            if (!account?.locationId || !account?.currency || account.disabledAt) continue
-            currencyByLocationId.set(String(account.locationId), String(account.currency).toLowerCase())
+        if (Array.isArray(paymentRoutesData?.routes)) {
+          for (const route of paymentRoutesData.routes) {
+            if (!route?.locationId || !route?.currency || route.purpose !== "ON_SESSION" || route.status !== "ACTIVE") continue
+            currencyByLocationId.set(String(route.locationId), String(route.currency).toLowerCase())
           }
         }
 

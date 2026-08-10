@@ -7,7 +7,7 @@ import type {
 export const DEFAULT_PROVIDER_REFUND_RECONCILIATION_PAGES = 3
 
 export type ProviderRefundReconciliationRead = Readonly<{
-  strategy: "EXACT" | "LISTING"
+  strategy: "EXACT" | "PAYMENT" | "LISTING"
   results: readonly ProviderRefundResult[]
 }>
 
@@ -16,16 +16,18 @@ export type ProviderRefundReconciliationRead = Readonly<{
  *
  * Once a provider refund id has been persisted, its exact endpoint is the
  * authoritative first choice. A failed exact read is deliberately surfaced
- * to the worker for retry/manual review; it is not hidden by a broad listing
- * query. Listing is retained only for adapters without an exact endpoint, or
- * for ambiguous create calls that never returned a provider refund id. The
- * caller must still apply immutable identity matching to every listed result.
+ * to the worker for retry/manual review; it is not hidden by a listing query.
+ * If the create response was lost, a read scoped to the exact parent payment is
+ * preferred over the provider's broad account feed. The caller must still apply
+ * immutable identity matching to every returned result.
  */
 export async function readProviderRefundReconciliationResults(input: {
   adapter: PaymentProviderAdapter
   context: ProviderExecutionContext
   providerPaymentId: string
   providerRefundId: string | null
+  refundAttemptId: string
+  idempotencyKey: string | null
   from: Date
   to: Date
   limit?: number
@@ -37,6 +39,18 @@ export async function readProviderRefundReconciliationResults(input: {
       providerRefundId: input.providerRefundId,
     })
     return { strategy: "EXACT", results: [result] }
+  }
+
+  if (input.adapter.listPaymentRefunds) {
+    const results = await input.adapter.listPaymentRefunds(
+      input.context,
+      input.providerPaymentId,
+      {
+        refundAttemptId: input.refundAttemptId,
+        idempotencyKey: input.idempotencyKey,
+      }
+    )
+    return { strategy: "PAYMENT", results }
   }
 
   if (!input.adapter.reconcile) {

@@ -54,6 +54,10 @@ export async function POST(
         stripePaymentIntentId: true,
         stripeConnectedAccountId: true,
         stripeProcessor: true,
+        provider: true,
+        providerAccountId: true,
+        providerTransactionId: true,
+        providerSessionId: true,
         amount: true,
         currency: true,
         client: {
@@ -79,6 +83,25 @@ export async function POST(
 
     if (!payment) {
       return NextResponse.json({ error: "Payment not found" }, { status: 404 })
+    }
+
+    // Provider-neutral Stripe payments keep Stripe compatibility identifiers,
+    // but their saved authority is scoped through ProviderCustomer,
+    // ProviderPaymentMethod and StoredPaymentMandate. Never reinterpret such a
+    // row using the legacy global/connected-account card lookup.
+    if (
+      payment.provider ||
+      payment.providerAccountId ||
+      payment.providerTransactionId ||
+      payment.providerSessionId
+    ) {
+      return NextResponse.json(
+        {
+          error: "Use the payment method attached to the provider checkout.",
+          code: "PROVIDER_SAVED_METHOD_CHARGE_REQUIRED",
+        },
+        { status: 409 }
+      )
     }
 
     if (!payment.stripePaymentIntentId) {

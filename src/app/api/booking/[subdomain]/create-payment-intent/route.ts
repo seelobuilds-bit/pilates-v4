@@ -10,6 +10,7 @@ import {
   getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntimeForRoute,
+  isBackupStripeRequestedForStudio,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { lockClassSession } from "@/lib/db-locks"
@@ -55,6 +56,9 @@ import {
   getProviderCheckoutService,
   paymentProviderRuntimeEnvironment,
 } from "@/lib/payments/provider-platform-runtime"
+import { ProviderCheckoutError } from "@/lib/payments/provider-checkout-service"
+import { ProviderExecutionResolutionError } from "@/lib/payments/provider-execution-resolver"
+import { legacyStudioStripeInfrastructureEnabled } from "@/lib/payments/legacy-studio-stripe-infrastructure"
 import {
   createProviderRecurringConsentEvidence,
   prepareProviderRecurringCheckoutCustomer,
@@ -374,7 +378,24 @@ export async function POST(
         },
         orderBy: [{ version: "desc" }, { createdAt: "desc" }],
       })
-    const genericRouteConfigured = configuredGenericRoutes.length > 0
+    const emergencyBackupRequested =
+      isBackupStripeRequestedForStudio(studio)
+    const genericRouteConfigured =
+      configuredGenericRoutes.length > 0 && !emergencyBackupRequested
+    if (
+      !genericRouteConfigured &&
+      !emergencyBackupRequested &&
+      !legacyStudioStripeInfrastructureEnabled()
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "This location has no active payment processor. Ask the studio to finish payment setup.",
+          code: "PROVIDER_ROUTE_PURPOSE_MISSING",
+        },
+        { status: 409 }
+      )
+    }
     if (genericRouteConfigured) {
       const routeNow = new Date()
       const effectiveRoutes = configuredGenericRoutes.filter(
@@ -842,12 +863,20 @@ export async function POST(
           },
           locationId: classSession.location.id,
           currency,
+          presentationPreference:
+            body?.checkoutPresentation === "EMBEDDED_WEB"
+              ? "EMBEDDED_WEB"
+              : "HOSTED_REDIRECT",
         })
         const accountUrl = new URL(
           `/${encodeURIComponent(subdomain)}/account`,
           configuredBaseUrl
         )
         accountUrl.searchParams.set("payment_return", "booking")
+        accountUrl.searchParams.set("tab", "subscriptions")
+        if (recurringCustomer.requiresPostPaymentSetup) {
+          accountUrl.searchParams.set("recurring_setup", "required")
+        }
         const checkoutResult = await getProviderCheckoutService().start({
           studioId: studio.id,
           clientId: client.id,
@@ -882,8 +911,16 @@ export async function POST(
           clientReturnUrl: accountUrl.toString(),
           clientCancelUrl: accountUrl.toString(),
           environment: providerEnvironment,
-          savePaymentMethod: true,
-          storedCredentialUsage: "RECURRING",
+          presentationPreference:
+            body?.checkoutPresentation === "EMBEDDED_WEB"
+              ? "EMBEDDED_WEB"
+              : "HOSTED_REDIRECT",
+          savePaymentMethod:
+            recurringCustomer.checkoutCanSavePaymentMethod,
+          storedCredentialUsage:
+            recurringCustomer.checkoutCanSavePaymentMethod
+              ? "RECURRING"
+              : undefined,
           expectedProviderAccountId:
             recurringCustomer.route.providerAccountId,
           providerCustomerId: recurringCustomer.externalCustomerId,
@@ -899,6 +936,14 @@ export async function POST(
               termsUrl: consent.termsUrl,
               consentedAt: consent.consentedAt.toISOString(),
               evidence: consent.evidence,
+            },
+            recurringAcquisition: {
+              version: 1,
+              checkoutCanSavePaymentMethod:
+                recurringCustomer.checkoutCanSavePaymentMethod,
+              requiresPostPaymentSetup:
+                recurringCustomer.requiresPostPaymentSetup,
+              setupRouteId: recurringCustomer.setupRoute.routeId,
             },
           },
           paymentData: {
@@ -1204,11 +1249,21 @@ export async function POST(
               },
               locationId: classSession.location.id,
               currency,
+              presentationPreference:
+                body?.checkoutPresentation === "EMBEDDED_WEB"
+                  ? "EMBEDDED_WEB"
+                  : "HOSTED_REDIRECT",
             }),
           }
         : null
       const accountUrl = new URL(`/${encodeURIComponent(subdomain)}/account`, configuredBaseUrl)
       accountUrl.searchParams.set("payment_return", "booking")
+      if (recurringSetup) {
+        accountUrl.searchParams.set("tab", "subscriptions")
+        if (recurringSetup.customer.requiresPostPaymentSetup) {
+          accountUrl.searchParams.set("recurring_setup", "required")
+        }
+      }
       const checkoutResult = await getProviderCheckoutService().start({
         studioId: studio.id,
         clientId: client.id,
@@ -1242,8 +1297,16 @@ export async function POST(
         clientReturnUrl: accountUrl.toString(),
         clientCancelUrl: accountUrl.toString(),
         environment: providerEnvironment,
-        savePaymentMethod: Boolean(recurringSetup),
-        storedCredentialUsage: recurringSetup ? "RECURRING" : undefined,
+        presentationPreference:
+          body?.checkoutPresentation === "EMBEDDED_WEB"
+            ? "EMBEDDED_WEB"
+            : "HOSTED_REDIRECT",
+        savePaymentMethod:
+          recurringSetup?.customer.checkoutCanSavePaymentMethod === true,
+        storedCredentialUsage:
+          recurringSetup?.customer.checkoutCanSavePaymentMethod === true
+            ? "RECURRING"
+            : undefined,
         expectedProviderAccountId:
           recurringSetup?.customer.route.providerAccountId,
         providerCustomerId: recurringSetup?.customer.externalCustomerId,
@@ -1262,6 +1325,14 @@ export async function POST(
                   consentedAt:
                     recurringSetup.consent.consentedAt.toISOString(),
                   evidence: recurringSetup.consent.evidence,
+                },
+                recurringAcquisition: {
+                  version: 1,
+                  checkoutCanSavePaymentMethod:
+                    recurringSetup.customer.checkoutCanSavePaymentMethod,
+                  requiresPostPaymentSetup:
+                    recurringSetup.customer.requiresPostPaymentSetup,
+                  setupRouteId: recurringSetup.customer.setupRoute.routeId,
                 },
               }
             : {}),
@@ -1413,6 +1484,27 @@ export async function POST(
       return NextResponse.json(
         { error: error.message, code: error.code },
         { status: error.code === "RECURRING_CONSENT_REQUIRED" ? 400 : 409 }
+      )
+    }
+    if (error instanceof ProviderExecutionResolutionError) {
+      return NextResponse.json(
+        {
+          error:
+            "This payment account needs to be revalidated by the studio before embedded checkout can be used.",
+          code: error.code,
+        },
+        { status: 409 }
+      )
+    }
+    if (error instanceof ProviderCheckoutError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        {
+          status:
+            error.code === "CHECKOUT_PAYMENT_DECLINED"
+              ? 402
+              : 409,
+        }
       )
     }
     const message = error instanceof Error ? error.message : "Failed to create payment"

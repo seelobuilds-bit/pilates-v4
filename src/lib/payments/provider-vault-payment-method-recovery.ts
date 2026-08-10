@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import {
@@ -12,6 +12,7 @@ import {
   paymentProviderAccountHasUsableCredential,
 } from "./payment-routing"
 import { resolvePaymentRouteFromDatabase } from "./payment-routing-service"
+import { resolveProviderPaymentMethodSetup } from "./provider-adapter"
 import { resolveSingleProviderBillingAuthority } from "./provider-billing-authority"
 import { providerPaymentMethodAuthorityLockKey } from "./provider-payment-method-authority-lock"
 import {
@@ -39,6 +40,9 @@ import type {
   ProviderCheckoutPresentation,
   ProviderPaymentMethod,
 } from "./provider-types"
+import { fingerprintProviderSetupMetadata } from "./provider-types"
+import { assertHostedCheckoutUrl } from "./checkout-contract"
+import { providerHostedOrigins } from "./provider-hosted-origins"
 
 export const VAULT_PAYMENT_METHOD_RECOVERY_PURPOSE =
   "VAULT_PAYMENT_METHOD_REPLACEMENT" as const
@@ -73,6 +77,28 @@ const UNSETTLED_OPERATION_STATUSES = [
   "RETRYABLE_FAILED",
   "OUTCOME_UNKNOWN",
 ] as const
+
+function vaultSetupPresentationIsSupported(input: {
+  presentation: ProviderCheckoutPresentation
+  provider: Parameters<typeof providerHostedOrigins>[0]["provider"]
+  environment: PaymentProviderEnvironment
+}) {
+  if (input.presentation.kind === "EMBEDDED_WEB") return true
+  if (input.presentation.kind !== "HOSTED_REDIRECT") return false
+  try {
+    assertHostedCheckoutUrl({
+      provider: input.provider,
+      url: input.presentation.url,
+      allowedOrigins: providerHostedOrigins({
+        provider: input.provider,
+        environment: input.environment,
+      }),
+    })
+    return true
+  } catch {
+    return false
+  }
+}
 
 type RecoveryConsent = Readonly<{
   version: typeof PROVIDER_RECURRING_CONSENT_VERSION
@@ -759,6 +785,7 @@ function assertExactSetup(input: {
     providerSetupId: string
     status: string
     providerCustomerId: string | null
+    providerMandateId: string | null
     usage: string | null
     paymentMethod: ProviderPaymentMethod | null
     metadata: Record<string, string>
@@ -774,28 +801,39 @@ function assertExactSetup(input: {
 }) {
   const requestMetadata = jsonRecord(input.operation.requestMetadata)
   const method = input.setup.paymentMethod
+  const expectedProviderMetadata = {
+    purpose: VAULT_PAYMENT_METHOD_RECOVERY_PURPOSE,
+    studioId: input.studioId,
+    clientId: input.clientId,
+    vaultSubscriberId: input.vaultSubscriberId,
+    billingAgreementId: input.oldAgreementId,
+    paymentOperationId: input.operation.id,
+    setupRouteId: input.setupRouteId,
+    offSessionRouteId: input.offSessionRouteId,
+    environment: input.environment,
+    consentVersion: String(PROVIDER_RECURRING_CONSENT_VERSION),
+    consentTextHash: providerRecurringConsentTermsHash(),
+    localClientId: input.clientId,
+    usage: "RECURRING",
+  }
+  const expectedSetupFingerprint = `setup_${createHash("sha256")
+    .update(fingerprintProviderSetupMetadata(expectedProviderMetadata))
+    .digest("hex")}`
+  const exactProviderMetadata = Object.entries(expectedProviderMetadata).every(
+    ([key, value]) => input.setup.metadata[key] === value
+  )
   if (
     input.setup.status !== "SUCCEEDED" ||
     input.setup.providerSetupId !== input.operation.providerResourceId ||
     input.setup.providerCustomerId !== input.externalCustomerId ||
+    !input.setup.providerMandateId ||
     input.setup.usage !== "RECURRING" ||
     !method ||
     method.providerCustomerId !== input.externalCustomerId ||
     method.status !== "ACTIVE" ||
     !method.reusable ||
-    input.setup.metadata.purpose !== VAULT_PAYMENT_METHOD_RECOVERY_PURPOSE ||
-    input.setup.metadata.studioId !== input.studioId ||
-    input.setup.metadata.clientId !== input.clientId ||
-    input.setup.metadata.vaultSubscriberId !== input.vaultSubscriberId ||
-    input.setup.metadata.billingAgreementId !== input.oldAgreementId ||
-    input.setup.metadata.paymentOperationId !== input.operation.id ||
-    input.setup.metadata.setupRouteId !== input.setupRouteId ||
-    input.setup.metadata.offSessionRouteId !== input.offSessionRouteId ||
-    input.setup.metadata.environment !== input.environment ||
-    input.setup.metadata.consentVersion !==
-      String(PROVIDER_RECURRING_CONSENT_VERSION) ||
-    input.setup.metadata.consentTextHash !==
-      providerRecurringConsentTermsHash() ||
+    (!exactProviderMetadata &&
+      input.setup.metadata.setupFingerprint !== expectedSetupFingerprint) ||
     requestMetadata?.setupRouteId !== input.setupRouteId ||
     requestMetadata.offSessionRouteId !== input.offSessionRouteId ||
     requestMetadata.environment !== input.environment
@@ -915,6 +953,7 @@ async function loadCompletedVaultPaymentRecovery(input: {
     responseMetadata.providerSetupId !== operation.providerResourceId ||
     responseMetadata.providerCustomerId !== customer.externalCustomerId ||
     responseMetadata.providerPaymentMethodId !== method.externalPaymentMethodId
+    || responseMetadata.providerMandateId !== mandate.externalMandateId
   ) {
     return null
   }
@@ -1265,12 +1304,31 @@ export async function prepareProviderVaultPaymentMethodRecovery(input: {
       {
         localClientId: subscriber.clientId as string,
         providerCustomerId: providerCustomer.externalCustomerId,
+        customerName: [
+          subscriber.client?.firstName,
+          subscriber.client?.lastName,
+        ]
+          .filter((value): value is string => typeof value === "string")
+          .map((value) => value.trim())
+          .filter(Boolean)
+          .join(" "),
+        customerEmail: subscriber.client?.email.trim().toLowerCase() || "",
+        currency: subscriber.plan.currency,
         usage: "RECURRING",
         idempotencyKey: setupClaim.idempotencyKey,
-        returnUrl: new URL(
-          `/${encodeURIComponent(subscriber.plan.studio.subdomain)}/account?tab=subscriptions`,
-          consent.termsUrl
-        ).toString(),
+        returnUrl: (() => {
+          const url = new URL(
+            `/${encodeURIComponent(subscriber.plan.studio.subdomain)}/account`,
+            consent.termsUrl
+          )
+          url.searchParams.set("tab", "subscriptions")
+          url.searchParams.set("billingReturn", "provider-setup")
+          url.searchParams.set("billingOwner", "provider-neutral")
+          url.searchParams.set("billingResource", "vault")
+          url.searchParams.set("billingAction", subscriber.id)
+          url.searchParams.set("billingOperation", operation.id)
+          return url.toString()
+        })(),
         consentVersion: consent.version,
         consentTextHash: consent.termsTextHash,
         metadata: {
@@ -1376,7 +1434,11 @@ export async function prepareProviderVaultPaymentMethodRecovery(input: {
       true
     )
   }
-  if (setup.presentation.kind !== "EMBEDDED_WEB") {
+  if (!vaultSetupPresentationIsSupported({
+    presentation: setup.presentation,
+    provider: execution.context.account.provider,
+    environment,
+  })) {
     await db.$transaction(async (tx) => {
       const operationUpdated = await tx.paymentOperation.updateMany({
         where: {
@@ -1693,6 +1755,7 @@ async function activateVaultReplacementAtBoundary(input: {
         responseMetadata.providerSetupId !== operation.providerResourceId ||
         responseMetadata.providerCustomerId !== customer.externalCustomerId ||
         responseMetadata.providerPaymentMethodId !== method.externalPaymentMethodId ||
+        responseMetadata.providerMandateId !== mandate.externalMandateId ||
         exactSetupRoutes.length !== 1 ||
         exactSetupRoutes[0].id !== input.setupRouteId ||
         exactSetupRoutes[0].currency !== subscriber.plan.currency.toLowerCase() ||
@@ -1973,6 +2036,7 @@ export async function confirmProviderVaultPaymentMethodRecovery(input: {
   vaultSubscriberId: string
   operationId: string
   providerSetupId: string
+  providerConfirmationToken?: string | null
   now?: Date
 }) {
   const now = input.now || new Date()
@@ -2094,10 +2158,36 @@ export async function confirmProviderVaultPaymentMethodRecovery(input: {
       true
     )
   }
-  const setup = await execution.adapter.retrievePaymentMethodSetup(
-    execution.context,
-    input.providerSetupId
-  )
+  const providerSetupMetadata = {
+    purpose: VAULT_PAYMENT_METHOD_RECOVERY_PURPOSE,
+    studioId: input.studioId,
+    clientId: input.clientId,
+    vaultSubscriberId: input.vaultSubscriberId,
+    billingAgreementId: metadata.oldAgreementId,
+    paymentOperationId: operation.id,
+    setupRouteId: metadata.setupRouteId,
+    offSessionRouteId: metadata.offSessionRouteId,
+    environment,
+    consentVersion: String(consent.version),
+    consentTextHash: consent.termsTextHash,
+  }
+  const setup = await resolveProviderPaymentMethodSetup({
+    adapter: execution.adapter,
+    context: execution.context,
+    providerSetupId: input.providerSetupId,
+    providerConfirmationToken: input.providerConfirmationToken,
+    request: {
+      localClientId: input.clientId,
+      providerCustomerId: metadata.externalCustomerId,
+      currency: subscriber.plan.currency,
+      usage: "RECURRING",
+      idempotencyKey: operation.idempotencyKey || operation.operationKey,
+      returnUrl: consent.termsUrl,
+      consentVersion: consent.version,
+      consentTextHash: consent.termsTextHash,
+      metadata: providerSetupMetadata,
+    },
+  })
   const method = assertExactSetup({
     operation,
     setup,
@@ -2122,6 +2212,7 @@ export async function confirmProviderVaultPaymentMethodRecovery(input: {
     providerSetupId: setup.providerSetupId,
     providerCustomerId: setup.providerCustomerId,
     providerPaymentMethodId: method.providerPaymentMethodId,
+    providerMandateId: setup.providerMandateId,
     methodType: method.type.trim().toUpperCase(),
     methodBrand: method.brand?.trim().toLowerCase() || null,
     methodLast4: method.last4?.trim() || null,
@@ -2300,7 +2391,7 @@ export async function replaySucceededProviderVaultPaymentMethodAuthorityActivati
     last4: evidence.methodLast4,
     expiryMonth: evidence.methodExpiryMonth,
     expiryYear: evidence.methodExpiryYear,
-    externalMandateId: null,
+    externalMandateId: evidence.externalMandateId,
     setupPaymentOperationId: operation.id,
     providerSetupId: evidence.providerSetupId,
     usage: "RECURRING",

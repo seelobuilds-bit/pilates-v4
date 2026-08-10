@@ -197,7 +197,7 @@ function parentWhere(parent: AgreementParent): Prisma.ProviderBillingAgreementWh
 export async function lockAndValidateProviderChargeAuthority(
   tx: Prisma.TransactionClient,
   input: ProviderChargeAuthorityBoundaryInput,
-  now = new Date()
+  requestedNow?: Date
 ): Promise<ProviderChargeAuthorityBoundaryDecision> {
   const authorityLockKey = providerPaymentMethodAuthorityLockKey({
     providerAccountId: input.providerAccountId,
@@ -207,6 +207,11 @@ export async function lockAndValidateProviderChargeAuthority(
     Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${authorityLockKey}, 0))::text AS "lockAcquired"`
   )
   await lockAuthorityRows(tx, input)
+  // Observe the default clock only after every authority row is locked. A
+  // concurrent switch or revocation must not make this transaction compare a
+  // newly committed authority boundary against a timestamp captured while it
+  // was still waiting for the lock.
+  const now = requestedNow || new Date()
 
   const operation = await tx.paymentOperation.findUnique({
     where: { id: input.operationId },
@@ -520,25 +525,36 @@ export async function lockAndValidateProviderChargeAuthority(
       return rejected("The recurring parent no longer has one exact billing authority")
     }
     const agreement = authority.authority
-    if (
-      agreement.version !== input.agreementVersion ||
-      agreement.billingMode !== "CURRENT_SCHEDULED" ||
-      agreement.externalSubscriptionId !== null ||
-      agreement.status !== "ACTIVE" ||
-      agreement.cancelAtPeriodEnd ||
-      agreement.canceledAt !== null ||
-      agreement.effectiveFrom === null ||
-      agreement.effectiveFrom.getTime() > now.getTime() ||
-      (agreement.effectiveUntil &&
-        agreement.effectiveUntil.getTime() <= now.getTime()) ||
-      agreement.studioId !== input.studioId ||
-      agreement.providerAccountId !== account.id ||
-      agreement.providerCustomerId !== customer.id ||
-      agreement.providerPaymentMethodId !== method.id ||
-      agreement.storedPaymentMandateId !== mandate.id
-    ) {
-      return rejected("The recurring agreement was canceled, inactive, or changed")
-    }
+    const agreementMismatch =
+      agreement.version !== input.agreementVersion
+        ? "The recurring agreement version changed"
+        : agreement.billingMode !== "CURRENT_SCHEDULED"
+          ? "The recurring agreement billing mode changed"
+          : agreement.externalSubscriptionId !== null
+            ? "The recurring agreement is owned by an external subscription"
+            : agreement.status !== "ACTIVE"
+              ? "The recurring agreement is no longer active"
+              : agreement.cancelAtPeriodEnd || agreement.canceledAt !== null
+                ? "The recurring agreement was canceled"
+                : agreement.effectiveFrom === null
+                  ? "The recurring agreement has not become effective"
+                  : agreement.effectiveFrom.getTime() > now.getTime()
+                    ? "The recurring agreement effective time is in the future"
+                    : agreement.effectiveUntil &&
+                        agreement.effectiveUntil.getTime() <= now.getTime()
+                      ? "The recurring agreement has expired"
+                      : agreement.studioId !== input.studioId
+                        ? "The recurring agreement studio changed"
+                        : agreement.providerAccountId !== account.id
+                          ? "The recurring agreement provider account changed"
+                          : agreement.providerCustomerId !== customer.id
+                            ? "The recurring agreement customer changed"
+                            : agreement.providerPaymentMethodId !== method.id
+                              ? "The recurring agreement payment method changed"
+                              : agreement.storedPaymentMandateId !== mandate.id
+                                ? "The recurring agreement mandate changed"
+                                : null
+    if (agreementMismatch) return rejected(agreementMismatch)
     const parentCount =
       Number(Boolean(agreement.clientBookingPlanId)) +
       Number(Boolean(agreement.vaultSubscriberId)) +

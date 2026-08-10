@@ -11,6 +11,7 @@ import {
   getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntimeForRoute,
+  isBackupStripeRequestedForStudio,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
@@ -368,6 +369,8 @@ export async function POST(request: NextRequest) {
         })),
         requiredPurpose: "OFF_SESSION",
         preferredCurrency: studioRecord.stripeCurrency || "usd",
+        emergencyBackupRequested:
+          isBackupStripeRequestedForStudio(studioRecord),
       })
     } catch (error) {
       if (error instanceof ProviderRouteCutoverError) {

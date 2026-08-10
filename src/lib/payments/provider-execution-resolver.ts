@@ -10,6 +10,10 @@ import type {
   ProviderExecutionContext,
 } from "./provider-types"
 import { providerAccountRetirementBlocksExecution } from "./provider-account-retirement"
+import {
+  providerOAuthCredentialNeedsRefresh,
+  refreshPaymentProviderOAuthCredential,
+} from "./provider-oauth-refresh"
 
 export type ProviderExecutionPurpose =
   | "NEW_PAYMENT"
@@ -55,7 +59,9 @@ export class PrismaPaymentProviderExecutionResolver {
   constructor(
     private readonly database: PrismaClient,
     private readonly vault: ProviderCredentialVaultPort,
-    private readonly registry: PaymentProviderRegistry
+    private readonly registry: PaymentProviderRegistry,
+    private readonly refreshOAuth: typeof refreshPaymentProviderOAuthCredential =
+      refreshPaymentProviderOAuthCredential
   ) {}
 
   async resolve(input: {
@@ -101,11 +107,16 @@ export class PrismaPaymentProviderExecutionResolver {
     }
 
     const credential = account.credentialVersions[0]
+    const oauthCredentialCanRefresh =
+      (account.provider === "SUMUP" || account.provider === "SQUARE") &&
+      credential?.authScheme === "OAUTH2"
     if (
       !credential ||
       !canUseCredential(credential.status, input.purpose) ||
       credential.validFrom > now ||
-      (credential.expiresAt && credential.expiresAt <= now) ||
+      (credential.expiresAt &&
+        credential.expiresAt <= now &&
+        !oauthCredentialCanRefresh) ||
       credential.revokedAt
     ) {
       throw new ProviderExecutionResolutionError(
@@ -138,11 +149,41 @@ export class PrismaPaymentProviderExecutionResolver {
       }
     }
 
-    const payload = await this.vault.read(credential.credentialRef, {
+    let payload = await this.vault.read(credential.credentialRef, {
       provider: account.provider,
       environment: account.environment,
       authScheme,
     })
+    if (
+      (account.provider === "SUMUP" ||
+        (account.provider === "SQUARE" &&
+          Boolean(payload.secrets.refreshToken))) &&
+      payload.authScheme === "OAUTH2" &&
+      providerOAuthCredentialNeedsRefresh({
+        accessTokenExpiresAt: payload.secrets.accessTokenExpiresAt,
+        now,
+      })
+    ) {
+      try {
+        payload = await this.refreshOAuth({
+          database: this.database,
+          vault: this.vault,
+          credentialVersion: {
+            id: credential.id,
+            providerAccountId: account.id,
+            credentialRef: credential.credentialRef,
+            status: credential.status,
+          },
+          payload,
+          environment: account.environment,
+          now,
+        })
+      } catch {
+        throw new ProviderExecutionResolutionError(
+          `The pinned ${account.provider} OAuth credential could not be refreshed`
+        )
+      }
+    }
     const accessTokenExpiresAt = payload.secrets.accessTokenExpiresAt
     if (
       payload.authScheme === "OAUTH2" &&

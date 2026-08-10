@@ -12,6 +12,8 @@ import {
 const MAX_WEBHOOK_BYTES = 512 * 1024
 const MAX_NORMALIZED_EVENTS = 100
 
+export const maxDuration = 60
+
 function requestHeaders(request: NextRequest) {
   const headers: Record<string, string> = {}
   request.headers.forEach((value, key) => {
@@ -116,7 +118,9 @@ export async function POST(
     if (events.length === 0 || events.length > MAX_NORMALIZED_EVENTS) {
       return NextResponse.json({ error: "Webhook event count is invalid" }, { status: 400 })
     }
-    const stored = []
+    const stored: Awaited<
+      ReturnType<typeof storeVerifiedProviderWebhookEvent>
+    >[] = []
     for (const event of events) {
       stored.push(
         await storeVerifiedProviderWebhookEvent({
@@ -130,7 +134,14 @@ export async function POST(
         })
       )
     }
-    if (verifiedCandidate.role === "CURRENT") {
+    // Some processors can verify a signature without proving that a manually
+    // entered endpoint secret belongs to the configured merchant. Those events
+    // remain useful audit evidence, but cannot unlock payment routes until an
+    // adapter has bound at least one event to the account canonically.
+    const webhookAccountVerified = events.every(
+      (event) => event.webhookAccountVerified !== false
+    )
+    if (verifiedCandidate.role === "CURRENT" && webhookAccountVerified) {
       await markProviderWebhookEndpointVerified({
         endpointId: endpoint.id,
         providerAccountId: endpoint.providerAccount.id,
@@ -138,6 +149,11 @@ export async function POST(
         signingSecretRef: verifiedCandidate.credentialRef,
       })
     }
+    // A verified webhook must be acknowledged quickly. Do not start the inbox
+    // worker in this request: even an unawaited/`after()` database promise can
+    // keep a serverless invocation alive long enough for the provider to see a
+    // gateway timeout. The event is already durable; the scheduled
+    // provider-webhooks worker applies it idempotently outside this request.
     return NextResponse.json(
       {
         accepted: true,

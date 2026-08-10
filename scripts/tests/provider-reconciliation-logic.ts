@@ -222,6 +222,11 @@ const workerSource = readFileSync(
   join(process.cwd(), "src/lib/payments/provider-reconciliation-worker.ts"),
   "utf8"
 )
+assert.match(
+  workerSource,
+  /operationId\?: string[\s\S]*loadCandidates\(limit, now, operationId\)/,
+  "support reconciliation must be able to target one exact operation"
+)
 const processingBranch = workerSource.slice(
   workerSource.indexOf('input.result.status === "PROCESSING"'),
   workerSource.indexOf("let status: PaymentOperationStatus")

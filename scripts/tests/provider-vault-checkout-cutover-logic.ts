@@ -175,8 +175,12 @@ assert.match(
   checkoutRoute,
   /expectedProviderAccountId: recurring\.route\.providerAccountId/
 )
-assert.match(checkoutRoute, /savePaymentMethod: true/)
-assert.match(checkoutRoute, /storedCredentialUsage: "RECURRING"/)
+assert.match(checkoutRoute, /savePaymentMethod: recurring\.checkoutCanSavePaymentMethod/)
+assert.match(
+  checkoutRoute,
+  /storedCredentialUsage: recurring\.checkoutCanSavePaymentMethod[\s\S]*"RECURRING"/
+)
+assert.match(checkoutRoute, /requiresPostPaymentSetup/)
 assert.match(checkoutRoute, /createProviderRecurringConsentEvidence/)
 assert.match(checkoutRoute, /checkoutMode: "LEGACY_STRIPE"/)
 assert.match(checkoutRoute, /VAULT_COURSE_PROVIDER_ROUTE_REQUIRED/)
@@ -196,6 +200,8 @@ assert.match(finalizer, /listPaymentMethods/)
 assert.match(finalizer, /recordVerifiedStoredPaymentAuthority/)
 assert.match(finalizer, /status: "pending_payment"/)
 assert.match(finalizer, /createVerifiedProviderBillingAgreement/)
+assert.match(finalizer, /SUBSCRIPTION_PAYMENT_METHOD_REQUIRED/)
+assert.match(finalizer, /provider_initial_vault_setup_pending/)
 assert.match(finalizer, /agreement\.status !== "ACTIVE"/)
 const subscriptionFinalizer = finalizer.slice(
   finalizer.indexOf("async function finalizeGenericVaultSubscription")
@@ -296,6 +302,11 @@ for (const source of [accountPage, coursePage]) {
 }
 assert.match(accountPage, /PROVIDER_RECURRING_CONSENT_TEXT/)
 assert.match(accountPage, /vault\/checkout\/confirm/)
+assert.match(
+  accountPage,
+  /vaultCheckoutRequestVersionRef[\s\S]*requestIsCurrent[\s\S]*if \(!requestIsCurrent\(\)\) \{[\s\S]*abandonProviderCheckout/,
+  "closing a Vault plan checkout while it initializes must invalidate and abandon the stale provider response"
+)
 assert.match(coursePage, /vault\/checkout\/confirm/)
 
 console.log("provider Vault checkout and renewal cutover logic passed")

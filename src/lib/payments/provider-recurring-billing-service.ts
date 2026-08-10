@@ -29,6 +29,7 @@ import {
   type StoredPaymentConsentEvidence,
 } from "./provider-recurring-billing-safety"
 import { getPaymentProviderExecutionResolver } from "./provider-platform-runtime"
+import { isDefinitiveProviderPaymentFailure } from "./provider-errors"
 import {
   providerPaymentMethodWebhookInvalidatesAuthority,
 } from "./provider-lifecycle-webhooks"
@@ -39,6 +40,7 @@ import { isProviderPaymentMethodRecoveryPurpose } from "./provider-payment-metho
 import { paymentProviderAccountHasUsableCredential } from "./payment-routing"
 import { normalizePaymentCurrency, assertMinorAmount } from "./provider-types"
 import { boundedRecurringBillingProviderCallBudget } from "./recurring-billing-provider-call-budget"
+import { isBackupStripeRequestedForStudio } from "../stripe-payment-processor"
 import {
   clearProviderSettlementRetryRequired,
   markProviderSettlementRetryRequired,
@@ -3756,6 +3758,124 @@ export async function chargeProviderNeutralMembershipPeriod(input: {
       currency,
     })
   } catch (error) {
+    if (isDefinitiveProviderPaymentFailure(error)) {
+      const providerRecordedAt = new Date()
+      const failureCode = error.failureCode || "PROVIDER_REQUEST_REJECTED"
+      const failureMessage = error.message.slice(0, 500)
+      const recordedFailure = await db.$transaction(async (tx) => {
+        const ownsLease = await ownsProviderMembershipWriteLease(tx, {
+          operationId: operation.id,
+          leaseOwner: claimedLeaseOwner,
+          attemptCount: claimed.attemptCount,
+        })
+        if (!ownsLease) return { owned: false as const, transition: null }
+        const responseMetadata: Prisma.InputJsonObject = {
+          provider: agreement.providerAccount.provider,
+          accountScopeId:
+            agreement.providerAccount.externalMerchantAccountId,
+          status: "FAILED",
+          providerPaymentId: null,
+          providerChargeId: null,
+          failureCode,
+          failureMessage,
+          providerFailureCode: failureCode,
+          providerFailureMessage: failureMessage,
+          definitiveNoProviderResource: true,
+          canonicalReadVerified: false,
+        }
+        await tx.paymentOperation.update({
+          where: { id: operation.id },
+          data: {
+            status: "TERMINAL_FAILED",
+            providerRequestId: error.providerRequestId,
+            responseMetadata,
+            completedAt: providerRecordedAt,
+            leaseOwner: null,
+            leaseExpiresAt: null,
+            lastErrorCode: failureCode,
+            lastErrorMessage: failureMessage,
+            attempts: {
+              update: {
+                where: {
+                  operationId_attemptNumber: {
+                    operationId: operation.id,
+                    attemptNumber: claimed.attemptCount,
+                  },
+                },
+                data: {
+                  status: "TERMINAL_FAILED",
+                  providerRequestId: error.providerRequestId,
+                  responseMetadata,
+                  completedAt: providerRecordedAt,
+                  errorCode: failureCode,
+                  errorMessage: failureMessage,
+                },
+              },
+            },
+          },
+        })
+        await tx.payment.update({
+          where: { id: paymentId },
+          data: {
+            status: "FAILED",
+            failureMessage,
+          },
+        })
+        const transition =
+          await recordProviderNeutralMembershipFailureInTransaction(tx, {
+            membershipBillingAttemptId: input.membershipBillingAttemptId,
+            providerBillingAgreementId: agreement.id,
+            studioId: agreement.studioId,
+            clientId: plan.clientId,
+            planId: plan.id,
+            paymentId,
+            paymentOperationId: operation.id,
+            billingPeriodStart: input.expectedPeriodStart,
+            billingPeriodEnd: input.expectedPeriodEnd,
+            attemptNumber: input.attemptNumber,
+            failureCode,
+            failureMessage,
+            now: providerRecordedAt,
+          })
+        return { owned: true as const, transition }
+      })
+      if (!recordedFailure.owned) {
+        const current = await db.paymentOperation.findUnique({
+          where: { id: operation.id },
+          select: { status: true, completedAt: true },
+        })
+        const settlement =
+          current?.status === "SUCCEEDED"
+            ? await completeProviderMembershipEntitlement(
+                settlementContext,
+                current.completedAt || providerRecordedAt
+              )
+            : null
+        return {
+          operationId: operation.id,
+          paymentId,
+          status: current?.status || ("TERMINAL_FAILED" as const),
+          replay: true,
+          settlement,
+        }
+      }
+      const releasedFutureBookingIds =
+        recordedFailure.transition.decision === "RETRY_SCHEDULED"
+          ? []
+          : await releaseFutureBookings(
+              failureMessage,
+              "provider_membership_definitive_request_failure"
+            )
+      return {
+        operationId: operation.id,
+        paymentId,
+        status: "TERMINAL_FAILED" as const,
+        replay: false,
+        settlement: null,
+        retry: recordedFailure.transition,
+        releasedFutureBookingIds,
+      }
+    }
     const message = error instanceof Error ? error.message.slice(0, 500) : "Provider outcome is unknown"
     const recordedUnknown = await db.$transaction(async (tx) => {
       const ownsLease = await ownsProviderMembershipWriteLease(tx, {
@@ -4153,7 +4273,11 @@ async function stopProviderNeutralMembershipBeforeProviderWrite(input: {
  */
 export async function processDueProviderNeutralMembershipRebilling(
   limit = 50,
-  options: { now?: Date; maxProviderCallsPerRun?: number } = {}
+  options: {
+    now?: Date
+    maxProviderCallsPerRun?: number
+    planId?: string
+  } = {}
 ) {
   const now = options.now || new Date()
   const configuredSafety = internalRebillingSafetyConfig()
@@ -4184,6 +4308,9 @@ export async function processDueProviderNeutralMembershipRebilling(
   const localSettlementCandidates =
     await db.membershipBillingAttempt.findMany({
       where: {
+        ...(options.planId
+          ? { clientBookingPlanId: options.planId }
+          : {}),
         paymentId: { not: null },
         paymentOperationId: { not: null },
         OR: [
@@ -4268,6 +4395,9 @@ export async function processDueProviderNeutralMembershipRebilling(
   )
   const recoveryCandidates = await db.membershipBillingAttempt.findMany({
     where: {
+      ...(options.planId
+        ? { clientBookingPlanId: options.planId }
+        : {}),
       status: "PROCESSING",
       attemptedAt: { lte: preOperationRecoveryCutoff },
       attemptNumber: { gte: 1, lte: MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS },
@@ -4299,7 +4429,9 @@ export async function processDueProviderNeutralMembershipRebilling(
       providerBillingAgreement: { select: { id: true } },
       paymentOperation: { select: { status: true } },
       clientBookingPlan: true,
-      studio: { select: { id: true, subdomain: true } },
+      studio: {
+        select: { id: true, subdomain: true, backupStripeEnabled: true },
+      },
     },
     orderBy: [{ attemptedAt: "asc" }, { id: "asc" }],
     take,
@@ -4309,6 +4441,9 @@ export async function processDueProviderNeutralMembershipRebilling(
   const retryCandidates = retryRemaining
     ? await db.membershipBillingAttempt.findMany({
         where: {
+          ...(options.planId
+            ? { clientBookingPlanId: options.planId }
+            : {}),
           status: "SCHEDULED",
           scheduledFor: { lte: now },
           attemptNumber: {
@@ -4331,7 +4466,9 @@ export async function processDueProviderNeutralMembershipRebilling(
         include: {
           providerBillingAgreement: { select: { id: true } },
           clientBookingPlan: true,
-          studio: { select: { id: true, subdomain: true } },
+          studio: {
+            select: { id: true, subdomain: true, backupStripeEnabled: true },
+          },
         },
         orderBy: [{ scheduledFor: "asc" }, { attemptNumber: "asc" }],
         take: retryRemaining,
@@ -4350,6 +4487,7 @@ export async function processDueProviderNeutralMembershipRebilling(
           studio: studioScope,
           clientBookingPlan: {
             is: {
+              ...(options.planId ? { id: options.planId } : {}),
               kind: "MEMBERSHIP",
               autoRenew: true,
               status: "active",
@@ -4359,7 +4497,9 @@ export async function processDueProviderNeutralMembershipRebilling(
         },
         include: {
           clientBookingPlan: true,
-          studio: { select: { id: true, subdomain: true } },
+          studio: {
+            select: { id: true, subdomain: true, backupStripeEnabled: true },
+          },
         },
         orderBy: { createdAt: "asc" },
         take: remaining,
@@ -4434,9 +4574,21 @@ export async function processDueProviderNeutralMembershipRebilling(
     reclaimStalePreOperation?: boolean
     pricePerCycle: number | null
     currency: string
-    studio: { id: string; subdomain: string | null }
+    studio: {
+      id: string
+      subdomain: string | null
+      backupStripeEnabled: boolean
+    }
   }) {
     if (providerCallsStarted >= safety.maxProviderCallsPerRun) {
+      skipped += 1
+      return
+    }
+    if (isBackupStripeRequestedForStudio(input.studio)) {
+      // Emergency routing pauses the old provider authority before any claim,
+      // retry counter, or provider call is created. Existing entitlements stay
+      // untouched until the studio returns to its certified recurring route.
+      disabled += 1
       skipped += 1
       return
     }

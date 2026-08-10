@@ -8,7 +8,10 @@ import {
   resolveBookingFlowPresentationConfig,
 } from "@/lib/booking-flow-presentation"
 import { inferLocationCurrency } from "@/lib/location-currency"
-import { isBackupStripeEnabledForStudio } from "@/lib/stripe-payment-processor"
+import {
+  isBackupStripeEnabledForStudio,
+  isBackupStripeRequestedForStudio,
+} from "@/lib/stripe-payment-processor"
 import { parseGiftCreditConfig } from "@/lib/gift-credit-config"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
 import { listAvailablePaymentRoutes } from "@/lib/payments/payment-routing"
@@ -127,6 +130,8 @@ export async function GET(
       now
     )
     const providerLayerConfigured = studio.paymentRoutes.length > 0
+    const emergencyBackupRequested =
+      isBackupStripeRequestedForStudio(studio)
     const defaultCurrency = (studio.stripeCurrency || "usd").toLowerCase()
     const configuredCurrencyByLocationId = new Map(
       studio.stripeAccounts
@@ -188,7 +193,9 @@ export async function GET(
         .filter((teacher) => !hiddenTeacherIds.has(teacher.id))
         .map((teacher) => presentTeacher(teacher, presentation)),
       stripeEnabled:
-        providerLayerConfigured
+        emergencyBackupRequested
+          ? isBackupStripeEnabledForStudio(studio)
+          : providerLayerConfigured
           ? availableProviderRoutes.length > 0
           : isBackupStripeEnabledForStudio(studio) ||
             (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||

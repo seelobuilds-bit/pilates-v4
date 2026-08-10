@@ -7,10 +7,11 @@ import {
   PAYMENT_PROVIDER_CATALOG,
   PaymentProviderRegistry,
   getProviderCatalogEntry,
+  paymentProviderCatalogAcceptsAuthScheme,
 } from "./provider-registry"
 import {
   PAYMENT_PROVIDER_CAPABILITIES,
-  parsePaymentProvider,
+  parseSupportedPaymentProvider,
   type PaymentProviderCapability,
   type PaymentProviderEnvironment,
   type PaymentProviderName,
@@ -180,6 +181,9 @@ export interface ProviderCredentialVaultPort {
     expected?: Parameters<PaymentProviderCredentialVault["read"]>[1]
   ): ReturnType<PaymentProviderCredentialVault["read"]>
   rotate(input: Parameters<PaymentProviderCredentialVault["rotate"]>[0]): ReturnType<PaymentProviderCredentialVault["rotate"]>
+  refreshOAuthCredentials(
+    input: Parameters<PaymentProviderCredentialVault["refreshOAuthCredentials"]>[0]
+  ): ReturnType<PaymentProviderCredentialVault["refreshOAuthCredentials"]>
   revoke(credentialRef: unknown): ReturnType<PaymentProviderCredentialVault["revoke"]>
 }
 
@@ -299,14 +303,20 @@ function cleanCredentialInput(
 const PUBLIC_CONFIG_KEYS: Readonly<Record<PaymentProviderName, readonly string[]>> = {
   STRIPE: ["publishableKey"],
   RYFT: ["publicKey"],
-  REVOLUT: [],
+  REVOLUT: ["publicToken"],
   MOLLIE: [],
-  SQUARE: [],
+  SQUARE: ["applicationId", "merchantCountry"],
+  PAYPAL: [],
   PAYPAL_BRAINTREE: [],
   CHECKOUT_COM: ["merchantCountry", "apiBaseUrl"],
   ADYEN: ["liveEndpointPrefix"],
   WORLDPAY: [],
-  SUMUP: [],
+  SUMUP: [
+    "recurringPaymentsCertified",
+    "merchantCountry",
+    "googlePayMerchantId",
+    "googlePayMerchantName",
+  ],
 }
 
 function cleanPublicConfig(
@@ -315,7 +325,12 @@ function cleanPublicConfig(
   environment: PaymentProviderEnvironment
 ) {
   if (value === undefined || value === null) {
-    if (provider === "ADYEN" && environment === "LIVE") invalidInput()
+    if (
+      provider === "STRIPE" ||
+      provider === "REVOLUT" ||
+      provider === "SQUARE" ||
+      (provider === "ADYEN" && environment === "LIVE")
+    ) invalidInput()
     return null
   }
   if (!isPlainObject(value)) invalidInput()
@@ -332,6 +347,67 @@ function cleanPublicConfig(
     const key = value.publicKey
     if (typeof key !== "string" || !/^pk_[A-Za-z0-9_-]+$/.test(key.trim())) invalidInput()
     return Object.freeze({ publicKey: key.trim() })
+  }
+  if (provider === "REVOLUT") {
+    const publicToken = value.publicToken
+    if (
+      typeof publicToken !== "string" ||
+      !/^pk_[A-Za-z0-9_-]+$/.test(publicToken.trim())
+    ) {
+      invalidInput()
+    }
+    return Object.freeze({ publicToken: publicToken.trim() })
+  }
+  if (provider === "SQUARE") {
+    const applicationId = value.applicationId
+    const merchantCountry = value.merchantCountry
+    if (
+      typeof applicationId !== "string" ||
+      !/^(?:sandbox-)?sq0id[bp]-[A-Za-z0-9_-]+$/.test(applicationId.trim()) ||
+      typeof merchantCountry !== "string" ||
+      !/^[A-Za-z]{2}$/.test(merchantCountry.trim())
+    ) {
+      invalidInput()
+    }
+    return Object.freeze({
+      applicationId: applicationId.trim(),
+      merchantCountry: merchantCountry.trim().toUpperCase(),
+    })
+  }
+  if (provider === "SUMUP") {
+    if (typeof value.recurringPaymentsCertified !== "boolean") invalidInput()
+    const merchantCountry = value.merchantCountry
+    if (
+      merchantCountry !== undefined &&
+      (typeof merchantCountry !== "string" ||
+        !/^[A-Za-z]{2}$/.test(merchantCountry.trim()))
+    ) invalidInput()
+    const googlePayMerchantId = value.googlePayMerchantId
+    const googlePayMerchantName = value.googlePayMerchantName
+    if (
+      (googlePayMerchantId === undefined) !==
+        (googlePayMerchantName === undefined) ||
+      (googlePayMerchantId !== undefined &&
+        (typeof googlePayMerchantId !== "string" ||
+          !/^\d{12,32}$/.test(googlePayMerchantId.trim()))) ||
+      (googlePayMerchantName !== undefined &&
+        (typeof googlePayMerchantName !== "string" ||
+          !googlePayMerchantName.trim() ||
+          googlePayMerchantName.trim().length > 100 ||
+          /[\r\n\0]/.test(googlePayMerchantName)))
+    ) invalidInput()
+    return Object.freeze({
+      recurringPaymentsCertified: value.recurringPaymentsCertified,
+      ...(merchantCountry
+        ? { merchantCountry: merchantCountry.trim().toUpperCase() }
+        : {}),
+      ...(googlePayMerchantId && googlePayMerchantName
+        ? {
+            googlePayMerchantId: googlePayMerchantId.trim(),
+            googlePayMerchantName: googlePayMerchantName.trim(),
+          }
+        : {}),
+    })
   }
   if (provider === "CHECKOUT_COM") {
     const merchantCountry = value.merchantCountry
@@ -404,20 +480,24 @@ export function parseCreateProviderAccountInput(value: unknown) {
   )
   let provider: PaymentProviderName
   try {
-    provider = parsePaymentProvider(value.provider)
+    provider = parseSupportedPaymentProvider(value.provider)
   } catch {
     invalidInput()
   }
   const environment = cleanEnvironment(value.environment)
+  const credential = cleanCredentialInput(value.credential, provider, environment, {
+    requireWebhookSecret: false,
+  })
+  if (!paymentProviderCatalogAcceptsAuthScheme(provider, credential.authScheme)) {
+    invalidInput()
+  }
   return Object.freeze({
     provider,
     environment,
     externalMerchantAccountId: cleanString(value.externalMerchantAccountId, 200),
     label: cleanString(value.label, 80),
     defaultCurrency: cleanCurrency(value.defaultCurrency),
-    credential: cleanCredentialInput(value.credential, provider, environment, {
-      requireWebhookSecret: false,
-    }),
+    credential,
     publicConfig: cleanPublicConfig(value.publicConfig, provider, environment),
   })
 }

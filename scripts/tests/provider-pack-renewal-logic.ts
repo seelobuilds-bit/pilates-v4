@@ -148,6 +148,11 @@ assert.match(
   "one deterministic operation must represent one zero-credit refill cycle"
 )
 assert.match(
+  recurringCharge,
+  /isDefinitiveProviderPaymentFailure\(error\)[\s\S]*status: "TERMINAL_FAILED"[\s\S]*providerRequestId: error\.providerRequestId/,
+  "an explicit no-charge provider rejection must close the generic renewal as failed instead of stranding it outcome-unknown"
+)
+assert.match(
   service,
   /PROVIDER_PACK_PRE_OPERATION_LEASE_MS[\s\S]*claimExpiresAt[\s\S]*RECLAIM_BEFORE_RESERVATION/,
   "a plan left billing before operation reservation must have bounded recovery"
@@ -156,6 +161,11 @@ assert.match(
   service,
   /existingOperation\.providerAccountId !== agreement\.providerAccount\.id[\s\S]*existingOperation\.providerBillingAgreementId !== agreement\.id/,
   "pack crash recovery must retain the exact account and agreement"
+)
+assert.match(
+  recurringCharge,
+  /reserveProviderPaymentOperation\(\{[\s\S]*providerBillingAgreementId: exact\.agreement\.id/,
+  "the recurring operation and its agreement must be linked atomically at reservation"
 )
 assert.match(
   service,
@@ -202,6 +212,19 @@ assert.ok(
 const succeededSettlementBranch = trigger.slice(
   succeededSettlement,
   trigger.indexOf("const lifecycle", succeededSettlement)
+)
+const concurrentChargeReplayGuard = trigger.indexOf(
+  'if (charged.status === "IN_PROGRESS")',
+  providerChargeCatch
+)
+const chargeFailureLifecycle = trigger.indexOf(
+  "const lifecycle",
+  providerChargeCatch
+)
+assert.ok(
+  concurrentChargeReplayGuard > providerChargeCatch &&
+    chargeFailureLifecycle > concurrentChargeReplayGuard,
+  "a concurrent live charge replay must return without pausing its agreement"
 )
 assert.match(
   succeededSettlementBranch,

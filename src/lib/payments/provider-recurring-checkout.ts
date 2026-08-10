@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto"
 import type { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
-import type { PaymentProviderAdapter } from "./provider-adapter"
+import {
+  paymentProviderAdapterSupportsSavedMethodSetup,
+  type PaymentProviderAdapter,
+} from "./provider-adapter"
 import { resolvePaymentRouteFromDatabase } from "./payment-routing-service"
 import {
   getPaymentProviderExecutionResolver,
@@ -14,8 +17,7 @@ import {
 } from "./provider-recurring-consent"
 import type { PaymentProviderCapability } from "./provider-types"
 
-const REQUIRED_RECURRING_CHECKOUT_CAPABILITIES = [
-  "HOSTED_CHECKOUT",
+const REQUIRED_RECURRING_CAPABILITIES = [
   "CUSTOMERS",
   "SAVED_PAYMENT_METHODS",
   "OFF_SESSION_PAYMENTS",
@@ -89,30 +91,46 @@ function safeExternalReference(value: string, label: string) {
   return normalized
 }
 
-function assertAdapterSupportsHostedRecurringSetup(input: {
+function recurringAcquisitionMode(input: {
   adapter: PaymentProviderAdapter
   availableCapabilities: ReadonlySet<PaymentProviderCapability>
+  presentationPreference: "HOSTED_REDIRECT" | "EMBEDDED_WEB"
 }) {
-  const missing = REQUIRED_RECURRING_CHECKOUT_CAPABILITIES.filter(
+  const presentationCapability = input.presentationPreference === "EMBEDDED_WEB"
+    ? "EMBEDDED_CHECKOUT"
+    : "HOSTED_CHECKOUT"
+  const requiredCapabilities = [
+    presentationCapability,
+    ...REQUIRED_RECURRING_CAPABILITIES,
+  ] as const satisfies readonly PaymentProviderCapability[]
+  const missing = requiredCapabilities.filter(
     (capability) =>
       !input.availableCapabilities.has(capability) ||
       !input.adapter.capabilities.has(capability)
   )
+  const checkoutCanSavePaymentMethod = input.presentationPreference === "EMBEDDED_WEB"
+    ? input.adapter.embeddedCheckoutCanSavePaymentMethod === true
+    : input.adapter.hostedCheckoutCanSavePaymentMethod === true
   if (
     missing.length > 0 ||
-    input.adapter.hostedCheckoutCanSavePaymentMethod !== true ||
     !input.adapter.createCustomer ||
     !input.adapter.listPaymentMethods ||
     !input.adapter.retrievePayment ||
-    !input.adapter.chargeSavedPaymentMethod
+    !input.adapter.chargeSavedPaymentMethod ||
+    (!checkoutCanSavePaymentMethod &&
+      !paymentProviderAdapterSupportsSavedMethodSetup(input.adapter))
   ) {
     throw new ProviderRecurringCheckoutError(
       "RECURRING_PROVIDER_UNSUPPORTED",
       missing.length > 0
         ? `This payment account is missing recurring capabilities: ${missing.join(", ")}`
-        : "This provider cannot establish and verify a reusable payment method through hosted checkout"
+        : "This provider cannot establish and verify reusable payment authority"
     )
   }
+  return Object.freeze({
+    checkoutCanSavePaymentMethod,
+    requiresPostPaymentSetup: !checkoutCanSavePaymentMethod,
+  })
 }
 
 async function persistExactProviderCustomer(input: {
@@ -188,79 +206,109 @@ export async function prepareProviderRecurringCheckoutCustomer(input: {
   }
   locationId: string | null
   currency: string
+  presentationPreference?: "HOSTED_REDIRECT" | "EMBEDDED_WEB"
 }) {
+  const preparationStartedAt = Date.now()
+  const presentationPreference = input.presentationPreference || "HOSTED_REDIRECT"
   const environment = paymentProviderRuntimeEnvironment()
-  const route = await resolvePaymentRouteFromDatabase({
-    studioId: input.studioId,
-    locationId: input.locationId,
-    currency: input.currency,
-    purpose: "ON_SESSION",
-    environment,
-  })
-  let renewalRoute: Awaited<ReturnType<typeof resolvePaymentRouteFromDatabase>>
-  try {
-    renewalRoute = await resolvePaymentRouteFromDatabase({
+  const routeStartedAt = Date.now()
+  const [route, renewalRoute, setupRoute] = await Promise.all([
+    resolvePaymentRouteFromDatabase({
+      studioId: input.studioId,
+      locationId: input.locationId,
+      currency: input.currency,
+      purpose: "ON_SESSION",
+      environment,
+    }),
+    resolvePaymentRouteFromDatabase({
       studioId: input.studioId,
       locationId: input.locationId,
       currency: input.currency,
       purpose: "OFF_SESSION",
       environment,
-    })
-  } catch {
-    throw new ProviderRecurringCheckoutError(
-      "RECURRING_PROVIDER_UNSUPPORTED",
-      "This studio has not configured a matching renewal route for this recurring purchase"
-    )
-  }
+    }).catch(() => {
+      throw new ProviderRecurringCheckoutError(
+        "RECURRING_PROVIDER_UNSUPPORTED",
+        "This studio has not configured a matching renewal route for this recurring purchase"
+      )
+    }),
+    resolvePaymentRouteFromDatabase({
+      studioId: input.studioId,
+      locationId: input.locationId,
+      currency: input.currency,
+      purpose: "SAVED_METHOD_SETUP",
+      environment,
+    }).catch(() => {
+      throw new ProviderRecurringCheckoutError(
+        "RECURRING_PROVIDER_UNSUPPORTED",
+        "This studio has not configured a matching save-payment-method route for this recurring purchase"
+      )
+    }),
+  ])
+  const routeMs = Date.now() - routeStartedAt
   if (renewalRoute.providerAccountId !== route.providerAccountId) {
     throw new ProviderRecurringCheckoutError(
       "RECURRING_PROVIDER_UNSUPPORTED",
       "The initial payment and renewal routes must use the same processor account"
     )
   }
-  const account = await db.paymentProviderAccount.findFirst({
-    where: {
-      id: route.providerAccountId,
-      studioId: input.studioId,
-      ownership: "STUDIO_OWNED",
-      status: "ACTIVE",
-      acceptsNewPayments: true,
-    },
-    include: {
-      capabilities: { select: { capability: true, status: true } },
-    },
-  })
+  if (setupRoute.providerAccountId !== route.providerAccountId) {
+    throw new ProviderRecurringCheckoutError(
+      "RECURRING_PROVIDER_UNSUPPORTED",
+      "The initial payment, saved-method and renewal routes must use the same processor account"
+    )
+  }
+  const runtimeStartedAt = Date.now()
+  const [account, execution, existing] = await Promise.all([
+    db.paymentProviderAccount.findFirst({
+      where: {
+        id: route.providerAccountId,
+        studioId: input.studioId,
+        ownership: "STUDIO_OWNED",
+        status: "ACTIVE",
+        acceptsNewPayments: true,
+      },
+      include: {
+        capabilities: { select: { capability: true, status: true } },
+      },
+    }),
+    getPaymentProviderExecutionResolver().resolve({
+      providerAccountId: route.providerAccountId,
+      expectedStudioId: input.studioId,
+      locationId: input.locationId,
+      purpose: "NEW_PAYMENT",
+      requiredCapability:
+        presentationPreference === "EMBEDDED_WEB"
+          ? "EMBEDDED_CHECKOUT"
+          : "HOSTED_CHECKOUT",
+    }),
+    db.providerCustomer.findUnique({
+      where: {
+        providerAccountId_clientId: {
+          providerAccountId: route.providerAccountId,
+          clientId: input.client.id,
+        },
+      },
+    }),
+  ])
+  const runtimeMs = Date.now() - runtimeStartedAt
   if (!account) {
     throw new ProviderRecurringCheckoutError(
       "RECURRING_PROVIDER_UNSUPPORTED",
       "The selected studio-owned payment account is unavailable"
     )
   }
-  const execution = await getPaymentProviderExecutionResolver().resolve({
-    providerAccountId: route.providerAccountId,
-    expectedStudioId: input.studioId,
-    locationId: input.locationId,
-    purpose: "NEW_PAYMENT",
-    requiredCapability: "HOSTED_CHECKOUT",
-  })
   const availableCapabilities = new Set(
     account.capabilities
       .filter((entry) => entry.status === "AVAILABLE")
       .map((entry) => entry.capability)
   )
-  assertAdapterSupportsHostedRecurringSetup({
+  const acquisition = recurringAcquisitionMode({
     adapter: execution.adapter,
     availableCapabilities,
+    presentationPreference,
   })
 
-  const existing = await db.providerCustomer.findUnique({
-    where: {
-      providerAccountId_clientId: {
-        providerAccountId: route.providerAccountId,
-        clientId: input.client.id,
-      },
-    },
-  })
   if (existing) {
     if (existing.studioId !== input.studioId || existing.status !== "ACTIVE") {
       throw new ProviderRecurringCheckoutError(
@@ -268,14 +316,28 @@ export async function prepareProviderRecurringCheckoutCustomer(input: {
         "The saved provider customer is inactive or belongs to another studio"
       )
     }
-    return {
+    const response = {
       route,
       renewalRoute,
+      setupRoute,
+      ...acquisition,
       providerCustomerRefId: existing.id,
       externalCustomerId: existing.externalCustomerId,
     }
+    const totalMs = Date.now() - preparationStartedAt
+    if (totalMs >= 2_000) {
+      console.warn("Slow recurring checkout customer preparation", {
+        provider: execution.context.account.provider,
+        routeMs,
+        runtimeMs,
+        providerCustomerCreateMs: 0,
+        totalMs,
+      })
+    }
+    return response
   }
 
+  const providerCustomerStartedAt = Date.now()
   const result = await execution.adapter.createCustomer!(execution.context, {
     localClientId: input.client.id,
     idempotencyKey: `customer:${route.providerAccountId}:${input.client.id}`,
@@ -299,12 +361,26 @@ export async function prepareProviderRecurringCheckoutCustomer(input: {
     externalCustomerId,
     email: input.client.email.trim().toLowerCase(),
   })
-  return {
+  const providerCustomerCreateMs = Date.now() - providerCustomerStartedAt
+  const response = {
     route,
     renewalRoute,
+    setupRoute,
+    ...acquisition,
     providerCustomerRefId: customer.id,
     externalCustomerId: customer.externalCustomerId,
   }
+  const totalMs = Date.now() - preparationStartedAt
+  if (totalMs >= 2_000) {
+    console.warn("Slow recurring checkout customer preparation", {
+      provider: execution.context.account.provider,
+      routeMs,
+      runtimeMs,
+      providerCustomerCreateMs,
+      totalMs,
+    })
+  }
+  return response
 }
 
 export function parsePersistedRecurringConsent(value: unknown) {

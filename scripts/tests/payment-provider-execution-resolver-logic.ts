@@ -182,6 +182,107 @@ async function main() {
     /has not verified/
   )
 
+  const sumUpRow = account({
+    provider: "SUMUP",
+    externalMerchantAccountId: "merchant_sumup",
+    connectionType: "OAUTH",
+    credentialVersions: [
+      {
+        ...account().credentialVersions[0],
+        authScheme: "OAUTH2",
+        expiresAt: new Date("2026-08-03T23:59:59.000Z"),
+      },
+    ],
+  })
+  const sumUpPayload = {
+    schemaVersion: 1 as const,
+    provider: "SUMUP" as const,
+    environment: "SANDBOX" as const,
+    authScheme: "OAUTH2" as const,
+    secrets: {
+      accessToken: "expired",
+      accessTokenExpiresAt: "2026-08-03T23:59:59.000Z",
+      clientId: "sumup_client",
+      clientSecret: "sumup_secret",
+      refreshToken: "sumup_refresh",
+    },
+  }
+  let refreshCalls = 0
+  const sumUpResolver = new PrismaPaymentProviderExecutionResolver(
+    {
+      paymentProviderAccount: { findFirst: async () => sumUpRow },
+    } as never,
+    { read: async () => sumUpPayload } as never,
+    {
+      get: () => ({ provider: "SUMUP", capabilities: new Set(["PAYMENTS"]) }),
+      requireCapability: () => ({
+        provider: "SUMUP",
+        capabilities: new Set(["PAYMENTS"]),
+      }),
+    } as never,
+    async (refreshInput) => {
+      refreshCalls += 1
+      return {
+        ...refreshInput.payload,
+        secrets: {
+          ...refreshInput.payload.secrets,
+          accessToken: "refreshed",
+          accessTokenExpiresAt: "2026-08-04T01:00:00.000Z",
+        },
+      }
+    }
+  )
+  const refreshedSumUp = await sumUpResolver.resolve({
+    providerAccountId: "acct_local",
+    purpose: "NEW_PAYMENT",
+    now: new Date("2026-08-04T00:00:00.000Z"),
+  })
+  assert.equal(refreshCalls, 1)
+  assert.equal(refreshedSumUp.context.credentials.accessToken, "refreshed")
+
+  const sumUpApiKeyRow = account({
+    provider: "SUMUP",
+    externalMerchantAccountId: "merchant_sumup_api_key",
+    connectionType: "API_CREDENTIALS",
+    credentialVersions: [
+      {
+        ...account().credentialVersions[0],
+        authScheme: "API_KEY",
+        expiresAt: null,
+      },
+    ],
+  })
+  const sumUpApiKeyResolver = new PrismaPaymentProviderExecutionResolver(
+    {
+      paymentProviderAccount: { findFirst: async () => sumUpApiKeyRow },
+    } as never,
+    {
+      read: async () => ({
+        schemaVersion: 1 as const,
+        provider: "SUMUP" as const,
+        environment: "SANDBOX" as const,
+        authScheme: "API_KEY" as const,
+        secrets: { apiKey: "sumup_studio_api_key" },
+      }),
+    } as never,
+    {
+      get: () => ({ provider: "SUMUP", capabilities: new Set(["PAYMENTS"]) }),
+      requireCapability: () => ({
+        provider: "SUMUP",
+        capabilities: new Set(["PAYMENTS"]),
+      }),
+    } as never,
+    async () => {
+      throw new Error("API-key credentials must never enter OAuth refresh")
+    }
+  )
+  const apiKeySumUp = await sumUpApiKeyResolver.resolve({
+    providerAccountId: "acct_local",
+    purpose: "NEW_PAYMENT",
+    now: new Date("2026-08-04T00:00:00.000Z"),
+  })
+  assert.equal(apiKeySumUp.context.credentials.apiKey, "sumup_studio_api_key")
+
   console.log("payment provider execution resolver logic passed")
 }
 

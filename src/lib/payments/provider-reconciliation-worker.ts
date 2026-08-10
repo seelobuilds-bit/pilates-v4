@@ -94,7 +94,11 @@ function preferredRetrievalId(candidate: ProviderReconciliationCandidate) {
   )
 }
 
-async function loadCandidates(limit: number, now: Date) {
+async function loadCandidates(
+  limit: number,
+  now: Date,
+  operationId?: string
+) {
   const include = {
     providerAccount: {
       select: {
@@ -120,6 +124,7 @@ async function loadCandidates(limit: number, now: Date) {
   } satisfies Prisma.PaymentOperationInclude
   const unresolved = await db.paymentOperation.findMany({
     where: {
+      ...(operationId ? { id: operationId } : {}),
       // An expired IN_PROGRESS lease can mean that the provider accepted the
       // write but both the normal outcome write and its fallback write failed.
       // Treat it as unknown and read the provider; never issue the write again.
@@ -155,6 +160,7 @@ async function loadCandidates(limit: number, now: Date) {
   if (unresolved.length >= limit) return unresolved
   const settlementRetries = await db.paymentOperation.findMany({
     where: {
+      ...(operationId ? { id: operationId } : {}),
       status: { in: ["SUCCEEDED", "TERMINAL_FAILED", "CANCELED"] },
       type: { in: ["CREATE_PAYMENT", "CONFIRM_PAYMENT", "CHARGE_SAVED_METHOD"] },
       paymentId: { not: null },
@@ -600,11 +606,13 @@ export async function processProviderPaymentReconciliation(input: {
   limit?: number
   workerId?: string
   now?: Date
+  operationId?: string
 } = {}) {
   const limit = Math.min(50, Math.max(1, Math.trunc(input.limit || 10)))
   const now = input.now || new Date()
   const workerId = input.workerId || `provider-reconciliation:${process.pid}`
-  const selected = await loadCandidates(limit, now)
+  const operationId = input.operationId?.trim() || undefined
+  const selected = await loadCandidates(limit, now, operationId)
   const claimed: CandidateRow[] = []
   for (const row of selected) {
     const claim = await claimCandidate(row, workerId, now)

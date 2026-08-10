@@ -6,6 +6,7 @@ import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 import { resolveFutureMembershipBookingReservation } from "@/lib/client-booking-plans"
+import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
 import {
   listAvailablePaymentRoutes,
   paymentLocationScopeKey,
@@ -271,9 +272,10 @@ export async function GET(
           include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
         })
       const providerCheckoutConfigured = Boolean(
-        listAvailablePaymentRoutes(
-          providerRoutes.map(toPaymentRouteCandidate)
-        ).length
+        isBackupStripeRequestedForStudio(studio) ||
+          listAvailablePaymentRoutes(
+            providerRoutes.map(toPaymentRouteCandidate)
+          ).length
       )
       const bookingAction = resolveClientBookingAction({
         classStartsInFuture,

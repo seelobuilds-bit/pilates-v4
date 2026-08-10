@@ -5,6 +5,7 @@ import type {
 } from "./provider-types"
 import { normalizePaymentCurrency } from "./provider-types"
 import { paymentProviderCredentialAuthSchemeIsSupported } from "./credential-vault"
+import { paymentProviderCatalogAcceptsAuthScheme } from "./provider-registry"
 
 export type PaymentRoutePurpose =
   | "ON_SESSION"
@@ -115,14 +116,32 @@ export function requiredCapabilitiesForRoutePurpose(
 ): PaymentProviderCapability[] {
   switch (purpose) {
     case "ON_SESSION":
-      // The current web and mobile clients only know how to present our neutral
-      // hosted-checkout envelope. Do not let an embedded/native-only account own
-      // this route and then fail after the customer has started checkout.
-      return ["PAYMENTS", "HOSTED_CHECKOUT", "WEBHOOKS"]
+      // The current booking clients request the embedded card-field presentation
+      // and retain a hosted redirect only as a provider fallback. Require both at
+      // route activation so a stale account capability cannot fail only after the
+      // customer reaches the payment step.
+      return [
+        "PAYMENTS",
+        "HOSTED_CHECKOUT",
+        "EMBEDDED_CHECKOUT",
+        "FULL_REFUNDS",
+        "PARTIAL_REFUNDS",
+        "WEBHOOKS",
+        "PAYMENT_RECONCILIATION",
+      ]
     case "SAVED_METHOD_SETUP":
-      return ["CUSTOMERS", "SAVED_PAYMENT_METHODS"]
+      return ["CUSTOMERS", "SAVED_PAYMENT_METHODS", "WEBHOOKS"]
     case "OFF_SESSION":
-      return ["PAYMENTS", "CUSTOMERS", "SAVED_PAYMENT_METHODS", "OFF_SESSION_PAYMENTS", "WEBHOOKS"]
+      return [
+        "PAYMENTS",
+        "CUSTOMERS",
+        "SAVED_PAYMENT_METHODS",
+        "OFF_SESSION_PAYMENTS",
+        "FULL_REFUNDS",
+        "PARTIAL_REFUNDS",
+        "WEBHOOKS",
+        "PAYMENT_RECONCILIATION",
+      ]
     case "PROVIDER_SUBSCRIPTION":
       return ["PAYMENTS", "CUSTOMERS", "SAVED_PAYMENT_METHODS", "PROVIDER_SUBSCRIPTIONS", "WEBHOOKS"]
     case "CARD_PRESENT":
@@ -162,6 +181,7 @@ export function preparePaymentRouteActivation(input: {
     account.ownership !== "STUDIO_OWNED" ||
     account.connectionType === "LEGACY_CONNECT" ||
     account.status !== "ACTIVE" ||
+    account.acceptsNewPayments !== true ||
     !paymentProviderAccountHasUsableCredential(account, at)
   ) {
     throw new PaymentRouteResolutionError(
@@ -244,6 +264,10 @@ export function paymentProviderAccountHasUsableCredential(
   const credential = active[0]
   return (
     paymentProviderCredentialAuthSchemeIsSupported(
+      account.provider,
+      credential.authScheme
+    ) &&
+    paymentProviderCatalogAcceptsAuthScheme(
       account.provider,
       credential.authScheme
     ) &&

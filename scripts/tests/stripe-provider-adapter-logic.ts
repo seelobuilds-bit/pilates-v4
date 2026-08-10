@@ -146,7 +146,6 @@ const fakeStripe = {
       id: "evt_test",
       type: "payment_intent.succeeded",
       created: now,
-      account: "acct_studio",
       data: {
         object: {
           id: "pi_test",
@@ -197,6 +196,51 @@ async function main() {
   const savedCall = calls.findLast((call) => call.method === "paymentIntents.create")
   assert.equal((savedCall?.value as { off_session?: boolean }).off_session, true)
 
+  const declinedIntent = {
+    ...paymentIntent,
+    id: "pi_declined",
+    status: "requires_payment_method",
+    metadata: {
+      providerBillingAgreementId: "agreement_1",
+      paymentOperationId: "operation_1",
+    },
+    last_payment_error: {
+      code: "card_declined",
+      decline_code: "insufficient_funds",
+      message: "The card has insufficient funds.",
+    },
+  } as unknown as Stripe.PaymentIntent
+  const declinedAdapter = new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    paymentIntents: {
+      ...fakeStripe.paymentIntents,
+      create: async () => {
+        throw { payment_intent: { id: "pi_declined" } }
+      },
+      retrieve: async (id: string) => {
+        assert.equal(id, "pi_declined")
+        return declinedIntent
+      },
+    },
+  } as unknown as Stripe))
+  const declined = await declinedAdapter.chargeSavedPaymentMethod(context, {
+    ...baseRequest,
+    customerId: "cus_test",
+    paymentMethodId: "pm_test",
+    mandateId: "mandate_current_1",
+    metadata: {
+      providerBillingAgreementId: "agreement_1",
+      paymentOperationId: "operation_1",
+    },
+  })
+  assert.equal(declined.status, "FAILED")
+  assert.equal(declined.providerPaymentId, "pi_declined")
+  assert.equal(
+    declined.failureCode,
+    "insufficient_funds",
+    "Stripe's actionable decline_code must win over its generic card_declined code"
+  )
+
   const refund = await adapter.createRefund(context, {
     localPaymentId: "payment_1",
     providerPaymentId: "pi_test",
@@ -215,6 +259,64 @@ async function main() {
   assert.equal(retrievedRefund.providerRefundId, "re_test")
   assert.equal(retrievedRefund.providerPaymentId, "pi_test")
   assert.equal(retrievedRefund.status, "SUCCEEDED")
+
+  const paymentRefundListCalls: Array<Record<string, unknown>> = []
+  const refundPageOne = {
+    id: "re_payment_page_1",
+    status: "succeeded",
+    payment_intent: "pi_test",
+    amount: 500,
+    currency: "eur",
+    created: now,
+    metadata: { refundAttemptId: "refund_attempt_1" },
+  } as unknown as Stripe.Refund
+  const refundPageTwo = {
+    ...refundPageOne,
+    id: "re_payment_page_2",
+    metadata: { refundAttemptId: "refund_attempt_2" },
+  } as unknown as Stripe.Refund
+  const paymentRefundAdapter = new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    refunds: {
+      ...fakeStripe.refunds,
+      list: async (params: Record<string, unknown>) => {
+        paymentRefundListCalls.push(params)
+        return params.starting_after
+          ? { data: [refundPageTwo], has_more: false }
+          : { data: [refundPageOne], has_more: true }
+      },
+    },
+  } as unknown as Stripe))
+  const paymentRefunds = await paymentRefundAdapter.listPaymentRefunds(
+    context,
+    "pi_test"
+  )
+  assert.deepEqual(
+    paymentRefunds.map((item) => item.providerRefundId),
+    ["re_payment_page_1", "re_payment_page_2"]
+  )
+  assert.equal(paymentRefundListCalls[0]?.payment_intent, "pi_test")
+  assert.equal(paymentRefundListCalls[0]?.limit, 100)
+  assert.equal(
+    paymentRefundListCalls[1]?.starting_after,
+    "re_payment_page_1"
+  )
+
+  const foreignRefundAdapter = new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    refunds: {
+      ...fakeStripe.refunds,
+      list: async () => ({
+        data: [{ ...refundPageOne, payment_intent: "pi_foreign" }],
+        has_more: false,
+      }),
+    },
+  } as unknown as Stripe))
+  await assert.rejects(
+    () => foreignRefundAdapter.listPaymentRefunds(context, "pi_test"),
+    /different payment intent/,
+    "Stripe refund recovery must reject a child from another payment"
+  )
 
   const methods = await adapter.listPaymentMethods(context, "cus_test")
   assert.deepEqual(methods[0], {
@@ -245,7 +347,61 @@ async function main() {
   })
   assert.equal(events[0].providerEventId, "evt_test")
   assert.equal(events[0].resourceType, "PAYMENT")
+  assert.equal(events[0].webhookAccountVerified, true)
   assert.equal(events[0].payload.amountReceived, 2500)
+
+  const unboundAdapter = new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    webhooks: {
+      constructEvent: () => ({
+        id: "evt_unbound",
+        type: "customer.created",
+        created: now,
+        data: { object: { id: "cus_foreign", object: "customer" } },
+      }),
+    },
+  } as unknown as Stripe))
+  const unboundEvents = await unboundAdapter.verifyAndNormalizeWebhook(context, {
+    rawBody: "{}",
+    headers: { "Stripe-Signature": "test" },
+  })
+  assert.equal(
+    unboundEvents[0].webhookAccountVerified,
+    false,
+    "an unrelated signed event must not unlock this Stripe account's webhook capability"
+  )
+
+  const foreignAdapter = new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    paymentIntents: {
+      ...fakeStripe.paymentIntents,
+      retrieve: async () => {
+        throw new Error("No such payment_intent")
+      },
+    },
+    webhooks: {
+      constructEvent: () => ({
+        id: "evt_foreign",
+        type: "payment_intent.succeeded",
+        created: now,
+        data: {
+          object: {
+            id: "pi_foreign",
+            object: "payment_intent",
+            status: "succeeded",
+          },
+        },
+      }),
+    },
+  } as unknown as Stripe))
+  await assert.rejects(
+    () => foreignAdapter.verifyAndNormalizeWebhook(context, {
+      rawBody: "{}",
+      headers: { "Stripe-Signature": "test" },
+    }),
+    /No such payment_intent/,
+    "a webhook resource from another Stripe account must fail canonical verification"
+  )
 
   const paymentListCalls: Array<Record<string, unknown>> = []
   const refundListCalls: Array<Record<string, unknown>> = []
@@ -307,6 +463,24 @@ async function main() {
       account: { ...context.account, ownership: "LEGACY_PLATFORM_MANAGED" },
     }),
     /cannot receive new/
+  )
+
+  await assert.rejects(
+    () => adapter.inspectAccount({
+      ...context,
+      credentials: { ...context.credentials, secretKey: "sk_live_wrong_environment" },
+    }),
+    /does not match the configured Sandbox or Live environment/
+  )
+  await assert.rejects(
+    () => adapter.inspectAccount({
+      ...context,
+      account: {
+        ...context.account,
+        publicConfig: { publishableKey: "pk_live_wrong_environment" },
+      },
+    }),
+    /does not match the configured Sandbox or Live environment/
   )
 
   console.log("Stripe provider adapter logic passed")

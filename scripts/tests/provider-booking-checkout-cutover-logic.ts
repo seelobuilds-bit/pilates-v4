@@ -13,6 +13,10 @@ const recurringCheckout = read("src/lib/payments/provider-recurring-checkout.ts"
 const finalizer = read("src/lib/payments/provider-booking-finalization.ts")
 const settlement = read("src/lib/booking-payment-settlement.ts")
 const completeRoute = read("src/app/api/payments/checkouts/[checkoutId]/complete/route.ts")
+const legacyConfirmRoute = read("src/app/api/booking/[subdomain]/confirm-payment/route.ts")
+const legacySavedCardRoute = read("src/app/api/booking/[subdomain]/charge-saved-card/route.ts")
+const legacyHostedCheckoutRoute = read("src/app/api/booking/[subdomain]/checkout/route.ts")
+const legacyStripeWebhook = read("src/app/api/webhooks/stripe/route.ts")
 const bookPage = read("src/app/(booking)/[subdomain]/book/page.tsx")
 const embedPage = read("src/app/(booking)/[subdomain]/embed/page.tsx")
 
@@ -26,7 +30,7 @@ assert.match(
 )
 assert.match(
   createRoute,
-  /const recurringSetup = autoRenew[\s\S]*savePaymentMethod: Boolean\(recurringSetup\)/,
+  /const recurringSetup = autoRenew[\s\S]*checkoutCanSavePaymentMethod === true/,
   "auto-renew packs should request provider-neutral recurring authority"
 )
 assert.doesNotMatch(
@@ -36,13 +40,29 @@ assert.doesNotMatch(
 )
 assert.match(createRoute, /createProviderRecurringConsentEvidence/)
 assert.match(createRoute, /prepareProviderRecurringCheckoutCustomer/)
+assert.match(
+  createRoute,
+  /error instanceof ProviderExecutionResolutionError[\s\S]*needs to be revalidated[\s\S]*status: 409/,
+  "a stale embedded-checkout capability must return an actionable customer-safe error"
+)
 assert.match(recurringCheckout, /purpose: "OFF_SESSION"/)
+assert.match(recurringCheckout, /purpose: "SAVED_METHOD_SETUP"/)
 assert.match(
   recurringCheckout,
   /renewalRoute\.providerAccountId !== route\.providerAccountId/,
   "recurring sales must preflight a same-account renewal route before creating provider state"
 )
-assert.match(createRoute, /savePaymentMethod: true/)
+assert.match(
+  recurringCheckout,
+  /!checkoutCanSavePaymentMethod[\s\S]*paymentProviderAdapterSupportsSavedMethodSetup/,
+  "providers without checkout-time vaulting must use the verified separate setup flow"
+)
+assert.match(
+  recurringCheckout,
+  /presentationPreference === "EMBEDDED_WEB"[\s\S]*embeddedCheckoutCanSavePaymentMethod/,
+  "recurring setup must judge the embedded card field rather than the provider's hosted checkout"
+)
+assert.match(createRoute, /checkoutCanSavePaymentMethod/)
 assert.match(createRoute, /paymentAttemptId/)
 assert.match(createRoute, /paymentData: \{[\s\S]*bookingSettlementPlanHash/)
 assert.match(
@@ -51,6 +71,21 @@ assert.match(
   "checkout must preserve the currency shown for the selected location"
 )
 assert.match(createRoute, /PAYMENT_ROUTE_CURRENCY_MISMATCH/)
+assert.match(
+  createRoute,
+  /!genericRouteConfigured &&[\s\S]*!emergencyBackupRequested &&[\s\S]*!legacyStudioStripeInfrastructureEnabled\(\)/,
+  "an environment that retires legacy Stripe must fail closed when a location route is missing"
+)
+assert.match(
+  createRoute,
+  /configuredGenericRoutes\.length > 0 && !emergencyBackupRequested/,
+  "the HQ emergency rail must override a configured provider route for new booking attempts"
+)
+assert.match(
+  bookingDataRoute,
+  /emergencyBackupRequested[\s\S]*\? isBackupStripeEnabledForStudio\(studio\)/,
+  "public checkout readiness must advertise only a charge-ready emergency route while HQ has selected it"
+)
 assert.doesNotMatch(
   createRoute,
   /requestedCurrency\s*=\s*configuredCurrencies\[0\]/,
@@ -87,7 +122,7 @@ assert.ok(
 )
 assert.match(
   finalizer,
-  /catch \(error\)[\s\S]*markProviderBookingRenewalActivationReview[\s\S]*AUTHORITY_UNAVAILABLE/,
+  /catch \(error\)[\s\S]*markProviderInitialRecurringSetupRequired[\s\S]*AUTHORITY_UNAVAILABLE/,
   "lost or disabled recurring authority must leave the paid entitlement settled and fail future billing closed"
 )
 assert.match(finalizer, /status: "manual_review"[\s\S]*nextChargeAt: null/)
@@ -115,8 +150,36 @@ assert.match(
 )
 
 assert.match(completeRoute, /expectedAction: "COMPLETE"/)
-assert.match(completeRoute, /getProviderCheckoutRefreshService\(\)\.refresh\(checkoutId\)/)
+assert.match(
+  completeRoute,
+  /getProviderCheckoutRefreshService\(\)\.refresh\(checkoutId, \{[\s\S]*completeApprovedPayment: true/
+)
 assert.match(completeRoute, /finalizeGenericBookingCheckout\(checkoutId\)/)
+assert.match(
+  legacyConfirmRoute,
+  /payment\.provider[\s\S]*payment\.providerAccountId[\s\S]*payment\.providerTransactionId[\s\S]*PROVIDER_CHECKOUT_CONFIRMATION_REQUIRED/,
+  "provider-neutral Stripe compatibility ids must not enter legacy browser confirmation"
+)
+assert.match(
+  legacySavedCardRoute,
+  /payment\.provider[\s\S]*payment\.providerAccountId[\s\S]*payment\.providerTransactionId[\s\S]*PROVIDER_SAVED_METHOD_CHARGE_REQUIRED/,
+  "provider-neutral Stripe compatibility ids must not enter the legacy saved-card charge path"
+)
+assert.match(
+  legacyHostedCheckoutRoute,
+  /paymentRoute\.findFirst[\s\S]*locationScopeKey: paymentLocationScopeKey\(classSession\.location\.id\)[\s\S]*PROVIDER_CHECKOUT_REQUIRED/,
+  "a direct call to the legacy Stripe Checkout endpoint must not bypass a provider-neutral location route"
+)
+assert.match(
+  legacyStripeWebhook,
+  /isProviderNeutralPaymentRecord\(paymentByProviderId\)[\s\S]*ignored provider-neutral PaymentIntent/,
+  "the legacy Stripe webhook must not settle a provider-neutral Stripe payment from compatibility ids"
+)
+assert.match(
+  legacyStripeWebhook,
+  /isProviderNeutralPaymentRecord\(payment\)[\s\S]*ignored provider-neutral failed PaymentIntent/,
+  "the legacy Stripe webhook must not fail a provider-neutral Stripe payment from compatibility ids"
+)
 
 for (const page of [bookPage, embedPage]) {
   assert.match(page, /continueProviderBookingCheckout/)
@@ -124,6 +187,18 @@ for (const page of [bookPage, embedPage]) {
   assert.match(page, /checkout\.presentation\.url/)
   assert.match(page, /bookingPaymentAttemptIdRef/)
   assert.match(page, /currency: selectedDisplayCurrency/)
+}
+for (const page of [bookPage, embedPage]) {
+  assert.match(
+    page,
+    /paymentIntentRequestVersionRef[\s\S]*requestIsCurrent[\s\S]*if \(!requestIsCurrent\(\)\) \{[\s\S]*abandonProviderCheckout/,
+    "booking surfaces must ignore a late payment response after the selected product changes"
+  )
+  assert.match(
+    page,
+    /fieldset disabled=\{paymentConfigurationLocked\}[\s\S]*Your selected option and amount are locked for this payment attempt/,
+    "booking surfaces must lock plan and amount controls while preparing or presenting payment"
+  )
 }
 
 console.log("provider booking checkout cutover logic passed")

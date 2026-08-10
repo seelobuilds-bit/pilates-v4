@@ -1,23 +1,8 @@
-import { DM_Sans, Instrument_Serif } from "next/font/google"
 import MarketingHomePage from "@/components/marketing/home-page"
-
-const dmSans = DM_Sans({
-  subsets: ["latin"],
-  weight: ["300", "400", "500"],
-  style: ["normal", "italic"],
-  variable: "--font-brand-preview-body",
-})
-
-const instrumentSerif = Instrument_Serif({
-  subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
-  variable: "--font-brand-preview-display",
-})
 
 export default function BrandPreviewPage() {
   return (
-    <div className={`${dmSans.variable} ${instrumentSerif.variable} brand-preview-shell`}>
+    <div className="brand-preview-shell">
       <style>{`
         html {
           overflow-y: auto !important;

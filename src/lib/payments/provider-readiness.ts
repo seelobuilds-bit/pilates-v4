@@ -76,7 +76,7 @@ const FLOW_DEFINITIONS: readonly FlowDefinition[] = [
     flow: "EMBEDDED_WEB_CHECKOUT",
     label: "Embedded web checkout",
     description: "Payment fields are rendered inside Current's booking experience.",
-    clientImplemented: false,
+    clientImplemented: true,
   },
   {
     flow: "NATIVE_SDK_CHECKOUT",
@@ -93,7 +93,7 @@ const FLOW_DEFINITIONS: readonly FlowDefinition[] = [
   {
     flow: "RECURRING_ACQUISITION",
     label: "Start a recurring membership",
-    description: "Hosted checkout establishes and verifies reusable payment authority for later renewals.",
+    description: "The first payment settles before Current verifies reusable authority in checkout or a required separate secure setup. Renewals stay off until verification succeeds.",
     clientImplemented: true,
   },
   {
@@ -172,10 +172,12 @@ function adapterFlowSupport(
     case "SAVED_METHOD_SETUP":
       return adapterSupportsRoutePurpose(adapter, "SAVED_METHOD_SETUP")
     case "RECURRING_ACQUISITION":
-      return adapter.hostedCheckoutCanSavePaymentMethod === true &&
+      return (adapter.hostedCheckoutCanSavePaymentMethod === true ||
+          paymentProviderAdapterSupportsSavedMethodSetup(adapter)) &&
         typeof adapter.retrievePayment === "function" &&
         adapterSupportsRoutePurpose(adapter, "ON_SESSION") &&
-        adapterSupportsRoutePurpose(adapter, "OFF_SESSION")
+        adapterSupportsRoutePurpose(adapter, "OFF_SESSION") &&
+        adapterSupportsRoutePurpose(adapter, "SAVED_METHOD_SETUP")
     case "RECURRING_CHARGE":
       return adapterSupportsRoutePurpose(adapter, "OFF_SESSION")
     case "REFUNDS":
@@ -205,6 +207,14 @@ function limitationFor(input: {
   ) {
     return "Braintree webhook verification requires the studio's public/private key pair; OAuth credentials are not accepted."
   }
+  if (
+    input.adapter.provider === "SUMUP" &&
+    ["SAVED_METHOD_SETUP", "RECURRING_ACQUISITION", "RECURRING_CHARGE"].includes(
+      input.definition.flow
+    )
+  ) {
+    return "This flow is account-gated: SumUp must approve saved-card tokenisation and recurring payments, then the exact account must pass a real sandbox setup and off-session charge before complete routing is enabled."
+  }
   if (input.adapterImplemented && !input.definition.clientImplemented) {
     return "The adapter can create this presentation, but Current's booking clients do not consume it yet."
   }
@@ -216,7 +226,7 @@ function limitationFor(input: {
       case "SAVED_METHOD_SETUP":
         return "Exact setup creation, exact verification, and a reusable off-session method are not all implemented."
       case "RECURRING_ACQUISITION":
-        return "Hosted checkout cannot yet establish and verify reusable authority on a matching renewal route."
+        return "Neither checkout nor a separate secure setup can establish and verify reusable authority on matching saved-method and renewal routes."
       case "RECURRING_CHARGE":
         return "The complete customer, saved-method, off-session charge, and webhook route is not executable."
       case "REFUNDS":

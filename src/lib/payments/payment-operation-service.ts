@@ -324,6 +324,7 @@ type ReserveProviderPaymentOperationInput = ProviderPaymentReplayLookupInput & {
   initiatedByUserId?: string | null
   route: ResolvedPaymentRoute
   credentialVersionId: string
+  providerBillingAgreementId?: string | null
   requestMetadata?: Prisma.InputJsonValue
   allowPinnedAccountReplay?: boolean
 }
@@ -647,6 +648,8 @@ export async function reserveProviderPaymentOperation(
         data: {
           providerAccountId: route.providerAccountId,
           credentialVersionId: credential.id,
+          providerBillingAgreementId:
+            input.providerBillingAgreementId || null,
           studioId: input.studioId,
           paymentId: payment.id,
           operationKey: reservation.operationKey,
@@ -805,6 +808,60 @@ export async function claimProviderPaymentOperation(input: {
   })
 }
 
+/**
+ * Claim one customer-authorized continuation of a checkout that is waiting for
+ * browser action. Normal background claims deliberately reject
+ * REQUIRES_ACTION operations; embedded card confirmation and the guarded
+ * embedded-to-hosted handoff need a separate, narrow transition so two rapid
+ * clicks cannot start two provider writes.
+ */
+export async function claimProviderPaymentCustomerAction(input: {
+  operationId: string
+  workerId: string
+  leaseDurationMs?: number
+}) {
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "PaymentOperation" WHERE id = ${input.operationId} FOR UPDATE`
+    )
+    const operation = await tx.paymentOperation.findUnique({
+      where: { id: input.operationId },
+    })
+    if (
+      !operation ||
+      operation.status !== "REQUIRES_ACTION" ||
+      (operation.leaseExpiresAt && operation.leaseExpiresAt.getTime() > Date.now())
+    ) {
+      return null
+    }
+    const lease = createPaymentOperationLease({
+      workerId: input.workerId,
+      leaseDurationMs: input.leaseDurationMs,
+    })
+    const attemptNumber = operation.attemptCount + 1
+    return tx.paymentOperation.update({
+      where: { id: operation.id },
+      data: {
+        status: "IN_PROGRESS",
+        attemptCount: attemptNumber,
+        ...lease,
+        attempts: {
+          create: {
+            attemptNumber,
+            status: "IN_PROGRESS",
+            startedAt: lease.lastAttemptAt,
+          },
+        },
+      },
+      include: {
+        providerAccount: true,
+        credentialVersion: true,
+        payment: true,
+      },
+    })
+  })
+}
+
 export async function recordProviderPaymentOperationOutcome(input: {
   operationId: string
   status: PaymentOperationStatus
@@ -944,4 +1001,159 @@ export async function loadProviderCheckoutOperation(operationId: string) {
     requestMetadata: operation.requestMetadata,
     responseMetadata: operation.responseMetadata,
   }
+}
+
+export function providerCheckoutAbandonmentDecision(input: {
+  operationType: string
+  operationStatus: string
+  paymentId: string | null
+}) {
+  if (input.operationType !== "CREATE_PAYMENT" || !input.paymentId) {
+    return "NOT_A_CHECKOUT" as const
+  }
+  return input.operationStatus === "REQUIRES_ACTION"
+    ? ("ABANDON" as const)
+    : ("PRESERVE" as const)
+}
+
+/**
+ * Stops only a checkout that is still waiting for the customer's browser.
+ * A provider-confirmed or ambiguous payment is never canceled here. The
+ * provider references and presentation metadata stay in the audit trail so a
+ * later signed webhook can still prove that money moved after the browser left.
+ */
+export async function abandonProviderCheckoutOperation(input: {
+  operationId: string
+  errorCode?: "CLIENT_ABANDONED_CHECKOUT" | "CHECKOUT_EXPIRED"
+  now?: Date
+}) {
+  const now = input.now || new Date()
+  const errorCode = input.errorCode || "CLIENT_ABANDONED_CHECKOUT"
+  const errorMessage =
+    errorCode === "CHECKOUT_EXPIRED"
+      ? "The secure checkout expired before payment was confirmed."
+      : "The customer left the secure checkout before payment was confirmed."
+
+  const result = await db.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "PaymentOperation" WHERE id = ${input.operationId} FOR UPDATE`
+    )
+    const operation = await tx.paymentOperation.findUnique({
+      where: { id: input.operationId },
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        paymentId: true,
+        responseMetadata: true,
+      },
+    })
+    if (!operation) {
+      return { found: false, changed: false }
+    }
+    const decision = providerCheckoutAbandonmentDecision({
+      operationType: operation.type,
+      operationStatus: operation.status,
+      paymentId: operation.paymentId,
+    })
+    if (decision === "NOT_A_CHECKOUT") {
+      return { found: false, changed: false }
+    }
+    const paymentId = operation.paymentId
+    if (!paymentId) return { found: false, changed: false }
+    if (decision === "PRESERVE") {
+      return { found: true, changed: false }
+    }
+    const currentMetadata =
+      operation.responseMetadata &&
+      typeof operation.responseMetadata === "object" &&
+      !Array.isArray(operation.responseMetadata)
+        ? (operation.responseMetadata as Prisma.JsonObject)
+        : {}
+    const responseMetadata = {
+      ...currentMetadata,
+      clientAbandonment: {
+        version: 1,
+        reason: errorCode,
+        abandonedAt: now.toISOString(),
+      },
+    } as Prisma.InputJsonObject
+    const updated = await tx.paymentOperation.updateMany({
+      where: { id: operation.id, status: "REQUIRES_ACTION" },
+      data: {
+        status: "CANCELED",
+        completedAt: now,
+        nextRetryAt: null,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        lastErrorCode: errorCode,
+        lastErrorMessage: errorMessage,
+        responseMetadata,
+      },
+    })
+    if (updated.count !== 1) return { found: true, changed: false }
+    await tx.paymentOperationAttempt.updateMany({
+      where: {
+        operationId: operation.id,
+        status: "REQUIRES_ACTION",
+      },
+      data: {
+        status: "CANCELED",
+        completedAt: now,
+        errorCode,
+        errorMessage,
+        responseMetadata,
+      },
+    })
+    await tx.payment.updateMany({
+      where: {
+        id: paymentId,
+        status: { in: ["PENDING", "PROCESSING"] },
+      },
+      data: {
+        status: "FAILED",
+        failureMessage: errorMessage,
+      },
+    })
+    return { found: true, changed: true }
+  })
+
+  return {
+    ...result,
+    state: result.found
+      ? await loadProviderCheckoutOperation(input.operationId)
+      : null,
+  }
+}
+
+export async function expireStaleProviderCheckoutOperations(input?: {
+  limit?: number
+  olderThan?: Date
+  now?: Date
+}) {
+  const now = input?.now || new Date()
+  const olderThan =
+    input?.olderThan || new Date(now.getTime() - 60 * 60 * 1000)
+  const limit = Math.min(250, Math.max(1, input?.limit || 50))
+  const candidates = await db.paymentOperation.findMany({
+    where: {
+      type: "CREATE_PAYMENT",
+      status: "REQUIRES_ACTION",
+      updatedAt: { lte: olderThan },
+      paymentId: { not: null },
+    },
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    take: limit,
+    select: { id: true },
+  })
+  let expired = 0
+  for (const candidate of candidates) {
+    const result = await abandonProviderCheckoutOperation({
+      operationId: candidate.id,
+      errorCode: "CHECKOUT_EXPIRED",
+      now,
+    })
+    if (result.changed) expired += 1
+  }
+  return { scanned: candidates.length, expired, olderThan }
 }

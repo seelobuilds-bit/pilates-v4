@@ -51,7 +51,7 @@ export function isBackupStripeMasterEnabled() {
 }
 
 export function isBackupStripeRequestedForStudio(studio: {
-  backupStripeEnabled: boolean
+  backupStripeEnabled?: boolean | null
 }) {
   return isBackupStripeMasterEnabled() && studio.backupStripeEnabled === true
 }
@@ -104,13 +104,12 @@ export function getBackupStripeConfiguration() {
 }
 
 export function isBackupStripeEnabledForStudio(studio: {
-  backupStripeEnabled: boolean
+  backupStripeEnabled?: boolean | null
 }) {
-  // The standalone backup account is not owned by the studio. Keep its
-  // runtime available only for historical reconciliation, refunds, and
-  // webhook verification; it must never be advertised as a new-payment rail.
-  void studio
-  return false
+  return (
+    isBackupStripeRequestedForStudio(studio) &&
+    getBackupStripeConfiguration().chargeReady
+  )
 }
 
 export function isStripeProcessorChargeEnabledForStudio(
@@ -148,7 +147,7 @@ export function resolveStripePaymentRoute(
       publishableKey: backup.publishableKey,
       currency: intendedCurrency,
       label: "Temporary backup processor",
-      chargesEnabled: false,
+      chargesEnabled: backup.chargeReady,
       source: "backup",
     }
   }
@@ -166,14 +165,12 @@ export function resolveStripePaymentRoute(
 }
 
 export function assertStripePaymentRouteCanCharge(route: StripePaymentRoute) {
-  if (route.processor === STRIPE_PROCESSOR_BACKUP) {
-    throw new Error(
-      "The platform backup Stripe account is read-only; this studio must select a studio-owned payment account"
-    )
-  }
-
   if (!route.accountScopeId || !route.publishableKey || !route.chargesEnabled) {
-    throw new Error("This studio has not set up payments for the selected location yet")
+    throw new Error(
+      route.processor === STRIPE_PROCESSOR_BACKUP
+        ? "Emergency backup Stripe is selected but is not ready to take payments"
+        : "This studio has not set up payments for the selected location yet"
+    )
   }
 }
 
@@ -242,10 +239,7 @@ export async function verifyStripeProcessorCanCharge(
   accountScopeId: string | null | undefined
 ) {
   if (normalizeStripeProcessor(processorValue) === STRIPE_PROCESSOR_BACKUP) {
-    void accountScopeId
-    throw new Error(
-      "The platform backup Stripe account is read-only; this studio must select a studio-owned payment account"
-    )
+    await verifyBackupStripeAccountOwnership(accountScopeId)
   }
 }
 

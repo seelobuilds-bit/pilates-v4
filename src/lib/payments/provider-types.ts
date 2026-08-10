@@ -4,6 +4,7 @@ export const PAYMENT_PROVIDERS = [
   "REVOLUT",
   "MOLLIE",
   "SQUARE",
+  "PAYPAL",
   "PAYPAL_BRAINTREE",
   "CHECKOUT_COM",
   "ADYEN",
@@ -12,6 +13,24 @@ export const PAYMENT_PROVIDERS = [
 ] as const
 
 export type PaymentProviderName = (typeof PAYMENT_PROVIDERS)[number]
+
+/**
+ * Providers that a studio can connect for new payment routes. The remaining
+ * PaymentProvider enum values are intentionally retained so historical rows,
+ * reports, refunds and old migrations remain readable after a provider is
+ * retired from onboarding.
+ */
+export const SUPPORTED_PAYMENT_PROVIDERS = [
+  "STRIPE",
+  "REVOLUT",
+  "MOLLIE",
+  "SQUARE",
+  "PAYPAL",
+  "SUMUP",
+] as const satisfies readonly PaymentProviderName[]
+
+export type SupportedPaymentProviderName =
+  (typeof SUPPORTED_PAYMENT_PROVIDERS)[number]
 
 export const PAYMENT_PROVIDER_CAPABILITIES = [
   "ACCOUNT_CONNECTION",
@@ -97,10 +116,17 @@ export type ProviderCheckoutPresentation =
     }
   | {
       kind: "EMBEDDED_WEB"
+      sdk: "STRIPE" | "SUMUP" | "SQUARE" | "REVOLUT" | "MOLLIE" | "PAYPAL"
       clientSecret: string
       publicKey: string
       sessionId: string
       providerConfig?: Record<string, unknown>
+      /**
+       * A provider-hosted page for the same immutable payment resource. It is
+       * intentionally optional because Stripe PaymentIntents and Mollie card
+       * tokens cannot safely manufacture a second hosted payment as fallback.
+       */
+      fallbackUrl?: string | null
     }
   | {
       kind: "NATIVE_SDK"
@@ -144,6 +170,16 @@ export type ProviderPaymentRequest = {
   returnUrl: string
   cancelUrl?: string | null
   metadata: Record<string, string>
+}
+
+/**
+ * A short-lived token produced inside a processor-owned iframe. Raw card data
+ * must never be passed to this method or through a Current API route.
+ */
+export type ProviderEmbeddedCheckoutConfirmation = {
+  providerPaymentId: string
+  providerConfirmationToken: string
+  request: ProviderPaymentRequest
 }
 
 export type ProviderPaymentResult = {
@@ -228,6 +264,9 @@ export type ProviderPaymentMethod = {
 export type ProviderPaymentMethodSetupRequest = {
   localClientId: string
   providerCustomerId: string
+  customerName?: string
+  customerEmail?: string
+  currency: string
   usage: StoredCredentialUsage
   idempotencyKey: string
   returnUrl: string
@@ -251,6 +290,8 @@ export type ProviderPaymentMethodSetupVerification = {
   providerSetupId: string
   status: ProviderPaymentStatus
   providerCustomerId: string | null
+  /** Exact processor authority required for the later merchant-initiated charge. */
+  providerMandateId: string | null
   usage: StoredCredentialUsage | null
   paymentMethod: ProviderPaymentMethod | null
   metadata: Record<string, string>
@@ -284,6 +325,14 @@ export type ProviderWebhookEvent = {
   providerEventId: string
   eventType: string
   providerCreatedAt: Date | null
+  /**
+   * Set to false when a validly signed event cannot itself prove that the
+   * signing endpoint belongs to this configured merchant account. The event
+   * may still be stored for audit, but it must not unlock webhook-dependent
+   * route capabilities. Undefined means the adapter's normal verification
+   * contract already binds the event to the account.
+   */
+  webhookAccountVerified?: boolean
   resourceType:
     | "PAYMENT"
     | "REFUND"
@@ -349,6 +398,29 @@ export function parsePaymentProvider(value: unknown): PaymentProviderName {
   return normalized
 }
 
+export function isSupportedPaymentProvider(
+  value: unknown
+): value is SupportedPaymentProviderName {
+  return (
+    typeof value === "string" &&
+    SUPPORTED_PAYMENT_PROVIDERS.includes(
+      value as SupportedPaymentProviderName
+    )
+  )
+}
+
+export function parseSupportedPaymentProvider(
+  value: unknown
+): SupportedPaymentProviderName {
+  const provider = parsePaymentProvider(value)
+  if (!isSupportedPaymentProvider(provider)) {
+    throw new PaymentProviderConfigurationError(
+      `${provider} is retained for historical records but is not available for new payment routes`
+    )
+  }
+  return provider
+}
+
 export function normalizeProviderAccountScope(value: unknown): string {
   if (typeof value !== "string") {
     throw new PaymentProviderConfigurationError("Payment account scope must be a string")
@@ -379,4 +451,27 @@ export function paymentProviderScopeKey(input: {
   accountScopeId: unknown
 }) {
   return `${parsePaymentProvider(input.provider)}:${normalizeProviderAccountScope(input.accountScopeId)}`
+}
+
+function canonicalProviderSetupValue(value: unknown): string {
+  if (value === null || value === undefined) return "null"
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalProviderSetupValue).join(",")}]`
+  }
+  if (typeof value === "object") {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalProviderSetupValue(entry)}`)
+      .join(",")}}`
+  }
+  return JSON.stringify(value)
+}
+
+/** Reference safe for processors that echo a merchant reference but no metadata. */
+export function fingerprintProviderSetupMetadata(
+  metadata: Readonly<Record<string, string>>
+) {
+  // Web Crypto is not consistently available in all server test runners, so
+  // this stable canonical value is hashed by adapters with Node crypto.
+  return canonicalProviderSetupValue(metadata)
 }

@@ -51,6 +51,7 @@ import {
 } from "./payments/provider-refund-reconciliation"
 import { storeOrderRefundUpdate } from "./payments/provider-store-refund"
 import { finalizeStoreOrderFullRefund } from "./payments/provider-store-order"
+import { isDefinitiveProviderRefundFailure } from "./payments/provider-errors"
 
 export const PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION = "BOOKING_CANCELLATION" as const
 export const PROVIDER_BOOKING_REFUND_FINALIZATION_PENDING =
@@ -2193,6 +2194,19 @@ async function executeProviderNeutralRefund(
     ) {
       return committed
     }
+    if (isDefinitiveProviderRefundFailure(error)) {
+      await recordProviderNeutralRefundPreWriteFailure({
+        attemptId: reservation.attempt.id,
+        operationId: operation.id,
+        error,
+      })
+      throw new PaymentRefundRequestError(
+        "DEFINITIVE_FAILURE",
+        reservation.attempt.id,
+        error.message,
+        { cause: error }
+      )
+    }
     await markProviderNeutralRefundOutcomeUnknown({
       attemptId: reservation.attempt.id,
       operationId: operation.id,
@@ -2350,6 +2364,13 @@ async function findStrictlyScopedPayment(input: {
   const candidates = await db.payment.findMany({
     where: {
       stripeProcessor: input.processor,
+      // This lookup is used only by the historical Stripe webhook/refund
+      // reconciler. Provider-neutral Stripe rows retain compatibility IDs but
+      // must be handled by their pinned ProviderAccount and credential.
+      provider: null,
+      providerAccountId: null,
+      providerTransactionId: null,
+      providerSessionId: null,
       OR: [
         ...(input.paymentIdHint ? [{ id: input.paymentIdHint }] : []),
         ...(input.paymentIntentId
@@ -2486,6 +2507,13 @@ export async function reconcileStripeRefundEvent(input: {
 
   const metadata = input.refund.metadata || {}
   const metadataAttemptId = normalizeOptionalText(metadata[PAYMENT_REFUND_METADATA_ATTEMPT_ID])
+  if (attempt?.provider || attempt?.providerAccountId) {
+    return {
+      ignored: true,
+      reason:
+        "Provider-neutral Stripe refunds are reconciled by the pinned provider webhook",
+    }
+  }
   if (attempt && metadataAttemptId && attempt.id !== metadataAttemptId) {
     throw new StripeRefundInvariantError(
       "Stripe refund metadata points to a different scoped refund attempt"
@@ -2500,6 +2528,13 @@ export async function reconcileStripeRefundEvent(input: {
       throw new StripeRefundInvariantError(
         "Stripe refund references a local attempt that is not available"
       )
+    }
+    if (attempt.provider || attempt.providerAccountId) {
+      return {
+        ignored: true,
+        reason:
+          "Provider-neutral Stripe refunds are reconciled by the pinned provider webhook",
+      }
     }
     if (
       attempt.stripeProcessor !== input.processor ||

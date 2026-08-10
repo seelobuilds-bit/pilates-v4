@@ -23,9 +23,14 @@ const REFUND_RECONCILIATION_LOOKBACK_MS = 7 * 24 * 60 * 60_000
 
 type CandidateRow = Awaited<ReturnType<typeof loadCandidates>>[number]
 
-async function loadBookingFinalizationCandidates(limit: number, now: Date) {
+async function loadBookingFinalizationCandidates(
+  limit: number,
+  now: Date,
+  refundId?: string
+) {
   return db.paymentOperation.findMany({
     where: {
+      ...(refundId ? { refundId } : {}),
       type: "CREATE_REFUND",
       status: "SUCCEEDED",
       lastErrorCode: PROVIDER_BOOKING_REFUND_FINALIZATION_PENDING,
@@ -48,7 +53,7 @@ async function loadBookingFinalizationCandidates(limit: number, now: Date) {
   })
 }
 
-async function loadCandidates(limit: number, now: Date) {
+async function loadCandidates(limit: number, now: Date, refundId?: string) {
   const include = {
     providerAccount: {
       select: {
@@ -72,6 +77,7 @@ async function loadCandidates(limit: number, now: Date) {
   } satisfies Prisma.PaymentOperationInclude
   return db.paymentOperation.findMany({
     where: {
+      ...(refundId ? { refundId } : {}),
       type: "CREATE_REFUND",
       status: { in: [...PROVIDER_REFUND_RECONCILABLE_OPERATION_STATUSES] },
       refundId: { not: null },
@@ -205,6 +211,8 @@ async function readProviderRefunds(input: {
     context: execution.context,
     providerPaymentId: candidate.providerPaymentId,
     providerRefundId: candidate.providerRefundId,
+    refundAttemptId: candidate.refundAttemptId,
+    idempotencyKey: candidate.idempotencyKey,
     from,
     to: input.now,
     limit: 100,
@@ -335,13 +343,16 @@ export async function processProviderRefundReconciliation(input: {
   limit?: number
   workerId?: string
   now?: Date
+  refundId?: string
 } = {}) {
   const limit = Math.min(50, Math.max(1, Math.trunc(input.limit || 10)))
   const now = input.now || new Date()
   const workerId = input.workerId || `provider-refund-reconciliation:${process.pid}`
+  const refundId = input.refundId?.trim() || undefined
   const finalizationCandidates = await loadBookingFinalizationCandidates(
     limit,
-    now
+    now,
+    refundId
   )
   let finalizationRetried = 0
   let finalizationPending = 0
@@ -359,7 +370,9 @@ export async function processProviderRefundReconciliation(input: {
     }
   }
   const remaining = Math.max(0, limit - finalizationCandidates.length)
-  const selected = remaining ? await loadCandidates(remaining, now) : []
+  const selected = remaining
+    ? await loadCandidates(remaining, now, refundId)
+    : []
   const claimed: CandidateRow[] = []
   for (const row of selected) {
     if (await claimCandidate(row, workerId, now)) claimed.push(row)

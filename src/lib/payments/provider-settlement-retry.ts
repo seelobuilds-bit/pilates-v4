@@ -78,17 +78,70 @@ export async function clearProviderSettlementRetryRequired(
   // failures also have no dunning schedule. Failed saved-method renewals may
   // have just written their next legitimate billing attempt, so leave that
   // timestamp alone and clear only this local-settlement marker.
-  const data = providerSettlementRetryClearData(operation)
-  await db.paymentOperation.updateMany({
-    where: {
-      id: operation.id,
-      status: operation.status as
-        | "SUCCEEDED"
-        | "TERMINAL_FAILED"
-        | "CANCELED",
-      lastErrorCode: PROVIDER_SETTLEMENT_RETRY_REQUIRED,
-    },
-    data,
+  await db.$transaction(async (tx) => {
+    const persisted = await tx.paymentOperation.findFirst({
+      where: {
+        id: operation.id,
+        status: operation.status as
+          | "SUCCEEDED"
+          | "TERMINAL_FAILED"
+          | "CANCELED",
+        lastErrorCode: PROVIDER_SETTLEMENT_RETRY_REQUIRED,
+      },
+      select: {
+        paymentId: true,
+        attemptCount: true,
+        responseMetadata: true,
+      },
+    })
+    if (!persisted) return
+
+    const response =
+      persisted.responseMetadata &&
+      typeof persisted.responseMetadata === "object" &&
+      !Array.isArray(persisted.responseMetadata)
+        ? (persisted.responseMetadata as Record<string, unknown>)
+        : null
+    const providerFailureCode =
+      operation.status === "SUCCEEDED"
+        ? null
+        : typeof response?.providerFailureCode === "string"
+          ? response.providerFailureCode.slice(0, 255)
+          : null
+    const providerFailureMessage =
+      operation.status === "SUCCEEDED"
+        ? null
+        : typeof response?.providerFailureMessage === "string"
+          ? response.providerFailureMessage.slice(0, 500)
+          : null
+    const data = {
+      ...providerSettlementRetryClearData(operation),
+      lastErrorCode: providerFailureCode,
+      lastErrorMessage: providerFailureMessage,
+    }
+    await tx.paymentOperation.update({
+      where: { id: operation.id },
+      data,
+    })
+    if (persisted.attemptCount > 0) {
+      await tx.paymentOperationAttempt.updateMany({
+        where: {
+          operationId: operation.id,
+          attemptNumber: persisted.attemptCount,
+          errorCode: PROVIDER_SETTLEMENT_RETRY_REQUIRED,
+        },
+        data: {
+          errorCode: providerFailureCode,
+          errorMessage: providerFailureMessage,
+        },
+      })
+    }
+    if (persisted.paymentId) {
+      await tx.payment.update({
+        where: { id: persisted.paymentId },
+        data: { failureMessage: providerFailureMessage },
+      })
+    }
   })
 }
 

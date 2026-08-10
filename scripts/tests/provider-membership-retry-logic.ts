@@ -200,6 +200,10 @@ const automationRoute = readFileSync(
   join(root, "src/app/api/internal/automations/run/route.ts"),
   "utf8"
 )
+const automationCronRoute = readFileSync(
+  join(root, "src/app/api/cron/automations/route.ts"),
+  "utf8"
+)
 const chargeStart = service.indexOf(
   "export async function chargeProviderNeutralMembershipPeriod"
 )
@@ -209,6 +213,26 @@ const workerStart = service.indexOf(
 assert.ok(chargeStart >= 0 && workerStart > chargeStart)
 const charge = service.slice(chargeStart, workerStart)
 const worker = service.slice(workerStart)
+assert.match(
+  worker,
+  /options: \{[\s\S]*planId\?: string[\s\S]*\} = \{\}/,
+  "the provider-neutral worker must support an exact-plan certification target"
+)
+assert.match(
+  worker,
+  /clientBookingPlanId: options\.planId[\s\S]*clientBookingPlan:[\s\S]*id: options\.planId/,
+  "an exact-plan run must constrain attempt recovery and initial agreement candidates"
+)
+assert.match(
+  automationRoute,
+  /membershipPlanId[\s\S]*processDueProviderNeutralMembershipRebilling\(1,[\s\S]*planId: requestedMembershipPlanId/,
+  "the authenticated automation endpoint must isolate exact membership certification runs"
+)
+assert.match(
+  automationCronRoute,
+  /membershipPlanId[\s\S]*body: JSON\.stringify\(\{ membershipPlanId \}\)/,
+  "the authorized cron bridge must forward one exact membership target"
+)
 assert.match(
   charge,
   /provider-membership-renewal-reservation[\s\S]*pg_advisory_xact_lock[\s\S]*const billingAttempt/,
@@ -307,6 +331,11 @@ assert.match(
   charge,
   /mapped\.operation === "TERMINAL_FAILED"[\s\S]*recordProviderNeutralMembershipFailureInTransaction/,
   "a definitive provider failure must persist its dunning decision atomically with the provider result"
+)
+assert.match(
+  charge,
+  /isDefinitiveProviderPaymentFailure\(error\)[\s\S]*definitiveNoProviderResource: true[\s\S]*status: "TERMINAL_FAILED"[\s\S]*recordProviderNeutralMembershipFailureInTransaction/,
+  "an explicit provider rejection without a resource must enter dunning instead of becoming outcome-unknown"
 )
 assert.match(
   service,

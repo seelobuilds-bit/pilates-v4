@@ -30,10 +30,15 @@ function state(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function harness(result: Record<string, unknown>, initial = state()) {
+function harness(
+  result: Record<string, unknown>,
+  initial = state(),
+  completionResult: Record<string, unknown> | null = null
+) {
   let current = initial
   const writes: Array<Record<string, unknown>> = []
   const retrievalIds: string[] = []
+  const completionCalls: Array<Record<string, unknown>> = []
   const settlements: Array<Record<string, unknown>> = []
   let settlementFailure: Error | null = null
   const dependencies = {
@@ -49,12 +54,22 @@ function harness(result: Record<string, unknown>, initial = state()) {
         adapter: {
           provider: current.provider,
           capabilities: new Set(["PAYMENTS"]),
+          approvedCheckoutRecovery:
+            current.provider === "PAYPAL" ? "IDEMPOTENT_COMPLETION" : undefined,
           inspectAccount: async () => {
             throw new Error("unused")
           },
           retrievePayment: async (_context: unknown, providerPaymentId: string) => {
             retrievalIds.push(providerPaymentId)
             return result
+          },
+          completeCheckoutPayment: async (
+            _context: unknown,
+            providerPaymentId: string,
+            idempotencyKey: string
+          ) => {
+            completionCalls.push({ providerPaymentId, idempotencyKey })
+            return completionResult || result
           },
         },
       }
@@ -78,6 +93,7 @@ function harness(result: Record<string, unknown>, initial = state()) {
     dependencies,
     writes,
     retrievalIds,
+    completionCalls,
     settlements,
     failSettlement(error: Error) {
       settlementFailure = error
@@ -163,6 +179,27 @@ async function main() {
   )
   assert.equal(squareMismatch.writes[0]?.status, "OUTCOME_UNKNOWN")
 
+  let molliePendingReads = 0
+  const molliePending = harness(
+    {},
+    state({
+      provider: "MOLLIE",
+      accountScopeId: "pfl_studio_1",
+      providerResourceId: "mollie-pending:payment_1",
+      providerTransactionId: "mollie-pending:payment_1",
+      providerSessionId: "payment_1",
+    })
+  )
+  molliePending.dependencies.resolveExecution = async () => {
+    molliePendingReads += 1
+    throw new Error("a local Mollie placeholder must never be read from Mollie")
+  }
+  const molliePendingState = await new ProviderCheckoutRefreshService(
+    molliePending.dependencies as never
+  ).refresh("operation_1")
+  assert.equal(molliePendingState.status, "REQUIRES_ACTION")
+  assert.equal(molliePendingReads, 0)
+
   const mismatch = harness({
     provider: "STRIPE",
     accountScopeId: "acct_1",
@@ -176,6 +213,89 @@ async function main() {
     /did not match/
   )
   assert.equal(mismatch.writes[0]?.status, "OUTCOME_UNKNOWN")
+
+  const paypalApproved = {
+    provider: "PAYPAL",
+    accountScopeId: "paypal_client_1",
+    providerPaymentId: "paypal_order_1",
+    providerChargeId: null,
+    status: "REQUIRES_ACTION",
+    amountMinor: 2500,
+    currency: "EUR",
+    rawReference: { completionReady: true, localPaymentId: "payment_1" },
+  }
+  const paypalCompleted = {
+    ...paypalApproved,
+    providerChargeId: "paypal_capture_1",
+    status: "SUCCEEDED",
+    rawReference: {
+      completionReady: false,
+      captureId: "paypal_capture_1",
+      localPaymentId: "payment_1",
+    },
+  }
+  const paypal = harness(
+    paypalApproved,
+    state({
+      provider: "PAYPAL",
+      accountScopeId: "paypal_client_1",
+      providerResourceId: "paypal_order_1",
+      providerSessionId: "paypal_order_1",
+      providerTransactionId: "paypal_order_1",
+    }),
+    paypalCompleted
+  )
+  const paypalRefreshed = await new ProviderCheckoutRefreshService(
+    paypal.dependencies as never
+  ).refresh("operation_1", { completeApprovedPayment: true })
+  assert.equal(paypalRefreshed.status, "SUCCEEDED")
+  assert.deepEqual(paypal.completionCalls, [{
+    providerPaymentId: "paypal_order_1",
+    idempotencyKey: "operation_1",
+  }])
+
+  const mismatchedPaypal = harness(
+    { ...paypalApproved, amountMinor: 2400 },
+    state({
+      provider: "PAYPAL",
+      accountScopeId: "paypal_client_1",
+      providerResourceId: "paypal_order_1",
+      providerSessionId: "paypal_order_1",
+      providerTransactionId: "paypal_order_1",
+    }),
+    paypalCompleted
+  )
+  await assert.rejects(
+    () => new ProviderCheckoutRefreshService(mismatchedPaypal.dependencies as never)
+      .refresh("operation_1", { completeApprovedPayment: true }),
+    /did not match/
+  )
+  assert.equal(
+    mismatchedPaypal.completionCalls.length,
+    0,
+    "a mismatched approved order must never be captured"
+  )
+  assert.equal(mismatchedPaypal.writes[0]?.status, "OUTCOME_UNKNOWN")
+
+  const mismatchedPaypalCompletion = harness(
+    paypalApproved,
+    state({
+      provider: "PAYPAL",
+      accountScopeId: "paypal_client_1",
+      providerResourceId: "paypal_order_1",
+      providerSessionId: "paypal_order_1",
+      providerTransactionId: "paypal_order_1",
+    }),
+    { ...paypalCompleted, currency: "USD" }
+  )
+  await assert.rejects(
+    () => new ProviderCheckoutRefreshService(
+      mismatchedPaypalCompletion.dependencies as never
+    ).refresh("operation_1", { completeApprovedPayment: true }),
+    /Completed provider status did not match/
+  )
+  assert.equal(mismatchedPaypalCompletion.completionCalls.length, 1)
+  assert.equal(mismatchedPaypalCompletion.writes[0]?.status, "OUTCOME_UNKNOWN")
 
   let terminalReads = 0
   const terminal = harness({}, state({ status: "SUCCEEDED" }))

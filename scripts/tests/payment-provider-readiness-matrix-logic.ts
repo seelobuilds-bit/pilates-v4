@@ -2,16 +2,12 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { PaymentProviderAdapter } from "../../src/lib/payments/provider-adapter"
-import { AdyenPaymentProviderAdapter } from "../../src/lib/payments/adapters/adyen"
-import { BraintreePaymentProviderAdapter } from "../../src/lib/payments/adapters/braintree"
-import { CheckoutComPaymentProviderAdapter } from "../../src/lib/payments/adapters/checkout-com"
 import { MolliePaymentProviderAdapter } from "../../src/lib/payments/adapters/mollie"
+import { PayPalPaymentProviderAdapter } from "../../src/lib/payments/adapters/paypal"
 import { RevolutPaymentProviderAdapter } from "../../src/lib/payments/adapters/revolut"
-import { RyftPaymentProviderAdapter } from "../../src/lib/payments/adapters/ryft"
 import { SquarePaymentProviderAdapter } from "../../src/lib/payments/adapters/square"
 import { StripePaymentProviderAdapter } from "../../src/lib/payments/adapters/stripe"
 import { SumUpPaymentProviderAdapter } from "../../src/lib/payments/adapters/sumup"
-import { WorldpayPaymentProviderAdapter } from "../../src/lib/payments/adapters/worldpay"
 import {
   buildPaymentProviderReadiness,
   PAYMENT_PROVIDER_READINESS_FLOWS,
@@ -21,14 +17,10 @@ import { PAYMENT_PROVIDER_CATALOG } from "../../src/lib/payments/provider-regist
 
 const adapters: PaymentProviderAdapter[] = [
   new StripePaymentProviderAdapter(),
-  new RyftPaymentProviderAdapter(),
   new RevolutPaymentProviderAdapter(),
   new MolliePaymentProviderAdapter(),
   new SquarePaymentProviderAdapter(),
-  new BraintreePaymentProviderAdapter(),
-  new CheckoutComPaymentProviderAdapter(),
-  new AdyenPaymentProviderAdapter(),
-  new WorldpayPaymentProviderAdapter(),
+  new PayPalPaymentProviderAdapter(),
   new SumUpPaymentProviderAdapter(),
 ]
 
@@ -93,7 +85,7 @@ const hostedProviders = [
   "REVOLUT",
   "MOLLIE",
   "SQUARE",
-  "CHECKOUT_COM",
+  "PAYPAL",
   "SUMUP",
 ]
 assert.deepEqual(usableProviders("HOSTED_WEB_CHECKOUT"), hostedProviders)
@@ -105,54 +97,53 @@ assert.deepEqual(
   hostedProviders,
   "the legacy catalog hosted flag must not drift from the executable hosted client flow"
 )
-assert.deepEqual(adapterOnlyProviders("EMBEDDED_WEB_CHECKOUT"), ["STRIPE", "RYFT"])
-assert.deepEqual(adapterOnlyProviders("NATIVE_SDK_CHECKOUT"), ["STRIPE", "RYFT"])
-assert.deepEqual(usableProviders("SAVED_METHOD_SETUP"), ["STRIPE"])
-assert.deepEqual(usableProviders("RECURRING_ACQUISITION"), ["STRIPE"])
+assert.deepEqual(usableProviders("EMBEDDED_WEB_CHECKOUT"), hostedProviders)
+assert.deepEqual(adapterOnlyProviders("NATIVE_SDK_CHECKOUT"), ["STRIPE"])
+assert.deepEqual(usableProviders("SAVED_METHOD_SETUP"), [
+  "STRIPE", "REVOLUT", "MOLLIE", "SQUARE", "PAYPAL", "SUMUP",
+])
+assert.deepEqual(usableProviders("RECURRING_ACQUISITION"), hostedProviders)
 assert.deepEqual(usableProviders("RECURRING_CHARGE"), [
   "STRIPE",
-  "RYFT",
   "REVOLUT",
+  "MOLLIE",
   "SQUARE",
-  "PAYPAL_BRAINTREE",
-  "CHECKOUT_COM",
+  "PAYPAL",
   "SUMUP",
 ])
 assert.deepEqual(usableProviders("REFUNDS"), [
-  "STRIPE",
-  "RYFT",
-  "REVOLUT",
-  "MOLLIE",
-  "SQUARE",
-  "CHECKOUT_COM",
-  "ADYEN",
+  "STRIPE", "REVOLUT", "MOLLIE", "SQUARE", "PAYPAL", "SUMUP",
 ])
 assert.deepEqual(usableProviders("PAYMENT_RECONCILIATION"), [
   "STRIPE",
-  "RYFT",
   "REVOLUT",
   "MOLLIE",
   "SQUARE",
+  "PAYPAL",
   "SUMUP",
 ])
 assert.deepEqual(usableProviders("WEBHOOK_READINESS"), [
   "STRIPE",
-  "RYFT",
   "REVOLUT",
   "MOLLIE",
   "SQUARE",
-  "PAYPAL_BRAINTREE",
-  "CHECKOUT_COM",
-  "ADYEN",
+  "PAYPAL",
   "SUMUP",
 ])
 assert.deepEqual(usableProviders("PROVIDER_MANAGED_SUBSCRIPTIONS"), [])
-const braintreeWebhookReadiness = matrices
-  .find((matrix) => matrix.provider === "PAYPAL_BRAINTREE")
-  ?.flows.find((flow) => flow.flow === "WEBHOOK_READINESS")
-assert.equal(braintreeWebhookReadiness?.sandboxStatus, "USABLE")
-assert.match(braintreeWebhookReadiness?.limitation || "", /public\/private key pair/)
-assert.match(braintreeWebhookReadiness?.limitation || "", /OAuth credentials are not accepted/)
+
+const sumupReadiness = matrices.find((matrix) => matrix.provider === "SUMUP")!
+for (const flow of [
+  "SAVED_METHOD_SETUP",
+  "RECURRING_ACQUISITION",
+  "RECURRING_CHARGE",
+] as const) {
+  assert.match(
+    sumupReadiness.flows.find((item) => item.flow === flow)?.limitation || "",
+    /SumUp must approve saved-card tokenisation and recurring payments.*real sandbox setup and off-session charge/i,
+    `${flow} must disclose SumUp's per-account approval and certification gate`
+  )
+}
 
 const liveStripe = buildPaymentProviderReadiness({
   provider: "STRIPE",
@@ -191,11 +182,44 @@ const settingsPage = readFileSync(
   join(process.cwd(), "src/app/(dashboard)/studio/settings/payment-providers/page.tsx"),
   "utf8"
 )
+const embeddedCheckout = readFileSync(
+  join(
+    process.cwd(),
+    "src/components/payments/provider-embedded-checkout.tsx"
+  ),
+  "utf8"
+)
+const completeRoute = readFileSync(
+  join(
+    process.cwd(),
+    "src/app/api/payments/checkouts/[checkoutId]/complete/route.ts"
+  ),
+  "utf8"
+)
 
-assert.match(providerCheckout, /presentationPreference: "HOSTED_REDIRECT"/)
-assert.match(providerCheckout, /session\.presentation\.kind !== "HOSTED_REDIRECT"/)
+assert.match(providerCheckout, /presentationPreference \|\| "HOSTED_REDIRECT"/)
+assert.match(providerCheckout, /session\.presentation\.kind !== "EMBEDDED_WEB"/)
 assert.match(mobileCheckout, /checkout\.presentation\?\.kind !== "HOSTED_REDIRECT"/)
 assert.match(bookingPage, /checkout\.presentation\?\.kind === "HOSTED_REDIRECT"/)
+assert.match(bookingPage, /ProviderEmbeddedCheckout/)
+for (const secureProviderField of [
+  /PaymentElement/,
+  /createCardField/,
+  /square\.payments/,
+  /createToken/,
+  /paypal\.CardFields/,
+  /SumUpCard/,
+]) {
+  assert.match(embeddedCheckout, secureProviderField)
+}
+assert.doesNotMatch(embeddedCheckout, /name=["'](?:card|cardNumber|cvv|cvc|expiry)/i)
+assert.match(embeddedCheckout, /never pass through Current&apos;s servers/)
+assert.match(embeddedCheckout, /payments\.applePay/)
+assert.match(embeddedCheckout, /payments\.googlePay/)
+assert.match(embeddedCheckout, /verifyBuyer/)
+assert.match(embeddedCheckout, /checkoutIdentityMatches/)
+assert.match(completeRoute, /providerConfirmationToken\.length > 16_384/)
+assert.match(completeRoute, /expectedAction: "COMPLETE"/)
 assert.doesNotMatch(mobileCheckout, /NATIVE_SDK|EMBEDDED_WEB/)
 assert.match(settingsPage, /What each processor can do today/)
 assert.match(settingsPage, /Sandbox usable/)

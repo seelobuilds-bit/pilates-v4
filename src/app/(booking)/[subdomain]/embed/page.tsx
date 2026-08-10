@@ -5,6 +5,11 @@ import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { loadStripe } from "@stripe/stripe-js"
 import { Elements, PaymentElement, ExpressCheckoutElement, useStripe, useElements } from "@stripe/react-stripe-js"
 import { Button } from "@/components/ui/button"
+import {
+  abandonProviderCheckout,
+  ProviderEmbeddedCheckout,
+  type ProviderCheckoutEnvelope,
+} from "@/components/payments/provider-embedded-checkout"
 import { BookingCheckoutPanel } from "@/components/booking/booking-checkout-panel"
 import { BookingAddOnsPanel } from "@/components/booking/booking-add-ons-panel"
 import { BookingFlowChrome } from "@/components/booking/booking-flow-chrome"
@@ -25,6 +30,7 @@ import {
   type BookingFlowMode,
   type BookingFlowPackOffer,
   type StudioBookingFlowConfig,
+  applyClientBookingEligibility,
   calculateBookingFlowPrice,
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
@@ -73,14 +79,6 @@ interface SavedPaymentMethod {
   expMonth: number | null
   expYear: number | null
   isDefault: boolean
-}
-
-type ProviderCheckoutEnvelope = {
-  purpose: "BOOKING" | "CREDIT_PURCHASE" | "GIFT_CREDIT_PURCHASE"
-  status: "REQUIRES_ACTION" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "CANCELED" | "MANUAL_REVIEW"
-  presentation: { kind: "HOSTED_REDIRECT"; url: string } | null
-  statusUrl: string
-  completeUrl: string
 }
 
 async function continueProviderBookingCheckout(
@@ -654,6 +652,7 @@ interface ClientInfo {
     locationId: string | null
     locationName: string | null
   }>
+  hasPreviousBooking?: boolean
 }
 
 function resolveFutureMembershipCreditPlan(client: ClientInfo | null, slot: TimeSlot | null, locationId?: string | null) {
@@ -817,6 +816,7 @@ export default function BookingPage() {
   const creditPurchaseAttemptIdRef = useRef<string | null>(null)
   const bookingPaymentAttemptIdRef = useRef<string | null>(null)
   const paymentIntentCreationInFlightRef = useRef(false)
+  const paymentIntentRequestVersionRef = useRef(0)
   const providerCreditReturnHandledRef = useRef<string | null>(null)
   const [scheduleSlots, setScheduleSlots] = useState<TimeSlot[]>([])
   const [scheduleSlotsLoading, setScheduleSlotsLoading] = useState(false)
@@ -873,6 +873,7 @@ export default function BookingPage() {
 
   // Stripe embedded payment state
   const [clientSecret, setClientSecret] = useState<string | null>(null)
+  const [providerCheckout, setProviderCheckout] = useState<ProviderCheckoutEnvelope | null>(null)
   const [stripePublishableKey, setStripePublishableKey] = useState<string | null>(null)
   const [paymentId, setPaymentId] = useState<string | null>(null)
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
@@ -894,6 +895,8 @@ export default function BookingPage() {
   const activeTrackingCode = trackingCodeFromUrl || storedTrackingCode
   const selectedPaymentLocationId = selectedSlot?.location.id || selectedLocation?.id || null
   const selectedDisplayCurrency = resolveDisplayCurrency(studioData, selectedPaymentLocationId)
+  const paymentConfigurationLocked =
+    paymentIntentRequested && !paymentError
 
   useEffect(() => {
     if (!promotionCodeFromUrl) return
@@ -1185,13 +1188,13 @@ export default function BookingPage() {
 
   const resolvedBookingFlow = useMemo(
     () =>
-      resolveClassBookingFlowForLocation({
+      applyClientBookingEligibility(resolveClassBookingFlowForLocation({
         studioConfig: studioData?.bookingFlowConfig,
         classOverride: selectedClass?.bookingFlowConfig,
         locationId: selectedLocation?.id,
         locationName: selectedLocation?.name,
-      }),
-    [selectedClass?.bookingFlowConfig, selectedLocation?.id, selectedLocation?.name, studioData?.bookingFlowConfig]
+      }), { introEligible: client?.hasPreviousBooking !== true }),
+    [client?.hasPreviousBooking, selectedClass?.bookingFlowConfig, selectedLocation?.id, selectedLocation?.name, studioData?.bookingFlowConfig]
   )
 
   const selectedBookingOffer = useMemo(
@@ -1251,7 +1254,63 @@ export default function BookingPage() {
     }
   }
 
+  function applyCreditPurchaseDefaultsForClass(
+    classType: ClassType,
+    locationOverride: Location
+  ) {
+    const flow = resolveClassBookingFlowForLocation({
+      studioConfig: studioData?.bookingFlowConfig,
+      classOverride: classType.bookingFlowConfig,
+      locationId: locationOverride.id,
+      locationName: locationOverride.name,
+    })
+    const selectedMode =
+      flow.defaultSelection.mode !== "recurring" &&
+      flow.enabledModes.includes(flow.defaultSelection.mode)
+        ? flow.defaultSelection.mode
+        : flow.enabledModes.find((mode) => mode !== "recurring")
+    if (!selectedMode) return false
+
+    const selectedOffer = resolveBookingFlowOffer(
+      flow,
+      selectedMode,
+      selectedMode === flow.defaultSelection.mode
+        ? flow.defaultSelection.offerId
+        : null
+    )
+    setBookingType(selectedMode)
+    setSelectedOfferId(selectedOffer?.id || null)
+    if (selectedOffer && "packSize" in selectedOffer) {
+      setPackSize(selectedOffer.packSize)
+      setAutoRenew(
+        selectedMode === "pack" &&
+          "autoRenewEnabled" in selectedOffer &&
+          Boolean(selectedOffer.autoRenewEnabled)
+      )
+    } else {
+      setPackSize(flow.packSizes[0] || 1)
+      setAutoRenew(false)
+    }
+    return true
+  }
+
   useEffect(() => {
+    if (checkoutIntent === "credits" && bookingType === "recurring") {
+      const selectedMode = resolvedBookingFlow.enabledModes.find(
+        (mode) => mode !== "recurring"
+      )
+      if (selectedMode) {
+        const selectedOffer = resolveBookingFlowOffer(
+          resolvedBookingFlow,
+          selectedMode,
+          null
+        )
+        setBookingType(selectedMode)
+        setSelectedOfferId(selectedOffer?.id || null)
+      }
+      setAutoRenew(false)
+      return
+    }
     if (!resolvedBookingFlow.enabledModes.includes(bookingType)) {
       setBookingType(resolvedBookingFlow.defaultSelection.mode)
     }
@@ -1277,7 +1336,7 @@ export default function BookingPage() {
     if (!packAutoRenewEnabled && autoRenew) {
       setAutoRenew(false)
     }
-  }, [autoRenew, bookingType, packSize, resolvedBookingFlow, selectedOfferId])
+  }, [autoRenew, bookingType, checkoutIntent, packSize, resolvedBookingFlow, selectedOfferId])
 
   useEffect(() => {
     const canUseCreditsForSelection =
@@ -1635,11 +1694,12 @@ export default function BookingPage() {
 
     if (!nextLocation || !nextClass) return
 
+    if (!applyCreditPurchaseDefaultsForClass(nextClass, nextLocation)) return
+
     setCheckoutIntent("credits")
     clearScheduleSelection()
     setSelectedLocation(nextLocation)
     setSelectedClass(nextClass)
-    applyBookingFlowDefaultsForClass(nextClass, nextLocation)
     setSelectedTeacher(null)
     setSelectedSlot(null)
     setSelectedDate("")
@@ -1729,6 +1789,7 @@ export default function BookingPage() {
   function resetPaymentIntentForPromotionChange() {
     creditPurchaseAttemptIdRef.current = null
     setClientSecret(null)
+    setProviderCheckout(null)
     setStripePublishableKey(null)
     setPaymentId(null)
     setConnectedAccountId(null)
@@ -1820,7 +1881,7 @@ export default function BookingPage() {
   // Create PaymentIntent when user is logged in and on checkout step with Stripe enabled
   useEffect(() => {
     async function createPaymentIntent() {
-      if (step !== "checkout" || !client || !studioData?.stripeEnabled || clientSecret) return
+      if (step !== "checkout" || !client || !studioData?.stripeEnabled || clientSecret || providerCheckout) return
       if (!paymentIntentRequested) return
       const selectedClassSessionIds = selectedScheduleSlots.length > 0
         ? selectedScheduleSlots.map((slot) => slot.id)
@@ -1850,6 +1911,9 @@ export default function BookingPage() {
       if (checkoutIntent === "credits" && (!selectedLocation || !selectedClass)) return
       if (paymentIntentCreationInFlightRef.current) return
       paymentIntentCreationInFlightRef.current = true
+      const requestVersion = paymentIntentRequestVersionRef.current
+      const requestIsCurrent = () =>
+        requestVersion === paymentIntentRequestVersionRef.current
       
       setCreatingPaymentIntent(true)
       setPaymentError(null)
@@ -1881,6 +1945,15 @@ export default function BookingPage() {
                   purchaseFor: isGiftPurchase ? "gift" : "self",
                   currency: selectedDisplayCurrency,
                   returnSource: "embed",
+                  checkoutPresentation: "EMBEDDED_WEB",
+                  recurringConsent:
+                    bookingType === "recurring" ||
+                    (bookingType === "pack" && autoRenew)
+                      ? {
+                          accepted: recurringConsentAccepted,
+                          version: PROVIDER_RECURRING_CONSENT_VERSION,
+                        }
+                      : undefined,
                   giftRecipient: isGiftPurchase ? giftRecipient : undefined,
                   promotionCode: appliedPromotion?.code,
                   promotionAttemptId: appliedPromotion ? promotionAttemptIdRef.current : undefined,
@@ -1899,6 +1972,7 @@ export default function BookingPage() {
                   autoRenew: bookingType === "pack" ? autoRenew : undefined,
                   currency: selectedDisplayCurrency,
                   returnSource: "embed",
+                  checkoutPresentation: "EMBEDDED_WEB",
                   recurringConsent:
                     bookingType === "recurring" ||
                     (bookingType === "pack" && autoRenew)
@@ -1924,8 +1998,16 @@ export default function BookingPage() {
           }
         )
 
+        const data = await res.json().catch(() => ({}))
+        if (!requestIsCurrent()) {
+          if (data.checkout) {
+            await abandonProviderCheckout(
+              data.checkout as ProviderCheckoutEnvelope
+            ).catch(() => undefined)
+          }
+          return
+        }
         if (!res.ok) {
-          const data = await res.json()
           if (
             checkoutIntent === "credits" &&
             data.code === "CREDIT_PURCHASE_ATTEMPT_MISMATCH"
@@ -1935,10 +2017,14 @@ export default function BookingPage() {
           throw new Error(data.error || "Failed to initialize payment")
         }
 
-        const data = await res.json()
         if (data.checkout) {
+          const checkout = data.checkout as ProviderCheckoutEnvelope
+          if (checkout.presentation?.kind === "EMBEDDED_WEB") {
+            setProviderCheckout(checkout)
+            return
+          }
           await continueProviderBookingCheckout(
-            data.checkout as ProviderCheckoutEnvelope,
+            checkout,
             checkoutIntent === "credits"
               ? ["CREDIT_PURCHASE", "GIFT_CREDIT_PURCHASE"]
               : ["BOOKING"]
@@ -1952,10 +2038,14 @@ export default function BookingPage() {
         setPaymentCurrency(normalizeCurrencyCode(data.currency || selectedDisplayCurrency))
         setSavedPaymentMethod(data.savedPaymentMethod || data.savedCard || null)
       } catch (err) {
-        setPaymentError(err instanceof Error ? err.message : "Failed to initialize payment")
+        if (requestIsCurrent()) {
+          setPaymentError(err instanceof Error ? err.message : "Failed to initialize payment")
+        }
       } finally {
-        paymentIntentCreationInFlightRef.current = false
-        setCreatingPaymentIntent(false)
+        if (requestIsCurrent()) {
+          paymentIntentCreationInFlightRef.current = false
+          setCreatingPaymentIntent(false)
+        }
       }
     }
 
@@ -1971,6 +2061,7 @@ export default function BookingPage() {
     studioData?.stripeEnabled,
     subdomain,
     clientSecret,
+    providerCheckout,
     paymentIntentRequested,
     paymentIntentRetryKey,
     activeTrackingCode,
@@ -1995,7 +2086,11 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (step !== "checkout") return
+    paymentIntentRequestVersionRef.current += 1
+    paymentIntentCreationInFlightRef.current = false
+    setCreatingPaymentIntent(false)
     setClientSecret(null)
+    setProviderCheckout(null)
     setStripePublishableKey(null)
     setPaymentId(null)
     setConnectedAccountId(null)
@@ -2765,6 +2860,21 @@ export default function BookingPage() {
       (mode === "single" && giftConfig?.allowSingleCredits) ||
       (mode === "pack" && giftConfig?.allowClassPacks)
   )
+  const creditEnabledModes = resolvedBookingFlow.enabledModes.filter(
+    (mode) => mode !== "recurring"
+  )
+  const creditDefaultMode =
+    resolvedBookingFlow.defaultMode !== "recurring" &&
+    creditEnabledModes.includes(resolvedBookingFlow.defaultMode)
+    ? resolvedBookingFlow.defaultMode
+    : creditEnabledModes[0] || "single"
+  const personalCreditBookingFlow = isCreditCheckout
+    ? {
+        ...resolvedBookingFlow,
+        enabledModes: creditEnabledModes,
+        defaultMode: creditDefaultMode,
+      }
+    : resolvedBookingFlow
   const checkoutBookingFlow = isGiftPurchase
     ? {
         ...resolvedBookingFlow,
@@ -2773,7 +2883,7 @@ export default function BookingPage() {
         autoRenewPackEnabled: false,
         packOffers: resolvedBookingFlow.packOffers.map((offer) => ({ ...offer, autoRenewEnabled: false })),
       }
-    : resolvedBookingFlow
+    : personalCreditBookingFlow
   const selectedBookingSlots = !isCreditCheckout && selectedScheduleSlots.length > 0 ? selectedScheduleSlots : selectedSlot ? [selectedSlot] : []
   const bookedClassCount = Math.max(
     1,
@@ -2840,7 +2950,7 @@ export default function BookingPage() {
             </span>
             <span>
               <span className="block text-sm font-semibold text-gray-900">Buy credits only</span>
-              <span className="block text-xs text-gray-500">Purchase a single credit, class pack, or membership to use later.</span>
+              <span className="block text-xs text-gray-500">Purchase a single credit or class pack to use later.</span>
             </span>
           </span>
           <span className="text-sm font-medium" style={accentTextStyle}>Buy</span>
@@ -3170,6 +3280,7 @@ export default function BookingPage() {
         {/* Checkout Step */}
         {step === "checkout" && (
           <div className="space-y-4">
+            <fieldset disabled={paymentConfigurationLocked} className="contents">
             {isCreditCheckout ? (
               <Card className="border-0 shadow-none bg-transparent">
                 <CardContent className="space-y-4 p-3 sm:p-6">
@@ -3189,9 +3300,9 @@ export default function BookingPage() {
                           const nextLocation = studioData.locations.find((location) => location.id === event.target.value) || null
                           setSelectedLocation(nextLocation)
                           const fallbackClass = selectedClass || studioData.classTypes[0] || null
-                          if (fallbackClass) {
+                          if (fallbackClass && nextLocation) {
                             setSelectedClass(fallbackClass)
-                            applyBookingFlowDefaultsForClass(fallbackClass, nextLocation)
+                            applyCreditPurchaseDefaultsForClass(fallbackClass, nextLocation)
                           }
                         }}
                         className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm"
@@ -3340,6 +3451,13 @@ export default function BookingPage() {
                 disabled: isGiftPurchase,
               }}
             />
+            </fieldset>
+
+            {paymentConfigurationLocked ? (
+              <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                Your selected option and amount are locked for this payment attempt. Cancel or finish this payment before choosing a different option.
+              </div>
+            ) : null}
 
             <BookingAddOnsPanel
               subdomain={subdomain}
@@ -3542,17 +3660,15 @@ export default function BookingPage() {
                             onClick={() => setPaymentIntentRequested(true)}
                             disabled={
                               (isGiftPurchase && !giftRecipientComplete) ||
-                              (checkoutIntent === "booking" &&
-                                (bookingType === "recurring" ||
-                                  (bookingType === "pack" && autoRenew)) &&
+                              ((bookingType === "recurring" ||
+                                (bookingType === "pack" && autoRenew)) &&
                                 !recurringConsentAccepted)
                             }
                           >
                             Confirm and continue to payment
                           </Button>
                           {isGiftPurchase && !giftRecipientComplete ? <p className="text-center text-xs text-amber-700">Add the recipient&apos;s name and valid email to continue.</p> : null}
-                          {checkoutIntent === "booking" &&
-                          (bookingType === "recurring" ||
+                          {(bookingType === "recurring" ||
                             (bookingType === "pack" && autoRenew)) &&
                           !recurringConsentAccepted ? (
                             <p className="text-center text-xs text-amber-700">
@@ -3564,6 +3680,21 @@ export default function BookingPage() {
                         <div className="text-center py-8">
                           <Loader2 className="w-8 h-8 text-violet-600 animate-spin mx-auto mb-3" />
                           <p className="text-gray-500">Initializing secure payment...</p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="mt-4"
+                            onClick={() => {
+                              paymentIntentRequestVersionRef.current += 1
+                              paymentIntentCreationInFlightRef.current = false
+                              bookingPaymentAttemptIdRef.current = null
+                              creditPurchaseAttemptIdRef.current = null
+                              setCreatingPaymentIntent(false)
+                              setPaymentIntentRequested(false)
+                            }}
+                          >
+                            Cancel
+                          </Button>
                         </div>
                       ) : paymentError ? (
                         <div className="text-center py-4">
@@ -3572,6 +3703,7 @@ export default function BookingPage() {
                             variant="outline" 
                             onClick={() => {
                               setClientSecret(null)
+                              setProviderCheckout(null)
                               setStripePublishableKey(null)
                               setPaymentError(null)
                               setPaymentCurrency(null)
@@ -3581,6 +3713,30 @@ export default function BookingPage() {
                             Try Again
                           </Button>
                         </div>
+                      ) : providerCheckout?.presentation?.kind === "EMBEDDED_WEB" ? (
+                        <ProviderEmbeddedCheckout
+                          checkout={providerCheckout}
+                          onRestart={() => {
+                            if (checkoutIntent === "credits") {
+                              creditPurchaseAttemptIdRef.current = null
+                            } else {
+                              bookingPaymentAttemptIdRef.current = null
+                            }
+                            setProviderCheckout(null)
+                            setPaymentError(null)
+                            setPaymentIntentRequested(true)
+                            setPaymentIntentRetryKey((attempt) => attempt + 1)
+                          }}
+                          onCancel={() => {
+                            if (checkoutIntent === "credits") {
+                              creditPurchaseAttemptIdRef.current = null
+                            } else {
+                              bookingPaymentAttemptIdRef.current = null
+                            }
+                            setProviderCheckout(null)
+                            setPaymentIntentRequested(false)
+                          }}
+                        />
                       ) : clientSecret && stripePublishableKey ? (
                         <StripePaymentWrapper
                           clientSecret={clientSecret}

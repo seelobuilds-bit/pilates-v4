@@ -4,23 +4,32 @@ import { db } from "@/lib/db"
 import { isDemoStudioId } from "@/lib/demo-studio"
 import {
   executeReservedPaymentRefund,
+  PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
+  requestPaymentRefund,
   reservePaymentRefundAttempt,
 } from "@/lib/payment-refund-service"
 import {
+  assessOwnerSettledStripePaymentRefund,
   assessOwnerUnsettledPaymentRefund,
+  OWNER_SETTLED_STRIPE_REFUND_CONFIRMATION,
+  OWNER_SETTLED_STRIPE_REFUND_SOURCE,
   OWNER_UNSETTLED_REFUND_CONFIRMATION,
   OWNER_UNSETTLED_REFUND_SOURCE,
+  ownerSettledStripeRefundOperationKey,
   ownerUnsettledRefundOperationKey,
   type OwnerUnsettledLocalPayment,
   type OwnerUnsettledProviderPayment,
 } from "@/lib/owner-unsettled-payment-refund"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { privateJson } from "@/lib/private-api-response"
+import { finalizeSucceededBookingCancellationRefund } from "@/lib/refunded-booking-cancellation"
 import {
   getStripeRequestOptions,
   getStripeRuntime,
 } from "@/lib/stripe-payment-processor"
 import { requirePinnedPaymentRefundScope } from "@/lib/stripe-refunds"
+import { getPaymentProviderExecutionResolver } from "@/lib/payments/provider-platform-runtime"
+import { finalizeProviderBookingCancellationRefund } from "@/lib/payments/provider-booking-refund-finalization"
 
 type RouteContext = {
   params: Promise<{ clientId: string; paymentId: string }>
@@ -28,16 +37,31 @@ type RouteContext = {
 
 const paymentSelect = {
   id: true,
+  studioId: true,
   amount: true,
+  amountMinor: true,
   currency: true,
   status: true,
   origin: true,
   stripeProcessor: true,
   stripePaymentIntentId: true,
   stripeConnectedAccountId: true,
+  provider: true,
+  providerAccountId: true,
+  providerTransactionId: true,
+  providerSessionId: true,
+  locationId: true,
   refunds: {
     select: {
       status: true,
+      amountMinor: true,
+    },
+  },
+  creditGrants: {
+    select: {
+      status: true,
+      totalCredits: true,
+      remainingCredits: true,
     },
   },
   _count: {
@@ -50,6 +74,28 @@ const paymentSelect = {
 } satisfies Prisma.PaymentSelect
 
 type ScopedPayment = Prisma.PaymentGetPayload<{ select: typeof paymentSelect }>
+
+const OWNER_PROVIDER_NEUTRAL_REFUND_CONFIRMATION =
+  "REFUND_FULL_PROVIDER_PAYMENT" as const
+const OWNER_PROVIDER_NEUTRAL_REFUND_SOURCE =
+  "OWNER_PROVIDER_NEUTRAL_FULL_REFUND" as const
+const OWNER_PROVIDER_NEUTRAL_REFUND_REASON =
+  "OWNER_FULL_REFUND_V1" as const
+const BLOCKING_PROVIDER_REFUND_STATUSES = new Set([
+  "REQUESTING",
+  "PENDING",
+  "REQUIRES_ACTION",
+  "SUCCEEDED",
+])
+
+function isProviderNeutralPayment(payment: ScopedPayment) {
+  return Boolean(
+    payment.provider ||
+      payment.providerAccountId ||
+      payment.providerTransactionId ||
+      payment.providerSessionId
+  )
+}
 
 function localPaymentSnapshot(payment: ScopedPayment): OwnerUnsettledLocalPayment {
   return {
@@ -156,12 +202,117 @@ async function providerPaymentSnapshot(payment: ScopedPayment) {
   } satisfies OwnerUnsettledProviderPayment
 }
 
+async function providerNeutralPaymentResponse(payment: ScopedPayment) {
+  const amountMinor = payment.amountMinor ?? payment.amount
+  const amountRefundedMinor = payment.refunds
+    .filter((refund) => refund.status === "SUCCEEDED")
+    .reduce((sum, refund) => sum + refund.amountMinor, 0)
+  let refundBlockedReason: string | null = null
+
+  if (
+    !payment.provider ||
+    !payment.providerAccountId ||
+    !payment.providerTransactionId
+  ) {
+    refundBlockedReason =
+      "This payment does not have a complete pinned processor identity."
+  } else if (payment.status !== "SUCCEEDED") {
+    refundBlockedReason =
+      payment.status === "REFUNDED"
+        ? "This payment has already been fully refunded."
+        : "Only a fully settled payment can use this refund action."
+  } else if (payment._count.bookings > 1) {
+    refundBlockedReason =
+      "This payment covers more than one booking and needs booking-by-booking review."
+  } else if (
+    payment.creditGrants.some(
+      (grant) =>
+        grant.status !== "REFUNDED" &&
+        grant.status !== "VOID" &&
+        grant.remainingCredits < grant.totalCredits
+    )
+  ) {
+    refundBlockedReason =
+      "Some credits from this payment have already been used and need entitlement review before refunding."
+  } else if (
+    payment.refunds.some((refund) =>
+      BLOCKING_PROVIDER_REFUND_STATUSES.has(refund.status)
+    )
+  ) {
+    refundBlockedReason =
+      amountRefundedMinor >= amountMinor
+        ? "This payment has already been fully refunded."
+        : "A refund already exists or is being processed for this payment."
+  }
+
+  let providerStatus = "UNKNOWN"
+  if (!refundBlockedReason && payment.providerAccountId && payment.providerTransactionId) {
+    const execution = await getPaymentProviderExecutionResolver().resolve({
+      providerAccountId: payment.providerAccountId,
+      expectedStudioId: payment.studioId,
+      locationId: payment.locationId,
+      purpose: "REFUND",
+      requiredCapability: "FULL_REFUNDS",
+    })
+    if (!execution.adapter.retrievePayment) {
+      throw new Error("The processor cannot verify this payment before refunding")
+    }
+    const providerPayment = await execution.adapter.retrievePayment(
+      execution.context,
+      payment.providerTransactionId
+    )
+    providerStatus = providerPayment.status
+    if (
+      providerPayment.provider !== payment.provider ||
+      providerPayment.accountScopeId !== execution.context.account.accountScopeId ||
+      providerPayment.providerPaymentId !== payment.providerTransactionId
+    ) {
+      refundBlockedReason =
+        "The processor returned a different payment identity."
+    } else if (
+      providerPayment.amountMinor !== amountMinor ||
+      providerPayment.currency.toLowerCase() !== payment.currency.toLowerCase()
+    ) {
+      refundBlockedReason =
+        "CURRENT and the processor do not agree on the payment amount or currency."
+    } else if (providerPayment.status !== "SUCCEEDED") {
+      refundBlockedReason =
+        "The processor has not confirmed that this payment is settled."
+    }
+  }
+
+  return {
+    localStatus: payment.status,
+    providerStatus,
+    displayStatus:
+      amountRefundedMinor >= amountMinor && amountMinor > 0
+        ? "REFUNDED"
+        : amountRefundedMinor > 0
+          ? "PARTIALLY REFUNDED"
+          : providerStatus === "SUCCEEDED" ||
+              (providerStatus === "UNKNOWN" && payment.status === "SUCCEEDED")
+            ? "CHARGED"
+            : providerStatus.replaceAll("_", " "),
+    amountMinor,
+    amountRefundedMinor,
+    currency: payment.currency,
+    refundEligible: refundBlockedReason === null,
+    refundBlockedReason,
+    provider: payment.provider,
+  }
+}
+
 function providerResponse(
   payment: ScopedPayment,
   provider: OwnerUnsettledProviderPayment
 ) {
   const local = localPaymentSnapshot(payment)
-  const assessment = assessOwnerUnsettledPaymentRefund(local, provider)
+  const assessment = payment.status === "SUCCEEDED"
+    ? assessOwnerSettledStripePaymentRefund(
+        { ...local, creditGrants: payment.creditGrants },
+        provider
+      )
+    : assessOwnerUnsettledPaymentRefund(local, provider)
   return {
     localStatus: local.status,
     providerStatus: provider.status,
@@ -184,6 +335,17 @@ export async function GET(_request: NextRequest, context: RouteContext) {
     paymentId,
   })
   if (!payment) return privateJson({ error: "Payment not found" }, { status: 404 })
+  if (isProviderNeutralPayment(payment)) {
+    try {
+      return privateJson(await providerNeutralPaymentResponse(payment))
+    } catch (error) {
+      console.error("Failed to verify owner payment with its pinned provider:", error)
+      return privateJson(
+        { error: "The processor payment status could not be verified" },
+        { status: 502 }
+      )
+    }
+  }
 
   try {
     const provider = await providerPaymentSnapshot(payment)
@@ -205,7 +367,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   const body = await request.json().catch(() => null)
-  if (body?.confirmation !== OWNER_UNSETTLED_REFUND_CONFIRMATION) {
+  if (
+    body?.confirmation !== OWNER_UNSETTLED_REFUND_CONFIRMATION &&
+    body?.confirmation !== OWNER_PROVIDER_NEUTRAL_REFUND_CONFIRMATION &&
+    body?.confirmation !== OWNER_SETTLED_STRIPE_REFUND_CONFIRMATION
+  ) {
     return privateJson(
       { error: "Explicit full-refund confirmation is required" },
       { status: 400 }
@@ -219,6 +385,186 @@ export async function POST(request: NextRequest, context: RouteContext) {
     paymentId,
   })
   if (!payment) return privateJson({ error: "Payment not found" }, { status: 404 })
+  if (isProviderNeutralPayment(payment)) {
+    if (body?.confirmation !== OWNER_PROVIDER_NEUTRAL_REFUND_CONFIRMATION) {
+      return privateJson(
+        { error: "Explicit provider-payment refund confirmation is required" },
+        { status: 400 }
+      )
+    }
+    try {
+      const assessment = await providerNeutralPaymentResponse(payment)
+      if (!assessment.refundEligible) {
+        return privateJson(
+          { error: assessment.refundBlockedReason || "Payment is not refundable" },
+          { status: 409 }
+        )
+      }
+      const bookings = await db.booking.findMany({
+        where: {
+          paymentId: payment.id,
+          studioId: auth.studioId,
+          clientId,
+        },
+        select: { id: true },
+        orderBy: { createdAt: "asc" },
+        take: 2,
+      })
+      if (bookings.length > 1) {
+        return privateJson(
+          { error: "This payment needs booking-by-booking refund review." },
+          { status: 409 }
+        )
+      }
+      const bookingId = bookings[0]?.id || null
+      const result = await requestPaymentRefund({
+        paymentId: payment.id,
+        amountMinor: assessment.amountMinor,
+        operationKey: `owner-provider-full-refund:${payment.id}`,
+        source: bookingId
+          ? PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION
+          : OWNER_PROVIDER_NEUTRAL_REFUND_SOURCE,
+        bookingId,
+        reason: OWNER_PROVIDER_NEUTRAL_REFUND_REASON,
+      })
+      let bookingCancelled = false
+      let finalizationPending = false
+      if (result.attempt.status === "SUCCEEDED" && bookingId) {
+        const finalization = await finalizeProviderBookingCancellationRefund({
+          paymentRefundId: result.attempt.id,
+        })
+        bookingCancelled =
+          finalization.kind === "FINALIZED" && finalization.ignored === false
+        finalizationPending = finalization.kind === "RETRY_SCHEDULED"
+      }
+      const responseStatus =
+        result.attempt.status === "FAILED" || result.attempt.status === "CANCELED"
+          ? 409
+          : result.attempt.status === "SUCCEEDED"
+            ? 200
+            : 202
+      return privateJson(
+        {
+          paymentId: result.paymentId,
+          provider: payment.provider,
+          refundStatus: result.attempt.status,
+          refundedAmountMinor: result.aggregate.succeededAmountMinor,
+          currency: payment.currency,
+          bookingCancelled,
+          finalizationPending,
+        },
+        { status: responseStatus }
+      )
+    } catch (error) {
+      console.error("Failed to refund provider-neutral owner payment:", error)
+      return privateJson(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : "The refund could not be completed safely",
+        },
+        { status: 409 }
+      )
+    }
+  }
+
+  if (payment.status === "SUCCEEDED") {
+    if (body?.confirmation !== OWNER_SETTLED_STRIPE_REFUND_CONFIRMATION) {
+      return privateJson(
+        { error: "Explicit Stripe payment refund confirmation is required" },
+        { status: 400 }
+      )
+    }
+    try {
+      const provider = await providerPaymentSnapshot(payment)
+      const assessment = assessOwnerSettledStripePaymentRefund(
+        {
+          ...localPaymentSnapshot(payment),
+          creditGrants: payment.creditGrants,
+        },
+        provider
+      )
+      if (!assessment.refundEligible) {
+        return privateJson(
+          { error: assessment.refundBlockedReason || "Payment is not refundable" },
+          { status: 409 }
+        )
+      }
+      const bookings = await db.booking.findMany({
+        where: {
+          paymentId: payment.id,
+          studioId: auth.studioId,
+          clientId,
+        },
+        select: { id: true },
+        orderBy: { createdAt: "asc" },
+        take: 2,
+      })
+      if (bookings.length > 1) {
+        return privateJson(
+          { error: "This payment needs booking-by-booking refund review." },
+          { status: 409 }
+        )
+      }
+      const bookingId = bookings[0]?.id || null
+      const result = await requestPaymentRefund({
+        paymentId: payment.id,
+        amountMinor: payment.amount,
+        operationKey: ownerSettledStripeRefundOperationKey(payment.id),
+        source: bookingId
+          ? PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION
+          : OWNER_SETTLED_STRIPE_REFUND_SOURCE,
+        bookingId,
+        reason: "OWNER_FULL_REFUND_V1",
+      })
+      let bookingCancelled = false
+      let finalizationPending = false
+      if (result.attempt.status === "SUCCEEDED" && bookingId) {
+        try {
+          const finalization = await finalizeSucceededBookingCancellationRefund(
+            result.attempt.id
+          )
+          bookingCancelled = finalization.ignored === false
+        } catch (error) {
+          finalizationPending = true
+          console.error(
+            "Stripe refund succeeded but booking finalization needs retry:",
+            error
+          )
+        }
+      }
+      const responseStatus =
+        result.attempt.status === "FAILED" || result.attempt.status === "CANCELED"
+          ? 409
+          : result.attempt.status === "SUCCEEDED"
+            ? 200
+            : 202
+      return privateJson(
+        {
+          paymentId: result.paymentId,
+          provider: "STRIPE",
+          refundStatus: result.attempt.status,
+          refundedAmountMinor: result.aggregate.succeededAmountMinor,
+          currency: payment.currency,
+          bookingCancelled,
+          finalizationPending,
+        },
+        { status: responseStatus }
+      )
+    } catch (error) {
+      console.error("Failed to refund settled Stripe owner payment:", error)
+      return privateJson(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : "The refund could not be completed safely",
+        },
+        { status: 409 }
+      )
+    }
+  }
 
   try {
     const provider = await providerPaymentSnapshot(payment)

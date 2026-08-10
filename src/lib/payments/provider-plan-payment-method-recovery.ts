@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS } from "@/lib/membership-dunning"
 import {
   assertPaymentOperationReplayMatches,
   buildPaymentOperationKey,
@@ -9,6 +10,7 @@ import {
 } from "./payment-operations"
 import { resolvePaymentRouteFromDatabase } from "./payment-routing-service"
 import { paymentProviderAccountHasUsableCredential } from "./payment-routing"
+import { resolveProviderPaymentMethodSetup } from "./provider-adapter"
 import {
   getPaymentProviderExecutionResolver,
   paymentProviderRuntimeEnvironment,
@@ -39,6 +41,10 @@ import type {
   ProviderPaymentMethod,
   PaymentProviderEnvironment,
 } from "./provider-types"
+import { fingerprintProviderSetupMetadata } from "./provider-types"
+import { assertHostedCheckoutUrl } from "./checkout-contract"
+import { providerHostedOrigins } from "./provider-hosted-origins"
+import { ensureMembershipReauthorizationPlaceholder } from "./provider-membership-reauthorization"
 
 const RECOVERY_PURPOSE = "PLAN_PAYMENT_METHOD_REPLACEMENT"
 const ACCOUNT_LOSS_RECOVERY_KIND = "ACCOUNT_LOSS" as const
@@ -57,6 +63,28 @@ const UNSETTLED_OPERATION_STATUSES = [
   "RETRYABLE_FAILED",
   "OUTCOME_UNKNOWN",
 ] as const
+
+function planSetupPresentationIsSupported(input: {
+  presentation: ProviderCheckoutPresentation
+  provider: Parameters<typeof providerHostedOrigins>[0]["provider"]
+  environment: PaymentProviderEnvironment
+}) {
+  if (input.presentation.kind === "EMBEDDED_WEB") return true
+  if (input.presentation.kind !== "HOSTED_REDIRECT") return false
+  try {
+    assertHostedCheckoutUrl({
+      provider: input.provider,
+      url: input.presentation.url,
+      allowedOrigins: providerHostedOrigins({
+        provider: input.provider,
+        environment: input.environment,
+      }),
+    })
+    return true
+  } catch {
+    return false
+  }
+}
 
 export class ProviderPlanPaymentMethodRecoveryError extends Error {
   constructor(
@@ -106,6 +134,17 @@ type SafeRecoveryBoundary = Readonly<{
   effectiveAt: Date | null
   switchBoundary: typeof PROVIDER_PACK_ZERO_CREDIT_SWITCH_BOUNDARY | null
   preserveOldAgreement: boolean
+}>
+
+type FinalMembershipBillingAttemptEvidence = Readonly<{
+  providerBillingAgreementId: string | null
+  billingPeriodStart: Date
+  billingPeriodEnd: Date | null
+  attemptNumber: number
+  status: string
+  retryDecision: string | null
+  completedAt: Date | null
+  resolvedAt: Date | null
 }>
 
 export function planProviderPaymentRecoverySetupClaimDecision(input: {
@@ -290,6 +329,7 @@ async function loadRecoveryPlan(input: {
       status: { in: [...RECOVERABLE_PLAN_STATUSES] },
     },
     include: {
+      studio: { select: { subdomain: true } },
       client: {
         select: {
           id: true,
@@ -297,6 +337,20 @@ async function loadRecoveryPlan(input: {
           firstName: true,
           lastName: true,
           phone: true,
+        },
+      },
+      billingAttempts: {
+        orderBy: [{ createdAt: "desc" }, { attemptNumber: "desc" }],
+        take: 1,
+        select: {
+          providerBillingAgreementId: true,
+          billingPeriodStart: true,
+          billingPeriodEnd: true,
+          attemptNumber: true,
+          status: true,
+          retryDecision: true,
+          completedAt: true,
+          resolvedAt: true,
         },
       },
       providerBillingAgreements: {
@@ -612,6 +666,7 @@ async function loadCompletedProviderPlanPaymentRecovery(input: {
     responseMetadata.providerCustomerId !== customer.externalCustomerId ||
     responseMetadata.providerPaymentMethodId !==
       method.externalPaymentMethodId ||
+    responseMetadata.providerMandateId !== mandate.externalMandateId ||
     responseMetadata.usage !== "RECURRING" ||
     responseMetadata.methodStatus !== "ACTIVE" ||
     responseMetadata.methodReusable !== true ||
@@ -638,6 +693,7 @@ export function isExactProviderAccountLossRecoveryLineage(input: {
   planNextChargeAt: Date | null
   planCurrentIntervalEnd: Date | null
   oldAgreement: {
+    id: string
     providerAccountId: string
     billingMode: "CURRENT_SCHEDULED" | "PROVIDER_MANAGED"
     status: string
@@ -704,6 +760,7 @@ export function planProviderPaymentRecoveryBoundary(input: {
   planNextChargeAt: Date | null
   planCurrentIntervalEnd: Date | null
   oldAgreement: {
+    id: string
     providerAccountId: string
     billingMode: "CURRENT_SCHEDULED" | "PROVIDER_MANAGED"
     status: string
@@ -726,6 +783,7 @@ export function planProviderPaymentRecoveryBoundary(input: {
   }
   replacementAccountId: string
   replacementAccountStatus: string
+  finalMembershipBillingAttempt?: FinalMembershipBillingAttemptEvidence | null
   now: Date
 }): SafeRecoveryBoundary | null {
   if (isExactProviderAccountLossRecoveryLineage(input)) {
@@ -755,6 +813,51 @@ export function planProviderPaymentRecoveryBoundary(input: {
       }
     }
     return null
+  }
+
+  const finalMembershipAttempt = input.finalMembershipBillingAttempt
+  const exhaustedMembershipCanRestartNow =
+    input.planKind === "MEMBERSHIP" &&
+    input.planStatus === "paused" &&
+    input.planAutoRenew === true &&
+    input.planNextChargeAt === null &&
+    input.planCurrentIntervalEnd !== null &&
+    input.planCurrentIntervalEnd.getTime() <= input.now.getTime() &&
+    input.oldAgreement.billingMode === "CURRENT_SCHEDULED" &&
+    new Set(["ACTIVE", "PAUSED"]).has(input.oldAgreement.status) &&
+    input.oldAgreement.externalSubscriptionId === null &&
+    input.oldAgreement.effectiveUntil === null &&
+    input.oldAgreement.currentPeriodEnd !== null &&
+    input.oldAgreement.currentPeriodEnd.getTime() ===
+      input.planCurrentIntervalEnd.getTime() &&
+    input.oldAgreement.cancelAtPeriodEnd === false &&
+    input.oldAgreement.canceledAt === null &&
+    input.replacementAccountStatus === "ACTIVE" &&
+    finalMembershipAttempt !== null &&
+    finalMembershipAttempt !== undefined &&
+    finalMembershipAttempt.providerBillingAgreementId ===
+      input.oldAgreement.id &&
+    finalMembershipAttempt.billingPeriodStart.getTime() ===
+      input.oldAgreement.currentPeriodEnd.getTime() &&
+    finalMembershipAttempt.billingPeriodEnd !== null &&
+    finalMembershipAttempt.billingPeriodEnd.getTime() >
+      finalMembershipAttempt.billingPeriodStart.getTime() &&
+    finalMembershipAttempt.attemptNumber >= 1 &&
+    finalMembershipAttempt.attemptNumber <=
+      MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS &&
+    new Set(["FAILED", "SKIPPED"]).has(finalMembershipAttempt.status) &&
+    finalMembershipAttempt.retryDecision === "SUBSCRIPTION_PAUSED" &&
+    finalMembershipAttempt.completedAt !== null &&
+    finalMembershipAttempt.resolvedAt === null
+  if (exhaustedMembershipCanRestartNow) {
+    return {
+      recoveryKind: STANDARD_RECOVERY_KIND,
+      oldAgreementAction: "SUPERSEDE_AT_BOUNDARY",
+      newAgreementAction: "ACTIVATE_AT_BOUNDARY",
+      effectiveAt: new Date(input.now),
+      switchBoundary: null,
+      preserveOldAgreement: false,
+    }
   }
 
   const switchPlan = planBillingAgreementSwitch({
@@ -1148,6 +1251,20 @@ export async function prepareProviderPlanPaymentMethodRecovery(input: {
   }
   const now = input.now || new Date()
   const consent = createRecoveryConsent(input.consentRequest, now)
+  await ensureMembershipReauthorizationPlaceholder({
+    studioId: input.studioId,
+    clientId: input.clientId,
+    planId: input.planId,
+    now,
+  }).catch((error) => {
+    throw new ProviderPlanPaymentMethodRecoveryError(
+      "MANUAL_REVIEW_REQUIRED",
+      error instanceof Error
+        ? error.message
+        : "The membership could not be prepared for secure card re-authorisation.",
+      true
+    )
+  })
   const { plan, oldAgreement } = await loadRecoveryPlan(input)
   const { environment, offSessionRoute, setupRoute } =
     await resolveProviderPlanPaymentRecoveryRoutes({
@@ -1186,6 +1303,7 @@ export async function prepareProviderPlanPaymentMethodRecovery(input: {
     oldAccount: oldAgreement.providerAccount,
     replacementAccountId: routedAccount.id,
     replacementAccountStatus: routedAccount.status,
+    finalMembershipBillingAttempt: plan.billingAttempts[0] || null,
     now,
   })
   await assertNoUnsettledOldAgreementPeriod(db, {
@@ -1452,12 +1570,26 @@ export async function prepareProviderPlanPaymentMethodRecovery(input: {
       {
         localClientId: plan.clientId,
         providerCustomerId: providerCustomer.externalCustomerId,
+        customerName: [plan.client.firstName, plan.client.lastName]
+          .map((value) => value.trim())
+          .filter(Boolean)
+          .join(" "),
+        customerEmail: plan.client.email.trim().toLowerCase(),
+        currency: plan.currency,
         usage: "RECURRING",
         idempotencyKey: setupClaim.idempotencyKey,
-        returnUrl: new URL(
-          `/${encodeURIComponent(plan.id)}`,
-          consent.termsUrl
-        ).toString(),
+        returnUrl: (() => {
+          const url = new URL(
+            `/${encodeURIComponent(plan.studio.subdomain)}/account`,
+            consent.termsUrl
+          )
+          url.searchParams.set("tab", "subscriptions")
+          url.searchParams.set("billingReturn", "provider-setup")
+          url.searchParams.set("billingOwner", "provider-neutral")
+          url.searchParams.set("billingAction", plan.id)
+          url.searchParams.set("billingOperation", operation.id)
+          return url.toString()
+        })(),
         consentVersion: consent.version,
         consentTextHash: consent.termsTextHash,
         metadata: {
@@ -1568,7 +1700,11 @@ export async function prepareProviderPlanPaymentMethodRecovery(input: {
       true
     )
   }
-  if (setup.presentation.kind !== "EMBEDDED_WEB") {
+  if (!planSetupPresentationIsSupported({
+    presentation: setup.presentation,
+    provider: execution.context.account.provider,
+    environment,
+  })) {
     await db.$transaction(async (tx) => {
       const operationUpdated = await tx.paymentOperation.updateMany({
         where: {
@@ -1693,6 +1829,7 @@ function assertExactSetup(input: {
     providerSetupId: string
     status: string
     providerCustomerId: string | null
+    providerMandateId: string | null
     usage: string | null
     paymentMethod: ProviderPaymentMethod | null
     metadata: Record<string, string>
@@ -1705,32 +1842,41 @@ function assertExactSetup(input: {
 }) {
   const requestMetadata = jsonRecord(input.operation.requestMetadata)
   const method = input.setup.paymentMethod
+  const expectedProviderMetadata = {
+    purpose: RECOVERY_PURPOSE,
+    studioId: input.studioId,
+    clientId: input.clientId,
+    bookingPlanId: input.planId,
+    billingAgreementId: input.oldAgreementId,
+    paymentOperationId: input.operation.id,
+    routeId: String(requestMetadata?.routeId || ""),
+    offSessionRouteId: String(requestMetadata?.offSessionRouteId || ""),
+    environment: String(requestMetadata?.environment || ""),
+    recoveryKind: String(requestMetadata?.recoveryKind || ""),
+    oldProviderAccountId: String(requestMetadata?.oldProviderAccountId || ""),
+    consentVersion: String(PROVIDER_RECURRING_CONSENT_VERSION),
+    consentTextHash: providerRecurringConsentTermsHash(),
+    localClientId: input.clientId,
+    usage: "RECURRING",
+  }
+  const expectedSetupFingerprint = `setup_${createHash("sha256")
+    .update(fingerprintProviderSetupMetadata(expectedProviderMetadata))
+    .digest("hex")}`
+  const exactProviderMetadata = Object.entries(expectedProviderMetadata).every(
+    ([key, value]) => input.setup.metadata[key] === value
+  )
   if (
     input.setup.status !== "SUCCEEDED" ||
     input.setup.providerSetupId !== input.operation.providerResourceId ||
     input.setup.providerCustomerId !== input.externalCustomerId ||
+    !input.setup.providerMandateId ||
     input.setup.usage !== "RECURRING" ||
     !method ||
     method.providerCustomerId !== input.externalCustomerId ||
     method.status !== "ACTIVE" ||
     !method.reusable ||
-    input.setup.metadata.purpose !== RECOVERY_PURPOSE ||
-    input.setup.metadata.studioId !== input.studioId ||
-    input.setup.metadata.clientId !== input.clientId ||
-    input.setup.metadata.bookingPlanId !== input.planId ||
-    input.setup.metadata.billingAgreementId !== input.oldAgreementId ||
-    input.setup.metadata.paymentOperationId !== input.operation.id ||
-    input.setup.metadata.routeId !== requestMetadata?.routeId ||
-    input.setup.metadata.offSessionRouteId !==
-      requestMetadata?.offSessionRouteId ||
-    input.setup.metadata.environment !== requestMetadata?.environment ||
-    input.setup.metadata.recoveryKind !== requestMetadata?.recoveryKind ||
-    input.setup.metadata.oldProviderAccountId !==
-      requestMetadata?.oldProviderAccountId ||
-    input.setup.metadata.consentVersion !==
-      String(PROVIDER_RECURRING_CONSENT_VERSION) ||
-    input.setup.metadata.consentTextHash !==
-      providerRecurringConsentTermsHash()
+    (!exactProviderMetadata &&
+      input.setup.metadata.setupFingerprint !== expectedSetupFingerprint)
   ) {
     throw new ProviderPlanPaymentMethodRecoveryError(
       "SETUP_NOT_CONFIRMED",
@@ -1823,6 +1969,22 @@ async function activateReplacementAtBoundary(input: {
           kind: { in: ["MEMBERSHIP", "PACK"] },
           stripeProcessor: "PROVIDER_NEUTRAL",
           status: { in: [...RECOVERABLE_PLAN_STATUSES, "active"] },
+        },
+        include: {
+          billingAttempts: {
+            orderBy: [{ createdAt: "desc" }, { attemptNumber: "desc" }],
+            take: 1,
+            select: {
+              providerBillingAgreementId: true,
+              billingPeriodStart: true,
+              billingPeriodEnd: true,
+              attemptNumber: true,
+              status: true,
+              retryDecision: true,
+              completedAt: true,
+              resolvedAt: true,
+            },
+          },
         },
       }),
       tx.providerBillingAgreement.findFirst({
@@ -2045,6 +2207,7 @@ async function activateReplacementAtBoundary(input: {
       responseMetadata.providerCustomerId !== customer.externalCustomerId ||
       responseMetadata.providerPaymentMethodId !==
         paymentMethod.externalPaymentMethodId ||
+      responseMetadata.providerMandateId !== mandate.externalMandateId ||
       responseMetadata.usage !== "RECURRING" ||
       responseMetadata.methodStatus !== "ACTIVE" ||
       responseMetadata.methodReusable !== true ||
@@ -2140,6 +2303,7 @@ async function activateReplacementAtBoundary(input: {
       oldAccount,
       replacementAccountId: account.id,
       replacementAccountStatus: account.status,
+      finalMembershipBillingAttempt: plan.billingAttempts[0] || null,
       now: input.now,
     })
     if (
@@ -2164,8 +2328,50 @@ async function activateReplacementAtBoundary(input: {
     const boundary = switchPlan.effectiveAt
     const zeroCreditBoundary =
       switchPlan.switchBoundary === PROVIDER_PACK_ZERO_CREDIT_SWITCH_BOUNDARY
+    const replacementAgreementId = randomUUID()
+    const oldMandateDisposition =
+      await supersedeStoredMandateOnlyWhenUnshared(tx, {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        oldAgreementId: oldAgreement.id,
+        oldMandateId: oldAgreement.storedPaymentMandateId,
+        replacementMandateId: mandate.id,
+      })
+    // The database enforces one ACTIVE agreement per plan. Terminalize the old
+    // authority before inserting the replacement inside this same transaction;
+    // a later failure rolls both writes back atomically, so callers can never
+    // observe either a gap or two charging authorities.
+    await tx.providerBillingAgreement.update({
+      where: { id: oldAgreement.id },
+      data: {
+        status: "SUPERSEDED",
+        effectiveUntil: switchPlan.preserveOldAgreement
+          ? oldAgreement.effectiveUntil
+          : boundary,
+        metadata: mergeMetadata(oldAgreement.metadata, {
+          version: 2,
+          recoveryKind: switchPlan.recoveryKind,
+          originalStatus: oldAgreement.status,
+          action: switchPlan.oldAgreementAction,
+          effectiveAt: boundary?.toISOString() || null,
+          switchBoundary: switchPlan.switchBoundary,
+          priorEntitlementPeriodEnd:
+            oldAgreement.currentPeriodEnd?.toISOString() || null,
+          replacementAgreementId,
+          replacementSetupOperationId: operation.id,
+          replacementProviderAccountId: account.id,
+          setupRouteId: input.setupRouteId,
+          offSessionRouteId: input.offSessionRouteId,
+          environment: input.environment,
+          auditLineagePreserved: true,
+          chargingAuthorityTerminalized: true,
+          oldMandateDisposition,
+        }),
+      },
+    })
     const agreement = await tx.providerBillingAgreement.create({
       data: {
+        id: replacementAgreementId,
         studioId: input.studioId,
         clientBookingPlanId: plan.id,
         providerAccountId: account.id,
@@ -2206,46 +2412,6 @@ async function activateReplacementAtBoundary(input: {
             noChargeCreated: true,
           },
         },
-      },
-    })
-    const oldMandateDisposition =
-      await supersedeStoredMandateOnlyWhenUnshared(tx, {
-        studioId: input.studioId,
-        clientId: input.clientId,
-        oldAgreementId: oldAgreement.id,
-        oldMandateId: oldAgreement.storedPaymentMandateId,
-        replacementMandateId: mandate.id,
-      })
-    // Retain the source record and all of its original account-loss evidence,
-    // but terminalize its local charging authority in the same transaction as
-    // the replacement. Leaving BROKEN beside ACTIVE would be deliberately
-    // treated as two possible CURRENT-scheduled authorities.
-    await tx.providerBillingAgreement.update({
-      where: { id: oldAgreement.id },
-      data: {
-        status: "SUPERSEDED",
-        effectiveUntil: switchPlan.preserveOldAgreement
-          ? oldAgreement.effectiveUntil
-          : boundary,
-        metadata: mergeMetadata(oldAgreement.metadata, {
-          version: 2,
-          recoveryKind: switchPlan.recoveryKind,
-          originalStatus: oldAgreement.status,
-          action: switchPlan.oldAgreementAction,
-          effectiveAt: boundary?.toISOString() || null,
-          switchBoundary: switchPlan.switchBoundary,
-          priorEntitlementPeriodEnd:
-            oldAgreement.currentPeriodEnd?.toISOString() || null,
-          replacementAgreementId: agreement.id,
-          replacementSetupOperationId: operation.id,
-          replacementProviderAccountId: account.id,
-          setupRouteId: input.setupRouteId,
-          offSessionRouteId: input.offSessionRouteId,
-          environment: input.environment,
-          auditLineagePreserved: true,
-          chargingAuthorityTerminalized: true,
-          oldMandateDisposition,
-        }),
       },
     })
     await tx.providerPaymentMethod.updateMany({
@@ -2319,6 +2485,7 @@ export async function confirmProviderPlanPaymentMethodRecovery(input: {
   planId: string
   operationId: string
   providerSetupId: string
+  providerConfirmationToken?: string | null
   now?: Date
 }) {
   const now = input.now || new Date()
@@ -2483,10 +2650,38 @@ export async function confirmProviderPlanPaymentMethodRecovery(input: {
       true
     )
   }
-  const setup = await execution.adapter.retrievePaymentMethodSetup(
-    execution.context,
-    input.providerSetupId
-  )
+  const providerSetupMetadata = {
+    purpose: RECOVERY_PURPOSE,
+    studioId: input.studioId,
+    clientId: input.clientId,
+    bookingPlanId: input.planId,
+    billingAgreementId: metadata.oldAgreementId,
+    paymentOperationId: operation.id,
+    routeId: metadata.routeId,
+    offSessionRouteId: metadata.offSessionRouteId,
+    environment: metadata.environment,
+    recoveryKind: metadata.recoveryKind,
+    oldProviderAccountId: metadata.oldProviderAccountId,
+    consentVersion: String(consent.version),
+    consentTextHash: consent.termsTextHash,
+  }
+  const setup = await resolveProviderPaymentMethodSetup({
+    adapter: execution.adapter,
+    context: execution.context,
+    providerSetupId: input.providerSetupId,
+    providerConfirmationToken: input.providerConfirmationToken,
+    request: {
+      localClientId: input.clientId,
+      providerCustomerId: metadata.externalCustomerId,
+      currency: plan.currency,
+      usage: "RECURRING",
+      idempotencyKey: operation.idempotencyKey || operation.operationKey,
+      returnUrl: consent.termsUrl,
+      consentVersion: consent.version,
+      consentTextHash: consent.termsTextHash,
+      metadata: providerSetupMetadata,
+    },
+  })
   const method = assertExactSetup({
     operation,
     setup,
@@ -2508,6 +2703,7 @@ export async function confirmProviderPlanPaymentMethodRecovery(input: {
     providerSetupId: setup.providerSetupId,
     providerCustomerId: setup.providerCustomerId,
     providerPaymentMethodId: method.providerPaymentMethodId,
+    providerMandateId: setup.providerMandateId,
     methodType: method.type.trim().toUpperCase(),
     methodBrand: method.brand?.trim().toLowerCase() || null,
     methodLast4: method.last4?.trim() || null,
@@ -2691,7 +2887,7 @@ export async function replaySucceededProviderPlanPaymentMethodAuthorityActivatio
     last4: evidence.methodLast4,
     expiryMonth: evidence.methodExpiryMonth,
     expiryYear: evidence.methodExpiryYear,
-    externalMandateId: null,
+    externalMandateId: evidence.externalMandateId,
     setupPaymentOperationId: operation.id,
     providerSetupId: evidence.providerSetupId,
     usage: "RECURRING",

@@ -97,19 +97,19 @@ export default function StudioBookingFlowPage() {
 
   async function fetchLocationPricingOptions(defaultCurrency: string) {
     try {
-      const [locationsRes, accountsRes] = await Promise.all([
+      const [locationsRes, routesRes] = await Promise.all([
         fetch("/api/studio/locations", { cache: "no-store" }),
-        fetch("/api/studio/stripe/accounts", { cache: "no-store" }),
+        fetch("/api/studio/payment-providers/routes", { cache: "no-store" }),
       ])
 
       if (!locationsRes.ok) return
       const locationsData = await locationsRes.json()
-      const accountsData = accountsRes.ok ? await accountsRes.json().catch(() => null) : null
+      const routesData = routesRes.ok ? await routesRes.json().catch(() => null) : null
       const currencyByLocation = new Map<string, string>()
-      if (Array.isArray(accountsData?.accounts)) {
-        for (const account of accountsData.accounts) {
-          if (account?.locationId && account?.currency && !account.disabledAt && account.status !== "DISABLED") {
-            currencyByLocation.set(String(account.locationId), String(account.currency).toLowerCase())
+      if (Array.isArray(routesData?.routes)) {
+        for (const route of routesData.routes) {
+          if (route?.locationId && route?.currency && route.purpose === "ON_SESSION" && route.status === "ACTIVE") {
+            currencyByLocation.set(String(route.locationId), String(route.currency).toLowerCase())
           }
         }
       }

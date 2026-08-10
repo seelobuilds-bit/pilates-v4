@@ -1,10 +1,13 @@
 import { createHash, createHmac } from "node:crypto"
 import type { PaymentProviderAdapter, ProviderAccountHealth } from "../provider-adapter"
+import { DefinitiveProviderPaymentFailure } from "../provider-errors"
 import {
+  fingerprintProviderSetupMetadata,
   normalizePaymentCurrency,
   type PaymentProviderCapability,
   type ProviderExecutionContext,
   type ProviderPaymentResult,
+  type ProviderPaymentMethod,
   type ProviderRefundResult,
   type ProviderWebhookEvent,
 } from "../provider-types"
@@ -19,6 +22,7 @@ import {
   constantTimeEqual,
   defaultProviderHttpClient,
   headerValue,
+  isDefinitivePaymentHttpFailure,
   isRecord,
   numberAt,
   parseProviderJson,
@@ -35,6 +39,7 @@ export const SQUARE_PROVIDER_CAPABILITIES = new Set<PaymentProviderCapability>([
   "ACCOUNT_CONNECTION",
   "ACCOUNT_HEALTH",
   "HOSTED_CHECKOUT",
+  "EMBEDDED_CHECKOUT",
   "PAYMENTS",
   "MANUAL_CAPTURE",
   "FULL_REFUNDS",
@@ -129,11 +134,93 @@ function squarePaymentResult(
   }
 }
 
+function squarePendingPaymentLinkResult(
+  context: ProviderExecutionContext,
+  paymentLink: Record<string, unknown>,
+  order: Record<string, unknown>
+): ProviderPaymentResult | null {
+  const paymentLinkId = stringAt(paymentLink, "id")
+  const orderId = stringAt(paymentLink, "order_id")
+  const localPaymentId = stringAt(paymentLink, "payment_note")
+  const checkoutUrl = stringAt(paymentLink, "url") || stringAt(paymentLink, "long_url")
+  if (!paymentLinkId || !orderId || !localPaymentId || !checkoutUrl) return null
+  if (stringAt(order, "id") !== orderId) {
+    throw new Error("Square payment link returned a different order")
+  }
+  const locationId = stringAt(order, "location_id")
+  if (!locationId || locationId !== requireSquareLocationId(context)) {
+    throw new Error("Square payment link belongs to a different location")
+  }
+  const tenders = Array.isArray(order.tenders) ? order.tenders : []
+  // Once an order has a tender, the Payments API is the canonical source and
+  // carries CURRENT's exact reference_id. Do not emit both representations.
+  if (tenders.some((value) => isRecord(value) && stringAt(value, "payment_id"))) {
+    return null
+  }
+  const amount = numberAt(order, "total_money", "amount")
+  const currency = stringAt(order, "total_money", "currency")
+  if (amount === null || !currency) {
+    throw new Error("Square payment link order is missing its total")
+  }
+  const state = stringAt(order, "state")
+  const status: ProviderPaymentResult["status"] =
+    state === "CANCELED"
+      ? "CANCELED"
+      : state === "OPEN"
+        ? "REQUIRES_ACTION"
+        : "PROCESSING"
+  return {
+    provider: "SQUARE",
+    accountScopeId: context.account.accountScopeId,
+    providerPaymentId: squareOrderPaymentReference(orderId)!,
+    status,
+    amountMinor: amount,
+    currency: normalizePaymentCurrency(currency),
+    requiresActionUrl: status === "REQUIRES_ACTION" ? checkoutUrl : null,
+    providerCreatedAt: safeDate(stringAt(paymentLink, "created_at")),
+    rawReference: {
+      orderId,
+      paymentLinkId,
+      localPaymentId,
+      locationId,
+      state,
+    },
+  }
+}
+
 function mapSquareRefundStatus(status: string | null): ProviderRefundResult["status"] {
   if (status === "COMPLETED") return "SUCCEEDED"
   if (status === "FAILED" || status === "REJECTED") return "FAILED"
   if (status === "CANCELED") return "CANCELED"
   return "PROCESSING"
+}
+
+const SQUARE_REFUND_ATTEMPT_PREFIX = "[CURRENT_REFUND:"
+
+function squareRefundReason(refundAttemptId: string, reason?: string | null) {
+  const attemptId = refundAttemptId.trim()
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(attemptId)) {
+    throw new Error("Square refund requires a valid immutable refund attempt id")
+  }
+  const marker = `${SQUARE_REFUND_ATTEMPT_PREFIX}${attemptId}]`
+  const suffix = reason?.trim() ? ` ${reason.trim()}` : ""
+  return `${marker}${suffix}`.slice(0, 192)
+}
+
+function parseSquareRefundReason(value: string | null) {
+  if (!value?.startsWith(SQUARE_REFUND_ATTEMPT_PREFIX)) {
+    return { refundAttemptId: null, reason: value }
+  }
+  const end = value.indexOf("]", SQUARE_REFUND_ATTEMPT_PREFIX.length)
+  if (end < 0) return { refundAttemptId: null, reason: value }
+  const refundAttemptId = value.slice(SQUARE_REFUND_ATTEMPT_PREFIX.length, end)
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(refundAttemptId)) {
+    return { refundAttemptId: null, reason: value }
+  }
+  return {
+    refundAttemptId,
+    reason: value.slice(end + 1).trim() || null,
+  }
 }
 
 function squareRefundResult(
@@ -147,6 +234,7 @@ function squareRefundResult(
   if (!id || !paymentId || amount === null || !currency) {
     throw new Error("Square returned an incomplete refund")
   }
+  const parsedReason = parseSquareRefundReason(stringAt(refund, "reason"))
   return {
     provider: "SQUARE",
     accountScopeId: context.account.accountScopeId,
@@ -156,9 +244,13 @@ function squareRefundResult(
     amountMinor: amount,
     currency: normalizePaymentCurrency(currency),
     failureCode: stringAt(refund, "processing_fee", "0", "type"),
-    failureMessage: stringAt(refund, "reason"),
+    failureMessage: parsedReason.reason,
     providerCreatedAt: safeDate(stringAt(refund, "created_at")),
-    rawReference: { status: stringAt(refund, "status"), locationId: stringAt(refund, "location_id") },
+    rawReference: {
+      status: stringAt(refund, "status"),
+      locationId: stringAt(refund, "location_id"),
+      refundAttemptId: parsedReason.refundAttemptId,
+    },
   }
 }
 
@@ -166,6 +258,99 @@ function requireSquareLocationId(context: ProviderExecutionContext) {
   const id = context.account.externalMerchantAccountId.trim()
   if (!id) throw new Error("Square Location ID is not configured")
   return id
+}
+
+function requireSquareApplicationId(context: ProviderExecutionContext) {
+  const value = context.account.publicConfig?.applicationId
+  if (
+    typeof value !== "string" ||
+    !/^(?:sandbox-)?sq0id[bp]-[A-Za-z0-9_-]+$/.test(value)
+  ) {
+    throw new Error("Square Application ID is not configured")
+  }
+  return value
+}
+
+function squareMerchantCountry(context: ProviderExecutionContext) {
+  const value = context.account.publicConfig?.merchantCountry
+  return typeof value === "string" && /^[A-Za-z]{2}$/.test(value.trim())
+    ? value.trim().toUpperCase()
+    : null
+}
+
+function squareBrowserConfirmation(value: string) {
+  let sourceId = value
+  let verificationToken: string | null = null
+  if (value.trimStart().startsWith("{")) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(value)
+    } catch {
+      throw new Error("Square payment token is invalid")
+    }
+    if (
+      !isRecord(parsed) ||
+      parsed.version !== 1 ||
+      typeof parsed.sourceId !== "string" ||
+      (parsed.verificationToken !== undefined &&
+        typeof parsed.verificationToken !== "string") ||
+      Object.keys(parsed).some(
+        (key) => !["version", "sourceId", "verificationToken"].includes(key)
+      )
+    ) {
+      throw new Error("Square payment token is invalid")
+    }
+    sourceId = parsed.sourceId
+    verificationToken = parsed.verificationToken || null
+  }
+  const validOpaqueToken = (token: string) =>
+    token.length > 0 && token.length <= 16_384 && !/[\r\n\0]/.test(token)
+  if (!validOpaqueToken(sourceId) ||
+      (verificationToken !== null && !validOpaqueToken(verificationToken))) {
+    throw new Error("Square payment token is invalid")
+  }
+  return { sourceId, verificationToken }
+}
+
+function squareSetupMetadata(
+  request: Parameters<NonNullable<PaymentProviderAdapter["createPaymentMethodSetup"]>>[1]
+) {
+  const metadata = {
+    ...request.metadata,
+    localClientId: request.localClientId,
+    usage: request.usage,
+    consentVersion: String(request.consentVersion),
+    consentTextHash: request.consentTextHash,
+  }
+  return {
+    metadata,
+    setupFingerprint: `setup_${createHash("sha256")
+      .update(fingerprintProviderSetupMetadata(metadata))
+      .digest("hex")}`,
+  }
+}
+
+function squareCardMethod(
+  card: Record<string, unknown>,
+  expectedCustomerId?: string
+): ProviderPaymentMethod {
+  const id = stringAt(card, "id")
+  const customerId = stringAt(card, "customer_id")
+  if (!id || !customerId || (expectedCustomerId && customerId !== expectedCustomerId)) {
+    throw new Error("Square returned a card for a different customer")
+  }
+  const enabled = card.enabled !== false
+  return {
+    providerPaymentMethodId: id,
+    providerCustomerId: customerId,
+    type: "CARD",
+    brand: stringAt(card, "card_brand")?.toLowerCase() || null,
+    last4: stringAt(card, "last_4"),
+    expiryMonth: numberAt(card, "exp_month"),
+    expiryYear: numberAt(card, "exp_year"),
+    reusable: enabled,
+    status: enabled ? "ACTIVE" : "INACTIVE",
+  }
 }
 
 function squareWebhookNotificationUrl(context: ProviderExecutionContext) {
@@ -220,6 +405,10 @@ function normalizeSquareWebhook(
   else if (type.startsWith("subscription.") || type.startsWith("invoice.")) resourceType = "SUBSCRIPTION"
   else if (type.startsWith("dispute.")) resourceType = "DISPUTE"
 
+  const refundReason = resourceType === "REFUND"
+    ? parseSquareRefundReason(stringAt(resource, "reason"))
+    : { refundAttemptId: null, reason: null }
+
   return {
     provider: "SQUARE",
     accountScopeId: context.account.accountScopeId,
@@ -239,23 +428,39 @@ function normalizeSquareWebhook(
       customerId: stringAt(resource, "customer_id"),
       locationId: stringAt(resource, "location_id"),
       referenceId: stringAt(resource, "reference_id"),
+      refundAttemptId: refundReason.refundAttemptId,
     },
   }
 }
 
-function encodeSquareCursor(paymentCursor: string | null, refundCursor: string | null) {
-  if (!paymentCursor && !refundCursor) return null
-  return Buffer.from(JSON.stringify({ paymentCursor, refundCursor }), "utf8").toString("base64url")
+function encodeSquareCursor(
+  paymentCursor: string | null,
+  refundCursor: string | null,
+  paymentLinkCursor: string | null
+) {
+  if (!paymentCursor && !refundCursor && !paymentLinkCursor) return null
+  return Buffer.from(
+    JSON.stringify({ paymentCursor, refundCursor, paymentLinkCursor }),
+    "utf8"
+  ).toString("base64url")
 }
 
 function decodeSquareCursor(cursor: string | null | undefined) {
-  if (!cursor) return { paymentCursor: null as string | null, refundCursor: null as string | null }
+  if (!cursor) return {
+    paymentCursor: null as string | null,
+    refundCursor: null as string | null,
+    paymentLinkCursor: null as string | null,
+  }
   try {
     const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"))
     if (!isRecord(value)) throw new Error()
     return {
       paymentCursor: typeof value.paymentCursor === "string" ? value.paymentCursor : null,
       refundCursor: typeof value.refundCursor === "string" ? value.refundCursor : null,
+      paymentLinkCursor:
+        typeof value.paymentLinkCursor === "string"
+          ? value.paymentLinkCursor
+          : null,
     }
   } catch {
     throw new Error("Square reconciliation cursor is invalid")
@@ -289,7 +494,7 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
       valid: active,
       chargesEnabled,
       // Square exposes card-processing readiness at location scope, but not a separate payout flag.
-      payoutsEnabled: chargesEnabled,
+      payoutsEnabled: null,
       merchantId: locationId,
       businessName: stringAt(location, "business_name") || stringAt(location, "name"),
       country: stringAt(location, "country"),
@@ -308,6 +513,71 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
       throw new Error("Square hosted checkout cannot establish a reusable card mandate")
     }
     const currency = normalizePaymentCurrency(request.currency).toUpperCase()
+    if (request.presentationPreference === "NATIVE_SDK") {
+      throw new Error("Square native checkout is not enabled in this web adapter")
+    }
+    const useEmbedded = request.presentationPreference === "EMBEDDED_WEB"
+    if (useEmbedded) {
+      // A Payment Link owns the order that it creates. Reusing that order in a
+      // separate Web Payments SDK / CreatePayment flow can make Square approve
+      // and immediately void the card as an invalid-order fail-safe. Embedded
+      // checkout therefore gets its own Orders API order; hosted checkout keeps
+      // using Payment Links. The two presentations must never share one order.
+      const response = await squareRequest(this.http, context, "POST", "/v2/orders", {
+        idempotency_key: boundedIdempotencyKey(`${request.idempotencyKey}:embedded-order`, 192),
+        order: {
+          location_id: requireSquareLocationId(context),
+          reference_id: request.localPaymentId.slice(0, 40),
+          line_items: [{
+            name: request.description.slice(0, 255),
+            quantity: "1",
+            base_price_money: {
+              amount: assertPositiveMinorAmount(request.amountMinor),
+              currency,
+            },
+          }],
+        },
+      })
+      const order = recordAt(response, "order")
+      const orderId = stringAt(order, "id")
+      const locationId = stringAt(order, "location_id")
+      const amount = numberAt(order, "total_money", "amount")
+      const orderCurrency = stringAt(order, "total_money", "currency")
+      if (
+        !orderId ||
+        locationId !== requireSquareLocationId(context) ||
+        amount !== request.amountMinor ||
+        normalizePaymentCurrency(orderCurrency || "") !== normalizePaymentCurrency(currency)
+      ) {
+        throw new Error("Square did not return the exact embedded checkout order")
+      }
+      const orderReference = squareOrderPaymentReference(orderId)
+      if (!orderReference) throw new Error("Square returned an invalid order reference")
+      return {
+        provider: "SQUARE" as const,
+        accountScopeId: context.account.accountScopeId,
+        providerPaymentId: orderReference,
+        providerSessionId: orderId,
+        status: "REQUIRES_ACTION" as const,
+        presentation: {
+          kind: "EMBEDDED_WEB" as const,
+          sdk: "SQUARE" as const,
+          clientSecret: orderReference,
+          publicKey: requireSquareApplicationId(context),
+          sessionId: orderReference,
+          providerConfig: {
+            locationId: requireSquareLocationId(context),
+            currency,
+            amountMinor: request.amountMinor,
+            merchantCountry: squareMerchantCountry(context),
+            environment: context.account.environment,
+          },
+          fallbackUrl: null,
+        },
+        expiresAt: null,
+        rawReference: { orderId },
+      }
+    }
     const response = await squareRequest(this.http, context, "POST", "/v2/online-checkout/payment-links", {
       idempotency_key: boundedIdempotencyKey(request.idempotencyKey, 192),
       description: request.description,
@@ -336,6 +606,69 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
       expiresAt: null,
       rawReference: { orderId, paymentLinkId: linkId },
     }
+  }
+
+  async completeEmbeddedCheckout(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    providerConfirmationToken: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["createCheckoutSession"]>>[1]
+  ) {
+    assertStudioOwnedAccount(context)
+    const orderId = parseSquareOrderPaymentReference(providerPaymentId)
+    if (!orderId) throw new Error("Square embedded checkout order is invalid")
+    if (providerConfirmationToken.length > 16_384) {
+      throw new Error("Square payment token is invalid")
+    }
+    const confirmation = squareBrowserConfirmation(providerConfirmationToken)
+    let response: Record<string, unknown>
+    try {
+      response = await squareRequest(this.http, context, "POST", "/v2/payments", {
+        source_id: confirmation.sourceId,
+        verification_token: confirmation.verificationToken || undefined,
+        // A definitively declined browser token may be replaced by a new one.
+        // Hashing the opaque token gives each deliberate card attempt a stable
+        // key without storing or exposing that token. Ambiguous outcomes are
+        // held for reconciliation by the checkout service and are not retried.
+        idempotency_key: createHash("sha256")
+          .update(
+            `square-embedded\0${request.idempotencyKey}\0${confirmation.sourceId}\0${confirmation.verificationToken || ""}`
+          )
+          .digest("hex")
+          .slice(0, 45),
+        amount_money: {
+          amount: assertPositiveMinorAmount(request.amountMinor),
+          currency: normalizePaymentCurrency(request.currency).toUpperCase(),
+        },
+        autocomplete: request.captureMode !== "MANUAL",
+        order_id: orderId,
+        customer_id: request.customerId || undefined,
+        location_id: requireSquareLocationId(context),
+        reference_id: request.localPaymentId.slice(0, 40),
+        note: request.description.slice(0, 500),
+      })
+    } catch (error) {
+      if (isDefinitivePaymentHttpFailure(error)) {
+        const failedPayment = recordAt(error.payload, "payment")
+        if (failedPayment) return squarePaymentResult(context, failedPayment)
+        const code = stringAt(error.payload, "errors", "0", "code")
+        const detail = stringAt(error.payload, "errors", "0", "detail")
+        throw new DefinitiveProviderPaymentFailure(
+          "SQUARE",
+          code || "CARD_DECLINED",
+          detail || "Square declined this card.",
+          error.requestId
+        )
+      }
+      throw error
+    }
+    const payment = recordAt(response, "payment")
+    if (!payment) throw new Error("Square did not return the embedded payment")
+    const result = squarePaymentResult(context, payment)
+    if (squareOrderPaymentReference(result.rawReference?.orderId) !== providerPaymentId) {
+      throw new Error("Square embedded payment belongs to a different order")
+    }
+    return result
   }
 
   async retrievePayment(
@@ -415,25 +748,50 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
     if (!request.customerId || !request.paymentMethodId || !request.mandateId) {
       throw new Error("Square off-session charging requires a customer, card, and Current mandate")
     }
-    const response = await squareRequest(this.http, context, "POST", "/v2/payments", {
-      source_id: request.paymentMethodId,
-      idempotency_key: boundedIdempotencyKey(request.idempotencyKey, 45),
-      amount_money: {
-        amount: assertPositiveMinorAmount(request.amountMinor),
-        currency: normalizePaymentCurrency(request.currency).toUpperCase(),
-      },
-      autocomplete: request.captureMode !== "MANUAL",
-      customer_id: request.customerId,
-      location_id: requireSquareLocationId(context),
-      reference_id: request.localPaymentId.slice(0, 40),
-      note: request.description.slice(0, 500),
-    })
+    let response: Record<string, unknown>
+    try {
+      response = await squareRequest(this.http, context, "POST", "/v2/payments", {
+        source_id: request.paymentMethodId,
+        idempotency_key: boundedIdempotencyKey(request.idempotencyKey, 45),
+        amount_money: {
+          amount: assertPositiveMinorAmount(request.amountMinor),
+          currency: normalizePaymentCurrency(request.currency).toUpperCase(),
+        },
+        autocomplete: request.captureMode !== "MANUAL",
+        customer_id: request.customerId,
+        location_id: requireSquareLocationId(context),
+        reference_id: request.localPaymentId.slice(0, 40),
+        note: request.description.slice(0, 500),
+      })
+    } catch (error) {
+      if (isDefinitivePaymentHttpFailure(error)) {
+        // Square can include a failed Payment even on a non-2xx response. If
+        // it does, preserve the real immutable resource. Otherwise its
+        // explicit 4xx response proves this request was rejected without a
+        // payment; the recurring service may safely enter dunning instead of
+        // leaving the subscription outcome-unknown.
+        const failedPayment = recordAt(error.payload, "payment")
+        if (failedPayment) return squarePaymentResult(context, failedPayment)
+        const code = stringAt(error.payload, "errors", "0", "code")
+        const detail = stringAt(error.payload, "errors", "0", "detail")
+        throw new DefinitiveProviderPaymentFailure(
+          "SQUARE",
+          code || "PROVIDER_REQUEST_REJECTED",
+          detail || code || "Square rejected the payment request.",
+          error.requestId
+        )
+      }
+      throw error
+    }
     const payment = recordAt(response, "payment")
     if (!payment) throw new Error("Square did not return the payment")
     return squarePaymentResult(context, payment)
   }
 
   async createRefund(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createRefund"]>>[1]) {
+    // A Square seller token can span several locations. Verify the payment is
+    // owned by this configured location before making the irreversible write.
+    await this.retrievePayment(context, request.providerPaymentId)
     const response = await squareRequest(this.http, context, "POST", "/v2/refunds", {
       idempotency_key: boundedIdempotencyKey(request.idempotencyKey, 45),
       amount_money: {
@@ -441,7 +799,13 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
         currency: normalizePaymentCurrency(request.currency).toUpperCase(),
       },
       payment_id: request.providerPaymentId,
-      reason: request.reason?.slice(0, 192) || undefined,
+      // Square returns `reason` on reads and signed refund webhooks, while its
+      // idempotency key is write-only. Preserve Current's exact attempt id here
+      // so a lost create response can be reconciled without another refund.
+      reason: squareRefundReason(
+        request.metadata.refundAttemptId || "",
+        request.reason
+      ),
     })
     const refund = recordAt(response, "refund")
     if (!refund) throw new Error("Square did not return the refund")
@@ -464,7 +828,40 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
     if (!locationId || locationId !== requireSquareLocationId(context)) {
       throw new Error("Square refund belongs to a different location")
     }
-    return squareRefundResult(context, refund)
+    const result = squareRefundResult(context, refund)
+    if (result.providerPaymentId !== request.providerPaymentId) {
+      throw new Error("Square refund belongs to a different payment")
+    }
+    return result
+  }
+
+  async listPaymentRefunds(
+    context: ProviderExecutionContext,
+    providerPaymentId: string
+  ) {
+    const response = await squareRequest(
+      this.http,
+      context,
+      "GET",
+      `/v2/payments/${encodeURIComponent(providerPaymentId)}`
+    )
+    const payment = recordAt(response, "payment")
+    if (!payment) throw new Error("Square did not return the payment")
+    const result = squarePaymentResult(context, payment)
+    if (result.providerPaymentId !== providerPaymentId) {
+      throw new Error("Square returned a different payment")
+    }
+    const refundIds = Array.isArray(payment.refund_ids)
+      ? payment.refund_ids.filter((value): value is string =>
+          typeof value === "string" && value.length > 0
+        )
+      : []
+    if (refundIds.length > 100 || new Set(refundIds).size !== refundIds.length) {
+      throw new Error("Square payment returned an invalid refund id list")
+    }
+    return Promise.all(refundIds.map((providerRefundId) =>
+      this.retrieveRefund(context, { providerPaymentId, providerRefundId })
+    ))
   }
 
   async createCustomer(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createCustomer"]>>[1]) {
@@ -482,24 +879,103 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
     return { providerCustomerId: id, email: stringAt(customer, "email_address") }
   }
 
+  async createPaymentMethodSetup(
+    context: ProviderExecutionContext,
+    request: Parameters<NonNullable<PaymentProviderAdapter["createPaymentMethodSetup"]>>[1]
+  ) {
+    assertStudioOwnedAccount(context)
+    const { setupFingerprint } = squareSetupMetadata(request)
+    return {
+      providerSetupId: setupFingerprint,
+      status: "REQUIRES_ACTION" as const,
+      presentation: {
+        kind: "EMBEDDED_WEB" as const,
+        sdk: "SQUARE" as const,
+        clientSecret: setupFingerprint,
+        publicKey: requireSquareApplicationId(context),
+        sessionId: setupFingerprint,
+        providerConfig: {
+          locationId: requireSquareLocationId(context),
+          currency: normalizePaymentCurrency(request.currency).toUpperCase(),
+          environment: context.account.environment,
+          customerName: request.customerName || "",
+          customerEmail: request.customerEmail || "",
+        },
+      },
+    }
+  }
+
+  async completePaymentMethodSetup(
+    context: ProviderExecutionContext,
+    providerSetupId: string,
+    providerConfirmationToken: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["createPaymentMethodSetup"]>>[1]
+  ) {
+    const { setupFingerprint } = squareSetupMetadata(request)
+    if (providerSetupId !== setupFingerprint) {
+      throw new Error("Square setup fingerprint does not match this recovery")
+    }
+    if (!providerConfirmationToken || providerConfirmationToken.length > 16_384) {
+      throw new Error("Square card token is invalid")
+    }
+    const response = await squareRequest(this.http, context, "POST", "/v2/cards", {
+      idempotency_key: boundedIdempotencyKey(`${request.idempotencyKey}:card`, 45),
+      source_id: providerConfirmationToken,
+      card: {
+        customer_id: request.providerCustomerId,
+        reference_id: setupFingerprint,
+      },
+    })
+    const card = recordAt(response, "card")
+    if (!card || stringAt(card, "reference_id") !== setupFingerprint) {
+      throw new Error("Square did not return the exact saved card")
+    }
+    const method = squareCardMethod(card, request.providerCustomerId)
+    return {
+      providerSetupId,
+      status: method.reusable ? "SUCCEEDED" as const : "FAILED" as const,
+      providerCustomerId: method.providerCustomerId,
+      providerMandateId: method.reusable ? method.providerPaymentMethodId : null,
+      usage: request.usage,
+      paymentMethod: method.reusable ? method : null,
+      metadata: { setupFingerprint },
+    }
+  }
+
+  async retrievePaymentMethodSetup(
+    context: ProviderExecutionContext,
+    providerSetupId: string
+  ) {
+    if (!/^setup_[a-f0-9]{64}$/.test(providerSetupId)) {
+      throw new Error("Square setup reference is invalid")
+    }
+    const query = new URLSearchParams({
+      reference_id: providerSetupId,
+      include_disabled: "true",
+    })
+    const response = await squareRequest(this.http, context, "GET", `/v2/cards?${query}`)
+    const cards = Array.isArray(response.cards) ? response.cards.filter(isRecord) : []
+    if (cards.length > 1) throw new Error("Square returned duplicate cards for one setup")
+    const card = cards[0]
+    const method = card ? squareCardMethod(card) : null
+    return {
+      providerSetupId,
+      status: method?.reusable ? "SUCCEEDED" as const : "REQUIRES_ACTION" as const,
+      providerCustomerId: method?.providerCustomerId || null,
+      providerMandateId: method?.reusable ? method.providerPaymentMethodId : null,
+      usage: method ? "RECURRING" as const : null,
+      paymentMethod: method?.reusable ? method : null,
+      metadata: { setupFingerprint: providerSetupId },
+    }
+  }
+
   async listPaymentMethods(context: ProviderExecutionContext, providerCustomerId: string) {
     const query = new URLSearchParams({ customer_id: providerCustomerId }).toString()
     const response = await squareRequest(this.http, context, "GET", `/v2/cards?${query}`)
     const cards = Array.isArray(response.cards) ? response.cards : []
     return cards.flatMap((value) => {
       if (!isRecord(value) || !stringAt(value, "id")) return []
-      const enabled = value.enabled !== false
-      return [{
-        providerPaymentMethodId: stringAt(value, "id")!,
-        providerCustomerId: stringAt(value, "customer_id") || providerCustomerId,
-        type: "CARD",
-        brand: stringAt(value, "card_brand")?.toLowerCase() || null,
-        last4: stringAt(value, "last_4"),
-        expiryMonth: numberAt(value, "exp_month"),
-        expiryYear: numberAt(value, "exp_year"),
-        reusable: enabled,
-        status: enabled ? "ACTIVE" as const : "INACTIVE" as const,
-      }]
+      return [squareCardMethod(value, providerCustomerId)]
     })
   }
 
@@ -539,20 +1015,78 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
     }
     const paymentQuery = new URLSearchParams({ ...common, ...(cursor.paymentCursor ? { cursor: cursor.paymentCursor } : {}) })
     const refundQuery = new URLSearchParams({ ...common, ...(cursor.refundCursor ? { cursor: cursor.refundCursor } : {}) })
-    const [paymentResponse, refundResponse] = await Promise.all([
+    const paymentLinkQuery = new URLSearchParams({
+      limit: String(limit),
+      ...(cursor.paymentLinkCursor ? { cursor: cursor.paymentLinkCursor } : {}),
+    })
+    const [paymentResponse, refundResponse, paymentLinkResponse] = await Promise.all([
       squareRequest(this.http, context, "GET", `/v2/payments?${paymentQuery}`),
       squareRequest(this.http, context, "GET", `/v2/refunds?${refundQuery}`),
+      squareRequest(
+        this.http,
+        context,
+        "GET",
+        `/v2/online-checkout/payment-links?${paymentLinkQuery}`
+      ),
     ])
-    const payments = (Array.isArray(paymentResponse.payments) ? paymentResponse.payments : [])
+    const payments: ProviderPaymentResult[] = (Array.isArray(paymentResponse.payments) ? paymentResponse.payments : [])
       .filter(isRecord).map((payment) => squarePaymentResult(context, payment))
     const refunds = (Array.isArray(refundResponse.refunds) ? refundResponse.refunds : [])
       .filter(isRecord).map((refund) => squareRefundResult(context, refund))
+    const paymentLinks = (
+      Array.isArray(paymentLinkResponse.payment_links)
+        ? paymentLinkResponse.payment_links
+        : []
+    ).filter((value): value is Record<string, unknown> => {
+      if (!isRecord(value)) return false
+      const createdAt = safeDate(stringAt(value, "created_at"))
+      return Boolean(
+        createdAt && createdAt >= window.from && createdAt <= window.to
+      )
+    })
+    const orderIds = [...new Set(
+      paymentLinks
+        .map((value) => stringAt(value, "order_id"))
+        .filter((value): value is string => Boolean(value))
+    )]
+    if (orderIds.length > 0) {
+      const orderResponse = await squareRequest(
+        this.http,
+        context,
+        "POST",
+        "/v2/orders/batch-retrieve",
+        {
+          location_id: requireSquareLocationId(context),
+          order_ids: orderIds,
+        }
+      )
+      const orders = new Map(
+        (Array.isArray(orderResponse.orders) ? orderResponse.orders : [])
+          .filter(isRecord)
+          .map((order) => [stringAt(order, "id"), order] as const)
+          .filter((entry): entry is readonly [string, Record<string, unknown>] => Boolean(entry[0]))
+      )
+      for (const paymentLink of paymentLinks) {
+        const orderId = stringAt(paymentLink, "order_id")
+        const order = orderId ? orders.get(orderId) : null
+        if (!order) continue
+        const pending = squarePendingPaymentLinkResult(
+          context,
+          paymentLink,
+          order
+        )
+        if (pending) payments.push(pending)
+      }
+    }
     return {
       payments,
       refunds,
       nextCursor: encodeSquareCursor(
         typeof paymentResponse.cursor === "string" ? paymentResponse.cursor : null,
-        typeof refundResponse.cursor === "string" ? refundResponse.cursor : null
+        typeof refundResponse.cursor === "string" ? refundResponse.cursor : null,
+        typeof paymentLinkResponse.cursor === "string"
+          ? paymentLinkResponse.cursor
+          : null
       ),
     }
   }

@@ -1069,6 +1069,41 @@ export function resolveClassBookingFlowForLocation(args: {
   return override ? mergeLocationOverride(base, override) : base
 }
 
+export function applyClientBookingEligibility(
+  flow: StudioNormalBookingFlow,
+  input: { introEligible: boolean }
+): StudioNormalBookingFlow {
+  if (input.introEligible || !flow.enabledModes.includes("intro")) return flow
+
+  const enabledModes: BookingFlowMode[] = flow.enabledModes.filter(
+    (mode) => mode !== "intro"
+  )
+  if (enabledModes.length === 0) enabledModes.push("single")
+  const defaultMode = enabledModes.includes(flow.defaultSelection.mode)
+    ? flow.defaultSelection.mode
+    : enabledModes.includes("single")
+      ? "single"
+      : enabledModes[0]
+  const selected = resolveBookingFlowOffer(
+    flow,
+    defaultMode,
+    flow.defaultSelection.mode === defaultMode
+      ? flow.defaultSelection.offerId
+      : null
+  )
+
+  return {
+    ...flow,
+    enabledModes,
+    defaultMode,
+    defaultSelection: {
+      mode: defaultMode,
+      offerId: selected?.id || null,
+    },
+    introOffers: [],
+  }
+}
+
 export function sanitizeStudioBookingFlowConfigInput(
   value: unknown,
   options?: { existingValue?: unknown }

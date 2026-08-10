@@ -8,8 +8,10 @@ import { parseProviderCheckoutRequestMetadata } from "@/lib/payments/provider-ch
 import {
   getProviderCheckoutPublicConfiguration,
   getProviderCheckoutRefreshService,
+  getProviderCheckoutService,
 } from "@/lib/payments/provider-platform-runtime"
 import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-service"
+import { createProviderCheckoutEnvelopeFromState } from "@/lib/payments/provider-checkout-service"
 
 type PublicCheckoutStatus =
   | "SUCCEEDED"
@@ -60,7 +62,9 @@ export async function GET(
       purpose: claims.purpose,
     }
 
-    const state = await getProviderCheckoutRefreshService().refresh(checkoutId)
+    const state = await getProviderCheckoutRefreshService().refresh(checkoutId, {
+      completeApprovedPayment: true,
+    })
     if (state.status === "OUTCOME_UNKNOWN") {
       return redirectToClient({
         clientReturnUrl: requestMetadata.clientReturnUrl,
@@ -135,6 +139,86 @@ export async function GET(
             : "CHECKOUT_COMPLETION_FAILED",
       },
       { status: 409 }
+    )
+  }
+}
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ checkoutId: string }> }
+) {
+  try {
+    const { checkoutId } = await params
+    const configuration = getProviderCheckoutPublicConfiguration()
+    const claims = verifyCheckoutAccessToken({
+      token: request.nextUrl.searchParams.get("token"),
+      secret: configuration.checkoutAccessSecret,
+      expectedAction: "COMPLETE",
+    })
+    if (claims.checkoutId !== checkoutId) {
+      return NextResponse.json({ error: "Checkout link is invalid" }, { status: 401 })
+    }
+    const initial = await loadProviderCheckoutOperation(checkoutId)
+    const requestMetadata = parseProviderCheckoutRequestMetadata(
+      initial?.requestMetadata
+    )
+    if (!initial || !requestMetadata || requestMetadata.purpose !== claims.purpose) {
+      return NextResponse.json({ error: "Checkout not found" }, { status: 404 })
+    }
+    const body = await request.json().catch(() => ({}))
+    const providerConfirmationToken =
+      typeof body?.providerConfirmationToken === "string"
+        ? body.providerConfirmationToken
+        : ""
+    if (providerConfirmationToken.length > 16_384) {
+      return NextResponse.json(
+        { error: "The processor confirmation token is invalid" },
+        { status: 400 }
+      )
+    }
+    if (providerConfirmationToken) {
+      const completed = await getProviderCheckoutService().confirmEmbedded({
+        operationId: checkoutId,
+        providerConfirmationToken,
+      })
+      return NextResponse.json(completed)
+    }
+
+    const state = await getProviderCheckoutRefreshService().refresh(checkoutId, {
+      completeApprovedPayment: true,
+    })
+    const checkout = createProviderCheckoutEnvelopeFromState({
+      state,
+      purpose: claims.purpose,
+      checkoutBaseUrl: configuration.checkoutBaseUrl,
+      checkoutAccessSecret: configuration.checkoutAccessSecret,
+      cancelUrl: requestMetadata.clientCancelUrl,
+    })
+    return NextResponse.json({ checkout, paymentId: state.paymentId })
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String(error.code)
+        : "CHECKOUT_COMPLETION_FAILED"
+    const status =
+      code === "CHECKOUT_PAYMENT_DECLINED"
+        ? 402
+        : code === "CHECKOUT_CONTRACT_ERROR"
+          ? 401
+          : code === "CHECKOUT_STATE_INVALID"
+            ? 404
+            : code === "CHECKOUT_BUSY"
+              ? 409
+              : 503
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Payment could not be confirmed safely.",
+        code,
+      },
+      { status }
     )
   }
 }

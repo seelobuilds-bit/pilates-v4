@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
-import { BraintreePaymentProviderAdapter } from "../../src/lib/payments/adapters/braintree"
-import { CheckoutComPaymentProviderAdapter } from "../../src/lib/payments/adapters/checkout-com"
 import { SquarePaymentProviderAdapter } from "../../src/lib/payments/adapters/square"
+import { ProviderHttpError } from "../../src/lib/payments/adapters/http"
 import type { ProviderHttpClient, ProviderHttpResponse } from "../../src/lib/payments/adapters/http"
+import { DefinitiveProviderPaymentFailure } from "../../src/lib/payments/provider-errors"
 import type { ProviderExecutionContext, ProviderPaymentRequest } from "../../src/lib/payments/provider-types"
 
 class JsonResponse implements ProviderHttpResponse {
@@ -58,43 +58,90 @@ async function squareTests() {
     account: {
       ...accountContext("SQUARE").account,
       externalMerchantAccountId: "L_STUDIO_1",
-      publicConfig: { webhookNotificationUrl: "https://current.test/api/webhooks/square/endpoint_1" },
+      publicConfig: {
+        applicationId: "sandbox-sq0idb-currentstudio",
+        merchantCountry: "IE",
+        webhookNotificationUrl: "https://current.test/api/webhooks/square/endpoint_1",
+      },
     },
     credentials: { accessToken: "square_access", webhookSecret: "square_webhook" },
   })
   const payment = {
     id: "sq_payment_1", status: "COMPLETED", amount_money: { amount: 2599, currency: "EUR" },
     location_id: "L_STUDIO_1", customer_id: "customer_1", created_at: "2026-08-01T12:00:00Z",
-    order_id: "order_1",
+    order_id: "order_1", refund_ids: ["refund_1"],
   }
+  let setupReference = ""
   const http: ProviderHttpClient = async (url, init) => {
     calls.push({ url, method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined })
     if (url.includes("/v2/locations/")) return new JsonResponse(200, { location: {
       id: "L_STUDIO_1", status: "ACTIVE", capabilities: ["CREDIT_CARD_PROCESSING"],
       business_name: "Square Studio", country: "IE", currency: "EUR",
     } })
-    if (url.endsWith("/v2/online-checkout/payment-links")) return new JsonResponse(200, { payment_link: {
-      id: "link_1", order_id: "order_1", url: "https://square.link/u/test",
+    if (url.endsWith("/v2/online-checkout/payment-links") && init.method === "POST") return new JsonResponse(200, { payment_link: {
+      id: "link_1", order_id: "order_1", url: "https://sandbox.square.link/u/test",
     } })
+    if (url.endsWith("/v2/orders") && init.method === "POST") return new JsonResponse(200, { order: {
+      id: "order_1",
+      location_id: "L_STUDIO_1",
+      total_money: { amount: 2599, currency: "EUR" },
+      state: "OPEN",
+    } })
+    if (url.includes("/v2/online-checkout/payment-links?") && init.method === "GET") return new JsonResponse(200, {
+      payment_links: [{
+        id: "link_pending",
+        order_id: "order_pending",
+        payment_note: "payment_local_1",
+        url: "https://sandbox.square.link/u/pending",
+        created_at: "2026-08-01T12:05:00Z",
+      }],
+    })
+    if (url.endsWith("/v2/orders/batch-retrieve") && init.method === "POST") return new JsonResponse(200, {
+      orders: [{
+        id: "order_pending",
+        location_id: "L_STUDIO_1",
+        state: "OPEN",
+        total_money: { amount: 2599, currency: "EUR" },
+        tenders: [],
+      }],
+    })
     if (url.endsWith("/v2/orders/order_1")) return new JsonResponse(200, { order: {
       id: "order_1", location_id: "L_STUDIO_1",
       total_money: { amount: 2599, currency: "EUR" },
       tenders: [{ payment_id: "sq_payment_1" }],
     } })
     if (url.endsWith("/v2/payments") && init.method === "POST") return new JsonResponse(200, { payment })
+    if (url.endsWith("/v2/payments/sq_failed")) return new JsonResponse(200, { payment: {
+      ...payment,
+      id: "sq_failed",
+      status: "FAILED",
+      card_details: {
+        errors: [{ code: "CARD_EXPIRED", detail: "The card is expired." }],
+      },
+    } })
     if (url.includes("/v2/payments/sq_payment_1")) return new JsonResponse(200, { payment })
     if (url.endsWith("/v2/refunds") && init.method === "POST") return new JsonResponse(200, { refund: {
       id: "refund_1", payment_id: "sq_payment_1", status: "COMPLETED",
       amount_money: { amount: 500, currency: "EUR" }, created_at: "2026-08-01T13:00:00Z",
+      location_id: "L_STUDIO_1", reason: JSON.parse(init.body || "{}").reason,
     } })
     if (url.endsWith("/v2/refunds/refund_1") && init.method === "GET") return new JsonResponse(200, { refund: {
       id: "refund_1", payment_id: "sq_payment_1", status: "PENDING",
       amount_money: { amount: 500, currency: "EUR" }, created_at: "2026-08-01T13:00:00Z",
-      location_id: "L_STUDIO_1",
+      location_id: "L_STUDIO_1", reason: "[CURRENT_REFUND:refund_attempt_1] Customer request",
     } })
+    if (url.endsWith("/v2/cards") && init.method === "POST") {
+      const body = init.body ? JSON.parse(init.body) : {}
+      setupReference = body.card?.reference_id || ""
+      return new JsonResponse(200, { card: {
+        id: "card_1", customer_id: "customer_1", enabled: true, card_brand: "VISA", last_4: "1111",
+        exp_month: 12, exp_year: 2030, reference_id: setupReference,
+      } })
+    }
     if (url.includes("/v2/cards?")) return new JsonResponse(200, { cards: [{
       id: "card_1", customer_id: "customer_1", enabled: true, card_brand: "VISA", last_4: "1111",
       exp_month: 12, exp_year: 2030,
+      ...(url.includes("reference_id=") ? { reference_id: setupReference } : {}),
     }] })
     if (url.includes("/disable")) return new JsonResponse(200, { card: { id: "card_1", enabled: false } })
     if (url.includes("/v2/customers")) return new JsonResponse(200, { customer: { id: "customer_new", email_address: "member@test.ie" } })
@@ -112,9 +159,96 @@ async function squareTests() {
   const paymentLinkCall = calls.find((call) => call.url.endsWith("/payment-links"))!
   assert.equal(paymentLinkCall.body?.payment_note, "payment_local_1")
   assert.equal((paymentLinkCall.body?.quick_pay as { location_id: string }).location_id, "L_STUDIO_1")
+  const embedded = await adapter.createCheckoutSession(context, {
+    ...request,
+    presentationPreference: "EMBEDDED_WEB",
+  })
+  assert.equal(embedded.presentation.kind, "EMBEDDED_WEB")
+  assert.equal(
+    embedded.presentation.kind === "EMBEDDED_WEB" ? embedded.presentation.sdk : null,
+    "SQUARE"
+  )
+  assert.equal(
+    embedded.presentation.kind === "EMBEDDED_WEB"
+      ? embedded.presentation.providerConfig?.locationId
+      : null,
+    "L_STUDIO_1"
+  )
+  assert.equal(
+    embedded.presentation.kind === "EMBEDDED_WEB"
+      ? embedded.presentation.providerConfig?.merchantCountry
+      : null,
+    "IE"
+  )
+  assert.equal(
+    embedded.presentation.kind === "EMBEDDED_WEB" ? embedded.presentation.fallbackUrl : "unexpected",
+    null,
+    "Square embedded checkout must not reuse a Payment Link-owned order as its fallback"
+  )
+  const embeddedOrderCall = calls.find((call) =>
+    call.url.endsWith("/v2/orders") && call.method === "POST"
+  )!
+  assert.equal((embeddedOrderCall.body?.order as { location_id: string }).location_id, "L_STUDIO_1")
+  assert.equal(
+    ((embeddedOrderCall.body?.order as { line_items: Array<{ base_price_money: { amount: number } }> })
+      .line_items[0].base_price_money.amount),
+    2599
+  )
+  const embeddedPayment = await adapter.completeEmbeddedCheckout(
+    context,
+    embedded.providerPaymentId,
+    "browser_card_nonce_1",
+    { ...request, presentationPreference: "EMBEDDED_WEB" }
+  )
+  assert.equal(embeddedPayment.providerPaymentId, "sq_payment_1")
+  const embeddedPaymentCall = calls.find((call) =>
+    call.url.endsWith("/v2/payments") &&
+    call.method === "POST" &&
+    call.body?.source_id === "browser_card_nonce_1"
+  )!
+  assert.equal(embeddedPaymentCall.body?.order_id, "order_1")
+  assert.equal(embeddedPaymentCall.body?.reference_id, "payment_local_1")
+  assert.equal(embeddedPaymentCall.body?.location_id, "L_STUDIO_1")
+  const walletConfirmation = JSON.stringify({
+    version: 1,
+    sourceId: "browser_wallet_nonce_1",
+    verificationToken: "wallet_verification_1",
+  })
+  await adapter.completeEmbeddedCheckout(
+    context,
+    embedded.providerPaymentId,
+    walletConfirmation,
+    { ...request, presentationPreference: "EMBEDDED_WEB" }
+  )
+  const walletPaymentCall = calls.find((call) =>
+    call.url.endsWith("/v2/payments") &&
+    call.method === "POST" &&
+    call.body?.source_id === "browser_wallet_nonce_1"
+  )!
+  assert.equal(walletPaymentCall.body?.verification_token, "wallet_verification_1")
+  await assert.rejects(
+    () => adapter.completeEmbeddedCheckout(
+      context,
+      embedded.providerPaymentId,
+      JSON.stringify({ version: 1, sourceId: "wallet", unexpected: true }),
+      { ...request, presentationPreference: "EMBEDDED_WEB" }
+    ),
+    /payment token is invalid/
+  )
   const transitioned = await adapter.retrievePayment(context, hosted.providerPaymentId)
   assert.equal(transitioned.providerPaymentId, "sq_payment_1")
   assert.equal(transitioned.rawReference?.orderId, "order_1")
+  const reconciled = await adapter.reconcile(context, {
+    from: new Date("2026-08-01T12:00:00Z"),
+    to: new Date("2026-08-01T12:10:00Z"),
+    limit: 100,
+  })
+  const pendingLink = reconciled.payments.find(
+    (value) => value.providerPaymentId === "sq-order:order_pending"
+  )
+  assert.equal(pendingLink?.status, "REQUIRES_ACTION")
+  assert.equal(pendingLink?.requiresActionUrl, "https://sandbox.square.link/u/pending")
+  assert.equal(pendingLink?.rawReference?.localPaymentId, "payment_local_1")
   await assert.rejects(
     () => adapter.createCheckoutSession(context, { ...request, amountMinor: 0 }),
     /positive integer/
@@ -129,16 +263,63 @@ async function squareTests() {
 
   const charged = await adapter.chargeSavedPaymentMethod(context, request)
   assert.equal(charged.status, "SUCCEEDED")
-  const paymentCall = calls.find((call) => call.url.endsWith("/v2/payments") && call.method === "POST")!
+  const declinedAdapter = new SquarePaymentProviderAdapter(async (url, init) => {
+    if (url.endsWith("/v2/payments") && init.method === "POST") {
+      return new JsonResponse(402, {
+        errors: [{
+          category: "PAYMENT_METHOD_ERROR",
+          code: "INSUFFICIENT_FUNDS",
+          detail: "The card has insufficient funds.",
+        }],
+      })
+    }
+    return new JsonResponse(404, {})
+  })
+  await assert.rejects(
+    () => declinedAdapter.chargeSavedPaymentMethod(context, request),
+    (error: unknown) => {
+      assert.ok(error instanceof DefinitiveProviderPaymentFailure)
+      assert.equal(error.failureCode, "INSUFFICIENT_FUNDS")
+      assert.equal(error.providerRequestId, "request_test")
+      return true
+    }
+  )
+  const ambiguousAdapter = new SquarePaymentProviderAdapter(async () =>
+    new JsonResponse(503, {
+      errors: [{ code: "TEMPORARY_ERROR", detail: "Try again safely with the same key." }],
+    })
+  )
+  await assert.rejects(
+    () => ambiguousAdapter.chargeSavedPaymentMethod(context, request),
+    (error: unknown) => {
+      assert.ok(error instanceof ProviderHttpError)
+      assert.equal(error.status, 503)
+      assert.equal(error.payload?.errors instanceof Array, true)
+      return true
+    }
+  )
+  const failedPayment = await adapter.retrievePayment(context, "sq_failed")
+  assert.equal(failedPayment.status, "FAILED")
+  assert.equal(failedPayment.failureCode, "CARD_EXPIRED")
+  assert.equal(failedPayment.failureMessage, "The card is expired.")
+  const paymentCall = calls.find((call) =>
+    call.url.endsWith("/v2/payments") &&
+    call.method === "POST" &&
+    call.body?.source_id === "method_1"
+  )!
   assert.equal(paymentCall.body?.source_id, "method_1")
   assert.equal(paymentCall.body?.location_id, "L_STUDIO_1")
   assert.ok(paymentCall.headers.Authorization.includes("square_access"))
 
   const refund = await adapter.createRefund(context, {
     localPaymentId: "payment_local_1", providerPaymentId: "sq_payment_1", amountMinor: 500,
-    currency: "EUR", idempotencyKey: "refund:1", metadata: {},
+    currency: "EUR", idempotencyKey: "refund:1", reason: "Customer request",
+    metadata: { refundAttemptId: "refund_attempt_1" },
   })
   assert.equal(refund.status, "SUCCEEDED")
+  assert.equal(refund.rawReference?.refundAttemptId, "refund_attempt_1")
+  const refundCreateCall = calls.find((call) => call.url.endsWith("/v2/refunds") && call.method === "POST")!
+  assert.equal(refundCreateCall.body?.reason, "[CURRENT_REFUND:refund_attempt_1] Customer request")
   const retrievedRefund = await adapter.retrieveRefund(context, {
     providerPaymentId: "sq_payment_1",
     providerRefundId: "refund_1",
@@ -148,6 +329,35 @@ async function squareTests() {
   assert.ok(calls.some((call) =>
     call.method === "GET" && call.url.endsWith("/v2/refunds/refund_1")
   ))
+  const paymentRefunds = await adapter.listPaymentRefunds(context, "sq_payment_1")
+  assert.equal(paymentRefunds.length, 1)
+  assert.equal(paymentRefunds[0]?.rawReference?.refundAttemptId, "refund_attempt_1")
+  let crossLocationRefundWrites = 0
+  const crossLocationRefundAdapter = new SquarePaymentProviderAdapter(async (url, init) => {
+    if (url.endsWith("/v2/payments/sq_payment_other") && init.method === "GET") {
+      return new JsonResponse(200, { payment: {
+        ...payment,
+        id: "sq_payment_other",
+        location_id: "L_OTHER",
+      } })
+    }
+    if (url.endsWith("/v2/refunds") && init.method === "POST") {
+      crossLocationRefundWrites += 1
+    }
+    return new JsonResponse(404, {})
+  })
+  await assert.rejects(
+    () => crossLocationRefundAdapter.createRefund(context, {
+      localPaymentId: "payment_other",
+      providerPaymentId: "sq_payment_other",
+      amountMinor: 500,
+      currency: "EUR",
+      idempotencyKey: "refund:other",
+      metadata: { refundAttemptId: "refund_attempt_other" },
+    }),
+    /different location/
+  )
+  assert.equal(crossLocationRefundWrites, 0, "a cross-location Square refund must fail before the write")
   const otherLocationAdapter = new SquarePaymentProviderAdapter(async (url, init) => {
     if (url.endsWith("/v2/refunds/refund_1") && init.method === "GET") {
       return new JsonResponse(200, { refund: {
@@ -196,6 +406,34 @@ async function squareTests() {
   )
   assert.equal((await adapter.listPaymentMethods(context, "customer_1"))[0].last4, "1111")
 
+  const setupRequest = {
+    localClientId: "client_1",
+    providerCustomerId: "customer_1",
+    currency: "EUR",
+    usage: "RECURRING" as const,
+    returnUrl: "https://current.test/account",
+    idempotencyKey: "setup:square:1",
+    consentVersion: 1,
+    consentTextHash: "a".repeat(64),
+    metadata: { localClientId: "client_1" },
+  }
+  const setup = await adapter.createPaymentMethodSetup(context, setupRequest)
+  assert.equal(setup.presentation?.kind, "EMBEDDED_WEB")
+  assert.equal(setup.presentation?.publicKey, "sandbox-sq0idb-currentstudio")
+  const verifiedSetup = await adapter.completePaymentMethodSetup(
+    context,
+    setup.providerSetupId,
+    "browser_card_nonce_1",
+    setupRequest
+  )
+  assert.equal(verifiedSetup.status, "SUCCEEDED")
+  assert.equal(verifiedSetup.providerMandateId, "card_1")
+  const setupCardCall = calls.find((call) => call.url.endsWith("/v2/cards") && call.method === "POST")!
+  assert.equal(setupCardCall.body?.source_id, "browser_card_nonce_1")
+  assert.equal((setupCardCall.body?.card as { customer_id: string }).customer_id, "customer_1")
+  const recoveredSetup = await adapter.retrievePaymentMethodSetup(context, setup.providerSetupId)
+  assert.equal(recoveredSetup.providerMandateId, "card_1")
+
   const body = JSON.stringify({
     merchant_id: "square_merchant", event_id: "square_event_1", type: "payment.updated",
     created_at: "2026-08-01T12:00:00Z", data: { object: { payment } },
@@ -207,6 +445,22 @@ async function squareTests() {
   })
   assert.equal(events[0].resourceId, "sq_payment_1")
   assert.equal(events[0].payload.orderId, "order_1")
+  const refundWebhookBody = JSON.stringify({
+    merchant_id: "square_merchant", event_id: "square_refund_event_1", type: "refund.updated",
+    created_at: "2026-08-01T13:00:00Z", data: { object: { refund: {
+      id: "refund_1", payment_id: "sq_payment_1", status: "COMPLETED",
+      amount_money: { amount: 500, currency: "EUR" }, location_id: "L_STUDIO_1",
+      reason: "[CURRENT_REFUND:refund_attempt_1] Customer request",
+    } } },
+  })
+  const refundWebhookSignature = createHmac("sha256", "square_webhook")
+    .update(`${notificationUrl}${refundWebhookBody}`).digest("base64")
+  const refundEvents = await adapter.verifyAndNormalizeWebhook(context, {
+    rawBody: refundWebhookBody,
+    headers: { "x-square-hmacsha256-signature": refundWebhookSignature },
+  })
+  assert.equal(refundEvents[0].resourceType, "REFUND")
+  assert.equal(refundEvents[0].payload.refundAttemptId, "refund_attempt_1")
   const mismatchedLocationBody = JSON.stringify({
     merchant_id: "square_merchant", event_id: "square_event_2", type: "payment.updated",
     created_at: "2026-08-01T12:00:00Z",
@@ -234,334 +488,10 @@ async function squareTests() {
   }), /invalid/)
 }
 
-async function braintreeTests() {
-  const calls: Array<{ query: string; variables: Record<string, unknown>; authorization: string }> = []
-  const context = accountContext("PAYPAL_BRAINTREE", {
-    account: {
-      ...accountContext("PAYPAL_BRAINTREE").account,
-      accountScopeId: "merchant_eur",
-      externalMerchantAccountId: "merchant_eur",
-    },
-    credentials: { publicKey: "bt_public", privateKey: "bt_private" },
-  })
-  const transaction = {
-    id: "bt_transaction_1", legacyId: "legacy_bt_1", status: "SETTLED",
-    createdAt: "2026-08-01T12:00:00Z", orderId: "payment_local_1", merchantAccountId: "merchant_eur",
-    amount: { value: "25.99", currencyCode: "EUR" }, customer: { id: "customer_1" },
-    paymentMethod: { id: "method_1" },
-  }
-  const http: ProviderHttpClient = async (_url, init) => {
-    const body = JSON.parse(init.body || "{}") as { query: string; variables: Record<string, unknown> }
-    calls.push({ ...body, authorization: init.headers.Authorization })
-    if (body.query.includes("InspectMerchant")) return new JsonResponse(200, { data: { merchant: {
-      id: "merchant", status: "ACTIVE", companyName: "Braintree Studio", countryName: "Ireland",
-      merchantAccounts: { edges: [{ node: { id: "merchant_eur", status: "ACTIVE", currencyCode: "EUR", dbaName: "Studio" } }] },
-    } } })
-    if (body.query.includes("mutation Charge")) return new JsonResponse(200, { data: { chargePaymentMethod: { transaction } } })
-    if (body.query.includes("mutation Refund")) return new JsonResponse(200, { data: { refundTransaction: { refund: {
-      id: "bt_refund_1", status: "SUBMITTED_FOR_SETTLEMENT", createdAt: "2026-08-01T13:00:00Z",
-      orderId: "current-refund", amount: { value: "5.00", currencyCode: "EUR" },
-      refundedTransaction: { id: "bt_transaction_1", merchantAccountId: "merchant_eur" },
-    } } } })
-    if (body.query.includes("mutation Customer")) return new JsonResponse(200, { data: { createCustomer: { customer: { id: "bt_customer_new", email: "member@test.ie" } } } })
-    if (body.query.includes("CustomerPaymentMethods")) return new JsonResponse(200, { data: { node: {
-      id: "customer_1", paymentMethods: { edges: [{ node: { id: "method_1", usage: "MULTI_USE", details: {
-        __typename: "CreditCardDetails", brandCode: "VISA", last4: "1111", expirationMonth: "12", expirationYear: "2030",
-      } } }] },
-    } } })
-    if (body.query.includes("DeletePaymentMethod")) return new JsonResponse(200, { data: { deletePaymentMethodFromVault: { clientMutationId: "method_1" } } })
-    if (body.query.includes("query Transaction")) return new JsonResponse(200, { data: { node: transaction } })
-    return new JsonResponse(400, { errors: [{ extensions: { errorType: "validation_error" } }] })
-  }
-  const adapter = new BraintreePaymentProviderAdapter(http)
-  assert.equal((await adapter.inspectAccount(context)).chargesEnabled, true)
-  assert.equal(adapter.capabilities.has("HOSTED_CHECKOUT"), false)
-  assert.equal("createCheckoutSession" in adapter, false)
-
-  const charged = await adapter.chargeSavedPaymentMethod(context, request)
-  assert.equal(charged.amountMinor, 2599)
-  const chargeCall = calls.find((call) => call.query.includes("mutation Charge"))!
-  const input = chargeCall.variables.input as { apiRequestKey: string; transaction: { merchantAccountId: string; paymentInitiator: string } }
-  assert.equal(input.apiRequestKey, "current:payment:1")
-  assert.equal(input.transaction.merchantAccountId, "merchant_eur")
-  assert.equal(input.transaction.paymentInitiator, "RECURRING")
-  assert.ok(chargeCall.authorization.startsWith("Basic "))
-
-  const refund = await adapter.createRefund(context, {
-    localPaymentId: "payment_local_1", providerPaymentId: "bt_transaction_1", amountMinor: 500,
-    currency: "EUR", idempotencyKey: "refund:bt:1", metadata: {},
-  })
-  assert.equal(refund.amountMinor, 500)
-  assert.equal(refund.status, "PROCESSING")
-  assert.equal((await adapter.listPaymentMethods(context, "customer_1"))[0].reusable, true)
-
-  const xml = "<notification><kind>subscription_went_past_due</kind><timestamp>2026-08-01T12:00:00Z</timestamp><subscription><id>sub_1</id><merchant-account-id>merchant_eur</merchant-account-id><status>Past Due</status></subscription></notification>"
-  const payload = Buffer.from(xml).toString("base64")
-  const digest = createHmac("sha1", "bt_private").update(payload).digest("hex")
-  const webhookBody = new URLSearchParams({ bt_signature: `bt_public|${digest}`, bt_payload: payload }).toString()
-  const events = await adapter.verifyAndNormalizeWebhook(context, { rawBody: webhookBody, headers: {} })
-  assert.equal(events[0].resourceType, "SUBSCRIPTION")
-  assert.equal(events[0].resourceId, "sub_1")
-  const disputeXml = "<notification><kind>dispute_won</kind><timestamp>2026-08-02T12:00:00Z</timestamp><dispute><id>dispute_1</id><merchant-account-id>merchant_eur</merchant-account-id><status>Won</status></dispute><transaction><id>bt_transaction_1</id><merchant-account-id>merchant_eur</merchant-account-id><status>SETTLED</status></transaction></notification>"
-  const disputePayload = Buffer.from(disputeXml).toString("base64")
-  const disputeDigest = createHmac("sha1", "bt_private")
-    .update(disputePayload).digest("hex")
-  const disputeEvents = await adapter.verifyAndNormalizeWebhook(context, {
-    rawBody: new URLSearchParams({
-      bt_signature: `bt_public|${disputeDigest}`,
-      bt_payload: disputePayload,
-    }).toString(),
-    headers: {},
-  })
-  assert.equal(disputeEvents[0].resourceType, "DISPUTE")
-  assert.equal(disputeEvents[0].resourceId, "dispute_1")
-  assert.equal(disputeEvents[0].normalizedStatus, "Won")
-  assert.equal(disputeEvents[0].payload.transactionId, "bt_transaction_1")
-  const otherXml = xml.replace("merchant_eur", "merchant_other")
-  const otherPayload = Buffer.from(otherXml).toString("base64")
-  const otherDigest = createHmac("sha1", "bt_private").update(otherPayload).digest("hex")
-  await assert.rejects(() => adapter.verifyAndNormalizeWebhook(context, {
-    rawBody: new URLSearchParams({
-      bt_signature: `bt_public|${otherDigest}`,
-      bt_payload: otherPayload,
-    }).toString(),
-    headers: {},
-  }), /different merchant account/)
-  const unboundXml = xml.replace("<merchant-account-id>merchant_eur</merchant-account-id>", "")
-  const unboundPayload = Buffer.from(unboundXml).toString("base64")
-  const unboundDigest = createHmac("sha1", "bt_private").update(unboundPayload).digest("hex")
-  const unbound = await adapter.verifyAndNormalizeWebhook(context, {
-    rawBody: new URLSearchParams({
-      bt_signature: `bt_public|${unboundDigest}`,
-      bt_payload: unboundPayload,
-    }).toString(),
-    headers: {},
-  })
-  assert.equal(unbound[0].resourceType, "UNKNOWN")
-  assert.equal(unbound[0].resourceId, null)
-
-  const oauthCalls: string[] = []
-  const oauthAdapter = new BraintreePaymentProviderAdapter(async (_url, init) => {
-    oauthCalls.push(init.body || "")
-    return new JsonResponse(500, {})
-  })
-  await assert.rejects(
-    () =>
-      oauthAdapter.inspectAccount({
-        ...context,
-        account: { ...context.account, connectionType: "OAUTH" },
-        credentials: { accessToken: "unsupported_braintree_oauth_token" },
-      }),
-    /OAuth credentials are not supported/
-  )
-  assert.equal(oauthCalls.length, 0, "Braintree OAuth must fail before a provider request")
-
-  const mismatchedLocalScopeCalls: string[] = []
-  const mismatchedLocalScopeAdapter = new BraintreePaymentProviderAdapter(
-    async (_url, init) => {
-      mismatchedLocalScopeCalls.push(init.body || "")
-      return new JsonResponse(500, {})
-    }
-  )
-  await assert.rejects(
-    () =>
-      mismatchedLocalScopeAdapter.retrievePayment(
-        {
-          ...context,
-          account: { ...context.account, accountScopeId: "merchant_other" },
-        },
-        "bt_transaction_1"
-      ),
-    /merchant account and account scope do not match/
-  )
-  assert.equal(
-    mismatchedLocalScopeCalls.length,
-    0,
-    "an inconsistent local Braintree scope must fail before a provider request"
-  )
-
-  const crossMerchantQueries: string[] = []
-  const crossMerchantTransaction = {
-    ...transaction,
-    status: "AUTHORIZED",
-    merchantAccountId: "merchant_other",
-  }
-  const crossMerchantAdapter = new BraintreePaymentProviderAdapter(
-    async (_url, init) => {
-      const body = JSON.parse(init.body || "{}") as { query: string }
-      crossMerchantQueries.push(body.query)
-      if (body.query.includes("query Transaction")) {
-        return new JsonResponse(200, { data: { node: crossMerchantTransaction } })
-      }
-      return new JsonResponse(200, { data: {} })
-    }
-  )
-  await assert.rejects(
-    () => crossMerchantAdapter.retrievePayment(context, "bt_transaction_1"),
-    /different merchant account/
-  )
-  await assert.rejects(
-    () => crossMerchantAdapter.capturePayment(context, "bt_transaction_1", null, "capture:1"),
-    /different merchant account/
-  )
-  await assert.rejects(
-    () => crossMerchantAdapter.cancelPayment(context, "bt_transaction_1", "void:1"),
-    /different merchant account/
-  )
-  await assert.rejects(
-    () =>
-      crossMerchantAdapter.createRefund(context, {
-        localPaymentId: "payment_local_1",
-        providerPaymentId: "bt_transaction_1",
-        amountMinor: 500,
-        currency: "EUR",
-        idempotencyKey: "refund:cross-merchant",
-        metadata: {},
-      }),
-    /different merchant account/
-  )
-  assert.equal(
-    crossMerchantQueries.some((query) => query.includes("mutation")),
-    false,
-    "capture, void, and refund must refuse a cross-merchant transaction before mutation"
-  )
-
-  const postMutationQueries: string[] = []
-  const authorizedTransaction = { ...transaction, status: "AUTHORIZED" }
-  const postMutationAdapter = new BraintreePaymentProviderAdapter(async (_url, init) => {
-    const body = JSON.parse(init.body || "{}") as { query: string }
-    postMutationQueries.push(body.query)
-    if (body.query.includes("query Transaction")) {
-      return new JsonResponse(200, { data: { node: authorizedTransaction } })
-    }
-    if (body.query.includes("mutation Capture")) {
-      return new JsonResponse(200, {
-        data: { captureTransaction: { transaction: crossMerchantTransaction } },
-      })
-    }
-    return new JsonResponse(200, { data: {} })
-  })
-  await assert.rejects(
-    () => postMutationAdapter.capturePayment(context, "bt_transaction_1", null, "capture:2"),
-    /different merchant account/,
-    "a mismatched mutation response must never be stamped with the configured local scope"
-  )
-  assert.equal(postMutationQueries.some((query) => query.includes("mutation Capture")), true)
-}
-
-async function checkoutTests() {
-  const calls: Array<{ url: string; method: string; headers: Record<string, string>; body?: Record<string, unknown> }> = []
-  const context = accountContext("CHECKOUT_COM", {
-    account: {
-      ...accountContext("CHECKOUT_COM").account,
-      externalMerchantAccountId: "pc_abcdefghijklmnopqrstuvwxyz",
-      publicConfig: { merchantCountry: "IE" },
-    },
-    credentials: { secretKey: "sk_sbox_test", webhookSecret: "cko_webhook" },
-  })
-  const payment = {
-    id: "pay_abcdefghijklmnopqrstuvwxyz", action_id: "act_1", status: "Captured", approved: true,
-    amount: 2599, currency: "EUR", processed_on: "2026-08-01T12:00:00Z", reference: "payment_local_1",
-    processing_channel_id: "pc_abcdefghijklmnopqrstuvwxyz", customer: { id: "customer_1" }, source: { id: "method_1" },
-  }
-  const http: ProviderHttpClient = async (url, init) => {
-    calls.push({ url, method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined })
-    if (url.includes("/payments?reference=current_account_validation")) return new JsonResponse(200, { data: [] })
-    if (url.endsWith("/hosted-payments") && init.method === "POST") return new JsonResponse(201, {
-      id: "hpp_abcdefghijkl", _links: { redirect: { href: "https://pay.checkout.com/hpp_abcdefghijkl" } },
-    })
-    if (url.endsWith("/payments") && init.method === "POST") return new JsonResponse(201, payment)
-    if (url.includes("/refunds") && init.method === "POST") return new JsonResponse(202, { action_id: "act_refund_1" })
-    if (url.endsWith("/customers") && init.method === "POST") return new JsonResponse(201, { id: "customer_new", email: "member@test.ie" })
-    if (url.includes("/customers/customer_1")) return new JsonResponse(200, { instruments: [{
-      id: "method_1", type: "card", scheme: "VISA", last4: "1111", expiry_month: 12, expiry_year: 2030,
-    }] })
-    if (url.includes("/instruments/")) return new JsonResponse(204, undefined)
-    if (url.includes("/payments/pay_")) return new JsonResponse(200, payment)
-    return new JsonResponse(404, {})
-  }
-  const adapter = new CheckoutComPaymentProviderAdapter(http)
-  assert.equal((await adapter.inspectAccount(context)).merchantId, "pc_abcdefghijklmnopqrstuvwxyz")
-  assert.equal("hostedCheckoutCanSavePaymentMethod" in adapter, false)
-
-  const hosted = await adapter.createCheckoutSession(context, request)
-  assert.equal(hosted.presentation.kind, "HOSTED_REDIRECT")
-  const hostedCall = calls.find((call) => call.url.endsWith("/hosted-payments"))!
-  assert.equal((hostedCall.body?.billing as { address: { country: string } }).address.country, "IE")
-  assert.equal(hostedCall.body?.processing_channel_id, "pc_abcdefghijklmnopqrstuvwxyz")
-  assert.equal(hostedCall.headers["Cko-Idempotency-Key"], "current:payment:1")
-  assert.equal(hostedCall.body?.customer, undefined)
-  assert.deepEqual(hostedCall.body?.payment_method_configuration, {
-    card: { store_payment_details: "disabled" },
-  })
-  await assert.rejects(
-    () => adapter.createCheckoutSession(context, { ...request, savePaymentMethod: true }),
-    /cannot establish a verified reusable payment method/
-  )
-
-  const charged = await adapter.chargeSavedPaymentMethod(context, request)
-  assert.equal(charged.status, "SUCCEEDED")
-  const chargeCall = calls.find((call) => call.url.endsWith("/payments") && call.method === "POST")!
-  assert.equal(chargeCall.body?.merchant_initiated, true)
-  assert.equal(chargeCall.body?.previous_payment_id, "initial_payment_1")
-  assert.equal(chargeCall.body?.payment_type, "Recurring")
-
-  const refund = await adapter.createRefund(context, {
-    localPaymentId: "payment_local_1", providerPaymentId: "pay_abcdefghijklmnopqrstuvwxyz",
-    amountMinor: 500, currency: "EUR", idempotencyKey: "cko_refund_1", metadata: {},
-  })
-  assert.equal(refund.status, "PROCESSING")
-  assert.equal(refund.providerRefundId, "act_refund_1")
-  assert.equal((await adapter.listPaymentMethods(context, "customer_1"))[0].brand, "visa")
-
-  const body = JSON.stringify({ id: "evt_cko_1", type: "payment_captured", created_on: "2026-08-01T12:00:00Z", data: payment })
-  const signature = createHmac("sha256", "cko_webhook").update(body).digest("hex")
-  const events = await adapter.verifyAndNormalizeWebhook(context, { rawBody: body, headers: { "cko-signature": signature } })
-  assert.equal(events[0].resourceType, "PAYMENT")
-  assert.equal(events[0].resourceId, "pay_abcdefghijklmnopqrstuvwxyz")
-  const refundBody = JSON.stringify({
-    id: "evt_cko_refund_1", type: "payment_refunded", created_on: "2026-08-01T13:00:00Z",
-    data: { ...payment, action_id: "act_refund_1", amount: 500 },
-  })
-  const refundSignature = createHmac("sha256", "cko_webhook").update(refundBody).digest("hex")
-  const refundEvents = await adapter.verifyAndNormalizeWebhook(context, {
-    rawBody: refundBody,
-    headers: { "cko-signature": refundSignature },
-  })
-  assert.equal(refundEvents[0].resourceType, "REFUND")
-  assert.equal(refundEvents[0].resourceId, "act_refund_1")
-  assert.equal(refundEvents[0].normalizedStatus, "SUCCEEDED")
-  assert.equal(refundEvents[0].payload.providerPaymentId, "pay_abcdefghijklmnopqrstuvwxyz")
-  const missingChannelBody = JSON.stringify({
-    id: "evt_cko_2", type: "payment_captured", data: {
-      ...payment, processing_channel_id: undefined,
-    },
-  })
-  const missingChannelSignature = createHmac("sha256", "cko_webhook")
-    .update(missingChannelBody).digest("hex")
-  await assert.rejects(() => adapter.verifyAndNormalizeWebhook(context, {
-    rawBody: missingChannelBody, headers: { "cko-signature": missingChannelSignature },
-  }), /missing its processing channel/)
-  const otherChannelBody = JSON.stringify({
-    id: "evt_cko_3", type: "payment_captured", data: {
-      ...payment, processing_channel_id: "pc_otherabcdefghijklmnopqrstuv",
-    },
-  })
-  const otherChannelSignature = createHmac("sha256", "cko_webhook")
-    .update(otherChannelBody).digest("hex")
-  await assert.rejects(() => adapter.verifyAndNormalizeWebhook(context, {
-    rawBody: otherChannelBody, headers: { "cko-signature": otherChannelSignature },
-  }), /different processing channel/)
-  await assert.rejects(() => adapter.verifyAndNormalizeWebhook(context, {
-    rawBody: body, headers: { "cko-signature": "0".repeat(64) },
-  }), /invalid/)
-}
 
 async function main() {
   await squareTests()
-  await braintreeTests()
-  await checkoutTests()
-  console.log("Square, Braintree, and Checkout.com provider adapter logic passed")
+  console.log("Square payment provider adapter logic passed")
 }
 
 void main()

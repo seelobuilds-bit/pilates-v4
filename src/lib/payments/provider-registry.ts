@@ -20,19 +20,40 @@ export type ProviderCatalogEntry = {
 }
 
 export const PAYMENT_PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
-  { provider: "STRIPE", displayName: "Stripe", credentialMode: "OAUTH_OR_API_KEY", studioOwnedAccountsOnly: true, hostedCheckoutFallback: true },
-  { provider: "RYFT", displayName: "Ryft", credentialMode: "API_KEY", studioOwnedAccountsOnly: true, hostedCheckoutFallback: false },
+  { provider: "STRIPE", displayName: "Stripe", credentialMode: "API_KEY", studioOwnedAccountsOnly: true, hostedCheckoutFallback: true },
   { provider: "REVOLUT", displayName: "Revolut Merchant", credentialMode: "API_KEY", studioOwnedAccountsOnly: true, hostedCheckoutFallback: true },
-  { provider: "MOLLIE", displayName: "Mollie", credentialMode: "OAUTH_OR_API_KEY", studioOwnedAccountsOnly: true, hostedCheckoutFallback: true },
+  { provider: "MOLLIE", displayName: "Mollie", credentialMode: "API_KEY", studioOwnedAccountsOnly: true, hostedCheckoutFallback: true },
   { provider: "SQUARE", displayName: "Square", credentialMode: "OAUTH", studioOwnedAccountsOnly: true, hostedCheckoutFallback: true },
-  { provider: "PAYPAL_BRAINTREE", displayName: "PayPal / Braintree", credentialMode: "KEY_PAIR", studioOwnedAccountsOnly: true, hostedCheckoutFallback: false },
-  { provider: "CHECKOUT_COM", displayName: "Checkout.com", credentialMode: "API_KEY", studioOwnedAccountsOnly: true, hostedCheckoutFallback: true },
-  { provider: "ADYEN", displayName: "Adyen", credentialMode: "API_KEY", studioOwnedAccountsOnly: true, hostedCheckoutFallback: false },
-  { provider: "WORLDPAY", displayName: "Worldpay", credentialMode: "BASIC", studioOwnedAccountsOnly: true, hostedCheckoutFallback: false },
+  { provider: "PAYPAL", displayName: "PayPal", credentialMode: "KEY_PAIR", studioOwnedAccountsOnly: true, hostedCheckoutFallback: true },
+  // A studio-owned SumUp API key supports merchant-direct payments, refunds,
+  // customers and payment instruments. OAuth remains available for delegated
+  // multi-merchant onboarding; client-credentials tokens are not accepted.
   { provider: "SUMUP", displayName: "SumUp", credentialMode: "OAUTH_OR_API_KEY", studioOwnedAccountsOnly: true, hostedCheckoutFallback: true },
 ] as const
 
 const catalogByProvider = new Map(PAYMENT_PROVIDER_CATALOG.map((entry) => [entry.provider, entry]))
+
+export function paymentProviderCatalogAcceptsAuthScheme(
+  providerValue: unknown,
+  authSchemeValue: unknown
+) {
+  const provider = parsePaymentProvider(providerValue)
+  const entry = catalogByProvider.get(provider)
+  if (!entry || typeof authSchemeValue !== "string") return false
+  const authScheme = authSchemeValue.trim().toUpperCase()
+  switch (entry.credentialMode) {
+    case "API_KEY":
+      return authScheme === "API_KEY"
+    case "OAUTH":
+      return authScheme === "OAUTH2"
+    case "KEY_PAIR":
+      return authScheme === "KEY_PAIR"
+    case "BASIC":
+      return authScheme === "BASIC"
+    case "OAUTH_OR_API_KEY":
+      return authScheme === "OAUTH2" || authScheme === "API_KEY"
+  }
+}
 
 export function getProviderCatalogEntry(providerValue: unknown): ProviderCatalogEntry {
   const provider = parsePaymentProvider(providerValue)

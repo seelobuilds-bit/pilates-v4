@@ -132,6 +132,56 @@ assert.equal(
   "Stripe documents transaction_not_allowed as a hard decline"
 )
 
+for (const providerHardDecline of [
+  "CARD_EXPIRED",
+  "invalid_card_number",
+  "transaction_not_allowed_for_cardholder",
+  "INVALID_MANDATE",
+] as const) {
+  assert.equal(
+    classifyMembershipPaymentFailure({ declineCode: providerHardDecline }).bucket,
+    "PERMANENT",
+    `${providerHardDecline} must not enter the automatic retry schedule`
+  )
+}
+for (const providerSoftDecline of [
+  "do_not_honour",
+  "refused_by_issuer",
+  "technical_error",
+] as const) {
+  assert.equal(
+    classifyMembershipPaymentFailure({ declineCode: providerSoftDecline }).bucket,
+    "SOFT",
+    `${providerSoftDecline} should use the capped retry schedule`
+  )
+}
+assert.equal(
+  classifyMembershipPaymentFailure({ declineCode: "possible_fraud" }).bucket,
+  "BLOCKED",
+  "a provider fraud decline must require manual review"
+)
+for (const providerAccountFailure of [
+  "AUTHENTICATION_FAILURE",
+  "NOT_AUTHORIZED",
+  "CARD_PROCESSING_NOT_ENABLED",
+  "PROVIDER_REQUEST_REJECTED",
+] as const) {
+  const classification = classifyMembershipPaymentFailure({
+    declineCode: providerAccountFailure,
+  })
+  assert.equal(classification.bucket, "BLOCKED")
+  assert.equal(classification.decision, "MANUAL_REVIEW_REQUIRED")
+}
+assert.equal(
+  classifyMembershipPaymentFailure({ declineCode: "PAYMENT_DENIED" }).bucket,
+  "SOFT",
+  "PayPal's generic payment denial should use only the capped retry schedule"
+)
+assert.equal(
+  classifyMembershipPaymentFailure({ declineCode: "PAYER_ACTION_REQUIRED" }).decision,
+  "AUTHENTICATION_REQUIRED"
+)
+
 const root = process.cwd()
 const schedulerSource = readFileSync(join(root, "src/lib/client-booking-plans.ts"), "utf8")
 const webhookSource = readFileSync(join(root, "src/app/api/webhooks/stripe/route.ts"), "utf8")

@@ -5,6 +5,10 @@ import { join } from "node:path"
 const root = process.cwd()
 const schema = readFileSync(join(root, "prisma/schema.prisma"), "utf8")
 const sql = readFileSync(join(root, "prisma/sql/add_provider_agnostic_payments.sql"), "utf8")
+const providerNeutralMarkerSql = readFileSync(
+  join(root, "prisma/sql/allow_provider_neutral_stripe_processor_markers.sql"),
+  "utf8"
+)
 
 const providers = [
   "STRIPE",
@@ -12,6 +16,7 @@ const providers = [
   "REVOLUT",
   "MOLLIE",
   "SQUARE",
+  "PAYPAL",
   "PAYPAL_BRAINTREE",
   "CHECKOUT_COM",
   "ADYEN",
@@ -20,6 +25,23 @@ const providers = [
 ] as const
 
 const providerNeutralPaymentOrigins = ["CREDIT_PURCHASE", "MEMBERSHIP", "VAULT", "MANUAL"] as const
+
+for (const tableName of ["ClientBookingPlan", "VaultSubscriber", "PaymentRefund"]) {
+  assert.match(
+    sql,
+    new RegExp(
+      `${tableName}_stripeProcessor_check[\\s\\S]*?CHECK \\(\"stripeProcessor\" IN \\('PRIMARY', 'BACKUP', 'PROVIDER_NEUTRAL'\\)\\) NOT VALID`
+    ),
+    `${tableName} must allow the provider-neutral authority marker before new settlements write it`
+  )
+  assert.match(
+    providerNeutralMarkerSql,
+    new RegExp(
+      `${tableName}_stripeProcessor_check[\\s\\S]*?CHECK \\(\"stripeProcessor\" IN \\('PRIMARY', 'BACKUP', 'PROVIDER_NEUTRAL'\\)\\) NOT VALID[\\s\\S]*?VALIDATE CONSTRAINT \"${tableName}_stripeProcessor_check\"`
+    ),
+    `${tableName} must have an incremental, validated provider-neutral compatibility migration`
+  )
+}
 
 const enumNames = [
   "PaymentProvider",
@@ -53,8 +75,9 @@ const modelColumns: Record<string, string[]> = {
   ],
   PaymentProviderCredentialVersion: [
     "id", "version", "authScheme", "credentialRef", "publicConfig", "status", "validFrom",
-    "expiresAt", "revokedAt", "lastValidatedAt", "createdByUserId", "createdAt", "updatedAt",
-    "providerAccountId",
+    "expiresAt", "revokedAt", "lastValidatedAt", "oauthRefreshLeaseOwner",
+    "oauthRefreshLeaseExpiresAt", "oauthRefreshedAt", "oauthRefreshFailedAt",
+    "oauthRefreshFailureCode", "createdByUserId", "createdAt", "updatedAt", "providerAccountId",
   ],
   PaymentProviderAccountCapability: [
     "id", "capability", "status", "verifiedAt", "details", "createdAt", "updatedAt",

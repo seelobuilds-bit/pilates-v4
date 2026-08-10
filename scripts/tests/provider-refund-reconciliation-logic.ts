@@ -173,6 +173,43 @@ assert.equal(
   "MATCH",
   "the first signed webhook can pin an ambiguous refund by exact local metadata"
 )
+const paypalWebhookReferences = extractProviderRefundExactReferences({
+  refundAttemptId: "paypal_refund_attempt_1",
+  refundIdempotencyKey: "paypal-refund-idempotency-1",
+  amountMinor: 2500,
+  currency: "EUR",
+})
+assert.equal(
+  matchProviderRefundWebhookAttempt(
+    [{
+      refundAttemptId: "paypal_refund_attempt_1",
+      provider: "PAYPAL",
+      providerRefundId: null,
+      idempotencyKey: "paypal-refund-idempotency-1",
+      operationIdempotencyKey: "paypal-refund-idempotency-1",
+    }],
+    {
+      providerRefundId: "paypal_refund_1",
+      references: paypalWebhookReferences,
+    }
+  ).kind,
+  "MATCH",
+  "a signed PayPal webhook must recover an exact reserved refund even when its API response was lost"
+)
+assert.doesNotThrow(() =>
+  assertProviderRefundWebhookPayloadIdentity(
+    {
+      refundAttemptId: "paypal_refund_attempt_1",
+      amountMinor: 2500,
+      currency: "EUR",
+    },
+    {
+      amountMinor: 2500,
+      currency: "eur",
+      providerPaymentId: "paypal_order_1",
+    }
+  )
+)
 assert.equal(
   matchProviderRefundWebhookAttempt(
     webhookCandidates.map((entry) => ({
@@ -231,6 +268,11 @@ assert.match(
   "both unknown writes and accepted asynchronous refunds must be polled"
 )
 assert.match(workerSource, /credentialVersionId: input\.row\.credentialVersionId/)
+assert.match(
+  workerSource,
+  /refundId\?: string[\s\S]*loadCandidates\(remaining, now, refundId\)/,
+  "support reconciliation must be able to target one exact refund without draining unrelated work"
+)
 assert.match(workerSource, /matchProviderReconciliationRefund/)
 assert.match(workerSource, /PROVIDER_REFUND_RECONCILIATION_NO_EXACT_MATCH/)
 assert.match(workerSource, /readProviderRefundReconciliationResults/)
@@ -249,6 +291,13 @@ assert.match(refundServiceSource, /operation\.status === "OUTCOME_UNKNOWN"/)
 assert.match(refundServiceSource, /matchProviderRefundWebhookAttempt/)
 assert.match(webhookWorkerSource, /payload: event\.payload/)
 assert.match(cronSource, /processProviderRefundReconciliation/)
+assert.match(cronSource, /getAll\("refundId"\)/)
+assert.match(
+  cronSource,
+  /requestedRefundIds\.length > 0[\s\S]*limit: 1[\s\S]*refundId: requestedRefundIds\[0\][\s\S]*targeted: true/,
+  "an exact refund recovery must not continue into the broad provider backlog"
+)
+assert.match(cronSource, /Math\.min\(2, requestedReconciliation\)/)
 
 const readContext: ProviderExecutionContext = {
   account: {
@@ -312,6 +361,8 @@ async function readStrategyTests() {
     context: readContext,
     providerPaymentId: candidate.providerPaymentId,
     providerRefundId: "provider_refund_1",
+    refundAttemptId: candidate.refundAttemptId,
+    idempotencyKey: candidate.idempotencyKey,
     from: new Date("2026-08-01T00:00:00.000Z"),
     to: new Date("2026-08-02T00:00:00.000Z"),
   })
@@ -330,6 +381,8 @@ async function readStrategyTests() {
     context: readContext,
     providerPaymentId: candidate.providerPaymentId,
     providerRefundId: "provider_refund_1",
+    refundAttemptId: candidate.refundAttemptId,
+    idempotencyKey: candidate.idempotencyKey,
     from: new Date("2026-08-01T00:00:00.000Z"),
     to: new Date("2026-08-02T00:00:00.000Z"),
   })
@@ -357,6 +410,8 @@ async function readStrategyTests() {
       context: readContext,
       providerPaymentId: candidate.providerPaymentId,
       providerRefundId: "provider_refund_1",
+      refundAttemptId: candidate.refundAttemptId,
+      idempotencyKey: candidate.idempotencyKey,
       from: new Date("2026-08-01T00:00:00.000Z"),
       to: new Date("2026-08-02T00:00:00.000Z"),
     }),
@@ -364,6 +419,35 @@ async function readStrategyTests() {
   )
   assert.equal(listingCalls, 0, "an exact-read failure must not be hidden by a broad feed")
   assert.equal(createCalls, 0, "a read failure must never invoke createRefund")
+
+  let paymentReadCalls = 0
+  const paymentAdapter: PaymentProviderAdapter = {
+    ...exactAdapter,
+    async listPaymentRefunds(_context, providerPaymentId, identity) {
+      paymentReadCalls += 1
+      assert.equal(providerPaymentId, candidate.providerPaymentId)
+      assert.equal(identity?.refundAttemptId, candidate.refundAttemptId)
+      assert.equal(identity?.idempotencyKey, candidate.idempotencyKey)
+      return [result({
+        rawReference: { refundAttemptId: candidate.refundAttemptId },
+      })]
+    },
+  }
+  const paymentListed = await readProviderRefundReconciliationResults({
+    adapter: paymentAdapter,
+    context: readContext,
+    providerPaymentId: candidate.providerPaymentId,
+    providerRefundId: null,
+    refundAttemptId: candidate.refundAttemptId,
+    idempotencyKey: candidate.idempotencyKey,
+    from: new Date("2026-08-01T00:00:00.000Z"),
+    to: new Date("2026-08-02T00:00:00.000Z"),
+  })
+  assert.equal(paymentListed.strategy, "PAYMENT")
+  assert.equal(paymentReadCalls, 1)
+  assert.equal(listingCalls, 0, "an exact-payment read must be preferred over a broad provider feed")
+  assert.equal(matchProviderReconciliationRefund(candidate, paymentListed.results).kind, "MATCH")
+  assert.equal(createCalls, 0)
 
   const listingAdapter: PaymentProviderAdapter = {
     ...exactAdapter,
@@ -384,6 +468,8 @@ async function readStrategyTests() {
     context: readContext,
     providerPaymentId: candidate.providerPaymentId,
     providerRefundId: null,
+    refundAttemptId: candidate.refundAttemptId,
+    idempotencyKey: candidate.idempotencyKey,
     from: new Date("2026-08-01T00:00:00.000Z"),
     to: new Date("2026-08-02T00:00:00.000Z"),
   })

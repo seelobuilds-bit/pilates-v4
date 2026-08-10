@@ -29,6 +29,7 @@ import {
 import { normalizePaymentCurrency } from "./provider-types"
 import { providerPackZeroCreditSwitchEvidence } from "./provider-switch-safety"
 import { boundedRecurringBillingProviderCallBudget } from "./recurring-billing-provider-call-budget"
+import { isBackupStripeRequestedForStudio } from "../stripe-payment-processor"
 import {
   PROVIDER_SETTLEMENT_RETRY_REQUIRED,
   markProviderSettlementRetryRequired,
@@ -267,6 +268,7 @@ async function claimProviderNeutralPackRefill(
           select: {
             id: true,
             subdomain: true,
+            backupStripeEnabled: true,
             locationScopedCreditsEnabled: true,
           },
         },
@@ -325,6 +327,12 @@ async function claimProviderNeutralPackRefill(
       plan.stripeProcessor !== "PROVIDER_NEUTRAL"
     ) {
       return { kind: "SKIPPED" as const, reason: "plan_not_eligible" as const }
+    }
+    if (isBackupStripeRequestedForStudio(plan.studio)) {
+      return {
+        kind: "SKIPPED" as const,
+        reason: "emergency_backup_active" as const,
+      }
     }
     if (plan.providerBillingAgreements.length !== 1) {
       return {
@@ -1663,6 +1671,12 @@ export async function triggerProviderNeutralPackAutoRenew(
     charged.errorCode === PACK_IDENTITY_CHANGED_BEFORE_PROVIDER_WRITE
   ) {
     return { renewed: false, reason: "manual_review" as const }
+  }
+  if (charged.status === "IN_PROGRESS") {
+    // Another caller owns the live operation lease and may already be between
+    // the durable claim and the provider response. Never pause the agreement
+    // or stop the plan underneath that legitimate provider write.
+    return { renewed: false, reason: "provider_outcome_unknown" as const }
   }
   if (charged.status === "SUCCEEDED") {
     try {

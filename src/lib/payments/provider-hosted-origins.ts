@@ -22,6 +22,39 @@ const BUILT_IN_HOSTED_ORIGINS: HostedOriginConfiguration = {
     SANDBOX: ["https://checkout.stripe.com"],
     LIVE: ["https://checkout.stripe.com"],
   },
+  PAYPAL: {
+    SANDBOX: ["https://www.sandbox.paypal.com"],
+    LIVE: ["https://www.paypal.com"],
+  },
+  MOLLIE: {
+    SANDBOX: ["https://www.mollie.com"],
+    LIVE: ["https://www.mollie.com"],
+  },
+  REVOLUT: {
+    // Revolut's sandbox Merchant API returns checkout_url values on the
+    // sandbox-specific host. Keep the live host accepted as well because old
+    // sandbox orders and provider rollouts can still return it.
+    SANDBOX: [
+      "https://sandbox-checkout.revolut.com",
+      "https://checkout.revolut.com",
+    ],
+    LIVE: ["https://checkout.revolut.com"],
+  },
+  SQUARE: {
+    // Square returns sandbox payment links on a different origin from live
+    // links. Keep that origin sandbox-only so a live route can never redirect
+    // a buyer into Square's test environment.
+    SANDBOX: [
+      "https://sandbox.square.link",
+      "https://square.link",
+      "https://checkout.square.site",
+    ],
+    LIVE: ["https://square.link", "https://checkout.square.site"],
+  },
+  SUMUP: {
+    SANDBOX: ["https://checkout.sumup.com"],
+    LIVE: ["https://checkout.sumup.com"],
+  },
 }
 
 function canonicalOrigin(value: unknown) {

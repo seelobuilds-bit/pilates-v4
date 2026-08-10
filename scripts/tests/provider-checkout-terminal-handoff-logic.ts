@@ -182,6 +182,10 @@ async function main() {
     join(root, "src/lib/payments/provider-reconciliation-worker.ts"),
     "utf8"
   )
+  const settlementRetry = readFileSync(
+    join(root, "src/lib/payments/provider-settlement-retry.ts"),
+    "utf8"
+  )
   const statusRoute = readFileSync(
     join(root, "src/app/api/payments/checkouts/[checkoutId]/status/route.ts"),
     "utf8"
@@ -235,6 +239,16 @@ async function main() {
     reconciliation,
     /lastErrorCode: PROVIDER_SETTLEMENT_RETRY_REQUIRED/,
     "reconciliation must select exact terminal settlement markers"
+  )
+  assert.match(
+    settlementRetry,
+    /paymentOperationAttempt\.updateMany[\s\S]*failureMessage: providerFailureMessage/,
+    "clearing the local-settlement marker must also clear the completed attempt's temporary error"
+  )
+  assert.match(
+    settlementRetry,
+    /tx\.payment\.update[\s\S]*failureMessage: providerFailureMessage/,
+    "a successfully settled payment must not retain a temporary pending-settlement warning"
   )
   const localSettlement = reconciliation.slice(
     reconciliation.indexOf("async function settleWithDurableRetry"),

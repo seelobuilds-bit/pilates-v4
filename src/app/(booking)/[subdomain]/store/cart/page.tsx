@@ -5,6 +5,10 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import {
+  ProviderEmbeddedCheckout,
+  type ProviderCheckoutEnvelope,
+} from "@/components/payments/provider-embedded-checkout"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
@@ -52,6 +56,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
   const [loading, setLoading] = useState(true)
   const [placingOrder, setPlacingOrder] = useState(false)
   const [checkoutAttemptId, setCheckoutAttemptId] = useState("")
+  const [providerCheckout, setProviderCheckout] = useState<ProviderCheckoutEnvelope | null>(null)
   const [orderNumber, setOrderNumber] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<CheckoutForm>({
@@ -188,6 +193,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
             shippingCountry: form.shippingCountry || "US",
           },
           checkoutAttemptId: attemptId,
+          checkoutPresentation: "EMBEDDED_WEB",
         }),
       })
 
@@ -205,6 +211,12 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
 
       if (data.checkout?.presentation?.kind === "HOSTED_REDIRECT") {
         window.location.assign(data.checkout.presentation.url)
+        return
+      }
+
+      if (data.checkout?.presentation?.kind === "EMBEDDED_WEB") {
+        setProviderCheckout(data.checkout as ProviderCheckoutEnvelope)
+        setPlacingOrder(false)
         return
       }
 
@@ -270,6 +282,36 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
                 </Button>
               </Link>
             </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  if (providerCheckout) {
+    return (
+      <div className="min-h-screen bg-gray-50 px-4 py-12">
+        <Card className="mx-auto max-w-2xl border-0 shadow-sm">
+          <CardHeader>
+            <CardTitle>Complete your card payment</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ProviderEmbeddedCheckout
+              checkout={providerCheckout}
+              onRestart={() => {
+                const nextAttemptId = window.crypto.randomUUID()
+                window.localStorage.setItem(checkoutAttemptKey, nextAttemptId)
+                setCheckoutAttemptId(nextAttemptId)
+                setProviderCheckout(null)
+                setError(null)
+              }}
+              onCancel={() => {
+                const nextAttemptId = window.crypto.randomUUID()
+                window.localStorage.setItem(checkoutAttemptKey, nextAttemptId)
+                setCheckoutAttemptId(nextAttemptId)
+                setProviderCheckout(null)
+              }}
+            />
           </CardContent>
         </Card>
       </div>

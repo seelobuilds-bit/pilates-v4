@@ -1,5 +1,6 @@
 import { db } from "@/lib/db"
 import {
+  claimProviderPaymentCustomerAction,
   claimProviderPaymentOperation,
   findProviderPaymentOperationReplay,
   loadProviderCheckoutOperation,
@@ -70,6 +71,7 @@ function checkoutDependencies() {
       resolver.resolve(input),
     reserve: reserveProviderPaymentOperation,
     claim: claimProviderPaymentOperation,
+    claimCustomerAction: claimProviderPaymentCustomerAction,
     record: recordProviderPaymentOperationOutcome,
     load: loadProviderCheckoutOperation,
     settleTerminal: (operation: Parameters<

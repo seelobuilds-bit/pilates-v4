@@ -123,10 +123,19 @@ function exactBookingCancellationRefundIdentity(
 export function resolveRefundCancellationType(
   reason: string | null | undefined
 ): RefundCancellationType | null {
-  const match = String(reason || "")
+  const normalized = String(reason || "")
     .trim()
     .toUpperCase()
-    .match(/^CLIENT_(FREE|LATE|NO_REFUND)_V\d+$/)
+  // An owner-issued full refund is an explicit free cancellation. Retain the
+  // exact sentence used by the first staging Preview so an already-succeeded
+  // provider refund can finish its booking without editing the refund ledger.
+  if (
+    /^OWNER_FULL(?:_STRIPE)?_REFUND_V\d+$/.test(normalized) ||
+    normalized === "OWNER ISSUED A FULL REFUND THROUGH CURRENT"
+  ) {
+    return "FREE"
+  }
+  const match = normalized.match(/^CLIENT_(FREE|LATE|NO_REFUND)_V\d+$/)
   return (match?.[1] as RefundCancellationType | undefined) || null
 }
 

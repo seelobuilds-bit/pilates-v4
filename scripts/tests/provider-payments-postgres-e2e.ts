@@ -50,6 +50,7 @@ import {
   confirmProviderPlanPaymentMethodRecovery,
   prepareProviderPlanPaymentMethodRecovery,
 } from "../../src/lib/payments/provider-plan-payment-method-recovery"
+import { providerInitialRecurringSetupPlaceholderMatches } from "../../src/lib/payments/provider-initial-recurring-setup"
 import { triggerProviderNeutralPackAutoRenew } from "../../src/lib/payments/provider-pack-recurring-billing-service"
 import { settleTerminalProviderCheckout } from "../../src/lib/payments/provider-checkout-fulfillment"
 import {
@@ -69,6 +70,7 @@ import {
   executeProviderAccountTransition,
   previewProviderAccountTransition,
 } from "../../src/lib/payments/provider-switch-operation-service"
+import { fingerprintProviderSetupMetadata } from "../../src/lib/payments/provider-types"
 import type {
   PaymentProviderCapability,
   PaymentProviderName,
@@ -91,6 +93,7 @@ const CAPABILITIES = [
   "ACCOUNT_CONNECTION",
   "ACCOUNT_HEALTH",
   "HOSTED_CHECKOUT",
+  "EMBEDDED_CHECKOUT",
   "PAYMENTS",
   "FULL_REFUNDS",
   "PARTIAL_REFUNDS",
@@ -208,19 +211,31 @@ class FakeProviderAdapter implements PaymentProviderAdapter {
   ) {
     this.setupWrites.push(request)
     const providerSetupId = `setup_${this.provider.toLowerCase()}_${digest(request.idempotencyKey)}`
+    const providerMetadata = {
+      ...request.metadata,
+      localClientId: request.localClientId,
+      usage: request.usage,
+      consentVersion: String(request.consentVersion),
+      consentTextHash: request.consentTextHash,
+    }
+    const setupFingerprint = `setup_${createHash("sha256")
+      .update(fingerprintProviderSetupMetadata(providerMetadata))
+      .digest("hex")}`
     this.setups.set(providerSetupId, {
       providerSetupId,
       status: "PROCESSING",
       providerCustomerId: request.providerCustomerId,
+      providerMandateId: null,
       usage: request.usage,
       paymentMethod: null,
-      metadata: { ...request.metadata },
+      metadata: { ...providerMetadata, setupFingerprint },
     })
     return {
       providerSetupId,
       status: "REQUIRES_ACTION" as const,
       presentation: {
         kind: "EMBEDDED_WEB" as const,
+        sdk: "STRIPE" as const,
         clientSecret: `secret_${digest(providerSetupId)}`,
         publicKey: `pk_${this.provider.toLowerCase()}_e2e`,
         sessionId: providerSetupId,
@@ -244,6 +259,7 @@ class FakeProviderAdapter implements PaymentProviderAdapter {
       ...current,
       status: "SUCCEEDED",
       providerCustomerId,
+      providerMandateId: providerSetupId,
       paymentMethod: {
         providerPaymentMethodId: input.providerPaymentMethodId,
         providerCustomerId,
@@ -695,7 +711,7 @@ async function main() {
   await activateStudioPaymentRoute({
     studioId: studio.id,
     userId: owner.id,
-    providerAccountId: mollieAccount.id,
+    providerAccountId: stripeAccount.id,
     locationId: dublin.id,
     currency: "eur",
     purpose: "SAVED_METHOD_SETUP",
@@ -2560,6 +2576,16 @@ async function main() {
     environment: "SANDBOX",
     requiredCapabilities: ["OFF_SESSION_PAYMENTS"],
   })
+  await activateStudioPaymentRoute({
+    studioId: studio.id,
+    userId: owner.id,
+    providerAccountId: mollieAccount.id,
+    locationId: dublin.id,
+    currency: "eur",
+    purpose: "SAVED_METHOD_SETUP",
+    environment: "SANDBOX",
+    requiredCapabilities: ["SAVED_PAYMENT_METHODS"],
+  })
   const recoveryNow = new Date()
   const paymentsBeforeRecoverySetup = await db.payment.count({
     where: { studioId: studio.id },
@@ -2851,9 +2877,38 @@ async function main() {
   const zeroBalancePackRenewal = concurrentZeroBalancePackRenewals.find(
     (candidate) => candidate.renewed
   )
+  const zeroBalancePackDiagnostic = zeroBalancePackRenewal
+    ? null
+    : await db.clientBookingPlan.findUnique({
+        where: { id: recoveryPackPlan.id },
+        select: {
+          status: true,
+          autoRenew: true,
+          billingFailureMessage: true,
+          providerBillingAgreements: {
+            select: {
+              status: true,
+              providerAccount: {
+                select: { status: true, acceptsNewPayments: true },
+              },
+              providerPaymentMethod: {
+                select: { status: true, reusable: true },
+              },
+              storedPaymentMandate: {
+                select: {
+                  status: true,
+                  usage: true,
+                  initialPaymentId: true,
+                  setupPaymentOperationId: true,
+                },
+              },
+            },
+          },
+        },
+      })
   assert.ok(
     zeroBalancePackRenewal,
-    `one simultaneous zero-credit pack renewal must settle: ${JSON.stringify(concurrentZeroBalancePackRenewals)}`
+    `one simultaneous zero-credit pack renewal must settle: ${JSON.stringify({ results: concurrentZeroBalancePackRenewals, diagnostic: zeroBalancePackDiagnostic })}`
   )
   assert.equal(zeroBalancePackRenewal.renewed, true)
   assert.equal(zeroBalancePackRenewal.reason, "succeeded")
@@ -2902,6 +2957,16 @@ async function main() {
     purpose: "OFF_SESSION",
     environment: "SANDBOX",
     requiredCapabilities: ["OFF_SESSION_PAYMENTS"],
+  })
+  await activateStudioPaymentRoute({
+    studioId: studio.id,
+    userId: owner.id,
+    providerAccountId: stripeAccount.id,
+    locationId: dublin.id,
+    currency: "eur",
+    purpose: "SAVED_METHOD_SETUP",
+    environment: "SANDBOX",
+    requiredCapabilities: ["SAVED_PAYMENT_METHODS"],
   })
   const delayedPackClient = await db.client.create({
     data: {
@@ -3434,12 +3499,21 @@ async function main() {
   assert.equal(delayedPaidPackPlan.status, "manual_review")
   assert.equal(delayedPaidPackPlan.autoRenew, false)
   assert.equal(delayedPaidPackPlan.nextChargeAt, null)
+  const delayedPackAgreements = await db.providerBillingAgreement.findMany({
+    where: { clientBookingPlanId: delayedPaidPackPlan.id },
+  })
+  assert.equal(delayedPackAgreements.length, 1)
   assert.equal(
-    await db.providerBillingAgreement.count({
-      where: { clientBookingPlanId: delayedPaidPackPlan.id },
+    providerInitialRecurringSetupPlaceholderMatches({
+      agreement: delayedPackAgreements[0],
+      providerAccountId: stripeAccount.id,
+      providerCustomerId: delayedPackCustomer.providerCustomerRefId,
+      initialPaymentId: delayedPackCheckout.paymentId,
+      planKind: "PACK",
+      settlementPlanHash: delayedPackPlanHash,
     }),
-    0,
-    "a lost-account saved method must not become a future pack agreement"
+    true,
+    "a late paid pack may retain a setup bridge, but it must be paused and contain no charge authority"
   )
   assert.equal(
     await db.clientCreditLedger.count({
@@ -3530,12 +3604,22 @@ async function main() {
   assert.equal(delayedPaidMembershipPlan.status, "manual_review")
   assert.equal(delayedPaidMembershipPlan.autoRenew, false)
   assert.equal(delayedPaidMembershipPlan.nextChargeAt, null)
-  assert.equal(
-    await db.providerBillingAgreement.count({
+  const delayedMembershipAgreements =
+    await db.providerBillingAgreement.findMany({
       where: { clientBookingPlanId: delayedPaidMembershipPlan.id },
+    })
+  assert.equal(delayedMembershipAgreements.length, 1)
+  assert.equal(
+    providerInitialRecurringSetupPlaceholderMatches({
+      agreement: delayedMembershipAgreements[0],
+      providerAccountId: stripeAccount.id,
+      providerCustomerId: delayedBookingCustomer.providerCustomerRefId,
+      initialPaymentId: delayedBookingCheckout.paymentId,
+      planKind: "MEMBERSHIP",
+      settlementPlanHash: delayedBookingPlanHash,
     }),
-    0,
-    "a paid current booking must not reactivate future billing on a lost account"
+    true,
+    "a late paid booking may retain a setup bridge, but it must be paused and contain no charge authority"
   )
 
   const delayedPackGrantCountBeforeReplay = await db.clientCreditGrant.count({

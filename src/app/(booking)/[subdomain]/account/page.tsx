@@ -5,8 +5,14 @@ import Image from "next/image"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { loadStripe } from "@stripe/stripe-js"
+import RevolutCheckout, { type RevolutCheckoutCardField } from "@revolut/checkout"
 import { Elements, PaymentElement, ExpressCheckoutElement, useStripe, useElements } from "@stripe/react-stripe-js"
 import { Button } from "@/components/ui/button"
+import {
+  abandonProviderCheckout,
+  ProviderEmbeddedCheckout,
+  type ProviderCheckoutEnvelope,
+} from "@/components/payments/provider-embedded-checkout"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -66,6 +72,13 @@ import {
 } from "lucide-react"
 
 const ACCOUNT_DELETION_SUPPORT_EMAIL = "support@thecurrent.app"
+
+type RevolutCardSubmit = NonNullable<
+  Parameters<RevolutCheckoutCardField["submit"]>[0]
+>
+type RevolutCountryCode = NonNullable<
+  RevolutCardSubmit["billingAddress"]
+>["countryCode"]
 
 function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
   if (typeof window === "undefined") return {}
@@ -444,6 +457,620 @@ function SubscriptionPaymentForm({
   )
 }
 
+function SumUpPaymentMethodSetup({
+  checkoutId,
+  subdomain,
+  planId,
+  vaultSubscriberId,
+  operationId,
+  providerSetupId,
+  onSuccess,
+  onCancel,
+}: {
+  checkoutId: string
+  subdomain: string
+  planId: string | null
+  vaultSubscriberId?: string | null
+  operationId: string
+  providerSetupId: string
+  onSuccess: (message: string) => void
+  onCancel: () => void
+}) {
+  const mountId = useMemo(
+    () => `sumup-method-${operationId.replace(/[^A-Za-z0-9_-]/g, "")}`,
+    [operationId]
+  )
+  const [error, setError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  const confirmSetup = useCallback(async () => {
+    setSubmitting(true)
+    const endpoint = vaultSubscriberId
+      ? `/api/booking/${subdomain}/vault/provider-payment-method`
+      : `/api/booking/${subdomain}/provider-payment-method`
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...getStoredClientAuthHeaders(subdomain),
+        },
+        body: JSON.stringify({
+          action: "confirm",
+          ...(vaultSubscriberId
+            ? { vaultSubscriberId }
+            : { planId: planId as string }),
+          operationId,
+          providerSetupId,
+        }),
+      })
+      const data = await response.json().catch(() => null)
+      if (response.ok) {
+        onSuccess(data.message)
+        return
+      }
+      if (data?.code !== "SETUP_NOT_CONFIRMED" || attempt === 4) {
+        throw new Error(data?.error || "SumUp did not confirm the saved card.")
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 1200))
+    }
+  }, [operationId, onSuccess, planId, providerSetupId, subdomain, vaultSubscriberId])
+
+  useEffect(() => {
+    let active = true
+    const mount = () => {
+      if (!active) return
+      const sumup = (window as unknown as {
+        SumUpCard?: { mount(options: Record<string, unknown>): void }
+      }).SumUpCard
+      if (!sumup) {
+        setError("SumUp's secure card form could not be loaded.")
+        return
+      }
+      sumup.mount({
+        id: mountId,
+        checkoutId,
+        onResponse: (type: unknown) => {
+          if (type === "success") {
+            void confirmSetup().catch((caught) => {
+              setSubmitting(false)
+              setError(caught instanceof Error ? caught.message : "SumUp did not confirm the saved card.")
+            })
+          } else if (type === "error") {
+            setError("SumUp could not verify this card. Check the details and try again.")
+          }
+        },
+      })
+    }
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[data-current-sumup-card="true"]'
+    )
+    if (existing) {
+      if ((window as unknown as { SumUpCard?: unknown }).SumUpCard) mount()
+      else existing.addEventListener("load", mount, { once: true })
+    } else {
+      const script = document.createElement("script")
+      script.src = "https://gateway.sumup.com/gateway/ecom/card/v2/sdk.js"
+      script.async = true
+      script.dataset.currentSumupCard = "true"
+      script.addEventListener("load", mount, { once: true })
+      script.addEventListener("error", () => setError("SumUp's secure card form could not be loaded."), { once: true })
+      document.head.appendChild(script)
+    }
+    return () => { active = false }
+  }, [checkoutId, confirmSetup, mountId])
+
+  return <div className="space-y-4">
+    <p className="text-sm text-gray-600">SumUp will make a small temporary authorisation and immediately reverse it while verifying this card for future renewals.</p>
+    <div id={mountId} />
+    {submitting && <p className="flex items-center text-sm text-gray-600"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Confirming the saved card…</p>}
+    {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+    <Button type="button" variant="outline" onClick={onCancel} disabled={submitting} className="w-full">Cancel</Button>
+  </div>
+}
+
+async function confirmEmbeddedProviderSetup(input: {
+  subdomain: string
+  planId: string | null
+  vaultSubscriberId?: string | null
+  operationId: string
+  providerSetupId: string
+  providerConfirmationToken?: string
+}) {
+  const endpoint = input.vaultSubscriberId
+    ? `/api/booking/${input.subdomain}/vault/provider-payment-method`
+    : `/api/booking/${input.subdomain}/provider-payment-method`
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...getStoredClientAuthHeaders(input.subdomain),
+      },
+      body: JSON.stringify({
+        action: "confirm",
+        ...(input.vaultSubscriberId
+          ? { vaultSubscriberId: input.vaultSubscriberId }
+          : { planId: input.planId as string }),
+        operationId: input.operationId,
+        providerSetupId: input.providerSetupId,
+        ...(input.providerConfirmationToken
+          ? { providerConfirmationToken: input.providerConfirmationToken }
+          : {}),
+      }),
+    })
+    const data = await response.json().catch(() => null)
+    if (response.ok) return String(data.message || "Payment method verified.")
+    if (data?.code !== "SETUP_NOT_CONFIRMED" || attempt === 4) {
+      throw new Error(data?.error || "The processor did not confirm the saved payment method.")
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 1200))
+  }
+  throw new Error("The processor did not confirm the saved payment method.")
+}
+
+type EmbeddedPaymentMethodSetupProps = {
+  clientSecret: string
+  publicKey: string
+  providerConfig?: Record<string, unknown>
+  subdomain: string
+  planId: string | null
+  vaultSubscriberId?: string | null
+  operationId: string
+  providerSetupId: string
+  onSuccess: (message: string) => void
+  onCancel: () => void
+}
+
+function SquarePaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
+  const mountId = useMemo(
+    () => `square-method-${props.operationId.replace(/[^A-Za-z0-9_-]/g, "")}`,
+    [props.operationId]
+  )
+  const cardRef = useRef<{
+    attach(target: string): Promise<void>
+    tokenize(details: Record<string, unknown>): Promise<{ status?: string; token?: string; errors?: unknown }>
+    destroy?(): Promise<void> | void
+  } | null>(null)
+  const [ready, setReady] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const squareEnvironment = props.providerConfig?.environment === "SANDBOX"
+    ? "SANDBOX"
+    : "LIVE"
+  const squareLocationId = typeof props.providerConfig?.locationId === "string"
+    ? props.providerConfig.locationId
+    : ""
+  const squareCustomerName = typeof props.providerConfig?.customerName === "string"
+    ? props.providerConfig.customerName.trim()
+    : ""
+  const squareCustomerEmail = typeof props.providerConfig?.customerEmail === "string"
+    ? props.providerConfig.customerEmail.trim()
+    : ""
+  const [billingAddress, setBillingAddress] = useState({
+    countryCode: "",
+    postalCode: "",
+    city: "",
+    street: "",
+  })
+  const billingAddressIsValid = Boolean(
+    /^[A-Z]{2}$/.test(billingAddress.countryCode.trim().toUpperCase()) &&
+    billingAddress.postalCode.trim() &&
+    billingAddress.city.trim() &&
+    billingAddress.street.trim()
+  )
+
+  useEffect(() => {
+    let active = true
+    const source = squareEnvironment === "SANDBOX"
+      ? "https://sandbox.web.squarecdn.com/v1/square.js"
+      : "https://web.squarecdn.com/v1/square.js"
+    const initialise = async () => {
+      if (!active) return
+      const square = (window as unknown as {
+        Square?: { payments(applicationId: string, locationId: string): Promise<{ card(): Promise<NonNullable<typeof cardRef.current>> }> }
+      }).Square
+      if (!square || !squareLocationId) {
+        setError("Square's secure card form could not be loaded.")
+        return
+      }
+      try {
+        const payments = await square.payments(props.publicKey, squareLocationId)
+        const card = await payments.card()
+        await card.attach(`#${mountId}`)
+        if (!active) {
+          await card.destroy?.()
+          return
+        }
+        cardRef.current = card
+        setReady(true)
+      } catch {
+        if (active) setError("Square's secure card form could not be opened.")
+      }
+    }
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${source}"]`)
+    if (existing) {
+      if ((window as unknown as { Square?: unknown }).Square) void initialise()
+      else existing.addEventListener("load", () => void initialise(), { once: true })
+    } else {
+      const script = document.createElement("script")
+      script.src = source
+      script.async = true
+      script.dataset.currentSquarePayments = squareEnvironment
+      script.addEventListener("load", () => void initialise(), { once: true })
+      script.addEventListener("error", () => setError("Square's secure card form could not be loaded."), { once: true })
+      document.head.appendChild(script)
+    }
+    return () => {
+      active = false
+      const card = cardRef.current
+      cardRef.current = null
+      void card?.destroy?.()
+    }
+  }, [mountId, props.publicKey, squareEnvironment, squareLocationId])
+
+  const submit = async () => {
+    const card = cardRef.current
+    if (!card) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      const [givenName = "", ...familyNameParts] = squareCustomerName.split(/\s+/)
+      const token = await card.tokenize({
+        intent: "STORE",
+        customerInitiated: true,
+        sellerKeyedIn: false,
+        billingContact: {
+          givenName,
+          familyName: familyNameParts.join(" "),
+          email: squareCustomerEmail,
+          countryCode: billingAddress.countryCode.trim().toUpperCase(),
+          postalCode: billingAddress.postalCode.trim(),
+          city: billingAddress.city.trim(),
+          addressLines: [billingAddress.street.trim()],
+        },
+      })
+      if (token.status !== "OK" || !token.token) {
+        throw new Error("Square could not verify this card. Check the details and try again.")
+      }
+      const message = await confirmEmbeddedProviderSetup({
+        ...props,
+        providerConfirmationToken: token.token,
+      })
+      props.onSuccess(message)
+    } catch (caught) {
+      setSubmitting(false)
+      setError(caught instanceof Error ? caught.message : "Square could not save this card.")
+    }
+  }
+
+  return <div className="space-y-4">
+    <p className="text-sm text-gray-600">Square will securely verify and store this card for future renewals. No charge is made today.</p>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-1">
+        <Label htmlFor={`${mountId}-country`}>Billing country code</Label>
+        <Input
+          id={`${mountId}-country`}
+          value={billingAddress.countryCode}
+          onChange={(event) => setBillingAddress((current) => ({
+            ...current,
+            countryCode: event.target.value.toUpperCase().slice(0, 2),
+          }))}
+          placeholder="IE"
+          autoComplete="country"
+          maxLength={2}
+          required
+        />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${mountId}-postcode`}>Billing postcode</Label>
+        <Input
+          id={`${mountId}-postcode`}
+          value={billingAddress.postalCode}
+          onChange={(event) => setBillingAddress((current) => ({
+            ...current,
+            postalCode: event.target.value,
+          }))}
+          autoComplete="postal-code"
+          required
+        />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${mountId}-city`}>Billing city</Label>
+        <Input
+          id={`${mountId}-city`}
+          value={billingAddress.city}
+          onChange={(event) => setBillingAddress((current) => ({
+            ...current,
+            city: event.target.value,
+          }))}
+          autoComplete="address-level2"
+          required
+        />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${mountId}-street`}>Billing street</Label>
+        <Input
+          id={`${mountId}-street`}
+          value={billingAddress.street}
+          onChange={(event) => setBillingAddress((current) => ({
+            ...current,
+            street: event.target.value,
+          }))}
+          autoComplete="address-line1"
+          required
+        />
+      </div>
+    </div>
+    <div id={mountId} className="min-h-12" />
+    {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+    <div className="flex gap-2">
+      <Button type="button" variant="outline" onClick={props.onCancel} disabled={submitting} className="flex-1">Cancel</Button>
+      <Button type="button" onClick={() => void submit()} disabled={!ready || !billingAddressIsValid || submitting} className="flex-1">
+        {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save card
+      </Button>
+    </div>
+  </div>
+}
+
+function RevolutPaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
+  const mountRef = useRef<HTMLDivElement>(null)
+  const fieldRef = useRef<RevolutCheckoutCardField | null>(null)
+  const propsRef = useRef(props)
+  const [ready, setReady] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [cardholderName, setCardholderName] = useState(
+    typeof props.providerConfig?.customerName === "string"
+      ? props.providerConfig.customerName
+      : ""
+  )
+  const [email, setEmail] = useState(
+    typeof props.providerConfig?.customerEmail === "string"
+      ? props.providerConfig.customerEmail
+      : ""
+  )
+  const [countryCode, setCountryCode] = useState("")
+  const [postcode, setPostcode] = useState("")
+  const [city, setCity] = useState("")
+  const [streetLine1, setStreetLine1] = useState("")
+  const revolutEnvironment = props.providerConfig?.environment === "SANDBOX"
+    ? "sandbox"
+    : "prod"
+
+  useEffect(() => {
+    propsRef.current = props
+  }, [props])
+
+  useEffect(() => {
+    let active = true
+    void RevolutCheckout(props.clientSecret, revolutEnvironment).then((instance) => {
+      if (!active || !mountRef.current) {
+        instance.destroy()
+        return
+      }
+      fieldRef.current = instance.createCardField({
+        target: mountRef.current,
+        onSuccess: () => {
+          const current = propsRef.current
+          void confirmEmbeddedProviderSetup(current).then(current.onSuccess).catch((caught) => {
+            setSubmitting(false)
+            setError(caught instanceof Error ? caught.message : "Revolut did not confirm the saved card.")
+          })
+        },
+        onError: () => {
+          setSubmitting(false)
+          setError("Revolut could not verify this card. Check the details and try again.")
+        },
+        onCancel: () => {
+          setSubmitting(false)
+          setError("The Revolut card authorisation was cancelled.")
+        },
+      })
+      setReady(true)
+    }).catch(() => {
+      if (active) setError("Revolut's secure card form could not be loaded.")
+    })
+    return () => {
+      active = false
+      fieldRef.current?.destroy()
+      fieldRef.current = null
+    }
+  }, [props.clientSecret, revolutEnvironment])
+
+  return <div className="space-y-4">
+    <p className="text-sm text-gray-600">Revolut will create a zero-value authorisation so this card can be used for future renewals. No charge is made today.</p>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-1 sm:col-span-2">
+        <Label htmlFor={`revolut-name-${props.operationId}`}>Name on card</Label>
+        <Input id={`revolut-name-${props.operationId}`} value={cardholderName} onChange={(event) => setCardholderName(event.target.value)} autoComplete="cc-name" />
+      </div>
+      <div className="space-y-1 sm:col-span-2">
+        <Label htmlFor={`revolut-email-${props.operationId}`}>Email</Label>
+        <Input id={`revolut-email-${props.operationId}`} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`revolut-country-${props.operationId}`}>Billing country code</Label>
+        <Input id={`revolut-country-${props.operationId}`} value={countryCode} onChange={(event) => setCountryCode(event.target.value.toUpperCase().slice(0, 2))} placeholder="IE" autoComplete="country" maxLength={2} />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`revolut-postcode-${props.operationId}`}>Billing postcode</Label>
+        <Input id={`revolut-postcode-${props.operationId}`} value={postcode} onChange={(event) => setPostcode(event.target.value)} autoComplete="postal-code" />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`revolut-city-${props.operationId}`}>Billing city</Label>
+        <Input id={`revolut-city-${props.operationId}`} value={city} onChange={(event) => setCity(event.target.value)} autoComplete="address-level2" />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`revolut-street-${props.operationId}`}>Billing street</Label>
+        <Input id={`revolut-street-${props.operationId}`} value={streetLine1} onChange={(event) => setStreetLine1(event.target.value)} autoComplete="address-line1" />
+      </div>
+    </div>
+    <div ref={mountRef} className="min-h-12" />
+    {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+    <div className="flex gap-2">
+      <Button type="button" variant="outline" onClick={props.onCancel} disabled={submitting} className="flex-1">Cancel</Button>
+      <Button type="button" disabled={!ready || submitting} className="flex-1" onClick={() => {
+        const normalizedName = cardholderName.trim()
+        const normalizedEmail = email.trim()
+        const normalizedCountry = countryCode.trim().toUpperCase()
+        const normalizedPostcode = postcode.trim()
+        const normalizedCity = city.trim()
+        const normalizedStreet = streetLine1.trim()
+        if (
+          !normalizedName ||
+          !/^\S+@\S+\.\S+$/.test(normalizedEmail) ||
+          !/^[A-Z]{2}$/.test(normalizedCountry) ||
+          !normalizedPostcode ||
+          !normalizedCity ||
+          !normalizedStreet
+        ) {
+          setError("Enter the cardholder name, email and complete billing address.")
+          return
+        }
+        setSubmitting(true)
+        setError(null)
+        fieldRef.current?.submit({
+          savePaymentMethodFor: "merchant",
+          name: normalizedName,
+          email: normalizedEmail,
+          billingAddress: {
+            countryCode: normalizedCountry as RevolutCountryCode,
+            postcode: normalizedPostcode,
+            city: normalizedCity,
+            streetLine1: normalizedStreet,
+          },
+        })
+      }}>
+        {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Authorise card
+      </Button>
+    </div>
+  </div>
+}
+
+function PayPalPaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
+  const suffix = useMemo(
+    () => props.operationId.replace(/[^A-Za-z0-9_-]/g, ""),
+    [props.operationId]
+  )
+  const fieldsRef = useRef<{ submit(): Promise<void> } | null>(null)
+  const propsRef = useRef(props)
+  const [ready, setReady] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const paypalCurrency = String(props.providerConfig?.currency || "EUR")
+
+  useEffect(() => {
+    propsRef.current = props
+  }, [props])
+
+  useEffect(() => {
+    let active = true
+    const source = `https://www.paypal.com/sdk/js?components=card-fields&client-id=${encodeURIComponent(props.publicKey)}&currency=${encodeURIComponent(paypalCurrency)}`
+    const initialise = () => {
+      if (!active) return
+      const paypal = (window as unknown as { paypal?: {
+        CardFields(options: Record<string, unknown>): {
+          isEligible(): boolean
+          NameField(): { render(target: string): Promise<void> }
+          NumberField(): { render(target: string): Promise<void> }
+          ExpiryField(): { render(target: string): Promise<void> }
+          CVVField(): { render(target: string): Promise<void> }
+          submit(): Promise<void>
+        }
+      } }).paypal
+      if (!paypal) {
+        setError("PayPal's secure card form could not be loaded.")
+        return
+      }
+      const fields = paypal.CardFields({
+        createVaultSetupToken: async () => propsRef.current.clientSecret,
+        onApprove: (data: unknown) => {
+          const token = data && typeof data === "object" && "vaultSetupToken" in data
+            ? String((data as { vaultSetupToken: unknown }).vaultSetupToken)
+            : ""
+          if (!token) {
+            setSubmitting(false)
+            setError("PayPal did not return the approved card reference.")
+            return
+          }
+          const current = propsRef.current
+          void confirmEmbeddedProviderSetup({
+            ...current,
+            providerConfirmationToken: token,
+          }).then(current.onSuccess).catch((caught) => {
+            setSubmitting(false)
+            setError(caught instanceof Error ? caught.message : "PayPal did not confirm the saved card.")
+          })
+        },
+        onError: () => {
+          setSubmitting(false)
+          setError("PayPal could not verify this card. Check the details and try again.")
+        },
+        onCancel: () => {
+          setSubmitting(false)
+          setError("The PayPal card verification was cancelled.")
+        },
+      })
+      if (!fields.isEligible()) {
+        setError("This PayPal account is not enabled for vaulted card payments.")
+        return
+      }
+      fieldsRef.current = fields
+      void Promise.all([
+        fields.NameField().render(`#paypal-name-${suffix}`),
+        fields.NumberField().render(`#paypal-number-${suffix}`),
+        fields.ExpiryField().render(`#paypal-expiry-${suffix}`),
+        fields.CVVField().render(`#paypal-cvv-${suffix}`),
+      ]).then(() => active && setReady(true)).catch(() => {
+        if (active) setError("PayPal's secure card fields could not be opened.")
+      })
+    }
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${source}"]`)
+    if (existing) {
+      if ((window as unknown as { paypal?: unknown }).paypal) initialise()
+      else existing.addEventListener("load", initialise, { once: true })
+    } else {
+      const script = document.createElement("script")
+      script.src = source
+      script.async = true
+      script.dataset.currentPaypalCardFields = "true"
+      script.addEventListener("load", initialise, { once: true })
+      script.addEventListener("error", () => setError("PayPal's secure card form could not be loaded."), { once: true })
+      document.head.appendChild(script)
+    }
+    return () => {
+      active = false
+      fieldsRef.current = null
+    }
+  }, [paypalCurrency, props.publicKey, suffix])
+
+  const fieldClass = "min-h-12 rounded-md border border-gray-300 px-3 py-2"
+  return <div className="space-y-4">
+    <p className="text-sm text-gray-600">PayPal will securely vault this card for future renewals. No charge is made today.</p>
+    <div id={`paypal-name-${suffix}`} className={fieldClass} />
+    <div id={`paypal-number-${suffix}`} className={fieldClass} />
+    <div className="grid grid-cols-2 gap-2">
+      <div id={`paypal-expiry-${suffix}`} className={fieldClass} />
+      <div id={`paypal-cvv-${suffix}`} className={fieldClass} />
+    </div>
+    {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+    <div className="flex gap-2">
+      <Button type="button" variant="outline" onClick={props.onCancel} disabled={submitting} className="flex-1">Cancel</Button>
+      <Button type="button" disabled={!ready || submitting} className="flex-1" onClick={() => {
+        setSubmitting(true)
+        setError(null)
+        void fieldsRef.current?.submit().catch(() => {
+          setSubmitting(false)
+          setError("PayPal could not submit this card. Check the details and try again.")
+        })
+      }}>
+        {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save card
+      </Button>
+    </div>
+  </div>
+}
+
 function MembershipPaymentMethodUpdate({
   clientSecret,
   publishableKey,
@@ -454,6 +1081,8 @@ function MembershipPaymentMethodUpdate({
   operationId,
   providerSetupId,
   providerNeutral,
+  provider,
+  providerConfig,
   primaryColor,
   onSuccess,
   onCancel,
@@ -467,17 +1096,95 @@ function MembershipPaymentMethodUpdate({
   operationId: string | null
   providerSetupId: string | null
   providerNeutral: boolean
+  provider?: string | null
+  providerConfig?: Record<string, unknown>
   primaryColor: string
   onSuccess: (message: string) => void
   onCancel: () => void
 }) {
   const stripePromise = useMemo(
-    () => loadStripe(
-      publishableKey,
-      connectedAccountId ? { stripeAccount: connectedAccountId } : undefined
-    ),
-    [publishableKey, connectedAccountId]
+    () => ["SUMUP", "SQUARE", "REVOLUT", "PAYPAL"].includes(provider || "")
+      ? Promise.resolve(null)
+      : loadStripe(
+          publishableKey,
+          connectedAccountId ? { stripeAccount: connectedAccountId } : undefined
+        ),
+    [provider, publishableKey, connectedAccountId]
   )
+  if (
+    providerNeutral &&
+    provider === "SUMUP" &&
+    operationId &&
+    providerSetupId
+  ) {
+    return <SumUpPaymentMethodSetup
+      checkoutId={clientSecret}
+      subdomain={subdomain}
+      planId={planId}
+      vaultSubscriberId={vaultSubscriberId}
+      operationId={operationId}
+      providerSetupId={providerSetupId}
+      onSuccess={onSuccess}
+      onCancel={onCancel}
+    />
+  }
+  if (
+    providerNeutral &&
+    provider === "SQUARE" &&
+    operationId &&
+    providerSetupId
+  ) {
+    return <SquarePaymentMethodSetup
+      clientSecret={clientSecret}
+      publicKey={publishableKey}
+      providerConfig={providerConfig}
+      subdomain={subdomain}
+      planId={planId}
+      vaultSubscriberId={vaultSubscriberId}
+      operationId={operationId}
+      providerSetupId={providerSetupId}
+      onSuccess={onSuccess}
+      onCancel={onCancel}
+    />
+  }
+  if (
+    providerNeutral &&
+    provider === "REVOLUT" &&
+    operationId &&
+    providerSetupId
+  ) {
+    return <RevolutPaymentMethodSetup
+      clientSecret={clientSecret}
+      publicKey={publishableKey}
+      providerConfig={providerConfig}
+      subdomain={subdomain}
+      planId={planId}
+      vaultSubscriberId={vaultSubscriberId}
+      operationId={operationId}
+      providerSetupId={providerSetupId}
+      onSuccess={onSuccess}
+      onCancel={onCancel}
+    />
+  }
+  if (
+    providerNeutral &&
+    provider === "PAYPAL" &&
+    operationId &&
+    providerSetupId
+  ) {
+    return <PayPalPaymentMethodSetup
+      clientSecret={clientSecret}
+      publicKey={publishableKey}
+      providerConfig={providerConfig}
+      subdomain={subdomain}
+      planId={planId}
+      vaultSubscriberId={vaultSubscriberId}
+      operationId={operationId}
+      providerSetupId={providerSetupId}
+      onSuccess={onSuccess}
+      onCancel={onCancel}
+    />
+  }
   return (
     <Elements
       key={`membership-method:${connectedAccountId || "direct"}:${clientSecret}`}
@@ -1233,6 +1940,7 @@ export default function AccountPage() {
   
   // Stripe payment state
   const [clientSecret, setClientSecret] = useState<string | null>(null)
+  const [providerCheckout, setProviderCheckout] = useState<ProviderCheckoutEnvelope | null>(null)
   const [stripePublishableKey, setStripePublishableKey] = useState<string | null>(null)
   const [paymentId, setPaymentId] = useState<string | null>(null)
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
@@ -1242,22 +1950,27 @@ export default function AccountPage() {
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [recurringConsentAccepted, setRecurringConsentAccepted] = useState(false)
   const vaultCheckoutReturnHandledRef = useRef<string | null>(null)
+  const vaultCheckoutRequestVersionRef = useRef(0)
   const [paymentMethodUpdate, setPaymentMethodUpdate] = useState<{
     plan: BookingPlan
+    provider: string | null
     clientSecret: string
     publishableKey: string
     connectedAccountId: string | null
     operationId: string | null
     providerSetupId: string | null
+    providerConfig: Record<string, unknown>
     providerNeutral: boolean
   } | null>(null)
   const [vaultPaymentMethodUpdate, setVaultPaymentMethodUpdate] = useState<{
     subscription: Subscription
+    provider: string
     clientSecret: string
     publishableKey: string
     connectedAccountId: string | null
     operationId: string
     providerSetupId: string
+    providerConfig: Record<string, unknown>
   } | null>(null)
   const [paymentMethodConsentPlan, setPaymentMethodConsentPlan] = useState<BookingPlan | null>(null)
   const [paymentMethodConsentVaultSubscription, setPaymentMethodConsentVaultSubscription] = useState<Subscription | null>(null)
@@ -1299,14 +2012,26 @@ export default function AccountPage() {
   }, [searchParams])
 
   useEffect(() => {
+    if (searchParams.get("recurring_setup") !== "required") return
+    setActiveTab("subscriptions")
+    setPaymentMethodUpdateMessage(
+      searchParams.get("payment_view") === "vault"
+        ? "Your first Vault payment is confirmed and your paid access stays available, but automatic renewal remains off until you finish the secure payment-method setup shown below."
+        : "Your first payment is being confirmed. Your paid booking or credits stay available, but automatic renewal remains off until you finish the secure payment-method setup shown below."
+    )
+  }, [searchParams])
+
+  useEffect(() => {
     const setupIntentId = searchParams.get("setup_intent")
+    const providerSetupReturn = searchParams.get("billingReturn") === "provider-setup"
     const billingResourceId = searchParams.get("billingAction")
     const billingResource = searchParams.get("billingResource")
     const providerNeutral = searchParams.get("billingOwner") === "provider-neutral"
     const operationId = searchParams.get("billingOperation")
-    if (!client || !setupIntentId || !billingResourceId || setupIntentReturnHandledRef.current === setupIntentId) return
+    const returnIdentity = setupIntentId || (providerSetupReturn ? operationId : null)
+    if (!client || !returnIdentity || !billingResourceId || setupIntentReturnHandledRef.current === returnIdentity) return
     if (providerNeutral && !operationId) return
-    setupIntentReturnHandledRef.current = setupIntentId
+    setupIntentReturnHandledRef.current = returnIdentity
     const endpoint = billingResource === "vault"
       ? `/api/booking/${subdomain}/vault/provider-payment-method`
       : providerNeutral
@@ -1320,8 +2045,9 @@ export default function AccountPage() {
         ...(billingResource === "vault"
           ? { vaultSubscriberId: billingResourceId }
           : { planId: billingResourceId }),
-        setupIntentId,
-        providerSetupId: setupIntentId,
+        ...(setupIntentId
+          ? { setupIntentId, providerSetupId: setupIntentId }
+          : {}),
         operationId,
       }),
     })
@@ -1778,6 +2504,7 @@ export default function AccountPage() {
     setSelectedPlan(plan)
     setSelectedInterval(interval)
     setClientSecret(null)
+    setProviderCheckout(null)
     setStripePublishableKey(null)
     setPaymentId(null)
     setConnectedAccountId(null)
@@ -1807,10 +2534,15 @@ export default function AccountPage() {
       )
       return
     }
+    const requestVersion = ++vaultCheckoutRequestVersionRef.current
+    const requestedPlan = selectedPlan
+    const requestedInterval = selectedInterval
+    const requestIsCurrent = () =>
+      requestVersion === vaultCheckoutRequestVersionRef.current
     setCreatingPaymentIntent(true)
     setPaymentError(null)
     try {
-      const attemptStorageKey = `vault_plan_purchase_attempt:${subdomain}:${selectedPlan.id}:${selectedInterval}`
+      const attemptStorageKey = `vault_plan_purchase_attempt:${subdomain}:${requestedPlan.id}:${requestedInterval}`
       let purchaseAttemptId = window.localStorage.getItem(attemptStorageKey)
       if (!purchaseAttemptId) {
         purchaseAttemptId = `vault_plan_${window.crypto.randomUUID().replace(/-/g, "")}`
@@ -1826,9 +2558,10 @@ export default function AccountPage() {
           },
           body: JSON.stringify({
             kind: "SUBSCRIPTION",
-            planId: selectedPlan.id,
-            interval: selectedInterval,
+            planId: requestedPlan.id,
+            interval: requestedInterval,
             purchaseAttemptId,
+            checkoutPresentation: "EMBEDDED_WEB",
             recurringConsent: {
               accepted: true,
               version: PROVIDER_RECURRING_CONSENT_VERSION,
@@ -1842,16 +2575,17 @@ export default function AccountPage() {
       }
       if (routeData.checkoutMode === "PROVIDER_CHECKOUT") {
         if (
-          routeData.checkout?.purpose !== "VAULT_PLAN_ACCESS" ||
-          routeData.checkout?.presentation?.kind !== "HOSTED_REDIRECT"
+          routeData.checkout?.purpose !== "VAULT_PLAN_ACCESS"
         ) {
           throw new Error(
             "The studio did not return a supported Vault subscription checkout."
           )
         }
-        const checkoutUrl = new URL(routeData.checkout.presentation.url)
-        if (checkoutUrl.protocol !== "https:") {
-          throw new Error("The provider checkout link is not secure.")
+        if (!requestIsCurrent()) {
+          await abandonProviderCheckout(
+            routeData.checkout as ProviderCheckoutEnvelope
+          ).catch(() => undefined)
+          return
         }
         window.localStorage.setItem(
           `vault_plan_pending_checkout:${subdomain}`,
@@ -1860,12 +2594,26 @@ export default function AccountPage() {
             attemptStorageKey,
           })
         )
+        if (routeData.checkout.presentation?.kind === "EMBEDDED_WEB") {
+          setProviderCheckout(routeData.checkout as ProviderCheckoutEnvelope)
+          return
+        }
+        if (routeData.checkout.presentation?.kind !== "HOSTED_REDIRECT") {
+          throw new Error(
+            "The studio did not return a supported Vault subscription checkout."
+          )
+        }
+        const checkoutUrl = new URL(routeData.checkout.presentation.url)
+        if (checkoutUrl.protocol !== "https:") {
+          throw new Error("The provider checkout link is not secure.")
+        }
         window.location.assign(checkoutUrl.toString())
         return
       }
       if (routeData.checkoutMode !== "LEGACY_STRIPE") {
         throw new Error("Vault payment routing could not be resolved safely.")
       }
+      if (!requestIsCurrent()) return
 
       // Historical Stripe PaymentElement remains available only when the
       // server confirms there is no exact provider-neutral Vault route.
@@ -1878,8 +2626,8 @@ export default function AccountPage() {
             ...getClientAuthHeaders(),
           },
           body: JSON.stringify({
-            planId: selectedPlan.id,
-            interval: selectedInterval,
+            planId: requestedPlan.id,
+            interval: requestedInterval,
           }),
         }
       )
@@ -1887,6 +2635,7 @@ export default function AccountPage() {
       if (!legacyResponse.ok) {
         throw new Error(legacyData.error || "Failed to initialize payment")
       }
+      if (!requestIsCurrent()) return
       setClientSecret(legacyData.clientSecret)
       setStripePublishableKey(legacyData.publishableKey)
       setPaymentId(legacyData.paymentId)
@@ -1894,11 +2643,12 @@ export default function AccountPage() {
       setSavedCard(legacyData.savedCard?.last4 ? legacyData.savedCard : null)
       setPaymentAmount(legacyData.amount)
     } catch (error) {
+      if (!requestIsCurrent()) return
       setPaymentError(
         error instanceof Error ? error.message : "Failed to initialize payment"
       )
     } finally {
-      setCreatingPaymentIntent(false)
+      if (requestIsCurrent()) setCreatingPaymentIntent(false)
     }
   }
 
@@ -1927,6 +2677,7 @@ export default function AccountPage() {
   }
 
   function handleSubscriptionSuccess() {
+    vaultCheckoutRequestVersionRef.current += 1
     if (selectedPlan && typeof window !== "undefined") {
       window.localStorage.removeItem(
         `vault_plan_purchase_attempt:${subdomain}:${selectedPlan.id}:${selectedInterval}`
@@ -1935,6 +2686,7 @@ export default function AccountPage() {
     setShowSubscriptionModal(false)
     setSelectedPlan(null)
     setClientSecret(null)
+    setProviderCheckout(null)
     setStripePublishableKey(null)
     setPaymentId(null)
     setConnectedAccountId(null)
@@ -1945,9 +2697,17 @@ export default function AccountPage() {
   }
 
   function handleCancelPayment() {
+    vaultCheckoutRequestVersionRef.current += 1
+    if (selectedPlan && typeof window !== "undefined") {
+      window.localStorage.removeItem(
+        `vault_plan_purchase_attempt:${subdomain}:${selectedPlan.id}:${selectedInterval}`
+      )
+      window.localStorage.removeItem(`vault_plan_pending_checkout:${subdomain}`)
+    }
     setShowSubscriptionModal(false)
     setSelectedPlan(null)
     setClientSecret(null)
+    setProviderCheckout(null)
     setStripePublishableKey(null)
     setPaymentId(null)
     setConnectedAccountId(null)
@@ -2059,6 +2819,19 @@ export default function AccountPage() {
         await fetchData()
         return
       }
+      if (
+        response.ok &&
+        data?.presentation?.kind === "HOSTED_REDIRECT" &&
+        data?.operationId &&
+        data?.providerSetupId
+      ) {
+        const hosted = new URL(data.presentation.url)
+        if (hosted.protocol !== "https:") {
+          throw new Error("The processor returned an unsafe payment page.")
+        }
+        window.location.assign(hosted.toString())
+        return
+      }
       if (!response.ok || !data?.clientSecret || !data?.publishableKey) {
         throw new Error(data?.error || "The secure card form could not be opened.")
       }
@@ -2069,11 +2842,16 @@ export default function AccountPage() {
       setPaymentMethodRecoveryConsentAccepted(false)
       setPaymentMethodUpdate({
         plan,
+        provider: typeof data.provider === "string" ? data.provider : null,
         clientSecret: data.clientSecret,
         publishableKey: data.publishableKey,
         connectedAccountId: data.connectedAccountId || null,
         operationId: data.operationId || null,
         providerSetupId: data.providerSetupId || null,
+        providerConfig:
+          data.presentation?.providerConfig && typeof data.presentation.providerConfig === "object"
+            ? data.presentation.providerConfig
+            : {},
         providerNeutral,
       })
     } catch (error) {
@@ -2129,6 +2907,19 @@ export default function AccountPage() {
         await fetchData()
         return
       }
+      if (
+        response.ok &&
+        data?.presentation?.kind === "HOSTED_REDIRECT" &&
+        data?.operationId &&
+        data?.providerSetupId
+      ) {
+        const hosted = new URL(data.presentation.url)
+        if (hosted.protocol !== "https:") {
+          throw new Error("The processor returned an unsafe payment page.")
+        }
+        window.location.assign(hosted.toString())
+        return
+      }
       if (!response.ok || !data?.clientSecret || !data?.publishableKey) {
         throw new Error(data?.error || "The secure payment form could not be opened.")
       }
@@ -2141,11 +2932,16 @@ export default function AccountPage() {
       setPaymentMethodRecoveryConsentAccepted(false)
       setVaultPaymentMethodUpdate({
         subscription,
+        provider: data.provider,
         clientSecret: data.clientSecret,
         publishableKey: data.publishableKey,
         connectedAccountId: data.connectedAccountId || null,
         operationId: data.operationId,
         providerSetupId: data.providerSetupId,
+        providerConfig:
+          data.presentation?.providerConfig && typeof data.presentation.providerConfig === "object"
+            ? data.presentation.providerConfig
+            : {},
       })
     } catch (error) {
       setPaymentMethodUpdateMessage(
@@ -3827,6 +4623,18 @@ export default function AccountPage() {
                   <Loader2 className="w-8 h-8 text-violet-600 animate-spin mx-auto mb-3" />
                   <p className="text-gray-500">Initializing secure payment...</p>
                 </div>
+              ) : providerCheckout?.presentation?.kind === "EMBEDDED_WEB" ? (
+                <ProviderEmbeddedCheckout
+                  checkout={providerCheckout}
+                  onRestart={() => {
+                    window.localStorage.removeItem(
+                      `vault_plan_purchase_attempt:${subdomain}:${selectedPlan.id}:${selectedInterval}`
+                    )
+                    setProviderCheckout(null)
+                    setPaymentError(null)
+                  }}
+                  onCancel={handleCancelPayment}
+                />
               ) : paymentError ? (
                 <div className="text-center py-4">
                   <AlertCircle className="h-12 w-12 text-red-500 mx-auto mb-3" />
@@ -4068,6 +4876,8 @@ export default function AccountPage() {
               operationId={paymentMethodUpdate.operationId}
               providerSetupId={paymentMethodUpdate.providerSetupId}
               providerNeutral={paymentMethodUpdate.providerNeutral}
+              provider={paymentMethodUpdate.provider}
+              providerConfig={paymentMethodUpdate.providerConfig}
               primaryColor={primaryColor}
               onCancel={() => setPaymentMethodUpdate(null)}
               onSuccess={(message) => {
@@ -4087,6 +4897,8 @@ export default function AccountPage() {
               operationId={vaultPaymentMethodUpdate.operationId}
               providerSetupId={vaultPaymentMethodUpdate.providerSetupId}
               providerNeutral={true}
+              provider={vaultPaymentMethodUpdate.provider}
+              providerConfig={vaultPaymentMethodUpdate.providerConfig}
               primaryColor={primaryColor}
               onCancel={() => setVaultPaymentMethodUpdate(null)}
               onSuccess={(message) => {

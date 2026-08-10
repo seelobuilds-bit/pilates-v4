@@ -8,7 +8,7 @@ creates a platform merchant account and never falls back to a Current-owned acco
 All routes require an authenticated studio owner. They return `Cache-Control: no-store` and never
 return a credential value or `credentialRef`.
 
-- `GET /api/studio/payment-providers` lists the ten-provider catalog, studio configuration state,
+- `GET /api/studio/payment-providers` lists the six-provider connection catalog, studio configuration state,
   certification state, and whether this server can validate an account for that provider.
 - `GET /api/studio/payment-providers/accounts` lists the owner's studio accounts and redacted
   credential-version summaries.
@@ -52,38 +52,52 @@ For providers whose catalog entry supports OAuth, OAuth credentials may also inc
 stored with each credential version and is enforced before route activation,
 before a booking screen advertises checkout, and again immediately before a
 provider call. The owner screen warns when a token has expired or will expire
-within seven days. Automatic OAuth refresh is not implemented: the studio must
-rotate and revalidate the credential before it expires. An expired token fails
-closed and is never silently replaced or routed to another merchant account.
+within seven days. SumUp OAuth credentials require the issuing client ID,
+client secret, exact access-token expiry and refresh token; a studio-owned
+SumUp merchant API key does not expire. Square accepts either the
+studio application's non-expiring personal/Sandbox access token or a complete
+expiring OAuth credential with the same refresh fields. CURRENT automatically
+refreshes complete Square and SumUp OAuth credentials and persists rotated
+tokens behind a durable single-writer lease. Other OAuth providers remain
+manual rotation until their provider-specific refresh contract is implemented.
+An unusable token fails closed and is never silently replaced or routed to
+another merchant account.
 
-PayPal/Braintree is deliberately key-pair-only. Its account setup accepts the
-studio's `publicKey` and `privateKey`; it does not accept an OAuth access token.
-CURRENT's Braintree webhook verifier authenticates notifications with that same
-key pair, so accepting OAuth without an independently complete webhook
-credential would make payment and subscription events unverifiable. Any
-pre-existing Braintree OAuth credential fails closed and must be replaced by a
-new studio-owned Braintree account configured with the exact Merchant Account
-ID and key pair before routes are switched.
+SumUp is additionally fail-closed per merchant for recurring payments. The
+owner screen records a public boolean named `recurringPaymentsCertified`; it is
+not a secret. CURRENT leaves it false until SumUp has approved saved-card
+tokenisation and merchant-initiated payments for that exact account and the
+studio has completed one real sandbox setup plus one off-session charge. While
+false, account health omits the saved-method and off-session capabilities, so
+the account cannot be activated as a complete location route. Changing this
+flag is done through verified credential rotation and takes effect server-side
+without an app release.
+
+Direct PayPal is deliberately REST-app-credential-only. Initial account setup
+accepts the studio app's `clientId` and `clientSecret`; after CURRENT generates
+the account-specific webhook URL, the studio registers it on that exact REST
+app and rotates the credential with the resulting `webhookId`. PayPal webhook
+verification fails closed until that ID is present and a real signed event has
+been verified.
 
 Unknown input properties, unsupported credential fields, control characters, oversized secrets,
 and provider/environment mismatches are rejected. Account-validation adapters are wired for all
-ten catalog providers. The catalog still reports certification false until each processor has
+six connection-catalog providers. The catalog still reports certification false until each processor has
 passed the separate live/sandbox credential, payment, refund, webhook, and renewal certification
 run; mocked contract tests do not claim live certification.
 
-Stripe, Ryft, Revolut, Square, Checkout.com and Adyen use a dedicated `webhookSecret`. It is
-optional only on the first account-create request because providers such as Stripe do not reveal
+Stripe, Revolut and Square use a dedicated `webhookSecret`. Direct PayPal uses
+its REST-app `webhookId`. The verification credential is optional only on the
+first account-create request because providers such as Stripe do not reveal
 the signing secret until after the generated Current webhook URL has been registered. The owner
 must add the account, copy and register its URL, then rotate/update the credentials with both the
-merchant credential and generated `webhookSecret`; rotation rejects a missing webhook secret for
-these six providers. Braintree verifies with its required key pair (OAuth is not accepted), while Mollie and SumUp independently
+merchant credential and generated verification credential; rotation rejects a missing one for
+these four providers. Mollie and SumUp independently
 fetch the referenced resource using the merchant credential.
 
 Provider account health never marks a webhook ready. A new endpoint starts `PENDING`, including
 during the two-step setup above. Its first valid event using the current credential changes it to
-`ACTIVE` and makes the webhook capability available. Adyen full and partial refunds also stay
-pending until that webhook path is proven because their terminal refund result is
-webhook-canonical.
+`ACTIVE` and makes the webhook capability available.
 
 ## Live provider certification gate
 
@@ -96,9 +110,10 @@ PAYMENT_LIVE_PROVIDER_ALLOWLIST="STRIPE,MOLLIE"
 ```
 
 Leaving `PAYMENT_LIVE_PROVIDER_ALLOWLIST` empty blocks every provider from creating a new live
-account or activating a new live route. Unknown names are ignored. Valid names are `STRIPE`,
-`RYFT`, `REVOLUT`, `MOLLIE`, `SQUARE`, `PAYPAL_BRAINTREE`, `CHECKOUT_COM`, `ADYEN`, `WORLDPAY`,
-and `SUMUP`.
+account or activating a new live route. Unknown names are ignored. Valid
+connection-catalog names are `STRIPE`, `REVOLUT`, `MOLLIE`, `SQUARE`, `PAYPAL`,
+and `SUMUP`. Retired historical enum values cannot be used for new connections
+or routes.
 
 The allowlist is an operational go-live switch, not proof of certification by itself, and it does
 not change the catalog's `certified` field. Add a provider only after its certification evidence
@@ -230,5 +245,5 @@ every later provider execution, including refunds and reconciliation. CURRENT th
 local vault entries. A second locked dependency check must still be zero before credential rows and
 the account are marked `REVOKED`. A vault failure leaves the account disabled with webhook ingress
 off and can be retried; it is not reported as complete. No provider adapter currently performs the
-external dashboard cleanup automatically, so the manual evidence requirement applies to all ten
+external dashboard cleanup automatically, so the manual evidence requirement applies to all six
 processors.
