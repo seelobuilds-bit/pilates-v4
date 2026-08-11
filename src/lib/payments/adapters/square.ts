@@ -349,6 +349,7 @@ function squareCardMethod(
     expiryMonth: numberAt(card, "exp_month"),
     expiryYear: numberAt(card, "exp_year"),
     reusable: enabled,
+    customerInitiatedReusable: enabled,
     status: enabled ? "ACTIVE" : "INACTIVE",
   }
 }
@@ -471,6 +472,7 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
   readonly provider = "SQUARE" as const
   readonly capabilities = SQUARE_PROVIDER_CAPABILITIES
   readonly refundSettlementObservation = "RECONCILIATION" as const
+  readonly embeddedCheckoutCanSaveCustomerPaymentMethod = true as const
 
   constructor(private readonly http: ProviderHttpClient = defaultProviderHttpClient) {}
 
@@ -509,7 +511,7 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
     if (request.captureMode === "MANUAL") {
       throw new Error("Square hosted checkout does not expose delayed capture")
     }
-    if (request.savePaymentMethod) {
+    if (request.savePaymentMethod && request.presentationPreference !== "EMBEDDED_WEB") {
       throw new Error("Square hosted checkout cannot establish a reusable card mandate")
     }
     const currency = normalizePaymentCurrency(request.currency).toUpperCase()
@@ -571,6 +573,12 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
             amountMinor: request.amountMinor,
             merchantCountry: squareMerchantCountry(context),
             environment: context.account.environment,
+            savePaymentMethodFor:
+              request.savePaymentMethodFor === "CUSTOMER"
+                ? "customer"
+                : request.savePaymentMethodFor === "MERCHANT"
+                  ? "merchant"
+                  : null,
           },
           fallbackUrl: null,
         },
@@ -664,11 +672,112 @@ export class SquarePaymentProviderAdapter implements PaymentProviderAdapter {
     }
     const payment = recordAt(response, "payment")
     if (!payment) throw new Error("Square did not return the embedded payment")
-    const result = squarePaymentResult(context, payment)
+    let result = squarePaymentResult(context, payment)
     if (squareOrderPaymentReference(result.rawReference?.orderId) !== providerPaymentId) {
       throw new Error("Square embedded payment belongs to a different order")
     }
+    if (
+      result.status === "SUCCEEDED" &&
+      request.savePaymentMethodFor === "CUSTOMER"
+    ) {
+      if (!request.customerId) {
+        throw new Error("Square saved-card checkout is missing its customer")
+      }
+      const referenceId = `current_${createHash("sha256")
+        .update(`customer-card\0${request.idempotencyKey}`)
+        .digest("hex")
+        .slice(0, 32)}`
+      const saved = await squareRequest(this.http, context, "POST", "/v2/cards", {
+        idempotency_key: boundedIdempotencyKey(
+          `${request.idempotencyKey}:customer-card`,
+          45
+        ),
+        source_id: result.providerPaymentId,
+        card: {
+          customer_id: request.customerId,
+          reference_id: referenceId,
+        },
+      })
+      const card = recordAt(saved, "card")
+      if (!card || stringAt(card, "reference_id") !== referenceId) {
+        throw new Error("Square did not return the exact saved card")
+      }
+      const method = squareCardMethod(card, request.customerId)
+      result = {
+        ...result,
+        customerId: request.customerId,
+        paymentMethodId: method.providerPaymentMethodId,
+      }
+    }
     return result
+  }
+
+  async completeCustomerInitiatedSavedPayment(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["completeCustomerInitiatedSavedPayment"]>>[2]
+  ) {
+    assertStudioOwnedAccount(context)
+    const orderId = parseSquareOrderPaymentReference(providerPaymentId)
+    if (!orderId || !request.customerId || !request.paymentMethodId || request.storedCredentialUsage) {
+      throw new Error("Square customer-present saved-card payment is incomplete")
+    }
+    const methods = await this.listPaymentMethods(context, request.customerId)
+    const exact = methods.filter(
+      (method) =>
+        method.providerPaymentMethodId === request.paymentMethodId &&
+        method.customerInitiatedReusable === true &&
+        method.status === "ACTIVE"
+    )
+    if (exact.length !== 1) {
+      throw new Error("Square did not verify one exact saved card")
+    }
+    let response: Record<string, unknown>
+    try {
+      response = await squareRequest(this.http, context, "POST", "/v2/payments", {
+        source_id: request.paymentMethodId,
+        idempotency_key: boundedIdempotencyKey(
+          `${request.idempotencyKey}:customer-saved`,
+          45
+        ),
+        amount_money: {
+          amount: assertPositiveMinorAmount(request.amountMinor),
+          currency: normalizePaymentCurrency(request.currency).toUpperCase(),
+        },
+        autocomplete: request.captureMode !== "MANUAL",
+        order_id: orderId,
+        customer_id: request.customerId,
+        location_id: requireSquareLocationId(context),
+        reference_id: request.localPaymentId.slice(0, 40),
+        note: request.description.slice(0, 500),
+        customer_details: {
+          customer_initiated: true,
+          seller_keyed_in: false,
+        },
+      })
+    } catch (error) {
+      if (isDefinitivePaymentHttpFailure(error)) {
+        const failedPayment = recordAt(error.payload, "payment")
+        if (failedPayment) return squarePaymentResult(context, failedPayment)
+        throw new DefinitiveProviderPaymentFailure(
+          "SQUARE",
+          stringAt(error.payload, "errors", "0", "code") || "CARD_DECLINED",
+          stringAt(error.payload, "errors", "0", "detail") || "Square declined this saved card.",
+          error.requestId
+        )
+      }
+      throw error
+    }
+    const payment = recordAt(response, "payment")
+    if (!payment) throw new Error("Square did not return the saved-card payment")
+    const result = squarePaymentResult(context, payment)
+    if (
+      squareOrderPaymentReference(result.rawReference?.orderId) !== providerPaymentId ||
+      result.customerId !== request.customerId
+    ) {
+      throw new Error("Square saved-card payment belongs to a different checkout")
+    }
+    return { ...result, paymentMethodId: request.paymentMethodId }
   }
 
   async retrievePayment(

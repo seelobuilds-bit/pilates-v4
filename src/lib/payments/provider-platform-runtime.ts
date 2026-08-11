@@ -14,6 +14,7 @@ import {
 } from "./provider-account-runtime"
 import { ProviderCheckoutRefreshService } from "./provider-checkout-refresh-service"
 import { ProviderCheckoutService } from "./provider-checkout-service"
+import { resolveCustomerInitiatedPaymentMethodForCheckout } from "./provider-customer-saved-method-database"
 import { PrismaPaymentProviderExecutionResolver } from "./provider-execution-resolver"
 import { providerHostedOrigins } from "./provider-hosted-origins"
 import { settleTerminalProviderCheckoutDurably } from "./provider-settlement-retry"
@@ -78,6 +79,8 @@ function checkoutDependencies() {
       typeof settleTerminalProviderCheckoutDurably
     >[0]["operation"]) =>
       settleTerminalProviderCheckoutDurably({ operation }),
+    resolveCustomerInitiatedPaymentMethod:
+      resolveCustomerInitiatedPaymentMethodForCheckout,
     checkoutBaseUrl: checkoutBaseUrl(),
     checkoutAccessSecret: requiredRuntimeSecret(
       "PAYMENT_CHECKOUT_ACCESS_SECRET",

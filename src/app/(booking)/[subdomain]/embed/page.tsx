@@ -43,6 +43,10 @@ import { MAX_SINGLE_CREDIT_PURCHASE_QUANTITY } from "@/lib/credit-purchase-quant
 import { buildStripePaymentReturnUrl } from "@/lib/stripe-payment-return"
 import { PROVIDER_RECURRING_CONSENT_VERSION } from "@/lib/payments/provider-recurring-consent"
 import {
+  PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT,
+  PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
+} from "@/lib/payments/provider-customer-saved-method-consent"
+import {
   clearExpiredClientSession,
   clearStoredClientToken,
   fetchFreshClientProfile,
@@ -579,6 +583,12 @@ interface StudioData {
   defaultCurrency?: string | null
   paymentCurrencies?: string[]
   locationCurrencies?: Array<{ locationId: string; currency: string }>
+  paymentRouteProviders?: Array<{
+    locationId: string | null
+    currency: string
+    provider: string
+    customerSavedMethodCheckout: boolean
+  }>
   bookingFlowConfig?: StudioBookingFlowConfig
   giftCreditConfig?: GiftCreditConfig
   locations: Location[]
@@ -597,6 +607,26 @@ function resolveDisplayCurrency(studioData: StudioData | null, locationId?: stri
     ? studioData?.locationCurrencies?.find((entry) => entry.locationId === locationId)?.currency
     : null
   return normalizeCurrencyCode(locationCurrency || studioData?.stripeCurrency || studioData?.defaultCurrency)
+}
+
+function customerSavedMethodCheckoutAvailable(
+  studioData: StudioData | null,
+  locationId: string | null,
+  currency: string
+) {
+  const routes = studioData?.paymentRouteProviders || []
+  const normalizedCurrency = normalizeCurrencyCode(currency)
+  const exact = routes.find(
+    (route) =>
+      route.locationId === locationId &&
+      normalizeCurrencyCode(route.currency) === normalizedCurrency
+  )
+  const fallback = routes.find(
+    (route) =>
+      route.locationId === null &&
+      normalizeCurrencyCode(route.currency) === normalizedCurrency
+  )
+  return (exact || fallback)?.customerSavedMethodCheckout === true
 }
 
 function clientHasMembershipBookingWindowAccess(client: ClientInfo | null, locationId?: string | null) {
@@ -839,6 +869,7 @@ export default function BookingPage() {
   const [packSize, setPackSize] = useState(5)
   const [autoRenew, setAutoRenew] = useState(false)
   const [recurringConsentAccepted, setRecurringConsentAccepted] = useState(false)
+  const [customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted] = useState(false)
   const [useCredit, setUseCredit] = useState(false)
   const [seatQuantity, setSeatQuantity] = useState(1)
   const [creditQuantity, setCreditQuantity] = useState(1)
@@ -1980,6 +2011,15 @@ export default function BookingPage() {
                           version: PROVIDER_RECURRING_CONSENT_VERSION,
                         }
                       : undefined,
+                  customerSavedMethodConsent:
+                    bookingType === "single" &&
+                    customerSavedMethodConsentAccepted
+                      ? {
+                          accepted: true,
+                          version:
+                            PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
+                        }
+                      : undefined,
                   useCredit: bookingType === "single" ? effectiveUseCredit : undefined,
                   futureMembershipPlanId:
                     bookingType === "single" && effectiveUseCredit
@@ -2070,6 +2110,7 @@ export default function BookingPage() {
     packSize,
     autoRenew,
     recurringConsentAccepted,
+    customerSavedMethodConsentAccepted,
     purchaseFor,
     giftRecipient,
     useCredit,
@@ -2098,6 +2139,7 @@ export default function BookingPage() {
     setPaymentError(null)
     setPaymentIntentRequested(false)
     setRecurringConsentAccepted(false)
+    setCustomerSavedMethodConsentAccepted(false)
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -3652,6 +3694,33 @@ export default function BookingPage() {
                                 : "We will only prepare the secure payment after you confirm this booking summary."}
                             </p>
                           </div>
+                          {checkoutIntent === "booking" &&
+                          bookingType === "single" &&
+                          !effectiveUseCredit &&
+                          client &&
+                          customerSavedMethodCheckoutAvailable(
+                            studioData,
+                            selectedPaymentLocationId,
+                            selectedDisplayCurrency
+                          ) ? (
+                            <div className="flex items-start justify-between gap-4 rounded-lg border border-gray-200 bg-white p-4">
+                              <div>
+                                <p className="text-sm font-medium text-gray-900">
+                                  Save payment method for next time
+                                </p>
+                                <p className="mt-1 text-xs text-gray-500">
+                                  {PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT}
+                                </p>
+                              </div>
+                              <Switch
+                                checked={customerSavedMethodConsentAccepted}
+                                onCheckedChange={setCustomerSavedMethodConsentAccepted}
+                                aria-label="Save payment method for future customer-confirmed purchases"
+                                className="data-[state=checked]:bg-[var(--studio-primary)] focus-visible:ring-[var(--studio-primary)]"
+                                style={{ "--studio-primary": primaryColor } as React.CSSProperties}
+                              />
+                            </div>
+                          ) : null}
                           <Button
                             type="button"
                             className="w-full h-12 text-base"

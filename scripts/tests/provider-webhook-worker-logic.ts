@@ -119,6 +119,33 @@ assert.match(
 )
 assert.match(source, /processSubscriptionWebhook/)
 assert.match(source, /processPaymentMethodWebhook/)
+assert.match(source, /processPayPalCreatedPaymentMethodWebhook/)
+assert.match(
+  source,
+  /VAULT\.PAYMENT-TOKEN\.CREATED[\s\S]*processPayPalCreatedPaymentMethodWebhook\(event\)/,
+  "a delayed PayPal vault token must enter the exact saved-card recovery path",
+)
+const paypalVaultRecoveryStart = source.indexOf(
+  "async function processPayPalCreatedPaymentMethodWebhook",
+)
+const paypalVaultRecoveryEnd = source.indexOf(
+  "async function processPaymentMethodWebhook",
+  paypalVaultRecoveryStart,
+)
+assert.ok(
+  paypalVaultRecoveryStart >= 0 &&
+    paypalVaultRecoveryEnd > paypalVaultRecoveryStart,
+)
+const paypalVaultRecovery = source.slice(
+  paypalVaultRecoveryStart,
+  paypalVaultRecoveryEnd,
+)
+assert.match(paypalVaultRecovery, /providerPaymentMethodRefId: null/)
+assert.match(paypalVaultRecovery, /consentedOperations\.length !== 1/)
+assert.match(paypalVaultRecovery, /PAYPAL_VAULT_CREATED_PAYMENT_AMBIGUOUS/)
+assert.match(paypalVaultRecovery, /PAYPAL_VAULT_CREATED_PAYMENT_NOT_READY/)
+assert.match(paypalVaultRecovery, /verifyAndPersistCustomerSavedMethod/)
+assert.match(paypalVaultRecovery, /paypalVaultRecoveredByWebhookEventId/)
 assert.match(source, /processDisputeWebhook/)
 assert.match(source, /normalizeProviderDisputeWebhookEvent/)
 assert.match(source, /planProviderDisputeUpsert/)

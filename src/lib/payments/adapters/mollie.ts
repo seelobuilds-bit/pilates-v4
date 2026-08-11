@@ -114,6 +114,12 @@ function mollieMandateIsReusable(mandate: Record<string, unknown>) {
     mandate.scopes.includes("customer-not-present")
 }
 
+function mollieMandateIsCustomerReusable(mandate: Record<string, unknown>) {
+  return mandate.status === "valid" &&
+    Array.isArray(mandate.scopes) &&
+    mandate.scopes.includes("customer-present")
+}
+
 export const MOLLIE_PROVIDER_CAPABILITIES = new Set<PaymentProviderCapability>([
   "ACCOUNT_CONNECTION",
   "ACCOUNT_HEALTH",
@@ -210,7 +216,13 @@ function paymentResult(context: ProviderExecutionContext, raw: unknown): Provide
       optionalString(details.bankReason) ||
       optionalString(details.failureReason),
     customerId: optionalString(payment.customerId),
-    paymentMethodId: optionalString(payment.mandateId),
+    paymentMethodId:
+      optionalString(payment.customerId) && optionalString(payment.mandateId)
+        ? molliePaymentMethodReference(
+            optionalString(payment.customerId)!,
+            optionalString(payment.mandateId)!
+          )
+        : null,
     mandateId: optionalString(payment.mandateId),
     requiresActionUrl: optionalString(checkout.href),
     providerCreatedAt: dateOrNull(payment.createdAt),
@@ -254,6 +266,7 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
   readonly refundSettlementObservation = "RECONCILIATION" as const
   readonly hostedCheckoutCanSavePaymentMethod = true as const
   readonly embeddedCheckoutCanSavePaymentMethod = true as const
+  readonly embeddedCheckoutCanSaveCustomerPaymentMethod = true as const
 
   constructor(
     private readonly http: ProviderHttpClient = defaultProviderHttpClient,
@@ -379,7 +392,14 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       cancelUrl: request.cancelUrl || request.returnUrl,
       webhookUrl,
       customerId: request.customerId || undefined,
-      sequenceType: request.savePaymentMethod ? "first" : "oneoff",
+      method:
+        request.savePaymentMethodFor === "CUSTOMER" ? "creditcard" : undefined,
+      sequenceType:
+        request.savePaymentMethod && request.savePaymentMethodFor !== "CUSTOMER"
+          ? "first"
+          : "oneoff",
+      storeCredentials:
+        request.savePaymentMethodFor === "CUSTOMER" ? true : undefined,
       metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
       ...molliePaymentScopeBody(context),
     }, request.idempotencyKey), "Mollie")
@@ -450,7 +470,12 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
         cancelUrl: request.cancelUrl || request.returnUrl,
         webhookUrl: this.webhookUrl(context),
         customerId: request.customerId || undefined,
-        sequenceType: request.savePaymentMethod ? "first" : "oneoff",
+        sequenceType:
+          request.savePaymentMethod && request.savePaymentMethodFor !== "CUSTOMER"
+            ? "first"
+            : "oneoff",
+        storeCredentials:
+          request.savePaymentMethodFor === "CUSTOMER" ? true : undefined,
         metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
         ...molliePaymentScopeBody(context),
       }, createHash("sha256")
@@ -472,6 +497,49 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     const result = paymentResult(context, payment)
     if (result.rawReference?.localPaymentId !== request.localPaymentId) {
       throw new Error("Mollie embedded payment belongs to a different checkout")
+    }
+    return result
+  }
+
+  async completeCustomerInitiatedSavedPayment(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["completeCustomerInitiatedSavedPayment"]>>[2]
+  ) {
+    assertStudioOwnedAccount(context)
+    if (providerPaymentId !== `mollie-pending:${request.localPaymentId}`) {
+      throw new Error("Mollie saved-card checkout reference does not match")
+    }
+    if (!request.customerId || !request.paymentMethodId || request.storedCredentialUsage) {
+      throw new Error("Mollie customer-present saved-card payment is incomplete")
+    }
+    const stored = parseMolliePaymentMethodReference(request.paymentMethodId)
+    if (stored.customerId !== request.customerId) {
+      throw new Error("Mollie saved card belongs to a different customer")
+    }
+    const currency = normalizePaymentCurrency(request.currency)
+    const result = paymentResult(context, await this.request(context, "POST", "/payments", {
+      amount: {
+        currency: currency.toUpperCase(),
+        value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency),
+      },
+      method: "creditcard",
+      description: request.description,
+      redirectUrl: request.returnUrl,
+      cancelUrl: request.cancelUrl || request.returnUrl,
+      webhookUrl: this.webhookUrl(context),
+      customerId: request.customerId,
+      mandateId: stored.mandateId,
+      sequenceType: "oneoff",
+      metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
+      ...molliePaymentScopeBody(context),
+    }, `${request.idempotencyKey}:customer-saved`))
+    if (
+      result.customerId !== request.customerId ||
+      result.paymentMethodId !== request.paymentMethodId ||
+      result.rawReference?.localPaymentId !== request.localPaymentId
+    ) {
+      throw new Error("Mollie returned a different saved-card payment")
     }
     return result
   }
@@ -713,6 +781,7 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       const mandate = requireObject(value, "Mollie")
       const details = mandate.details && typeof mandate.details === "object" ? mandate.details as Record<string, unknown> : {}
       const reusable = mollieMandateIsReusable(mandate)
+      const customerInitiatedReusable = mollieMandateIsCustomerReusable(mandate)
       return {
         providerPaymentMethodId: molliePaymentMethodReference(
           providerCustomerId,
@@ -724,8 +793,13 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
         last4: optionalString(details.cardNumber)?.slice(-4) || null,
         expiryMonth: null,
         expiryYear: null,
-        reusable,
-        status: reusable ? "ACTIVE" as const : mandate.status === "expired" ? "EXPIRED" as const : "INACTIVE" as const,
+        reusable: reusable || customerInitiatedReusable,
+        customerInitiatedReusable,
+        status: reusable || customerInitiatedReusable
+          ? "ACTIVE" as const
+          : mandate.status === "expired"
+            ? "EXPIRED" as const
+            : "INACTIVE" as const,
       }
     })
   }

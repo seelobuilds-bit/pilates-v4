@@ -45,6 +45,10 @@ import {
 } from "./provider-renewal-authority-loss"
 import { finalizeProviderBookingCancellationRefund } from "./provider-booking-refund-finalization"
 import {
+  customerSavedMethodConsentFromCheckoutRequest,
+  verifyAndPersistCustomerSavedMethod,
+} from "./provider-booking-finalization"
+import {
   normalizeProviderDisputeWebhookEvent,
   planProviderDisputeUpsert,
   ProviderDisputeLedgerError,
@@ -82,6 +86,37 @@ function currentPayload(value: unknown): CurrentWebhookPayload | null {
     return null
   }
   return record as unknown as CurrentWebhookPayload
+}
+
+function objectRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function paypalCreatedVaultReference(value: unknown) {
+  const payload = objectRecord(value)
+  const created = objectRecord(payload?.paypalVaultCreated)
+  const providerCustomerId = created?.providerCustomerId
+  const merchantCustomerId = created?.merchantCustomerId
+  const providerPaymentMethodId = created?.providerPaymentMethodId
+  if (
+    typeof providerCustomerId !== "string" ||
+    !providerCustomerId.trim() ||
+    (merchantCustomerId !== null &&
+      merchantCustomerId !== undefined &&
+      (typeof merchantCustomerId !== "string" || !merchantCustomerId.trim())) ||
+    typeof providerPaymentMethodId !== "string" ||
+    !providerPaymentMethodId.startsWith("card:")
+  ) {
+    return null
+  }
+  return {
+    providerCustomerId: providerCustomerId.trim(),
+    merchantCustomerId:
+      typeof merchantCustomerId === "string" ? merchantCustomerId.trim() : null,
+    providerPaymentMethodId,
+  }
 }
 
 function payloadPaymentId(value: unknown) {
@@ -1038,11 +1073,155 @@ async function processSubscriptionWebhook(
   return "PROCESSED" as const
 }
 
+async function processPayPalCreatedPaymentMethodWebhook(
+  event: NonNullable<Awaited<ReturnType<typeof claimWebhookEvent>>>
+) {
+  const vault = paypalCreatedVaultReference(event.payload)
+  if (!vault) {
+    throw new Error("PAYPAL_VAULT_CREATED_REFERENCE_INVALID")
+  }
+
+  const existingMethod = await db.providerPaymentMethod.findUnique({
+    where: {
+      providerAccountId_externalPaymentMethodId: {
+        providerAccountId: event.providerAccount.id,
+        externalPaymentMethodId: vault.providerPaymentMethodId,
+      },
+    },
+    include: { providerCustomer: { select: { externalCustomerId: true } } },
+  })
+  if (existingMethod) {
+    if (
+      existingMethod.studioId !== event.providerAccount.studioId ||
+      existingMethod.providerCustomer.externalCustomerId !==
+        vault.providerCustomerId
+    ) {
+      throw new Error("PAYPAL_VAULT_CREATED_IDENTITY_CONFLICT")
+    }
+    return "PROCESSED" as const
+  }
+
+  const externalCustomerIds = [
+    vault.providerCustomerId,
+    vault.merchantCustomerId,
+  ].filter((value): value is string => Boolean(value))
+  const customers = await db.providerCustomer.findMany({
+    where: {
+      providerAccountId: event.providerAccount.id,
+      studioId: event.providerAccount.studioId,
+      externalCustomerId: { in: [...new Set(externalCustomerIds)] },
+      status: "ACTIVE",
+    },
+  })
+  if (customers.length === 0) {
+    // PayPal also emits this event for setup-token and other vault flows. If
+    // it is not tied to a CURRENT customer, those flows own their own exact
+    // confirmation and this signed event has nothing to recover here.
+    return "PROCESSED" as const
+  }
+  if (customers.length !== 1) {
+    throw new Error("PAYPAL_VAULT_CREATED_CUSTOMER_AMBIGUOUS")
+  }
+  const customer = customers[0]
+  const operations = await db.paymentOperation.findMany({
+    where: {
+      providerAccountId: event.providerAccount.id,
+      studioId: event.providerAccount.studioId,
+      type: "CREATE_PAYMENT",
+      status: {
+        in: [
+          "RESERVED",
+          "IN_PROGRESS",
+          "REQUIRES_ACTION",
+          "SUCCEEDED",
+          "RETRYABLE_FAILED",
+          "OUTCOME_UNKNOWN",
+        ],
+      },
+      payment: {
+        providerCustomerRefId: customer.id,
+        providerPaymentMethodRefId: null,
+      },
+    },
+    include: { payment: true },
+    orderBy: [{ completedAt: "desc" }, { id: "desc" }],
+    take: 5,
+  })
+  const consentedOperations = operations.filter((operation) =>
+    Boolean(
+      operation.payment &&
+        customerSavedMethodConsentFromCheckoutRequest(
+          operation.requestMetadata
+        )
+    )
+  )
+  if (consentedOperations.length === 0) {
+    // A recurring/setup flow can own the same customer without being a
+    // purchase-time customer save. Do not manufacture customer authority.
+    return "PROCESSED" as const
+  }
+  if (consentedOperations.length !== 1) {
+    // The webhook has no order ID. Never guess between two purchase-time
+    // save requests for the same customer, regardless of local timing.
+    throw new Error("PAYPAL_VAULT_CREATED_PAYMENT_AMBIGUOUS")
+  }
+
+  const operation = consentedOperations[0]
+  const payment = operation.payment
+  if (!payment) {
+    throw new Error("PAYPAL_VAULT_CREATED_PAYMENT_MISSING")
+  }
+  if (operation.status !== "SUCCEEDED" || payment.status !== "SUCCEEDED") {
+    // A signed vault event can beat the browser/API response. Leave the inbox
+    // event retryable until the exact local payment reaches terminal success.
+    throw new Error("PAYPAL_VAULT_CREATED_PAYMENT_NOT_READY")
+  }
+  const responseMetadata = objectRecord(operation.responseMetadata) || {}
+  const responseCustomerId = responseMetadata.customerId
+  const responsePaymentMethodId = responseMetadata.paymentMethodId
+  if (
+    (typeof responseCustomerId === "string" &&
+      responseCustomerId !== customer.externalCustomerId &&
+      responseCustomerId !== vault.providerCustomerId) ||
+    (typeof responsePaymentMethodId === "string" &&
+      responsePaymentMethodId !== vault.providerPaymentMethodId)
+  ) {
+    throw new Error("PAYPAL_VAULT_CREATED_OPERATION_IDENTITY_CONFLICT")
+  }
+  const recoveredResponseMetadata = {
+    ...responseMetadata,
+    customerId: vault.providerCustomerId,
+    paymentMethodId: vault.providerPaymentMethodId,
+    paypalVaultRecoveredByWebhookEventId: event.providerEventId,
+  }
+  await verifyAndPersistCustomerSavedMethod({
+    operation: {
+      ...operation,
+      responseMetadata: recoveredResponseMetadata,
+      providerAccount: event.providerAccount,
+    },
+    payment,
+  })
+  await db.paymentOperation.update({
+    where: { id: operation.id },
+    data: {
+      responseMetadata: recoveredResponseMetadata as Prisma.InputJsonValue,
+    },
+  })
+  return "PROCESSED" as const
+}
+
 async function processPaymentMethodWebhook(
   event: NonNullable<Awaited<ReturnType<typeof claimWebhookEvent>>>,
   current: CurrentWebhookPayload
 ) {
   if (!current.resourceId) return "IGNORED" as const
+  if (
+    event.providerAccount.provider === "PAYPAL" &&
+    event.eventType.toUpperCase() === "VAULT.PAYMENT-TOKEN.CREATED"
+  ) {
+    return processPayPalCreatedPaymentMethodWebhook(event)
+  }
   const lifecycle = providerPaymentMethodLifecycle(
     current.normalizedStatus || event.eventType
   )

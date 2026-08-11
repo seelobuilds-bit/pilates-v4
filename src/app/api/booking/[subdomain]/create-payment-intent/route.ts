@@ -64,6 +64,11 @@ import {
   prepareProviderRecurringCheckoutCustomer,
   ProviderRecurringCheckoutError,
 } from "@/lib/payments/provider-recurring-checkout"
+import {
+  createProviderCustomerSavedMethodConsentEvidence,
+  isProviderCustomerSavedMethodConsentRequest,
+} from "@/lib/payments/provider-customer-saved-method-consent"
+import { prepareProviderCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -154,6 +159,9 @@ export async function POST(
     const promotionCode = normalizePromotionCode(body?.promotionCode)
     const promotionAttemptId = normalizePromotionAttemptId(body?.promotionAttemptId)
     const paymentAttemptId = normalizePaymentAttemptId(body?.paymentAttemptId)
+    const customerSavedMethodConsentRequested =
+      body?.customerSavedMethodConsent !== undefined &&
+      body?.customerSavedMethodConsent !== null
     const presentedCurrency =
       typeof body?.currency === "string" && body.currency.trim()
         ? normalizeCurrencyCode(body.currency)
@@ -164,6 +172,17 @@ export async function POST(
     if (promotionCode && rawUseCredit === true) {
       return NextResponse.json(
         { error: "Discount codes cannot be combined with class credits. Turn off class credits and apply the code again." },
+        { status: 400 }
+      )
+    }
+    if (
+      customerSavedMethodConsentRequested &&
+      !isProviderCustomerSavedMethodConsentRequest(
+        body?.customerSavedMethodConsent
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Accept the save-payment-method option again before continuing" },
         { status: 400 }
       )
     }
@@ -1221,6 +1240,50 @@ export async function POST(
       if (!configuredBaseUrl) {
         throw new Error("Provider checkout base URL is not configured")
       }
+      if (customerSavedMethodConsentRequested && bookingType !== "single") {
+        return NextResponse.json(
+          { error: "This saved-payment option is only available for single purchases" },
+          { status: 400 }
+        )
+      }
+      if (customerSavedMethodConsentRequested && !decoded) {
+        return NextResponse.json(
+          { error: "Please sign in before saving a payment method" },
+          { status: 401 }
+        )
+      }
+      const customerSavedMethodConsent = customerSavedMethodConsentRequested
+        ? createProviderCustomerSavedMethodConsentEvidence({
+            request: body?.customerSavedMethodConsent,
+            checkoutBaseUrl: configuredBaseUrl,
+            source:
+              body?.returnSource === "embed" ? "web_embed" : "web_booking",
+            evidence: {
+              bookingType: "single",
+              offerId: bookingOffer.id,
+              locationId: classSession.location.id,
+              currency,
+              amountMinor,
+              bookingSettlementPlanHash,
+            },
+          })
+        : null
+      const customerSavedMethods =
+        bookingType === "single" && decoded
+          ? await prepareProviderCustomerSavedMethodCheckout({
+              studioId: studio.id,
+              client: {
+                id: client.id,
+                email: client.email,
+                firstName: client.firstName,
+                lastName: client.lastName,
+                phone: client.phone,
+              },
+              locationId: classSession.location.id,
+              currency,
+              saveRequested: Boolean(customerSavedMethodConsent),
+            })
+          : null
       const recurringSetup = autoRenew
         ? {
             consent: createProviderRecurringConsentEvidence({
@@ -1293,6 +1356,10 @@ export async function POST(
           recurringConsentVersion: recurringSetup?.consent.version || null,
           recurringConsentTermsHash:
             recurringSetup?.consent.termsTextHash || null,
+          customerSavedMethodConsentVersion:
+            customerSavedMethodConsent?.version || null,
+          customerSavedMethodConsentTermsHash:
+            customerSavedMethodConsent?.termsTextHash || null,
         },
         clientReturnUrl: accountUrl.toString(),
         clientCancelUrl: accountUrl.toString(),
@@ -1302,14 +1369,25 @@ export async function POST(
             ? "EMBEDDED_WEB"
             : "HOSTED_REDIRECT",
         savePaymentMethod:
-          recurringSetup?.customer.checkoutCanSavePaymentMethod === true,
+          recurringSetup?.customer.checkoutCanSavePaymentMethod === true ||
+          Boolean(customerSavedMethodConsent),
+        savePaymentMethodFor: recurringSetup
+          ? "MERCHANT"
+          : customerSavedMethodConsent
+            ? "CUSTOMER"
+            : undefined,
         storedCredentialUsage:
           recurringSetup?.customer.checkoutCanSavePaymentMethod === true
             ? "RECURRING"
             : undefined,
         expectedProviderAccountId:
-          recurringSetup?.customer.route.providerAccountId,
-        providerCustomerId: recurringSetup?.customer.externalCustomerId,
+          recurringSetup?.customer.route.providerAccountId ||
+          customerSavedMethods?.route.providerAccountId,
+        providerCustomerId:
+          recurringSetup?.customer.externalCustomerId ||
+          customerSavedMethods?.externalCustomerId,
+        customerSavedPaymentMethods:
+          customerSavedMethods?.savedPaymentMethods || [],
         localMetadata: {
           version: 1,
           subdomain,
@@ -1336,6 +1414,19 @@ export async function POST(
                 },
               }
             : {}),
+          ...(customerSavedMethodConsent
+            ? {
+                customerSavedMethodConsent: {
+                  version: customerSavedMethodConsent.version,
+                  source: customerSavedMethodConsent.source,
+                  termsTextHash: customerSavedMethodConsent.termsTextHash,
+                  termsUrl: customerSavedMethodConsent.termsUrl,
+                  consentedAt:
+                    customerSavedMethodConsent.consentedAt.toISOString(),
+                  evidence: customerSavedMethodConsent.evidence,
+                },
+              }
+            : {}),
         },
         paymentData: {
           subtotalAmountMinor: subtotalMinor,
@@ -1345,7 +1436,8 @@ export async function POST(
           bookingSettlementPlanHash,
           promotionRedemptionId: promotion?.redemptionId || null,
           initialProviderCustomerRefId:
-            recurringSetup?.customer.providerCustomerRefId,
+            recurringSetup?.customer.providerCustomerRefId ||
+            customerSavedMethods?.providerCustomerRefId,
         },
       })
       return NextResponse.json({

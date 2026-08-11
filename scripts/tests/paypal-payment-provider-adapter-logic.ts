@@ -51,6 +51,7 @@ function order(input: {
   capture?: boolean
   captureStatus?: string
   vaultedCardId?: string
+  vaultedCustomerId?: string
   approval?: boolean
 }) {
   return {
@@ -75,7 +76,12 @@ function order(input: {
       }] } : undefined,
     }],
     payment_source: input.vaultedCardId
-      ? { card: { attributes: { vault: { id: input.vaultedCardId } } } }
+      ? { card: { attributes: { vault: {
+          id: input.vaultedCardId,
+          customer: input.vaultedCustomerId
+            ? { id: input.vaultedCustomerId }
+            : undefined,
+        } } } }
       : undefined,
     links: input.approval
       ? [{ rel: "payer-action", href: `https://www.sandbox.paypal.com/checkoutnow?token=${input.id}` }]
@@ -88,11 +94,14 @@ async function run() {
   let hostedApproved = false
   let hostedCaptured = false
   let savedCaptured = false
+  let customerSaveCaptured = false
+  let customerReuseCaptured = false
   let canonicalSetupVerified = true
   let canonicalSetupStatus = "APPROVED"
   let refundReportCaptureId = "capture_1"
   let refundReportInvoiceId = "refund:paypal:1"
-  const customerId = "current_1234567890abcd"
+  const pendingCustomerId = "current_1234567890abcd"
+  const customerId = "100161227"
   const http: ProviderHttpClient = async (url, init) => {
     let body: unknown = init.body
     if (typeof init.body === "string" && init.headers["Content-Type"] === "application/json") {
@@ -101,6 +110,10 @@ async function run() {
     calls.push({ url, method: init.method, headers: init.headers, body })
     if (url.endsWith("/v1/oauth2/token")) {
       assert.equal(init.headers.Authorization, `Basic ${Buffer.from("paypal_client_id:paypal_client_secret").toString("base64")}`)
+      if (String(init.body).includes("response_type=id_token")) {
+        assert.match(String(init.body), /target_customer_id=/)
+        return response({ id_token: "paypal_user_id_token" })
+      }
       assert.equal(init.body, "grant_type=client_credentials")
       return response({ access_token: "paypal_access_token" })
     }
@@ -146,8 +159,45 @@ async function run() {
     if (url.endsWith("/v2/checkout/orders") && init.method === "POST") {
       const parsed = body as Record<string, unknown>
       const source = parsed.payment_source as Record<string, unknown> | undefined
-      if (source?.card) return response(order({ id: "order_saved", status: "APPROVED" }), 201)
+      const card = source?.card as Record<string, unknown> | undefined
+      if (card?.attributes) {
+        return response(order({ id: "order_customer_save", status: "CREATED" }), 201)
+      }
+      if (card?.vault_id) return response(order({ id: "order_saved", status: "APPROVED" }), 201)
       return response(order({ id: "order_hosted", status: "CREATED", approval: true }), 201)
+    }
+    if (url.endsWith("/v2/checkout/orders/order_customer_save") && init.method === "GET") {
+      return response(customerSaveCaptured
+        ? order({
+            id: "order_customer_save",
+            status: "COMPLETED",
+            capture: true,
+            vaultedCardId: "vault_card_1",
+            vaultedCustomerId: customerId,
+          })
+        : order({ id: "order_customer_save", status: "APPROVED" }))
+    }
+    if (url.endsWith("/v2/checkout/orders/order_customer_save/capture") && init.method === "POST") {
+      customerSaveCaptured = true
+      return response(order({
+        id: "order_customer_save",
+        status: "COMPLETED",
+        capture: true,
+        vaultedCardId: "vault_card_1",
+        vaultedCustomerId: customerId,
+      }))
+    }
+    if (url.endsWith("/v2/checkout/orders/order_customer_reuse/confirm-payment-source") && init.method === "POST") {
+      return response(order({ id: "order_customer_reuse", status: "APPROVED" }))
+    }
+    if (url.endsWith("/v2/checkout/orders/order_customer_reuse") && init.method === "GET") {
+      return response(customerReuseCaptured
+        ? order({ id: "order_customer_reuse", status: "COMPLETED", capture: true })
+        : order({ id: "order_customer_reuse", status: "APPROVED" }))
+    }
+    if (url.endsWith("/v2/checkout/orders/order_customer_reuse/capture") && init.method === "POST") {
+      customerReuseCaptured = true
+      return response(order({ id: "order_customer_reuse", status: "COMPLETED", capture: true }))
     }
     if (url.endsWith("/v2/checkout/orders/order_hosted") && init.method === "GET") {
       return response(hostedCaptured
@@ -208,6 +258,18 @@ async function run() {
         id: "vault_card_1", customer: { id: customerId },
         payment_source: { card: { brand: "VISA", last_digits: "1111", expiry: "2030-12" } },
       }], total_pages: 1 })
+    }
+    if (url.endsWith("/v3/vault/payment-tokens/vault_card_1") && init.method === "GET") {
+      return response({
+        id: "vault_card_1",
+        customer: {
+          id: customerId,
+          merchant_customer_id: pendingCustomerId,
+        },
+        payment_source: {
+          card: { brand: "VISA", last_digits: "1111", expiry: "2030-12" },
+        },
+      })
     }
     if (url.endsWith("/v3/vault/payment-tokens/vault_card_1") && init.method === "DELETE") {
       return response(undefined, 204)
@@ -280,6 +342,44 @@ async function run() {
     () => adapter.createCheckoutSession(context, { ...request, savePaymentMethod: true }),
     /dedicated payment-method setup flow/
   )
+  const customerSaveCheckout = await adapter.createCheckoutSession(context, {
+    ...request,
+    customerId: pendingCustomerId,
+    savePaymentMethod: true,
+    savePaymentMethodFor: "CUSTOMER",
+    storedCredentialUsage: null,
+    presentationPreference: "EMBEDDED_WEB",
+  })
+  assert.equal(customerSaveCheckout.providerPaymentId, "order_customer_save")
+  assert.equal(
+    customerSaveCheckout.presentation.kind === "EMBEDDED_WEB"
+      ? customerSaveCheckout.presentation.providerConfig?.userIdToken
+      : null,
+    "paypal_user_id_token"
+  )
+  const customerSaveCreate = calls.find((call) =>
+    call.url.endsWith("/v2/checkout/orders") &&
+    call.method === "POST" &&
+    ((call.body as { payment_source?: { card?: { attributes?: unknown } } })
+      .payment_source?.card?.attributes)
+  )
+  assert.equal(
+    (customerSaveCreate?.body as {
+      payment_source: {
+        card: {
+          attributes: { customer: { merchant_customer_id: string } }
+        }
+      }
+    }).payment_source.card.attributes.customer.merchant_customer_id,
+    pendingCustomerId
+  )
+  const customerSaveCompleted = await adapter.completeCheckoutPayment(
+    context,
+    customerSaveCheckout.providerPaymentId,
+    "payment:paypal:customer-save"
+  )
+  assert.equal(customerSaveCompleted.customerId, customerId)
+  assert.equal(customerSaveCompleted.paymentMethodId, "card:vault_card_1")
   hostedApproved = true
   const completed = await adapter.completeCheckoutPayment(context, "order_hosted", "payment:paypal:1")
   assert.equal(completed.status, "SUCCEEDED")
@@ -289,8 +389,7 @@ async function run() {
   const customer = await adapter.createCustomer(context, {
     localClientId: "client_1", idempotencyKey: "customer:paypal:1", email: "member@test.ie", metadata: {},
   })
-  assert.equal(customer.providerCustomerId.length, 22)
-  assert.ok(customer.providerCustomerId.startsWith("current_"))
+  assert.match(customer.providerCustomerId, /^current_[a-f0-9]{14}$/)
   const setupRequest = {
     localClientId: "client_1",
     providerCustomerId: customerId,
@@ -341,6 +440,20 @@ async function run() {
   )
   const methods = await adapter.listPaymentMethods(context, customerId)
   assert.equal(methods[0].providerPaymentMethodId, "card:vault_card_1")
+  assert.equal(methods[0].customerInitiatedReusable, true)
+  const customerReuse = await adapter.completeCustomerInitiatedSavedPayment(
+    context,
+    "order_customer_reuse",
+    {
+      ...request,
+      customerId,
+      paymentMethodId: "card:vault_card_1",
+      mandateId: null,
+      storedCredentialUsage: null,
+    }
+  )
+  assert.equal(customerReuse.status, "SUCCEEDED")
+  assert.equal(customerReuse.paymentMethodId, "card:vault_card_1")
   await adapter.deletePaymentMethod(context, methods[0].providerPaymentMethodId)
 
   const saved = await adapter.chargeSavedPaymentMethod(context, {
@@ -538,6 +651,48 @@ async function run() {
   )
   assert.equal(failedRefundWebhook[0].resourceType, "REFUND")
   assert.equal(failedRefundWebhook[0].normalizedStatus, "FAILED")
+
+  const vaultCreatedWebhook = await adapter.verifyAndNormalizeWebhook(
+    context,
+    {
+      rawBody: JSON.stringify({
+        id: "WH-3",
+        event_type: "VAULT.PAYMENT-TOKEN.CREATED",
+        create_time: "2026-08-05T11:03:00Z",
+        resource: {
+          id: "vault_card_1",
+          customer: { id: customerId },
+          payment_source: {
+            card: { brand: "VISA", last_digits: "1111", expiry: "2030-12" },
+          },
+        },
+      }),
+      headers: {
+        "paypal-auth-algo": "SHA256withRSA",
+        "paypal-cert-url": "https://api.paypal.com/cert.pem",
+        "paypal-transmission-id": "transmission_3",
+        "paypal-transmission-sig": "signature_3",
+        "paypal-transmission-time": "2026-08-05T11:03:00Z",
+      },
+    }
+  )
+  assert.equal(vaultCreatedWebhook[0].resourceType, "PAYMENT_METHOD")
+  assert.equal(vaultCreatedWebhook[0].resourceId, "card:vault_card_1")
+  assert.equal(vaultCreatedWebhook[0].normalizedStatus, "ACTIVE")
+  assert.deepEqual(
+    (vaultCreatedWebhook[0].payload as Record<string, unknown>)
+      .paypalVaultCreated,
+    {
+      providerCustomerId: customerId,
+      merchantCustomerId: pendingCustomerId,
+      providerPaymentMethodId: "card:vault_card_1",
+      type: "CARD",
+      brand: "VISA",
+      last4: "1111",
+      expiryMonth: 12,
+      expiryYear: 2030,
+    }
+  )
 
   const orderCreates = calls.filter((call) => call.url.endsWith("/v2/checkout/orders") && call.method === "POST")
   assert.equal(orderCreates[0].headers["PayPal-Request-Id"], "payment:paypal:1")

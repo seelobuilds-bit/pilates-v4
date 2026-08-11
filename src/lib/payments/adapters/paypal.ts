@@ -136,6 +136,15 @@ function paypalPaymentResult(
   const cardVault = stringAt(order, "payment_source", "card", "attributes", "vault", "id")
   const paypalVault = stringAt(order, "payment_source", "paypal", "attributes", "vault", "id")
   const payerId = stringAt(order, "payer", "payer_id")
+  const isPayPalWallet = Boolean(recordAt(order, "payment_source", "paypal"))
+  const vaultedCustomerId =
+    stringAt(order, "payment_source", "card", "attributes", "vault", "customer", "id") ||
+    stringAt(order, "payment_source", "paypal", "attributes", "vault", "customer", "id")
+  const cardBrand = stringAt(order, "payment_source", "card", "brand")
+  const cardLast4 = stringAt(order, "payment_source", "card", "last_digits")
+  const vaultStatus =
+    stringAt(order, "payment_source", "card", "attributes", "vault", "status") ||
+    stringAt(order, "payment_source", "paypal", "attributes", "vault", "status")
   const approval = Array.isArray(order.links)
     ? order.links.find((link) => isRecord(link) && stringAt(link, "rel") === "payer-action") ||
       order.links.find((link) => isRecord(link) && stringAt(link, "rel") === "approve")
@@ -157,7 +166,9 @@ function paypalPaymentResult(
     failureCode: stringAt(capture, "processor_response", "response_code"),
     failureMessage: stringAt(capture, "status_details", "reason"),
     receiptUrl: stringAt(capture, "links", "0", "href"),
-    customerId: payerId,
+    // A payer ID is a wallet identity, not a card-vault customer. Never use it
+    // as the customer for an asynchronously vaulted card.
+    customerId: vaultedCustomerId || (isPayPalWallet ? payerId : null),
     paymentMethodId: cardVault ? `card:${cardVault}` : paypalVault ? `paypal:${paypalVault}` : null,
     requiresActionUrl: isRecord(approval) ? stringAt(approval, "href") : null,
     providerCreatedAt: safeDate(stringAt(order, "create_time")),
@@ -168,6 +179,9 @@ function paypalPaymentResult(
       customId: stringAt(purchaseUnit, "custom_id"),
       invoiceId: stringAt(purchaseUnit, "invoice_id"),
       completionReady: status === "APPROVED",
+      cardBrand,
+      cardLast4,
+      vaultStatus,
     },
   }
 }
@@ -362,6 +376,10 @@ function parseStoredPaymentMethod(value: string) {
   return { type, id }
 }
 
+function payPalCustomerIsPending(value: string) {
+  return /^current_[a-f0-9]{14}$/.test(value)
+}
+
 function paypalSetupMetadata(
   request: Parameters<NonNullable<PaymentProviderAdapter["createPaymentMethodSetup"]>>[1]
 ) {
@@ -403,6 +421,7 @@ function paypalTokenMethod(
     expiryMonth: expiryMatch ? Number(expiryMatch[2]) : null,
     expiryYear: expiryMatch ? Number(expiryMatch[1]) : null,
     reusable: true,
+    customerInitiatedReusable: Boolean(card),
     status: "ACTIVE",
   }
 }
@@ -413,6 +432,7 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
   readonly refundSettlementObservation = "RECONCILIATION" as const
   readonly paymentMethodSetupRecoveryToken = "PROVIDER_SETUP_ID" as const
   readonly approvedCheckoutRecovery = "IDEMPOTENT_COMPLETION" as const
+  readonly embeddedCheckoutCanSaveCustomerPaymentMethod = true as const
 
   constructor(private readonly http: ProviderHttpClient = defaultProviderHttpClient) {}
 
@@ -473,6 +493,31 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
     const clientToken = stringAt(payload, "client_token")
     if (!clientToken) throw new Error("PayPal did not return an advanced-card client token")
     return clientToken
+  }
+
+  private async userIdToken(
+    context: ProviderExecutionContext,
+    providerCustomerId: string
+  ) {
+    const clientId = requirePayPalClientId(context)
+    const clientSecret = requireProviderCredential(context, "PayPal", "clientSecret")
+    const form = new URLSearchParams({
+      grant_type: "client_credentials",
+      response_type: "id_token",
+      target_customer_id: providerCustomerId,
+    })
+    const response = await this.http(`${paypalBaseUrl(context)}/v1/oauth2/token`, {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`, "utf8").toString("base64")}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: form.toString(),
+    })
+    const payload = await parseProviderJson("PayPal", response, ["paypal-debug-id"])
+    const token = stringAt(payload, "id_token")
+    if (!token) throw new Error("PayPal did not return a payer user ID token")
+    return token
   }
 
   async inspectAccount(context: ProviderExecutionContext): Promise<ProviderAccountHealth> {
@@ -545,8 +590,11 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
       throw new Error("PayPal native checkout is not enabled in this web adapter")
     }
     if (request.captureMode === "MANUAL") throw new Error("PayPal manual capture is not enabled")
-    if (request.savePaymentMethod) {
+    if (request.savePaymentMethod && request.savePaymentMethodFor !== "CUSTOMER") {
       throw new Error("PayPal saved-card consent must use the dedicated payment-method setup flow")
+    }
+    if (request.savePaymentMethodFor === "CUSTOMER" && !request.customerId) {
+      throw new Error("PayPal saved-card checkout requires a customer")
     }
     const currency = normalizePaymentCurrency(request.currency)
     const useEmbedded = request.presentationPreference === "EMBEDDED_WEB"
@@ -563,7 +611,29 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
         },
       }],
       ...(useEmbedded
-        ? {}
+        ? request.savePaymentMethodFor === "CUSTOMER"
+          ? {
+              payment_source: {
+                card: {
+                  attributes: {
+                    customer: payPalCustomerIsPending(request.customerId!)
+                      ? { merchant_customer_id: request.customerId }
+                      : { id: request.customerId },
+                    vault: { store_in_vault: "ON_SUCCESS" },
+                  },
+                  stored_credential: {
+                    payment_initiator: "CUSTOMER",
+                    payment_type: "ONE_TIME",
+                    usage: "FIRST",
+                  },
+                  experience_context: {
+                    return_url: request.returnUrl,
+                    cancel_url: request.cancelUrl || request.returnUrl,
+                  },
+                },
+              },
+            }
+          : {}
         : {
             payment_source: {
               paypal: {
@@ -582,9 +652,14 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
     if (!useEmbedded && !result.requiresActionUrl) {
       throw new Error("PayPal did not return an approval URL")
     }
-    const embeddedClientToken = useEmbedded
-      ? await this.clientToken(context)
-      : null
+    const [embeddedClientToken, userIdToken] = useEmbedded
+      ? await Promise.all([
+          this.clientToken(context),
+          request.customerId
+            ? this.userIdToken(context, request.customerId)
+            : Promise.resolve(null),
+        ])
+      : [null, null]
     return {
       provider: "PAYPAL" as const,
       accountScopeId: context.account.accountScopeId,
@@ -602,6 +677,11 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
               currency: currency.toUpperCase(),
               amountMinor: request.amountMinor,
               environment: context.account.environment,
+              savePaymentMethodFor:
+                request.savePaymentMethodFor === "CUSTOMER"
+                  ? "customer"
+                  : null,
+              ...(userIdToken ? { userIdToken } : {}),
             },
             fallbackUrl: result.requiresActionUrl || null,
           }
@@ -636,6 +716,87 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
         `${idempotencyKey}:capture`
       )
     )
+  }
+
+  async completeCustomerInitiatedSavedPayment(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["completeCustomerInitiatedSavedPayment"]>>[2]
+  ) {
+    if (!request.customerId || !request.paymentMethodId || request.storedCredentialUsage) {
+      throw new Error("PayPal customer-present saved-card payment is incomplete")
+    }
+    const methods = await this.listPaymentMethods(context, request.customerId)
+    const exact = methods.filter(
+      (method) =>
+        method.providerPaymentMethodId === request.paymentMethodId &&
+        method.customerInitiatedReusable === true &&
+        method.status === "ACTIVE"
+    )
+    if (exact.length !== 1) {
+      throw new Error("PayPal did not verify one exact saved card")
+    }
+    const stored = parseStoredPaymentMethod(request.paymentMethodId)
+    const paymentSource = stored.type === "card"
+      ? {
+          card: {
+            vault_id: stored.id,
+            stored_credential: {
+              payment_initiator: "CUSTOMER",
+              payment_type: "ONE_TIME",
+              usage: "SUBSEQUENT",
+            },
+            experience_context: {
+              return_url: request.returnUrl,
+              cancel_url: request.cancelUrl || request.returnUrl,
+            },
+          },
+        }
+      : {
+          paypal: {
+            vault_id: stored.id,
+            stored_credential: {
+              payment_initiator: "CUSTOMER",
+              charge_pattern: "IMMEDIATE",
+              usage_pattern: "IMMEDIATE",
+              usage: "SUBSEQUENT",
+            },
+            experience_context: {
+              user_action: "PAY_NOW",
+              shipping_preference: "NO_SHIPPING",
+              return_url: request.returnUrl,
+              cancel_url: request.cancelUrl || request.returnUrl,
+            },
+          },
+        }
+    let result = paypalPaymentResult(
+      context,
+      await this.request(
+        context,
+        "POST",
+        `/v2/checkout/orders/${encodeURIComponent(providerPaymentId)}/confirm-payment-source`,
+        { payment_source: paymentSource },
+        `${request.idempotencyKey}:customer-saved-confirm`
+      )
+    )
+    if (result.status === "REQUIRES_ACTION" && result.rawReference?.completionReady === true) {
+      result = await this.completeCheckoutPayment(
+        context,
+        providerPaymentId,
+        `${request.idempotencyKey}:customer-saved`
+      )
+    }
+    if (
+      result.providerPaymentId !== providerPaymentId ||
+      (result.customerId && result.customerId !== request.customerId)
+    ) {
+      throw new Error("PayPal saved-card payment belongs to a different checkout")
+    }
+    return {
+      ...result,
+      customerId: request.customerId,
+      paymentMethodId: request.paymentMethodId,
+    }
   }
 
   async chargeSavedPaymentMethod(
@@ -892,7 +1053,9 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
     // immutable local id keeps it stable without storing customer data in a
     // platform-owned PayPal account.
     return {
-      // PayPal's merchant customer ID is limited to 22 characters.
+      // This is a local first-save correlation value, not a PayPal customer
+      // ID. The customer-saved-card finalizer replaces it with PayPal's
+      // generated vault customer ID after the first verified capture.
       providerCustomerId: `current_${createHash("sha256").update(`${context.account.studioId}:${request.localClientId}`).digest("hex").slice(0, 14)}`,
       email: request.email,
     }
@@ -1092,7 +1255,7 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
     }
     const eventType = stringAt(event, "event_type") || "UNKNOWN"
     const resource = recordAt(event, "resource") || {}
-    const resourceId = stringAt(resource, "id")
+    const rawResourceId = stringAt(resource, "id")
     const resourceType: ProviderWebhookEvent["resourceType"] = eventType.startsWith("PAYMENT.CAPTURE.REFUNDED") || eventType.startsWith("PAYMENT.REFUND.")
       ? "REFUND"
       : eventType.startsWith("PAYMENT.CAPTURE.") || eventType.startsWith("CHECKOUT.ORDER.")
@@ -1104,6 +1267,8 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
             : "UNKNOWN"
     const eventId = stringAt(event, "id") || createHash("sha256").update(request.rawBody).digest("hex")
     let normalizedPayload: Record<string, unknown> = event
+    let normalizedStatus = stringAt(resource, "status")
+    let resourceId = rawResourceId
     if (resourceType === "REFUND") {
       const amount = recordAt(resource, "amount")
       const currency = stringAt(amount, "currency_code")
@@ -1119,6 +1284,48 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
         currency: normalizePaymentCurrency(currency),
       }
     }
+    if (resourceType === "PAYMENT_METHOD" && rawResourceId) {
+      const source = recordAt(resource, "payment_source")
+      const eventKind = recordAt(source, "card")
+        ? "card"
+        : recordAt(source, "paypal")
+          ? "paypal"
+          : null
+      resourceId = eventKind ? `${eventKind}:${rawResourceId}` : rawResourceId
+
+      if (eventType === "VAULT.PAYMENT-TOKEN.CREATED") {
+        const canonical = await this.request(
+          context,
+          "GET",
+          `/v3/vault/payment-tokens/${encodeURIComponent(rawResourceId)}`
+        )
+        const canonicalCustomerId = stringAt(canonical, "customer", "id")
+        if (!canonicalCustomerId || stringAt(canonical, "id") !== rawResourceId) {
+          throw new Error("PayPal vault webhook did not match its canonical token")
+        }
+        const method = paypalTokenMethod(canonical, canonicalCustomerId)
+        const webhookCustomerId = stringAt(resource, "customer", "id")
+        if (webhookCustomerId && webhookCustomerId !== canonicalCustomerId) {
+          throw new Error("PayPal vault webhook customer did not match its canonical token")
+        }
+        resourceId = method.providerPaymentMethodId
+        normalizedStatus = "ACTIVE"
+        normalizedPayload = {
+          ...event,
+          paypalVaultCreated: {
+            providerCustomerId: canonicalCustomerId,
+            merchantCustomerId:
+              stringAt(canonical, "customer", "merchant_customer_id") || null,
+            providerPaymentMethodId: method.providerPaymentMethodId,
+            type: method.type,
+            brand: method.brand,
+            last4: method.last4,
+            expiryMonth: method.expiryMonth,
+            expiryYear: method.expiryYear,
+          },
+        }
+      }
+    }
     return [{
       provider: "PAYPAL",
       accountScopeId: context.account.accountScopeId,
@@ -1127,7 +1334,7 @@ export class PayPalPaymentProviderAdapter implements PaymentProviderAdapter {
       providerCreatedAt: safeDate(stringAt(event, "create_time")),
       resourceType,
       resourceId,
-      normalizedStatus: stringAt(resource, "status"),
+      normalizedStatus,
       payload: normalizedPayload,
     }]
   }

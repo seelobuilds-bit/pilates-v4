@@ -209,6 +209,30 @@ async function squareTests() {
   assert.equal(embeddedPaymentCall.body?.order_id, "order_1")
   assert.equal(embeddedPaymentCall.body?.reference_id, "payment_local_1")
   assert.equal(embeddedPaymentCall.body?.location_id, "L_STUDIO_1")
+  const customerSavedPayment = await adapter.completeEmbeddedCheckout(
+    context,
+    embedded.providerPaymentId,
+    "browser_customer_card_nonce",
+    {
+      ...request,
+      paymentMethodId: null,
+      mandateId: null,
+      storedCredentialUsage: null,
+      savePaymentMethod: true,
+      savePaymentMethodFor: "CUSTOMER",
+      presentationPreference: "EMBEDDED_WEB",
+    }
+  )
+  assert.equal(customerSavedPayment.paymentMethodId, "card_1")
+  const customerCardCreate = calls.find((call) =>
+    call.url.endsWith("/v2/cards") &&
+    call.method === "POST" &&
+    call.body?.source_id === "sq_payment_1"
+  )!
+  assert.equal(
+    (customerCardCreate.body?.card as { customer_id: string }).customer_id,
+    "customer_1"
+  )
   const walletConfirmation = JSON.stringify({
     version: 1,
     sourceId: "browser_wallet_nonce_1",
@@ -263,6 +287,28 @@ async function squareTests() {
 
   const charged = await adapter.chargeSavedPaymentMethod(context, request)
   assert.equal(charged.status, "SUCCEEDED")
+  const customerReuse = await adapter.completeCustomerInitiatedSavedPayment(
+    context,
+    embedded.providerPaymentId,
+    {
+      ...request,
+      paymentMethodId: "card_1",
+      mandateId: null,
+      storedCredentialUsage: null,
+    }
+  )
+  assert.equal(customerReuse.status, "SUCCEEDED")
+  assert.equal(customerReuse.paymentMethodId, "card_1")
+  const customerReuseCall = calls.findLast((call) =>
+    call.url.endsWith("/v2/payments") &&
+    call.method === "POST" &&
+    call.body?.source_id === "card_1"
+  )!
+  assert.equal(
+    (customerReuseCall.body?.customer_details as { customer_initiated: boolean })
+      .customer_initiated,
+    true
+  )
   const declinedAdapter = new SquarePaymentProviderAdapter(async (url, init) => {
     if (url.endsWith("/v2/payments") && init.method === "POST") {
       return new JsonResponse(402, {
@@ -428,7 +474,11 @@ async function squareTests() {
   )
   assert.equal(verifiedSetup.status, "SUCCEEDED")
   assert.equal(verifiedSetup.providerMandateId, "card_1")
-  const setupCardCall = calls.find((call) => call.url.endsWith("/v2/cards") && call.method === "POST")!
+  const setupCardCall = calls.find((call) =>
+    call.url.endsWith("/v2/cards") &&
+    call.method === "POST" &&
+    call.body?.source_id === "browser_card_nonce_1"
+  )!
   assert.equal(setupCardCall.body?.source_id, "browser_card_nonce_1")
   assert.equal((setupCardCall.body?.card as { customer_id: string }).customer_id, "customer_1")
   const recoveredSetup = await adapter.retrievePaymentMethodSetup(context, setup.providerSetupId)

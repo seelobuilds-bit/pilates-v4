@@ -78,6 +78,15 @@ export type ProviderCheckoutEnvelope = {
   completeUrl: string
   abandonUrl: string
   cancelUrl?: string | null
+  savedPaymentMethods?: ReadonlyArray<{
+    id: string
+    type: string
+    brand: string | null
+    last4: string | null
+    expiryMonth: number | null
+    expiryYear: number | null
+    isDefault: boolean
+  }>
 }
 
 function errorMessage(value: unknown, fallback: string) {
@@ -228,6 +237,24 @@ async function confirmCheckout(
   await followCheckout(body.checkout as ProviderCheckoutEnvelope)
 }
 
+async function confirmSavedPaymentMethod(
+  checkout: ProviderCheckoutEnvelope,
+  savedPaymentMethodId: string
+) {
+  const response = await fetch(checkout.completeUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ savedPaymentMethodId }),
+    cache: "no-store",
+  })
+  const body = await readJson(response)
+  const current = body.checkout as ProviderCheckoutEnvelope | undefined
+  if (!response.ok || !current) {
+    throw new Error(String(body.error || "The saved card could not be used."))
+  }
+  await followCheckout(current)
+}
+
 type CheckoutFormProps = {
   checkout: ProviderCheckoutEnvelope
   presentation: EmbeddedPresentation
@@ -252,6 +279,8 @@ function reportFormError(
 function StripeForm(props: CheckoutFormProps) {
   const stripe = useStripe()
   const elements = useElements()
+  const savingCustomerCard =
+    props.presentation.providerConfig?.savePaymentMethodFor === "customer"
 
   const submit = async () => {
     if (!stripe || !elements) return
@@ -273,10 +302,12 @@ function StripeForm(props: CheckoutFormProps) {
   }
 
   return <div className="space-y-4">
-    <ExpressCheckoutElement
-      onConfirm={() => void submit()}
-      options={{ layout: { maxColumns: 2, maxRows: 1 } }}
-    />
+    {!savingCustomerCard ? (
+      <ExpressCheckoutElement
+        onConfirm={() => void submit()}
+        options={{ layout: { maxColumns: 2, maxRows: 1 } }}
+      />
+    ) : null}
     <PaymentElement options={{ layout: "tabs" }} />
     <Button
       type="button"
@@ -299,6 +330,12 @@ function StripeCheckout(props: CheckoutFormProps) {
     stripe={stripe}
     options={{
       clientSecret: props.presentation.clientSecret,
+      ...(typeof props.presentation.providerConfig?.customerSessionClientSecret === "string"
+        ? {
+            customerSessionClientSecret:
+              props.presentation.providerConfig.customerSessionClientSecret,
+          }
+        : {}),
       appearance: {
         theme: "stripe",
         variables: { borderRadius: "8px" },
@@ -400,6 +437,8 @@ function RevolutCardCheckout(props: CheckoutFormProps) {
   const mode = props.presentation.providerConfig?.environment === "SANDBOX"
     ? "sandbox"
     : "prod"
+  const savingCustomerCard =
+    props.presentation.providerConfig?.savePaymentMethodFor === "customer"
 
   useEffect(() => {
     let active = true
@@ -443,6 +482,7 @@ function RevolutCardCheckout(props: CheckoutFormProps) {
     const amount = props.checkout.amount
     const walletAllowed =
       props.checkout.purpose !== "MEMBERSHIP_PAYMENT_METHOD_UPDATE" &&
+      !savingCustomerCard &&
       /^pk_[A-Za-z0-9_-]+$/.test(publicToken) &&
       Boolean(amount) &&
       walletMountRef.current &&
@@ -533,7 +573,7 @@ function RevolutCardCheckout(props: CheckoutFormProps) {
       paymentsModuleRef.current?.destroy()
       paymentsModuleRef.current = null
     }
-  }, [mode, props.checkout, props.onError, props.presentation.clientSecret, props.presentation.publicKey, props.setProcessing])
+  }, [mode, props.checkout, props.onError, props.presentation.clientSecret, props.presentation.publicKey, props.setProcessing, savingCustomerCard])
 
   const submit = () => {
     if (!billingIsValid(billing, true)) {
@@ -545,6 +585,11 @@ function RevolutCardCheckout(props: CheckoutFormProps) {
     cardRef.current?.submit({
       name: billing.name.trim(),
       email: billing.email.trim(),
+      ...(props.presentation.providerConfig?.savePaymentMethodFor === "customer"
+        ? { savePaymentMethodFor: "customer" as const }
+        : props.presentation.providerConfig?.savePaymentMethodFor === "merchant"
+          ? { savePaymentMethodFor: "merchant" as const }
+          : {}),
       billingAddress: {
         countryCode: billing.country.trim().toUpperCase() as RevolutCountryCode,
         postcode: billing.postcode.trim(),
@@ -649,6 +694,8 @@ function SquareCardCheckout(props: CheckoutFormProps) {
   const configuredAmountMinor = props.presentation.providerConfig?.amountMinor
   const configuredCurrency = String(props.presentation.providerConfig?.currency || "").toUpperCase()
   const checkoutAmount = props.checkout.amount
+  const savingCustomerCard =
+    props.presentation.providerConfig?.savePaymentMethodFor === "customer"
   const checkoutIdentityMatches = Boolean(
     checkoutAmount &&
     Number.isInteger(configuredAmountMinor) &&
@@ -684,8 +731,11 @@ function SquareCardCheckout(props: CheckoutFormProps) {
       cardRef.current = card
       setReady(true)
 
-      if (/^[A-Z]{2}$/.test(merchantCountry) &&
-          typeof payments.verifyBuyer === "function") {
+      if (
+        !savingCustomerCard &&
+        /^[A-Z]{2}$/.test(merchantCountry) &&
+        typeof payments.verifyBuyer === "function"
+      ) {
         const paymentRequest = payments.paymentRequest({
           countryCode: merchantCountry,
           currencyCode: checkoutAmount.currency.toUpperCase(),
@@ -745,6 +795,7 @@ function SquareCardCheckout(props: CheckoutFormProps) {
     props.onError,
     props.presentation.publicKey,
     sandbox,
+    savingCustomerCard,
   ])
 
   const verificationDetails = () => {
@@ -753,7 +804,10 @@ function SquareCardCheckout(props: CheckoutFormProps) {
     return {
       amount: decimalAmount(checkoutAmount.minor, checkoutAmount.currency),
       currencyCode: checkoutAmount.currency.toUpperCase(),
-      intent: "CHARGE",
+      intent:
+        props.presentation.providerConfig?.savePaymentMethodFor === "customer"
+          ? "CHARGE_AND_STORE"
+          : "CHARGE",
       customerInitiated: true,
       sellerKeyedIn: false,
       billingContact: {
@@ -1029,6 +1083,8 @@ function PayPalCardCheckout(props: CheckoutFormProps) {
   const currency = String(props.presentation.providerConfig?.currency || props.checkout.amount?.currency || "EUR").toUpperCase()
   const configuredAmountMinor = props.presentation.providerConfig?.amountMinor
   const checkoutAmount = props.checkout.amount
+  const savingCustomerCard =
+    props.presentation.providerConfig?.savePaymentMethodFor === "customer"
   const checkoutIdentityMatches = Boolean(
     checkoutAmount &&
     Number.isInteger(configuredAmountMinor) &&
@@ -1052,6 +1108,9 @@ function PayPalCardCheckout(props: CheckoutFormProps) {
       data: {
         clientToken: props.presentation.clientSecret,
         namespace,
+        ...(typeof props.presentation.providerConfig?.userIdToken === "string"
+          ? { userIdToken: props.presentation.providerConfig.userIdToken }
+          : {}),
       },
     }).then(async () => {
       const paypal = (window as unknown as Record<string, unknown>)[namespace] as PayPalBrowserSdk | undefined
@@ -1086,7 +1145,7 @@ function PayPalCardCheckout(props: CheckoutFormProps) {
         }
       })
 
-      if (paypal.Buttons) {
+      if (paypal.Buttons && !savingCustomerCard) {
         const buttons = paypal.Buttons({
           fundingSource: "paypal",
           style: { layout: "vertical", height: 45, label: "pay" },
@@ -1112,7 +1171,10 @@ function PayPalCardCheckout(props: CheckoutFormProps) {
         }
       }
 
-      if (props.checkout.purpose !== "MEMBERSHIP_PAYMENT_METHOD_UPDATE") {
+      if (
+        props.checkout.purpose !== "MEMBERSHIP_PAYMENT_METHOD_UPDATE" &&
+        !savingCustomerCard
+      ) {
         void Promise.all([
           loadExternalScript({
             source: "https://applepay.cdn-apple.com/jsapi/1.latest/apple-pay-sdk.js",
@@ -1242,7 +1304,7 @@ function PayPalCardCheckout(props: CheckoutFormProps) {
       googlePaymentsRef.current = null
       googleMountRef.current?.replaceChildren()
     }
-  }, [checkoutAmount, checkoutIdentityMatches, currency, props.checkout, props.onError, props.presentation.clientSecret, props.presentation.providerConfig, props.presentation.publicKey, props.presentation.sessionId, props.setProcessing, suffix])
+  }, [checkoutAmount, checkoutIdentityMatches, currency, props.checkout, props.onError, props.presentation.clientSecret, props.presentation.providerConfig, props.presentation.publicKey, props.presentation.sessionId, props.setProcessing, savingCustomerCard, suffix])
 
   const submitApplePay = () => {
     const AppleSession = (window as unknown as {
@@ -1509,6 +1571,7 @@ export function ProviderEmbeddedCheckout({
           : presentation.sdk === "PAYPAL"
             ? <PayPalCardCheckout {...formProps} />
             : <SumUpCardCheckout {...formProps} />
+  const savedPaymentMethods = checkout.savedPaymentMethods || []
 
   return <div className="space-y-4">
     <div className="rounded-lg border border-gray-200 bg-white p-4">
@@ -1520,6 +1583,48 @@ export function ProviderEmbeddedCheckout({
         Your payment details go directly to {providerDisplayName(presentation.sdk)} and never pass through Current&apos;s servers.
       </p>
     </div>
+    {savedPaymentMethods.length ? (
+      <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-4">
+        <p className="text-sm font-semibold text-gray-900">Saved payment methods</p>
+        {savedPaymentMethods.map((method) => {
+          const brand = method.brand
+            ? `${method.brand.charAt(0).toUpperCase()}${method.brand.slice(1).toLowerCase()}`
+            : "Card"
+          return (
+            <Button
+              key={method.id}
+              type="button"
+              variant="outline"
+              className="w-full justify-start"
+              disabled={processing || abandoning}
+              onClick={() => {
+                setProcessing(true)
+                setError("")
+                void confirmSavedPaymentMethod(checkout, method.id).catch(
+                  (savedError) => {
+                    setProcessing(false)
+                    setError(
+                      errorMessage(
+                        savedError,
+                        "The saved card could not be used. Choose a different card."
+                      )
+                    )
+                  }
+                )
+              }}
+            >
+              {processing ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : null}
+              Pay with {brand}{method.last4 ? ` ending ${method.last4}` : ""}
+            </Button>
+          )
+        })}
+        <p className="pt-1 text-center text-xs text-gray-500">
+          Or use a different card below
+        </p>
+      </div>
+    ) : null}
     {form}
     {error ? <div className="flex gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
