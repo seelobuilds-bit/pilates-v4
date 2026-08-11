@@ -31,65 +31,69 @@ export async function GET(
   try {
     const session = await getSession()
     
-    console.log("Session check:", { 
-      hasSession: !!session, 
-      hasUser: !!session?.user, 
-      role: session?.user?.role 
-    })
-    
     if (!session?.user || session.user.role !== "HQ_ADMIN") {
-      return NextResponse.json({ 
-        error: "Unauthorized", 
-        debug: { hasSession: !!session, role: session?.user?.role }
-      }, { status: 401 })
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
     const { studioId } = await params
 
-    const studio = await db.studio.findUnique({
-      where: { id: studioId },
-      include: {
-        owner: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
+    const [studio, actor] = await Promise.all([
+      db.studio.findUnique({
+        where: { id: studioId },
+        include: {
+          owner: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+            },
           },
-        },
-        locations: true,
-        teachers: {
-          include: { 
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-                email: true,
+          locations: true,
+          teachers: {
+            include: {
+              user: {
+                select: {
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                },
               },
             },
           },
-        },
-        _count: {
-          select: {
-            clients: true,
-            classSessions: true,
-            bookings: true,
+          _count: {
+            select: {
+              clients: true,
+              classSessions: true,
+              bookings: true,
+            },
+          },
+          onboardingConfig: true,
+          appConfig: {
+            select: {
+              featureVisibilityConfig: true,
+            },
           },
         },
-        onboardingConfig: true,
-        appConfig: {
-          select: {
-            featureVisibilityConfig: true,
-          },
+      }),
+      db.user.findUnique({
+        where: { id: session.user.id },
+        select: {
+          role: true,
+          canImpersonateStudios: true,
         },
-      },
-    })
+      }),
+    ])
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    return NextResponse.json(studio)
+    return NextResponse.json({
+      ...studio,
+      supportAccessAllowed:
+        actor?.role === "HQ_ADMIN" && actor.canImpersonateStudios === true,
+    })
   } catch (error) {
     console.error("Error fetching studio:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

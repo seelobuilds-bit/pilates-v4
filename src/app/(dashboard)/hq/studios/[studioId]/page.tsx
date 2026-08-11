@@ -11,6 +11,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { 
   ArrowLeft, 
   Mail, 
@@ -35,7 +43,8 @@ import {
   X,
   ShipWheel,
   Download,
-  CreditCard
+  CreditCard,
+  ShieldCheck
 } from "lucide-react"
 import {
   DEFAULT_STUDIO_FEATURE_VISIBILITY,
@@ -54,6 +63,7 @@ interface Studio {
   multiStripeAccountsAllowed: boolean
   multiStripeAccountsEnabled: boolean
   locationScopedCreditsEnabled: boolean
+  supportAccessAllowed: boolean
   createdAt: string
   owner: {
     firstName: string
@@ -224,6 +234,11 @@ export default function StudioDetailPage({
   const [backupStripeControl, setBackupStripeControl] = useState<BackupStripeControlStatus | null>(null)
   const [backupStripeControlLoading, setBackupStripeControlLoading] = useState(true)
   const [togglingBackupStripe, setTogglingBackupStripe] = useState(false)
+  const [supportAccessOpen, setSupportAccessOpen] = useState(false)
+  const [supportAccessPassword, setSupportAccessPassword] = useState("")
+  const [supportAccessReason, setSupportAccessReason] = useState("")
+  const [startingSupportAccess, setStartingSupportAccess] = useState(false)
+  const [supportAccessError, setSupportAccessError] = useState<string | null>(null)
   const [featureVisibility, setFeatureVisibility] = useState<StudioFeatureVisibilityConfig>(
     DEFAULT_STUDIO_FEATURE_VISIBILITY
   )
@@ -282,6 +297,35 @@ export default function StudioDetailPage({
       console.error("Error fetching studio:", error)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleStartSupportAccess = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (startingSupportAccess) return
+
+    setStartingSupportAccess(true)
+    setSupportAccessError(null)
+    try {
+      const response = await fetch(`/api/hq/studios/${studioId}/support-access`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          password: supportAccessPassword,
+          reason: supportAccessReason,
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(data.error || "Could not start studio support access")
+      }
+
+      window.location.assign(typeof data.redirectTo === "string" ? data.redirectTo : "/studio")
+    } catch (error) {
+      setSupportAccessError(error instanceof Error ? error.message : "Could not start studio support access")
+    } finally {
+      setStartingSupportAccess(false)
     }
   }
 
@@ -761,8 +805,92 @@ export default function StudioDetailPage({
             Created {new Date(studio.createdAt).toLocaleDateString()}
           </p>
         </div>
-        <Button variant="outline" className="w-full sm:w-auto">Edit Studio</Button>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          {studio.supportAccessAllowed ? (
+            <Button
+              type="button"
+              className="w-full bg-violet-700 text-white hover:bg-violet-800 sm:w-auto"
+              onClick={() => {
+                setSupportAccessError(null)
+                setSupportAccessPassword("")
+                setSupportAccessReason("")
+                setSupportAccessOpen(true)
+              }}
+            >
+              <ShieldCheck className="mr-2 h-4 w-4" />
+              Enter studio admin
+            </Button>
+          ) : null}
+          <Button variant="outline" className="w-full sm:w-auto">Edit Studio</Button>
+        </div>
       </div>
+
+      <Dialog open={supportAccessOpen} onOpenChange={setSupportAccessOpen}>
+        <DialogContent>
+          <form className="space-y-5" onSubmit={handleStartSupportAccess}>
+            <DialogHeader>
+              <DialogTitle>Enter {studio.name} with full access</DialogTitle>
+              <DialogDescription>
+                This creates an audited, time-limited support session with the same permissions as the studio owner,
+                including payments, payouts, account connections, communications, and destructive settings.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              You remain identified as the HQ actor. Every non-read request is recorded against this session.
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="support-access-reason">Reason for access</Label>
+              <Textarea
+                id="support-access-reason"
+                value={supportAccessReason}
+                onChange={(event) => setSupportAccessReason(event.target.value)}
+                placeholder="For example: Investigating payout issue reported in support ticket 1234"
+                maxLength={500}
+                required
+              />
+              <p className="text-xs text-gray-500">Minimum 10 characters. This is retained in the audit record.</p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="support-access-password">Confirm your HQ password</Label>
+              <Input
+                id="support-access-password"
+                type="password"
+                autoComplete="current-password"
+                value={supportAccessPassword}
+                onChange={(event) => setSupportAccessPassword(event.target.value)}
+                required
+              />
+            </div>
+
+            {supportAccessError ? (
+              <p role="alert" className="text-sm font-medium text-red-600">{supportAccessError}</p>
+            ) : null}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setSupportAccessOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  startingSupportAccess ||
+                  supportAccessReason.trim().length < 10 ||
+                  supportAccessPassword.length === 0
+                }
+              >
+                {startingSupportAccess ? (
+                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Confirming...</>
+                ) : (
+                  "Start full-access session"
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
         <TabsList className="app-scrollbar w-fit max-w-full justify-start overflow-x-auto bg-white border shadow-sm">

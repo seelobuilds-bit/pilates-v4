@@ -57,14 +57,15 @@ enum MobilePushCategory {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  password  String
-  firstName String
-  lastName  String
-  role      Role     @default(OWNER)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                    String   @id @default(cuid())
+  email                 String   @unique
+  password              String
+  firstName             String
+  lastName              String
+  role                  Role     @default(OWNER)
+  canImpersonateStudios Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   // Password reset
   resetToken       String?   @unique
@@ -95,11 +96,13 @@ model User {
   salesAgent SalesAgent?
 
   // Class swap approvals (studio owners)
-  resolvedClassSwapRequests ClassSwapRequest[]  @relation("ClassSwapResolvedBy")
-  approvedTimeOffRequests   TimeOffRequest[]    @relation("TimeOffApprovedBy")
-  initiatedPayments         Payment[]           @relation("PaymentInitiator")
-  initiatedMerchOrders      MerchOrder[]        @relation("MerchOrderInitiator")
-  initiatedFormRequests     ClientFormRequest[] @relation("ClientFormRequestInitiator")
+  resolvedClassSwapRequests ClassSwapRequest[]           @relation("ClassSwapResolvedBy")
+  approvedTimeOffRequests   TimeOffRequest[]             @relation("TimeOffApprovedBy")
+  initiatedPayments         Payment[]                    @relation("PaymentInitiator")
+  initiatedMerchOrders      MerchOrder[]                 @relation("MerchOrderInitiator")
+  initiatedFormRequests     ClientFormRequest[]          @relation("ClientFormRequestInitiator")
+  studioSupportSessions     StudioSupportAccessSession[] @relation("StudioSupportAccessActor")
+  studioSupportEvents       StudioSupportAccessEvent[]   @relation("StudioSupportAccessEventActor")
 }
 
 model Studio {
@@ -218,12 +221,60 @@ model Studio {
   createdStoreProducts Product[]    @relation("StudioCreatedProducts")
 
   // Mobile push devices
-  mobilePushDevices MobilePushDevice[]
-  publicApiKeys     PublicApiKey[]
-  brandingConfig    StudioBrandingConfig?
-  typographyConfig  StudioTypographyConfig?
-  appConfig         StudioAppConfig?
-  onboardingConfig  StudioOnboardingConfig?
+  mobilePushDevices     MobilePushDevice[]
+  publicApiKeys         PublicApiKey[]
+  brandingConfig        StudioBrandingConfig?
+  typographyConfig      StudioTypographyConfig?
+  appConfig             StudioAppConfig?
+  onboardingConfig      StudioOnboardingConfig?
+  supportAccessSessions StudioSupportAccessSession[] @relation("StudioSupportAccessTarget")
+  supportAccessEvents   StudioSupportAccessEvent[]   @relation("StudioSupportAccessEventStudio")
+}
+
+model StudioSupportAccessSession {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique
+  reason      String    @db.Text
+  startedAt   DateTime  @default(now())
+  expiresAt   DateTime
+  endedAt     DateTime?
+  endedReason String?
+
+  actorUserId String
+  actor       User   @relation("StudioSupportAccessActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation("StudioSupportAccessTarget", fields: [studioId], references: [id], onDelete: Cascade)
+
+  events StudioSupportAccessEvent[]
+
+  @@index([actorUserId, endedAt, expiresAt])
+  @@index([studioId, startedAt])
+}
+
+model StudioSupportAccessEvent {
+  id            String   @id @default(cuid())
+  type          String
+  requestMethod String?
+  requestPath   String?
+  ipAddress     String?
+  userAgent     String?  @db.Text
+  metadataJson  Json?
+  createdAt     DateTime @default(now())
+
+  sessionId String?
+  session   StudioSupportAccessSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  actorUserId String
+  actor       User   @relation("StudioSupportAccessEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation("StudioSupportAccessEventStudio", fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([studioId, createdAt])
+  @@index([type, createdAt])
 }
 
 model PublicApiKey {

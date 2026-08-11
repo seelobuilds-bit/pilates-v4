@@ -16,12 +16,18 @@ export function Providers({
         email?: string | null
         role?: string | null
         studioId?: string | null
+        supportAccess?: { sessionId?: string | null }
       }
     | undefined
-  const cacheNamespace = [user?.role, user?.studioId, user?.email].filter(Boolean).join(":") || "anonymous"
+  const cacheNamespace = [user?.role, user?.studioId, user?.email, user?.supportAccess?.sessionId]
+    .filter(Boolean)
+    .join(":") || "anonymous"
 
   return (
-    <SessionProvider session={session}>
+    <SessionProvider
+      session={session}
+      refetchOnWindowFocus={user?.supportAccess ? false : true}
+    >
       <DashboardApiCache namespace={cacheNamespace} />
       {children}
     </SessionProvider>
