@@ -79,6 +79,8 @@ jobs:
 
       - name: Typecheck
         timeout-minutes: 5
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm typecheck
 
       - name: Mobile typecheck
