@@ -10,10 +10,12 @@ import {
   ProviderEmbeddedCheckout,
   type ProviderCheckoutEnvelope,
 } from "@/components/payments/provider-embedded-checkout"
+import { CustomerSavedMethodConsent } from "@/components/payments/customer-saved-method-consent"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CourseChat } from "@/components/vault/course-chat"
 import { storedClientAuthHeaders } from "@/lib/client-browser-session"
+import { PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION } from "@/lib/payments/provider-customer-saved-method-consent"
 import {
   BookOpen,
   Loader2,
@@ -41,6 +43,7 @@ interface Course {
   difficulty: string | null
   pricingType: string
   price: number
+  currency: string
   subscriptionPrice: number | null
   subscriptionInterval: string | null
   accessType: string
@@ -104,6 +107,9 @@ export default function CourseDetailPage({
   const [enrolling, setEnrolling] = useState(false)
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
   const [providerCheckout, setProviderCheckout] = useState<ProviderCheckoutEnvelope | null>(null)
+  const [clientSignedIn, setClientSignedIn] = useState(false)
+  const [customerSavedMethodAvailable, setCustomerSavedMethodAvailable] = useState(false)
+  const [customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted] = useState(true)
   const confirmingCheckoutRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -224,6 +230,21 @@ export default function CourseDetailPage({
           if (detailRes.ok) {
             const fullCourse = await detailRes.json()
             setCourse(fullCourse)
+            const [meRes, capabilityRes] = await Promise.all([
+              fetch(`/api/booking/${resolvedParams.subdomain}/me`, {
+                headers: storedClientAuthHeaders(resolvedParams.subdomain),
+              }),
+              fetch(
+                `/api/booking/${resolvedParams.subdomain}/payment-capabilities?currency=${encodeURIComponent(String(fullCourse.currency || "usd"))}`,
+                { cache: "no-store" }
+              ),
+            ])
+            setClientSignedIn(meRes.ok)
+            const capability = await capabilityRes.json().catch(() => ({}))
+            setCustomerSavedMethodAvailable(
+              capabilityRes.ok &&
+                capability.customerSavedMethodCheckout === true
+            )
           }
         }
       }
@@ -260,6 +281,16 @@ export default function CourseDetailPage({
               affiliateCode,
               purchaseAttemptId,
               checkoutPresentation: "EMBEDDED_WEB",
+              customerSavedMethodConsent:
+                clientSignedIn &&
+                customerSavedMethodAvailable &&
+                customerSavedMethodConsentAccepted
+                  ? {
+                      accepted: true,
+                      version:
+                        PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
+                    }
+                  : undefined,
             }),
           }
         )
@@ -365,6 +396,15 @@ export default function CourseDetailPage({
         <Card className="mx-auto max-w-2xl border-0 shadow-sm">
           <CardContent className="p-6">
             <h1 className="mb-5 text-xl font-semibold text-gray-900">Complete your card payment</h1>
+            {clientSignedIn && customerSavedMethodAvailable ? (
+              <div className="mb-4">
+                <CustomerSavedMethodConsent
+                  checked={customerSavedMethodConsentAccepted}
+                  onCheckedChange={setCustomerSavedMethodConsentAccepted}
+                  locked
+                />
+              </div>
+            ) : null}
             <ProviderEmbeddedCheckout
               checkout={providerCheckout}
               onRestart={() => {
@@ -505,6 +545,15 @@ export default function CourseDetailPage({
                           <div className="text-3xl font-bold text-gray-900">${course.price}</div>
                         )}
                       </div>
+
+                      {course.pricingType === "ONE_TIME" &&
+                      clientSignedIn &&
+                      customerSavedMethodAvailable ? (
+                        <CustomerSavedMethodConsent
+                          checked={customerSavedMethodConsentAccepted}
+                          onCheckedChange={setCustomerSavedMethodConsentAccepted}
+                        />
+                      ) : null}
                       
                       <Button 
                         onClick={enroll}
@@ -696,6 +745,16 @@ export default function CourseDetailPage({
                     <p className="text-gray-500 mb-4">
                       Get access to the course community chat where you can connect with instructors and fellow students.
                     </p>
+                    {course.pricingType === "ONE_TIME" &&
+                    clientSignedIn &&
+                    customerSavedMethodAvailable ? (
+                      <div className="mx-auto mb-4 max-w-xl text-left">
+                        <CustomerSavedMethodConsent
+                          checked={customerSavedMethodConsentAccepted}
+                          onCheckedChange={setCustomerSavedMethodConsentAccepted}
+                        />
+                      </div>
+                    ) : null}
                     <Button
                       onClick={enroll}
                       disabled={
@@ -762,8 +821,6 @@ export default function CourseDetailPage({
     </div>
   )
 }
-
-
 
 
 
