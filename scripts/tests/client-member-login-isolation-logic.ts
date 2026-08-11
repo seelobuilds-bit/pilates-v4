@@ -28,8 +28,14 @@ assert.match(
 
 assert.match(
   browserSessionSource,
-  /clientTokenStorageKey[\s\S]*`embed_client_token:\$\{subdomain\}`[\s\S]*localStorage\.getItem\(clientTokenStorageKey\(subdomain\)\)/,
-  "Member account page should reuse an existing booking embed client token"
+  /clientTokenStorageKey[\s\S]*`embed_client_token:\$\{subdomain\}`[\s\S]*readStorageValue\(getBrowserLocalStorage\(\), clientTokenStorageKey\(subdomain\)\)/,
+  "Member account page should safely reuse an existing booking embed client token"
+)
+
+assert.match(
+  browserSessionSource,
+  /writeStorageValue\(storage, key, token\)[\s\S]{0,260}removeStorageValue\(storage, key\)/,
+  "A full or unavailable local storage must not turn a successful login into an error"
 )
 
 assert.match(
@@ -46,7 +52,7 @@ assert.match(
 
 assert.match(
   bookingPageSource,
-  /function getStoredClientAuthHeaders[\s\S]*Authorization:\s*`Bearer \$\{token\}`/,
+  /function getStoredClientAuthHeaders[\s\S]{0,180}return storedClientAuthHeaders\(subdomain\)/,
   "Main booking APIs should use the same bearer identity as the account page"
 )
 

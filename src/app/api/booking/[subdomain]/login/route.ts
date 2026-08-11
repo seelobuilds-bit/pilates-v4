@@ -145,14 +145,9 @@ export async function POST(
         )
       }
 
-      await db.client.update({
-        where: { id: client.id },
-        data: { password: null },
-      })
-
       return privateJson({
         requiresPasswordReset: true,
-        message: "Please create a new password to finish signing in.",
+        message: "Please create a new password to finish signing in. Your temporary password remains valid until setup succeeds.",
         redirectTo: `/${subdomain}/reset-password?token=${encodeURIComponent(client.resetToken)}&mode=setup`,
       })
     }

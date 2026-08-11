@@ -33,7 +33,9 @@ export async function POST(
     if (!rateLimit.allowed) return rateLimitResponse(rateLimit.retryAfterSeconds)
 
     const body = await request.json()
-    const { token, password, mode } = body
+    const token = typeof body?.token === "string" ? body.token.trim() : ""
+    const password = typeof body?.password === "string" ? body.password : ""
+    const mode = body?.mode === "setup" ? "setup" : "reset"
     const returnTo = normalizeGiftClaimReturnTo(body?.returnTo, subdomain)
 
     if (!token || !password) {
@@ -42,6 +44,9 @@ export async function POST(
 
     if (password.length < 8) {
       return NextResponse.json({ error: "Password must be at least 8 characters" }, { status: 400 })
+    }
+    if (password.length > 128) {
+      return NextResponse.json({ error: "Password must be 128 characters or fewer" }, { status: 400 })
     }
 
     // Find studio
@@ -64,11 +69,25 @@ export async function POST(
     })
 
     if (!client) {
-      return NextResponse.json({ error: "Invalid or expired reset link" }, { status: 400 })
+      return NextResponse.json(
+        {
+          error: "This reset link is invalid, expired, or has already been used. Try signing in with your new password, or request a new link.",
+          code: "RESET_TOKEN_INVALID",
+        },
+        { status: 400 }
+      )
     }
 
     // Hash new password
     const hashedPassword = await bcrypt.hash(password, 12)
+    const shouldCreateSession = mode === "setup" || Boolean(returnTo)
+    const sessionToken = shouldCreateSession && isJWTConfigured()
+      ? createClientToken({
+          clientId: client.id,
+          studioId: studio.id,
+          email: client.email,
+        })
+      : null
 
     // Update password and clear token
     await db.client.update({
@@ -86,36 +105,26 @@ export async function POST(
       })
     }
 
-    if (mode === "setup" || returnTo) {
-      if (!isJWTConfigured()) {
-        return NextResponse.json({ error: "Password saved, but client auto-login is not configured" }, { status: 500 })
+    if (sessionToken) {
+      try {
+        const cookieStore = await cookies()
+        cookieStore.set(`client_token_${studio.subdomain}`, sessionToken, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          maxAge: 60 * 60 * 24 * 7,
+        })
+      } catch (sessionError) {
+        console.error("[BOOKING] Password saved but the client session cookie could not be set:", sessionError)
       }
-
-      const sessionToken = createClientToken({
-        clientId: client.id,
-        studioId: studio.id,
-        email: client.email,
-      })
-      if (!sessionToken) {
-        return NextResponse.json({ error: "Password saved, but failed to create session" }, { status: 500 })
-      }
-
-      const cookieStore = await cookies()
-      cookieStore.set(`client_token_${studio.subdomain}`, sessionToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 60 * 60 * 24 * 7,
-      })
-
-      return NextResponse.json({
-        message: mode === "setup" ? "Password set successfully" : "Password reset successfully",
-        redirectTo: returnTo || `/${studio.subdomain}/account`,
-        token: sessionToken,
-      })
     }
 
-    return NextResponse.json({ message: "Password reset successfully", redirectTo: `/${studio.subdomain}/account` })
+    return NextResponse.json({
+      message: mode === "setup" ? "Password set successfully" : "Password reset successfully",
+      redirectTo: returnTo || `/${studio.subdomain}/account`,
+      requiresSignIn: shouldCreateSession && !sessionToken,
+      ...(sessionToken ? { token: sessionToken } : {}),
+    })
   } catch (error) {
     console.error("Reset password error:", error)
     return NextResponse.json({ error: "Failed to reset password" }, { status: 500 })

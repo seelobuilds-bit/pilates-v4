@@ -1,20 +1,31 @@
+import {
+  getBrowserLocalStorage,
+  readStorageValue,
+  removeStorageValue,
+  writeStorageValue,
+} from "@/lib/browser-storage"
+
 export function clientTokenStorageKey(subdomain: string) {
   return `embed_client_token:${subdomain}`
 }
 
 export function readStoredClientToken(subdomain: string) {
-  if (typeof window === "undefined") return null
-  return window.localStorage.getItem(clientTokenStorageKey(subdomain))
+  return readStorageValue(getBrowserLocalStorage(), clientTokenStorageKey(subdomain))
 }
 
 export function storeClientToken(subdomain: string, token: string) {
-  if (typeof window === "undefined") return
-  window.localStorage.setItem(clientTokenStorageKey(subdomain), token)
+  const storage = getBrowserLocalStorage()
+  const key = clientTokenStorageKey(subdomain)
+  if (writeStorageValue(storage, key, token)) return true
+
+  // A stale bearer token must not override the fresh HTTP-only session cookie
+  // when the browser is too full to persist the replacement token.
+  removeStorageValue(storage, key)
+  return false
 }
 
 export function clearStoredClientToken(subdomain: string) {
-  if (typeof window === "undefined") return
-  window.localStorage.removeItem(clientTokenStorageKey(subdomain))
+  return removeStorageValue(getBrowserLocalStorage(), clientTokenStorageKey(subdomain))
 }
 
 export function storedClientAuthHeaders(subdomain: string): Record<string, string> {

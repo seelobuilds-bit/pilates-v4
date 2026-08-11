@@ -131,6 +131,7 @@
     "test:membership:future-credit-priority": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/future-membership-credit-priority-logic.ts",
     "test:membership:provider-future-reservations": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/provider-future-membership-reservations-logic.ts",
     "test:client-member-login": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-member-login-isolation-logic.ts",
+    "test:client-password-recovery": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-password-recovery-logic.ts",
     "test:client-account:privacy": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-account-private-data-logic.ts",
     "test:booking": "TEST_BOOKING_SUBDOMAIN=${TEST_BOOKING_SUBDOMAIN:-zenith} node scripts/tests/booking-payment-subscription.mjs",
     "test:booking:flow-config": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-flow-config-logic.ts",

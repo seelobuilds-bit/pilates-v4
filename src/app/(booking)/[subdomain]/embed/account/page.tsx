@@ -149,9 +149,7 @@ export default function EmbedAccountPage() {
 
   useEffect(() => {
     const stopResize = startEmbedAutoResize()
-    if (typeof window !== "undefined") {
-      setEmbedClientToken(window.localStorage.getItem(`embed_client_token:${subdomain}`) || null)
-    }
+    setEmbedClientToken(readStoredClientToken(subdomain))
     void fetchStudio()
     return stopResize
   }, [subdomain])

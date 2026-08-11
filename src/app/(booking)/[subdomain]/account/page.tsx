@@ -38,7 +38,9 @@ import {
   fetchFreshClientProfile,
   readStoredClientToken,
   storeClientToken,
+  storedClientAuthHeaders,
 } from "@/lib/client-browser-session"
+import { ClientPasswordSettings } from "@/components/booking/client-password-settings"
 import { 
   Calendar, 
   MapPin, 
@@ -81,9 +83,7 @@ type RevolutCountryCode = NonNullable<
 >["countryCode"]
 
 function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
-  if (typeof window === "undefined") return {}
-  const token = window.localStorage.getItem(`embed_client_token:${subdomain}`)
-  return token ? { Authorization: `Bearer ${token}` } : {}
+  return storedClientAuthHeaders(subdomain)
 }
 
 // Stripe Payment Wrapper for subscriptions
@@ -4468,6 +4468,7 @@ export default function AccountPage() {
                 )}
               </CardContent>
             </Card>
+            <ClientPasswordSettings subdomain={subdomain} primaryColor={primaryColor} />
           </TabsContent>
         </Tabs>
       </div>

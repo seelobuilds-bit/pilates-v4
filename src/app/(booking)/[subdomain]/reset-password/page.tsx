@@ -47,16 +47,16 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
         body: JSON.stringify({ token, password, mode, returnTo })
       })
 
-      const data = await res.json()
+      const data = await res.json().catch(() => null)
 
       if (res.ok) {
-        if (typeof data.token === "string") storeClientToken(subdomain, data.token)
+        if (typeof data?.token === "string") storeClientToken(subdomain, data.token)
         setSuccess(true)
         setTimeout(() => {
-          router.push(data.redirectTo || `/${subdomain}/account`)
+          router.push(data?.redirectTo || `/${subdomain}/account`)
         }, 3000)
       } else {
-        setError(data.error || "Failed to reset password")
+        setError(data?.error || "We couldn't reset your password. Please request a new link and try again.")
       }
     } catch {
       setError("Something went wrong. Please try again.")

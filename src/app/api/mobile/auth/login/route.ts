@@ -140,14 +140,9 @@ export async function POST(request: NextRequest) {
         return unauthorized()
       }
 
-      await db.client.update({
-        where: { id: client.id },
-        data: { password: null },
-      })
-
       return NextResponse.json(
         {
-          error: "Please create a new password before signing in.",
+          error: "Please create a new password before signing in. Your temporary password remains valid until setup succeeds.",
           requiresPasswordReset: true,
           redirectTo: `/${studio.subdomain}/reset-password?token=${encodeURIComponent(client.resetToken)}&mode=setup`,
         },

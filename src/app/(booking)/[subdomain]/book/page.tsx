@@ -47,6 +47,7 @@ import {
   fetchFreshClientProfile,
   readStoredClientToken,
   storeClientToken,
+  storedClientAuthHeaders,
 } from "@/lib/client-browser-session"
 import { 
   MapPin, CreditCard, Clock, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle, CalendarDays, ShoppingBag, SlidersHorizontal, Minus, Plus, ChevronLeft, ChevronRight
@@ -67,9 +68,7 @@ function normalizePromotionCodeFromQuery(value: string | null) {
 }
 
 function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
-  if (typeof window === "undefined") return {}
-  const token = window.localStorage.getItem(`embed_client_token:${subdomain}`)
-  return token ? { Authorization: `Bearer ${token}` } : {}
+  return storedClientAuthHeaders(subdomain)
 }
 
 interface SavedPaymentMethod {
