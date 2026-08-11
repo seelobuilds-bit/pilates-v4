@@ -178,14 +178,13 @@ async function sumupTests() {
   assert.equal(approvalPendingHealth.capabilities.includes("SAVED_PAYMENT_METHODS"), false)
   assert.equal(approvalPendingHealth.capabilities.includes("OFF_SESSION_PAYMENTS"), false)
   assert.match(approvalPendingHealth.problems.join(" "), /support approval.*off-session charge/i)
-  const recurringCertifiedHealth = await adapter.inspectAccount(
-    context(
+  const certifiedCtx = context(
       "SUMUP",
       { apiKey: "sumup_studio_api_key" },
       "MH4H92C7",
       { recurringPaymentsCertified: true }
     )
-  )
+  const recurringCertifiedHealth = await adapter.inspectAccount(certifiedCtx)
   assert.equal(recurringCertifiedHealth.capabilities.includes("SAVED_PAYMENT_METHODS"), true)
   assert.equal(recurringCertifiedHealth.capabilities.includes("OFF_SESSION_PAYMENTS"), true)
   assert.equal(recurringCertifiedHealth.problems.length, 0)
@@ -254,6 +253,40 @@ async function sumupTests() {
   assert.equal(customer.providerCustomerId, "client_current_1")
   const methods = await adapter.listPaymentMethods(ctx, "client_current_1")
   assert.equal(methods[0].last4, "1111")
+  assert.equal(methods[0].customerInitiatedReusable, false)
+  const certifiedMethods = await adapter.listPaymentMethods(
+    certifiedCtx,
+    "client_current_1"
+  )
+  assert.equal(certifiedMethods[0].customerInitiatedReusable, true)
+  const customerReuse = await adapter.completeCustomerInitiatedSavedPayment(
+    certifiedCtx,
+    "checkout:checkout_1",
+    {
+      ...paymentRequest,
+      paymentMethodId: certifiedMethods[0].providerPaymentMethodId,
+      mandateId: null,
+      storedCredentialUsage: null,
+    }
+  )
+  assert.equal(customerReuse.status, "SUCCEEDED")
+  assert.equal(
+    customerReuse.paymentMethodId,
+    certifiedMethods[0].providerPaymentMethodId
+  )
+  await assert.rejects(
+    () => adapter.completeCustomerInitiatedSavedPayment(
+      ctx,
+      "checkout:checkout_1",
+      {
+        ...paymentRequest,
+        paymentMethodId: methods[0].providerPaymentMethodId,
+        mandateId: null,
+        storedCredentialUsage: null,
+      }
+    ),
+    /approved and certified/
+  )
   instrumentActive = false
   const disabledMethods = await adapter.listPaymentMethods(ctx, "client_current_1")
   assert.equal(disabledMethods[0].reusable, false)

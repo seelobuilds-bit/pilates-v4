@@ -386,6 +386,14 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
   readonly capabilities = SUMUP_PROVIDER_CAPABILITIES
   readonly refundSettlementObservation = "RECONCILIATION" as const
 
+  private assertSavedCardsCertified(context: ProviderExecutionContext) {
+    if (context.account.publicConfig?.recurringPaymentsCertified !== true) {
+      throw new Error(
+        "SumUp saved cards are blocked until the studio account is approved and certified"
+      )
+    }
+  }
+
   constructor(
     private readonly http: ProviderHttpClient = defaultProviderHttpClient,
     private readonly webhookBaseUrl: () => string | undefined = () => process.env.PAYMENT_PROVIDER_WEBHOOK_BASE_URL,
@@ -582,6 +590,65 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
       // error so a successful, failed, or still-pending provider result wins
       // over the transport response. A failed read remains outcome-unknown.
       return this.retrievePayment(context, `checkout:${checkoutId}`)
+    }
+  }
+
+  async completeCustomerInitiatedSavedPayment(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["completeCustomerInitiatedSavedPayment"]>>[2]
+  ) {
+    assertStudioOwnedAccount(context)
+    this.assertSavedCardsCertified(context)
+    if (!request.paymentMethodId || !request.customerId || request.storedCredentialUsage) {
+      throw new Error("SumUp customer-present saved-card payment is incomplete")
+    }
+    const stored = parsePaymentMethod(request.paymentMethodId)
+    if (stored.customerId !== request.customerId) {
+      throw new Error("SumUp saved instrument belongs to a different customer")
+    }
+    const methods = await this.listPaymentMethods(context, request.customerId)
+    if (!methods.some(
+      (method) =>
+        method.providerPaymentMethodId === request.paymentMethodId &&
+        method.customerInitiatedReusable === true &&
+        method.status === "ACTIVE"
+    )) {
+      throw new Error("SumUp did not verify the selected saved card")
+    }
+    const reference = parseSumupResourceId(providerPaymentId)
+    if (reference.kind !== "checkout") {
+      throw new Error("SumUp saved-card checkout reference is invalid")
+    }
+    const current = await this.retrievePayment(context, providerPaymentId)
+    if (
+      current.amountMinor !== request.amountMinor ||
+      current.currency !== normalizePaymentCurrency(request.currency) ||
+      current.customerId !== request.customerId ||
+      current.rawReference?.checkoutReference !==
+        boundedIdempotencyKey(request.idempotencyKey, 90)
+    ) {
+      throw new Error("SumUp saved-card checkout identity does not match")
+    }
+    if (current.status !== "PROCESSING" && current.status !== "REQUIRES_ACTION") {
+      return current
+    }
+    const processed = await sumupRequest(
+      this.http,
+      context,
+      "PUT",
+      `/v0.1/checkouts/${encodeURIComponent(reference.id)}`,
+      {
+        payment_type: "card",
+        token: stored.token,
+        customer_id: stored.customerId,
+      }
+    )
+    const result = checkoutPaymentResult(context, processed)
+    return {
+      ...result,
+      customerId: request.customerId,
+      paymentMethodId: request.paymentMethodId,
     }
   }
 
@@ -889,6 +956,8 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
       if (!token) return []
       const mandate = recordAt(value, "mandate")
       const active = value.active !== false && stringAt(mandate, "status") === "active"
+      const reusable =
+        active && stringAt(mandate, "merchant_code") === merchantCode(context)
       return [{
         providerPaymentMethodId: encodePaymentMethod(providerCustomerId, token),
         providerCustomerId,
@@ -897,8 +966,11 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
         last4: stringAt(value, "card", "last_4_digits"),
         expiryMonth: null,
         expiryYear: null,
-        reusable: active && stringAt(mandate, "merchant_code") === merchantCode(context),
-        status: active && stringAt(mandate, "merchant_code") === merchantCode(context)
+        reusable,
+        customerInitiatedReusable:
+          reusable &&
+          context.account.publicConfig?.recurringPaymentsCertified === true,
+        status: reusable
           ? "ACTIVE" as const
           : "INACTIVE" as const,
       }]

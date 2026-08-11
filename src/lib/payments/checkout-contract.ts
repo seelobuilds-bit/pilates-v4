@@ -87,6 +87,15 @@ export type CheckoutEnvelope = {
   completeUrl: string
   abandonUrl: string
   cancelUrl: string | null
+  savedPaymentMethods?: ReadonlyArray<{
+    id: string
+    type: string
+    brand: string | null
+    last4: string | null
+    expiryMonth: number | null
+    expiryYear: number | null
+    isDefault: boolean
+  }>
 }
 
 export const CHECKOUT_CLIENT_CAPABILITIES = [

@@ -1,0 +1,357 @@
+import assert from "node:assert/strict"
+import {
+  ProviderCheckoutService,
+  type ProviderCheckoutStoredState,
+} from "../../src/lib/payments/provider-checkout-service"
+import {
+  createProviderCustomerSavedMethodConsentEvidence,
+  parsePersistedCustomerSavedMethodConsent,
+  PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
+} from "../../src/lib/payments/provider-customer-saved-method-consent"
+
+const now = new Date("2026-08-11T12:00:00.000Z")
+
+function harness(options: {
+  result?: "SUCCEEDED" | "REQUIRES_ACTION" | "MISMATCH"
+  busy?: boolean
+  supportsCustomerSavedMethods?: boolean
+} = {}) {
+  const records: Array<Record<string, unknown>> = []
+  const providerRequests: Array<Record<string, unknown>> = []
+  const resolvedMethods: Array<Record<string, unknown>> = []
+  let state: ProviderCheckoutStoredState | null = null
+  let requestMetadata: unknown = null
+  const supports = options.supportsCustomerSavedMethods !== false
+  const adapter = {
+    provider: "REVOLUT" as const,
+    capabilities: new Set([
+      "PAYMENTS",
+      "HOSTED_CHECKOUT",
+      "EMBEDDED_CHECKOUT",
+      "CUSTOMERS",
+      "SAVED_PAYMENT_METHODS",
+    ] as const),
+    ...(supports
+      ? {
+          embeddedCheckoutCanSaveCustomerPaymentMethod: true as const,
+          listPaymentMethods: async () => [],
+          completeCustomerInitiatedSavedPayment: async (
+            _context: unknown,
+            providerPaymentId: string,
+            request: Record<string, unknown>
+          ) => {
+            providerRequests.push({ providerPaymentId, request })
+            if (options.result === "MISMATCH") {
+              return {
+                provider: "REVOLUT" as const,
+                accountScopeId: "merchant-wrong",
+                providerPaymentId,
+                status: "SUCCEEDED" as const,
+                amountMinor: 2500,
+                currency: "eur",
+              }
+            }
+            return {
+              provider: "REVOLUT" as const,
+              accountScopeId: "merchant-1",
+              providerPaymentId,
+              status:
+                options.result === "REQUIRES_ACTION"
+                  ? ("REQUIRES_ACTION" as const)
+                  : ("SUCCEEDED" as const),
+              amountMinor: 2500,
+              currency: "eur",
+              customerId: "customer-1",
+              paymentMethodId: "customer-1:card:method-1",
+              requiresActionUrl:
+                options.result === "REQUIRES_ACTION"
+                  ? "https://issuer-bank.test/3ds/challenge"
+                  : null,
+            }
+          },
+        }
+      : {}),
+    inspectAccount: async () => {
+      throw new Error("unused")
+    },
+    createCheckoutSession: async (
+      _context: unknown,
+      request: Record<string, unknown>
+    ) => {
+      providerRequests.push({ create: request })
+      return {
+        provider: "REVOLUT" as const,
+        accountScopeId: "merchant-1",
+        providerPaymentId: "order-1",
+        providerSessionId: "order-1",
+        status: "REQUIRES_ACTION" as const,
+        presentation: {
+          kind: "EMBEDDED_WEB" as const,
+          sdk: "REVOLUT" as const,
+          clientSecret: "order-token-1",
+          publicKey: "pk_revolut_public",
+          sessionId: "order-1",
+          providerConfig: {
+            environment: "SANDBOX",
+            savePaymentMethodFor: "customer",
+          },
+          fallbackUrl: "https://checkout.revolut.com/order-1",
+        },
+        expiresAt: null,
+      }
+    },
+  }
+  const dependencies = {
+    findReplay: async () => null,
+    resolveRoute: async () => ({
+      routeId: "route-1",
+      routeVersion: 1,
+      providerAccountId: "provider-account-1",
+      provider: "REVOLUT" as const,
+      externalMerchantAccountId: "merchant-1",
+      environment: "SANDBOX" as const,
+      studioId: "studio-1",
+      locationId: "location-1",
+      locationScopeKey: "location:location-1",
+      currency: "eur",
+      purpose: "ON_SESSION" as const,
+    }),
+    resolveExecution: async () => ({
+      credentialVersionId: "credential-1",
+      context: {
+        account: {
+          providerAccountId: "provider-account-1",
+          provider: "REVOLUT" as const,
+          accountScopeId: "merchant-1",
+          externalMerchantAccountId: "merchant-1",
+          ownership: "STUDIO_OWNED" as const,
+          connectionType: "API_CREDENTIALS" as const,
+          credentialRef: "ref",
+          credentialVersion: 1,
+          environment: "SANDBOX" as const,
+          studioId: "studio-1",
+          locationId: "location-1",
+        },
+        credentials: { apiKey: "sandbox" },
+      },
+      adapter,
+    }),
+    reserve: async (input: Record<string, unknown>) => {
+      requestMetadata = input.requestMetadata
+      return {
+        payment: {
+          id: "payment-1",
+          status: "PENDING" as const,
+          providerAccountId: "provider-account-1",
+          paymentRouteId: "route-1",
+          locationId: "location-1",
+          bookingSettlementPlanHash: "plan-hash",
+        },
+        operation: {
+          id: "operation-1",
+          operationKey: "booking:studio-1:client-1:attempt-1",
+          requestFingerprint: "a".repeat(64),
+          status: "RESERVED" as const,
+          idempotencyKey: "booking:studio-1:client-1:attempt-1",
+          credentialVersionId: "credential-1",
+        },
+        replay: false,
+      }
+    },
+    claim: async () => ({}),
+    claimCustomerAction: async () => (options.busy ? null : {}),
+    record: async (input: Record<string, unknown>) => {
+      records.push(input)
+      const previous = state
+      state = {
+        operationId: "operation-1",
+        operationType: "CREATE_PAYMENT",
+        paymentId: "payment-1",
+        studioId: "studio-1",
+        locationId: "location-1",
+        credentialVersionId: "credential-1",
+        amountMinor: 2500,
+        currency: "eur",
+        status: input.status as ProviderCheckoutStoredState["status"],
+        provider: "REVOLUT",
+        providerAccountId: "provider-account-1",
+        accountScopeId: "merchant-1",
+        providerCustomerId: "customer-1",
+        providerResourceId:
+          input.providerResourceId === undefined
+            ? previous?.providerResourceId || null
+            : input.providerResourceId,
+        providerSessionId:
+          input.providerSessionId === undefined
+            ? previous?.providerSessionId || null
+            : input.providerSessionId,
+        providerTransactionId:
+          input.providerTransactionId === undefined
+            ? previous?.providerTransactionId || null
+            : input.providerTransactionId,
+        requestMetadata,
+        responseMetadata:
+          input.responseMetadata === undefined
+            ? previous?.responseMetadata || null
+            : input.responseMetadata,
+      } as ProviderCheckoutStoredState
+    },
+    load: async () => state,
+    settleTerminal: async () => ({}),
+    resolveCustomerInitiatedPaymentMethod: async (
+      input: Record<string, unknown>
+    ) => {
+      resolvedMethods.push(input)
+      return {
+        providerCustomerId: "customer-1",
+        providerPaymentMethodId: "customer-1:card:method-1",
+      }
+    },
+    checkoutBaseUrl: "https://booking.current.test",
+    checkoutAccessSecret: "s".repeat(64),
+    allowedHostedOrigins: () => ["https://checkout.revolut.com"],
+    now: () => now,
+  }
+  return {
+    service: new ProviderCheckoutService(dependencies),
+    records,
+    providerRequests,
+    resolvedMethods,
+  }
+}
+
+const startInput = {
+  studioId: "studio-1",
+  clientId: "client-1",
+  locationId: "location-1",
+  amountMinor: 2500,
+  currency: "eur",
+  description: "Single reformer class",
+  purpose: "BOOKING" as const,
+  origin: "BOOKING" as const,
+  collectionMethod: "ONLINE" as const,
+  operationKey: "booking:studio-1:client-1:attempt-1",
+  metadata: { bookingSettlementPlanHash: "plan-hash" },
+  requestFingerprintPayload: { version: 1, plan: "plan-hash" },
+  clientReturnUrl: "https://booking.current.test/studio/account",
+  clientCancelUrl: "https://booking.current.test/studio/account",
+  environment: "SANDBOX" as const,
+  presentationPreference: "EMBEDDED_WEB" as const,
+  providerCustomerId: "customer-1",
+  expectedProviderAccountId: "provider-account-1",
+  savePaymentMethod: true,
+  savePaymentMethodFor: "CUSTOMER" as const,
+  customerSavedPaymentMethods: [{
+    id: "local-method-1",
+    type: "CARD",
+    brand: "visa",
+    last4: "1111",
+    expiryMonth: 12,
+    expiryYear: 2030,
+    isDefault: true,
+  }],
+}
+
+async function main() {
+  const consent = createProviderCustomerSavedMethodConsentEvidence({
+    request: {
+      accepted: true,
+      version: PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
+    },
+    checkoutBaseUrl: "https://booking.current.test",
+    source: "web_booking",
+    now,
+    evidence: { bookingSettlementPlanHash: "plan-hash" },
+  })
+  assert.equal(consent.evidence.authority, "CUSTOMER_INITIATED_ONLY")
+  assert.ok(parsePersistedCustomerSavedMethodConsent({
+    ...consent,
+    consentedAt: consent.consentedAt.toISOString(),
+  }))
+  assert.equal(parsePersistedCustomerSavedMethodConsent({
+    ...consent,
+    consentedAt: consent.consentedAt.toISOString(),
+    termsTextHash: "tampered",
+  }), null)
+
+  const success = harness()
+  const started = await success.service.start(startInput)
+  assert.equal(started.checkout.provider, "REVOLUT")
+  assert.equal(started.checkout.savedPaymentMethods?.[0]?.id, "local-method-1")
+  assert.equal(
+    (success.providerRequests[0]?.create as Record<string, unknown>)
+      .savePaymentMethodFor,
+    "CUSTOMER"
+  )
+  const completed = await success.service.confirmCustomerInitiatedSavedPayment({
+    operationId: "operation-1",
+    localPaymentMethodId: "local-method-1",
+  })
+  assert.equal(completed.checkout.status, "SUCCEEDED")
+  assert.equal(success.resolvedMethods.length, 1)
+  const selectedRequest = success.providerRequests[1]?.request as Record<string, unknown>
+  assert.equal(selectedRequest.customerId, "customer-1")
+  assert.equal(selectedRequest.paymentMethodId, "customer-1:card:method-1")
+  assert.equal(selectedRequest.savePaymentMethod, false)
+  assert.equal(selectedRequest.storedCredentialUsage, null)
+
+  const challenge = harness({ result: "REQUIRES_ACTION" })
+  await challenge.service.start(startInput)
+  const challenged = await challenge.service.confirmCustomerInitiatedSavedPayment({
+    operationId: "operation-1",
+    localPaymentMethodId: "local-method-1",
+  })
+  assert.equal(challenged.checkout.status, "REQUIRES_ACTION")
+  assert.equal(challenged.checkout.presentation?.kind, "HOSTED_REDIRECT")
+  assert.equal(
+    challenged.checkout.presentation?.kind === "HOSTED_REDIRECT"
+      ? challenged.checkout.presentation.url
+      : null,
+    "https://issuer-bank.test/3ds/challenge"
+  )
+
+  const absent = harness()
+  await absent.service.start(startInput)
+  await assert.rejects(
+    () => absent.service.confirmCustomerInitiatedSavedPayment({
+      operationId: "operation-1",
+      localPaymentMethodId: "local-method-other",
+    }),
+    /cannot use the selected saved payment method/
+  )
+  assert.equal(absent.resolvedMethods.length, 0)
+  assert.equal(absent.providerRequests.length, 1)
+
+  const busy = harness({ busy: true })
+  await busy.service.start(startInput)
+  await assert.rejects(
+    () => busy.service.confirmCustomerInitiatedSavedPayment({
+      operationId: "operation-1",
+      localPaymentMethodId: "local-method-1",
+    }),
+    /already being processed/
+  )
+  assert.equal(busy.providerRequests.length, 1)
+
+  const mismatch = harness({ result: "MISMATCH" })
+  await mismatch.service.start(startInput)
+  await assert.rejects(
+    () => mismatch.service.confirmCustomerInitiatedSavedPayment({
+      operationId: "operation-1",
+      localPaymentMethodId: "local-method-1",
+    }),
+    /did not match this checkout/
+  )
+  assert.equal(mismatch.records.at(-1)?.status, "OUTCOME_UNKNOWN")
+
+  const unsupported = harness({ supportsCustomerSavedMethods: false })
+  await assert.rejects(
+    () => unsupported.service.start(startInput),
+    /cannot safely save a method/
+  )
+  assert.equal(unsupported.providerRequests.length, 0)
+
+  console.log("Customer-present saved payment method checkout logic passed")
+}
+
+void main()
