@@ -78,6 +78,15 @@ export type ProviderCheckoutEnvelope = {
   completeUrl: string
   abandonUrl: string
   cancelUrl?: string | null
+  savedPaymentMethods?: ReadonlyArray<{
+    id: string
+    type: string
+    brand: string | null
+    last4: string | null
+    expiryMonth: number | null
+    expiryYear: number | null
+    isDefault: boolean
+  }>
 }
 
 function errorMessage(value: unknown, fallback: string) {
@@ -226,6 +235,24 @@ async function confirmCheckout(
     throw new Error(String(body.error || "The processor could not confirm this payment."))
   }
   await followCheckout(body.checkout as ProviderCheckoutEnvelope)
+}
+
+async function confirmSavedPaymentMethod(
+  checkout: ProviderCheckoutEnvelope,
+  savedPaymentMethodId: string
+) {
+  const response = await fetch(checkout.completeUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ savedPaymentMethodId }),
+    cache: "no-store",
+  })
+  const body = await readJson(response)
+  const current = body.checkout as ProviderCheckoutEnvelope | undefined
+  if (!response.ok || !current) {
+    throw new Error(String(body.error || "The saved card could not be used."))
+  }
+  await followCheckout(current)
 }
 
 type CheckoutFormProps = {
@@ -545,6 +572,11 @@ function RevolutCardCheckout(props: CheckoutFormProps) {
     cardRef.current?.submit({
       name: billing.name.trim(),
       email: billing.email.trim(),
+      ...(props.presentation.providerConfig?.savePaymentMethodFor === "customer"
+        ? { savePaymentMethodFor: "customer" as const }
+        : props.presentation.providerConfig?.savePaymentMethodFor === "merchant"
+          ? { savePaymentMethodFor: "merchant" as const }
+          : {}),
       billingAddress: {
         countryCode: billing.country.trim().toUpperCase() as RevolutCountryCode,
         postcode: billing.postcode.trim(),
@@ -1509,6 +1541,7 @@ export function ProviderEmbeddedCheckout({
           : presentation.sdk === "PAYPAL"
             ? <PayPalCardCheckout {...formProps} />
             : <SumUpCardCheckout {...formProps} />
+  const savedPaymentMethods = checkout.savedPaymentMethods || []
 
   return <div className="space-y-4">
     <div className="rounded-lg border border-gray-200 bg-white p-4">
@@ -1520,6 +1553,48 @@ export function ProviderEmbeddedCheckout({
         Your payment details go directly to {providerDisplayName(presentation.sdk)} and never pass through Current&apos;s servers.
       </p>
     </div>
+    {savedPaymentMethods.length ? (
+      <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-4">
+        <p className="text-sm font-semibold text-gray-900">Saved payment methods</p>
+        {savedPaymentMethods.map((method) => {
+          const brand = method.brand
+            ? `${method.brand.charAt(0).toUpperCase()}${method.brand.slice(1).toLowerCase()}`
+            : "Card"
+          return (
+            <Button
+              key={method.id}
+              type="button"
+              variant="outline"
+              className="w-full justify-start"
+              disabled={processing || abandoning}
+              onClick={() => {
+                setProcessing(true)
+                setError("")
+                void confirmSavedPaymentMethod(checkout, method.id).catch(
+                  (savedError) => {
+                    setProcessing(false)
+                    setError(
+                      errorMessage(
+                        savedError,
+                        "The saved card could not be used. Choose a different card."
+                      )
+                    )
+                  }
+                )
+              }}
+            >
+              {processing ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : null}
+              Pay with {brand}{method.last4 ? ` ending ${method.last4}` : ""}
+            </Button>
+          )
+        })}
+        <p className="pt-1 text-center text-xs text-gray-500">
+          Or use a different card below
+        </p>
+      </div>
+    ) : null}
     {form}
     {error ? <div className="flex gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />

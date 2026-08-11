@@ -170,9 +170,19 @@ export async function POST(
       typeof body?.providerConfirmationToken === "string"
         ? body.providerConfirmationToken
         : ""
+    const savedPaymentMethodId =
+      typeof body?.savedPaymentMethodId === "string"
+        ? body.savedPaymentMethodId.trim()
+        : ""
     if (providerConfirmationToken.length > 16_384) {
       return NextResponse.json(
         { error: "The processor confirmation token is invalid" },
+        { status: 400 }
+      )
+    }
+    if (providerConfirmationToken && savedPaymentMethodId) {
+      return NextResponse.json(
+        { error: "Choose either a new payment method or one saved method" },
         { status: 400 }
       )
     }
@@ -181,6 +191,20 @@ export async function POST(
         operationId: checkoutId,
         providerConfirmationToken,
       })
+      return NextResponse.json(completed)
+    }
+    if (savedPaymentMethodId) {
+      if (savedPaymentMethodId.length > 200 || /[\r\n\0]/.test(savedPaymentMethodId)) {
+        return NextResponse.json(
+          { error: "The saved payment method selection is invalid" },
+          { status: 400 }
+        )
+      }
+      const completed = await getProviderCheckoutService()
+        .confirmCustomerInitiatedSavedPayment({
+          operationId: checkoutId,
+          localPaymentMethodId: savedPaymentMethodId,
+        })
       return NextResponse.json(completed)
     }
 

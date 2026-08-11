@@ -149,6 +149,19 @@ function orderResult(context: ProviderExecutionContext, raw: unknown): ProviderP
   const method = latestPayment.payment_method && typeof latestPayment.payment_method === "object"
     ? latestPayment.payment_method as Record<string, unknown>
     : {}
+  const customerId = order.customer && typeof order.customer === "object"
+    ? optionalString((order.customer as Record<string, unknown>).id)
+    : null
+  const methodId = optionalString(method.id)
+  const methodType = optionalString(method.type)?.toLowerCase() || null
+  const customerMethodType = methodType === "card"
+    ? "card"
+    : methodType?.startsWith("revolut_pay")
+      ? "revolut_pay"
+      : null
+  const authenticationChallenge = isRecord(latestPayment.authentication_challenge)
+    ? latestPayment.authentication_challenge
+    : null
   return {
     provider: "REVOLUT",
     accountScopeId: context.account.accountScopeId,
@@ -162,9 +175,14 @@ function orderResult(context: ProviderExecutionContext, raw: unknown): ProviderP
       optionalString(latestPayment.bank_message) ||
       optionalString(latestPayment.failure_reason) ||
       optionalString(latestPayment.decline_reason),
-    customerId: order.customer && typeof order.customer === "object" ? optionalString((order.customer as Record<string, unknown>).id) : null,
-    paymentMethodId: optionalString(method.id),
-    requiresActionUrl: optionalString(order.checkout_url),
+    customerId,
+    paymentMethodId:
+      customerId && customerMethodType && methodId
+        ? `${customerId}:${customerMethodType}:${methodId}`
+        : methodId,
+    requiresActionUrl:
+      optionalString(authenticationChallenge?.acs_url) ||
+      optionalString(order.checkout_url),
     providerCreatedAt: dateOrNull(order.created_at),
     rawReference: {
       state: optionalString(order.state),
@@ -236,6 +254,7 @@ function parseStoredMethodReference(value: string) {
 export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
   readonly provider = "REVOLUT" as const
   readonly capabilities = REVOLUT_PROVIDER_CAPABILITIES
+  readonly embeddedCheckoutCanSaveCustomerPaymentMethod = true as const
   readonly refundSettlementObservation = "RECONCILIATION" as const
 
   constructor(
@@ -295,7 +314,15 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
     if (request.presentationPreference === "NATIVE_SDK") {
       throw new Error("Revolut native checkout is not enabled in this web adapter")
     }
-    if (request.savePaymentMethod) {
+    if (
+      request.savePaymentMethodFor === "CUSTOMER" &&
+      (!request.customerId || request.presentationPreference !== "EMBEDDED_WEB")
+    ) {
+      throw new Error(
+        "Revolut customer-saved cards require an embedded checkout with an exact customer"
+      )
+    }
+    if (request.savePaymentMethod && request.savePaymentMethodFor !== "CUSTOMER") {
       throw new Error(
         "Revolut recurring setup requires its Checkout Widget consent flow"
       )
@@ -334,6 +361,9 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
             providerConfig: {
               environment: context.account.environment,
               currency: normalizePaymentCurrency(request.currency).toUpperCase(),
+              ...(request.savePaymentMethodFor === "CUSTOMER"
+                ? { savePaymentMethodFor: "customer" }
+                : {}),
             },
             fallbackUrl: result.requiresActionUrl,
           }
@@ -405,6 +435,53 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
       return this.retrievePayment(context, orderId)
     }
     return this.retrievePayment(context, orderId)
+  }
+
+  async completeCustomerInitiatedSavedPayment(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["completeCustomerInitiatedSavedPayment"]>>[2]
+  ) {
+    assertStudioOwnedAccount(context)
+    if (!request.customerId || !request.paymentMethodId) {
+      throw new Error("Revolut customer checkout requires an exact saved method")
+    }
+    const stored = parseStoredMethodReference(request.paymentMethodId)
+    if (stored.customerId !== request.customerId || stored.type !== "card") {
+      throw new Error("Revolut saved card customer or type does not match")
+    }
+    const methods = await this.listPaymentMethods(context, stored.customerId)
+    const exact = methods.filter(
+      (method) =>
+        method.providerPaymentMethodId === request.paymentMethodId &&
+        method.providerCustomerId === stored.customerId &&
+        method.status === "ACTIVE" &&
+        method.customerInitiatedReusable === true
+    )
+    if (exact.length !== 1) {
+      throw new Error("Revolut did not verify one exact customer-reusable saved card")
+    }
+    try {
+      await this.request(
+        context,
+        "POST",
+        `/orders/${encodeURIComponent(providerPaymentId)}/payments`,
+        {
+          saved_payment_method: {
+            type: stored.type,
+            id: stored.methodId,
+            initiator: "customer",
+          },
+          browser_url: request.cancelUrl || request.returnUrl,
+          challenge_window_width: 640,
+        },
+        `${request.idempotencyKey}:customer-saved-card`
+      )
+    } catch {
+      // The exact order is already durable and a response may have been lost.
+      // Never issue a second payment attempt; the canonical order read wins.
+    }
+    return this.retrievePayment(context, providerPaymentId)
   }
 
   async createRefund(context: ProviderExecutionContext, request: Parameters<NonNullable<PaymentProviderAdapter["createRefund"]>>[1]) {
@@ -608,13 +685,14 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
   }
 
   async listPaymentMethods(context: ProviderExecutionContext, providerCustomerId: string): Promise<ProviderPaymentMethod[]> {
-    const raw = await this.request(context, "GET", `/customers/${encodeURIComponent(providerCustomerId)}/payment-methods?only_merchant=true`)
+    const raw = await this.request(context, "GET", `/customers/${encodeURIComponent(providerCustomerId)}/payment-methods`)
     const rows = Array.isArray(raw) ? raw : requireObject(raw, "Revolut").payment_methods
     if (!Array.isArray(rows)) throw new Error("Revolut returned an invalid payment method list")
     return rows.map((value) => {
       const method = requireObject(value, "Revolut")
       const id = requiredString(method.id, "payment method id", "Revolut")
       const type = requiredString(method.type, "payment method type", "Revolut").toLowerCase()
+      const savedFor = optionalString(method.saved_for)?.toLowerCase() || null
       return {
         providerPaymentMethodId: `${providerCustomerId}:${type}:${id}`,
         providerCustomerId,
@@ -623,7 +701,9 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
         last4: optionalString(method.last_four),
         expiryMonth: typeof method.expiry_month === "number" ? method.expiry_month : null,
         expiryYear: typeof method.expiry_year === "number" ? method.expiry_year : null,
-        reusable: typeof method.saved_for === "string" && method.saved_for.toLowerCase() === "merchant",
+        reusable: savedFor === "merchant",
+        customerInitiatedReusable:
+          type === "card" && (savedFor === "customer" || savedFor === "merchant"),
         status: "ACTIVE" as const,
       }
     })

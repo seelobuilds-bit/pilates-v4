@@ -21,6 +21,8 @@ import { parsePersistedRecurringConsent } from "./provider-recurring-checkout"
 import { getPaymentProviderExecutionResolver } from "./provider-platform-runtime"
 import { markProviderInitialRecurringSetupRequired } from "./provider-initial-recurring-setup"
 import type { PaymentProviderName } from "./provider-types"
+import { parsePersistedCustomerSavedMethodConsent } from "./provider-customer-saved-method-consent"
+import { recordVerifiedCustomerSavedPaymentMethod } from "./provider-customer-saved-method"
 
 export class ProviderBookingFinalizationError extends Error {
   constructor(
@@ -53,6 +55,104 @@ function recurringConsentFromCheckoutRequest(value: unknown) {
   return parsePersistedRecurringConsent(
     (context as Record<string, unknown>).recurringConsent
   )
+}
+
+function customerSavedMethodConsentFromCheckoutRequest(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null
+  const context = (value as Record<string, unknown>).context
+  if (!context || typeof context !== "object" || Array.isArray(context)) return null
+  return parsePersistedCustomerSavedMethodConsent(
+    (context as Record<string, unknown>).customerSavedMethodConsent
+  )
+}
+
+async function verifyAndPersistCustomerSavedMethod(input: {
+  operation: {
+    id: string
+    studioId: string
+    credentialVersionId: string | null
+    requestMetadata: unknown
+    responseMetadata: unknown
+    providerAccount: { id: string; provider: PaymentProviderName }
+  }
+  payment: {
+    id: string
+    studioId: string
+    clientId: string
+    locationId: string | null
+    providerCustomerRefId: string | null
+    providerTransactionId: string | null
+  }
+}) {
+  const consent = customerSavedMethodConsentFromCheckoutRequest(
+    input.operation.requestMetadata
+  )
+  if (!consent) return null
+  const externalCustomerId = responseReference(
+    input.operation.responseMetadata,
+    "customerId"
+  )
+  const externalPaymentMethodId = responseReference(
+    input.operation.responseMetadata,
+    "paymentMethodId"
+  )
+  if (
+    !externalCustomerId ||
+    !externalPaymentMethodId ||
+    !input.payment.providerCustomerRefId ||
+    !input.payment.providerTransactionId
+  ) {
+    throw new Error("The processor did not return a saved payment method")
+  }
+  const customer = await db.providerCustomer.findFirst({
+    where: {
+      id: input.payment.providerCustomerRefId,
+      providerAccountId: input.operation.providerAccount.id,
+      studioId: input.payment.studioId,
+      clientId: input.payment.clientId,
+      externalCustomerId,
+      status: "ACTIVE",
+    },
+  })
+  if (!customer) {
+    throw new Error("The saved payment customer does not match the checkout")
+  }
+  const execution = await getPaymentProviderExecutionResolver().resolve({
+    providerAccountId: input.operation.providerAccount.id,
+    credentialVersionId: input.operation.credentialVersionId,
+    expectedStudioId: input.payment.studioId,
+    locationId: input.payment.locationId,
+    purpose: "PINNED_OPERATION",
+    requiredCapability: "SAVED_PAYMENT_METHODS",
+  })
+  if (!execution.adapter.listPaymentMethods) {
+    throw new Error("The processor cannot verify saved payment methods")
+  }
+  const methods = await execution.adapter.listPaymentMethods(
+    execution.context,
+    externalCustomerId
+  )
+  const exact = methods.filter(
+    (method) =>
+      method.providerPaymentMethodId === externalPaymentMethodId &&
+      method.providerCustomerId === externalCustomerId &&
+      method.status === "ACTIVE" &&
+      method.customerInitiatedReusable === true
+  )
+  if (exact.length !== 1) {
+    throw new Error("The processor did not verify one exact customer-reusable card")
+  }
+  return recordVerifiedCustomerSavedPaymentMethod({
+    studioId: input.payment.studioId,
+    clientId: input.payment.clientId,
+    providerAccountId: input.operation.providerAccount.id,
+    providerCustomerRefId: input.payment.providerCustomerRefId,
+    externalCustomerId,
+    paymentId: input.payment.id,
+    providerTransactionId: input.payment.providerTransactionId,
+    method: exact[0],
+    consent,
+  })
 }
 
 export async function verifyAndPersistRecurringAuthority(input: {
@@ -357,6 +457,18 @@ export async function finalizeGenericBookingCheckout(operationId: string) {
       storedPaymentMandateId: null,
     },
   })
+
+  // Saving a card is a convenience attached to an already-successful
+  // purchase. A provider-side vault delay or wallet payment must never undo
+  // the class booking or cause the customer to pay twice.
+  await verifyAndPersistCustomerSavedMethod({ operation, payment }).catch(
+    (error) => {
+      console.error(
+        "[BOOKING] Payment succeeded but the customer-present saved method was not recorded:",
+        error
+      )
+    }
+  )
 
   if (
     settlement.kind === "PARTIAL_SETTLEMENT_CONFLICT" ||

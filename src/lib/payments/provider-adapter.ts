@@ -48,6 +48,11 @@ export interface PaymentProviderAdapter {
   /** The embedded on-session checkout can establish recurring authority. */
   readonly embeddedCheckoutCanSavePaymentMethod?: true
   /**
+   * The embedded customer-present checkout can save a method for a later
+   * customer-confirmed purchase without granting unattended charge authority.
+   */
+  readonly embeddedCheckoutCanSaveCustomerPaymentMethod?: true
+  /**
    * The processor can idempotently finish an already-approved setup by using
    * the immutable provider setup id as its own confirmation token. This is
    * intentionally opt-in: background recovery must remain read-only for every
@@ -111,6 +116,17 @@ export interface PaymentProviderAdapter {
     context: ProviderExecutionContext,
     providerPaymentId: string,
     providerConfirmationToken: string,
+    request: ProviderPaymentRequest
+  ): Promise<ProviderPaymentResult>
+
+  /**
+   * Pay the checkout's already-created immutable provider resource with a
+   * customer-selected saved method. The adapter must identify this as a
+   * customer-initiated transaction and return any SCA challenge URL.
+   */
+  completeCustomerInitiatedSavedPayment?(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
     request: ProviderPaymentRequest
   ): Promise<ProviderPaymentResult>
 

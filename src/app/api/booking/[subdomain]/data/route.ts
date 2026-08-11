@@ -181,6 +181,15 @@ export async function GET(
       defaultCurrency,
       paymentCurrencies,
       locationCurrencies,
+      paymentRouteProviders: emergencyBackupRequested
+        ? []
+        : availableProviderRoutes.map((route) => ({
+            locationId: route.locationId,
+            currency: route.currency.toLowerCase(),
+            provider: route.providerAccount.provider,
+            customerSavedMethodCheckout:
+              route.providerAccount.provider === "REVOLUT",
+          })),
       bookingFontKey: brandingFoundation.typography.bodyFontKey,
       brandingFoundation,
       bookingFlowConfig,

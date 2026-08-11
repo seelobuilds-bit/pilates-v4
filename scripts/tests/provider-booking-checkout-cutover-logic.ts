@@ -19,6 +19,8 @@ const legacyHostedCheckoutRoute = read("src/app/api/booking/[subdomain]/checkout
 const legacyStripeWebhook = read("src/app/api/webhooks/stripe/route.ts")
 const bookPage = read("src/app/(booking)/[subdomain]/book/page.tsx")
 const embedPage = read("src/app/(booking)/[subdomain]/embed/page.tsx")
+const customerSavedMethod = read("src/lib/payments/provider-customer-saved-method.ts")
+const customerSavedMethodDatabase = read("src/lib/payments/provider-customer-saved-method-database.ts")
 
 assert.match(createRoute, /locationId: classSession\.location\.id/)
 assert.match(createRoute, /locationScopeKey: paymentLocationScopeKey\(classSession\.location\.id\)/)
@@ -40,6 +42,19 @@ assert.doesNotMatch(
 )
 assert.match(createRoute, /createProviderRecurringConsentEvidence/)
 assert.match(createRoute, /prepareProviderRecurringCheckoutCustomer/)
+assert.match(createRoute, /prepareProviderCustomerSavedMethodCheckout/)
+assert.match(
+  createRoute,
+  /customerSavedMethodConsentRequested && !decoded/,
+  "saving a card from public booking must require an authenticated client"
+)
+assert.match(
+  createRoute,
+  /bookingType !== "single"[\s\S]*saved-payment option is only available for single purchases/,
+  "one-off save consent must not be confused with membership or auto-renew authority"
+)
+assert.match(createRoute, /savePaymentMethodFor:[\s\S]*"CUSTOMER"/)
+assert.match(createRoute, /customerSavedPaymentMethods:/)
 assert.match(
   createRoute,
   /error instanceof ProviderExecutionResolutionError[\s\S]*needs to be revalidated[\s\S]*status: 409/,
@@ -109,6 +124,12 @@ assert.match(finalizer, /payment\.providerAccountId !== operation\.providerAccou
 assert.match(finalizer, /operation\.providerResourceId !== payment\.providerTransactionId/)
 assert.match(finalizer, /hashBookingSettlementPlan\(plan\) !== payment\.bookingSettlementPlanHash/)
 assert.match(finalizer, /finalizeBookingPaymentSettlement/)
+assert.match(finalizer, /verifyAndPersistCustomerSavedMethod/)
+assert.match(
+  finalizer,
+  /Payment succeeded but the customer-present saved method was not recorded/,
+  "a vaulting problem must not reverse or duplicate a successful class purchase"
+)
 const settlementIndex = finalizer.indexOf(
   "const settlement = await finalizeBookingPaymentSettlement"
 )
@@ -150,6 +171,8 @@ assert.match(
 )
 
 assert.match(completeRoute, /expectedAction: "COMPLETE"/)
+assert.match(completeRoute, /confirmCustomerInitiatedSavedPayment/)
+assert.match(completeRoute, /providerConfirmationToken && savedPaymentMethodId/)
 assert.match(
   completeRoute,
   /getProviderCheckoutRefreshService\(\)\.refresh\(checkoutId, \{[\s\S]*completeApprovedPayment: true/
@@ -187,6 +210,8 @@ for (const page of [bookPage, embedPage]) {
   assert.match(page, /checkout\.presentation\.url/)
   assert.match(page, /bookingPaymentAttemptIdRef/)
   assert.match(page, /currency: selectedDisplayCurrency/)
+  assert.match(page, /PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT/)
+  assert.match(page, /customerSavedMethodCheckoutAvailable/)
 }
 for (const page of [bookPage, embedPage]) {
   assert.match(
@@ -200,5 +225,26 @@ for (const page of [bookPage, embedPage]) {
     "booking surfaces must lock plan and amount controls while preparing or presenting payment"
   )
 }
+
+assert.match(
+  customerSavedMethod,
+  /localMethods\.length[\s\S]*listPaymentMethods/,
+  "first purchases should not add an unnecessary provider list call"
+)
+assert.match(
+  customerSavedMethod,
+  /customerInitiatedReusable === true/,
+  "only provider-verified customer-present methods may be displayed"
+)
+assert.match(
+  customerSavedMethodDatabase,
+  /providerAccountId: input\.providerAccountId[\s\S]*locationId: input\.locationId/,
+  "saved-card reuse must stay pinned to the exact account and location"
+)
+assert.match(
+  customerSavedMethodDatabase,
+  /collectionMethod: "CARD_ON_FILE"/,
+  "saved-card payments must be labelled accurately for reporting"
+)
 
 console.log("provider booking checkout cutover logic passed")

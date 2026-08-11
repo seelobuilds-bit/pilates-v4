@@ -165,6 +165,12 @@ export type ProviderPaymentRequest = {
   mandateId?: string | null
   storedCredentialUsage?: StoredCredentialUsage | null
   savePaymentMethod?: boolean
+  /**
+   * Who may reuse a method collected by this customer-present checkout.
+   * CUSTOMER never grants unattended or subscription authority. MERCHANT is
+   * reserved for the separately consented recurring/setup flows.
+   */
+  savePaymentMethodFor?: "CUSTOMER" | "MERCHANT" | null
   captureMode?: ProviderCaptureMode
   presentationPreference?: "AUTO" | "HOSTED_REDIRECT" | "EMBEDDED_WEB" | "NATIVE_SDK"
   returnUrl: string
@@ -258,6 +264,8 @@ export type ProviderPaymentMethod = {
   expiryMonth?: number | null
   expiryYear?: number | null
   reusable: boolean
+  /** The provider permits the customer to actively choose this method later. */
+  customerInitiatedReusable?: boolean
   status: "ACTIVE" | "INACTIVE" | "EXPIRED" | "REVOKED" | "DELETED"
 }
 

@@ -368,6 +368,7 @@ async function testRevolut() {
   )
   const calls: Array<{ url: string; headers: Record<string, string>; body?: string }> = []
   let setupFingerprint = ""
+  let lastSavedPaymentInitiator = ""
   const order = {
     id: "order-1",
     token: "order-token-1",
@@ -412,7 +413,11 @@ async function testRevolut() {
       }
       return response(order, 201)
     }
-    if (url.endsWith("/orders/order-1/payments")) return response({ id: "charge-1", order_id: "order-1", state: "completed" })
+    if (url.endsWith("/orders/order-1/payments")) {
+      const body = JSON.parse(init.body || "{}")
+      lastSavedPaymentInitiator = body.saved_payment_method?.initiator || ""
+      return response({ id: "charge-1", order_id: "order-1", state: "completed" })
+    }
     if (url.endsWith("/orders/order-1/refund") && init.method === "POST") {
       const body = JSON.parse(init.body || "{}")
       return response({
@@ -421,7 +426,16 @@ async function testRevolut() {
         metadata: body.metadata,
       }, 201)
     }
-    if (url.endsWith("/orders/order-1")) return response({ ...order, state: "completed" })
+    if (url.endsWith("/orders/order-1")) return response({
+      ...order,
+      state: "completed",
+      customer: { id: "customer-1" },
+      payments: [{
+        id: "charge-1",
+        state: "completed",
+        payment_method: { id: "method-1", type: "card" },
+      }],
+    })
     if (url.endsWith("/orders/order-declined")) return response({
       ...order,
       id: "order-declined",
@@ -450,6 +464,10 @@ async function testRevolut() {
       payments: [{
         id: "payment-challenge",
         state: "authentication_challenge",
+        authentication_challenge: {
+          type: "three_ds",
+          acs_url: "https://bank.test/3ds/challenge-1",
+        },
       }],
     })
     if (url.endsWith("/orders/refund-1")) return response(refundOrder)
@@ -459,10 +477,16 @@ async function testRevolut() {
       metadata: { localClientId: "client-1", usage: "RECURRING", setupFingerprint },
       payments: [{ payment_method: { id: "method-setup", type: "card" } }],
     })
-    if (url.includes("/customers/customer-1/payment-methods?only_merchant=true")) return response({ payment_methods: [{
-      id: "method-setup", type: "card", brand: "visa", last_four: "1111",
-      expiry_month: 12, expiry_year: 2030, saved_for: "merchant",
-    }] })
+    if (url.endsWith("/customers/customer-1/payment-methods")) return response({ payment_methods: [
+      {
+        id: "method-setup", type: "card", brand: "visa", last_four: "1111",
+        expiry_month: 12, expiry_year: 2030, saved_for: "merchant",
+      },
+      {
+        id: "method-1", type: "card", brand: "mastercard", last_four: "4242",
+        expiry_month: 10, expiry_year: 2031, saved_for: "customer",
+      },
+    ] })
     if (url.endsWith("/customers") && init.method === "POST") return response({
       id: "customer-1", email: "member@test.ie",
     }, 201)
@@ -513,6 +537,20 @@ async function testRevolut() {
       : null,
     "pk_revolut_public"
   )
+  const saveForCustomerCheckout = await adapter.createCheckoutSession(ctx, {
+    ...paymentRequest,
+    customerId: "customer-1",
+    savePaymentMethod: true,
+    savePaymentMethodFor: "CUSTOMER",
+    presentationPreference: "EMBEDDED_WEB",
+  })
+  assert.equal(saveForCustomerCheckout.presentation.kind, "EMBEDDED_WEB")
+  assert.equal(
+    saveForCustomerCheckout.presentation.kind === "EMBEDDED_WEB"
+      ? saveForCustomerCheckout.presentation.providerConfig?.savePaymentMethodFor
+      : null,
+    "customer"
+  )
   await assert.rejects(
     () => adapter.createCheckoutSession(ctx, { ...paymentRequest, amountMinor: 0 }),
     /positive integer/
@@ -535,6 +573,28 @@ async function testRevolut() {
     mandateId: "mandate_current_1",
   })
   assert.equal(saved.status, "SUCCEEDED")
+  assert.equal(lastSavedPaymentInitiator, "merchant")
+  const customerSaved = await adapter.completeCustomerInitiatedSavedPayment(
+    ctx,
+    "order-1",
+    {
+      ...paymentRequest,
+      customerId: "customer-1",
+      paymentMethodId: "customer-1:card:method-1",
+    }
+  )
+  assert.equal(customerSaved.status, "SUCCEEDED")
+  assert.equal(
+    customerSaved.paymentMethodId,
+    "customer-1:card:method-1"
+  )
+  assert.equal(lastSavedPaymentInitiator, "customer")
+  const customerSavedPayCall = [...calls].reverse().find(
+    (call) => call.url.endsWith("/orders/order-1/payments")
+  )
+  const customerSavedPayBody = JSON.parse(customerSavedPayCall?.body || "{}")
+  assert.equal(customerSavedPayBody.browser_url, paymentRequest.cancelUrl)
+  assert.equal(customerSavedPayBody.challenge_window_width, 640)
   const recoveredDeclineAdapter = new RevolutPaymentProviderAdapter(async (url, init) => {
     if (url.endsWith("/orders") && init.method === "POST") {
       return response({ ...order, id: "order-recovered-decline" }, 201)
@@ -594,6 +654,7 @@ async function testRevolut() {
   assert.equal(failed.failureCode, "technical_error")
   const challenge = await adapter.retrievePayment(ctx, "order-challenge")
   assert.equal(challenge.status, "REQUIRES_ACTION")
+  assert.equal(challenge.requiresActionUrl, "https://bank.test/3ds/challenge-1")
   await assert.rejects(() => adapter.retrievePayment(ctx, "order-missing-amount"), /missing amount/)
   const payCall = calls.find((call) => call.url.endsWith("/orders/order-1/payments"))
   assert.equal(JSON.parse(payCall?.body || "{}").saved_payment_method.initiator, "merchant")
