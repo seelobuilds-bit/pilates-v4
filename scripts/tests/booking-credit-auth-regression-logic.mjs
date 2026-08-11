@@ -71,10 +71,21 @@ for (const [label, relativePath] of bookingPages) {
 }
 
 const embedSource = readSource("src/app/(booking)/[subdomain]/embed/page.tsx")
+const clientBrowserSessionSource = readSource("src/lib/client-browser-session.ts")
 assert.match(
   embedSource,
-  /function getStoredClientAuthHeaders\(subdomain: string\)[\s\S]*localStorage\.getItem\(`embed_client_token:\$\{subdomain\}`\)[\s\S]*Authorization: `Bearer \$\{token\}`/,
-  "booking embed should build bearer authentication from the stored client token",
+  /function getStoredClientAuthHeaders\(subdomain: string\)[\s\S]*return storedClientAuthHeaders\(subdomain\)/,
+  "booking embed should delegate bearer authentication to the shared client-session helper",
+)
+assert.match(
+  clientBrowserSessionSource,
+  /function clientTokenStorageKey\(subdomain: string\)[\s\S]*`embed_client_token:\$\{subdomain\}`/,
+  "client-session authentication should keep stored tokens scoped to the studio subdomain",
+)
+assert.match(
+  clientBrowserSessionSource,
+  /function storedClientAuthHeaders\(subdomain: string\)[\s\S]*readStoredClientToken\(subdomain\)[\s\S]*Authorization: `Bearer \$\{token\}`/,
+  "client-session authentication should build bearer authentication from the stored client token",
 )
 
 const embedAuthentication = sourceBetween(
