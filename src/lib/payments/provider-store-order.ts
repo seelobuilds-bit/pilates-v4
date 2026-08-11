@@ -11,6 +11,7 @@ import {
   storeOrderFullRefundInventoryAction,
   storeOrderRefundUpdate,
 } from "./provider-store-refund"
+import { verifyAndPersistCustomerSavedMethod } from "./provider-booking-finalization"
 
 export type ProviderStoreOrderPlanItem = Readonly<{
   studioProductId: string
@@ -363,7 +364,7 @@ export async function finalizeGenericStoreCheckoutSuccess(operationId: string) {
     throw new ProviderStoreOrderError("STORE_CHECKOUT_MANUAL_REVIEW", "Store payment has a refund in flight")
   }
 
-  return db.$transaction(async (tx) => {
+  const settledOrder = await db.$transaction(async (tx) => {
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`)
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "MerchOrder" WHERE id = ${order.id} FOR UPDATE`)
     const [currentPayment, currentOrder, committedRefund] = await Promise.all([
@@ -400,6 +401,30 @@ export async function finalizeGenericStoreCheckoutSuccess(operationId: string) {
       },
     })
   })
+  await verifyAndPersistCustomerSavedMethod({
+    operation: {
+      id: loaded.id,
+      studioId: loaded.studioId,
+      credentialVersionId: loaded.credentialVersionId,
+      requestMetadata: loaded.requestMetadata,
+      responseMetadata: loaded.responseMetadata,
+      providerAccount: loaded.providerAccount,
+    },
+    payment: {
+      id: payment.id,
+      studioId: payment.studioId,
+      clientId: payment.clientId,
+      locationId: payment.locationId,
+      providerCustomerRefId: payment.providerCustomerRefId,
+      providerTransactionId: payment.providerTransactionId,
+    },
+  }).catch((error) => {
+    console.error(
+      "[PROVIDER STORE] Payment succeeded but the customer-present saved method was not recorded",
+      error
+    )
+  })
+  return settledOrder
 }
 
 function stockReservations(order: {

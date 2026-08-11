@@ -28,6 +28,11 @@ import {
   buildProviderVaultSubscriptionPlan,
   hashProviderVaultSettlementPlan,
 } from "@/lib/payments/provider-vault-checkout"
+import {
+  createProviderCustomerSavedMethodConsentEvidence,
+  isProviderCustomerSavedMethodConsentRequest,
+} from "@/lib/payments/provider-customer-saved-method-consent"
+import { prepareProviderCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method"
 
 const PURCHASE_ATTEMPT_PATTERN = /^[A-Za-z0-9_-]{16,128}$/
 
@@ -58,6 +63,29 @@ export async function POST(
     const { subdomain } = await params
     const body = await request.json().catch(() => ({}))
     const kind = body?.kind === "SUBSCRIPTION" ? "SUBSCRIPTION" : "COURSE"
+    const customerSavedMethodConsentRequested =
+      body?.customerSavedMethodConsent !== undefined &&
+      body?.customerSavedMethodConsent !== null
+    if (
+      customerSavedMethodConsentRequested &&
+      !isProviderCustomerSavedMethodConsentRequest(
+        body?.customerSavedMethodConsent
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Accept the save-payment-method option again before continuing" },
+        { status: 400 }
+      )
+    }
+    if (kind === "SUBSCRIPTION" && customerSavedMethodConsentRequested) {
+      return NextResponse.json(
+        {
+          error:
+            "This purchase already uses the separate recurring-payment authorisation",
+        },
+        { status: 400 }
+      )
+    }
     const purchaseAttemptId =
       typeof body?.purchaseAttemptId === "string"
         ? body.purchaseAttemptId.trim()
@@ -245,6 +273,29 @@ export async function POST(
         `/${encodeURIComponent(subdomain)}/vault/${encodeURIComponent(course.slug)}`,
         configuration.checkoutBaseUrl
       )
+      const customerSavedMethodConsent = customerSavedMethodConsentRequested
+        ? createProviderCustomerSavedMethodConsentEvidence({
+            request: body?.customerSavedMethodConsent,
+            checkoutBaseUrl: configuration.checkoutBaseUrl,
+            source: "web_vault",
+            evidence: {
+              purchaseKind: "vault_course",
+              courseId: course.id,
+              locationId: null,
+              currency,
+              amountMinor,
+              providerVaultSettlementPlanHash: planHash,
+            },
+          })
+        : null
+      const customerSavedMethods =
+        await prepareProviderCustomerSavedMethodCheckout({
+          studioId: studio.id,
+          client,
+          locationId: null,
+          currency,
+          saveRequested: Boolean(customerSavedMethodConsent),
+        })
       const started = await getProviderCheckoutService().start({
         studioId: studio.id,
         clientId: client.id,
@@ -269,6 +320,10 @@ export async function POST(
           clientId: client.id,
           amountMinor,
           currency,
+          customerSavedMethodConsentVersion:
+            customerSavedMethodConsent?.version || null,
+          customerSavedMethodConsentTermsHash:
+            customerSavedMethodConsent?.termsTextHash || null,
         },
         clientReturnUrl: returnUrl.toString(),
         clientCancelUrl: returnUrl.toString(),
@@ -277,15 +332,38 @@ export async function POST(
           body?.checkoutPresentation === "EMBEDDED_WEB"
             ? "EMBEDDED_WEB"
             : "HOSTED_REDIRECT",
-        savePaymentMethod: false,
+        savePaymentMethod: Boolean(customerSavedMethodConsent),
+        savePaymentMethodFor: customerSavedMethodConsent
+          ? "CUSTOMER"
+          : undefined,
+        expectedProviderAccountId:
+          customerSavedMethods?.route.providerAccountId,
+        providerCustomerId: customerSavedMethods?.externalCustomerId,
+        customerSavedPaymentMethods:
+          customerSavedMethods?.savedPaymentMethods || [],
         localMetadata: {
           providerVaultSettlementPlanHash: planHash,
+          ...(customerSavedMethodConsent
+            ? {
+                customerSavedMethodConsent: {
+                  version: customerSavedMethodConsent.version,
+                  source: customerSavedMethodConsent.source,
+                  termsTextHash: customerSavedMethodConsent.termsTextHash,
+                  termsUrl: customerSavedMethodConsent.termsUrl,
+                  consentedAt:
+                    customerSavedMethodConsent.consentedAt.toISOString(),
+                  evidence: customerSavedMethodConsent.evidence,
+                },
+              }
+            : {}),
         },
         paymentData: {
           subtotalAmountMinor: amountMinor,
           discountAmountMinor: 0,
           bookingSettlementPlan: plan,
           bookingSettlementPlanHash: planHash,
+          initialProviderCustomerRefId:
+            customerSavedMethods?.providerCustomerRefId,
         },
       })
       return NextResponse.json({
