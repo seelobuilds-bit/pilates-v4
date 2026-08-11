@@ -1,22 +1,7 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
-import { Instrument_Serif } from "next/font/google"
-import { Urbanist } from "next/font/google"
 import postcss from "postcss"
 import V6PreviewPage from "@/components/marketing/v6-preview-page"
-
-const urbanist = Urbanist({
-  subsets: ["latin"],
-  weight: ["200", "300", "400", "500", "600", "700"],
-  variable: "--font-v6-body",
-})
-
-const instrumentSerif = Instrument_Serif({
-  subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
-  variable: "--font-v6-display",
-})
 
 function extractTag(source: string, tag: string) {
   const match = source.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i"))
@@ -70,7 +55,7 @@ export default async function HomepageV6PreviewRoute() {
 
   return (
     <V6PreviewPage
-      className={`${urbanist.variable} ${instrumentSerif.variable} v6-preview-shell`}
+      className="v6-preview-shell"
       styles={`${shellStyles}\n${extractedStyles}`}
       mainContent={mainContent}
     />

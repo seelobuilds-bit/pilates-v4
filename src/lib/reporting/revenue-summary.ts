@@ -16,6 +16,7 @@ import {
   standalonePaymentRevenueSlices,
   type StandaloneReportPayment,
 } from "./standalone-payments"
+import { SALE_PERIOD_REVENUE_BASIS } from "./revenue-basis"
 import {
   convertReportCurrency,
   type RevenueCurrencyBreakdown,
@@ -45,6 +46,7 @@ type RevenueBookingLike = {
 }
 
 type RevenueSummary = {
+  basis: typeof SALE_PERIOD_REVENUE_BASIS
   total: number
   previousTotal: number
   displayCurrency: string
@@ -233,6 +235,7 @@ export function buildRevenueSummary({
   )
 
   return {
+    basis: SALE_PERIOD_REVENUE_BASIS,
     total: roundReportCurrency(totalRevenue),
     previousTotal: roundReportCurrency(previousTotalRevenue),
     displayCurrency: outputCurrency,

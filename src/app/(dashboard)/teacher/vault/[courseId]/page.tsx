@@ -96,7 +96,7 @@ export default function TeacherVaultCoursePage({
   }
 
   async function enroll() {
-    if (!course) return
+    if (!course || course.pricingType !== "FREE") return
     
     setEnrolling(true)
     try {
@@ -105,11 +105,6 @@ export default function TeacherVaultCoursePage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           courseId: course.id,
-          paymentInfo: course.pricingType === "FREE" ? null : {
-            amount: course.price,
-            method: "card",
-            transactionId: `teacher_${Date.now()}`
-          }
         })
       })
 
@@ -172,9 +167,9 @@ export default function TeacherVaultCoursePage({
           )}
         </div>
         {!course.isEnrolled && (
-          <Button onClick={enroll} disabled={enrolling} className="w-full sm:w-auto bg-violet-600 hover:bg-violet-700">
+          <Button onClick={enroll} disabled={enrolling || course.pricingType !== "FREE"} className="w-full sm:w-auto bg-violet-600 hover:bg-violet-700">
             {enrolling ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-            {course.pricingType === "FREE" ? "Enroll for Free" : `Enroll - $${course.price}`}
+            {course.pricingType === "FREE" ? "Enroll for Free" : "Paid checkout unavailable"}
           </Button>
         )}
       </div>
@@ -376,7 +371,6 @@ export default function TeacherVaultCoursePage({
     </div>
   )
 }
-
 
 
 

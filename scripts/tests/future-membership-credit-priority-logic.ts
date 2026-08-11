@@ -76,13 +76,13 @@ assert.match(
 const bookingPlans = read("src/lib/client-booking-plans.ts")
 assert.match(
   bookingPlans,
-  /function canOfferFutureMembershipReservations[\s\S]*resolveInternalRebillingAccess\(studio\)\.ok[\s\S]*isStripeProcessorChargeEnabledForStudio\([\s\S]*STRIPE_PROCESSOR_PRIMARY/,
-  "future reservations must only be offered when internal primary-account rebilling can run"
+  /function canOfferFutureMembershipReservations[\s\S]*providerPaymentInfrastructureEnabled\(\)[\s\S]*resolveInternalRebillingAccess\(studio\)\.ok/,
+  "future reservations must remain behind the provider-infrastructure and internal-rebilling safety gates"
 )
 assert.match(
   bookingPlans,
-  /listAvailableFutureMembershipCreditPlans[\s\S]*stripeProcessor: STRIPE_PROCESSOR_PRIMARY[\s\S]*stripeSubscriptionId: null[\s\S]*pricePerCycle: \{ gt: 0 \}[\s\S]*stripePaymentMethodId: \{ not: null \}[\s\S]*stripeConnectedAccountId: \{ not: null \}[\s\S]*hasRunnableMembershipRenewalDetails\(plan\)/,
-  "future previews must exclude provider-managed or incomplete renewal plans"
+  /listAvailableFutureMembershipCreditPlans[\s\S]*stripeProcessor: STRIPE_PROCESSOR_PRIMARY[\s\S]*providerBillingAgreements: \{ none: \{\} \}[\s\S]*stripeProcessor: "PROVIDER_NEUTRAL"[\s\S]*providerBillingAgreements: \{ some: \{\} \}[\s\S]*hasRunnableMembershipRenewalDetails\(plan, \{/,
+  "future previews must use the exact legacy-or-provider-neutral renewal union"
 )
 assert.match(
   bookingPlans,
@@ -126,8 +126,8 @@ assert.match(
 )
 assert.match(
   bookingPlans,
-  /createFutureMembershipBookingReservations[\s\S]*const currentStudio = await tx\.studio\.findUnique[\s\S]*canOfferFutureMembershipReservations\(currentStudio\)[\s\S]*stripeProcessor: STRIPE_PROCESSOR_PRIMARY[\s\S]*stripeSubscriptionId: null[\s\S]*hasRunnableMembershipRenewalDetails\(currentPlan\)[\s\S]*isPauseForInterval\([\s\S]*input\.reservation\.intervalStart/,
-  "the reservation writer must re-check studio routing, saved renewal details, and pause state under the lock"
+  /createFutureMembershipBookingReservations[\s\S]*const currentStudio = await tx\.studio\.findUnique[\s\S]*canOfferFutureMembershipReservations\(currentStudio\)[\s\S]*stripeProcessor: STRIPE_PROCESSOR_PRIMARY[\s\S]*providerBillingAgreements: \{ none: \{\} \}[\s\S]*stripeProcessor: "PROVIDER_NEUTRAL"[\s\S]*providerBillingAgreements: \{ some: \{\} \}[\s\S]*hasRunnableMembershipRenewalDetails\(currentPlan, \{[\s\S]*isPauseForInterval\([\s\S]*input\.reservation\.intervalStart/,
+  "the reservation writer must re-check the same legacy-or-provider authority and pause state under the lock"
 )
 assert.match(
   bookingPlans,

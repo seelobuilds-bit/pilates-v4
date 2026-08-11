@@ -11,8 +11,17 @@ import {
   getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntimeForRoute,
+  isBackupStripeRequestedForStudio,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
+import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import { resolvePaymentRouteFromDatabase } from "@/lib/payments/payment-routing-service"
+import {
+  providerRouteCutoverDecision,
+  ProviderRouteCutoverError,
+} from "@/lib/payments/provider-route-cutover"
+import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
+import { chargeProviderSavedPaymentMethod } from "@/lib/payments/provider-saved-method-charge-service"
 
 const ALLOWED_STATUSES = new Set<PaymentStatus>([
   "PENDING",
@@ -83,6 +92,15 @@ export async function GET(request: NextRequest) {
         collectionMethod: true,
         cardPresent: true,
         mobileTapToPayReference: true,
+        provider: true,
+        providerTransactionId: true,
+        providerAccount: {
+          select: {
+            id: true,
+            label: true,
+            provider: true,
+          },
+        },
         initiatedByUser: {
           select: {
             firstName: true,
@@ -154,6 +172,12 @@ export async function GET(request: NextRequest) {
         collectionMethod: payment.collectionMethod,
         cardPresent: payment.cardPresent,
         mobileTapToPayReference: payment.mobileTapToPayReference,
+        provider:
+          payment.provider ||
+          (payment.providerAccount ? payment.providerAccount.provider : null) ||
+          null,
+        providerAccount: payment.providerAccount,
+        providerTransactionId: payment.providerTransactionId,
         bookingCount: payment._count.bookings,
         initiatedBy: payment.initiatedByUser
           ? `${payment.initiatedByUser.firstName} ${payment.initiatedByUser.lastName}`.trim()
@@ -196,6 +220,10 @@ export async function POST(request: NextRequest) {
     const locationId = typeof body?.locationId === "string" && body.locationId.trim() ? body.locationId.trim() : null
     const description = String(body?.description || "").trim() || null
     const amountMajor = Number(body?.amount || 0)
+    const chargeAttemptId =
+      typeof body?.chargeAttemptId === "string"
+        ? body.chargeAttemptId.trim()
+        : ""
 
     if (!clientId) {
       return NextResponse.json({ error: "Client is required" }, { status: 400 })
@@ -263,42 +291,198 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
+    if (locationId) {
+      const locationExists = await db.location.findFirst({
+        where: { id: locationId, studioId: studio.id },
+        select: { id: true },
+      })
+      if (!locationExists) {
+        return NextResponse.json({ error: "Location not found" }, { status: 404 })
+      }
+    }
+
+    const providerRoutes = await db.paymentRoute.findMany({
+      where: {
+        studioId: studio.id,
+        locationId,
+        locationScopeKey: paymentLocationScopeKey(locationId),
+        environment: paymentProviderRuntimeEnvironment(),
+      },
+      include: {
+        providerAccount: {
+          select: {
+            status: true,
+            acceptsNewPayments: true,
+            capabilities: {
+              select: { capability: true, status: true },
+            },
+          },
+        },
+      },
+    })
+
+    if (mode === "TAP_TO_PAY") {
+      const now = new Date()
+      const activeCardPresentRoute = providerRoutes.find((route) => {
+        const available = new Set(
+          route.providerAccount.capabilities
+            .filter((entry) => entry.status === "AVAILABLE")
+            .map((entry) => entry.capability)
+        )
+        return (
+          route.purpose === "CARD_PRESENT" &&
+          route.status === "ACTIVE" &&
+          (!route.effectiveFrom || route.effectiveFrom <= now) &&
+          (!route.effectiveUntil || route.effectiveUntil > now) &&
+          route.providerAccount.status === "ACTIVE" &&
+          route.providerAccount.acceptsNewPayments &&
+          available.has("PAYMENTS") &&
+          available.has("TERMINAL")
+        )
+      })
+      if (!activeCardPresentRoute) {
+        return NextResponse.json(
+          {
+            error:
+              "Tap to Pay is not enabled for the selected location and payment provider.",
+            code: "CARD_PRESENT_ROUTE_REQUIRED",
+          },
+          { status: 409 }
+        )
+      }
+      return NextResponse.json(
+        {
+          error:
+            "This provider supports card-present payments, but the mobile terminal presentation is not enabled yet. No payment was created.",
+          code: "CARD_PRESENT_PRESENTATION_UNAVAILABLE",
+        },
+        { status: 409 }
+      )
+    }
+
+    let providerDecision
+    try {
+      providerDecision = providerRouteCutoverDecision({
+        configuredRoutes: providerRoutes.map((route) => ({
+          purpose: route.purpose,
+          currency: route.currency,
+        })),
+        requiredPurpose: "OFF_SESSION",
+        preferredCurrency: studioRecord.stripeCurrency || "usd",
+        emergencyBackupRequested:
+          isBackupStripeRequestedForStudio(studioRecord),
+      })
+    } catch (error) {
+      if (error instanceof ProviderRouteCutoverError) {
+        return NextResponse.json(
+          { error: error.message, code: error.code },
+          { status: 409 }
+        )
+      }
+      throw error
+    }
+
+    if (providerDecision.useProviderLayer) {
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(chargeAttemptId)) {
+        return NextResponse.json(
+          {
+            error: "Refresh the payment form and try the charge again.",
+            code: "MANUAL_CHARGE_ATTEMPT_REQUIRED",
+          },
+          { status: 400 }
+        )
+      }
+      const currency = providerDecision.currency
+      const amount = toMinorCurrencyAmount(amountMajor, currency)
+      try {
+        const route = await resolvePaymentRouteFromDatabase({
+          studioId: studio.id,
+          locationId,
+          currency,
+          purpose: "OFF_SESSION",
+          environment: paymentProviderRuntimeEnvironment(),
+        })
+        const charged = await chargeProviderSavedPaymentMethod({
+          studioId: studio.id,
+          clientId: client.id,
+          initiatedByUserId:
+            decoded.actorType === "USER" ? decoded.sub : null,
+          locationId,
+          amountMinor: amount,
+          currency,
+          description:
+            description ||
+            `Studio charge for ${client.firstName} ${client.lastName}`.trim(),
+          origin: "INSTRUCTOR_CHARGE",
+          purpose: "MANUAL_CUSTOMER_ACTION",
+          operationKey: `mobile-manual-charge:${studio.id}:${client.id}:${chargeAttemptId}`,
+          route,
+          metadata: { source: "provider_mobile_manual_charge" },
+          requestFingerprintPayload: {
+            version: 1,
+            purpose: "MANUAL_CUSTOMER_ACTION",
+            studioId: studio.id,
+            clientId: client.id,
+            locationId,
+            amountMinor: amount,
+            currency,
+            description,
+            chargeAttemptId,
+          },
+          localMetadata: {
+            surface: "mobile_team_payments",
+            initiatedByUserId:
+              decoded.actorType === "USER" ? decoded.sub : null,
+          },
+        })
+        if (charged.status !== "SUCCEEDED") {
+          return NextResponse.json(
+            {
+              error:
+                charged.status === "OUTCOME_UNKNOWN"
+                  ? "The provider outcome is uncertain. Do not retry this charge until it is reconciled."
+                  : charged.status === "REQUIRES_ACTION"
+                    ? "The saved payment method requires customer action. No successful charge was recorded."
+                    : "The saved payment method was not charged.",
+              code: `PROVIDER_MANUAL_CHARGE_${charged.status}`,
+              paymentId: charged.payment.id,
+            },
+            { status: 409 }
+          )
+        }
+        return NextResponse.json({
+          ok: true,
+          payment: {
+            id: charged.payment.id,
+            status: charged.payment.status,
+            amount: toMajorCurrencyAmount(
+              charged.payment.amount,
+              charged.payment.currency
+            ),
+            origin: charged.payment.origin,
+            collectionMethod: charged.payment.collectionMethod,
+          },
+        })
+      } catch (error) {
+        return NextResponse.json(
+          {
+            error:
+              error instanceof Error
+                ? error.message
+                : "Failed to charge the saved payment method",
+            code:
+              error && typeof error === "object" && "code" in error
+                ? String(error.code)
+                : "PROVIDER_MANUAL_CHARGE_FAILED",
+          },
+          { status: 409 }
+        )
+      }
+    }
+
     const paymentRoute = resolveStripePaymentRoute(studioRecord, { locationId })
     const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
     const amount = toMinorCurrencyAmount(amountMajor, currency)
-
-    if (mode === "TAP_TO_PAY") {
-      const payment = await db.payment.create({
-        data: {
-          studioId: studio.id,
-          clientId: client.id,
-          initiatedByUserId: decoded.actorType === "USER" ? decoded.sub : null,
-          amount,
-          currency,
-          status: "PENDING",
-          description: description || "In-person collection",
-          origin: "TAP_TO_PAY",
-          collectionMethod: "TAP_TO_PAY",
-          cardPresent: false,
-          mobileTapToPayReference: `tap_${Date.now().toString(36)}`,
-          stripeConnectedAccountId: paymentRoute.accountScopeId,
-          stripeProcessor: paymentRoute.processor,
-        },
-      })
-
-      return NextResponse.json({
-        ok: true,
-        payment: {
-          id: payment.id,
-          status: payment.status,
-          amount: toMajorCurrencyAmount(payment.amount, payment.currency),
-          origin: payment.origin,
-          collectionMethod: payment.collectionMethod,
-          cardPresent: payment.cardPresent,
-          mobileTapToPayReference: payment.mobileTapToPayReference,
-        },
-      })
-    }
 
     try {
       await verifyStripePaymentRouteCanCharge(paymentRoute)

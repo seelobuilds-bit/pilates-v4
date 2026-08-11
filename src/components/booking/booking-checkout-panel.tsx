@@ -22,6 +22,7 @@ import {
   calculateSubscriptionSavingPercent,
 } from "@/lib/booking-flow-savings"
 import { Check, CreditCard, Minus, Plus, RefreshCw, Sparkles, Tag, X } from "lucide-react"
+import { PROVIDER_RECURRING_CONSENT_TEXT } from "@/lib/payments/provider-recurring-consent"
 
 type ChooseArgs = {
   mode: BookingFlowMode
@@ -67,6 +68,8 @@ export function BookingCheckoutPanel({
   selectedPackOffer,
   autoRenew,
   onAutoRenewChange,
+  recurringConsentAccepted,
+  onRecurringConsentChange,
   className,
   locationName,
   dateTimeLabel,
@@ -104,6 +107,8 @@ export function BookingCheckoutPanel({
   selectedPackOffer: BookingFlowPackOffer | null
   autoRenew: boolean
   onAutoRenewChange: (checked: boolean) => void
+  recurringConsentAccepted: boolean
+  onRecurringConsentChange: (checked: boolean) => void
   className: string | undefined
   locationName: string | undefined
   dateTimeLabel: string
@@ -164,6 +169,8 @@ export function BookingCheckoutPanel({
   const remainingPackCredits = selectedPackOffer
     ? Math.max(selectedPackOffer.packSize - bookedCreditCount, 0)
     : 0
+  const recurringConsentRequired =
+    (bookingType === "recurring" || (bookingType === "pack" && autoRenew))
 
   return (
     <Card className="border-0 shadow-none bg-transparent">
@@ -329,6 +336,46 @@ export function BookingCheckoutPanel({
                 : ""}
               Book as normal after this and your credits will apply automatically when you choose to use one.
             </p>
+          </div>
+        ) : null}
+
+        {recurringConsentRequired ? (
+          <div className="mb-6 rounded-xl border border-gray-200 bg-white p-4">
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                checked={recurringConsentAccepted}
+                onChange={(event) =>
+                  onRecurringConsentChange(event.currentTarget.checked)
+                }
+                className="mt-1 h-4 w-4 rounded border-gray-300"
+                aria-describedby="recurring-payment-consent-description"
+              />
+              <span
+                id="recurring-payment-consent-description"
+                className="text-sm leading-5 text-gray-700"
+              >
+                {PROVIDER_RECURRING_CONSENT_TEXT}{" "}
+                <a
+                  href="/terms-of-service"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline"
+                >
+                  Terms
+                </a>{" "}
+                and{" "}
+                <a
+                  href="/refund-policy"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline"
+                >
+                  refund policy
+                </a>
+                .
+              </span>
+            </label>
           </div>
         ) : null}
 

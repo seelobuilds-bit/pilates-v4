@@ -38,5 +38,6 @@ const response = buildMobileOwnerReportResponse({
 assert.equal(response.role, "OWNER")
 assert.equal(response.metrics.length, 5)
 assert.equal(response.highlights[0].label, "Reformer")
+assert.equal(response.revenueBasis?.kind, "SALE_PERIOD_AFTER_REFUNDS")
 
 console.log("Reporting mobile owner response logic passed")

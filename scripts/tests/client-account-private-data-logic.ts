@@ -44,6 +44,20 @@ const privateResponseSource = source("src/lib/private-api-response.ts")
 assert.match(privateResponseSource, /private, no-store/)
 assert.match(privateResponseSource, /Vary: "Authorization, Cookie"/)
 
+const clientProfileRoute = source("src/app/api/booking/[subdomain]/me/route.ts")
+assert.match(clientProfileRoute, /status: \{ not: "CANCELLED" \}/)
+assert.match(clientProfileRoute, /hasPreviousBooking: Boolean\(previousBooking\)/)
+for (const bookingPage of [
+  "src/app/(booking)/[subdomain]/book/page.tsx",
+  "src/app/(booking)/[subdomain]/embed/page.tsx",
+]) {
+  assert.match(
+    source(bookingPage),
+    /applyClientBookingEligibility\(resolveClassBookingFlowForLocation\([\s\S]*introEligible: client\?\.hasPreviousBooking !== true/,
+    `${bookingPage} must hide first-booking prices from returning signed-in clients`,
+  )
+}
+
 function assertNoStoreFetch(pageSource: string, endpoint: string) {
   const marker = `/api/booking/\${subdomain}/${endpoint}`
   const start = pageSource.indexOf(marker)

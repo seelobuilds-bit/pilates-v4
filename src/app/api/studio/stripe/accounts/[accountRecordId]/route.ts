@@ -3,6 +3,10 @@ import { db } from "@/lib/db"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
+import {
+  legacyStudioStripeInfrastructureEnabled,
+  legacyStudioStripeInfrastructureRetiredResponse,
+} from "@/lib/payments/legacy-studio-stripe-infrastructure"
 
 type RouteContext = { params: Promise<{ accountRecordId: string }> }
 
@@ -35,6 +39,9 @@ async function requireMultiStripeAccess(studioId: string) {
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
+  if (!legacyStudioStripeInfrastructureEnabled()) {
+    return legacyStudioStripeInfrastructureRetiredResponse()
+  }
   const auth = await requireOwnerStudioAccess()
   if ("error" in auth) return auth.error
   if (!(await requireMultiStripeAccess(auth.studioId))) {
@@ -101,6 +108,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {
+  if (!legacyStudioStripeInfrastructureEnabled()) {
+    return legacyStudioStripeInfrastructureRetiredResponse()
+  }
   const auth = await requireOwnerStudioAccess()
   if ("error" in auth) return auth.error
   if (!isStripeConfigured()) return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
@@ -219,6 +229,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
 }
 
 export async function DELETE(_request: NextRequest, context: RouteContext) {
+  if (!legacyStudioStripeInfrastructureEnabled()) {
+    return legacyStudioStripeInfrastructureRetiredResponse()
+  }
   const auth = await requireOwnerStudioAccess()
   if ("error" in auth) return auth.error
   const { accountRecordId } = await context.params

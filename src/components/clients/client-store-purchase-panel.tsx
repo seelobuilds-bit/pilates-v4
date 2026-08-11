@@ -64,6 +64,7 @@ type StorePurchaseResponse = {
     showOnBookingEmbed: boolean | null
   }
   products: StoreProduct[]
+  locations: Array<{ id: string; name: string }>
   recentOrders: RecentOrder[]
 }
 
@@ -90,14 +91,17 @@ export function ClientStorePurchasePanel({
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [purchaseAttemptId, setPurchaseAttemptId] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [products, setProducts] = useState<StoreProduct[]>([])
+  const [locations, setLocations] = useState<Array<{ id: string; name: string }>>([])
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([])
   const [selectedProductId, setSelectedProductId] = useState<string>("")
   const [selectedVariantId, setSelectedVariantId] = useState<string>("__none__")
   const [quantity, setQuantity] = useState("1")
   const [collectionMethod, setCollectionMethod] = useState<"CARD_ON_FILE" | "TAP_TO_PAY">("CARD_ON_FILE")
+  const [selectedLocationId, setSelectedLocationId] = useState("__studio__")
   const [note, setNote] = useState("")
 
   const load = useCallback(async () => {
@@ -111,8 +115,15 @@ export function ClientStorePurchasePanel({
       }
       const data = (await response.json()) as StorePurchaseResponse
       setProducts(data.products || [])
+      setLocations(data.locations || [])
       setRecentOrders(data.recentOrders || [])
       setSelectedProductId((current) => current || data.products?.[0]?.id || "")
+      setSelectedLocationId((current) => {
+        if (current === "__studio__" || data.locations?.some((location) => location.id === current)) {
+          return current
+        }
+        return data.locations?.length === 1 ? data.locations[0].id : "__studio__"
+      })
     } catch (fetchError) {
       console.error("Failed to load client store purchases:", fetchError)
       setError(fetchError instanceof Error ? fetchError.message : "Failed to load store purchases")
@@ -141,6 +152,10 @@ export function ClientStorePurchasePanel({
   const quantityValue = maxQuantity <= 0 ? 0 : Math.min(maxQuantity, Math.max(1, parseInt(quantity, 10) || 1))
   const estimatedTotal = unitPrice * quantityValue
 
+  useEffect(() => {
+    setPurchaseAttemptId("")
+  }, [selectedProductId, selectedVariantId, quantity, collectionMethod, selectedLocationId, note])
+
   async function handleCreatePurchase() {
     if (!selectedProduct) {
       setError("Select a product first.")
@@ -151,6 +166,8 @@ export function ClientStorePurchasePanel({
     setError(null)
     setSuccess(null)
     try {
+      const attemptId = purchaseAttemptId || window.crypto.randomUUID()
+      if (!purchaseAttemptId) setPurchaseAttemptId(attemptId)
       const response = await fetch(endpointBase, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -159,12 +176,21 @@ export function ClientStorePurchasePanel({
           variantId: selectedVariant?.variant.id || null,
           quantity: quantityValue,
           collectionMethod,
+          locationId: selectedLocationId === "__studio__" ? null : selectedLocationId,
           note,
+          purchaseAttemptId: attemptId,
         }),
       })
 
       if (!response.ok) {
         const payload = await response.json().catch(() => null)
+        if (
+          payload?.code === "PROVIDER_STORE_CHARGE_NOT_STARTED" ||
+          payload?.code === "PROVIDER_STORE_TERMINAL_FAILED" ||
+          payload?.code === "PROVIDER_STORE_CANCELED"
+        ) {
+          setPurchaseAttemptId("")
+        }
         throw new Error(payload?.error || "Failed to create purchase")
       }
 
@@ -173,6 +199,7 @@ export function ClientStorePurchasePanel({
       setNote("")
       setQuantity("1")
       setSelectedVariantId("__none__")
+      setPurchaseAttemptId("")
       await load()
       await onPurchaseCreated?.()
     } catch (saveError) {
@@ -286,6 +313,23 @@ export function ClientStorePurchasePanel({
                   <SelectContent>
                     <SelectItem value="CARD_ON_FILE">Charge payment method on file</SelectItem>
                     <SelectItem value="TAP_TO_PAY">Create in-store collection</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Payment location</Label>
+                <Select value={selectedLocationId} onValueChange={setSelectedLocationId}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__studio__">Studio default</SelectItem>
+                    {locations.map((location) => (
+                      <SelectItem key={location.id} value={location.id}>
+                        {location.name}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

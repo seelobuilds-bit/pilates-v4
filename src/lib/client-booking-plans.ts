@@ -27,12 +27,26 @@ import {
   decideMembershipFailureAction,
   MEMBERSHIP_BILLING_MAX_RETRIES,
   MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS,
+  MEMBERSHIP_RETRY_WINDOW_HOURS,
   resolveMembershipBillingPeriodEnd,
   membershipRetryScheduledAt,
   resolveMembershipRetrySweep,
   type MembershipBillingAttemptNumber,
   type MembershipFailureClassification,
 } from "@/lib/membership-dunning"
+import {
+  assessLegacyMembershipRebillingSafety,
+  LEGACY_MEMBERSHIP_REBILLING_QUARANTINE_MESSAGE,
+  sameLegacyMembershipRebillingChargeIdentity,
+  type LegacyMembershipRebillingSafety,
+} from "@/lib/legacy-membership-rebilling-safety"
+import {
+  buildLegacyPackRenewalClaim,
+  legacyPackRenewalPaymentMatchesClaim,
+  parseLegacyPackRenewalClaim,
+  sameLegacyPackRenewalClaim,
+  type LegacyPackRenewalClaim,
+} from "@/lib/legacy-pack-renewal-safety"
 import {
   decrementClientCredits,
   expireClientCreditGrants,
@@ -41,8 +55,23 @@ import {
   reverseClientCreditDebitForBooking,
   usesLocationScopedCredits,
 } from "@/lib/location-scoped-credits"
+import type {
+  PaymentProviderName,
+  ProviderPaymentResult,
+} from "@/lib/payments/provider-types"
+import { boundedRecurringBillingProviderCallBudget } from "@/lib/payments/recurring-billing-provider-call-budget"
+import {
+  cancelProviderManagedBookingPlanSubscription,
+  ProviderBookingPlanSubscriptionCancellationError,
+} from "@/lib/payments/provider-booking-plan-subscription-cancellation"
+import { resolveSingleProviderBillingAuthority } from "@/lib/payments/provider-billing-authority"
+import { providerNeutralFutureMembershipRenewalIsRunnable } from "@/lib/payments/provider-future-membership-reservation"
+import { providerPaymentInfrastructureEnabled } from "@/lib/payments/provider-infrastructure-rollout"
+import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import { providerAccountSettlementTransition } from "@/lib/payments/provider-switch-safety"
+import { providerMembershipRenewalBlocksCancellation } from "@/lib/payments/provider-recurring-billing-safety"
 
-type MembershipBookingTx = Pick<
+export type MembershipBookingTx = Pick<
   Prisma.TransactionClient,
   "$queryRaw" | "booking" | "clientBookingPlan" | "clientCreditGrant" | "clientCreditLedger" | "clientLocationCreditBalance" | "client" | "payment" | "paymentRefund" | "studio"
 >
@@ -262,7 +291,47 @@ function parseDisabledBillingStudios() {
   )
 }
 
-function resolveInternalRebillingAccess(studio: { id: string; subdomain?: string | null }) {
+function parseConfiguredBillingStudios(value: string | undefined) {
+  return new Set(
+    String(value || "")
+      .split(",")
+      .map((entry) => entry.trim().toLowerCase())
+      .filter(Boolean)
+  )
+}
+
+function positiveIntegerEnvironmentValue(name: string, fallback: number, maximum: number) {
+  const parsed = Number(process.env[name])
+  return Number.isSafeInteger(parsed) && parsed > 0
+    ? Math.min(parsed, maximum)
+    : fallback
+}
+
+export function internalRebillingSafetyConfig() {
+  return {
+    allowAllStudios: process.env.INTERNAL_REBILLING_ALLOW_ALL_STUDIOS === "true",
+    allowedStudios: parseConfiguredBillingStudios(
+      process.env.INTERNAL_REBILLING_ALLOWED_STUDIOS
+    ),
+    initialDueWindowHours: positiveIntegerEnvironmentValue(
+      "INTERNAL_REBILLING_INITIAL_DUE_WINDOW_HOURS",
+      24,
+      24
+    ),
+    maxProviderCallsPerRun: positiveIntegerEnvironmentValue(
+      "INTERNAL_REBILLING_MAX_PROVIDER_CALLS_PER_RUN",
+      5,
+      50
+    ),
+    maxAmountMinor: positiveIntegerEnvironmentValue(
+      "INTERNAL_REBILLING_MAX_AMOUNT_MINOR",
+      25_000,
+      10_000_000
+    ),
+  }
+}
+
+export function resolveInternalRebillingAccess(studio: { id: string; subdomain?: string | null }) {
   if (process.env.INTERNAL_REBILLING_ENABLED !== "true") {
     return { ok: false as const, reason: "internal_rebilling_disabled" as const }
   }
@@ -270,6 +339,15 @@ function resolveInternalRebillingAccess(studio: { id: string; subdomain?: string
   const disabledStudios = parseDisabledBillingStudios()
   if (disabledStudios.has(studio.id.toLowerCase()) || (studio.subdomain && disabledStudios.has(studio.subdomain.toLowerCase()))) {
     return { ok: false as const, reason: "studio_rebilling_disabled" as const }
+  }
+
+  const safety = internalRebillingSafetyConfig()
+  if (
+    !safety.allowAllStudios &&
+    !safety.allowedStudios.has(studio.id.toLowerCase()) &&
+    !(studio.subdomain && safety.allowedStudios.has(studio.subdomain.toLowerCase()))
+  ) {
+    return { ok: false as const, reason: "studio_rebilling_not_allowlisted" as const }
   }
 
   return { ok: true as const }
@@ -430,31 +508,30 @@ export function isMembershipRebillingDue(input: {
   now: Date
   staleBillingCutoff: Date
   pendingRetryCutoff?: Date
+  initialDueWindowHours?: number
 }) {
-  if (input.status === "active") return Boolean(input.nextChargeAt && input.nextChargeAt <= input.now)
   if (input.status === "billing") {
-    if (!input.nextChargeAt || input.nextChargeAt > input.now) return false
-    return !input.lastBillingAttemptAt || input.lastBillingAttemptAt < input.staleBillingCutoff
+    if (
+      input.lastBillingAttemptAt &&
+      input.lastBillingAttemptAt >= input.staleBillingCutoff
+    ) {
+      return false
+    }
   }
-  if (input.status !== "pending_payment") return false
-
-  const storedState = readStoredMembershipRebillingState(input.metadata)
-  const intervalStart = storedState
-    ? new Date(storedState.intervalStart)
-    : input.failedBillingAt || input.nextChargeAt || input.currentIntervalStart
-  if (!intervalStart || intervalStart > input.now) return false
-  if (input.pendingRetryCutoff && input.lastBillingAttemptAt && input.lastBillingAttemptAt > input.pendingRetryCutoff) {
+  if (
+    input.status === "pending_payment" &&
+    input.pendingRetryCutoff &&
+    input.lastBillingAttemptAt &&
+    input.lastBillingAttemptAt > input.pendingRetryCutoff
+  ) {
     return false
   }
 
-  const attempt = resolveMembershipRebillingAttempt({
-    metadata: input.metadata,
-    intervalStart,
+  return assessLegacyMembershipRebillingSafety({
+    plan: input,
     now: input.now,
-  })
-  if (attempt.failedAttempts <= 0) return true
-  if (attempt.attemptNumber > MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS) return false
-  return attempt.nextRetryAt <= input.now
+    initialDueWindowHours: input.initialDueWindowHours ?? 24,
+  }).eligible
 }
 
 function resolveMembershipBillingAttemptInterval(plan: {
@@ -562,7 +639,7 @@ function extractPaymentIntentFromStripeError(error: unknown) {
   return paymentIntent as Stripe.PaymentIntent
 }
 
-async function sendMembershipDunningMemberNotification(billingAttemptId: string) {
+export async function sendMembershipDunningMemberNotification(billingAttemptId: string) {
   const attempt = await db.membershipBillingAttempt.findUnique({
     where: { id: billingAttemptId },
     include: {
@@ -582,6 +659,7 @@ async function sendMembershipDunningMemberNotification(billingAttemptId: string)
       "PAYMENT_METHOD_REQUIRED",
       "AUTHENTICATION_REQUIRED",
       "SUBSCRIPTION_PAUSED",
+      "MANUAL_REVIEW_REQUIRED",
     ].includes(attempt.retryDecision)
   ) {
     return
@@ -592,6 +670,8 @@ async function sendMembershipDunningMemberNotification(billingAttemptId: string)
       ? "Your bank requires you to verify or replace the saved payment method."
       : attempt.retryDecision === "SUBSCRIPTION_PAUSED"
         ? "The permitted renewal attempts were unsuccessful, so automatic billing has been paused."
+        : attempt.retryDecision === "MANUAL_REVIEW_REQUIRED"
+          ? "Automatic renewal could not continue safely, so the studio needs to review this membership."
         : "The saved payment method can no longer be used for this membership."
   const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
   const updatePaymentUrl = `${baseUrl}/${encodeURIComponent(attempt.studio.subdomain)}/account?tab=subscriptions&billingAction=${encodeURIComponent(attempt.clientBookingPlanId)}`
@@ -670,34 +750,262 @@ type FutureMembershipPlanPreview = FutureMembershipReservation & {
   currentIntervalEnd: Date | null
 }
 
-function hasRunnableMembershipRenewalDetails(plan: {
-  pricePerCycle: number | null
-  stripePaymentMethodId: string | null
-  stripeConnectedAccountId: string | null
-  billingInterval: string | null
-  billingIntervalCount: number | null
+function futureMembershipOffSessionRouteLockKey(input: {
+  studioId: string
+  environment: "LIVE" | "SANDBOX"
+  locationId: string | null
+  currency: string
 }) {
-  return Boolean(
-    plan.pricePerCycle &&
+  return [
+    input.studioId,
+    input.environment,
+    paymentLocationScopeKey(input.locationId),
+    normalizeCurrencyCode(input.currency),
+    "OFF_SESSION",
+  ].join(":")
+}
+
+const futureMembershipProviderAuthoritySelect = {
+  id: true,
+  version: true,
+  studioId: true,
+  clientBookingPlanId: true,
+  vaultSubscriberId: true,
+  vaultBundleSubscriptionId: true,
+  providerAccountId: true,
+  providerCustomerId: true,
+  providerPaymentMethodId: true,
+  storedPaymentMandateId: true,
+  billingMode: true,
+  externalSubscriptionId: true,
+  status: true,
+  effectiveFrom: true,
+  effectiveUntil: true,
+  currentPeriodStart: true,
+  currentPeriodEnd: true,
+  cancelAtPeriodEnd: true,
+  canceledAt: true,
+  providerAccount: {
+    select: {
+      id: true,
+      studioId: true,
+      provider: true,
+      environment: true,
+      externalMerchantAccountId: true,
+      ownership: true,
+      connectionType: true,
+      status: true,
+      acceptsNewPayments: true,
+      defaultCurrency: true,
+      supportedCurrencies: true,
+      metadata: true,
+      disabledAt: true,
+      credentialVersions: {
+        select: {
+          id: true,
+          providerAccountId: true,
+          authScheme: true,
+          status: true,
+          validFrom: true,
+          expiresAt: true,
+          revokedAt: true,
+        },
+      },
+      capabilities: {
+        select: { capability: true, status: true },
+      },
+      routes: {
+        where: { purpose: "OFF_SESSION" },
+        select: {
+          id: true,
+          studioId: true,
+          providerAccountId: true,
+          locationId: true,
+          locationScopeKey: true,
+          currency: true,
+          purpose: true,
+          environment: true,
+          version: true,
+          status: true,
+          requiredCapabilities: true,
+          effectiveFrom: true,
+          effectiveUntil: true,
+        },
+      },
+    },
+  },
+  providerCustomer: {
+    select: {
+      id: true,
+      providerAccountId: true,
+      studioId: true,
+      clientId: true,
+      externalCustomerId: true,
+      status: true,
+    },
+  },
+  providerPaymentMethod: {
+    select: {
+      id: true,
+      providerAccountId: true,
+      providerCustomerId: true,
+      studioId: true,
+      clientId: true,
+      externalPaymentMethodId: true,
+      status: true,
+      reusable: true,
+      revokedAt: true,
+      deletedAt: true,
+    },
+  },
+  storedPaymentMandate: {
+    select: {
+      id: true,
+      providerAccountId: true,
+      providerCustomerId: true,
+      providerPaymentMethodId: true,
+      studioId: true,
+      clientId: true,
+      usage: true,
+      status: true,
+      consentVersion: true,
+      termsTextHash: true,
+      consentedAt: true,
+      expiresAt: true,
+      revokedAt: true,
+      supersededById: true,
+      initialPaymentId: true,
+      initialProviderTransactionId: true,
+      setupPaymentOperationId: true,
+      initialPayment: {
+        select: {
+          id: true,
+          studioId: true,
+          clientId: true,
+          status: true,
+          provider: true,
+          providerAccountId: true,
+          providerTransactionId: true,
+          providerCustomerRefId: true,
+          providerPaymentMethodRefId: true,
+          refunds: {
+            where: { status: { notIn: ["FAILED", "CANCELED"] } },
+            select: { id: true },
+          },
+          paymentOperations: {
+            where: {
+              type: "CREATE_PAYMENT",
+              status: "SUCCEEDED",
+              credentialVersionId: { not: null },
+            },
+            select: {
+              id: true,
+              studioId: true,
+              providerAccountId: true,
+              providerResourceId: true,
+              credentialVersion: {
+                select: { providerAccountId: true },
+              },
+            },
+          },
+        },
+      },
+      setupPaymentOperation: {
+        select: {
+          id: true,
+          type: true,
+          status: true,
+          studioId: true,
+          providerAccountId: true,
+          providerResourceId: true,
+          requestMetadata: true,
+          responseMetadata: true,
+          credentialVersion: {
+            select: { providerAccountId: true },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.ProviderBillingAgreementSelect
+
+function hasRunnableMembershipRenewalDetails(
+  plan: {
+    id: string
+    studioId: string
+    clientId: string
+    kind: string
+    stripeProcessor: string
+    stripeSubscriptionId: string | null
+    pricePerCycle: number | null
+    stripePaymentMethodId: string | null
+    stripeConnectedAccountId: string | null
+    stripeCustomerId: string | null
+    currency: string
+    locationId: string | null
+    currentIntervalStart: Date | null
+    currentIntervalEnd: Date | null
+    nextChargeAt: Date | null
+    billingInterval: string | null
+    billingIntervalCount: number | null
+    providerBillingAgreements: Prisma.ProviderBillingAgreementGetPayload<{
+      select: typeof futureMembershipProviderAuthoritySelect
+    }>[]
+  },
+  input: {
+    studio: FutureMembershipReservationStudio
+    reservationIntervalStart: Date
+    checkedAt: Date
+  }
+) {
+  const priceMinor =
+    typeof plan.pricePerCycle === "number" &&
+    Number.isFinite(plan.pricePerCycle)
+      ? toMinorCurrencyAmount(plan.pricePerCycle, plan.currency)
+      : null
+  const hasValidTerms = Boolean(
+    input.reservationIntervalStart > input.checkedAt &&
+      priceMinor &&
+      priceMinor > 0 &&
+      priceMinor <= internalRebillingSafetyConfig().maxAmountMinor &&
+      plan.pricePerCycle &&
       plan.pricePerCycle > 0 &&
-      plan.stripePaymentMethodId?.startsWith("pm_") &&
-      plan.stripeConnectedAccountId?.startsWith("acct_") &&
       (plan.billingInterval === "week" || plan.billingInterval === "month") &&
       plan.billingIntervalCount &&
       plan.billingIntervalCount > 0
   )
+  if (!hasValidTerms) return false
+
+  const legacyPrimaryStripe =
+    plan.stripeProcessor === STRIPE_PROCESSOR_PRIMARY &&
+    plan.stripeSubscriptionId === null &&
+    plan.providerBillingAgreements.length === 0 &&
+    plan.stripePaymentMethodId?.startsWith("pm_") &&
+    plan.stripeConnectedAccountId?.startsWith("acct_") &&
+    isStripeProcessorChargeEnabledForStudio(
+      STRIPE_PROCESSOR_PRIMARY,
+      {
+        backupStripeEnabled: input.studio.backupStripeEnabled === true,
+        stripeChargesEnabled: input.studio.stripeChargesEnabled,
+      }
+    )
+  if (legacyPrimaryStripe) return true
+
+  if (!providerPaymentInfrastructureEnabled()) return false
+
+  return providerNeutralFutureMembershipRenewalIsRunnable({
+    plan,
+    reservationIntervalStart: input.reservationIntervalStart,
+    checkedAt: input.checkedAt,
+  })
 }
 
 export function canOfferFutureMembershipReservations(
   studio: FutureMembershipReservationStudio
 ) {
-  if (!resolveInternalRebillingAccess(studio).ok) return false
-  return isStripeProcessorChargeEnabledForStudio(
-    STRIPE_PROCESSOR_PRIMARY,
-    {
-      backupStripeEnabled: studio.backupStripeEnabled === true,
-      stripeChargesEnabled: studio.stripeChargesEnabled,
-    }
+  return (
+    providerPaymentInfrastructureEnabled() &&
+    resolveInternalRebillingAccess(studio).ok
   )
 }
 
@@ -754,18 +1062,33 @@ export async function listAvailableFutureMembershipCreditPlans(
       autoRenew: true,
       creditsPerInterval: { gt: 0 },
       nextChargeAt: { gt: now },
-      stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
       stripeSubscriptionId: null,
       pricePerCycle: { gt: 0 },
-      stripePaymentMethodId: { not: null },
-      stripeConnectedAccountId: { not: null },
       billingInterval: { in: ["week", "month"] },
       billingIntervalCount: { gt: 0 },
+      OR: [
+        {
+          stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+          stripePaymentMethodId: { not: null },
+          stripeConnectedAccountId: { not: null },
+          providerBillingAgreements: { none: {} },
+        },
+        {
+          stripeProcessor: "PROVIDER_NEUTRAL",
+          stripePaymentMethodId: null,
+          stripeConnectedAccountId: null,
+          stripeCustomerId: null,
+          providerBillingAgreements: { some: {} },
+        },
+      ],
       ...(locationScoped && input.locationId ? { locationId: input.locationId } : {}),
     },
     orderBy: { nextChargeAt: "asc" },
     select: {
       id: true,
+      studioId: true,
+      clientId: true,
+      kind: true,
       title: true,
       locationId: true,
       locationName: true,
@@ -775,17 +1098,38 @@ export async function listAvailableFutureMembershipCreditPlans(
       billingInterval: true,
       billingIntervalCount: true,
       pricePerCycle: true,
+      currency: true,
+      stripeProcessor: true,
+      stripeSubscriptionId: true,
       stripePaymentMethodId: true,
       stripeConnectedAccountId: true,
+      stripeCustomerId: true,
+      currentIntervalStart: true,
       metadata: true,
+      providerBillingAgreements: {
+        orderBy: [
+          { version: "desc" },
+          { createdAt: "desc" },
+          { id: "desc" },
+        ],
+        select: futureMembershipProviderAuthoritySelect,
+      },
     },
   })
 
   const availablePlans: FutureMembershipPlanPreview[] = []
   for (const plan of plans) {
-    if (!hasRunnableMembershipRenewalDetails(plan)) continue
     const interval = resolveNextMembershipInterval(plan)
     if (!interval || !plan.creditsPerInterval) continue
+    if (
+      !hasRunnableMembershipRenewalDetails(plan, {
+        studio: input.studio,
+        reservationIntervalStart: interval.intervalStart,
+        checkedAt: now,
+      })
+    ) {
+      continue
+    }
     if (
       isPauseForInterval(
         readMembershipPauseState(plan.metadata),
@@ -881,6 +1225,32 @@ export async function createFutureMembershipBookingReservations(
   await tx.$queryRaw(
     Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${input.reservation.planId} AND "studioId" = ${input.studioId} AND "clientId" = ${input.clientId} FOR UPDATE`
   )
+  const lockedPlanRouteIdentity = await tx.clientBookingPlan.findFirst({
+    where: {
+      id: input.reservation.planId,
+      studioId: input.studioId,
+      clientId: input.clientId,
+    },
+    select: { locationId: true, currency: true },
+  })
+  if (!lockedPlanRouteIdentity) {
+    throw new Error("This membership is no longer available for future bookings")
+  }
+  // Route activation and retirement take this exact advisory key. Holding both
+  // possible runtime-environment keys means the final authority re-read cannot
+  // race a server-side account reroute between checking it and reserving the
+  // member's future credit.
+  for (const environment of ["LIVE", "SANDBOX"] as const) {
+    const routeScopeLock = futureMembershipOffSessionRouteLockKey({
+      studioId: input.studioId,
+      environment,
+      locationId: lockedPlanRouteIdentity.locationId,
+      currency: lockedPlanRouteIdentity.currency,
+    })
+    await tx.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${routeScopeLock}, 0))::text AS "lock"`
+    )
+  }
   const currentStudio = await tx.studio.findUnique({
     where: { id: input.studioId },
     select: {
@@ -897,6 +1267,7 @@ export async function createFutureMembershipBookingReservations(
   ) {
     throw new Error("This membership is no longer available for future bookings")
   }
+  const authorityCheckedAt = new Date()
   const currentPlan = await tx.clientBookingPlan.findFirst({
     where: {
       id: input.reservation.planId,
@@ -907,30 +1278,65 @@ export async function createFutureMembershipBookingReservations(
       autoRenew: true,
       creditsPerInterval: input.reservation.creditsPerInterval,
       nextChargeAt: input.reservation.intervalStart,
-      stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
       stripeSubscriptionId: null,
       pricePerCycle: { gt: 0 },
-      stripePaymentMethodId: { not: null },
-      stripeConnectedAccountId: { not: null },
       billingInterval: { in: ["week", "month"] },
       billingIntervalCount: { gt: 0 },
+      OR: [
+        {
+          stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+          stripePaymentMethodId: { not: null },
+          stripeConnectedAccountId: { not: null },
+          providerBillingAgreements: { none: {} },
+        },
+        {
+          stripeProcessor: "PROVIDER_NEUTRAL",
+          stripePaymentMethodId: null,
+          stripeConnectedAccountId: null,
+          stripeCustomerId: null,
+          providerBillingAgreements: { some: {} },
+        },
+      ],
       ...(usesLocationScopedCredits(currentStudio)
         ? { locationId: input.locationId || null }
         : {}),
     },
     select: {
       id: true,
+      studioId: true,
+      clientId: true,
+      kind: true,
       pricePerCycle: true,
+      currency: true,
+      locationId: true,
+      currentIntervalStart: true,
+      currentIntervalEnd: true,
+      nextChargeAt: true,
+      stripeProcessor: true,
+      stripeSubscriptionId: true,
       stripePaymentMethodId: true,
       stripeConnectedAccountId: true,
+      stripeCustomerId: true,
       billingInterval: true,
       billingIntervalCount: true,
       metadata: true,
+      providerBillingAgreements: {
+        orderBy: [
+          { version: "desc" },
+          { createdAt: "desc" },
+          { id: "desc" },
+        ],
+        select: futureMembershipProviderAuthoritySelect,
+      },
     },
   })
   if (
     !currentPlan ||
-    !hasRunnableMembershipRenewalDetails(currentPlan) ||
+    !hasRunnableMembershipRenewalDetails(currentPlan, {
+      studio: currentStudio,
+      reservationIntervalStart: input.reservation.intervalStart,
+      checkedAt: authorityCheckedAt,
+    }) ||
     isPauseForInterval(
       readMembershipPauseState(currentPlan.metadata),
       input.reservation.intervalStart,
@@ -1060,13 +1466,33 @@ async function settleFutureMembershipReservations(
       bookingId: { in: activeBookingIds },
       reason: "membership_future_booking_settled",
     },
-    select: { bookingId: true },
+    select: {
+      bookingId: true,
+      paymentId: true,
+      clientCreditGrantId: true,
+      delta: true,
+    },
   })
+  if (
+    settledRows.some(
+      (row) =>
+        row.paymentId !== input.paymentId ||
+        row.clientCreditGrantId !== input.grantId ||
+        row.delta >= 0
+    )
+  ) {
+    throw new Error(
+      "Future membership booking was settled by a different payment or credit grant"
+    )
+  }
   const settledBookingIds = new Set(
     settledRows
       .map((row) => row.bookingId)
       .filter((bookingId): bookingId is string => Boolean(bookingId))
   )
+  if (settledBookingIds.size !== settledRows.length) {
+    throw new Error("Future membership booking has duplicate settlement debits")
+  }
   const unsettledBookingIds = activeBookingIds.filter(
     (bookingId) => !settledBookingIds.has(bookingId)
   )
@@ -1144,7 +1570,7 @@ async function lockFutureMembershipReservationBookings(
   return bookingIds
 }
 
-async function cancelFutureMembershipReservationBookings(
+export async function cancelFutureMembershipReservationBookings(
   tx: MembershipBookingTx,
   input: {
     studio: { locationScopedCreditsEnabled?: boolean | null }
@@ -1301,12 +1727,59 @@ async function cancelFutureMembershipReservationBookings(
   return cancellableBookingIds
 }
 
-function scheduleCancelledReservationJobs(bookingIds: string[]) {
+export function scheduleCancelledReservationJobs(bookingIds: string[]) {
   for (const bookingId of bookingIds) {
     void scheduleAutomationJobsForBookingCancelled(bookingId).catch((automationError) => {
       console.error("[BOOKING] Failed to schedule future membership cancellation automations:", automationError)
     })
   }
+}
+
+export async function releaseUnpaidFutureMembershipReservationBookings(input: {
+  studioId: string
+  clientId: string
+  planId: string
+  intervalStart: Date
+  intervalEnd?: Date | null
+  reason: string
+  source: string
+  /**
+   * Supplying the caller's transaction keeps an authority-loss state change
+   * and its reservation cleanup atomic. Cancellation automation jobs must be
+   * scheduled by that caller only after the outer transaction commits.
+   */
+  tx?: MembershipBookingTx
+}) {
+  const client = input.tx || db
+  const plan = await client.clientBookingPlan.findFirst({
+    where: {
+      id: input.planId,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      kind: "MEMBERSHIP",
+    },
+    select: {
+      studio: { select: { locationScopedCreditsEnabled: true } },
+    },
+  })
+  if (!plan) return []
+  const release = (tx: MembershipBookingTx) =>
+    cancelFutureMembershipReservationBookings(tx, {
+      studio: plan.studio,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      planId: input.planId,
+      intervalStart: input.intervalStart,
+      intervalEnd: input.intervalEnd,
+      reason: input.reason,
+      source: input.source,
+    })
+
+  if (input.tx) return release(input.tx)
+
+  const bookingIds = await db.$transaction(release)
+  scheduleCancelledReservationJobs(bookingIds)
+  return bookingIds
 }
 
 export function getMembershipIntervalEnd(args: {
@@ -1434,7 +1907,7 @@ export async function upsertClientPackAutoRenewPlan(
         WHERE "studioId" = ${input.studioId}
           AND "clientId" = ${input.clientId}
           AND kind = 'PACK'
-          AND status IN ('active', 'pending_payment', 'ending')
+          AND status IN ('active', 'billing', 'pending_payment', 'payment_method_required', 'authentication_required', 'paused', 'manual_review', 'ending')
           AND ${processorIdentity}
           ${locationIdentity}
         ORDER BY "createdAt" ASC, id ASC
@@ -1715,14 +2188,23 @@ async function stopRenewalPlanAfterUnsafePayment(
       clientId: input.clientId,
       autoRenew: true,
     },
-    data: {
-      status: input.planKind === "MEMBERSHIP" ? "ending" : "cancelled",
-      autoRenew: false,
-      nextChargeAt: null,
-      cancelledAt: new Date(),
-      failedBillingAt: new Date(),
-      billingFailureMessage: message,
-    },
+    data:
+      input.planKind === "MEMBERSHIP"
+        ? {
+            status: "ending",
+            autoRenew: false,
+            nextChargeAt: null,
+            cancelledAt: new Date(),
+            failedBillingAt: new Date(),
+            billingFailureMessage: message,
+          }
+        : {
+            status: "manual_review",
+            autoRenew: false,
+            nextChargeAt: null,
+            failedBillingAt: new Date(),
+            billingFailureMessage: message,
+          },
   })
 }
 
@@ -1952,10 +2434,25 @@ async function lockAndReadRenewalPlanForSettlement(
     },
     select: {
       id: true,
+      kind: true,
       status: true,
       autoRenew: true,
       cancelledAt: true,
       metadata: true,
+      studioId: true,
+      clientId: true,
+      locationId: true,
+      title: true,
+      creditsPerInterval: true,
+      pricePerCycle: true,
+      currency: true,
+      billingInterval: true,
+      billingIntervalCount: true,
+      currentIntervalStart: true,
+      currentIntervalEnd: true,
+      nextChargeAt: true,
+      lastRenewedAt: true,
+      lastBillingAttemptAt: true,
     },
   })
   if (!plan) throw new Error("Renewal plan disappeared during payment settlement")
@@ -2019,6 +2516,660 @@ async function markMembershipBillingAttemptSucceeded(
   })
 }
 
+export type ProviderNeutralMembershipRenewalSettlementResult = {
+  kind:
+    | "SETTLED"
+    | "ALREADY_SETTLED"
+    | "REFUND_CONFLICT"
+    | "IDENTITY_MISMATCH"
+  paymentId: string
+  planId: string
+}
+
+const PROVIDER_NEUTRAL_RENEWAL_SETTLEMENT_FAILURE_MESSAGE =
+  "The payment provider confirmed this renewal, but its credits could not be verified. Automatic renewal was stopped for manual review."
+
+function providerRenewalRequestMetadataMatches(
+  metadata: Prisma.JsonValue | null,
+  input: {
+    intervalStart: Date
+    intervalEnd: Date
+    attemptNumber: number
+  }
+) {
+  if (!isRecord(metadata)) return false
+  return (
+    metadata.periodStart === input.intervalStart.toISOString() &&
+    metadata.periodEnd === input.intervalEnd.toISOString() &&
+    Number(metadata.attemptNumber) === input.attemptNumber
+  )
+}
+
+function exactNullableDate(left: Date | null, right: Date | null) {
+  return left?.getTime() === right?.getTime()
+}
+
+function providerMembershipPlanMatchesSettlement(
+  plan: {
+    kind: string
+    studioId: string
+    clientId: string
+    locationId: string | null
+    creditsPerInterval: number | null
+    pricePerCycle: number | null
+    currency: string
+    billingInterval: string | null
+    billingIntervalCount: number | null
+  },
+  input: {
+    studioId: string
+    clientId: string
+    locationId: string | null
+    credits: number
+    amountMinor: number
+    currency: string
+    intervalStart: Date
+    intervalEnd: Date
+  }
+) {
+  return (
+    plan.kind === "MEMBERSHIP" &&
+    plan.studioId === input.studioId &&
+    plan.clientId === input.clientId &&
+    plan.locationId === input.locationId &&
+    plan.creditsPerInterval === input.credits &&
+    typeof plan.pricePerCycle === "number" &&
+    plan.pricePerCycle > 0 &&
+    normalizeCurrencyCode(plan.currency) === normalizeCurrencyCode(input.currency) &&
+    toMinorCurrencyAmount(plan.pricePerCycle, plan.currency) === input.amountMinor &&
+    (plan.billingInterval === "week" || plan.billingInterval === "month") &&
+    Boolean(plan.billingIntervalCount && plan.billingIntervalCount > 0) &&
+    addBillingInterval(
+      input.intervalStart,
+      plan.billingInterval,
+      plan.billingIntervalCount
+    ).getTime() === input.intervalEnd.getTime()
+  )
+}
+
+/**
+ * Settles a CURRENT-scheduled provider-neutral membership renewal after the
+ * provider result has already been written to the exact Payment and
+ * PaymentOperation. The entitlement side is one transaction and follows the
+ * same Booking -> Payment -> Grant -> Plan lock order as the legacy Stripe
+ * recovery path.
+ */
+export async function settleSucceededProviderNeutralMembershipRenewal(input: {
+  studioId: string
+  clientId: string
+  planId: string
+  paymentId: string
+  paymentOperationId: string
+  membershipBillingAttemptId: string
+  providerBillingAgreementId: string
+  providerAccountId: string
+  provider: PaymentProviderName
+  result: ProviderPaymentResult
+  amountMinor: number
+  currency: string
+  credits: number
+  intervalStart: Date
+  intervalEnd: Date
+  attemptNumber: number
+  completedAt?: Date
+}): Promise<ProviderNeutralMembershipRenewalSettlementResult> {
+  const completedAt = input.completedAt || new Date()
+  if (
+    input.result.status !== "SUCCEEDED" ||
+    input.result.provider !== input.provider ||
+    !input.result.providerPaymentId ||
+    input.result.amountMinor !== input.amountMinor ||
+    normalizeCurrencyCode(input.result.currency) !==
+      normalizeCurrencyCode(input.currency) ||
+    !Number.isSafeInteger(input.amountMinor) ||
+    input.amountMinor <= 0 ||
+    !Number.isSafeInteger(input.credits) ||
+    input.credits <= 0 ||
+    !Number.isSafeInteger(input.attemptNumber) ||
+    input.attemptNumber <= 0 ||
+    Number.isNaN(input.intervalStart.getTime()) ||
+    Number.isNaN(input.intervalEnd.getTime()) ||
+    input.intervalEnd <= input.intervalStart ||
+    Number.isNaN(completedAt.getTime())
+  ) {
+    throw new Error("Provider-neutral membership settlement input is invalid")
+  }
+
+  return db.$transaction(async (tx) => {
+    // Serialize successful entitlement settlement with both account switches
+    // and payment-method recovery. Whichever transaction wins determines the
+    // state the other must preserve; neither may silently revive old billing
+    // authority after the provider has already taken the money.
+    const recoveryLockKey = `plan-payment-recovery:${input.planId}`
+    await tx.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${recoveryLockKey}, 0))::text AS "lock"`
+    )
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "PaymentProviderAccount" WHERE id = ${input.providerAccountId} AND "studioId" = ${input.studioId} FOR UPDATE`
+    )
+    const lockedFutureBookingIds =
+      await lockFutureMembershipReservationBookings(tx, {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        planId: input.planId,
+        intervalStart: input.intervalStart,
+        intervalEnd: input.intervalEnd,
+      })
+    const guardInput: RenewalPaymentWriteGuardInput = {
+      paymentId: input.paymentId,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      planId: input.planId,
+      planKind: "MEMBERSHIP",
+    }
+    const guard = await lockAndReadRenewalPaymentForWrite(tx, guardInput)
+    if (guard.kind !== "READY") {
+      await stopRenewalPlanAfterUnsafePayment(
+        tx,
+        guardInput,
+        guard.kind === "REFUND_CONFLICT"
+          ? RENEWAL_REFUND_CONFLICT_MESSAGE
+          : PROVIDER_NEUTRAL_RENEWAL_SETTLEMENT_FAILURE_MESSAGE
+      )
+      return {
+        kind:
+          guard.kind === "REFUND_CONFLICT"
+            ? "REFUND_CONFLICT"
+            : "IDENTITY_MISMATCH",
+        paymentId: input.paymentId,
+        planId: input.planId,
+      }
+    }
+
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "PaymentOperation" WHERE id = ${input.paymentOperationId} FOR UPDATE`
+    )
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "MembershipBillingAttempt" WHERE id = ${input.membershipBillingAttemptId} FOR UPDATE`
+    )
+
+    const [
+      payment,
+      operation,
+      billingAttempt,
+      providerAccount,
+      agreement,
+      plan,
+    ] = await Promise.all([
+      tx.payment.findUnique({
+        where: { id: input.paymentId },
+        select: {
+          id: true,
+          studioId: true,
+          clientId: true,
+          locationId: true,
+          amount: true,
+          amountMinor: true,
+          currency: true,
+          status: true,
+          origin: true,
+          provider: true,
+          providerAccountId: true,
+          providerTransactionId: true,
+          providerChargeId: true,
+        },
+      }),
+      tx.paymentOperation.findUnique({
+        where: { id: input.paymentOperationId },
+        select: {
+          id: true,
+          studioId: true,
+          providerAccountId: true,
+          providerBillingAgreementId: true,
+          paymentId: true,
+          type: true,
+          status: true,
+          providerResourceId: true,
+          amountMinor: true,
+          currency: true,
+          completedAt: true,
+          requestMetadata: true,
+        },
+      }),
+      tx.membershipBillingAttempt.findUnique({
+        where: { id: input.membershipBillingAttemptId },
+        select: {
+          id: true,
+          studioId: true,
+          clientId: true,
+          clientBookingPlanId: true,
+          providerBillingAgreementId: true,
+          paymentId: true,
+          paymentOperationId: true,
+          billingPeriodStart: true,
+          billingPeriodEnd: true,
+          attemptNumber: true,
+          status: true,
+          metadata: true,
+        },
+      }),
+      tx.paymentProviderAccount.findUnique({
+        where: { id: input.providerAccountId },
+        select: {
+          id: true,
+          studioId: true,
+          provider: true,
+          ownership: true,
+          externalMerchantAccountId: true,
+        },
+      }),
+      tx.providerBillingAgreement.findUnique({
+        where: { id: input.providerBillingAgreementId },
+        select: {
+          id: true,
+          studioId: true,
+          clientBookingPlanId: true,
+          providerAccountId: true,
+          billingMode: true,
+          status: true,
+          metadata: true,
+        },
+      }),
+      tx.clientBookingPlan.findUnique({
+        where: { id: input.planId },
+        include: {
+          studio: { select: { id: true, locationScopedCreditsEnabled: true } },
+        },
+      }),
+    ])
+
+    const identityMatches =
+      payment?.studioId === input.studioId &&
+      payment.clientId === input.clientId &&
+      payment.locationId === (plan?.locationId || null) &&
+      payment.status === "SUCCEEDED" &&
+      String(payment.origin) === "MEMBERSHIP" &&
+      payment.provider === input.provider &&
+      payment.providerAccountId === input.providerAccountId &&
+      payment.providerTransactionId === input.result.providerPaymentId &&
+      (payment.providerChargeId || null) ===
+        (input.result.providerChargeId || null) &&
+      payment.amount === input.amountMinor &&
+      payment.amountMinor === input.amountMinor &&
+      normalizeCurrencyCode(payment.currency) ===
+        normalizeCurrencyCode(input.currency) &&
+      operation?.studioId === input.studioId &&
+      operation.providerAccountId === input.providerAccountId &&
+      operation.providerBillingAgreementId === input.providerBillingAgreementId &&
+      operation.paymentId === input.paymentId &&
+      operation.type === "CHARGE_SAVED_METHOD" &&
+      operation.status === "SUCCEEDED" &&
+      operation.providerResourceId === input.result.providerPaymentId &&
+      operation.amountMinor === input.amountMinor &&
+      Boolean(operation.currency) &&
+      normalizeCurrencyCode(operation.currency || "") ===
+        normalizeCurrencyCode(input.currency) &&
+      Boolean(operation.completedAt) &&
+      providerRenewalRequestMetadataMatches(operation.requestMetadata, {
+        intervalStart: input.intervalStart,
+        intervalEnd: input.intervalEnd,
+        attemptNumber: input.attemptNumber,
+      }) &&
+      providerAccount?.studioId === input.studioId &&
+      providerAccount.provider === input.provider &&
+      providerAccount.ownership === "STUDIO_OWNED" &&
+      providerAccount.externalMerchantAccountId === input.result.accountScopeId &&
+      agreement?.studioId === input.studioId &&
+      agreement.clientBookingPlanId === input.planId &&
+      agreement.providerAccountId === input.providerAccountId &&
+      agreement.billingMode === "CURRENT_SCHEDULED" &&
+      billingAttempt?.studioId === input.studioId &&
+      billingAttempt.clientId === input.clientId &&
+      billingAttempt.clientBookingPlanId === input.planId &&
+      billingAttempt.providerBillingAgreementId ===
+        input.providerBillingAgreementId &&
+      billingAttempt.paymentId === input.paymentId &&
+      billingAttempt.paymentOperationId === input.paymentOperationId &&
+      billingAttempt.billingPeriodStart.getTime() ===
+        input.intervalStart.getTime() &&
+      exactNullableDate(billingAttempt.billingPeriodEnd, input.intervalEnd) &&
+      billingAttempt.attemptNumber === input.attemptNumber &&
+      (billingAttempt.status === "PROCESSING" ||
+        billingAttempt.status === "SUCCEEDED") &&
+      Boolean(plan) &&
+      providerMembershipPlanMatchesSettlement(plan!, {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        locationId: plan!.locationId,
+        credits: input.credits,
+        amountMinor: input.amountMinor,
+        currency: input.currency,
+        intervalStart: input.intervalStart,
+        intervalEnd: input.intervalEnd,
+      })
+    if (
+      !identityMatches ||
+      !payment ||
+      !operation ||
+      !billingAttempt ||
+      !agreement ||
+      !plan
+    ) {
+      await stopRenewalPlanAfterUnsafePayment(
+        tx,
+        guardInput,
+        PROVIDER_NEUTRAL_RENEWAL_SETTLEMENT_FAILURE_MESSAGE
+      )
+      return {
+        kind: "IDENTITY_MISMATCH",
+        paymentId: input.paymentId,
+        planId: input.planId,
+      }
+    }
+
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "ClientCreditGrant" WHERE "paymentId" = ${input.paymentId} ORDER BY id FOR UPDATE`
+    )
+    const [paymentGrants, paymentCreditLedger] = await Promise.all([
+      tx.clientCreditGrant.findMany({
+        where: { paymentId: input.paymentId },
+        orderBy: { id: "asc" },
+        select: {
+          id: true,
+          kind: true,
+          studioId: true,
+          clientId: true,
+          locationId: true,
+          clientBookingPlanId: true,
+          totalCredits: true,
+          startsAt: true,
+          expiresAt: true,
+        },
+      }),
+      tx.clientCreditLedger.findMany({
+        where: { paymentId: input.paymentId },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          delta: true,
+          reason: true,
+          bookingId: true,
+          clientBookingPlanId: true,
+          clientCreditGrantId: true,
+        },
+      }),
+    ])
+    if (paymentGrants.length > 1) {
+      await stopRenewalPlanAfterUnsafePayment(
+        tx,
+        guardInput,
+        PROVIDER_NEUTRAL_RENEWAL_SETTLEMENT_FAILURE_MESSAGE
+      )
+      return {
+        kind: "IDENTITY_MISMATCH",
+        paymentId: input.paymentId,
+        planId: input.planId,
+      }
+    }
+
+    const existingGrant = paymentGrants[0]
+    if (existingGrant) {
+      const matchingGrantLedger = paymentCreditLedger.filter(
+        (entry) =>
+          entry.delta === input.credits &&
+          entry.reason === "membership_renewal" &&
+          entry.clientCreditGrantId === existingGrant.id &&
+          entry.clientBookingPlanId === input.planId
+      )
+      const exactGrant =
+        existingGrant.kind === ClientCreditGrantKind.MEMBERSHIP &&
+        existingGrant.studioId === input.studioId &&
+        existingGrant.clientId === input.clientId &&
+        existingGrant.locationId === plan.locationId &&
+        existingGrant.clientBookingPlanId === input.planId &&
+        existingGrant.totalCredits === input.credits &&
+        existingGrant.startsAt.getTime() === input.intervalStart.getTime() &&
+        existingGrant.expiresAt?.getTime() === input.intervalEnd.getTime() &&
+        matchingGrantLedger.length === 1 &&
+        paymentCreditLedger.every(
+          (entry) =>
+            entry.clientCreditGrantId === existingGrant.id &&
+            entry.clientBookingPlanId === input.planId &&
+            (entry.id === matchingGrantLedger[0]?.id ||
+              (entry.reason === "membership_future_booking_settled" &&
+                entry.delta < 0 &&
+                Boolean(entry.bookingId)) ||
+              (entry.reason === "booking_credit_debit_reversal" &&
+                entry.delta >= 0 &&
+                Boolean(entry.bookingId)))
+        )
+      const settledBookingIds = new Set(
+        paymentCreditLedger
+          .filter(
+            (entry) =>
+              entry.reason === "membership_future_booking_settled" &&
+              entry.delta < 0
+          )
+          .map((entry) => entry.bookingId)
+          .filter((bookingId): bookingId is string => Boolean(bookingId))
+      )
+      const settledBookingRowCount = paymentCreditLedger.filter(
+        (entry) =>
+          entry.reason === "membership_future_booking_settled" &&
+          entry.delta < 0
+      ).length
+      const exactAttemptAndPlan =
+        billingAttempt.status === "SUCCEEDED" &&
+        plan.currentIntervalStart?.getTime() === input.intervalStart.getTime() &&
+        plan.currentIntervalEnd?.getTime() === input.intervalEnd.getTime() &&
+        ((!plan.autoRenew || plan.status === "ending" || plan.status === "cancelled")
+          ? plan.nextChargeAt === null ||
+            plan.nextChargeAt.getTime() === input.intervalEnd.getTime()
+          : plan.nextChargeAt?.getTime() === input.intervalEnd.getTime())
+      const exactReservationLineage =
+        settledBookingIds.size === settledBookingRowCount &&
+        lockedFutureBookingIds.every((bookingId) => settledBookingIds.has(bookingId))
+      const laterSettledPeriod =
+        billingAttempt.status === "SUCCEEDED" &&
+        Boolean(
+          plan.currentIntervalStart &&
+            plan.currentIntervalStart.getTime() > input.intervalStart.getTime() &&
+            plan.currentIntervalEnd &&
+            plan.currentIntervalEnd.getTime() > input.intervalEnd.getTime()
+        )
+      if (
+        !exactGrant ||
+        !exactReservationLineage ||
+        (!exactAttemptAndPlan && !laterSettledPeriod)
+      ) {
+        await stopRenewalPlanAfterUnsafePayment(
+          tx,
+          guardInput,
+          PROVIDER_NEUTRAL_RENEWAL_SETTLEMENT_FAILURE_MESSAGE
+        )
+        return {
+          kind: "IDENTITY_MISMATCH",
+          paymentId: input.paymentId,
+          planId: input.planId,
+        }
+      }
+      return {
+        kind: "ALREADY_SETTLED",
+        paymentId: input.paymentId,
+        planId: input.planId,
+      }
+    }
+
+    if (paymentCreditLedger.length > 0 || billingAttempt.status === "SUCCEEDED") {
+      await stopRenewalPlanAfterUnsafePayment(
+        tx,
+        guardInput,
+        PROVIDER_NEUTRAL_RENEWAL_SETTLEMENT_FAILURE_MESSAGE
+      )
+      return {
+        kind: "IDENTITY_MISMATCH",
+        paymentId: input.paymentId,
+        planId: input.planId,
+      }
+    }
+
+    const conflictingCycleGrant = await tx.clientCreditGrant.findFirst({
+      where: {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        clientBookingPlanId: input.planId,
+        kind: ClientCreditGrantKind.MEMBERSHIP,
+        startsAt: input.intervalStart,
+        paymentId: { not: input.paymentId },
+      },
+      select: { id: true },
+    })
+    if (conflictingCycleGrant) {
+      await stopRenewalPlanAfterUnsafePayment(
+        tx,
+        guardInput,
+        PROVIDER_NEUTRAL_RENEWAL_SETTLEMENT_FAILURE_MESSAGE
+      )
+      return {
+        kind: "IDENTITY_MISMATCH",
+        paymentId: input.paymentId,
+        planId: input.planId,
+      }
+    }
+
+    await expireClientCreditGrants(tx, {
+      studio: plan.studio,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      now: completedAt,
+    })
+    const grant = await grantClientCredits(tx, {
+      studio: plan.studio,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: plan.locationId,
+      amount: input.credits,
+      ledger: {
+        reason: "membership_renewal",
+        source: "provider_membership_rebill",
+        paymentId: input.paymentId,
+        clientBookingPlanId: input.planId,
+      },
+      grant: {
+        kind: ClientCreditGrantKind.MEMBERSHIP,
+        title: plan.title,
+        startsAt: input.intervalStart,
+        expiresAt: input.intervalEnd,
+        amountPaid: plan.pricePerCycle,
+        currency: plan.currency,
+        metadata: {
+          provider: input.provider,
+          providerAccountId: input.providerAccountId,
+          providerTransactionId: input.result.providerPaymentId,
+          paymentOperationId: input.paymentOperationId,
+          providerBillingAgreementId: input.providerBillingAgreementId,
+        },
+      },
+    })
+    if (!grant.grantId) {
+      throw new Error("Provider-neutral membership credit grant was not created")
+    }
+
+    const settledFutureBookings = await settleFutureMembershipReservations(tx, {
+      studio: plan.studio,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: plan.locationId,
+      planId: input.planId,
+      grantId: grant.grantId,
+      paymentId: input.paymentId,
+      intervalStart: input.intervalStart,
+      intervalEnd: input.intervalEnd,
+      lockedBookingIds: lockedFutureBookingIds,
+    })
+    const lockedPlan = await lockAndReadRenewalPlanForSettlement(tx, {
+      planId: input.planId,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      planKind: "MEMBERSHIP",
+    })
+    if (
+      !providerMembershipPlanMatchesSettlement(lockedPlan, {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        locationId: plan.locationId,
+        credits: input.credits,
+        amountMinor: input.amountMinor,
+        currency: input.currency,
+        intervalStart: input.intervalStart,
+        intervalEnd: input.intervalEnd,
+      })
+    ) {
+      throw new Error("Membership changed while its provider payment was settling")
+    }
+
+    const accountTransition = providerAccountSettlementTransition({
+      agreementStatus: agreement.status,
+      agreementMetadata: agreement.metadata,
+    })
+    const settledLifecycle = accountTransition
+      ? settledRenewalPlanLifecycleAfterProviderTransition(
+          lockedPlan,
+          completedAt
+        )
+      : settledRenewalPlanLifecycle(lockedPlan, "MEMBERSHIP", completedAt)
+
+    await tx.membershipBillingAttempt.update({
+      where: { id: input.membershipBillingAttemptId },
+      data: {
+        status: "SUCCEEDED",
+        completedAt,
+        retryDecision: "PAID",
+        resolvedAt: completedAt,
+        metadata: {
+          ...(isRecord(billingAttempt.metadata) ? billingAttempt.metadata : {}),
+          providerSettlement: {
+            provider: input.provider,
+            providerAccountId: input.providerAccountId,
+            providerTransactionId: input.result.providerPaymentId,
+            providerChargeId: input.result.providerChargeId || null,
+            paymentOperationId: input.paymentOperationId,
+            settledAt: completedAt.toISOString(),
+          },
+        },
+      },
+    })
+    await tx.clientBookingPlan.update({
+      where: { id: input.planId },
+      data: {
+        currentIntervalStart: input.intervalStart,
+        currentIntervalEnd: input.intervalEnd,
+        creditsUsedInInterval: settledFutureBookings,
+        lastRenewedAt: completedAt,
+        lastBillingAttemptAt: completedAt,
+        failedBillingAt: null,
+        metadata: mergeMembershipRebillingState(lockedPlan.metadata, null),
+        ...(accountTransition ? {} : { billingFailureMessage: null }),
+        ...(accountTransition
+          ? settledLifecycle
+          : { nextChargeAt: input.intervalEnd, ...settledLifecycle }),
+      },
+    })
+    await tx.providerBillingAgreement.update({
+      where: { id: input.providerBillingAgreementId },
+      data: {
+        currentPeriodStart: input.intervalStart,
+        currentPeriodEnd: input.intervalEnd,
+      },
+    })
+    return {
+      kind: "SETTLED",
+      paymentId: input.paymentId,
+      planId: input.planId,
+    }
+  }, { maxWait: 10_000, timeout: 30_000 })
+}
+
 export async function recoverSucceededClientBookingPlanRenewalPayment(
   paymentIntent: Stripe.PaymentIntent,
   context: {
@@ -2075,6 +3226,38 @@ export async function recoverSucceededClientBookingPlanRenewalPayment(
     return { handled: true, kind: "IDENTITY_MISMATCH", paymentId, planId }
   }
 
+  const legacyPackCycleAnchor =
+    planKind === "PACK"
+      ? paymentIntent.metadata?.cycleAnchor
+      : undefined
+  const legacyPackClaimHash =
+    planKind === "PACK"
+      ? paymentIntent.metadata?.legacyPackClaimHash
+      : undefined
+  const legacyPackCycleHash =
+    planKind === "PACK"
+      ? paymentIntent.metadata?.legacyPackCycleHash
+      : undefined
+  const parsedLegacyPackCycleAnchor = legacyPackCycleAnchor
+    ? parseExactRenewalMetadataDate(legacyPackCycleAnchor)
+    : null
+  const hasLegacyPackClaimIdentity = Boolean(
+    legacyPackCycleAnchor || legacyPackCycleHash || legacyPackClaimHash
+  )
+  if (
+    planKind === "PACK" &&
+    hasLegacyPackClaimIdentity &&
+    (!parsedLegacyPackCycleAnchor ||
+      !legacyPackCycleHash ||
+      !/^[a-f0-9]{64}$/.test(legacyPackCycleHash) ||
+      !legacyPackClaimHash ||
+      !/^[a-f0-9]{64}$/.test(legacyPackClaimHash) ||
+      paymentId !==
+        `legacy_pack_refill_${legacyPackCycleHash.slice(0, 32)}`)
+  ) {
+    return { handled: true, kind: "IDENTITY_MISMATCH", paymentId, planId }
+  }
+
   const intervalStart =
     planKind === "MEMBERSHIP"
       ? parseExactRenewalMetadataDate(paymentIntent.metadata?.intervalStart)
@@ -2110,6 +3293,7 @@ export async function recoverSucceededClientBookingPlanRenewalPayment(
       },
     },
   })
+  const storedLegacyPackClaim = legacyPackRenewalClaimFromMetadata(plan?.metadata)
   if (
     !plan ||
     plan.kind !== planKind ||
@@ -2121,7 +3305,14 @@ export async function recoverSucceededClientBookingPlanRenewalPayment(
     normalizeCurrencyCode(plan.currency) !==
       normalizeCurrencyCode(paymentIntent.currency) ||
     toMinorCurrencyAmount(plan.pricePerCycle, plan.currency) !== paymentIntent.amount ||
-    (planKind === "PACK" && plan.creditsPerRenewal !== credits) ||
+    (planKind === "PACK" &&
+      (plan.creditsPerRenewal !== credits ||
+        (hasLegacyPackClaimIdentity &&
+          (!storedLegacyPackClaim ||
+            storedLegacyPackClaim.claimHash !== legacyPackClaimHash ||
+            storedLegacyPackClaim.cycleHash !== legacyPackCycleHash ||
+            storedLegacyPackClaim.cycleAnchor !== legacyPackCycleAnchor ||
+            storedLegacyPackClaim.paymentId !== paymentId)))) ||
     (planKind === "MEMBERSHIP" &&
       (plan.creditsPerInterval !== credits ||
         !plan.billingInterval ||
@@ -2183,6 +3374,18 @@ export async function recoverSucceededClientBookingPlanRenewalPayment(
         paymentId,
         planId,
       } as const
+    }
+
+    if (
+      planKind === "PACK" &&
+      hasLegacyPackClaimIdentity &&
+      legacyPackCycleAnchor
+    ) {
+      const cycleSettlementLockKey =
+        `legacy-pack-settlement:${planId}:${legacyPackCycleAnchor}`
+      await tx.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${cycleSettlementLockKey}, 0))::text AS "lockAcquired"`
+      )
     }
 
     const [currentPayment, currentPlan, paymentUsingProviderIntent] = await Promise.all([
@@ -2250,7 +3453,21 @@ export async function recoverSucceededClientBookingPlanRenewalPayment(
         normalizeCurrencyCode(paymentIntent.currency) ||
       toMinorCurrencyAmount(currentPlan.pricePerCycle, currentPlan.currency) !==
         paymentIntent.amount ||
-      (planKind === "PACK" && currentPlan.creditsPerRenewal !== credits) ||
+      (planKind === "PACK" &&
+        (currentPlan.creditsPerRenewal !== credits ||
+          (hasLegacyPackClaimIdentity &&
+            (() => {
+              const currentClaim = legacyPackRenewalClaimFromMetadata(
+                currentPlan.metadata
+              )
+              return (
+                !currentClaim ||
+                currentClaim.claimHash !== legacyPackClaimHash ||
+                currentClaim.cycleHash !== legacyPackCycleHash ||
+                currentClaim.cycleAnchor !== legacyPackCycleAnchor ||
+                currentClaim.paymentId !== paymentId
+              )
+            })()))) ||
       (planKind === "MEMBERSHIP" &&
         (currentPlan.creditsPerInterval !== credits ||
           !currentPlan.billingInterval ||
@@ -2399,6 +3616,34 @@ export async function recoverSucceededClientBookingPlanRenewalPayment(
         } as const
       }
     }
+    if (
+      planKind === "PACK" &&
+      hasLegacyPackClaimIdentity &&
+      legacyPackCycleAnchor
+    ) {
+      const conflictingCycleGrant = await tx.clientCreditGrant.findFirst({
+        where: {
+          studioId,
+          clientId,
+          clientBookingPlanId: planId,
+          kind: ClientCreditGrantKind.PACK,
+          paymentId: { not: paymentId },
+          metadata: {
+            path: ["legacyPackCycleAnchor"],
+            equals: legacyPackCycleAnchor,
+          },
+        },
+        select: { id: true },
+      })
+      if (conflictingCycleGrant) {
+        return {
+          handled: true,
+          kind: "IDENTITY_MISMATCH",
+          paymentId,
+          planId,
+        } as const
+      }
+    }
 
     if (planKind === "MEMBERSHIP") {
       await expireClientCreditGrants(tx, {
@@ -2460,6 +3705,13 @@ export async function recoverSucceededClientBookingPlanRenewalPayment(
         currency: currentPlan.currency,
         metadata: {
           recoveredFromSucceededPaymentIntent: paymentIntent.id,
+          ...(planKind === "PACK" && hasLegacyPackClaimIdentity
+            ? {
+                legacyPackCycleAnchor,
+                legacyPackCycleHash,
+                legacyPackClaimHash,
+              }
+            : {}),
         },
       },
     })
@@ -2489,16 +3741,55 @@ export async function recoverSucceededClientBookingPlanRenewalPayment(
       clientId,
       planKind,
     })
+    const packLifecycle =
+      planKind === "PACK"
+        ? settledRenewalPlanLifecycle(lockedPlan, "PACK", settlementTime)
+        : null
+    const recoveredPackClaim =
+      planKind === "PACK" && hasLegacyPackClaimIdentity
+        ? legacyPackRenewalClaimFromMetadata(lockedPlan.metadata)
+        : null
+    const recoveredAfterLaterPurchase = Boolean(
+      planKind === "PACK" &&
+        lockedPlan.lastRenewedAt &&
+        lockedPlan.lastRenewedAt > settlementTime
+    )
     await tx.clientBookingPlan.update({
       where: { id: planId },
       data:
         planKind === "PACK"
           ? {
-              lastRenewedAt: settlementTime,
-              lastBillingAttemptAt: settlementTime,
-              failedBillingAt: null,
-              billingFailureMessage: null,
-              ...settledRenewalPlanLifecycle(lockedPlan, "PACK", settlementTime),
+              lastRenewedAt:
+                lockedPlan.lastRenewedAt &&
+                lockedPlan.lastRenewedAt > settlementTime
+                  ? lockedPlan.lastRenewedAt
+                  : settlementTime,
+              lastBillingAttemptAt:
+                lockedPlan.lastBillingAttemptAt &&
+                lockedPlan.lastBillingAttemptAt > settlementTime
+                  ? lockedPlan.lastBillingAttemptAt
+                  : settlementTime,
+              ...(packLifecycle?.status === "active" && packLifecycle.autoRenew
+                ? { failedBillingAt: null, billingFailureMessage: null }
+                : {}),
+              ...(recoveredPackClaim?.claimHash === legacyPackClaimHash
+                ? {
+                    metadata: {
+                      ...(isRecord(lockedPlan.metadata)
+                        ? lockedPlan.metadata
+                        : {}),
+                      legacyPackRefill: {
+                        version: 1,
+                        state: recoveredAfterLaterPurchase
+                          ? "SETTLED_AFTER_LATER_PURCHASE"
+                          : "SETTLED",
+                        claim: recoveredPackClaim,
+                        settledAt: settlementTime.toISOString(),
+                      },
+                    },
+                  }
+                : {}),
+              ...packLifecycle,
             }
           : {
               currentIntervalStart: intervalStart,
@@ -2546,17 +3837,605 @@ function settledRenewalPlanLifecycle(
     }
   }
 
+  const stoppedStatus =
+    plan.status === "ending" || plan.status === "cancelled"
+      ? plan.status
+      : planKind === "MEMBERSHIP"
+        ? "ending"
+        : [
+              "payment_method_required",
+              "authentication_required",
+              "paused",
+              "manual_review",
+            ].includes(plan.status)
+          ? plan.status
+          : "cancelled"
   return {
-    status:
-      plan.status === "ending" || plan.status === "cancelled"
-        ? plan.status
-        : planKind === "MEMBERSHIP"
-          ? "ending"
-          : "cancelled",
+    status: stoppedStatus,
     autoRenew: false,
     nextChargeAt: null,
-    cancelledAt: plan.cancelledAt || now,
+    ...((stoppedStatus === "ending" || stoppedStatus === "cancelled") && {
+      cancelledAt: plan.cancelledAt || now,
+    }),
   }
+}
+
+function settledRenewalPlanLifecycleAfterProviderTransition(
+  plan: {
+    status: string
+    cancelledAt: Date | null
+  },
+  now: Date
+) {
+  if (plan.status === "ending" || plan.status === "cancelled") {
+    return {
+      status: plan.status,
+      autoRenew: false,
+      nextChargeAt: null,
+      cancelledAt: plan.cancelledAt || now,
+    }
+  }
+  return {
+    status:
+      plan.status === "active" || plan.status === "pending_payment"
+        ? "payment_method_required"
+        : plan.status,
+    autoRenew: false,
+    nextChargeAt: null,
+  }
+}
+
+const LEGACY_PACK_RENEWAL_REVIEW_MESSAGE =
+  "Automatic pack refill was stopped because its saved payment identity could not be verified. The studio must review it before billing resumes."
+
+function legacyPackRenewalClaimFromMetadata(
+  metadata: Prisma.JsonValue | null | undefined
+) {
+  if (!isRecord(metadata) || !isRecord(metadata.legacyPackRefill)) return null
+  return parseLegacyPackRenewalClaim(metadata.legacyPackRefill.claim)
+}
+
+function pendingLegacyPackRenewalClaimFromMetadata(
+  metadata: Prisma.JsonValue | null | undefined
+) {
+  if (
+    !isRecord(metadata) ||
+    !isRecord(metadata.legacyPackRefill) ||
+    metadata.legacyPackRefill.state !== "RESERVED"
+  ) {
+    return null
+  }
+  return parseLegacyPackRenewalClaim(metadata.legacyPackRefill.claim)
+}
+
+function legacyPackExpiryDays(metadata: Prisma.JsonValue | null | undefined) {
+  if (!isRecord(metadata)) return null
+  const value = Number(metadata.expiresAfterDays)
+  return Number.isSafeInteger(value) && value > 0 ? value : null
+}
+
+function legacyPackCreditScopeKey(input: {
+  studioId: string
+  clientId: string
+  locationId: string | null
+  locationScopedCreditsEnabled?: boolean | null
+}) {
+  return [
+    "credit-grant-transition",
+    input.studioId,
+    input.clientId,
+    input.locationScopedCreditsEnabled
+      ? input.locationId || "missing-location"
+      : "global",
+  ].join(":")
+}
+
+async function resolveLegacyPackStripeCustomer(
+  tx: Prisma.TransactionClient,
+  input: {
+    clientId: string
+    storedStripeCustomerId: string | null
+    connectedAccountId: string
+    studioStripeAccountId: string | null
+    legacyClientStripeCustomerId: string | null
+  }
+) {
+  if (input.storedStripeCustomerId) return input.storedStripeCustomerId
+  const mappedCustomer = await tx.clientStripeCustomer.findUnique({
+    where: {
+      clientId_stripeConnectedAccountId: {
+        clientId: input.clientId,
+        stripeConnectedAccountId: input.connectedAccountId,
+      },
+    },
+    select: { stripeCustomerId: true },
+  })
+  return resolveAccountScopedStripeCustomerId({
+    mappedCustomerId: mappedCustomer?.stripeCustomerId,
+    legacyCustomerId: input.legacyClientStripeCustomerId,
+    connectedAccountId: input.connectedAccountId,
+    legacyStudioStripeAccountId: input.studioStripeAccountId,
+  })
+}
+
+async function markLegacyPackRenewalForReview(
+  tx: Prisma.TransactionClient,
+  input: {
+    planId: string
+    metadata: Prisma.JsonValue | null
+    message: string
+    claim?: LegacyPackRenewalClaim | null
+  }
+) {
+  const metadata = isRecord(input.metadata) ? input.metadata : {}
+  const previousRefill = isRecord(metadata.legacyPackRefill)
+    ? metadata.legacyPackRefill
+    : {}
+  const now = new Date()
+  await tx.clientBookingPlan.updateMany({
+    where: {
+      id: input.planId,
+      kind: "PACK",
+      autoRenew: true,
+      status: { in: ["active", "billing"] },
+    },
+    data: {
+      status: "manual_review",
+      autoRenew: false,
+      nextChargeAt: null,
+      failedBillingAt: now,
+      lastBillingAttemptAt: now,
+      billingFailureMessage: input.message,
+      metadata: {
+        ...metadata,
+        legacyPackRefill: {
+          ...previousRefill,
+          ...(input.claim ? { claim: input.claim } : {}),
+          state: "MANUAL_REVIEW",
+          stoppedAt: now.toISOString(),
+        },
+      },
+    },
+  })
+}
+
+async function claimLegacyStripePackRenewal(planId: string) {
+  const rebillingSafety = internalRebillingSafetyConfig()
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${planId} FOR UPDATE`
+    )
+    const plan = await tx.clientBookingPlan.findUnique({
+      where: { id: planId },
+      include: {
+        providerBillingAgreements: { select: { id: true } },
+        client: { select: { id: true, stripeCustomerId: true } },
+        studio: {
+          select: {
+            id: true,
+            subdomain: true,
+            stripeAccountId: true,
+            stripeChargesEnabled: true,
+            backupStripeEnabled: true,
+            locationScopedCreditsEnabled: true,
+          },
+        },
+      },
+    })
+    if (!plan || plan.kind !== "PACK") {
+      return { kind: "SKIPPED" as const, reason: "plan_missing" as const }
+    }
+
+    const metadata = isRecord(plan.metadata) ? plan.metadata : {}
+    const providerNeutralPack =
+      plan.stripeProcessor === "PROVIDER_NEUTRAL" ||
+      plan.source === "provider_neutral" ||
+      plan.source === "provider_neutral_setup" ||
+      metadata.billingOwner === "PROVIDER_NEUTRAL" ||
+      plan.providerBillingAgreements.length > 0
+    if (providerNeutralPack) {
+      return { kind: "SKIPPED" as const, reason: "provider_neutral_plan" as const }
+    }
+
+    const existingClaim =
+      plan.status === "billing"
+        ? pendingLegacyPackRenewalClaimFromMetadata(plan.metadata)
+        : null
+    if (
+      !plan.autoRenew ||
+      (plan.status !== "active" &&
+        !(plan.status === "billing" && existingClaim))
+    ) {
+      return { kind: "SKIPPED" as const, reason: "plan_not_eligible" as const }
+    }
+
+    const stripeProcessor = normalizeStripeProcessor(plan.stripeProcessor)
+    if (stripeProcessor === STRIPE_PROCESSOR_BACKUP) {
+      return { kind: "SKIPPED" as const, reason: "backup_plan_non_renewing" as const }
+    }
+    const rebillingAccess = resolveInternalRebillingAccess(plan.studio)
+    if (!rebillingAccess.ok) {
+      return { kind: "SKIPPED" as const, reason: rebillingAccess.reason }
+    }
+
+    const accountScopeId =
+      plan.stripeConnectedAccountId || plan.studio.stripeAccountId
+    if (
+      !accountScopeId ||
+      !isStripeProcessorChargeEnabledForStudio(stripeProcessor, plan.studio) ||
+      !plan.stripePaymentMethodId ||
+      !plan.lastRenewedAt ||
+      !plan.pricePerCycle ||
+      !plan.creditsPerRenewal
+    ) {
+      await markLegacyPackRenewalForReview(tx, {
+        planId: plan.id,
+        metadata: plan.metadata,
+        message: LEGACY_PACK_RENEWAL_REVIEW_MESSAGE,
+        claim: existingClaim,
+      })
+      return { kind: "UNSAFE" as const, reason: "payment_details_missing" as const }
+    }
+
+    const stripeCustomerId = await resolveLegacyPackStripeCustomer(tx, {
+      clientId: plan.clientId,
+      storedStripeCustomerId: plan.stripeCustomerId,
+      connectedAccountId: accountScopeId,
+      studioStripeAccountId: plan.studio.stripeAccountId,
+      legacyClientStripeCustomerId: plan.client.stripeCustomerId,
+    })
+    if (!stripeCustomerId) {
+      await markLegacyPackRenewalForReview(tx, {
+        planId: plan.id,
+        metadata: plan.metadata,
+        message: LEGACY_PACK_RENEWAL_REVIEW_MESSAGE,
+        claim: existingClaim,
+      })
+      return { kind: "UNSAFE" as const, reason: "payment_details_missing" as const }
+    }
+
+    const currency = normalizeCurrencyCode(plan.currency)
+    const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
+    if (
+      !Number.isSafeInteger(amountMinor) ||
+      amountMinor <= 0 ||
+      amountMinor > rebillingSafety.maxAmountMinor
+    ) {
+      const message = `Pack refill amount exceeds the automatic charge safety cap of ${rebillingSafety.maxAmountMinor} minor units.`
+      await markLegacyPackRenewalForReview(tx, {
+        planId: plan.id,
+        metadata: plan.metadata,
+        message,
+        claim: existingClaim,
+      })
+      return { kind: "UNSAFE" as const, reason: "amount_cap_exceeded" as const }
+    }
+
+    const claim = buildLegacyPackRenewalClaim({
+      planId: plan.id,
+      studioId: plan.studioId,
+      clientId: plan.clientId,
+      locationId: plan.locationId,
+      cycleAnchor: plan.lastRenewedAt.toISOString(),
+      amountMinor,
+      pricePerCycle: plan.pricePerCycle,
+      currency,
+      credits: plan.creditsPerRenewal,
+      expiresAfterDays: legacyPackExpiryDays(plan.metadata),
+      stripeProcessor,
+      stripeConnectedAccountId: accountScopeId,
+      stripeCustomerId,
+      stripePaymentMethodId: plan.stripePaymentMethodId,
+    })
+    if (existingClaim && !sameLegacyPackRenewalClaim(existingClaim, claim)) {
+      await markLegacyPackRenewalForReview(tx, {
+        planId: plan.id,
+        metadata: plan.metadata,
+        message: LEGACY_PACK_RENEWAL_REVIEW_MESSAGE,
+        claim: existingClaim,
+      })
+      return { kind: "UNSAFE" as const, reason: "claim_identity_changed" as const }
+    }
+
+    const creditScopeKey = legacyPackCreditScopeKey({
+      studioId: plan.studioId,
+      clientId: plan.clientId,
+      locationId: plan.locationId,
+      locationScopedCreditsEnabled: plan.studio.locationScopedCreditsEnabled,
+    })
+    await tx.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${creditScopeKey}, 0))::text AS "lockAcquired"`
+    )
+    const currentCredits = await getClientCreditBalance(tx, {
+      studio: plan.studio,
+      studioId: plan.studioId,
+      clientId: plan.clientId,
+      locationId: plan.locationId,
+    })
+    if (currentCredits > 0) {
+      return { kind: "SKIPPED" as const, reason: "credits_remaining" as const }
+    }
+
+    const existingPayment = await tx.payment.findUnique({
+      where: { id: claim.paymentId },
+      select: {
+        id: true,
+        amount: true,
+        currency: true,
+        status: true,
+        studioId: true,
+        clientId: true,
+        stripeConnectedAccountId: true,
+        stripeProcessor: true,
+        stripePaymentIntentId: true,
+        origin: true,
+        collectionMethod: true,
+      },
+    })
+    if (
+      existingPayment &&
+      !legacyPackRenewalPaymentMatchesClaim(existingPayment, claim)
+    ) {
+      await markLegacyPackRenewalForReview(tx, {
+        planId: plan.id,
+        metadata: plan.metadata,
+        message: LEGACY_PACK_RENEWAL_REVIEW_MESSAGE,
+        claim,
+      })
+      return { kind: "UNSAFE" as const, reason: "payment_identity_mismatch" as const }
+    }
+    if (
+      existingPayment &&
+      ["FAILED", "REFUNDED", "PARTIALLY_REFUNDED"].includes(
+        existingPayment.status
+      )
+    ) {
+      await markLegacyPackRenewalForReview(tx, {
+        planId: plan.id,
+        metadata: plan.metadata,
+        message:
+          "This pack refill cycle is already closed. Automatic refill remains stopped until the studio reviews it.",
+        claim,
+      })
+      return { kind: "UNSAFE" as const, reason: "payment_cycle_closed" as const }
+    }
+    if (
+      existingPayment &&
+      (existingPayment.status !== "PENDING" ||
+        Boolean(existingPayment.stripePaymentIntentId))
+    ) {
+      return {
+        kind: "REPLAY" as const,
+        reason:
+          existingPayment.status === "SUCCEEDED"
+            ? "payment_succeeded" as const
+            : "payment_in_flight" as const,
+      }
+    }
+    if (!existingPayment) {
+      await tx.payment.create({
+        data: {
+          id: claim.paymentId,
+          amount: claim.amountMinor,
+          currency: claim.currency,
+          status: "PENDING",
+          description: `${plan.title} auto-renew`,
+          origin: "CREDIT_PURCHASE",
+          collectionMethod: "CARD_ON_FILE",
+          stripeConnectedAccountId: claim.stripeConnectedAccountId,
+          stripeProcessor: claim.stripeProcessor,
+          studioId: claim.studioId,
+          clientId: claim.clientId,
+        },
+      })
+    }
+
+    const now = new Date()
+    await tx.clientBookingPlan.update({
+      where: { id: plan.id },
+      data: {
+        status: "billing",
+        lastBillingAttemptAt: now,
+        failedBillingAt: null,
+        billingFailureMessage: "Pack refill payment is being verified.",
+        metadata: {
+          ...metadata,
+          legacyPackRefill: {
+            version: 1,
+            state: "RESERVED",
+            claim,
+            claimedAt: now.toISOString(),
+          },
+        },
+      },
+    })
+    return {
+      kind: "CLAIMED" as const,
+      claim,
+      title: plan.title,
+      studio: plan.studio,
+    }
+  }, { maxWait: 10_000, timeout: 30_000 })
+}
+
+async function verifyLegacyStripePackProviderBoundary(
+  claim: LegacyPackRenewalClaim
+) {
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${claim.planId} FOR UPDATE`
+    )
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "Payment" WHERE id = ${claim.paymentId} FOR UPDATE`
+    )
+    const plan = await tx.clientBookingPlan.findUnique({
+      where: { id: claim.planId },
+      include: {
+        providerBillingAgreements: { select: { id: true } },
+        client: { select: { stripeCustomerId: true } },
+        studio: {
+          select: {
+            id: true,
+            subdomain: true,
+            stripeAccountId: true,
+            stripeChargesEnabled: true,
+            backupStripeEnabled: true,
+            locationScopedCreditsEnabled: true,
+          },
+        },
+      },
+    })
+    const payment = await tx.payment.findUnique({
+      where: { id: claim.paymentId },
+      select: {
+        id: true,
+        amount: true,
+        currency: true,
+        status: true,
+        studioId: true,
+        clientId: true,
+        stripeConnectedAccountId: true,
+        stripeProcessor: true,
+        stripePaymentIntentId: true,
+        origin: true,
+        collectionMethod: true,
+      },
+    })
+    const storedClaim = pendingLegacyPackRenewalClaimFromMetadata(plan?.metadata)
+    let currentClaim: LegacyPackRenewalClaim | null = null
+    if (
+      plan &&
+      plan.kind === "PACK" &&
+      plan.lastRenewedAt &&
+      plan.pricePerCycle &&
+      plan.creditsPerRenewal &&
+      plan.stripePaymentMethodId
+    ) {
+      const processor = normalizeStripeProcessor(plan.stripeProcessor)
+      const accountScopeId =
+        plan.stripeConnectedAccountId || plan.studio.stripeAccountId
+      const stripeCustomerId = accountScopeId
+        ? await resolveLegacyPackStripeCustomer(tx, {
+            clientId: plan.clientId,
+            storedStripeCustomerId: plan.stripeCustomerId,
+            connectedAccountId: accountScopeId,
+            studioStripeAccountId: plan.studio.stripeAccountId,
+            legacyClientStripeCustomerId: plan.client.stripeCustomerId,
+          })
+        : null
+      if (accountScopeId && stripeCustomerId) {
+        currentClaim = buildLegacyPackRenewalClaim({
+          planId: plan.id,
+          studioId: plan.studioId,
+          clientId: plan.clientId,
+          locationId: plan.locationId,
+          cycleAnchor: plan.lastRenewedAt.toISOString(),
+          amountMinor: toMinorCurrencyAmount(plan.pricePerCycle, plan.currency),
+          pricePerCycle: plan.pricePerCycle,
+          currency: plan.currency,
+          credits: plan.creditsPerRenewal,
+          expiresAfterDays: legacyPackExpiryDays(plan.metadata),
+          stripeProcessor: processor,
+          stripeConnectedAccountId: accountScopeId,
+          stripeCustomerId,
+          stripePaymentMethodId: plan.stripePaymentMethodId,
+        })
+      }
+    }
+    const identityMatches = Boolean(
+      plan &&
+        payment &&
+        storedClaim &&
+        currentClaim &&
+        sameLegacyPackRenewalClaim(storedClaim, claim) &&
+        sameLegacyPackRenewalClaim(currentClaim, claim) &&
+        plan.status === "billing" &&
+        plan.autoRenew &&
+        plan.stripeSubscriptionId === null &&
+        plan.providerBillingAgreements.length === 0 &&
+        claim.amountMinor <= internalRebillingSafetyConfig().maxAmountMinor &&
+        normalizeStripeProcessor(plan.stripeProcessor) !==
+          STRIPE_PROCESSOR_BACKUP &&
+        resolveInternalRebillingAccess(plan.studio).ok &&
+        !isBackupStripeRequestedForStudio(plan.studio) &&
+        isStripeProcessorChargeEnabledForStudio(
+          normalizeStripeProcessor(plan.stripeProcessor),
+          plan.studio
+        ) &&
+        legacyPackRenewalPaymentMatchesClaim(payment, claim) &&
+        payment.status === "PENDING" &&
+        payment.stripePaymentIntentId === null
+    )
+    if (!identityMatches || !plan || !payment) {
+      if (
+        plan?.status === "billing" &&
+        storedClaim &&
+        sameLegacyPackRenewalClaim(storedClaim, claim)
+      ) {
+        await markLegacyPackRenewalForReview(tx, {
+          planId: claim.planId,
+          metadata: plan.metadata,
+          message: LEGACY_PACK_RENEWAL_REVIEW_MESSAGE,
+          claim,
+        })
+      }
+      if (payment?.status === "PENDING" && !payment.stripePaymentIntentId) {
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: {
+            status: "FAILED",
+            failureMessage: "Pack refill was stopped before contacting Stripe because its saved payment identity changed.",
+          },
+        })
+      }
+      return { kind: "UNSAFE" as const }
+    }
+
+    const refunds = await tx.paymentRefund.count({
+      where: {
+        paymentId: payment.id,
+        status: { notIn: ["FAILED", "CANCELED"] },
+      },
+    })
+    const creditScopeKey = legacyPackCreditScopeKey({
+      studioId: plan.studioId,
+      clientId: plan.clientId,
+      locationId: plan.locationId,
+      locationScopedCreditsEnabled: plan.studio.locationScopedCreditsEnabled,
+    })
+    await tx.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${creditScopeKey}, 0))::text AS "lockAcquired"`
+    )
+    const currentCredits = await getClientCreditBalance(tx, {
+      studio: plan.studio,
+      studioId: plan.studioId,
+      clientId: plan.clientId,
+      locationId: plan.locationId,
+    })
+    if (refunds > 0 || currentCredits > 0) {
+      await markLegacyPackRenewalForReview(tx, {
+        planId: claim.planId,
+        metadata: plan.metadata,
+        message:
+          refunds > 0
+            ? RENEWAL_REFUND_CONFLICT_MESSAGE
+            : "Pack refill stopped because credits changed before Stripe was contacted.",
+        claim,
+      })
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: "FAILED",
+          failureMessage:
+            refunds > 0
+              ? RENEWAL_REFUND_CONFLICT_MESSAGE
+              : "Pack refill stopped because credits changed before Stripe was contacted.",
+        },
+      })
+      return { kind: "UNSAFE" as const }
+    }
+    return { kind: "READY" as const }
+  }, { maxWait: 10_000, timeout: 30_000 })
 }
 
 export async function triggerClientPackAutoRenew(planId: string) {
@@ -2564,10 +4443,13 @@ export async function triggerClientPackAutoRenew(planId: string) {
     where: {
       id: planId,
       kind: "PACK",
-      status: "active",
+      status: { in: ["active", "billing"] },
       autoRenew: true,
     },
     include: {
+      providerBillingAgreements: {
+        select: { id: true },
+      },
       client: {
         select: {
           id: true,
@@ -2589,63 +4471,92 @@ export async function triggerClientPackAutoRenew(planId: string) {
   })
 
   if (!plan) return { renewed: false, reason: "plan_missing" as const }
-  const stripeProcessor = normalizeStripeProcessor(plan.stripeProcessor)
-  if (stripeProcessor === STRIPE_PROCESSOR_BACKUP) {
-    return { renewed: false, reason: "backup_plan_non_renewing" as const }
+  const packMetadata = isRecord(plan.metadata) ? plan.metadata : {}
+  const providerNeutralPack =
+    plan.stripeProcessor === "PROVIDER_NEUTRAL" ||
+    plan.source === "provider_neutral" ||
+    plan.source === "provider_neutral_setup" ||
+    packMetadata.billingOwner === "PROVIDER_NEUTRAL" ||
+    plan.providerBillingAgreements.length > 0
+  if (providerNeutralPack) {
+    // Provider-neutral packs must never fall through to the legacy Stripe
+    // token fields, even if a switch or partial migration left those columns
+    // populated. The dedicated service verifies the exact agreement, route,
+    // saved authority, location, amount, and one refill operation per cycle.
+    const { triggerProviderNeutralPackAutoRenew } = await import(
+      "@/lib/payments/provider-pack-recurring-billing-service"
+    )
+    return triggerProviderNeutralPackAutoRenew(plan.id)
   }
-  const rebillingAccess = resolveInternalRebillingAccess(plan.studio)
-  if (!rebillingAccess.ok) return { renewed: false, reason: rebillingAccess.reason }
-
-  const currentCredits = await getClientCreditBalance(db, {
-    studio: plan.studio,
-    studioId: plan.studioId,
-    clientId: plan.clientId,
-    locationId: plan.locationId,
-  })
-  if (currentCredits > 0) return { renewed: false, reason: "credits_remaining" as const }
-  const accountScopeId = plan.stripeConnectedAccountId || plan.studio.stripeAccountId
-  if (
-    !accountScopeId ||
-    !isStripeProcessorChargeEnabledForStudio(stripeProcessor, plan.studio)
-  ) {
-    return { renewed: false, reason: "stripe_unavailable" as const }
+  const claimed = await claimLegacyStripePackRenewal(plan.id)
+  if (claimed.kind === "SKIPPED" || claimed.kind === "UNSAFE") {
+    return { renewed: false, reason: claimed.reason }
   }
-
-  const stripeCustomerId = await resolveBillingCustomer({
-    clientId: plan.clientId,
-    stripeCustomerId: plan.stripeCustomerId,
-    stripeConnectedAccountId: accountScopeId,
-    studio: plan.studio,
-    client: plan.client,
-  })
-
-  if (!stripeCustomerId || !plan.stripePaymentMethodId || !plan.pricePerCycle || !plan.creditsPerRenewal) {
-    return { renewed: false, reason: "payment_details_missing" as const }
+  if (claimed.kind === "REPLAY") {
+    return { renewed: false, reason: claimed.reason }
   }
 
-  const creditsPerRenewal = plan.creditsPerRenewal
+  const renewalClaim = claimed.claim
+  const stripeProcessor = normalizeStripeProcessor(
+    renewalClaim.stripeProcessor
+  )
+  const accountScopeId = renewalClaim.stripeConnectedAccountId
+  const stripeCustomerId = renewalClaim.stripeCustomerId
+  const creditsPerRenewal = renewalClaim.credits
   try {
     await verifyStripeProcessorCanCharge(stripeProcessor, accountScopeId)
   } catch (error) {
     console.error("Pack auto-renew Stripe ownership verification failed:", error)
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Payment" WHERE id = ${renewalClaim.paymentId} FOR UPDATE`
+      )
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${renewalClaim.planId} FOR UPDATE`
+      )
+      const currentPlan = await tx.clientBookingPlan.findUnique({
+        where: { id: renewalClaim.planId },
+        select: { status: true, metadata: true },
+      })
+      const currentClaim = pendingLegacyPackRenewalClaimFromMetadata(
+        currentPlan?.metadata
+      )
+      if (
+        currentPlan?.status === "billing" &&
+        currentClaim &&
+        sameLegacyPackRenewalClaim(currentClaim, renewalClaim)
+      ) {
+        await markLegacyPackRenewalForReview(tx, {
+          planId: renewalClaim.planId,
+          metadata: currentPlan.metadata,
+          message: "Stripe account ownership could not be verified. Automatic pack refill is stopped for studio review.",
+          claim: renewalClaim,
+        })
+      }
+      await tx.payment.updateMany({
+        where: {
+          id: renewalClaim.paymentId,
+          status: "PENDING",
+          stripePaymentIntentId: null,
+        },
+        data: {
+          status: "FAILED",
+          failureMessage:
+            "Pack refill stopped before charging because Stripe account ownership could not be verified.",
+        },
+      })
+    }, { maxWait: 10_000, timeout: 30_000 })
     return { renewed: false, reason: "stripe_unavailable" as const }
   }
   const runtime = getStripeRuntime(stripeProcessor, accountScopeId)
-  const currency = normalizeCurrencyCode(plan.currency)
-  const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
-
-  const payment = await db.payment.create({
-    data: {
-      amount: amountMinor,
-      currency,
-      status: "PENDING",
-      description: `${plan.title} auto-renew`,
-      stripeConnectedAccountId: accountScopeId,
-      stripeProcessor,
-      studioId: plan.studioId,
-      clientId: plan.clientId,
-    },
-  })
+  const providerBoundary =
+    await verifyLegacyStripePackProviderBoundary(renewalClaim)
+  if (providerBoundary.kind !== "READY") {
+    return { renewed: false, reason: "claim_identity_changed" as const }
+  }
+  const currency = renewalClaim.currency
+  const amountMinor = renewalClaim.amountMinor
+  const payment = { id: renewalClaim.paymentId }
 
   let providerCallStarted = false
   let observedPaymentIntentId: string | null = null
@@ -2659,22 +4570,25 @@ export async function triggerClientPackAutoRenew(planId: string) {
         amount: amountMinor,
         currency,
         customer: stripeCustomerId,
-        payment_method: plan.stripePaymentMethodId,
+        payment_method: renewalClaim.stripePaymentMethodId,
         confirm: true,
         off_session: true,
         metadata: {
           type: "class_pack_auto_renew",
-          clientId: plan.clientId,
-          studioId: plan.studioId,
-          bookingPlanId: plan.id,
+          clientId: renewalClaim.clientId,
+          studioId: renewalClaim.studioId,
+          bookingPlanId: renewalClaim.planId,
           paymentId: payment.id,
           current_payment_id: payment.id,
           creditsPurchased: String(creditsPerRenewal),
+          cycleAnchor: renewalClaim.cycleAnchor,
+          legacyPackCycleHash: renewalClaim.cycleHash,
+          legacyPackClaimHash: renewalClaim.claimHash,
           ...getStripeMetadata(stripeProcessor),
         },
       },
       getStripeRequestOptions(runtime, {
-        idempotencyKey: `pack-auto-renew:${payment.id}`,
+        idempotencyKey: renewalClaim.stripeIdempotencyKey,
       })
     )
     observedPaymentIntentId = paymentIntent.id
@@ -2682,13 +4596,39 @@ export async function triggerClientPackAutoRenew(planId: string) {
       typeof paymentIntent.latest_charge === "string"
         ? paymentIntent.latest_charge
         : paymentIntent.latest_charge?.id || null
+    const returnedCustomerId =
+      typeof paymentIntent.customer === "string"
+        ? paymentIntent.customer
+        : paymentIntent.customer?.id || null
+    const returnedPaymentMethodId =
+      typeof paymentIntent.payment_method === "string"
+        ? paymentIntent.payment_method
+        : paymentIntent.payment_method?.id || null
+    if (
+      paymentIntent.amount !== renewalClaim.amountMinor ||
+      normalizeCurrencyCode(paymentIntent.currency) !== renewalClaim.currency ||
+      returnedCustomerId !== renewalClaim.stripeCustomerId ||
+      returnedPaymentMethodId !== renewalClaim.stripePaymentMethodId ||
+      paymentIntent.metadata?.bookingPlanId !== renewalClaim.planId ||
+      paymentIntent.metadata?.studioId !== renewalClaim.studioId ||
+      paymentIntent.metadata?.clientId !== renewalClaim.clientId ||
+      paymentIntent.metadata?.paymentId !== renewalClaim.paymentId ||
+      paymentIntent.metadata?.current_payment_id !== renewalClaim.paymentId ||
+      paymentIntent.metadata?.cycleAnchor !== renewalClaim.cycleAnchor ||
+      paymentIntent.metadata?.legacyPackCycleHash !== renewalClaim.cycleHash ||
+      paymentIntent.metadata?.legacyPackClaimHash !== renewalClaim.claimHash
+    ) {
+      throw new Error(
+        "Stripe pack refill identity does not match its durable plan-and-cycle claim"
+      )
+    }
 
     if (paymentIntent.status === "processing") {
       await recordAmbiguousRenewalProviderOutcome({
         paymentId: payment.id,
-        studioId: plan.studioId,
-        clientId: plan.clientId,
-        planId: plan.id,
+        studioId: renewalClaim.studioId,
+        clientId: renewalClaim.clientId,
+        planId: renewalClaim.planId,
         planKind: "PACK",
         paymentIntentId: paymentIntent.id,
         stripeChargeId: observedStripeChargeId,
@@ -2701,20 +4641,33 @@ export async function triggerClientPackAutoRenew(planId: string) {
     if (paymentIntent.status !== "succeeded") {
       const failureWrite = await runGuardedRenewalPaymentWrite({
         paymentId: payment.id,
-        studioId: plan.studioId,
-        clientId: plan.clientId,
-        planId: plan.id,
+        studioId: renewalClaim.studioId,
+        clientId: renewalClaim.clientId,
+        planId: renewalClaim.planId,
         planKind: "PACK",
         expectedPaymentIntentId: paymentIntent.id,
       }, async (tx) => {
+        const message = `Automatic pack refill stopped because Stripe requires action (${paymentIntent.status}).`
         await tx.payment.update({
           where: { id: payment.id },
           data: {
             status: "FAILED",
             stripePaymentIntentId: paymentIntent.id,
-            failureMessage: `Auto-renew requires action (${paymentIntent.status})`,
+            failureMessage: message,
           },
         })
+        await stopRenewalPlanAfterUnsafePayment(
+          tx,
+          {
+            paymentId: payment.id,
+            studioId: renewalClaim.studioId,
+            clientId: renewalClaim.clientId,
+            planId: renewalClaim.planId,
+            planKind: "PACK",
+            expectedPaymentIntentId: paymentIntent.id,
+          },
+          message
+        )
       })
       if (failureWrite.kind !== "WRITTEN") {
         return { renewed: false, reason: "refund_conflict" as const }
@@ -2724,18 +4677,18 @@ export async function triggerClientPackAutoRenew(planId: string) {
 
     succeededPaymentIntent = requireSucceededRenewalPaymentIntentIdentity(paymentIntent, {
       paymentId: payment.id,
-      planId: plan.id,
-      studioId: plan.studioId,
-      clientId: plan.clientId,
+      planId: renewalClaim.planId,
+      studioId: renewalClaim.studioId,
+      clientId: renewalClaim.clientId,
       amountMinor,
       currency,
     })
     const succeededStripeChargeId = succeededPaymentIntent.stripeChargeId
     const identityWrite = await persistSucceededRenewalPaymentIdentity({
       paymentId: payment.id,
-      studioId: plan.studioId,
-      clientId: plan.clientId,
-      planId: plan.id,
+      studioId: renewalClaim.studioId,
+      clientId: renewalClaim.clientId,
+      planId: renewalClaim.planId,
       planKind: "PACK",
       paymentIntentId: succeededPaymentIntent.id,
       stripeChargeId: succeededPaymentIntent.stripeChargeId,
@@ -2746,18 +4699,15 @@ export async function triggerClientPackAutoRenew(planId: string) {
       return { renewed: false, reason: "refund_conflict" as const }
     }
 
-    const expiresAfterDays =
-      plan.metadata && typeof plan.metadata === "object" && !Array.isArray(plan.metadata) && "expiresAfterDays" in plan.metadata
-        ? Number((plan.metadata as { expiresAfterDays?: unknown }).expiresAfterDays)
-        : null
+    const expiresAfterDays = renewalClaim.expiresAfterDays
     const now = new Date()
 
     const settlement = await db.$transaction(async (tx) => {
       const guardInput: RenewalPaymentWriteGuardInput = {
         paymentId: payment.id,
-        studioId: plan.studioId,
-        clientId: plan.clientId,
-        planId: plan.id,
+        studioId: renewalClaim.studioId,
+        clientId: renewalClaim.clientId,
+        planId: renewalClaim.planId,
         planKind: "PACK",
         expectedPaymentIntentId: paymentIntent.id,
       }
@@ -2783,6 +4733,11 @@ export async function triggerClientPackAutoRenew(planId: string) {
           stripeProcessor,
         },
       })
+      const cycleSettlementLockKey =
+        `legacy-pack-settlement:${renewalClaim.planId}:${renewalClaim.cycleAnchor}`
+      await tx.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${cycleSettlementLockKey}, 0))::text AS "lockAcquired"`
+      )
       const existingPaymentGrants = await tx.clientCreditGrant.findMany({
         where: { paymentId: payment.id },
         orderBy: { id: "asc" },
@@ -2805,7 +4760,7 @@ export async function triggerClientPackAutoRenew(planId: string) {
             where: {
               paymentId: payment.id,
               clientCreditGrantId: existingPaymentGrant.id,
-              clientBookingPlanId: plan.id,
+              clientBookingPlanId: renewalClaim.planId,
               delta: creditsPerRenewal,
             },
           })
@@ -2813,35 +4768,56 @@ export async function triggerClientPackAutoRenew(planId: string) {
       if (
         existingPaymentGrant &&
         (existingPaymentGrant.kind !== ClientCreditGrantKind.PACK ||
-          existingPaymentGrant.studioId !== plan.studioId ||
-          existingPaymentGrant.clientId !== plan.clientId ||
-          existingPaymentGrant.locationId !== plan.locationId ||
-          existingPaymentGrant.clientBookingPlanId !== plan.id ||
+          existingPaymentGrant.studioId !== renewalClaim.studioId ||
+          existingPaymentGrant.clientId !== renewalClaim.clientId ||
+          existingPaymentGrant.locationId !== renewalClaim.locationId ||
+          existingPaymentGrant.clientBookingPlanId !== renewalClaim.planId ||
           existingPaymentGrant.totalCredits !== creditsPerRenewal ||
           existingGrantLedgerCount !== 1)
       ) {
         throw new Error("Pack renewal payment credit grant identity is invalid")
       }
       if (!existingPaymentGrant) {
+        const conflictingCycleGrant = await tx.clientCreditGrant.findFirst({
+          where: {
+            studioId: renewalClaim.studioId,
+            clientId: renewalClaim.clientId,
+            clientBookingPlanId: renewalClaim.planId,
+            paymentId: { not: payment.id },
+            metadata: {
+              path: ["legacyPackCycleAnchor"],
+              equals: renewalClaim.cycleAnchor,
+            },
+          },
+          select: { id: true },
+        })
+        if (conflictingCycleGrant) {
+          throw new Error("Pack refill cycle is already funded by another payment")
+        }
         await grantClientCredits(tx, {
-          studio: plan.studio,
-          studioId: plan.studioId,
-          clientId: plan.clientId,
-          locationId: plan.locationId,
+          studio: claimed.studio,
+          studioId: renewalClaim.studioId,
+          clientId: renewalClaim.clientId,
+          locationId: renewalClaim.locationId,
           amount: creditsPerRenewal,
           ledger: {
             reason: "pack_auto_renew",
             source: "stripe",
             paymentId: payment.id,
-            clientBookingPlanId: plan.id,
+            clientBookingPlanId: renewalClaim.planId,
           },
           grant: {
             kind: ClientCreditGrantKind.PACK,
-            title: plan.title,
+            title: claimed.title,
             startsAt: now,
             expiresAt: addDays(now, expiresAfterDays),
-            amountPaid: plan.pricePerCycle,
+            amountPaid: renewalClaim.pricePerCycle,
             currency,
+            metadata: {
+              legacyPackCycleAnchor: renewalClaim.cycleAnchor,
+              legacyPackCycleHash: renewalClaim.cycleHash,
+              legacyPackClaimHash: renewalClaim.claimHash,
+            },
           },
         })
       }
@@ -2849,16 +4825,45 @@ export async function triggerClientPackAutoRenew(planId: string) {
       // client cancelled while Stripe was confirming, the paid pack remains
       // granted but this re-read prevents settlement from reviving auto-renew.
       const currentPlan = await lockAndReadRenewalPlanForSettlement(tx, {
-        planId: plan.id,
-        studioId: plan.studioId,
-        clientId: plan.clientId,
+        planId: renewalClaim.planId,
+        studioId: renewalClaim.studioId,
+        clientId: renewalClaim.clientId,
         planKind: "PACK",
       })
+      const packLifecycle = settledRenewalPlanLifecycle(
+        currentPlan,
+        "PACK",
+        now
+      )
+      const settledAfterLaterPurchase = Boolean(
+        currentPlan.lastRenewedAt && currentPlan.lastRenewedAt > now
+      )
       await tx.clientBookingPlan.update({
-        where: { id: plan.id },
+        where: { id: renewalClaim.planId },
         data: {
-          lastRenewedAt: now,
-          ...settledRenewalPlanLifecycle(currentPlan, "PACK", now),
+          lastRenewedAt: settledAfterLaterPurchase
+            ? currentPlan.lastRenewedAt
+            : now,
+          lastBillingAttemptAt:
+            currentPlan.lastBillingAttemptAt &&
+            currentPlan.lastBillingAttemptAt > now
+              ? currentPlan.lastBillingAttemptAt
+              : now,
+          ...(packLifecycle.status === "active" && packLifecycle.autoRenew
+            ? { failedBillingAt: null, billingFailureMessage: null }
+            : {}),
+          metadata: {
+            ...(isRecord(currentPlan.metadata) ? currentPlan.metadata : {}),
+            legacyPackRefill: {
+              version: 1,
+              state: settledAfterLaterPurchase
+                ? "SETTLED_AFTER_LATER_PURCHASE"
+                : "SETTLED",
+              claim: renewalClaim,
+              settledAt: now.toISOString(),
+            },
+          },
+          ...packLifecycle,
         },
       })
       return { kind: "SETTLED" as const }
@@ -2871,12 +4876,79 @@ export async function triggerClientPackAutoRenew(planId: string) {
     return { renewed: true, reason: "succeeded" as const }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Auto-renew failed"
+    const failedPaymentIntent = extractPaymentIntentFromStripeError(error)
+    const failedIntentMatchesClaim = Boolean(
+      failedPaymentIntent &&
+        failedPaymentIntent.status !== "succeeded" &&
+        failedPaymentIntent.amount === renewalClaim.amountMinor &&
+        normalizeCurrencyCode(failedPaymentIntent.currency) ===
+          renewalClaim.currency &&
+        failedPaymentIntent.metadata?.bookingPlanId === renewalClaim.planId &&
+        failedPaymentIntent.metadata?.studioId === renewalClaim.studioId &&
+        failedPaymentIntent.metadata?.clientId === renewalClaim.clientId &&
+        (failedPaymentIntent.metadata?.paymentId === renewalClaim.paymentId ||
+          failedPaymentIntent.metadata?.current_payment_id ===
+            renewalClaim.paymentId) &&
+        failedPaymentIntent.metadata?.legacyPackCycleHash ===
+          renewalClaim.cycleHash &&
+        failedPaymentIntent.metadata?.legacyPackClaimHash ===
+          renewalClaim.claimHash
+    )
+    if (providerCallStarted && failedPaymentIntent && failedIntentMatchesClaim) {
+      const actionMessage = `Automatic pack refill stopped because Stripe requires action (${failedPaymentIntent.status}).`
+      const failureWrite = await runGuardedRenewalPaymentWrite(
+        {
+          paymentId: payment.id,
+          studioId: renewalClaim.studioId,
+          clientId: renewalClaim.clientId,
+          planId: renewalClaim.planId,
+          planKind: "PACK",
+          expectedPaymentIntentId: failedPaymentIntent.id,
+        },
+        async (tx) => {
+          await tx.payment.update({
+            where: { id: payment.id },
+            data: {
+              status: "FAILED",
+              stripePaymentIntentId: failedPaymentIntent.id,
+              stripeChargeId:
+                typeof failedPaymentIntent.latest_charge === "string"
+                  ? failedPaymentIntent.latest_charge
+                  : failedPaymentIntent.latest_charge?.id || null,
+              stripeConnectedAccountId: accountScopeId,
+              stripeProcessor,
+              failureMessage: actionMessage,
+            },
+          })
+          await stopRenewalPlanAfterUnsafePayment(
+            tx,
+            {
+              paymentId: payment.id,
+              studioId: renewalClaim.studioId,
+              clientId: renewalClaim.clientId,
+              planId: renewalClaim.planId,
+              planKind: "PACK",
+              expectedPaymentIntentId: failedPaymentIntent.id,
+            },
+            actionMessage
+          )
+        }
+      )
+      return {
+        renewed: false,
+        reason:
+          failureWrite.kind === "WRITTEN"
+            ? "requires_action" as const
+            : "refund_conflict" as const,
+        message: actionMessage,
+      }
+    }
     if (providerCallStarted && !succeededPaymentIntent) {
       await recordAmbiguousRenewalProviderOutcome({
         paymentId: payment.id,
-        studioId: plan.studioId,
-        clientId: plan.clientId,
-        planId: plan.id,
+        studioId: renewalClaim.studioId,
+        clientId: renewalClaim.clientId,
+        planId: renewalClaim.planId,
         planKind: "PACK",
         paymentIntentId: observedPaymentIntentId,
         stripeChargeId: observedStripeChargeId,
@@ -2891,9 +4963,9 @@ export async function triggerClientPackAutoRenew(planId: string) {
     }
     const failureWrite = await runGuardedRenewalPaymentWrite({
       paymentId: payment.id,
-      studioId: plan.studioId,
-      clientId: plan.clientId,
-      planId: plan.id,
+      studioId: renewalClaim.studioId,
+      clientId: renewalClaim.clientId,
+      planId: renewalClaim.planId,
       planKind: "PACK",
       expectedPaymentIntentId: succeededPaymentIntent?.id,
     }, async (tx) => {
@@ -2901,7 +4973,7 @@ export async function triggerClientPackAutoRenew(planId: string) {
         succeededPaymentIntent &&
         (await hasSettledRenewalPaymentGrant(tx, {
           paymentId: payment.id,
-          planId: plan.id,
+          planId: renewalClaim.planId,
           planKind: "PACK",
         }))
       ) {
@@ -2928,13 +5000,25 @@ export async function triggerClientPackAutoRenew(planId: string) {
           tx,
           {
             paymentId: payment.id,
-            studioId: plan.studioId,
-            clientId: plan.clientId,
-            planId: plan.id,
+            studioId: renewalClaim.studioId,
+            clientId: renewalClaim.clientId,
+            planId: renewalClaim.planId,
             planKind: "PACK",
             expectedPaymentIntentId: succeededPaymentIntent.id,
           },
           RENEWAL_SETTLEMENT_FAILURE_MESSAGE
+        )
+      } else {
+        await stopRenewalPlanAfterUnsafePayment(
+          tx,
+          {
+            paymentId: payment.id,
+            studioId: renewalClaim.studioId,
+            clientId: renewalClaim.clientId,
+            planId: renewalClaim.planId,
+            planKind: "PACK",
+          },
+          `Automatic pack refill failed before Stripe returned a payment result: ${message}`
         )
       }
     })
@@ -2945,36 +5029,117 @@ export async function triggerClientPackAutoRenew(planId: string) {
   }
 }
 
-export async function processDueClientMembershipRebilling(limit = 50) {
-  const now = new Date()
+export async function processDueClientMembershipRebilling(
+  limit = 50,
+  options: { now?: Date; maxProviderCallsPerRun?: number } = {}
+) {
+  const now = options.now || new Date()
+  const configuredRebillingSafety = internalRebillingSafetyConfig()
+  const rebillingSafety = {
+    ...configuredRebillingSafety,
+    maxProviderCallsPerRun: boundedRecurringBillingProviderCallBudget(
+      configuredRebillingSafety.maxProviderCallsPerRun,
+      options.maxProviderCallsPerRun
+    ),
+  }
+  const allowedStudioKeys = [...rebillingSafety.allowedStudios]
+  const disabledStudioKeys = [...parseDisabledBillingStudios()]
+  const initialDueCutoff = new Date(
+    now.getTime() - rebillingSafety.initialDueWindowHours * 60 * 60 * 1000
+  )
+  const retryDueCutoff = new Date(
+    now.getTime() - MEMBERSHIP_RETRY_WINDOW_HOURS * 60 * 60 * 1000
+  )
+  const oldestBillingDueCutoff = new Date(
+    Math.min(initialDueCutoff.getTime(), retryDueCutoff.getTime())
+  )
   const staleBillingCutoff = new Date(now.getTime() - 30 * 60 * 1000)
   const pendingRetryQueryCutoff = new Date(now.getTime() - 23 * 60 * 60 * 1000)
-  const plans = await db.clientBookingPlan.findMany({
-    where: {
-      kind: "MEMBERSHIP",
-      autoRenew: true,
-      stripeSubscriptionId: null,
-      stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
-      AND: [
-        {
-          OR: [
-            { status: "active", nextChargeAt: { lte: now } },
-            {
-              status: "pending_payment",
-              OR: [{ lastBillingAttemptAt: null }, { lastBillingAttemptAt: { lt: pendingRetryQueryCutoff } }],
-              AND: [
-                {
-                  OR: [
-                    { failedBillingAt: { lte: now } },
-                    { currentIntervalStart: { lte: now } },
-                    { nextChargeAt: { lte: now } },
-                  ],
-                },
+  const legacyStripeMembershipScope = {
+    kind: "MEMBERSHIP",
+    autoRenew: true,
+    // This worker is the historical Stripe path. Once a plan has any
+    // provider-neutral billing agreement, it must never fall through and
+    // charge a copied or stale Stripe token.
+    providerBillingAgreements: { none: {} },
+    stripeSubscriptionId: null,
+    stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+    studio: {
+      ...(rebillingSafety.allowAllStudios
+        ? {}
+        : {
+            OR: [
+              { id: { in: allowedStudioKeys } },
+              { subdomain: { in: allowedStudioKeys } },
+            ],
+          }),
+      ...(disabledStudioKeys.length > 0
+        ? {
+            NOT: {
+              OR: [
+                { id: { in: disabledStudioKeys } },
+                { subdomain: { in: disabledStudioKeys } },
               ],
             },
+          }
+        : {}),
+    },
+  } satisfies Prisma.ClientBookingPlanWhereInput
+  const chargeableDueWindow = {
+    OR: [
+      {
+        status: "active",
+        nextChargeAt: { gte: initialDueCutoff, lte: now },
+      },
+      {
+        status: "pending_payment",
+        nextChargeAt: { gte: retryDueCutoff, lte: now },
+        OR: [
+          { lastBillingAttemptAt: null },
+          { lastBillingAttemptAt: { lt: pendingRetryQueryCutoff } },
+        ],
+      },
+      {
+        status: "billing",
+        nextChargeAt: { gte: oldestBillingDueCutoff, lte: now },
+        OR: [
+          { lastBillingAttemptAt: null },
+          { lastBillingAttemptAt: { lt: staleBillingCutoff } },
+        ],
+      },
+    ],
+  } satisfies Prisma.ClientBookingPlanWhereInput
+
+  // First remove unsafe backlog rows from automatic billing. This scan is
+  // deliberately separate from the charge candidate query so an old row can
+  // never become chargeable merely because a worker was enabled repeatedly.
+  // The optimistic updatedAt predicate prevents quarantining a row that a
+  // customer or studio changed after this safety assessment.
+  const quarantineCandidateInclude = {
+    studio: {
+      select: { id: true, subdomain: true, backupStripeEnabled: true },
+    },
+  } satisfies Prisma.ClientBookingPlanInclude
+  type LegacyMembershipQuarantineCandidate =
+    Prisma.ClientBookingPlanGetPayload<{
+      include: typeof quarantineCandidateInclude
+    }>
+  let quarantined = 0
+  let quarantineScanned = 0
+  let quarantineCursor: string | null = null
+  while (true) {
+    const quarantineCandidates: LegacyMembershipQuarantineCandidate[] =
+      await db.clientBookingPlan.findMany({
+        where: {
+          ...legacyStripeMembershipScope,
+          OR: [
+            {
+              status: "active",
+              OR: [{ nextChargeAt: null }, { nextChargeAt: { lte: now } }],
+            },
+            { status: "pending_payment" },
             {
               status: "billing",
-              nextChargeAt: { lte: now },
               OR: [
                 { lastBillingAttemptAt: null },
                 { lastBillingAttemptAt: { lt: staleBillingCutoff } },
@@ -2982,7 +5147,50 @@ export async function processDueClientMembershipRebilling(limit = 50) {
             },
           ],
         },
-      ],
+        include: quarantineCandidateInclude,
+        orderBy: { id: "asc" },
+        take: 500,
+        ...(quarantineCursor
+          ? { cursor: { id: quarantineCursor }, skip: 1 }
+          : {}),
+      })
+    if (quarantineCandidates.length === 0) break
+    quarantineScanned += quarantineCandidates.length
+    quarantineCursor = quarantineCandidates.at(-1)!.id
+    for (const candidate of quarantineCandidates) {
+      if (!resolveInternalRebillingAccess(candidate.studio).ok) continue
+      if (isBackupStripeRequestedForStudio(candidate.studio)) continue
+      const safety = assessLegacyMembershipRebillingSafety({
+        plan: candidate,
+        now,
+        initialDueWindowHours: rebillingSafety.initialDueWindowHours,
+      })
+      if (!safety.quarantine) continue
+      const result = await db.clientBookingPlan.updateMany({
+        where: {
+          id: candidate.id,
+          status: candidate.status,
+          autoRenew: true,
+          updatedAt: candidate.updatedAt,
+          providerBillingAgreements: { none: {} },
+          stripeSubscriptionId: null,
+          stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+        },
+        data: {
+          status: "manual_review",
+          nextChargeAt: null,
+          billingFailureMessage: `${LEGACY_MEMBERSHIP_REBILLING_QUARANTINE_MESSAGE} Safety reason: ${safety.reason}.`,
+        },
+      })
+      quarantined += result.count
+    }
+    if (quarantineCandidates.length < 500) break
+  }
+
+  const plans = await db.clientBookingPlan.findMany({
+    where: {
+      ...legacyStripeMembershipScope,
+      AND: [chargeableDueWindow],
     },
     include: {
       client: { select: { stripeCustomerId: true } },
@@ -3001,8 +5209,14 @@ export async function processDueClientMembershipRebilling(limit = 50) {
   let finalFailed = 0
   let futureBookingsCancelled = 0
   let paused = 0
+  let providerCallsStarted = 0
+  let amountCapBlocked = 0
 
   for (const plan of plans) {
+    if (providerCallsStarted >= rebillingSafety.maxProviderCallsPerRun) {
+      skipped += 1
+      continue
+    }
     const stripeProcessor = normalizeStripeProcessor(plan.stripeProcessor)
     // Legacy BACKUP plans are terminal one-time purchases. Skip them before
     // due-state evaluation, claim writes, retry counters, or failure handling;
@@ -3028,6 +5242,34 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       disabled += 1
       continue
     }
+    const candidateSafety = assessLegacyMembershipRebillingSafety({
+      plan,
+      now,
+      initialDueWindowHours: rebillingSafety.initialDueWindowHours,
+    })
+    if (!candidateSafety.eligible) {
+      if (candidateSafety.quarantine) {
+        const quarantine = await db.clientBookingPlan.updateMany({
+          where: {
+            id: plan.id,
+            status: plan.status,
+            autoRenew: true,
+            updatedAt: plan.updatedAt,
+            providerBillingAgreements: { none: {} },
+            stripeSubscriptionId: null,
+            stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+          },
+          data: {
+            status: "manual_review",
+            nextChargeAt: null,
+            billingFailureMessage: `${LEGACY_MEMBERSHIP_REBILLING_QUARANTINE_MESSAGE} Safety reason: ${candidateSafety.reason}.`,
+          },
+        })
+        quarantined += quarantine.count
+      }
+      skipped += 1
+      continue
+    }
     if (
       !isMembershipRebillingDue({
         status: plan.status,
@@ -3040,6 +5282,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         now,
         staleBillingCutoff,
         pendingRetryCutoff: pendingRetryQueryCutoff,
+        initialDueWindowHours: rebillingSafety.initialDueWindowHours,
       })
     ) {
       skipped += 1
@@ -3058,35 +5301,18 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         id: plan.id,
         kind: "MEMBERSHIP",
         autoRenew: true,
+        status: plan.status,
+        updatedAt: plan.updatedAt,
+        nextChargeAt: plan.nextChargeAt,
+        currentIntervalEnd: plan.currentIntervalEnd,
+        failedBillingAt: plan.failedBillingAt,
+        providerBillingAgreements: { none: {} },
         stripeSubscriptionId: null,
         stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
         ...(isBackupStripeMasterEnabled()
           ? { studio: { backupStripeEnabled: false } }
           : {}),
-        AND: [{ OR: [
-          { status: "active", nextChargeAt: { lte: now } },
-          {
-            status: "pending_payment",
-            OR: [{ lastBillingAttemptAt: null }, { lastBillingAttemptAt: { lt: pendingRetryQueryCutoff } }],
-            AND: [
-              {
-                OR: [
-                  { failedBillingAt: { lte: now } },
-                  { currentIntervalStart: { lte: now } },
-                  { nextChargeAt: { lte: now } },
-                ],
-              },
-            ],
-          },
-          {
-            status: "billing",
-            nextChargeAt: { lte: now },
-            OR: [
-              { lastBillingAttemptAt: null },
-              { lastBillingAttemptAt: { lt: staleBillingCutoff } },
-            ],
-          },
-        ] }],
+        AND: [chargeableDueWindow],
       },
       data: {
         status: "billing",
@@ -3106,9 +5332,59 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     // committed before deciding whether this interval may be charged.
     const claimedPlanState = await db.clientBookingPlan.findUnique({
       where: { id: plan.id },
-      select: { metadata: true },
+      select: {
+        status: true,
+        autoRenew: true,
+        nextChargeAt: true,
+        currentIntervalEnd: true,
+        failedBillingAt: true,
+        lastBillingAttemptAt: true,
+        metadata: true,
+        updatedAt: true,
+        stripeSubscriptionId: true,
+        stripeProcessor: true,
+        stripeConnectedAccountId: true,
+        providerBillingAgreements: { select: { id: true } },
+      },
     })
     if (!claimedPlanState) {
+      skipped += 1
+      continue
+    }
+    const claimedSafety = assessLegacyMembershipRebillingSafety({
+      plan: claimedPlanState,
+      now,
+      initialDueWindowHours: rebillingSafety.initialDueWindowHours,
+    })
+    if (
+      claimedPlanState.status !== "billing" ||
+      !claimedPlanState.autoRenew ||
+      claimedPlanState.lastBillingAttemptAt?.getTime() !== now.getTime() ||
+      claimedPlanState.stripeSubscriptionId !== null ||
+      claimedPlanState.stripeProcessor !== STRIPE_PROCESSOR_PRIMARY ||
+      claimedPlanState.stripeConnectedAccountId !==
+        plan.stripeConnectedAccountId ||
+      claimedPlanState.providerBillingAgreements.length !== 0 ||
+      !sameLegacyMembershipRebillingChargeIdentity(
+        candidateSafety,
+        claimedSafety
+      )
+    ) {
+      const quarantine = await db.clientBookingPlan.updateMany({
+        where: {
+          id: plan.id,
+          status: "billing",
+          autoRenew: true,
+          lastBillingAttemptAt: now,
+          updatedAt: claimedPlanState.updatedAt,
+        },
+        data: {
+          status: "manual_review",
+          nextChargeAt: null,
+          billingFailureMessage: `${LEGACY_MEMBERSHIP_REBILLING_QUARANTINE_MESSAGE} Safety reason: CLAIM_RECHECK_FAILED_${claimedSafety.reason}.`,
+        },
+      })
+      quarantined += quarantine.count
       skipped += 1
       continue
     }
@@ -3342,6 +5618,14 @@ export async function processDueClientMembershipRebilling(limit = 50) {
 
     const currency = normalizeCurrencyCode(plan.currency)
     const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
+    if (amountMinor > rebillingSafety.maxAmountMinor) {
+      amountCapBlocked += 1
+      skipped += 1
+      await stopMembershipForConfigurationReview(
+        `Membership renewal amount exceeds the automatic charge safety cap of ${rebillingSafety.maxAmountMinor} minor units.`
+      )
+      continue
+    }
     const intervalStart = plannedInterval?.intervalStart || now
     const intervalEnd = plannedInterval?.intervalEnd || addBillingInterval(intervalStart, plan.billingInterval, plan.billingIntervalCount)
     const paymentId = `membership_rebill_${plan.id}_${intervalStart.getTime()}_attempt_${attemptNumber}`
@@ -3577,6 +5861,107 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       continue
     }
 
+    // This is the last local read before any Stripe request. Candidate and
+    // claim checks are not sufficient on their own because the due window,
+    // retry metadata, provider ownership, or cancellation state can change
+    // while customer/payment records are prepared.
+    const providerBoundaryNow = options.now || new Date()
+    const providerBoundaryPlan = await db.clientBookingPlan.findUnique({
+      where: { id: plan.id },
+      select: {
+        status: true,
+        autoRenew: true,
+        nextChargeAt: true,
+        currentIntervalEnd: true,
+        failedBillingAt: true,
+        lastBillingAttemptAt: true,
+        metadata: true,
+        updatedAt: true,
+        stripeSubscriptionId: true,
+        stripeProcessor: true,
+        stripeConnectedAccountId: true,
+        providerBillingAgreements: { select: { id: true } },
+      },
+    })
+    const providerBoundarySafety: LegacyMembershipRebillingSafety =
+      providerBoundaryPlan
+        ? assessLegacyMembershipRebillingSafety({
+            plan: providerBoundaryPlan,
+            now: providerBoundaryNow,
+            initialDueWindowHours: rebillingSafety.initialDueWindowHours,
+          })
+        : {
+            eligible: false,
+            quarantine: false,
+            reason: "STATUS_NOT_AUTOMATICALLY_BILLABLE",
+            dueAt: null,
+          }
+    const providerBoundaryIsExact = Boolean(
+      providerBoundaryPlan &&
+        providerBoundaryPlan.status === "billing" &&
+        providerBoundaryPlan.autoRenew &&
+        providerBoundaryPlan.lastBillingAttemptAt?.getTime() === now.getTime() &&
+        providerBoundaryPlan.updatedAt.getTime() ===
+          claimedPlanState.updatedAt.getTime() &&
+        providerBoundaryPlan.stripeSubscriptionId === null &&
+        providerBoundaryPlan.stripeProcessor === STRIPE_PROCESSOR_PRIMARY &&
+        providerBoundaryPlan.stripeConnectedAccountId ===
+          plan.stripeConnectedAccountId &&
+        providerBoundaryPlan.providerBillingAgreements.length === 0 &&
+        sameLegacyMembershipRebillingChargeIdentity(
+          claimedSafety,
+          providerBoundarySafety
+        )
+    )
+    if (!providerBoundaryIsExact) {
+      const boundaryQuarantine = await db.$transaction(async (tx) => {
+        const planUpdate = providerBoundaryPlan
+          ? await tx.clientBookingPlan.updateMany({
+              where: {
+                id: plan.id,
+                status: "billing",
+                autoRenew: true,
+                lastBillingAttemptAt: now,
+                updatedAt: providerBoundaryPlan.updatedAt,
+              },
+              data: {
+                status: "manual_review",
+                nextChargeAt: null,
+                billingFailureMessage: `${LEGACY_MEMBERSHIP_REBILLING_QUARANTINE_MESSAGE} Safety reason: ${providerBoundarySafety.reason}.`,
+              },
+            })
+          : { count: 0 }
+        await tx.payment.updateMany({
+          where: {
+            id: payment.id,
+            status: "PENDING",
+            stripePaymentIntentId: null,
+          },
+          data: {
+            status: "FAILED",
+            failureMessage:
+              "Membership renewal was quarantined before contacting Stripe.",
+          },
+        })
+        await tx.membershipBillingAttempt.updateMany({
+          where: { id: billingAttempt.id, status: "PROCESSING" },
+          data: {
+            status: "SKIPPED",
+            completedAt: providerBoundaryNow,
+            retryDecision: "MANUAL_REVIEW_REQUIRED",
+            metadata: {
+              reason: "legacy_rebilling_safety_recheck_failed_before_provider_call",
+              safetyReason: providerBoundarySafety.reason,
+            },
+          },
+        })
+        return planUpdate.count
+      })
+      quarantined += boundaryQuarantine
+      skipped += 1
+      continue
+    }
+
     let providerCallStarted = false
     let observedPaymentIntentId = payment.stripePaymentIntentId
     let observedStripeChargeId: string | null = null
@@ -3586,6 +5971,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       await verifyStripeProcessorCanCharge(stripeProcessor, plan.stripeConnectedAccountId)
       const runtime = getStripeRuntime(stripeProcessor, plan.stripeConnectedAccountId)
       providerCallStarted = true
+      providerCallsStarted += 1
       const paymentIntent = payment.stripePaymentIntentId
         ? await runtime.stripe.paymentIntents.retrieve(
             payment.stripePaymentIntentId,
@@ -4053,6 +6439,8 @@ export async function processDueClientMembershipRebilling(limit = 50) {
   return {
     processed: plans.length,
     claimed,
+    quarantineScanned,
+    quarantined,
     charged,
     failed,
     skipped,
@@ -4061,6 +6449,16 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     finalFailed,
     futureBookingsCancelled,
     paused,
+    providerCallsStarted,
+    amountCapBlocked,
+    safety: {
+      initialDueWindowHours: rebillingSafety.initialDueWindowHours,
+      maxProviderCallsPerRun: rebillingSafety.maxProviderCallsPerRun,
+      configuredMaxProviderCallsPerRun:
+        configuredRebillingSafety.maxProviderCallsPerRun,
+      maxAmountMinor: rebillingSafety.maxAmountMinor,
+      allowAllStudios: rebillingSafety.allowAllStudios,
+    },
     retryPolicy: {
       retries: MEMBERSHIP_REBILL_MAX_RETRIES,
       retryOffsetsDays: [3, 5, 7],
@@ -4348,6 +6746,19 @@ export async function cancelClientBookingPlan(input: {
       studio: {
         select: { locationScopedCreditsEnabled: true },
       },
+      providerBillingAgreements: {
+        orderBy: [{ version: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          version: true,
+          billingMode: true,
+          status: true,
+          providerAccountId: true,
+          externalSubscriptionId: true,
+          cancelAtPeriodEnd: true,
+          canceledAt: true,
+        },
+      },
     },
   })
 
@@ -4355,7 +6766,44 @@ export async function cancelClientBookingPlan(input: {
     return { ok: false as const, code: "not_found" as const }
   }
 
-  if (bookingPlan.stripeSubscriptionId) {
+  const initialAuthority = resolveSingleProviderBillingAuthority(
+    bookingPlan.providerBillingAgreements
+  )
+  if (initialAuthority.kind === "AMBIGUOUS") {
+    throw new ProviderBookingPlanSubscriptionCancellationError(
+      "PROVIDER_BOOKING_PLAN_STATE_CONFLICT",
+      "Membership has multiple possible billing authorities; no local cancellation was recorded."
+    )
+  }
+  const providerAgreement =
+    initialAuthority.kind === "EXACT" ? initialAuthority.authority : null
+  if (
+    initialAuthority.kind === "TERMINAL_REPLAY" &&
+    bookingPlan.autoRenew &&
+    bookingPlan.status !== "ending" &&
+    bookingPlan.status !== "cancelled"
+  ) {
+    throw new ProviderBookingPlanSubscriptionCancellationError(
+      "PROVIDER_BOOKING_PLAN_STATE_CONFLICT",
+      "Membership billing history is terminal but local renewal is still active; no cancellation was reported."
+    )
+  }
+  if (providerAgreement?.billingMode === "PROVIDER_MANAGED") {
+    // This exact provider account and its original credential are used even if
+    // the studio has since changed its route. The service reads before and
+    // after the provider write and only then records cancelAtPeriodEnd.
+    await cancelProviderManagedBookingPlanSubscription({
+      planId: bookingPlan.id,
+      agreementId: providerAgreement.id,
+      studioId: bookingPlan.studioId,
+      clientId: bookingPlan.clientId,
+    })
+  }
+
+  if (
+    initialAuthority.kind === "MISSING" &&
+    bookingPlan.stripeSubscriptionId
+  ) {
     // Fail closed: provider cancellation must succeed (or already be in a
     // terminal/idempotent state) before local flags claim billing is stopped.
     await scheduleProviderBookingPlanCancellation({
@@ -4368,9 +6816,13 @@ export async function cancelClientBookingPlan(input: {
     })
   }
 
+  const cancellationNow = new Date()
   const cancellation = await db.$transaction(async (tx) => {
     await tx.$queryRaw(
       Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${bookingPlan.id} AND "studioId" = ${input.studioId} AND "clientId" = ${input.clientId} FOR UPDATE`
+    )
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "ProviderBillingAgreement" WHERE "clientBookingPlanId" = ${bookingPlan.id} AND "studioId" = ${input.studioId} FOR UPDATE`
     )
     const currentPlan = await tx.clientBookingPlan.findFirst({
       where: {
@@ -4378,20 +6830,109 @@ export async function cancelClientBookingPlan(input: {
         studioId: input.studioId,
         clientId: input.clientId,
       },
+      include: {
+        providerBillingAgreements: {
+          orderBy: [{ version: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+          select: {
+            id: true,
+            version: true,
+            billingMode: true,
+            status: true,
+            providerAccountId: true,
+            externalSubscriptionId: true,
+            cancelAtPeriodEnd: true,
+            canceledAt: true,
+          },
+        },
+      },
     })
     if (!currentPlan) return null
+    const currentAuthority = resolveSingleProviderBillingAuthority(
+      currentPlan.providerBillingAgreements
+    )
+    if (currentAuthority.kind === "AMBIGUOUS") {
+      throw new ProviderBookingPlanSubscriptionCancellationError(
+        "PROVIDER_BOOKING_PLAN_STATE_CONFLICT",
+        "Membership billing authority became ambiguous during cancellation."
+      )
+    }
+    const currentProviderAgreement =
+      currentAuthority.kind === "EXACT" ? currentAuthority.authority : null
+    const sameAuthority =
+      initialAuthority.kind === currentAuthority.kind &&
+      (initialAuthority.kind !== "EXACT" ||
+        (currentAuthority.kind === "EXACT" &&
+          currentAuthority.authority.id === initialAuthority.authority.id &&
+          currentAuthority.authority.version ===
+            initialAuthority.authority.version &&
+          currentAuthority.authority.billingMode ===
+            initialAuthority.authority.billingMode &&
+          currentAuthority.authority.providerAccountId ===
+            initialAuthority.authority.providerAccountId &&
+          currentAuthority.authority.externalSubscriptionId ===
+            initialAuthority.authority.externalSubscriptionId))
     if (
       currentPlan.stripeSubscriptionId !== bookingPlan.stripeSubscriptionId ||
       currentPlan.stripeConnectedAccountId !== bookingPlan.stripeConnectedAccountId ||
-      currentPlan.stripeProcessor !== bookingPlan.stripeProcessor
+      currentPlan.stripeProcessor !== bookingPlan.stripeProcessor ||
+      !sameAuthority
     ) {
       throw new Error("Booking plan provider identity changed during cancellation")
+    }
+    if (
+      currentProviderAgreement?.billingMode === "PROVIDER_MANAGED" &&
+      !currentProviderAgreement.cancelAtPeriodEnd
+    ) {
+      throw new Error(
+        "Provider-managed membership cancellation was not confirmed; no local cancellation was recorded."
+      )
+    }
+
+    if (currentProviderAgreement?.billingMode === "CURRENT_SCHEDULED") {
+      // The renewal worker takes the plan and agreement locks before moving an
+      // exact operation to IN_PROGRESS. Taking the same locks first means one
+      // side wins cleanly: a cancellation that wins leaves only a pre-write
+      // operation for the worker to close; a worker that wins is visible here
+      // as an in-flight provider write and cancellation cannot over-promise.
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "PaymentOperation" WHERE "providerBillingAgreementId" = ${currentProviderAgreement.id} AND "studioId" = ${input.studioId} AND type = CAST('CHARGE_SAVED_METHOD' AS "PaymentOperationType") AND status IN (CAST('IN_PROGRESS' AS "PaymentOperationStatus"), CAST('REQUIRES_ACTION' AS "PaymentOperationStatus"), CAST('OUTCOME_UNKNOWN' AS "PaymentOperationStatus")) ORDER BY id FOR UPDATE`
+      )
+      const providerWriteInFlight = await tx.paymentOperation.findFirst({
+        where: {
+          providerBillingAgreementId: currentProviderAgreement.id,
+          studioId: input.studioId,
+          type: "CHARGE_SAVED_METHOD",
+          status: {
+            in: ["IN_PROGRESS", "REQUIRES_ACTION", "OUTCOME_UNKNOWN"],
+          },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { status: true },
+      })
+      if (
+        providerWriteInFlight &&
+        providerMembershipRenewalBlocksCancellation(providerWriteInFlight.status)
+      ) {
+        throw new ProviderBookingPlanSubscriptionCancellationError(
+          "PROVIDER_BOOKING_PLAN_STATE_CONFLICT",
+          "A membership renewal is already in flight with the payment provider. Cancellation was not recorded; wait for that payment to be resolved and try again."
+        )
+      }
     }
 
     const alreadyCancelled =
       !currentPlan.autoRenew ||
       currentPlan.status === "ending" ||
       currentPlan.status === "cancelled"
+    if (
+      currentAuthority.kind === "TERMINAL_REPLAY" &&
+      !alreadyCancelled
+    ) {
+      throw new ProviderBookingPlanSubscriptionCancellationError(
+        "PROVIDER_BOOKING_PLAN_STATE_CONFLICT",
+        "Terminal provider history cannot silently stop an active local membership."
+      )
+    }
     const accessUntil = currentPlan.currentIntervalEnd || currentPlan.nextChargeAt
     await tx.clientBookingPlan.update({
       where: { id: currentPlan.id },
@@ -4403,10 +6944,25 @@ export async function cancelClientBookingPlan(input: {
               ? "ending"
               : "cancelled",
         autoRenew: false,
-        cancelledAt: currentPlan.cancelledAt || new Date(),
+        cancelledAt: currentPlan.cancelledAt || cancellationNow,
         nextChargeAt: alreadyCancelled ? currentPlan.nextChargeAt : accessUntil,
       },
     })
+    if (currentProviderAgreement?.billingMode === "CURRENT_SCHEDULED") {
+      await tx.providerBillingAgreement.update({
+        where: { id: currentProviderAgreement.id },
+        data: {
+          status:
+            currentProviderAgreement.status === "BROKEN" ||
+            currentProviderAgreement.status === "CANCELED"
+              ? currentProviderAgreement.status
+              : "PAUSED",
+          cancelAtPeriodEnd: true,
+          canceledAt:
+            currentProviderAgreement.canceledAt || cancellationNow,
+        },
+      })
+    }
     const futureIntervalStart =
       currentPlan.kind === "MEMBERSHIP"
         ? currentPlan.nextChargeAt || currentPlan.currentIntervalEnd
@@ -4487,11 +7043,29 @@ export async function pauseClientBookingPlan(input: {
       studio: {
         select: { locationScopedCreditsEnabled: true },
       },
+      providerBillingAgreements: {
+        where: { status: { in: ["PENDING", "ACTIVE", "PAUSED", "BROKEN"] } },
+        orderBy: [{ version: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: {
+          id: true,
+          billingMode: true,
+          cancelAtPeriodEnd: true,
+        },
+      },
     },
   })
 
   if (!bookingPlan) {
     return { ok: false as const, code: "not_found" as const }
+  }
+  if (
+    bookingPlan.providerBillingAgreements[0]?.billingMode ===
+    "PROVIDER_MANAGED"
+  ) {
+    throw new Error(
+      "Provider-managed membership pause is not supported; billing was not changed."
+    )
   }
 
   const pauseResult = await db.$transaction(async (tx) => {

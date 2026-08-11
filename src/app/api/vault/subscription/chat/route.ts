@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import {
+  currentVaultSubscriptionAccessWhere,
+  hasCurrentVaultSubscriptionAccess,
+} from "@/lib/vault-access"
 
 // Helper to ensure teacher/admin has access to community chats
 async function ensureTeacherAccess(
@@ -49,7 +53,11 @@ async function ensureTeacherAccess(
 
   console.log("[ensureTeacherAccess] Existing subscription:", !!existingSubscription, "Has membership:", !!existingSubscription?.chatMembership)
 
-  if (existingSubscription?.chatMembership) {
+  const now = new Date()
+  if (
+    existingSubscription?.chatMembership &&
+    hasCurrentVaultSubscriptionAccess(existingSubscription, now)
+  ) {
     return existingSubscription
   }
 
@@ -57,8 +65,8 @@ async function ensureTeacherAccess(
   const subscriptionData: Record<string, unknown> = {
     planId: plan.id,
     interval: "yearly",
-    currentPeriodStart: new Date(),
-    currentPeriodEnd: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+    currentPeriodStart: now,
+    currentPeriodEnd: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
     status: "active"
   }
 
@@ -76,7 +84,12 @@ async function ensureTeacherAccess(
     if (existingSubscription) {
       subscription = await db.vaultSubscriber.update({
         where: { id: existingSubscription.id },
-        data: { status: "active" },
+        data: {
+          status: "active",
+          currentPeriodStart: now,
+          currentPeriodEnd: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
+          cancelledAt: null,
+        },
         include: { chatMembership: true }
       })
       console.log("[ensureTeacherAccess] Updated existing subscription")
@@ -146,7 +159,7 @@ export async function GET(request: NextRequest) {
       }
     })
 
-    if (!plan || !plan.communityChat) {
+    if (!plan || !plan.communityChat?.isEnabled) {
       return NextResponse.json({ error: "Chat not found" }, { status: 404 })
     }
 
@@ -163,7 +176,7 @@ export async function GET(request: NextRequest) {
     let subscription = await db.vaultSubscriber.findFirst({
       where: {
         planId,
-        status: "active",
+        ...currentVaultSubscriptionAccessWhere(),
         OR: subscriptionConditions
       },
       include: {
@@ -172,7 +185,8 @@ export async function GET(request: NextRequest) {
     })
 
     // Also allow studio owner/admin to view
-    const isStudioOwner = session.user.studioId === plan.studioId
+    const isStudioOwner =
+      session.user.role === "OWNER" && session.user.studioId === plan.studioId
 
     // Auto-subscribe teachers/admins if they have access
     if (!subscription) {
@@ -295,7 +309,7 @@ export async function POST(request: NextRequest) {
     let subscription = await db.vaultSubscriber.findFirst({
       where: {
         planId,
-        status: "active",
+        ...currentVaultSubscriptionAccessWhere(),
         OR: subscriptionConditions
       },
       include: { chatMembership: true }
@@ -361,7 +375,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to send message" }, { status: 500 })
   }
 }
-
 
 
 

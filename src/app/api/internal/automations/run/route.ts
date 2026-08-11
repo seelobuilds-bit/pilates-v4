@@ -1,7 +1,21 @@
 import { NextRequest, NextResponse } from "next/server"
 import { processDueAutomationJobs } from "@/lib/automation-jobs"
 import { hasAutomationWorkerAccess } from "@/lib/automation-worker-auth"
-import { processDueClientMembershipRebilling } from "@/lib/client-booking-plans"
+import {
+  internalRebillingSafetyConfig,
+  processDueClientMembershipRebilling,
+} from "@/lib/client-booking-plans"
+import { processDueProviderNeutralMembershipRebilling } from "@/lib/payments/provider-recurring-billing-service"
+import { processStaleProviderNeutralPackRefillRecovery } from "@/lib/payments/provider-pack-recurring-billing-service"
+import { processDueProviderNeutralVaultRebilling } from "@/lib/payments/provider-vault-recurring-billing-service"
+import { collectSubscriptionBillingBacklog } from "@/lib/payments/subscription-billing-backlog-repository"
+import { allocateRecurringBillingProviderCallBudget } from "@/lib/payments/recurring-billing-provider-call-budget"
+import { withRecurringBillingRunLease } from "@/lib/payments/recurring-billing-run-lease"
+import { providerPaymentInfrastructureEnabled } from "@/lib/payments/provider-infrastructure-rollout"
+import {
+  inspectProviderSetupAuthorityRecoveryBacklog,
+  processDueProviderSetupAuthorityRecovery,
+} from "@/lib/payments/provider-setup-authority-recovery-worker"
 
 export async function POST(request: NextRequest) {
   const auth = hasAutomationWorkerAccess(request)
@@ -12,15 +26,183 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => null)
     const limit = Math.min(500, Math.max(1, Number(body?.limit || 100)))
-    const [result, membershipRebilling] = await Promise.all([
+    const ranAt = new Date()
+    if (!providerPaymentInfrastructureEnabled()) {
+      const result = await processDueAutomationJobs(limit)
+      return NextResponse.json({
+        ok: true,
+        ranAt: ranAt.toISOString(),
+        providerPaymentInfrastructure: {
+          enabled: false,
+          reason: "PAYMENT_PROVIDER_INFRASTRUCTURE_DISABLED",
+        },
+        subscriptionBillingBacklog: null,
+        recurringBillingProviderCallBudget: null,
+        membershipRebilling: null,
+        providerNeutralMembershipRebilling: null,
+        providerNeutralPackRefillRecovery: null,
+        providerNeutralVaultRebilling: null,
+        providerSetupAuthorityRecovery: null,
+        providerSetupAuthorityRecoveryBacklog: null,
+        ...result,
+      })
+    }
+    const requestedMembershipPlanId =
+      typeof body?.membershipPlanId === "string"
+        ? body.membershipPlanId.trim()
+        : ""
+    if (
+      requestedMembershipPlanId &&
+      !/^[a-z0-9]{10,64}$/.test(requestedMembershipPlanId)
+    ) {
+      return NextResponse.json(
+        { error: "membershipPlanId is invalid" },
+        { status: 400 }
+      )
+    }
+    if (requestedMembershipPlanId) {
+      const targetedRun = await withRecurringBillingRunLease(() =>
+        processDueProviderNeutralMembershipRebilling(1, {
+          now: ranAt,
+          maxProviderCallsPerRun: 1,
+          planId: requestedMembershipPlanId,
+        })
+      )
+      return NextResponse.json({
+        ok: true,
+        ranAt: ranAt.toISOString(),
+        targetedMembershipPlanId: requestedMembershipPlanId,
+        recurringBillingProviderCallBudget: {
+          totalMaximum: 1,
+          providerCallsStarted: targetedRun.acquired
+            ? targetedRun.value.providerCallsStarted
+            : 0,
+          runLease: targetedRun.acquired
+            ? { acquired: true }
+            : { acquired: false, reason: targetedRun.reason },
+        },
+        membershipRebilling: null,
+        providerNeutralMembershipRebilling: targetedRun.acquired
+          ? targetedRun.value
+          : null,
+        providerNeutralPackRefillRecovery: null,
+        providerNeutralVaultRebilling: null,
+      })
+    }
+    // Capture visibility before any worker claims a row. This read-only scan is
+    // intentionally not restricted by billing enablement or studio allowlists.
+    const subscriptionBillingBacklog = await collectSubscriptionBillingBacklog({
+      now: ranAt,
+    })
+    const configuredRebillingSafety = internalRebillingSafetyConfig()
+    const recurringBillingProviderCallBudget =
+      allocateRecurringBillingProviderCallBudget({
+        totalMaximum: configuredRebillingSafety.maxProviderCallsPerRun,
+        now: ranAt,
+      })
+    const workerLimit = Math.min(100, limit)
+    const [result, recurringBillingRun] = await Promise.all([
       processDueAutomationJobs(limit),
-      processDueClientMembershipRebilling(Math.min(100, limit)),
+      withRecurringBillingRunLease(async () => {
+        // Repair persisted setup success before any lane can attempt a new
+        // charge. This lane is independent of studio rebilling allowlists and
+        // the charge budget. Its success path is local-only; its separately
+        // bounded provider activity is canonical setup retrieval only.
+        const providerSetupAuthorityRecovery =
+          await processDueProviderSetupAuthorityRecovery(workerLimit, {
+            now: ranAt,
+          })
+        const providerSetupAuthorityRecoveryBacklog =
+          await inspectProviderSetupAuthorityRecoveryBacklog(workerLimit)
+        const [
+          membershipRebilling,
+          providerNeutralMembershipRebilling,
+          providerNeutralPackRefillRecovery,
+          providerNeutralVaultRebilling,
+        ] = await Promise.all([
+          processDueClientMembershipRebilling(workerLimit, {
+            now: ranAt,
+            maxProviderCallsPerRun:
+              recurringBillingProviderCallBudget.allocations.LEGACY_MEMBERSHIP,
+          }),
+          processDueProviderNeutralMembershipRebilling(workerLimit, {
+            now: ranAt,
+            maxProviderCallsPerRun:
+              recurringBillingProviderCallBudget.allocations
+                .PROVIDER_NEUTRAL_MEMBERSHIP,
+          }),
+          processStaleProviderNeutralPackRefillRecovery(workerLimit, {
+            now: ranAt,
+            maxProviderCallsPerRun:
+              recurringBillingProviderCallBudget.allocations
+                .PROVIDER_NEUTRAL_PACK,
+          }),
+          processDueProviderNeutralVaultRebilling(workerLimit, {
+            now: ranAt,
+            maxProviderCallsPerRun:
+              recurringBillingProviderCallBudget.allocations
+                .PROVIDER_NEUTRAL_VAULT,
+          }),
+        ])
+
+        return {
+          membershipRebilling,
+          providerNeutralMembershipRebilling,
+          providerNeutralPackRefillRecovery,
+          providerNeutralVaultRebilling,
+          providerSetupAuthorityRecovery,
+          providerSetupAuthorityRecoveryBacklog,
+        }
+      }),
     ])
+    const membershipRebilling = recurringBillingRun.acquired
+      ? recurringBillingRun.value.membershipRebilling
+      : null
+    const providerNeutralMembershipRebilling = recurringBillingRun.acquired
+      ? recurringBillingRun.value.providerNeutralMembershipRebilling
+      : null
+    const providerNeutralPackRefillRecovery = recurringBillingRun.acquired
+      ? recurringBillingRun.value.providerNeutralPackRefillRecovery
+      : null
+    const providerNeutralVaultRebilling = recurringBillingRun.acquired
+      ? recurringBillingRun.value.providerNeutralVaultRebilling
+      : null
+    const providerSetupAuthorityRecovery = recurringBillingRun.acquired
+      ? recurringBillingRun.value.providerSetupAuthorityRecovery
+      : null
+    const providerSetupAuthorityRecoveryBacklog = recurringBillingRun.acquired
+      ? recurringBillingRun.value.providerSetupAuthorityRecoveryBacklog
+      : null
+    const providerCallsStarted =
+      (membershipRebilling?.providerCallsStarted || 0) +
+      (providerNeutralMembershipRebilling?.providerCallsStarted || 0) +
+      (providerNeutralPackRefillRecovery?.providerCallsStarted || 0) +
+      (providerNeutralVaultRebilling?.providerCallsStarted || 0)
+    if (
+      providerCallsStarted > recurringBillingProviderCallBudget.totalMaximum
+    ) {
+      throw new Error(
+        "Recurring billing workers exceeded the global provider-call budget"
+      )
+    }
 
     return NextResponse.json({
       ok: true,
-      ranAt: new Date().toISOString(),
+      ranAt: ranAt.toISOString(),
+      subscriptionBillingBacklog,
+      recurringBillingProviderCallBudget: {
+        ...recurringBillingProviderCallBudget,
+        providerCallsStarted,
+        runLease: recurringBillingRun.acquired
+          ? { acquired: true }
+          : { acquired: false, reason: recurringBillingRun.reason },
+      },
       membershipRebilling,
+      providerNeutralMembershipRebilling,
+      providerNeutralPackRefillRecovery,
+      providerNeutralVaultRebilling,
+      providerSetupAuthorityRecovery,
+      providerSetupAuthorityRecoveryBacklog,
       ...result,
     })
   } catch (error) {

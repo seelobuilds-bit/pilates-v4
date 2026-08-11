@@ -237,7 +237,7 @@ async function run() {
   )
   assert.match(
     service,
-    /priorBookingCancellation[\s\S]*operationKey !== input\.operationKey[\s\S]*policy was already fixed/,
+    /bookingCancellationRefundOperationConflict\(\{[\s\S]*operationKey: input\.operationKey,[\s\S]*priorAttempts: refunds,[\s\S]*policy was already fixed/,
     "a retry after the cutoff must not replace the first booking cancellation policy"
   )
   assert.match(service, /source: PAYMENT_REFUND_SOURCE_STRIPE_EXTERNAL/)
@@ -261,6 +261,16 @@ async function run() {
     service,
     /payment\.stripePaymentIntentId === input\.paymentIntentId[\s\S]*payment\.stripeChargeId === input\.chargeId/,
     "metadata alone must not select a payment without an exact provider identifier"
+  )
+  assert.match(
+    service,
+    /provider: null,[\s\S]*providerAccountId: null,[\s\S]*providerTransactionId: null,[\s\S]*providerSessionId: null/,
+    "legacy Stripe refund discovery must not reinterpret provider-neutral compatibility ids"
+  )
+  assert.match(
+    service,
+    /attempt\?\.provider \|\| attempt\?\.providerAccountId[\s\S]*Provider-neutral Stripe refunds are reconciled by the pinned provider webhook/,
+    "a duplicate delivery to the legacy Stripe endpoint must leave a provider-neutral refund to its pinned webhook"
   )
   assert.match(service, /starting_after: startingAfter/)
   assert.match(service, /source: PAYMENT_REFUND_SOURCE_LEGACY_BASELINE[\s\S]*deleteMany/)

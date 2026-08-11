@@ -81,6 +81,64 @@ assert.equal(
   "settlement hashes must be independent of object property order"
 )
 
+const recurringFloatingPointPlan = buildBookingSettlementPlan({
+  studioId: "studio_reformed",
+  clientId: "client_roisin",
+  locationId: "location_donegal",
+  currency: "EUR",
+  paymentAmountMinor: 3060,
+  bookingType: "recurring",
+  seats: [
+    {
+      classSessionId: "session_donegal_weekly",
+      seatNumber: 1,
+      cashAmountMinor: 0,
+      creditFunding: "PURCHASED",
+      existingCreditGrantId: null,
+    },
+  ],
+  waitlistClaimId: null,
+  introEligibilityRequired: false,
+  benefit: {
+    kind: "MEMBERSHIP",
+    title: "Weekly Membership",
+    creditsPurchased: 1,
+    startsAt: "2026-08-08T19:23:41.749Z",
+    expiresAt: "2026-08-15T19:23:41.749Z",
+    amountPaidMajor: 30.6,
+  },
+  renewal: {
+    kind: "MEMBERSHIP",
+    title: "Weekly Membership",
+    description: "1 class credit every 1 week.",
+    pricePerCycleMajor: 36 * 0.85,
+    billingInterval: "week",
+    billingIntervalCount: 1,
+    creditsPerInterval: 1,
+    currentIntervalStart: "2026-08-08T19:23:41.749Z",
+    currentIntervalEnd: "2026-08-15T19:23:41.749Z",
+    nextChargeAt: "2026-08-15T19:23:41.749Z",
+  },
+})
+assert.equal(
+  recurringFloatingPointPlan.renewal?.pricePerCycleMajor,
+  30.6,
+  "recurring prices must be normalized to the currency minor unit before hashing"
+)
+assert.equal(
+  hashBookingSettlementPlan(recurringFloatingPointPlan),
+  hashBookingSettlementPlan(
+    parseBookingSettlementPlan({
+      ...recurringFloatingPointPlan,
+      renewal: {
+        ...recurringFloatingPointPlan.renewal,
+        pricePerCycleMajor: 30.6,
+      },
+    })
+  ),
+  "JSONB monetary normalization must not change a recurring settlement hash"
+)
+
 assert.throws(
   () =>
     parseBookingSettlementPlan({

@@ -148,9 +148,18 @@ model Studio {
   bookings                     Booking[]
   payments                     Payment[]
   paymentRefunds               PaymentRefund[]
+  paymentDisputes              PaymentDispute[]
   membershipBillingAttempts    MembershipBillingAttempt[]
   stripeAccounts               StudioStripeAccount[]
   clientStripeCustomers        ClientStripeCustomer[]
+  paymentProviderAccounts      PaymentProviderAccount[]
+  paymentRoutes                PaymentRoute[]
+  providerCustomers            ProviderCustomer[]
+  providerPaymentMethods       ProviderPaymentMethod[]
+  storedPaymentMandates        StoredPaymentMandate[]
+  providerBillingAgreements    ProviderBillingAgreement[]
+  paymentOperations            PaymentOperation[]
+  providerWebhookEvents        ProviderWebhookEvent[]
   clientLocationCreditBalances ClientLocationCreditBalance[]
   clientCreditLedger           ClientCreditLedger[]
   clientCreditGrants           ClientCreditGrant[]
@@ -1194,6 +1203,8 @@ model Location {
   campaigns                    Campaign[]
   automations                  Automation[]
   stripeAccounts               StudioStripeAccount[]
+  paymentRoutes                PaymentRoute[]
+  providerPayments             Payment[]
   clientLocationCreditBalances ClientLocationCreditBalance[]
   clientCreditLedger           ClientCreditLedger[]
   clientCreditGrants           ClientCreditGrant[]
@@ -1435,6 +1446,9 @@ model Client {
   payments                  Payment[]
   membershipBillingAttempts MembershipBillingAttempt[]
   stripeCustomers           ClientStripeCustomer[]
+  providerCustomers         ProviderCustomer[]
+  providerPaymentMethods    ProviderPaymentMethod[]
+  storedPaymentMandates     StoredPaymentMandate[]
   locationCreditBalances    ClientLocationCreditBalance[]
   creditLedger              ClientCreditLedger[]
   creditGrants              ClientCreditGrant[]
@@ -1677,10 +1691,11 @@ model ClientBookingPlan {
   clientId String
   client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
-  location        Location?                  @relation(fields: [locationId], references: [id], onDelete: SetNull)
-  creditLedger    ClientCreditLedger[]
-  creditGrants    ClientCreditGrant[]
-  billingAttempts MembershipBillingAttempt[]
+  location                  Location?                  @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  creditLedger              ClientCreditLedger[]
+  creditGrants              ClientCreditGrant[]
+  billingAttempts           MembershipBillingAttempt[]
+  providerBillingAgreements ProviderBillingAgreement[]
 
   @@index([studioId, status])
   @@index([clientId, status])
@@ -1751,10 +1766,17 @@ model MembershipBillingAttempt {
   paymentId String?  @unique
   payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
+  paymentOperationId String?           @unique
+  paymentOperation   PaymentOperation? @relation(fields: [paymentOperationId], references: [id], onDelete: Restrict)
+
+  providerBillingAgreementId String?
+  providerBillingAgreement   ProviderBillingAgreement? @relation(fields: [providerBillingAgreementId], references: [id], onDelete: Restrict)
+
   @@unique([clientBookingPlanId, billingPeriodStart, attemptNumber])
   @@index([studioId, createdAt])
   @@index([clientBookingPlanId, billingPeriodStart])
   @@index([status, scheduledFor])
+  @@index([providerBillingAgreementId])
 }
 
 model MobilePushDevice {
@@ -1935,6 +1957,16 @@ enum PaymentRefundStatus {
   CANCELED
 }
 
+enum PaymentDisputeStatus {
+  OPEN
+  NEEDS_RESPONSE
+  UNDER_REVIEW
+  WON
+  LOST
+  CANCELED
+  UNKNOWN
+}
+
 enum PaymentOrigin {
   BOOKING
   GIFT
@@ -1942,6 +1974,10 @@ enum PaymentOrigin {
   IN_APP_PURCHASE
   INSTRUCTOR_CHARGE
   TAP_TO_PAY
+  CREDIT_PURCHASE
+  MEMBERSHIP
+  VAULT
+  MANUAL
 }
 
 enum PaymentCollectionMethod {
@@ -1949,6 +1985,175 @@ enum PaymentCollectionMethod {
   CARD_ON_FILE
   TAP_TO_PAY
   EXTERNAL
+}
+
+enum PaymentProvider {
+  STRIPE
+  RYFT
+  REVOLUT
+  MOLLIE
+  SQUARE
+  PAYPAL
+  PAYPAL_BRAINTREE
+  CHECKOUT_COM
+  ADYEN
+  WORLDPAY
+  SUMUP
+}
+
+enum PaymentProviderEnvironment {
+  SANDBOX
+  LIVE
+}
+
+enum PaymentProviderAccountOwnership {
+  STUDIO_OWNED
+  LEGACY_PLATFORM_MANAGED
+}
+
+enum PaymentProviderConnectionType {
+  OAUTH
+  API_CREDENTIALS
+  LEGACY_CONNECT
+}
+
+enum PaymentProviderAccountStatus {
+  DRAFT
+  VERIFYING
+  ACTION_REQUIRED
+  ACTIVE
+  RESTRICTED
+  REVOKED
+  DISABLED
+}
+
+enum PaymentProviderCredentialStatus {
+  ACTIVE
+  ROTATING
+  REVOKED
+  EXPIRED
+  HISTORICAL
+}
+
+enum PaymentProviderCapability {
+  ACCOUNT_CONNECTION
+  ACCOUNT_HEALTH
+  HOSTED_CHECKOUT
+  EMBEDDED_CHECKOUT
+  NATIVE_CHECKOUT
+  PAYMENTS
+  MANUAL_CAPTURE
+  FULL_REFUNDS
+  PARTIAL_REFUNDS
+  CUSTOMERS
+  SAVED_PAYMENT_METHODS
+  OFF_SESSION_PAYMENTS
+  PROVIDER_SUBSCRIPTIONS
+  WEBHOOKS
+  PAYMENT_RECONCILIATION
+  DISPUTES
+  PAYOUT_REPORTING
+  TERMINAL
+}
+
+enum PaymentProviderCapabilityStatus {
+  AVAILABLE
+  PENDING
+  RESTRICTED
+  UNAVAILABLE
+}
+
+enum PaymentRoutePurpose {
+  ON_SESSION
+  SAVED_METHOD_SETUP
+  OFF_SESSION
+  PROVIDER_SUBSCRIPTION
+  CARD_PRESENT
+}
+
+enum PaymentRouteStatus {
+  DRAFT
+  ACTIVE
+  RETIRED
+}
+
+enum ProviderReferenceStatus {
+  ACTIVE
+  INACTIVE
+  EXPIRED
+  REVOKED
+  DELETED
+}
+
+enum StoredPaymentMandateUsage {
+  RECURRING
+  UNSCHEDULED
+}
+
+enum StoredPaymentMandateStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+  SUPERSEDED
+  EXPIRED
+}
+
+enum ProviderBillingMode {
+  CURRENT_SCHEDULED
+  PROVIDER_MANAGED
+}
+
+enum ProviderBillingAgreementStatus {
+  PENDING
+  ACTIVE
+  PAUSED
+  SUPERSEDED
+  CANCELED
+  BROKEN
+}
+
+enum PaymentOperationType {
+  CREATE_PAYMENT
+  CONFIRM_PAYMENT
+  CAPTURE_PAYMENT
+  VOID_PAYMENT
+  CANCEL_PAYMENT
+  CHARGE_SAVED_METHOD
+  CREATE_REFUND
+  RETRIEVE_REFUND
+  CREATE_CUSTOMER
+  SETUP_PAYMENT_METHOD
+  DELETE_PAYMENT_METHOD
+  CREATE_SUBSCRIPTION
+  CANCEL_SUBSCRIPTION
+  RECONCILE
+}
+
+enum PaymentOperationStatus {
+  RESERVED
+  IN_PROGRESS
+  REQUIRES_ACTION
+  SUCCEEDED
+  RETRYABLE_FAILED
+  TERMINAL_FAILED
+  CANCELED
+  OUTCOME_UNKNOWN
+}
+
+enum ProviderWebhookEndpointStatus {
+  PENDING
+  ACTIVE
+  ROTATING
+  DISABLED
+}
+
+enum ProviderWebhookEventStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  RETRYABLE_FAILED
+  DEAD_LETTER
+  IGNORED
 }
 
 model Payment {
@@ -1998,6 +2203,24 @@ model Payment {
   stripeConnectedAccountId String?
   stripeProcessor          String                  @default("PRIMARY")
 
+  // Provider-neutral identity. Existing Stripe fields remain during the
+  // additive migration and historical liability tail.
+  amountMinor                Int?
+  provider                   PaymentProvider?
+  providerSessionId          String?
+  providerTransactionId      String?
+  providerChargeId           String?
+  providerAccountId          String?
+  providerAccount            PaymentProviderAccount? @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+  paymentRouteId             String?
+  paymentRoute               PaymentRoute?           @relation(fields: [paymentRouteId], references: [id], onDelete: Restrict)
+  locationId                 String?
+  providerLocation           Location?               @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  providerCustomerRefId      String?
+  providerCustomerRef        ProviderCustomer?       @relation(fields: [providerCustomerRefId], references: [id], onDelete: Restrict)
+  providerPaymentMethodRefId String?
+  providerPaymentMethodRef   ProviderPaymentMethod?  @relation(fields: [providerPaymentMethodRefId], references: [id], onDelete: Restrict)
+
   // Durable manual-settlement evidence for standalone backup Stripe receipts.
   backupSettlementBatchReference  String?
   backupSettledAt                 DateTime?
@@ -2005,6 +2228,9 @@ model Payment {
   backupSettlementApprovedBy      String?
 
   createdAt DateTime @default(now())
+  // First confirmed cash-success boundary. Historical rows remain null and
+  // reporting explicitly falls back to createdAt for those rows only.
+  settledAt DateTime?
   updatedAt DateTime @updatedAt
 
   studioId String
@@ -2022,14 +2248,25 @@ model Payment {
   creditGrants             ClientCreditGrant[]
   membershipBillingAttempt MembershipBillingAttempt?
   refunds                  PaymentRefund[]
+  disputes                 PaymentDispute[]
   promotionRedemption      PromotionRedemption?
   giftPurchase             GiftPurchase?
+  paymentOperations        PaymentOperation[]
+  initialMandates          StoredPaymentMandate[]    @relation("MandateInitialPayment")
+  createdPaymentMethods    ProviderPaymentMethod[]   @relation("PaymentMethodOrigin")
 
+  @@unique([providerAccountId, providerSessionId])
+  @@unique([providerAccountId, providerTransactionId])
   @@index([studioId, createdAt])
+  @@index([studioId, settledAt])
   @@index([studioId, currency, createdAt])
   @@index([studioId, status, createdAt])
   @@index([stripePaymentIntentId])
   @@index([stripeConnectedAccountId])
+  @@index([studioId, provider, createdAt])
+  @@index([providerAccountId, status, createdAt])
+  @@index([paymentRouteId])
+  @@index([locationId, createdAt])
 }
 
 enum GiftPurchaseStatus {
@@ -2110,26 +2347,31 @@ model GiftPurchaseEvent {
 }
 
 model PaymentRefund {
-  id                       String              @id @default(cuid())
-  operationKey             String
-  attemptNumber            Int                 @default(1)
-  stripeIdempotencyKey     String              @unique
-  stripeRefundId           String?
-  stripeProcessor          String
-  stripeAccountScopeId     String
-  amountMinor              Int
-  currency                 String
-  source                   String
-  reason                   String?
-  status                   PaymentRefundStatus @default(REQUESTING)
-  pendingReason            String?
-  failureReason            String?
-  lastStripeEventId        String?
-  lastStripeEventCreatedAt DateTime?
-  requestedAt              DateTime            @default(now())
-  completedAt              DateTime?
-  createdAt                DateTime            @default(now())
-  updatedAt                DateTime            @updatedAt
+  id                         String              @id @default(cuid())
+  operationKey               String
+  attemptNumber              Int                 @default(1)
+  stripeIdempotencyKey       String              @unique
+  stripeRefundId             String?
+  stripeProcessor            String
+  stripeAccountScopeId       String
+  amountMinor                Int
+  currency                   String
+  source                     String
+  reason                     String?
+  status                     PaymentRefundStatus @default(REQUESTING)
+  pendingReason              String?
+  failureReason              String?
+  lastStripeEventId          String?
+  lastStripeEventCreatedAt   DateTime?
+  provider                   PaymentProvider?
+  providerRefundId           String?
+  providerIdempotencyKey     String?
+  lastProviderEventId        String?
+  lastProviderEventCreatedAt DateTime?
+  requestedAt                DateTime            @default(now())
+  completedAt                DateTime?
+  createdAt                  DateTime            @default(now())
+  updatedAt                  DateTime            @updatedAt
 
   paymentId String
   payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
@@ -2140,12 +2382,485 @@ model PaymentRefund {
   bookingId String?
   booking   Booking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
 
+  providerAccountId String?
+  providerAccount   PaymentProviderAccount? @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  paymentOperations PaymentOperation[]
+
   @@unique([paymentId, operationKey, attemptNumber])
   @@unique([stripeProcessor, stripeAccountScopeId, stripeRefundId])
+  @@unique([providerAccountId, providerRefundId])
   @@index([paymentId, status])
   @@index([bookingId])
   @@index([studioId, status, createdAt])
   @@index([stripeProcessor, stripeAccountScopeId])
+  @@index([providerAccountId, status, createdAt])
+}
+
+model PaymentDispute {
+  id                         String               @id @default(cuid())
+  providerDisputeId          String
+  providerPaymentId          String
+  status                     PaymentDisputeStatus @default(UNKNOWN)
+  providerStatus             String
+  providerEventType          String
+  amountMinor                Int?
+  currency                   String?
+  reason                     String?
+  evidenceDueAt              DateTime?
+  openedAt                   DateTime
+  closedAt                   DateTime?
+  lastProviderEventId        String
+  lastProviderEventCreatedAt DateTime?
+  metadata                   Json?
+  createdAt                  DateTime             @default(now())
+  updatedAt                  DateTime             @updatedAt
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@unique([providerAccountId, providerDisputeId])
+  @@index([providerAccountId, status, updatedAt])
+  @@index([studioId, status, createdAt])
+  @@index([paymentId, status])
+  @@index([providerAccountId, lastProviderEventCreatedAt])
+}
+
+model PaymentProviderAccount {
+  id                        String                          @id @default(cuid())
+  provider                  PaymentProvider
+  environment               PaymentProviderEnvironment
+  externalMerchantAccountId String
+  label                     String
+  ownership                 PaymentProviderAccountOwnership @default(STUDIO_OWNED)
+  connectionType            PaymentProviderConnectionType
+  status                    PaymentProviderAccountStatus    @default(DRAFT)
+  acceptsNewPayments        Boolean                         @default(false)
+  defaultCurrency           String?
+  supportedCurrencies       String[]                        @default([])
+  rawCapabilities           Json?
+  metadata                  Json?
+  lastValidatedAt           DateTime?
+  lastHealthAt              DateTime?
+  disabledAt                DateTime?
+  createdAt                 DateTime                        @default(now())
+  updatedAt                 DateTime                        @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  credentialVersions   PaymentProviderCredentialVersion[]
+  capabilities         PaymentProviderAccountCapability[]
+  routes               PaymentRoute[]
+  customers            ProviderCustomer[]
+  paymentMethods       ProviderPaymentMethod[]
+  mandates             StoredPaymentMandate[]
+  billingAgreements    ProviderBillingAgreement[]
+  operations           PaymentOperation[]
+  webhookEndpoints     ProviderWebhookEndpoint[]
+  payments             Payment[]
+  refunds              PaymentRefund[]
+  disputes             PaymentDispute[]
+  ProviderWebhookEvent ProviderWebhookEvent[]
+
+  @@unique([provider, environment, externalMerchantAccountId])
+  @@index([studioId, status])
+  @@index([studioId, provider, environment])
+  @@index([studioId, acceptsNewPayments])
+}
+
+model PaymentProviderCredentialVersion {
+  id              String                          @id @default(cuid())
+  version         Int
+  authScheme      String
+  credentialRef   String                          @unique
+  publicConfig    Json?
+  status          PaymentProviderCredentialStatus @default(ACTIVE)
+  validFrom       DateTime                        @default(now())
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  lastValidatedAt DateTime?
+  oauthRefreshLeaseOwner     String?
+  oauthRefreshLeaseExpiresAt DateTime?
+  oauthRefreshedAt           DateTime?
+  oauthRefreshFailedAt       DateTime?
+  oauthRefreshFailureCode    String?
+  createdByUserId String?
+  createdAt       DateTime                        @default(now())
+  updatedAt       DateTime                        @updatedAt
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  operations PaymentOperation[]
+
+  @@unique([providerAccountId, version])
+  @@index([providerAccountId, status])
+}
+
+model PaymentProviderAccountCapability {
+  id         String                          @id @default(cuid())
+  capability PaymentProviderCapability
+  status     PaymentProviderCapabilityStatus @default(PENDING)
+  verifiedAt DateTime?
+  details    Json?
+  createdAt  DateTime                        @default(now())
+  updatedAt  DateTime                        @updatedAt
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([providerAccountId, capability])
+  @@index([providerAccountId, status])
+}
+
+model PaymentRoute {
+  id                   String                      @id @default(cuid())
+  locationScopeKey     String
+  currency             String
+  purpose              PaymentRoutePurpose
+  environment          PaymentProviderEnvironment
+  version              Int
+  status               PaymentRouteStatus          @default(DRAFT)
+  requiredCapabilities PaymentProviderCapability[] @default([])
+  effectiveFrom        DateTime?
+  effectiveUntil       DateTime?
+  activatedAt          DateTime?
+  activatedByUserId    String?
+  retiredAt            DateTime?
+  retiredByUserId      String?
+  configSnapshot       Json?
+  createdAt            DateTime                    @default(now())
+  updatedAt            DateTime                    @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  locationId String?
+  location   Location? @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  payments Payment[]
+
+  @@unique([studioId, environment, locationScopeKey, currency, purpose, version])
+  @@index([studioId, environment, locationScopeKey, currency, purpose, status])
+  @@index([providerAccountId, status])
+  @@index([locationId, status])
+}
+
+model ProviderCustomer {
+  id                 String                  @id @default(cuid())
+  externalCustomerId String
+  status             ProviderReferenceStatus @default(ACTIVE)
+  emailSnapshot      String?
+  metadata           Json?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  paymentMethods    ProviderPaymentMethod[]
+  mandates          StoredPaymentMandate[]
+  billingAgreements ProviderBillingAgreement[]
+  payments          Payment[]
+
+  @@unique([providerAccountId, clientId])
+  @@unique([providerAccountId, externalCustomerId])
+  @@index([studioId, clientId, status])
+}
+
+model ProviderPaymentMethod {
+  id                      String                  @id @default(cuid())
+  externalPaymentMethodId String
+  type                    String                  @default("CARD")
+  status                  ProviderReferenceStatus @default(ACTIVE)
+  brand                   String?
+  last4                   String?
+  expiryMonth             Int?
+  expiryYear              Int?
+  providerFingerprint     String?
+  reusable                Boolean                 @default(false)
+  isDefault               Boolean                 @default(false)
+  revokedAt               DateTime?
+  deletedAt               DateTime?
+  metadata                Json?
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  providerCustomerId String
+  providerCustomer   ProviderCustomer @relation(fields: [providerCustomerId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  createdFromPaymentId String?
+  createdFromPayment   Payment? @relation("PaymentMethodOrigin", fields: [createdFromPaymentId], references: [id], onDelete: Restrict)
+
+  mandates          StoredPaymentMandate[]
+  billingAgreements ProviderBillingAgreement[]
+  payments          Payment[]
+
+  @@unique([providerAccountId, externalPaymentMethodId])
+  @@index([clientId, providerAccountId, status])
+  @@index([studioId, providerAccountId])
+}
+
+model StoredPaymentMandate {
+  id                           String                     @id @default(cuid())
+  externalMandateId            String?
+  usage                        StoredPaymentMandateUsage
+  status                       StoredPaymentMandateStatus @default(PENDING)
+  initialProviderTransactionId String?
+  schemeReference              String?
+  networkTransactionId         String?
+  consentVersion               Int
+  consentSource                String
+  termsUrl                     String?
+  termsTextHash                String
+  evidence                     Json?
+  consentedAt                  DateTime?
+  revokedAt                    DateTime?
+  expiresAt                    DateTime?
+  createdAt                    DateTime                   @default(now())
+  updatedAt                    DateTime                   @updatedAt
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  providerCustomerId String
+  providerCustomer   ProviderCustomer @relation(fields: [providerCustomerId], references: [id], onDelete: Restrict)
+
+  providerPaymentMethodId String
+  providerPaymentMethod   ProviderPaymentMethod @relation(fields: [providerPaymentMethodId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  initialPaymentId String?
+  initialPayment   Payment? @relation("MandateInitialPayment", fields: [initialPaymentId], references: [id], onDelete: Restrict)
+
+  // A replacement method is authorized by either its original successful
+  // customer payment (above) or one exact provider-confirmed setup operation.
+  // Runtime validation enforces that exactly one proof path is populated.
+  setupPaymentOperationId String?           @unique
+  setupPaymentOperation   PaymentOperation? @relation("MandateSetupOperation", fields: [setupPaymentOperationId], references: [id], onDelete: Restrict)
+
+  supersededById String?                @unique
+  supersededBy   StoredPaymentMandate?  @relation("MandateSupersession", fields: [supersededById], references: [id], onDelete: Restrict)
+  supersedes     StoredPaymentMandate[] @relation("MandateSupersession")
+
+  billingAgreements ProviderBillingAgreement[]
+
+  @@unique([providerAccountId, providerPaymentMethodId, usage, consentVersion])
+  @@index([clientId, providerAccountId, status])
+  @@index([studioId, status, expiresAt])
+  @@index([initialPaymentId])
+}
+
+model ProviderBillingAgreement {
+  id                     String                         @id @default(cuid())
+  version                Int
+  billingMode            ProviderBillingMode
+  externalSubscriptionId String?
+  status                 ProviderBillingAgreementStatus @default(PENDING)
+  effectiveFrom          DateTime?
+  effectiveUntil         DateTime?
+  currentPeriodStart     DateTime?
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean                        @default(false)
+  canceledAt             DateTime?
+  metadata               Json?
+  createdAt              DateTime                       @default(now())
+  updatedAt              DateTime                       @updatedAt
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  providerCustomerId String
+  providerCustomer   ProviderCustomer @relation(fields: [providerCustomerId], references: [id], onDelete: Restrict)
+
+  providerPaymentMethodId String?
+  providerPaymentMethod   ProviderPaymentMethod? @relation(fields: [providerPaymentMethodId], references: [id], onDelete: Restrict)
+
+  storedPaymentMandateId String?
+  storedPaymentMandate   StoredPaymentMandate? @relation(fields: [storedPaymentMandateId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  clientBookingPlanId String?
+  clientBookingPlan   ClientBookingPlan? @relation(fields: [clientBookingPlanId], references: [id], onDelete: Restrict)
+
+  vaultSubscriberId String?
+  vaultSubscriber   VaultSubscriber? @relation(fields: [vaultSubscriberId], references: [id], onDelete: Restrict)
+
+  vaultBundleSubscriptionId String?
+  vaultBundleSubscription   VaultBundleSubscription? @relation(fields: [vaultBundleSubscriptionId], references: [id], onDelete: Restrict)
+
+  operations                PaymentOperation[]
+  membershipBillingAttempts MembershipBillingAttempt[]
+
+  @@unique([providerAccountId, externalSubscriptionId])
+  @@index([clientBookingPlanId, status])
+  @@index([vaultSubscriberId, status])
+  @@index([vaultBundleSubscriptionId, status])
+  @@index([providerAccountId, status])
+}
+
+model PaymentOperation {
+  id                 String                 @id @default(cuid())
+  operationKey       String
+  type               PaymentOperationType
+  status             PaymentOperationStatus @default(RESERVED)
+  requestFingerprint String
+  providerResourceId String?
+  providerRequestId  String?
+  idempotencyKey     String?
+  amountMinor        Int?
+  currency           String?
+  attemptCount       Int                    @default(0)
+  leaseOwner         String?
+  leaseExpiresAt     DateTime?
+  lastAttemptAt      DateTime?
+  nextRetryAt        DateTime?
+  completedAt        DateTime?
+  lastErrorCode      String?
+  lastErrorMessage   String?
+  requestMetadata    Json?
+  responseMetadata   Json?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  credentialVersionId String?
+  credentialVersion   PaymentProviderCredentialVersion? @relation(fields: [credentialVersionId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  paymentId String?
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  refundId String?
+  refund   PaymentRefund? @relation(fields: [refundId], references: [id], onDelete: Restrict)
+
+  providerBillingAgreementId String?
+  providerBillingAgreement   ProviderBillingAgreement? @relation(fields: [providerBillingAgreementId], references: [id], onDelete: Restrict)
+
+  attempts                 PaymentOperationAttempt[]
+  membershipBillingAttempt MembershipBillingAttempt?
+  setupMandate             StoredPaymentMandate?     @relation("MandateSetupOperation")
+
+  @@unique([providerAccountId, operationKey])
+  // A user/business attempt remains pinned to its first merchant account even
+  // if a studio switches routes before a browser or worker retries it.
+  @@unique([studioId, operationKey])
+  @@index([studioId, status, nextRetryAt])
+  @@index([providerAccountId, status, leaseExpiresAt])
+  @@index([paymentId, type, status])
+  @@index([refundId, type, status])
+  @@index([providerResourceId])
+}
+
+model PaymentOperationAttempt {
+  id                 String                 @id @default(cuid())
+  attemptNumber      Int
+  status             PaymentOperationStatus
+  providerRequestId  String?
+  providerResourceId String?
+  startedAt          DateTime               @default(now())
+  completedAt        DateTime?
+  errorCode          String?
+  errorMessage       String?
+  responseMetadata   Json?
+  createdAt          DateTime               @default(now())
+
+  operationId String
+  operation   PaymentOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@unique([operationId, attemptNumber])
+  @@index([operationId, status])
+}
+
+model ProviderWebhookEndpoint {
+  id                 String                        @id @default(cuid())
+  externalEndpointId String?
+  signingSecretRef   String
+  secretVersion      Int                           @default(1)
+  status             ProviderWebhookEndpointStatus @default(PENDING)
+  subscribedEvents   String[]                      @default([])
+  lastVerifiedAt     DateTime?
+  disabledAt         DateTime?
+  createdAt          DateTime                      @default(now())
+  updatedAt          DateTime                      @updatedAt
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  events ProviderWebhookEvent[]
+
+  @@unique([providerAccountId, externalEndpointId])
+  @@index([providerAccountId, status])
+}
+
+model ProviderWebhookEvent {
+  id                String                     @id @default(cuid())
+  providerEventId   String
+  eventType         String
+  payload           Json
+  requestId         String?
+  status            ProviderWebhookEventStatus @default(RECEIVED)
+  attemptCount      Int                        @default(0)
+  nextAttemptAt     DateTime?
+  leaseOwner        String?
+  leaseExpiresAt    DateTime?
+  providerCreatedAt DateTime?
+  receivedAt        DateTime                   @default(now())
+  processedAt       DateTime?
+  lastErrorCode     String?
+  lastErrorMessage  String?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+
+  endpointId String
+  endpoint   ProviderWebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Restrict)
+
+  providerAccountId String
+  providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  @@unique([endpointId, providerEventId])
+  @@index([status, nextAttemptAt, receivedAt])
+  @@index([providerAccountId, providerCreatedAt])
+  @@index([studioId, receivedAt])
 }
 
 model StudioReportSnapshot {
@@ -3699,7 +4414,8 @@ model VaultSubscriber {
   user   User?   @relation("VaultUserSubscription", fields: [userId], references: [id], onDelete: Cascade)
 
   // Community chat membership
-  chatMembership VaultSubscriptionChatMember?
+  chatMembership            VaultSubscriptionChatMember?
+  providerBillingAgreements ProviderBillingAgreement[]
 
   @@index([planId])
   @@index([status])
@@ -3781,6 +4497,8 @@ model VaultBundleSubscription {
 
   userId String?
   user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  providerBillingAgreements ProviderBillingAgreement[]
 
   @@index([bundleId])
   @@index([status])

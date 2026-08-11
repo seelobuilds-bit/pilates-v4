@@ -1,22 +1,7 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
-import { DM_Sans, Instrument_Serif } from "next/font/google"
 import postcss from "postcss"
 import DeckPreviewPage from "@/components/marketing/deck-preview-page"
-
-const dmSans = DM_Sans({
-  subsets: ["latin"],
-  weight: ["300", "400", "500"],
-  style: ["normal", "italic"],
-  variable: "--font-live-home-body",
-})
-
-const instrumentSerif = Instrument_Serif({
-  subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
-  variable: "--font-live-home-display",
-})
 
 function extractTag(source: string, tag: string) {
   const match = source.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i"))
@@ -89,7 +74,7 @@ export default async function HomepagePreviewRoute() {
 
   return (
     <DeckPreviewPage
-      className={`${dmSans.variable} ${instrumentSerif.variable} deck-preview-shell`}
+      className="deck-preview-shell"
       styles={`${previewFrameStyles}\n${extractedStyles}`}
       mainContent={mainContent}
     />

@@ -63,6 +63,7 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
     public let availableCredits: Int?
     public let useCredit: Bool
     public let futureMembershipPlanId: String?
+    public let requireProviderCheckout: Bool
     public let actionKind: NativeBookingActionKind?
 
     public init(
@@ -78,6 +79,7 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         availableCredits: Int? = nil,
         useCredit: Bool = false,
         futureMembershipPlanId: String? = nil,
+        requireProviderCheckout: Bool = false,
         actionKind: NativeBookingActionKind? = nil
     ) {
         self.id = id
@@ -92,6 +94,7 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         self.availableCredits = availableCredits
         self.useCredit = useCredit
         self.futureMembershipPlanId = futureMembershipPlanId
+        self.requireProviderCheckout = requireProviderCheckout
         self.actionKind = actionKind
     }
 }

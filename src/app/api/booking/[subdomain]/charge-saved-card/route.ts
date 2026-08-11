@@ -6,6 +6,7 @@ import {
   getStripeRequestOptions,
   getStripeRuntime,
   STRIPE_PROCESSOR_PRIMARY,
+  verifyStripeProcessorCanCharge,
 } from "@/lib/stripe-payment-processor"
 
 export async function POST(
@@ -53,6 +54,10 @@ export async function POST(
         stripePaymentIntentId: true,
         stripeConnectedAccountId: true,
         stripeProcessor: true,
+        provider: true,
+        providerAccountId: true,
+        providerTransactionId: true,
+        providerSessionId: true,
         amount: true,
         currency: true,
         client: {
@@ -80,6 +85,25 @@ export async function POST(
       return NextResponse.json({ error: "Payment not found" }, { status: 404 })
     }
 
+    // Provider-neutral Stripe payments keep Stripe compatibility identifiers,
+    // but their saved authority is scoped through ProviderCustomer,
+    // ProviderPaymentMethod and StoredPaymentMandate. Never reinterpret such a
+    // row using the legacy global/connected-account card lookup.
+    if (
+      payment.provider ||
+      payment.providerAccountId ||
+      payment.providerTransactionId ||
+      payment.providerSessionId
+    ) {
+      return NextResponse.json(
+        {
+          error: "Use the payment method attached to the provider checkout.",
+          code: "PROVIDER_SAVED_METHOD_CHARGE_REQUIRED",
+        },
+        { status: 409 }
+      )
+    }
+
     if (!payment.stripePaymentIntentId) {
       return NextResponse.json({ error: "Payment is not ready yet" }, { status: 400 })
     }
@@ -99,6 +123,20 @@ export async function POST(
     const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId
     if (!accountScopeId) {
       return NextResponse.json({ error: "Payment account not found" }, { status: 400 })
+    }
+    try {
+      await verifyStripeProcessorCanCharge(
+        payment.stripeProcessor,
+        accountScopeId
+      )
+    } catch {
+      return NextResponse.json(
+        {
+          error:
+            "This historical payment account is read-only. Please use a studio-owned payment account.",
+        },
+        { status: 409 }
+      )
     }
     const runtime = getStripeRuntime(payment.stripeProcessor, accountScopeId)
 

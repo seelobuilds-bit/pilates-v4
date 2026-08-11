@@ -77,7 +77,11 @@ The switch fails closed:
 2. Check Stripe for unresolved or processing primary PaymentIntents. Never replay an uncertain primary attempt on backup; the customer may otherwise be charged twice.
 3. If the global master is not already armed, set `STRIPE_BACKUP_ENABLED=true` and deploy that environment change.
 4. In HQ, open **Studios**, select the studio, and turn on **Emergency backup Stripe**. The server verifies the configured account and `charges_enabled` before saving the switch. Repeat only for the studios approved for the incident.
-5. Keep affected studios in `INTERNAL_REBILLING_DISABLED_STUDIOS` unless their membership plans were explicitly created with a backup customer and backup card. Existing primary plans stay pinned to primary.
+5. Keep affected studios in `INTERNAL_REBILLING_DISABLED_STUDIOS`. Existing
+   PRIMARY and provider-neutral plans stay pinned to their original authority
+   and pause before a claim or provider call. A card collected by backup Stripe
+   is backup-account-specific, but the emergency plan policy still does not
+   schedule unattended renewal.
 6. Run one low-value GBP checkout and one low-value EUR checkout. Verify for each:
 
    - the PaymentIntent exists in the standalone Stripe account;
@@ -111,6 +115,9 @@ ORDER BY "studioId", "currency", "createdAt", "id";
 
 - Only newly created attempts use backup. Historical payments remain pinned to their original processor.
 - Backup customers and cards are account-scoped. A client without a backup card must enter card details again.
+- Backup-funded packs are non-renewing and backup-funded memberships end at
+  the paid period boundary. They must be re-authorised on the permanent
+  studio-owned processor before another period can charge.
 - GBP and EUR use the same standalone account while preserving the selected location or offer currency.
 - Confirmation, refund, webhook, and card-on-file operations use the processor and owning account stored on the payment or plan, not the studio's current switch.
 - Backup API calls omit the Connect `stripeAccount` header. The standalone account id is still persisted as the resource-owner scope.
@@ -200,7 +207,7 @@ Retain the Stripe exports, bank confirmation, reviewer evidence, SQL output, and
 ## Deactivation and recovery
 
 1. Confirm primary Stripe can create and confirm a new test payment in every required currency and connected account.
-2. In HQ, turn off **Emergency backup Stripe** for each recovered studio and record the successful change time as the drain cutoff. This stops new attempts from choosing backup but does not invalidate a Checkout URL or client secret that was already issued.
+2. In HQ, turn off **Emergency backup Stripe** for each recovered studio and record the successful change time as the drain cutoff. This stops new attempts from choosing backup but does not invalidate a Checkout URL or client secret that was already issued. Active backup memberships become `ending` without changing their paid credits or current interval; other backup plans keep their exact review state while auto-renew and `nextChargeAt` are cleared.
 3. When no studio needs the fallback, set `STRIPE_BACKUP_ENABLED=false` and redeploy as a global disarm. Do not wait for that redeploy before disabling the affected studios in HQ.
 4. Start a drain inventory with this query and keep its individual payment ids in the incident record:
 

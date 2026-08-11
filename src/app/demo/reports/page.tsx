@@ -68,6 +68,12 @@ import {
 const defaultData = {
   // Revenue & Business Health - starts at $0
   revenue: {
+    basis: {
+      kind: "SALE_PERIOD_AFTER_REFUNDS",
+      label: "Sale-period revenue after refunds",
+      description:
+        "Refunds are assigned back to the original payment date, so past periods can change. This is not cash collected, processor fees, or payout settlement.",
+    },
     total: 0,
     previousPeriod: 0,
     grossTotal: 0,
@@ -510,6 +516,7 @@ export default function ReportsPage() {
         // Build real data object
         const nextReportData = {
           revenue: {
+            basis: data.revenue?.basis || defaultData.revenue.basis,
             total: totalRevenue,
             previousPeriod: previousRevenue,
             grossTotal: data.revenue?.grossTotal || totalRevenue,
@@ -1533,8 +1540,11 @@ export default function ReportsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <Card className="border-0 shadow-sm">
               <CardContent className="p-6">
-                <p className="text-sm text-gray-500 mb-1">Net Revenue</p>
+                <p className="text-sm text-gray-500 mb-1">Revenue after refunds</p>
                 <p className="text-3xl font-bold text-gray-900">{formatCurrency(reportData.revenue.total, moneyCurrency)}</p>
+                <p className="mt-1 text-xs text-gray-500">
+                  {reportData.revenue.basis.description} Legacy payments without a settlement time use their creation time.
+                </p>
                 <div className="flex items-center gap-2 mt-2">
                   <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">
                     {reportData.revenue.percentChange >= 0 ? (

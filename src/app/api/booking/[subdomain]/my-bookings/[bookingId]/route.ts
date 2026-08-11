@@ -29,6 +29,7 @@ import {
   reservePaymentRefundAttempt,
 } from "@/lib/payment-refund-service"
 import { finalizeSucceededBookingCancellationRefund } from "@/lib/refunded-booking-cancellation"
+import { finalizeProviderBookingCancellationRefund } from "@/lib/payments/provider-booking-refund-finalization"
 import { lockClassSession } from "@/lib/db-locks"
 import {
   hasCustomerCancellationCreditRefundConflict,
@@ -299,7 +300,7 @@ export async function DELETE(
       )
     }
 
-    // New customer cancellations never create a Stripe refund. This branch is
+    // New customer cancellations never create a payment-provider refund. This branch is
     // retained only to finish an immutable refund attempt created before the
     // account-credit policy was introduced.
     if (existingRefundAttempt) {
@@ -410,7 +411,8 @@ export async function DELETE(
               currentExactAttempt.status === "FAILED" ||
               currentExactAttempt.status === "CANCELED" ||
               (currentExactAttempt.status === "REQUESTING" &&
-                !currentExactAttempt.stripeRefundId)
+                !currentExactAttempt.stripeRefundId &&
+                !currentExactAttempt.providerRefundId)
             if (
               mayStillCreateProviderRefund &&
               (hasCommittedUnmappedRefund({
@@ -488,7 +490,7 @@ export async function DELETE(
                 {
                   error: requiresAction
                     ? "The refund needs additional action before this booking can be cancelled. Please contact the studio."
-                    : "Your refund is pending with Stripe, so the booking remains active for now. We will complete the cancellation automatically when Stripe confirms it.",
+                    : "Your refund is pending with the payment provider, so the booking remains active for now. We will complete the cancellation automatically when the provider confirms it.",
                   code: requiresAction ? "REFUND_REQUIRES_ACTION" : "REFUND_PENDING",
                   refundStatus: result.attempt.status,
                 },
@@ -501,14 +503,15 @@ export async function DELETE(
             ) {
               return NextResponse.json(
                 {
-                  error: "Stripe did not complete the refund. The booking remains active.",
+                  error: "The payment provider did not complete the refund. The booking remains active.",
                   code: "REFUND_FAILED",
                 },
                 { status: 502 }
               )
             }
 
-            refundReference = result.attempt.stripeRefundId
+            refundReference =
+              result.attempt.providerRefundId || result.attempt.stripeRefundId
             refundStatus = existingRefundAttempt?.status === "SUCCEEDED"
               ? "ALREADY_REFUNDED"
               : "PROCESSED"
@@ -522,11 +525,27 @@ export async function DELETE(
             )} refund has been processed.`
 
             try {
-              const finalization = await finalizeSucceededBookingCancellationRefund(
-                result.attempt.id
-              )
-              if (finalization.ignored) {
-                throw new Error(finalization.reason)
+              if (
+                result.attempt.provider &&
+                result.attempt.providerAccountId
+              ) {
+                const finalization =
+                  await finalizeProviderBookingCancellationRefund({
+                    paymentRefundId: result.attempt.id,
+                  })
+                if (finalization.kind !== "FINALIZED") {
+                  throw new Error(
+                    "Provider refund booking finalization is still pending"
+                  )
+                }
+              } else {
+                const finalization =
+                  await finalizeSucceededBookingCancellationRefund(
+                    result.attempt.id
+                  )
+                if (finalization.ignored) {
+                  throw new Error(finalization.reason)
+                }
               }
             } catch (finalizationError) {
               console.error(
@@ -592,7 +611,7 @@ export async function DELETE(
               error:
                 refundError instanceof PaymentRefundRequestError &&
                 refundError.kind === "AMBIGUOUS_RESULT"
-                  ? "Stripe has not confirmed the refund result yet. The booking remains active; please try again shortly."
+                  ? "The payment provider has not confirmed the refund result yet. The booking remains active; please try again shortly."
                   : "Failed to process refund. Cancellation was not completed.",
               code:
                 refundError instanceof PaymentRefundRequestError
@@ -619,7 +638,7 @@ export async function DELETE(
         input.isCreditBooking ? "creditBooking=true" : null,
         hasRestorableUntrackedCreditBooking ? "untrackedImportedCreditBooking=true" : null,
         input.isUnsettledFutureReservation ? "membershipFutureReservation=true" : null,
-        refundReference ? `stripeRefundId=${refundReference}` : null,
+        refundReference ? `refundReference=${refundReference}` : null,
       ]
         .filter(Boolean)
         .join("; ")

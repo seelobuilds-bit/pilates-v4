@@ -15,6 +15,10 @@ import {
   lockVaultProviderTransition,
   parseVaultPaymentReference,
 } from "@/lib/vault-subscription-safety"
+import {
+  ProviderVaultSubscriptionTransitionError,
+  transitionProviderNeutralVaultSubscription,
+} from "@/lib/payments/provider-vault-subscription-transitions"
 
 function stripeObjectId(value: { id: string } | string | null | undefined) {
   return typeof value === "string" ? value : value?.id || null
@@ -63,6 +67,11 @@ export async function POST(
             studioId: true,
           },
         },
+        providerBillingAgreements: {
+          orderBy: [{ version: "desc" }, { createdAt: "desc" }],
+          take: 1,
+          select: { id: true },
+        },
       },
     })
 
@@ -76,6 +85,51 @@ export async function POST(
 
     if (subscription.plan.studioId !== studio.id) {
       return NextResponse.json({ error: "Subscription does not belong to this studio" }, { status: 403 })
+    }
+
+    if (subscription.providerBillingAgreements.length > 0) {
+      try {
+        const resumed = await transitionProviderNeutralVaultSubscription({
+          action: "RESUME",
+          studioId: studio.id,
+          clientId: decoded.clientId,
+          vaultSubscriberId: subscription.id,
+        })
+        void resyncMembershipExpiringAutomationJobsForClient(
+          studio.id,
+          decoded.clientId
+        ).catch((automationError) => {
+          console.error("Failed to resync membership-expiring automations:", automationError)
+        })
+        return NextResponse.json({
+          success: true,
+          message: resumed.alreadyApplied
+            ? "Subscription is already active."
+            : "Subscription auto-renew has been resumed.",
+        })
+      } catch (error) {
+        if (error instanceof ProviderVaultSubscriptionTransitionError) {
+          const status =
+            error.code === "VAULT_PROVIDER_SUBSCRIPTION_NOT_FOUND"
+              ? 404
+              : error.code === "VAULT_PROVIDER_SUBSCRIPTION_PERIOD_ENDED"
+                ? 400
+                : 409
+          return NextResponse.json(
+            { error: error.message, code: error.code },
+            { status }
+          )
+        }
+        console.error("Provider-neutral Vault resume failed:", error)
+        return NextResponse.json(
+          {
+            error:
+              "Provider resumption could not be confirmed. No local resumption success was recorded.",
+            code: "VAULT_PROVIDER_ACTION_OUTCOME_UNKNOWN",
+          },
+          { status: 500 }
+        )
+      }
     }
 
     const providerReference = subscription.stripeSubscriptionId
@@ -347,11 +401,13 @@ export async function POST(
         const currentProviderReference = current.stripeSubscriptionId
         const currentAccountScopeId = current.stripeConnectedAccountId
         const currentProcessor = current.stripeProcessor
+        if (currentProcessor === STRIPE_PROCESSOR_BACKUP) {
+          return { kind: "PLATFORM_ACCOUNT_READ_ONLY" as const }
+        }
         if (
           !isStripeSubscriptionReference(currentProviderReference) ||
           !currentAccountScopeId ||
-          (currentProcessor !== STRIPE_PROCESSOR_PRIMARY &&
-            currentProcessor !== STRIPE_PROCESSOR_BACKUP)
+          currentProcessor !== STRIPE_PROCESSOR_PRIMARY
         ) {
           return { kind: "PROVIDER_SCOPE_UNAVAILABLE" as const }
         }
@@ -368,8 +424,7 @@ export async function POST(
           getStripeRequestOptions(runtime)
         )
         const metadata = providerSubscription.metadata || {}
-        const expectedProcessorMetadata =
-          runtime.processor === STRIPE_PROCESSOR_BACKUP ? "backup" : "primary"
+        const expectedProcessorMetadata = "primary"
         if (
           providerSubscription.id !== currentProviderReference ||
           (metadata.vaultSubscriberId && metadata.vaultSubscriberId !== current.id) ||
@@ -446,6 +501,15 @@ export async function POST(
       if (providerResume.kind === "PROVIDER_SCOPE_UNAVAILABLE") {
         return NextResponse.json(
           { error: "The exact Stripe account for this subscription is unavailable" },
+          { status: 409 }
+        )
+      }
+      if (providerResume.kind === "PLATFORM_ACCOUNT_READ_ONLY") {
+        return NextResponse.json(
+          {
+            error:
+              "This historical platform payment account is read-only. The studio must move renewal to a studio-owned account.",
+          },
           { status: 409 }
         )
       }

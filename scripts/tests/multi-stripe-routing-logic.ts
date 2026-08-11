@@ -208,18 +208,18 @@ assert.match(
 )
 assert.match(
   studioPaymentsPageSource,
-  /fetch\("\/api\/studio\/stripe\/accounts", \{ cache: "no-store" \}\)/,
-  "studio payments page should load saved Stripe account records for single and multi-account displays"
+  /fetch\("\/api\/studio\/payment-providers\/accounts", \{ cache: "no-store" \}\)/,
+  "studio payments page should load provider-neutral account records"
 )
 assert.match(
   studioPaymentsPageSource,
-  /body: JSON\.stringify\(accountRecordId \? \{ accountRecordId \} : \{\}\)/,
-  "studio payments page account sessions should target the selected location Stripe account when needed"
+  /fetch\("\/api\/studio\/payment-providers\/routes", \{ cache: "no-store" \}\)/,
+  "studio payments page should load provider-neutral location routes"
 )
 assert.match(
   studioPaymentsPageSource,
-  /View Stripe account/,
-  "studio payments page should expose account context when multiple Stripe accounts exist"
+  /route\.purpose === "OFF_SESSION"/,
+  "manual studio charges should use the all-purpose provider route selected for the location"
 )
 
 const embedPaymentIntentRouteSource = fs.readFileSync("src/app/api/booking/[subdomain]/create-payment-intent/route.ts", "utf8")

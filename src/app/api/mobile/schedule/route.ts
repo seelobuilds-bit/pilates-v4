@@ -6,6 +6,13 @@ import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import { listAvailableFutureMembershipCreditPlans } from "@/lib/client-booking-plans"
+import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
+import { listAvailablePaymentRoutes } from "@/lib/payments/payment-routing"
+import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
+import {
+  PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+  toPaymentRouteCandidate,
+} from "@/lib/payments/payment-routing-service"
 
 const DATE_ONLY_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
@@ -69,6 +76,7 @@ function resolveClientBookingAction(params: {
   clientCredits: number
   futureMembershipCreditAvailable: boolean
   futureMembershipPlanId: string | null
+  providerCheckoutConfigured: boolean
   bookingStatus?: BookingStatus | null
 }) {
   const classStartsInFuture = params.startTime > new Date()
@@ -90,6 +98,7 @@ function resolveClientBookingAction(params: {
         : null,
     canBook,
     canCheckoutOnWeb,
+    canCheckoutInApp: canCheckoutOnWeb && params.providerCheckoutConfigured,
     bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay by card" : canBook ? "Book now" : null,
     bookingActionDescription:
       canBook && isPaidClass
@@ -188,7 +197,7 @@ export async function GET(request: NextRequest) {
     const clientId = decoded.clientId || decoded.sub
 
     if (mode === "all") {
-      const [sessions, bookings, client, futureMembershipPlans] = await Promise.all([
+      const [sessions, bookings, client, futureMembershipPlans, providerRoutes] = await Promise.all([
         db.classSession.findMany({
           where: {
             studioId: studio.id,
@@ -254,10 +263,30 @@ export async function GET(request: NextRequest) {
           studioId: studio.id,
           clientId,
         }),
+        db.paymentRoute.findMany({
+          where: {
+            studioId: studio.id,
+            purpose: "ON_SESSION",
+            environment: paymentProviderRuntimeEnvironment(),
+          },
+          include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+        }),
       ])
 
       const bookingsBySession = new Map(bookings.map((booking) => [booking.classSessionId, booking]))
       const creditByLocation = new Map(client.balances.map((balance) => [balance.locationId, balance.credits]))
+      const providerCheckoutLocations = new Set(
+        listAvailablePaymentRoutes(
+          providerRoutes.map(toPaymentRouteCandidate)
+        )
+          .filter((route) => route.locationId)
+          .map((route) => route.locationId as string)
+      )
+      if (isBackupStripeRequestedForStudio(studio)) {
+        for (const session of sessions) {
+          providerCheckoutLocations.add(session.location.id)
+        }
+      }
 
       const items = sessions.map((session) => {
         const booking = bookingsBySession.get(session.id)
@@ -283,6 +312,9 @@ export async function GET(request: NextRequest) {
             clientCredits,
             futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
             futureMembershipPlanId: futureMembershipCredit?.planId || null,
+            providerCheckoutConfigured: providerCheckoutLocations.has(
+              session.location.id
+            ),
             bookingStatus: booking?.status,
           }),
         }

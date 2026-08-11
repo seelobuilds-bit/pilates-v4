@@ -1,5 +1,4 @@
 import Link from "next/link"
-import { DM_Sans, Instrument_Serif } from "next/font/google"
 import { Suspense } from "react"
 import { DashboardView } from "@/components/studio"
 import type { DashboardData } from "@/components/studio"
@@ -11,20 +10,6 @@ import {
   demoStudio,
   demoTodayClasses,
 } from "@/app/demo/_data/demo-data"
-
-const dmSans = DM_Sans({
-  subsets: ["latin"],
-  weight: ["300", "400", "500"],
-  style: ["normal", "italic"],
-  variable: "--font-brand-preview-body",
-})
-
-const instrumentSerif = Instrument_Serif({
-  subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
-  variable: "--font-brand-preview-display",
-})
 
 function buildPreviewDashboardData(): DashboardData {
   const now = new Date()
@@ -141,7 +126,7 @@ export default function BrandPreviewStudioDashboardPage() {
   const dashboardData = buildPreviewDashboardData()
 
   return (
-    <div className={`${dmSans.variable} ${instrumentSerif.variable} min-h-screen brand-preview-dashboard studio-brand-scope`}>
+    <div className="min-h-screen brand-preview-dashboard studio-brand-scope">
       <style>{`
         .brand-preview-dashboard {
           --background: 36 33% 97%;

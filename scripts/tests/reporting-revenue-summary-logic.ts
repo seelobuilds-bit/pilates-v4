@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { buildRevenueSummary } from "../../src/lib/reporting/revenue-summary"
 import {
   resolveDescriptionLinkedPaymentLocation,
+  standalonePaymentDate,
   standalonePaymentLabel,
 } from "../../src/lib/reporting/standalone-payments"
 
@@ -172,6 +173,84 @@ const revenueInput = {
 }
 
 const summary = buildRevenueSummary(revenueInput)
+
+assert.deepEqual(summary.basis, {
+  kind: "SALE_PERIOD_AFTER_REFUNDS",
+  label: "Sale-period revenue after refunds",
+  description:
+    "Refunds are assigned back to the original payment date, so past periods can change. This is not cash collected, processor fees, or payout settlement.",
+})
+
+assert.equal(
+  standalonePaymentDate({
+    ...revenueInput.standalonePayments[0],
+    createdAt: new Date("2026-07-31T23:59:00.000Z"),
+    settledAt: new Date("2026-08-02T09:00:00.000Z"),
+  }).toISOString(),
+  "2026-08-02T09:00:00.000Z",
+  "delayed payment success must be bucketed by first confirmed settlement"
+)
+
+const julySaleCohortAfterAugustRefund = buildRevenueSummary({
+  bookings: [],
+  previousBookings: [],
+  monthlyBookings: [],
+  standalonePayments: [
+    {
+      id: "july-payment-refunded-in-august",
+      amount: 10_000,
+      currency: "usd",
+      status: "REFUNDED",
+      refundedAmount: 100,
+      refunds: [
+        { amountMinor: 10_000, status: "SUCCEEDED", bookingId: null },
+      ],
+      description: "July sale",
+      createdAt: new Date("2026-07-31T12:00:00.000Z"),
+      settledAt: new Date("2026-07-31T12:05:00.000Z"),
+    },
+  ],
+  previousStandalonePayments: [],
+  monthlyStandalonePayments: [],
+  displayCurrency: "usd",
+})
+assert.equal(
+  julySaleCohortAfterAugustRefund.total,
+  0,
+  "the main revenue report deliberately restates the original sale period after a later refund"
+)
+const augustSaleCohort = buildRevenueSummary({
+  bookings: [],
+  previousBookings: [],
+  monthlyBookings: [],
+  standalonePayments: [],
+  previousStandalonePayments: [],
+  monthlyStandalonePayments: [],
+  displayCurrency: "usd",
+})
+assert.equal(
+  augustSaleCohort.total,
+  0,
+  "the sale-cohort report does not relabel an August refund as negative August sales"
+)
+assert.equal(
+  standalonePaymentDate({
+    ...revenueInput.standalonePayments[0],
+    createdAt: new Date("2026-07-31T23:59:00.000Z"),
+    settledAt: null,
+  }).toISOString(),
+  "2026-07-31T23:59:00.000Z",
+  "legacy rows without settlement evidence retain an explicit creation-time fallback"
+)
+const reportQuerySource = readFileSync(
+  "src/lib/reporting/studio-report-base-query.ts",
+  "utf8"
+)
+assert.match(
+  reportQuerySource,
+  /settledAt: \{ gte: startDate, lt: endDate \}[\s\S]*settledAt: null[\s\S]*createdAt: \{ gte: startDate, lt: endDate \}/,
+  "the studio report must select delayed successes by settlement time with only an explicit legacy fallback"
+)
 
 assert.equal(summary.total, 85)
 assert.equal(summary.previousTotal, 12)

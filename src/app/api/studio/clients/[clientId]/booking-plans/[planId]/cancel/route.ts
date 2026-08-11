@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { cancelClientBookingPlan } from "@/lib/client-booking-plans"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { ProviderBookingPlanSubscriptionCancellationError } from "@/lib/payments/provider-booking-plan-subscription-cancellation"
 
 export async function POST(
   _request: Request,
@@ -69,6 +70,20 @@ export async function POST(
       accessUntil: result.accessUntil,
     })
   } catch (error) {
+    if (error instanceof ProviderBookingPlanSubscriptionCancellationError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+          manualReviewRequired:
+            error.code !== "PROVIDER_BOOKING_PLAN_NOT_FOUND",
+        },
+        {
+          status:
+            error.code === "PROVIDER_BOOKING_PLAN_NOT_FOUND" ? 404 : 409,
+        }
+      )
+    }
     console.error("Failed to cancel client booking plan:", error)
     return NextResponse.json({ error: "Failed to cancel plan" }, { status: 500 })
   }

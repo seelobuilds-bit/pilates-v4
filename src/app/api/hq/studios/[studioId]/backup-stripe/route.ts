@@ -467,33 +467,45 @@ export async function PATCH(
       return { kind: "UPDATED" as const, updatedStudio, retiredBackupPlans: 0 }
     }
 
-    // BACKUP is an emergency one-time charge rail. Retire only its plans when
-    // routing returns to PRIMARY so a later outage cannot wake an old backup
-    // payment method and double-charge the client.
-    const retired = await tx.clientBookingPlan.updateMany({
+    // BACKUP is an emergency one-period rail. Stop every future backup charge,
+    // but do not cancel the paid entitlement or its remaining credits. An
+    // active membership becomes ending at its existing interval boundary;
+    // failed/manual-review plans retain their exact state for reconciliation.
+    const endingMemberships = await tx.clientBookingPlan.updateMany({
+      where: {
+        studioId: studio.id,
+        stripeProcessor: STRIPE_PROCESSOR_BACKUP,
+        kind: "MEMBERSHIP",
+        status: "active",
+      },
+      data: {
+        status: "ending",
+        autoRenew: false,
+        nextChargeAt: null,
+        billingFailureMessage:
+          "Temporary backup Stripe routing ended; renew on the studio's permanent processor before this paid period ends.",
+      },
+    })
+    const otherBackupPlans = await tx.clientBookingPlan.updateMany({
       where: {
         studioId: studio.id,
         stripeProcessor: STRIPE_PROCESSOR_BACKUP,
         kind: { in: ["PACK", "MEMBERSHIP"] },
-        OR: [
-          { autoRenew: true },
-          { nextChargeAt: { not: null } },
-          { status: { in: ["active", "pending_payment", "ending", "billing"] } },
-        ],
+        NOT: { kind: "MEMBERSHIP", status: "active" },
+        OR: [{ autoRenew: true }, { nextChargeAt: { not: null } }],
       },
       data: {
-        status: "cancelled",
         autoRenew: false,
         nextChargeAt: null,
-        cancelledAt: new Date(),
         billingFailureMessage:
-          "Temporary backup Stripe routing ended; automatic backup rebilling was retired.",
+          "Temporary backup Stripe routing ended; automatic backup rebilling was retired without changing paid credits.",
       },
     })
     return {
       kind: "UPDATED" as const,
       updatedStudio,
-      retiredBackupPlans: retired.count,
+      retiredBackupPlans:
+        endingMemberships.count + otherBackupPlans.count,
     }
   })
 

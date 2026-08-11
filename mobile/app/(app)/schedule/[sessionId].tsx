@@ -4,6 +4,12 @@ import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View 
 import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { mobileConfig } from "@/src/lib/config"
+import {
+  clearMobileBookingPaymentAttemptId,
+  completeMobileBookingCheckout,
+  getMobileBookingPaymentAttemptId,
+  requireSecureMobileWebCheckoutUrl,
+} from "@/src/lib/provider-checkout"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import type { MobileScheduleDetailResponse } from "@/src/types/mobile"
 
@@ -119,7 +125,7 @@ export default function ScheduleSessionDetailScreen() {
     setError(null)
     setNotice(null)
     try {
-      if (data.canCheckoutOnWeb && !data.canBook) {
+      if (data.canCheckoutOnWeb && !data.canBook && !data.canCheckoutInApp) {
         if (!resolvedSubdomain) {
           setError("Studio subdomain is missing for web checkout")
           return
@@ -128,10 +134,40 @@ export default function ScheduleSessionDetailScreen() {
         const url = `${base}/${resolvedSubdomain}/book?source=mobile&classSessionId=${encodeURIComponent(data.session.id)}`
         await Linking.openURL(url)
       } else {
-        await mobileApi.bookClass(token, data.session.id, {
-          useCredit: data.session.classType.price > 0,
+        const paymentAttemptId =
+          await getMobileBookingPaymentAttemptId(data.session.id)
+        const result = await mobileApi.bookClass(token, data.session.id, {
+          useCredit:
+            data.session.classType.price > 0 &&
+            data.canBook === true &&
+            data.canCheckoutOnWeb !== true,
           futureMembershipPlanId: data.futureMembershipPlanId || null,
+          requireProviderCheckout: data.canCheckoutInApp === true,
+          paymentAttemptId,
         })
+        if (result.requiresWebCheckout) {
+          const checkoutUrl = requireSecureMobileWebCheckoutUrl(result.checkoutUrl)
+          await clearMobileBookingPaymentAttemptId(data.session.id)
+          await Linking.openURL(checkoutUrl)
+          setNotice(
+            result.message ||
+              "Finish checkout and accept the recurring payment terms in the secure web flow."
+          )
+          return
+        }
+        if (result.requiresProviderCheckout) {
+          await completeMobileBookingCheckout({
+            token,
+            classSessionId: data.session.id,
+            response: result,
+          })
+          setNotice("Payment confirmed and booking completed.")
+        } else if (result.success) {
+          await clearMobileBookingPaymentAttemptId(data.session.id)
+          setNotice("Booking completed.")
+        } else {
+          throw new Error(result.message || "The booking was not completed.")
+        }
         await loadDetail(true)
       }
     } catch (err) {
@@ -142,6 +178,7 @@ export default function ScheduleSessionDetailScreen() {
     }
   }, [
     data?.canBook,
+    data?.canCheckoutInApp,
     data?.canCheckoutOnWeb,
     data?.futureMembershipPlanId,
     data?.session?.classType.price,

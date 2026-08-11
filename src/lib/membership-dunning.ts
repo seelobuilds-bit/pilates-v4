@@ -28,6 +28,23 @@ const BLOCKED_DECLINE_CODES = new Set([
   "revocation_of_authorization",
   "revocation_of_all_authorizations",
   "stop_payment_order",
+  // Revolut/Square/Mollie equivalents of the same blocked card states.
+  "pick_up_card",
+  "capture_card",
+  "possible_fraud",
+  "high_risk",
+  // Account/request failures are definitely not charges, but retrying every
+  // member will not repair a disconnected or misconfigured studio account.
+  "provider_request_rejected",
+  "authentication_failure",
+  "not_authorized",
+  "unauthorized",
+  "forbidden",
+  "invalid_request",
+  "unprocessable_entity",
+  "card_processing_not_enabled",
+  "merchant_profile_restricted",
+  "invalid_location",
   // Stripe documents this risk level as a blocked payment that should not be
   // retried without a studio review, even when no decline_code is present.
   "highest_risk_level",
@@ -52,6 +69,29 @@ const PERMANENT_DECLINE_CODES = new Set([
   // Stripe documents transaction_not_allowed as a hard decline. Treating it
   // as permanent is safer than the source specification's soft-retry mapping.
   "transaction_not_allowed",
+  "transaction_not_allowed_for_cardholder",
+  "card_expired",
+  "invalid_card_number",
+  "invalid_card_holder_name",
+  "invalid_card_type",
+  "inactive_card",
+  "authentication_failed",
+  "card_declined_verification_required",
+  "card_not_supported",
+  "cvv_failure",
+  "expiration_failure",
+  "invalid_card",
+  "invalid_card_data",
+  "invalid_expiration",
+  "invalid_expiration_date",
+  "invalid_expiration_year",
+  "pan_failure",
+  "invalid_mandate",
+  "mandate_invalid",
+  "mandate_revoked",
+  "payer_action_required",
+  "three_d_secure_authentication_failed",
+  "payment_source_info_cannot_be_verified",
 ])
 
 const SOFT_DECLINE_CODES = new Set([
@@ -65,6 +105,14 @@ const SOFT_DECLINE_CODES = new Set([
   "reenter_transaction",
   "service_not_allowed",
   "card_velocity_exceeded",
+  "do_not_honour",
+  "refused_by_issuer",
+  "card_declined",
+  "technical_error",
+  "temporary_error",
+  "transaction_limit",
+  "payment_denied",
+  "instrument_declined",
 ])
 
 function normalizeProviderValue(value: string | null | undefined) {
@@ -108,8 +156,12 @@ export function classifyMembershipPaymentFailure(input: {
   }
 
   if (providerCode && PERMANENT_DECLINE_CODES.has(providerCode)) {
-    const authenticationFailure =
-      providerCode === "authentication_required" || providerCode === "authentication_not_handled"
+    const authenticationFailure = new Set([
+      "authentication_required",
+      "authentication_not_handled",
+      "payer_action_required",
+      "three_d_secure_authentication_failed",
+    ]).has(providerCode)
     return {
       bucket: "PERMANENT",
       declineCode,
@@ -122,7 +174,7 @@ export function classifyMembershipPaymentFailure(input: {
 
   const unrecognizedCode = Boolean(providerCode && !SOFT_DECLINE_CODES.has(providerCode))
   if (unrecognizedCode) {
-    input.warn?.("Unrecognized Stripe membership decline code; defaulting to a limited soft retry.", {
+    input.warn?.("Unrecognized membership payment decline code; defaulting to a limited soft retry.", {
       declineCode,
       errorCode,
       outcomeType,

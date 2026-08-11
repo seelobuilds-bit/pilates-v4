@@ -13,6 +13,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
 import { ClientStorePurchasePanel } from "@/components/clients/client-store-purchase-panel"
 import { ClientFormsPanel } from "@/components/clients/client-forms-panel"
@@ -48,6 +56,7 @@ import {
   X,
   KeyRound,
   Copy,
+  Pencil,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -244,6 +253,19 @@ interface PaymentSummary {
   stripeChargeId: string | null
   stripeProcessor: string
   stripeConnectedAccountId: string | null
+  provider: string | null
+  providerSessionId: string | null
+  providerTransactionId: string | null
+  providerChargeId: string | null
+  providerAccount: {
+    id: string
+    label: string
+    provider: string
+  } | null
+  providerLocation: {
+    id: string
+    name: string
+  } | null
   initiatedByUser: {
     firstName: string
     lastName: string
@@ -377,8 +399,13 @@ export default function ClientDetailPage({
   const [showAllPayments, setShowAllPayments] = useState(false)
   const [paymentProviderStates, setPaymentProviderStates] = useState<Record<string, PaymentProviderState>>({})
   const [refundingPaymentId, setRefundingPaymentId] = useState<string | null>(null)
+  const [refundConfirmationPayment, setRefundConfirmationPayment] = useState<PaymentSummary | null>(null)
   const [paymentActionFeedback, setPaymentActionFeedback] = useState<Record<string, { type: "success" | "error"; text: string }>>({})
   const [cancellingPlanId, setCancellingPlanId] = useState<string | null>(null)
+  const [editingContact, setEditingContact] = useState(false)
+  const [contactDraft, setContactDraft] = useState({ firstName: "", lastName: "", email: "", phone: "" })
+  const [savingContact, setSavingContact] = useState(false)
+  const [contactError, setContactError] = useState<string | null>(null)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
   const [creditAdjustmentType, setCreditAdjustmentType] = useState<CreditAdjustmentType>("GENERAL")
@@ -430,7 +457,9 @@ export default function ClientDetailPage({
       }
 
       const [res, moduleRes] = await Promise.all([
-        fetch(`/api/demo/clients/${resolvedParams.clientId}?${params.toString()}`),
+        fetch(`/api/demo/clients/${resolvedParams.clientId}?${params.toString()}`, {
+          cache: "no-store",
+        }),
         fetch("/api/demo/module-access"),
       ])
 
@@ -505,7 +534,14 @@ export default function ClientDetailPage({
 
   useEffect(() => {
     const candidates = (commerce?.payments || [])
-      .filter((payment) => payment.status === "PENDING" && Boolean(payment.stripePaymentIntentId))
+      .filter(
+        (payment) =>
+          (["PENDING", "SUCCEEDED"].includes(payment.status) &&
+            Boolean(payment.stripePaymentIntentId)) ||
+          (payment.status === "SUCCEEDED" &&
+            Boolean(payment.provider) &&
+            Boolean(payment.providerTransactionId))
+      )
       .slice(0, 10)
     if (candidates.length === 0) {
       setPaymentProviderStates({})
@@ -522,7 +558,7 @@ export default function ClientDetailPage({
           )
           const data = await response.json()
           if (!response.ok) {
-            throw new Error(data.error || "Stripe status could not be verified")
+            throw new Error(data.error || "Processor status could not be verified")
           }
           return [payment.id, data as PaymentProviderState] as const
         } catch (error) {
@@ -537,7 +573,7 @@ export default function ClientDetailPage({
               currency: payment.currency,
               refundEligible: false,
               refundBlockedReason: null,
-              error: error instanceof Error ? error.message : "Stripe status could not be verified",
+              error: error instanceof Error ? error.message : "Processor status could not be verified",
             } satisfies PaymentProviderState,
           ] as const
         }
@@ -558,9 +594,10 @@ export default function ClientDetailPage({
       toMajorCurrencyAmount(payment.amount, payment.currency || currency),
       payment.currency || currency
     )
-    if (!confirm(
-      `Refund ${formattedAmount} to ${client.firstName} ${client.lastName}? This sends the full payment back through Stripe and cannot be undone. Only continue for the duplicate charge you intend to return.`
-    )) return
+    const processorLabel = payment.providerAccount?.label || payment.provider || "the original processor"
+    const isProviderNeutral = Boolean(payment.provider && payment.providerTransactionId)
+    const isSettledStripe =
+      payment.status === "SUCCEEDED" && Boolean(payment.stripePaymentIntentId)
 
     setRefundingPaymentId(payment.id)
     setPaymentActionFeedback((current) => {
@@ -574,7 +611,13 @@ export default function ClientDetailPage({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ confirmation: "REFUND_FULL_UNSETTLED_PAYMENT" }),
+          body: JSON.stringify({
+            confirmation: isProviderNeutral
+              ? "REFUND_FULL_PROVIDER_PAYMENT"
+              : isSettledStripe
+                ? "REFUND_FULL_STRIPE_PAYMENT"
+              : "REFUND_FULL_UNSETTLED_PAYMENT",
+          }),
         }
       )
       const data = await response.json()
@@ -585,8 +628,8 @@ export default function ClientDetailPage({
           type: "success",
           text:
             data.refundStatus === "SUCCEEDED"
-              ? `The ${formattedAmount} refund was confirmed by Stripe.`
-              : `Stripe is processing the ${formattedAmount} refund.`,
+              ? `The ${formattedAmount} refund was confirmed by ${processorLabel}.`
+              : `${processorLabel} is processing the ${formattedAmount} refund.`,
         },
       }))
       await fetchClient()
@@ -847,6 +890,69 @@ export default function ClientDetailPage({
       window.alert(creditError instanceof Error ? creditError.message : "Failed to update location credits")
     } finally {
       setUpdatingLocationCredits(false)
+    }
+  }
+
+  function startEditingContact() {
+    if (!client) return
+    setContactDraft({
+      firstName: client.firstName,
+      lastName: client.lastName,
+      email: client.email,
+      phone: client.phone || "",
+    })
+    setContactError(null)
+    setEditingContact(true)
+  }
+
+  function cancelEditingContact() {
+    setEditingContact(false)
+    setContactError(null)
+  }
+
+  async function saveContactDetails() {
+    if (!client) return
+
+    setSavingContact(true)
+    setContactError(null)
+    try {
+      const res = await fetch(`/api/demo/clients/${resolvedParams.clientId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: contactDraft.firstName,
+          lastName: contactDraft.lastName,
+          email: contactDraft.email,
+          phone: contactDraft.phone,
+        }),
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to update contact details")
+      }
+
+      setClient((prev) =>
+        prev
+          ? {
+              ...prev,
+              firstName: data.firstName,
+              lastName: data.lastName,
+              email: data.email,
+              phone: data.phone,
+              marketingSmsOptIn: data.marketingSmsOptIn,
+            }
+          : prev
+      )
+      setEditingContact(false)
+    } catch (contactUpdateError) {
+      setContactError(
+        contactUpdateError instanceof Error
+          ? contactUpdateError.message
+          : "Failed to update contact details"
+      )
+    } finally {
+      setSavingContact(false)
     }
   }
 
@@ -2323,6 +2429,11 @@ export default function ClientDetailPage({
                                     By {payment.initiatedByUser.firstName} {payment.initiatedByUser.lastName}
                                   </Badge>
                                 )}
+                                {payment.provider ? (
+                                  <Badge variant="outline" className="bg-gray-50 text-gray-600">
+                                    {payment.providerAccount?.label || payment.provider.replaceAll("_", " ")}
+                                  </Badge>
+                                ) : null}
                               </div>
                             </div>
                             <div className="text-right">
@@ -2358,12 +2469,14 @@ export default function ClientDetailPage({
                           ) : null}
                           {payment.receiptUrl || stripeDashboardUrl || providerState?.refundEligible ? (
                             <div className="mt-3 flex flex-wrap gap-2">
-                              <Button asChild variant="outline" size="sm" className="h-8 bg-white text-xs">
-                                <a href={payment.receiptUrl || stripeDashboardUrl || "#"} target="_blank" rel="noopener noreferrer">
-                                  <ExternalLink className="mr-2 h-3.5 w-3.5" />
-                                  {payment.receiptUrl ? "View receipt" : "Review in Stripe"}
-                                </a>
-                              </Button>
+                              {payment.receiptUrl || stripeDashboardUrl ? (
+                                <Button asChild variant="outline" size="sm" className="h-8 bg-white text-xs">
+                                  <a href={payment.receiptUrl || stripeDashboardUrl!} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink className="mr-2 h-3.5 w-3.5" />
+                                    {payment.receiptUrl ? "View receipt" : "Review in Stripe"}
+                                  </a>
+                                </Button>
+                              ) : null}
                               {payment.receiptUrl && stripeDashboardUrl ? (
                                 <Button asChild variant="ghost" size="sm" className="h-8 text-xs text-gray-600">
                                   <a href={stripeDashboardUrl} target="_blank" rel="noopener noreferrer">
@@ -2379,7 +2492,7 @@ export default function ClientDetailPage({
                                   size="sm"
                                   className="h-8 text-xs"
                                   disabled={refundingPaymentId === payment.id}
-                                  onClick={() => void refundUnsettledPayment(payment)}
+                                  onClick={() => setRefundConfirmationPayment(payment)}
                                 >
                                   {refundingPaymentId === payment.id ? (
                                     <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
@@ -2523,22 +2636,118 @@ export default function ClientDetailPage({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card className="border-0 shadow-sm">
               <CardContent className="p-6">
-                <h3 className="font-semibold text-gray-900 mb-4">Contact Information</h3>
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h3 className="font-semibold text-gray-900">Contact Information</h3>
+                  {!editingContact ? (
+                    <Button type="button" variant="outline" size="sm" onClick={startEditingContact}>
+                      <Pencil className="mr-2 h-4 w-4" />
+                      Edit
+                    </Button>
+                  ) : null}
+                </div>
                 <div className="space-y-4">
-                  <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                    <Mail className="h-5 w-5 text-gray-400" />
-                    <div>
-                      <p className="text-sm text-gray-500">Email</p>
-                      <p className="font-medium text-gray-900">{client.email}</p>
+                  {editingContact ? (
+                    <div className="space-y-4 rounded-lg bg-gray-50 p-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="client-first-name">First name</Label>
+                          <Input
+                            id="client-first-name"
+                            value={contactDraft.firstName}
+                            onChange={(event) =>
+                              setContactDraft((prev) => ({ ...prev, firstName: event.target.value }))
+                            }
+                            className="bg-white"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="client-last-name">Last name</Label>
+                          <Input
+                            id="client-last-name"
+                            value={contactDraft.lastName}
+                            onChange={(event) =>
+                              setContactDraft((prev) => ({ ...prev, lastName: event.target.value }))
+                            }
+                            className="bg-white"
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="client-email">Email</Label>
+                        <Input
+                          id="client-email"
+                          type="email"
+                          value={contactDraft.email}
+                          onChange={(event) =>
+                            setContactDraft((prev) => ({ ...prev, email: event.target.value }))
+                          }
+                          className="bg-white"
+                        />
+                        <p className="text-xs text-gray-500">
+                          This is the email the client signs in with. Changing it changes their login.
+                        </p>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="client-phone">Phone</Label>
+                        <Input
+                          id="client-phone"
+                          type="tel"
+                          value={contactDraft.phone}
+                          onChange={(event) =>
+                            setContactDraft((prev) => ({ ...prev, phone: event.target.value }))
+                          }
+                          placeholder="Not provided"
+                          className="bg-white"
+                        />
+                        {client.marketingSmsOptIn && !contactDraft.phone.trim() ? (
+                          <p className="text-xs text-amber-700">
+                            Removing the phone number will also turn off SMS marketing consent.
+                          </p>
+                        ) : null}
+                      </div>
+                      {contactError ? (
+                        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                          {contactError}
+                        </div>
+                      ) : null}
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Button
+                          type="button"
+                          onClick={() => void saveContactDetails()}
+                          disabled={savingContact}
+                        >
+                          {savingContact ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                          Save changes
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={cancelEditingContact}
+                          disabled={savingContact}
+                          className="bg-white"
+                        >
+                          Cancel
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                    <Phone className="h-5 w-5 text-gray-400" />
-                    <div>
-                      <p className="text-sm text-gray-500">Phone</p>
-                      <p className="font-medium text-gray-900">{client.phone || "Not provided"}</p>
-                    </div>
-                  </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                        <Mail className="h-5 w-5 text-gray-400" />
+                        <div>
+                          <p className="text-sm text-gray-500">Email</p>
+                          <p className="font-medium text-gray-900">{client.email}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                        <Phone className="h-5 w-5 text-gray-400" />
+                        <div>
+                          <p className="text-sm text-gray-500">Phone</p>
+                          <p className="font-medium text-gray-900">{client.phone || "Not provided"}</p>
+                        </div>
+                      </div>
+                    </>
+                  )}
                   <div className="space-y-3 rounded-lg bg-gray-50 p-3">
                     <div>
                       <p className="text-sm font-medium text-gray-900">Marketing consent</p>
@@ -2777,6 +2986,63 @@ export default function ClientDetailPage({
           </div>
         </TabsContent>
       </Tabs>
+      <Dialog
+        open={Boolean(refundConfirmationPayment)}
+        onOpenChange={(open) => {
+          if (!open && !refundingPaymentId) setRefundConfirmationPayment(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Refund full payment?</DialogTitle>
+            <DialogDescription>
+              {refundConfirmationPayment && client
+                ? refundConfirmationPayment.provider ||
+                  (refundConfirmationPayment.status === "SUCCEEDED" &&
+                    refundConfirmationPayment.stripePaymentIntentId)
+                  ? `This sends ${formatCurrency(
+                      toMajorCurrencyAmount(
+                        refundConfirmationPayment.amount,
+                        refundConfirmationPayment.currency || currency
+                      ),
+                      refundConfirmationPayment.currency || currency
+                    )} back to ${client.firstName} ${client.lastName} through ${
+                      refundConfirmationPayment.providerAccount?.label ||
+                      refundConfirmationPayment.provider ||
+                      "Stripe"
+                    }. It cancels the linked booking when applicable and revokes unused credits from this payment.`
+                  : `This sends the full payment back to ${client.firstName} ${client.lastName} through Stripe. Only continue for the duplicate unsettled charge you intend to return.`
+                : "Review this payment before continuing."}
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm font-medium text-red-700">
+            A confirmed refund cannot be undone.
+          </p>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={Boolean(refundingPaymentId)}
+              onClick={() => setRefundConfirmationPayment(null)}
+            >
+              Keep payment
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={!refundConfirmationPayment || Boolean(refundingPaymentId)}
+              onClick={() => {
+                const payment = refundConfirmationPayment
+                if (!payment) return
+                setRefundConfirmationPayment(null)
+                void refundUnsettledPayment(payment)
+              }}
+            >
+              Refund full amount
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

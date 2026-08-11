@@ -2,6 +2,7 @@ import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { privateJson } from "@/lib/private-api-response"
+import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
 
 export async function GET(
   request: NextRequest,
@@ -40,10 +41,7 @@ export async function GET(
     const subscriptions = await db.vaultSubscriber.findMany({
       where: {
         clientId: client.id,
-        OR: [
-          { status: "active" },
-          { status: "cancelled", currentPeriodEnd: { gt: now } },
-        ],
+        ...currentVaultSubscriptionAccessWhere(now),
       },
       include: {
         plan: true
@@ -56,7 +54,10 @@ export async function GET(
     // Get courses client is enrolled in directly
     const enrollments = await db.vaultEnrollment.findMany({
       where: {
-        clientId: client.id
+        clientId: client.id,
+        course: { studioId: client.studioId, pricingType: "FREE" },
+        status: { in: ["ACTIVE", "COMPLETED"] },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       include: {
         course: {
@@ -118,9 +119,6 @@ export async function GET(
     return privateJson({ error: "Failed to fetch courses" }, { status: 500 })
   }
 }
-
-
-
 
 
 

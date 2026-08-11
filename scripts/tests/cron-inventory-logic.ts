@@ -5,6 +5,14 @@ import path from "node:path"
 const repoRoot = process.cwd()
 const inventory = readFileSync(path.join(repoRoot, "docs/operational-cron-inventory.md"), "utf8")
 const rebillingSource = readFileSync(path.join(repoRoot, "src/lib/client-booking-plans.ts"), "utf8")
+const automationWorkerSource = readFileSync(
+  path.join(repoRoot, "src/app/api/internal/automations/run/route.ts"),
+  "utf8"
+)
+const providerWorkerSource = readFileSync(
+  path.join(repoRoot, "src/app/api/cron/provider-webhooks/route.ts"),
+  "utf8"
+)
 const envExample = readFileSync(path.join(repoRoot, ".env.example"), "utf8")
 const vercel = JSON.parse(readFileSync(path.join(repoRoot, "vercel.json"), "utf8")) as {
   crons?: Array<{ path: string; schedule: string }>
@@ -14,6 +22,7 @@ const expectedRoutes = [
   "/api/cron/automations",
   "/api/cron/campaigns",
   "/api/cron/leaderboards",
+  "/api/cron/provider-webhooks",
   "/api/cron/review-requests",
   "/api/cron/social-hooks",
   "/api/cron/social-trending-ingest",
@@ -40,12 +49,26 @@ assert.equal(
   "*/5 * * * *",
   "campaign cron should run frequently enough to recover due durable deliveries"
 )
+assert.equal(
+  scheduledRoutes.get("/api/cron/provider-webhooks"),
+  "*/5 * * * *",
+  "provider webhooks and outcome reconciliation must run frequently"
+)
 
 assert.match(inventory, /CRON_SECRET/, "cron inventory should document CRON_SECRET")
 assert.match(inventory, /AUTOMATION_WORKER_SECRET/, "cron inventory should document automation worker secret")
 assert.match(inventory, /INTERNAL_REBILLING_ENABLED/, "cron inventory should document the internal rebilling enable switch")
 assert.match(inventory, /INTERNAL_REBILLING_DISABLED_STUDIOS/, "cron inventory should document studio-level rebilling exclusions")
 assert.match(envExample, /INTERNAL_REBILLING_ENABLED="false"/, ".env.example should default internal rebilling to disabled")
+assert.match(
+  envExample,
+  /PAYMENT_PROVIDER_INFRASTRUCTURE_ENABLED="false"/,
+  ".env.example should default provider-table workers and webhook ingress to disabled"
+)
+for (const source of [automationWorkerSource, providerWorkerSource]) {
+  assert.match(source, /providerPaymentInfrastructureEnabled\(\)/)
+  assert.match(source, /PAYMENT_PROVIDER_INFRASTRUCTURE_DISABLED/)
+}
 assert.match(envExample, /INTERNAL_REBILLING_DISABLED_STUDIOS="reformed"/, ".env.example should keep Reformed excluded by default")
 assert.match(rebillingSource, /process\.env\.INTERNAL_REBILLING_ENABLED !== "true"/, "membership rebilling should be opt-in")
 assert.match(rebillingSource, /configured === undefined \? "reformed"/, "Reformed should be excluded by default when disabled-studios env is unset")

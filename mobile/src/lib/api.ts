@@ -32,7 +32,10 @@ import type {
   MobileMarketingCreateCampaignResponse,
   MobileMarketingAutomationStatusAction,
   MobileMarketingAutomationStatusActionResponse,
+  MobileBookClassResponse,
+  MobileProviderCheckoutCompletion,
   MobilePaymentsResponse,
+  MobileCreatePaymentResponse,
   MobilePaymentDetailResponse,
   MobilePushRegisterParams,
   MobilePushStatus,
@@ -486,6 +489,24 @@ export const mobileApi = {
     })
   },
 
+  createPayment(
+    token: string,
+    params: {
+      clientId: string
+      amount: number
+      locationId?: string | null
+      description?: string
+      mode: "CARD_ON_FILE" | "TAP_TO_PAY"
+      chargeAttemptId?: string
+    }
+  ) {
+    return request<MobileCreatePaymentResponse>("/api/mobile/payments", {
+      method: "POST",
+      token,
+      body: JSON.stringify(params),
+    })
+  },
+
   paymentDetail(token: string, paymentId: string) {
     return request<MobilePaymentDetailResponse>(`/api/mobile/payments/${paymentId}`, {
       method: "GET",
@@ -591,17 +612,38 @@ export const mobileApi = {
   bookClass(
     token: string,
     classSessionId: string,
-    options: { useCredit: boolean; futureMembershipPlanId?: string | null }
+    options: {
+      useCredit: boolean
+      futureMembershipPlanId?: string | null
+      paymentAttemptId?: string
+      requireProviderCheckout?: boolean
+    }
   ) {
-    return request<{ success: boolean; bookingId?: string; status?: string }>("/api/mobile/schedule/book", {
+    const paymentAttemptId =
+      options.paymentAttemptId ||
+      `mobile_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`
+    return request<MobileBookClassResponse>("/api/mobile/schedule/book", {
       method: "POST",
       token,
       body: JSON.stringify({
         classSessionId,
         useCredit: options.useCredit,
         futureMembershipPlanId: options.futureMembershipPlanId || null,
+        paymentAttemptId,
+        requireProviderCheckout: options.requireProviderCheckout === true,
       }),
     })
+  },
+
+  completeProviderBookingCheckout(token: string, checkoutId: string) {
+    return request<MobileProviderCheckoutCompletion>(
+      "/api/mobile/schedule/confirm-provider-checkout",
+      {
+        method: "POST",
+        token,
+        body: JSON.stringify({ checkoutId }),
+      }
+    )
   },
 
   cancelBooking(token: string, bookingId: string) {

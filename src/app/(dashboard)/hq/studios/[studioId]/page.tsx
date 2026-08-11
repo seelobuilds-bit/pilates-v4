@@ -739,8 +739,8 @@ export default function StudioDetailPage({
 
     const confirmed = window.confirm(
       enabled
-        ? `Enable emergency backup Stripe for ${studio.name}? New payment attempts will go to the standalone backup account and will not create Connect transfers.`
-        : `Disable emergency backup Stripe for ${studio.name}? New attempts will return to primary routing, but payment attempts already created on backup Stripe may still complete.`
+        ? `Enable emergency backup Stripe for ${studio.name}? New payment attempts will go to the standalone backup account and will not create Connect transfers. Existing automatic renewals will pause. Any membership bought on backup covers one period only and must be re-authorised on the permanent processor.`
+        : `Disable emergency backup Stripe for ${studio.name}? New attempts will return to normal routing, but payment attempts already created on backup Stripe may still complete. Paid backup credits stay in place and active backup memberships move to ending at their current period boundary.`
     )
     if (!confirmed) return
 
@@ -1090,7 +1090,7 @@ export default function StudioDetailPage({
                     </Badge>
                   </div>
                   <CardDescription className="mt-2">
-                    Routes new payment attempts for this studio through the standalone backup account. Existing payments, refunds, and webhooks stay with the account that created them.
+                    Routes new payment attempts for this studio through the standalone backup account. Existing payments, refunds, and webhooks stay with the account that created them. Automatic renewals pause; backup memberships cover one paid period only.
                   </CardDescription>
                 </div>
                 <Switch
@@ -1150,7 +1150,7 @@ export default function StudioDetailPage({
                     </div>
                   )}
                   <p className="text-gray-600">
-                    Backup receipts remain in the standalone account for manual studio settlement. Turning this off affects only new attempts.
+                    Backup receipts remain in the standalone account for manual studio settlement. Turning this off preserves paid credits and the current membership period, but customers still need a new recurring method on the permanent processor.
                   </p>
                 </>
               ) : (

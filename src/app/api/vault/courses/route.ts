@@ -44,6 +44,23 @@ export async function GET(request: NextRequest) {
       where.studioId = scopedStudioId
     }
 
+    if (
+      scopedStudioId &&
+      !myEnrolled &&
+      session?.user?.role === "TEACHER" &&
+      session.user.teacherId
+    ) {
+      where.AND = [
+        {
+          OR: [
+            { audience: { in: ["TEACHERS", "ALL"] } },
+            { creatorId: session.user.teacherId },
+            { instructors: { some: { teacherId: session.user.teacherId } } },
+          ],
+        },
+      ]
+    }
+
     // If teacher viewing their created courses
     if (myCreated === "true" && session?.user?.teacherId) {
       where.creatorId = session.user.teacherId
@@ -244,7 +261,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create course" }, { status: 500 })
   }
 }
-
 
 
 

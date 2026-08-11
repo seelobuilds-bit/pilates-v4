@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import {
+  applyClientBookingEligibility,
   calculateBookingFlowPrice,
   isBookingTypeAllowed,
   parseStudioBookingFlowConfig,
@@ -230,6 +231,20 @@ assert.equal(calculateBookingFlowPrice({
   offerId: "intro-4",
 }), 49)
 assert.equal(isBookingTypeAllowed(introFlow.normal, "intro"), true)
+
+const returningClientFlow = applyClientBookingEligibility(introFlow.normal, {
+  introEligible: false,
+})
+assert.deepEqual(returningClientFlow.enabledModes, ["single"])
+assert.equal(returningClientFlow.introOffers.length, 0)
+assert.deepEqual(returningClientFlow.defaultSelection, {
+  mode: "single",
+  offerId: returningClientFlow.singleOffers[0].id,
+})
+assert.equal(
+  applyClientBookingEligibility(introFlow.normal, { introEligible: true }),
+  introFlow.normal,
+)
 
 const multiCurrencyIntroFlow = parseStudioBookingFlowConfig({
   normal: {

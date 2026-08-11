@@ -56,6 +56,17 @@ export async function GET(
         collectionMethod: true,
         cardPresent: true,
         mobileTapToPayReference: true,
+        provider: true,
+        providerSessionId: true,
+        providerTransactionId: true,
+        providerChargeId: true,
+        providerAccount: {
+          select: {
+            id: true,
+            label: true,
+            provider: true,
+          },
+        },
         stripePaymentIntentId: true,
         stripeChargeId: true,
         stripeRefundId: true,
@@ -120,6 +131,14 @@ export async function GET(
         collectionMethod: payment.collectionMethod,
         cardPresent: payment.cardPresent,
         mobileTapToPayReference: payment.mobileTapToPayReference,
+        provider:
+          payment.provider ||
+          (payment.providerAccount ? payment.providerAccount.provider : null) ||
+          null,
+        providerAccount: payment.providerAccount,
+        providerSessionId: payment.providerSessionId,
+        providerTransactionId: payment.providerTransactionId,
+        providerChargeId: payment.providerChargeId,
         stripePaymentIntentId: payment.stripePaymentIntentId,
         stripeChargeId: payment.stripeChargeId,
         stripeRefundId: payment.stripeRefundId,

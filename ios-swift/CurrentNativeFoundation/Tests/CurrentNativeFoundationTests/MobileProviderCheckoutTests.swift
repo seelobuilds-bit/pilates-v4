@@ -1,0 +1,417 @@
+import Foundation
+import XCTest
+@testable import CurrentNativeFoundation
+
+final class MobileProviderCheckoutTests: XCTestCase {
+    override func tearDown() {
+        StubURLProtocol.requestHandler = nil
+        super.tearDown()
+    }
+
+    func testProviderEnvelopeDecodesWithoutAProviderSpecificClientRelease() throws {
+        let checkout = try JSONDecoder().decode(
+            MobileProviderCheckoutEnvelope.self,
+            from: Data(
+                Self.checkoutJSON(
+                    provider: "A_FUTURE_HOSTED_PROVIDER",
+                    status: "REQUIRES_ACTION",
+                    url: "https://pay.example.test/session/checkout_123"
+                ).utf8
+            )
+        )
+
+        XCTAssertEqual(checkout.provider, "A_FUTURE_HOSTED_PROVIDER")
+        XCTAssertEqual(
+            try checkout.validatedHostedURLForBooking()?.absoluteString,
+            "https://pay.example.test/session/checkout_123"
+        )
+
+        let insecure = try JSONDecoder().decode(
+            MobileProviderCheckoutEnvelope.self,
+            from: Data(
+                Self.checkoutJSON(
+                    provider: "STRIPE",
+                    status: "REQUIRES_ACTION",
+                    url: "http://pay.example.test/session/checkout_123"
+                ).utf8
+            )
+        )
+        XCTAssertThrowsError(try insecure.validatedHostedURLForBooking()) { error in
+            XCTAssertEqual(error as? MobileCheckoutValidationError, .insecureURL)
+        }
+    }
+
+    @MainActor
+    func testAttemptStoreKeepsOneAttemptUntilExplicitlyCleared() {
+        let (defaults, suiteName) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = MobileBookingAttemptStore(defaults: defaults)
+
+        let first = store.attemptID(for: "class_123")
+        XCTAssertEqual(store.attemptID(for: "class_123"), first)
+        XCTAssertTrue(first.hasPrefix("mobile_"))
+
+        store.clearAttemptID(for: "class_123")
+        XCTAssertNotEqual(store.attemptID(for: "class_123"), first)
+    }
+
+    func testFeatureClientSendsStableAttemptAndProviderRequirement() async throws {
+        var capturedBookingBody: [String: Any]?
+        var capturedConfirmationBody: [String: Any]?
+        StubURLProtocol.requestHandler = { request in
+            let path = request.url?.path
+            if path == "/api/mobile/schedule/book" {
+                capturedBookingBody = try JSONSerialization.jsonObject(
+                    with: Self.bodyData(for: request)
+                ) as? [String: Any]
+                return Self.response(
+                    for: request,
+                    json: """
+                    {
+                      "success": false,
+                      "requiresProviderCheckout": true,
+                      "checkout": \(Self.checkoutJSON(provider: "MOLLIE", status: "REQUIRES_ACTION", url: "https://pay.example.test/checkout"))
+                    }
+                    """
+                )
+            }
+            capturedConfirmationBody = try JSONSerialization.jsonObject(
+                with: Self.bodyData(for: request)
+            ) as? [String: Any]
+            return Self.response(
+                for: request,
+                json: """
+                {
+                  "success": false,
+                  "status": "PROCESSING",
+                  "paymentId": "payment_123"
+                }
+                """
+            )
+        }
+
+        let client = makeClient()
+        let result = try await client.bookClass(
+            baseURL: URL(string: "https://api.example.test")!,
+            bearerToken: "token",
+            classSessionId: "class_123",
+            useCredit: false,
+            futureMembershipPlanId: nil,
+            paymentAttemptId: "mobile_stable_attempt_123",
+            requireProviderCheckout: true
+        )
+        XCTAssertEqual(result.checkout?.provider, "MOLLIE")
+        XCTAssertEqual(capturedBookingBody?["paymentAttemptId"] as? String, "mobile_stable_attempt_123")
+        XCTAssertEqual(capturedBookingBody?["requireProviderCheckout"] as? Bool, true)
+
+        let completion = try await client.confirmProviderCheckout(
+            baseURL: URL(string: "https://api.example.test")!,
+            bearerToken: "token",
+            checkoutId: "checkout_123"
+        )
+        XCTAssertEqual(completion.status, "PROCESSING")
+        XCTAssertEqual(capturedConfirmationBody?["checkoutId"] as? String, "checkout_123")
+    }
+
+    @MainActor
+    func testManualReviewRetainsAttemptAndDoesNotReportBookingSuccess() async {
+        let (defaults, suiteName) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let attemptStore = MobileBookingAttemptStore(defaults: defaults)
+        let stableAttempt = attemptStore.attemptID(for: "class_123")
+
+        StubURLProtocol.requestHandler = { request in
+            if request.url?.path == "/api/mobile/schedule/book" {
+                return Self.response(
+                    for: request,
+                    json: """
+                    {
+                      "success": false,
+                      "requiresProviderCheckout": true,
+                      "checkout": \(Self.checkoutJSON(provider: "ADYEN", status: "REQUIRES_ACTION", url: "https://pay.example.test/checkout"))
+                    }
+                    """
+                )
+            }
+            return Self.response(
+                for: request,
+                json: """
+                {
+                  "success": false,
+                  "status": "MANUAL_REVIEW",
+                  "paymentId": "payment_123",
+                  "message": "Payment needs review. Do not try to pay again."
+                }
+                """
+            )
+        }
+
+        let store = ClientBookingsStore(
+            baseURL: URL(string: "https://api.example.test")!,
+            token: "token",
+            client: makeClient(),
+            attemptStore: attemptStore,
+            providerPollAttempts: 1,
+            providerPollDelay: {}
+        )
+
+        let booked = await store.book(
+            classSessionId: "class_123",
+            useCredit: false,
+            futureMembershipPlanId: nil,
+            requireProviderCheckout: true
+        )
+        XCTAssertFalse(booked)
+        XCTAssertNotNil(store.pendingProviderCheckout)
+
+        let confirmed = await store.confirmProviderCheckout(classSessionId: "class_123")
+        XCTAssertFalse(confirmed)
+        XCTAssertNil(store.pendingProviderCheckout)
+        XCTAssertTrue(store.errorMessage?.contains("Do not try to pay again") == true)
+        XCTAssertEqual(attemptStore.attemptID(for: "class_123"), stableAttempt)
+    }
+
+    @MainActor
+    func testTerminalFailureClearsAttemptBeforeAnyStalePresentationIsUsed() async {
+        let (defaults, suiteName) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let attemptStore = MobileBookingAttemptStore(defaults: defaults)
+        let failedAttempt = attemptStore.attemptID(for: "class_failed")
+        StubURLProtocol.requestHandler = { request in
+            Self.response(
+                for: request,
+                json: """
+                {
+                  "success": false,
+                  "requiresProviderCheckout": true,
+                  "message": "Payment was not completed.",
+                  "checkout": \(Self.checkoutJSON(provider: "MOLLIE", status: "FAILED", url: "http://stale.example.test/checkout"))
+                }
+                """
+            )
+        }
+        let store = ClientBookingsStore(
+            baseURL: URL(string: "https://api.example.test")!,
+            token: "token",
+            client: makeClient(),
+            attemptStore: attemptStore,
+            providerPollAttempts: 1,
+            providerPollDelay: {}
+        )
+
+        let booked = await store.book(
+            classSessionId: "class_failed",
+            useCredit: false,
+            futureMembershipPlanId: nil,
+            requireProviderCheckout: true
+        )
+
+        XCTAssertFalse(booked)
+        XCTAssertEqual(store.errorMessage, "Payment was not completed.")
+        XCTAssertNotEqual(attemptStore.attemptID(for: "class_failed"), failedAttempt)
+    }
+
+    @MainActor
+    func testRecurringWebHandoffIsSecureAndNeverReportsACompletedBooking() async {
+        let (defaults, suiteName) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let attemptStore = MobileBookingAttemptStore(defaults: defaults)
+        let originalAttempt = attemptStore.attemptID(for: "class_recurring")
+        StubURLProtocol.requestHandler = { request in
+            Self.response(
+                for: request,
+                json: """
+                {
+                  "success": false,
+                  "requiresWebCheckout": true,
+                  "checkoutUrl": "https://current.example.test/studio/book?source=mobile&recurringConsent=required",
+                  "message": "Review recurring terms."
+                }
+                """
+            )
+        }
+        let store = ClientBookingsStore(
+            baseURL: URL(string: "https://api.example.test")!,
+            token: "token",
+            client: makeClient(),
+            attemptStore: attemptStore,
+            providerPollAttempts: 1,
+            providerPollDelay: {}
+        )
+
+        let booked = await store.book(
+            classSessionId: "class_recurring",
+            useCredit: false,
+            futureMembershipPlanId: nil,
+            requireProviderCheckout: true
+        )
+
+        XCTAssertFalse(booked)
+        XCTAssertEqual(store.pendingWebCheckoutURL?.scheme, "https")
+        XCTAssertNil(store.pendingProviderCheckout)
+        XCTAssertNil(store.pendingPaymentSheet)
+        XCTAssertNotEqual(attemptStore.attemptID(for: "class_recurring"), originalAttempt)
+    }
+
+    @MainActor
+    func testProcessingCheckoutPollsToSuccessBeforeClearingAttempt() async {
+        let (defaults, suiteName) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let attemptStore = MobileBookingAttemptStore(defaults: defaults)
+        let originalAttempt = attemptStore.attemptID(for: "class_processing")
+        var confirmationCount = 0
+        StubURLProtocol.requestHandler = { request in
+            switch request.url?.path {
+            case "/api/mobile/schedule/book":
+                return Self.response(
+                    for: request,
+                    json: """
+                    {
+                      "success": false,
+                      "requiresProviderCheckout": true,
+                      "checkout": \(Self.checkoutJSON(provider: "SQUARE", status: "PROCESSING", url: "https://pay.example.test/checkout"))
+                    }
+                    """
+                )
+            case "/api/mobile/schedule/confirm-provider-checkout":
+                confirmationCount += 1
+                return Self.response(
+                    for: request,
+                    json: confirmationCount == 1
+                        ? """
+                          { "success": false, "status": "PROCESSING", "paymentId": "payment_123" }
+                          """
+                        : """
+                          { "success": true, "status": "SUCCEEDED", "paymentId": "payment_123", "bookingId": "booking_123" }
+                          """
+                )
+            default:
+                return Self.response(for: request, json: Self.emptyScheduleJSON)
+            }
+        }
+        let store = ClientBookingsStore(
+            baseURL: URL(string: "https://api.example.test")!,
+            token: "token",
+            client: makeClient(),
+            attemptStore: attemptStore,
+            providerPollAttempts: 2,
+            providerPollDelay: {}
+        )
+
+        let booked = await store.book(
+            classSessionId: "class_processing",
+            useCredit: false,
+            futureMembershipPlanId: nil,
+            requireProviderCheckout: true
+        )
+
+        XCTAssertTrue(booked)
+        XCTAssertEqual(confirmationCount, 2)
+        XCTAssertNil(store.pendingProviderCheckout)
+        XCTAssertNil(store.errorMessage)
+        XCTAssertNotEqual(attemptStore.attemptID(for: "class_processing"), originalAttempt)
+    }
+
+    private func makeClient() -> NativeFeatureClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        return NativeFeatureClient(session: URLSession(configuration: configuration))
+    }
+
+    @MainActor
+    private func isolatedDefaults() -> (UserDefaults, String) {
+        let suiteName = "MobileProviderCheckoutTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        return (defaults, suiteName)
+    }
+
+    private static func response(for request: URLRequest, json: String) -> (HTTPURLResponse, Data) {
+        (
+            HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"]
+            )!,
+            Data(json.utf8)
+        )
+    }
+
+    private static let emptyScheduleJSON = """
+    {
+      "role": "CLIENT",
+      "studio": {
+        "id": "studio",
+        "name": "Studio",
+        "subdomain": "studio",
+        "primaryColor": "#111111",
+        "currency": "EUR"
+      },
+      "from": "2026-08-04T00:00:00.000Z",
+      "to": "2026-08-05T00:00:00.000Z",
+      "mode": "all",
+      "items": []
+    }
+    """
+
+    private static func bodyData(for request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1_024)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+
+    private static func checkoutJSON(provider: String, status: String, url: String) -> String {
+        """
+        {
+          "version": 1,
+          "checkoutId": "checkout_123",
+          "provider": "\(provider)",
+          "purpose": "BOOKING",
+          "status": "\(status)",
+          "amount": { "minor": 1800, "currency": "EUR" },
+          "presentation": {
+            "kind": "HOSTED_REDIRECT",
+            "url": "\(url)",
+            "expiresAt": null
+          },
+          "statusUrl": "/api/payments/provider-checkouts/checkout_123",
+          "completeUrl": "/api/payments/provider-checkouts/checkout_123/complete",
+          "cancelUrl": null
+        }
+        """
+    }
+}
+
+private final class StubURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.requestHandler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}

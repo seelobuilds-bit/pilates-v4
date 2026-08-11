@@ -59,10 +59,11 @@ const sources = [
 
 for (const entry of sources) {
   const source = readFileSync(path.join(process.cwd(), entry.path), "utf8")
+  const expectedConfirmations = entry.source === "account" ? 3 : 2
   assert.equal(
     source.match(/confirmParams:\s*\{\s*return_url:/g)?.length,
-    2,
-    `${entry.path} should provide a return URL to regular and express confirmation`
+    expectedConfirmations,
+    `${entry.path} should provide a return URL to every payment confirmation path`
   )
   assert.equal(
     source.match(new RegExp(`source: "${entry.source}"`, "g"))?.length,

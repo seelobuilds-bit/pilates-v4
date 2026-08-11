@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { cancelClientBookingPlan } from "@/lib/client-booking-plans"
 import { resolveMobileTokenContext } from "@/lib/mobile-auth-context"
+import { ProviderBookingPlanSubscriptionCancellationError } from "@/lib/payments/provider-booking-plan-subscription-cancellation"
 
 export async function POST(
   request: NextRequest,
@@ -33,6 +34,20 @@ export async function POST(
       accessUntil: result.accessUntil,
     })
   } catch (error) {
+    if (error instanceof ProviderBookingPlanSubscriptionCancellationError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+          manualReviewRequired:
+            error.code !== "PROVIDER_BOOKING_PLAN_NOT_FOUND",
+        },
+        {
+          status:
+            error.code === "PROVIDER_BOOKING_PLAN_NOT_FOUND" ? 404 : 409,
+        }
+      )
+    }
     console.error("Mobile client plan cancel error:", error)
     return NextResponse.json({ error: "Failed to cancel class plan" }, { status: 500 })
   }

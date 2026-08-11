@@ -9,8 +9,17 @@ import {
   getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntimeForRoute,
+  isBackupStripeRequestedForStudio,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
+import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import { resolvePaymentRouteFromDatabase } from "@/lib/payments/payment-routing-service"
+import {
+  providerRouteCutoverDecision,
+  ProviderRouteCutoverError,
+} from "@/lib/payments/provider-route-cutover"
+import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
+import { chargeProviderSavedPaymentMethod } from "@/lib/payments/provider-saved-method-charge-service"
 
 export async function GET(request: NextRequest) {
   const auth = await requireOwnerStudioAccess()
@@ -62,6 +71,8 @@ export async function POST(request: NextRequest) {
     const description = String(body?.description || "").trim() || null
     const amountMajor = Number(body?.amount || 0)
     const locationId = typeof body?.locationId === "string" && body.locationId.trim() ? body.locationId.trim() : null
+    const chargeAttemptId =
+      typeof body?.chargeAttemptId === "string" ? body.chargeAttemptId.trim() : ""
 
     if (!clientId) {
       return NextResponse.json({ error: "Client is required" }, { status: 400 })
@@ -127,6 +138,144 @@ export async function POST(request: NextRequest) {
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+
+    if (locationId) {
+      const location = await db.location.findFirst({
+        where: { id: locationId, studioId: studio.id, isActive: true },
+        select: { id: true },
+      })
+      if (!location) {
+        return NextResponse.json({ error: "Selected location is not available" }, { status: 400 })
+      }
+    }
+
+    const providerEnvironment = paymentProviderRuntimeEnvironment()
+    const configuredProviderRoutes = await db.paymentRoute.findMany({
+      where: {
+        studioId: studio.id,
+        locationId,
+        locationScopeKey: paymentLocationScopeKey(locationId),
+        environment: providerEnvironment,
+      },
+      select: { purpose: true, currency: true },
+    })
+    let providerDecision
+    try {
+      providerDecision = providerRouteCutoverDecision({
+        configuredRoutes: configuredProviderRoutes,
+        requiredPurpose: mode === "CARD_ON_FILE" ? "OFF_SESSION" : "CARD_PRESENT",
+        preferredCurrency: studio.stripeCurrency || "usd",
+        emergencyBackupRequested: isBackupStripeRequestedForStudio(studio),
+      })
+    } catch (error) {
+      if (error instanceof ProviderRouteCutoverError) {
+        return NextResponse.json(
+          { error: error.message, code: error.code },
+          { status: 409 }
+        )
+      }
+      throw error
+    }
+
+    if (providerDecision.useProviderLayer && mode === "TAP_TO_PAY") {
+      return NextResponse.json(
+        {
+          error:
+            "Card-present collection is configured for this location, but this server screen has no verified terminal handoff yet.",
+          code: "PROVIDER_CARD_PRESENT_HANDOFF_REQUIRED",
+        },
+        { status: 409 }
+      )
+    }
+
+    if (providerDecision.useProviderLayer) {
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(chargeAttemptId)) {
+        return NextResponse.json(
+          {
+            error: "Refresh the payment screen and try the charge again.",
+            code: "MANUAL_CHARGE_ATTEMPT_REQUIRED",
+          },
+          { status: 400 }
+        )
+      }
+      const currency = providerDecision.currency
+      const amount = toMinorCurrencyAmount(amountMajor, currency)
+      try {
+        const route = await resolvePaymentRouteFromDatabase({
+          studioId: studio.id,
+          locationId,
+          currency,
+          purpose: "OFF_SESSION",
+          environment: providerEnvironment,
+        })
+        const charged = await chargeProviderSavedPaymentMethod({
+          studioId: studio.id,
+          clientId: client.id,
+          initiatedByUserId: auth.userId,
+          locationId,
+          amountMinor: amount,
+          currency,
+          description:
+            description || `Studio charge for ${client.firstName} ${client.lastName}`.trim(),
+          origin: "INSTRUCTOR_CHARGE",
+          purpose: "MANUAL_CUSTOMER_ACTION",
+          operationKey: `dashboard-manual-charge:${studio.id}:${client.id}:${chargeAttemptId}`,
+          route,
+          metadata: { source: "provider_dashboard_manual_charge" },
+          requestFingerprintPayload: {
+            version: 1,
+            purpose: "MANUAL_CUSTOMER_ACTION",
+            studioId: studio.id,
+            clientId: client.id,
+            locationId,
+            amountMinor: amount,
+            currency,
+            description,
+            chargeAttemptId,
+          },
+          localMetadata: {
+            initiatedByUserId: auth.userId,
+          },
+        })
+        if (charged.status !== "SUCCEEDED") {
+          return NextResponse.json(
+            {
+              error:
+                charged.status === "OUTCOME_UNKNOWN"
+                  ? "The provider outcome is uncertain. Do not retry this charge until it is reconciled."
+                  : charged.status === "REQUIRES_ACTION"
+                    ? "The saved payment method requires customer action. No successful charge was recorded."
+                    : "The saved payment method was not charged.",
+              code: `PROVIDER_MANUAL_CHARGE_${charged.status}`,
+              paymentId: charged.payment.id,
+            },
+            { status: 409 }
+          )
+        }
+        return NextResponse.json({
+          ok: true,
+          payment: {
+            id: charged.payment.id,
+            amount: toMajorCurrencyAmount(charged.payment.amount, charged.payment.currency),
+            status: charged.payment.status,
+            origin: charged.payment.origin,
+            collectionMethod: charged.payment.collectionMethod,
+          },
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to charge saved payment method"
+        return NextResponse.json(
+          {
+            error: message,
+            code:
+              error && typeof error === "object" && "code" in error
+                ? String(error.code)
+                : "PROVIDER_MANUAL_CHARGE_FAILED",
+          },
+          { status: 409 }
+        )
+      }
     }
 
     const paymentRoute = resolveStripePaymentRoute(studio, {

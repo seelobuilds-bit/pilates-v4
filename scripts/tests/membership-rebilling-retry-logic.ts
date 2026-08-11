@@ -4,6 +4,11 @@ import { join } from "node:path"
 
 const root = process.cwd()
 const source = readFileSync(join(root, "src/lib/client-booking-plans.ts"), "utf8")
+assert.match(
+  source,
+  /providerBillingAgreements: \{ none: \{\} \}/,
+  "legacy Stripe rebilling must exclude every provider-neutral agreement"
+)
 const membershipSyncSource = readFileSync(
   join(root, "src/app/api/booking/[subdomain]/my-subscriptions/route.ts"),
   "utf8"
@@ -20,9 +25,34 @@ assert.match(source, /const MEMBERSHIP_REBILL_MAX_RETRIES = MEMBERSHIP_BILLING_M
 assert.match(source, /retryOffsetsDays: \[3, 5, 7\]/, "membership retries should run only on days 3, 5, and 7")
 assert.match(source, /status: "pending_payment"/, "failed renewals should move to pending_payment")
 assert.match(source, /status: "pending_payment"[\s\S]*resolveMembershipRetrySweep/, "pending_payment plans should be considered by the fixed-window retry sweep")
-assert.match(source, /failedBillingAt: \{ lte: now \}/, "imported pending-payment plans should be retried from their failed billing date")
+assert.doesNotMatch(source, /failedBillingAt: \{ lte: now \}/, "imported pending-payment plans without exact retry metadata must never be charged from a fallback date")
+assert.match(source, /assessLegacyMembershipRebillingSafety[\s\S]*LEGACY_MEMBERSHIP_REBILLING_QUARANTINE_MESSAGE/, "unsafe legacy backlog rows should be quarantined before charging")
 assert.match(source, /storedState[\s\S]*new Date\(storedState\.intervalStart\)/, "pending-payment retries should preserve the unpaid billing-period identity")
-assert.match(source, /status: "active", nextChargeAt: \{ lte: now \}/, "active memberships should only bill when their due timestamp has arrived")
+assert.match(
+  source,
+  /status: "active",[\s\S]{0,120}nextChargeAt: \{ gte: initialDueCutoff, lte: now \}/,
+  "active memberships should only bill inside the explicit cutover window, never as an unlimited arrears catch-up"
+)
+assert.match(
+  source,
+  /INTERNAL_REBILLING_ALLOWED_STUDIOS[\s\S]*studio_rebilling_not_allowlisted/,
+  "the master rebilling flag must still require an explicit studio allowlist"
+)
+assert.match(
+  source,
+  /const allowedStudioKeys[\s\S]*studio: \{[\s\S]*id: \{ in: allowedStudioKeys \}[\s\S]*subdomain: \{ in: allowedStudioKeys \}/,
+  "the worker query should be scoped to allow-listed studios so blocked rows cannot starve the rollout batch"
+)
+assert.match(
+  source,
+  /providerCallsStarted >= rebillingSafety\.maxProviderCallsPerRun/,
+  "each worker run should cap provider calls during rollout"
+)
+assert.match(
+  source,
+  /amountMinor > rebillingSafety\.maxAmountMinor[\s\S]*stopMembershipForConfigurationReview/,
+  "unexpectedly large renewals should stop for review before a provider call"
+)
 assert.match(source, /attemptNumber > MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS/, "no scheduler path should exceed four total attempts")
 assert.match(source, /membership_rebill_\$\{plan\.id\}_\$\{intervalStart\.getTime\(\)\}_attempt_\$\{attemptNumber\}/, "each retry should create a distinct payment attempt row")
 assert.match(source, /idempotencyKey: stripeIdempotencyKey/, "Stripe attempts should be idempotent per membership interval and attempt")
@@ -67,8 +97,8 @@ assert.match(
 )
 assert.match(
   source,
-  /async function stopRenewalPlanAfterUnsafePayment[\s\S]*status: input\.planKind === "MEMBERSHIP" \? "ending" : "cancelled"[\s\S]*autoRenew: false[\s\S]*nextChargeAt: null/,
-  "a refund conflict must stop future charges while preserving existing membership-period access"
+  /async function stopRenewalPlanAfterUnsafePayment[\s\S]*input\.planKind === "MEMBERSHIP"[\s\S]*status: "ending"[\s\S]*status: "manual_review"[\s\S]*autoRenew: false[\s\S]*nextChargeAt: null/,
+  "a refund conflict must stop future charges while preserving membership access and surfacing pack review state"
 )
 
 const packRenewalStart = source.indexOf(

@@ -20,13 +20,28 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "AUTOMATION_WORKER_SECRET is not configured" }, { status: 500 })
   }
 
+  const membershipPlanId =
+    request.nextUrl.searchParams.get("membershipPlanId")?.trim() || ""
+  if (membershipPlanId && !/^[a-z0-9]{10,64}$/.test(membershipPlanId)) {
+    return NextResponse.json(
+      { error: "membershipPlanId is invalid" },
+      { status: 400 }
+    )
+  }
+
   try {
     const origin = request.nextUrl.origin
     const response = await fetch(`${origin}/api/internal/automations/run`, {
       method: "POST",
       headers: {
         "x-automation-secret": workerSecret,
+        ...(membershipPlanId
+          ? { "content-type": "application/json" }
+          : {}),
       },
+      ...(membershipPlanId
+        ? { body: JSON.stringify({ membershipPlanId }) }
+        : {}),
       cache: "no-store",
     })
 

@@ -1,19 +1,4 @@
-import { DM_Sans, Instrument_Serif } from "next/font/google"
 import MarketingHomePage from "@/components/marketing/home-page"
-
-const dmSans = DM_Sans({
-  subsets: ["latin"],
-  weight: ["300", "400", "500"],
-  style: ["normal", "italic"],
-  variable: "--font-live-home-body",
-})
-
-const instrumentSerif = Instrument_Serif({
-  subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
-  variable: "--font-live-home-display",
-})
 
 type LiveHomePageProps = {
   heroVariant?: "default" | "preview"
@@ -21,7 +6,7 @@ type LiveHomePageProps = {
 
 export default function LiveHomePage({ heroVariant = "default" }: LiveHomePageProps) {
   return (
-    <div className={`${dmSans.variable} ${instrumentSerif.variable} live-home-shell`}>
+    <div className="live-home-shell">
       <style>{`
         html {
           overflow-y: auto !important;

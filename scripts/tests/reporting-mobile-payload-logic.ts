@@ -24,5 +24,11 @@ assert.equal(payload.range.start, "2026-02-03T00:00:00.000Z")
 assert.equal(payload.range.end, "2026-03-04T23:59:59.999Z")
 assert.equal(payload.role, "OWNER")
 assert.equal(payload.highlights[0].label, "Top")
+assert.deepEqual(payload.revenueBasis, {
+  kind: "SALE_PERIOD_AFTER_REFUNDS",
+  label: "Sale-period revenue after refunds",
+  description:
+    "Refunds are assigned back to the original payment date, so past periods can change. This is not cash collected, processor fees, or payout settlement.",
+})
 
 console.log("Reporting mobile payload logic passed")

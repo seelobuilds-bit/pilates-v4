@@ -79,6 +79,8 @@ jobs:
 
       - name: Typecheck
         timeout-minutes: 5
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm typecheck
 
       - name: Mobile typecheck
@@ -324,4 +326,5 @@ jobs:
         env:
           # Use direct DB for SSR/prerender during CI build to avoid pooler timeouts.
           DATABASE_URL: ${{ env.DIRECT_URL }}
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm build

@@ -6,6 +6,16 @@ import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 import { resolveFutureMembershipBookingReservation } from "@/lib/client-booking-plans"
+import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
+import {
+  listAvailablePaymentRoutes,
+  paymentLocationScopeKey,
+} from "@/lib/payments/payment-routing"
+import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
+import {
+  PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+  toPaymentRouteCandidate,
+} from "@/lib/payments/payment-routing-service"
 
 const ACTIVE_BOOKING_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
 
@@ -42,6 +52,7 @@ function resolveClientBookingAction(params: {
   clientCredits: number
   futureMembershipCreditAvailable: boolean
   futureMembershipPlanId: string | null
+  providerCheckoutConfigured: boolean
   hasActiveBooking: boolean
 }) {
   const isFreeClass = params.classPrice <= 0
@@ -61,6 +72,7 @@ function resolveClientBookingAction(params: {
         : null,
     canBook,
     canCheckoutOnWeb,
+    canCheckoutInApp: canCheckoutOnWeb && params.providerCheckoutConfigured,
     bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay by card" : canBook ? "Book now" : null,
     bookingActionDescription:
       canBook && isPaidClass
@@ -249,6 +261,22 @@ export async function GET(
       const classStartsInFuture = session.startTime > new Date()
       const hasActiveBooking =
         !!clientBooking && clientBooking.status !== "CANCELLED" && clientBooking.status !== "NO_SHOW"
+      const providerRoutes = await db.paymentRoute.findMany({
+          where: {
+            studioId: studio.id,
+            locationId: session.location.id,
+            locationScopeKey: paymentLocationScopeKey(session.location.id),
+            purpose: "ON_SESSION",
+            environment: paymentProviderRuntimeEnvironment(),
+          },
+          include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+        })
+      const providerCheckoutConfigured = Boolean(
+        isBackupStripeRequestedForStudio(studio) ||
+          listAvailablePaymentRoutes(
+            providerRoutes.map(toPaymentRouteCandidate)
+          ).length
+      )
       const bookingAction = resolveClientBookingAction({
         classStartsInFuture,
         remainingSpots,
@@ -256,6 +284,7 @@ export async function GET(
         clientCredits,
         futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
         futureMembershipPlanId: futureMembershipCredit?.planId || null,
+        providerCheckoutConfigured,
         hasActiveBooking,
       })
 

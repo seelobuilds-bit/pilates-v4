@@ -11,6 +11,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
 import { ClientStorePurchasePanel } from "@/components/clients/client-store-purchase-panel"
 import { ClientFormsPanel } from "@/components/clients/client-forms-panel"
@@ -243,6 +251,19 @@ interface PaymentSummary {
   stripeChargeId: string | null
   stripeProcessor: string
   stripeConnectedAccountId: string | null
+  provider: string | null
+  providerSessionId: string | null
+  providerTransactionId: string | null
+  providerChargeId: string | null
+  providerAccount: {
+    id: string
+    label: string
+    provider: string
+  } | null
+  providerLocation: {
+    id: string
+    name: string
+  } | null
   initiatedByUser: {
     firstName: string
     lastName: string
@@ -376,6 +397,7 @@ export default function ClientDetailPage({
   const [showAllPayments, setShowAllPayments] = useState(false)
   const [paymentProviderStates, setPaymentProviderStates] = useState<Record<string, PaymentProviderState>>({})
   const [refundingPaymentId, setRefundingPaymentId] = useState<string | null>(null)
+  const [refundConfirmationPayment, setRefundConfirmationPayment] = useState<PaymentSummary | null>(null)
   const [paymentActionFeedback, setPaymentActionFeedback] = useState<Record<string, { type: "success" | "error"; text: string }>>({})
   const [cancellingPlanId, setCancellingPlanId] = useState<string | null>(null)
   const [editingContact, setEditingContact] = useState(false)
@@ -433,7 +455,9 @@ export default function ClientDetailPage({
       }
 
       const [res, moduleRes] = await Promise.all([
-        fetch(`/api/studio/clients/${resolvedParams.clientId}?${params.toString()}`),
+        fetch(`/api/studio/clients/${resolvedParams.clientId}?${params.toString()}`, {
+          cache: "no-store",
+        }),
         fetch("/api/studio/module-access"),
       ])
 
@@ -508,7 +532,14 @@ export default function ClientDetailPage({
 
   useEffect(() => {
     const candidates = (commerce?.payments || [])
-      .filter((payment) => payment.status === "PENDING" && Boolean(payment.stripePaymentIntentId))
+      .filter(
+        (payment) =>
+          (["PENDING", "SUCCEEDED"].includes(payment.status) &&
+            Boolean(payment.stripePaymentIntentId)) ||
+          (payment.status === "SUCCEEDED" &&
+            Boolean(payment.provider) &&
+            Boolean(payment.providerTransactionId))
+      )
       .slice(0, 10)
     if (candidates.length === 0) {
       setPaymentProviderStates({})
@@ -525,7 +556,7 @@ export default function ClientDetailPage({
           )
           const data = await response.json()
           if (!response.ok) {
-            throw new Error(data.error || "Stripe status could not be verified")
+            throw new Error(data.error || "Processor status could not be verified")
           }
           return [payment.id, data as PaymentProviderState] as const
         } catch (error) {
@@ -540,7 +571,7 @@ export default function ClientDetailPage({
               currency: payment.currency,
               refundEligible: false,
               refundBlockedReason: null,
-              error: error instanceof Error ? error.message : "Stripe status could not be verified",
+              error: error instanceof Error ? error.message : "Processor status could not be verified",
             } satisfies PaymentProviderState,
           ] as const
         }
@@ -561,9 +592,10 @@ export default function ClientDetailPage({
       toMajorCurrencyAmount(payment.amount, payment.currency || currency),
       payment.currency || currency
     )
-    if (!confirm(
-      `Refund ${formattedAmount} to ${client.firstName} ${client.lastName}? This sends the full payment back through Stripe and cannot be undone. Only continue for the duplicate charge you intend to return.`
-    )) return
+    const processorLabel = payment.providerAccount?.label || payment.provider || "the original processor"
+    const isProviderNeutral = Boolean(payment.provider && payment.providerTransactionId)
+    const isSettledStripe =
+      payment.status === "SUCCEEDED" && Boolean(payment.stripePaymentIntentId)
 
     setRefundingPaymentId(payment.id)
     setPaymentActionFeedback((current) => {
@@ -577,7 +609,13 @@ export default function ClientDetailPage({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ confirmation: "REFUND_FULL_UNSETTLED_PAYMENT" }),
+          body: JSON.stringify({
+            confirmation: isProviderNeutral
+              ? "REFUND_FULL_PROVIDER_PAYMENT"
+              : isSettledStripe
+                ? "REFUND_FULL_STRIPE_PAYMENT"
+              : "REFUND_FULL_UNSETTLED_PAYMENT",
+          }),
         }
       )
       const data = await response.json()
@@ -588,8 +626,8 @@ export default function ClientDetailPage({
           type: "success",
           text:
             data.refundStatus === "SUCCEEDED"
-              ? `The ${formattedAmount} refund was confirmed by Stripe.`
-              : `Stripe is processing the ${formattedAmount} refund.`,
+              ? `The ${formattedAmount} refund was confirmed by ${processorLabel}.`
+              : `${processorLabel} is processing the ${formattedAmount} refund.`,
         },
       }))
       await fetchClient()
@@ -2389,6 +2427,11 @@ export default function ClientDetailPage({
                                     By {payment.initiatedByUser.firstName} {payment.initiatedByUser.lastName}
                                   </Badge>
                                 )}
+                                {payment.provider ? (
+                                  <Badge variant="outline" className="bg-gray-50 text-gray-600">
+                                    {payment.providerAccount?.label || payment.provider.replaceAll("_", " ")}
+                                  </Badge>
+                                ) : null}
                               </div>
                             </div>
                             <div className="text-right">
@@ -2424,12 +2467,14 @@ export default function ClientDetailPage({
                           ) : null}
                           {payment.receiptUrl || stripeDashboardUrl || providerState?.refundEligible ? (
                             <div className="mt-3 flex flex-wrap gap-2">
-                              <Button asChild variant="outline" size="sm" className="h-8 bg-white text-xs">
-                                <a href={payment.receiptUrl || stripeDashboardUrl || "#"} target="_blank" rel="noopener noreferrer">
-                                  <ExternalLink className="mr-2 h-3.5 w-3.5" />
-                                  {payment.receiptUrl ? "View receipt" : "Review in Stripe"}
-                                </a>
-                              </Button>
+                              {payment.receiptUrl || stripeDashboardUrl ? (
+                                <Button asChild variant="outline" size="sm" className="h-8 bg-white text-xs">
+                                  <a href={payment.receiptUrl || stripeDashboardUrl!} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink className="mr-2 h-3.5 w-3.5" />
+                                    {payment.receiptUrl ? "View receipt" : "Review in Stripe"}
+                                  </a>
+                                </Button>
+                              ) : null}
                               {payment.receiptUrl && stripeDashboardUrl ? (
                                 <Button asChild variant="ghost" size="sm" className="h-8 text-xs text-gray-600">
                                   <a href={stripeDashboardUrl} target="_blank" rel="noopener noreferrer">
@@ -2445,7 +2490,7 @@ export default function ClientDetailPage({
                                   size="sm"
                                   className="h-8 text-xs"
                                   disabled={refundingPaymentId === payment.id}
-                                  onClick={() => void refundUnsettledPayment(payment)}
+                                  onClick={() => setRefundConfirmationPayment(payment)}
                                 >
                                   {refundingPaymentId === payment.id ? (
                                     <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
@@ -2939,6 +2984,63 @@ export default function ClientDetailPage({
           </div>
         </TabsContent>
       </Tabs>
+      <Dialog
+        open={Boolean(refundConfirmationPayment)}
+        onOpenChange={(open) => {
+          if (!open && !refundingPaymentId) setRefundConfirmationPayment(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Refund full payment?</DialogTitle>
+            <DialogDescription>
+              {refundConfirmationPayment && client
+                ? refundConfirmationPayment.provider ||
+                  (refundConfirmationPayment.status === "SUCCEEDED" &&
+                    refundConfirmationPayment.stripePaymentIntentId)
+                  ? `This sends ${formatCurrency(
+                      toMajorCurrencyAmount(
+                        refundConfirmationPayment.amount,
+                        refundConfirmationPayment.currency || currency
+                      ),
+                      refundConfirmationPayment.currency || currency
+                    )} back to ${client.firstName} ${client.lastName} through ${
+                      refundConfirmationPayment.providerAccount?.label ||
+                      refundConfirmationPayment.provider ||
+                      "Stripe"
+                    }. It cancels the linked booking when applicable and revokes unused credits from this payment.`
+                  : `This sends the full payment back to ${client.firstName} ${client.lastName} through Stripe. Only continue for the duplicate unsettled charge you intend to return.`
+                : "Review this payment before continuing."}
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm font-medium text-red-700">
+            A confirmed refund cannot be undone.
+          </p>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={Boolean(refundingPaymentId)}
+              onClick={() => setRefundConfirmationPayment(null)}
+            >
+              Keep payment
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={!refundConfirmationPayment || Boolean(refundingPaymentId)}
+              onClick={() => {
+                const payment = refundConfirmationPayment
+                if (!payment) return
+                setRefundConfirmationPayment(null)
+                void refundUnsettledPayment(payment)
+              }}
+            >
+              Refund full amount
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

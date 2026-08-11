@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
 
 export async function GET(request: NextRequest) {
   try {
@@ -47,10 +48,7 @@ export async function GET(request: NextRequest) {
     const subscriptions = await db.vaultSubscriber.findMany({
       where: {
         clientId: client.id,
-        OR: [
-          { status: "active" },
-          { status: "cancelled", currentPeriodEnd: { gt: now } },
-        ],
+        ...currentVaultSubscriptionAccessWhere(now),
       },
       include: {
         plan: {
@@ -66,6 +64,9 @@ export async function GET(request: NextRequest) {
     const enrollments = await db.vaultEnrollment.findMany({
       where: {
         clientId: client.id,
+        course: { studioId: client.studioId, pricingType: "FREE" },
+        status: { in: ["ACTIVE", "COMPLETED"] },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       include: {
         course: {

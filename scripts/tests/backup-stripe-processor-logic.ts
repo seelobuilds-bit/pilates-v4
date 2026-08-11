@@ -224,7 +224,11 @@ try {
     true,
     "a valid backup signing secret and runtime identity should enable backup webhook verification"
   )
-  assert.equal(isBackupStripeEnabledForStudio(restrictedMultiCurrencyStudio), true)
+  assert.equal(
+    isBackupStripeEnabledForStudio(restrictedMultiCurrencyStudio),
+    true,
+    "a fully configured HQ-selected emergency account should take new one-time payments"
+  )
   assert.equal(
     isBackupStripeRequestedForStudio(restrictedMultiCurrencyStudio),
     true,
@@ -371,7 +375,7 @@ try {
   assert.equal(independentBackupRoute.processor, STRIPE_PROCESSOR_BACKUP)
   assert.doesNotThrow(
     () => assertStripePaymentRouteCanCharge(independentBackupRoute),
-    "backup charging should not depend on primary Stripe credentials"
+    "the backup account must not depend on legacy primary credentials"
   )
 
   setTestEnv({
@@ -414,7 +418,7 @@ try {
   assert.equal(blockedBackupRoute.chargesEnabled, false)
   assert.throws(
     () => assertStripePaymentRouteCanCharge(blockedBackupRoute),
-    /Backup Stripe is enabled but incomplete/
+    /selected but is not ready/
   )
 
   setTestEnv({
@@ -509,9 +513,40 @@ try {
   assert.doesNotMatch(processorSource, /STRIPE_BACKUP_STUDIOS|STRIPE_BACKUP_EXPIRES_AT/)
   assert.match(processorSource, /accountScopeId: backup\.accountId \|\| null/)
   assert.match(processorSource, /connectedAccountId: null/)
+  assert.match(processorSource, /chargesEnabled: backup\.chargeReady/)
+  assert.match(
+    processorSource,
+    /Emergency backup Stripe is selected but is not ready to take payments/,
+    "an incomplete emergency route must fail closed"
+  )
   assert.match(processorSource, /runtime\.connectedAccountId[\s\S]*stripeAccount: runtime\.connectedAccountId/)
   assert.match(processorSource, /getBackupStripe\(\)\.accounts\.retrieve\(\)/)
   assert.match(processorSource, /assertBackupStripeAccountOwnership\(account, backup\.accountId\)/)
+
+  const savedCardChargeRoute = readFileSync(
+    join(
+      root,
+      "src/app/api/booking/[subdomain]/charge-saved-card/route.ts"
+    ),
+    "utf8"
+  )
+  assert.match(
+    savedCardChargeRoute,
+    /await verifyStripeProcessorCanCharge\([\s\S]*payment\.stripeProcessor,[\s\S]*accountScopeId[\s\S]*const runtime = getStripeRuntime/,
+    "saved-card confirmation must verify the exact processor before provider access"
+  )
+  const vaultResumeRoute = readFileSync(
+    join(
+      root,
+      "src/app/api/booking/[subdomain]/renew-subscription/route.ts"
+    ),
+    "utf8"
+  )
+  assert.match(
+    vaultResumeRoute,
+    /currentProcessor === STRIPE_PROCESSOR_BACKUP[\s\S]*PLATFORM_ACCOUNT_READ_ONLY[\s\S]*const runtime = getStripeRuntime/,
+    "subscription resume must reject the platform backup before provider access"
+  )
 
   const bookingPlanSource = readFileSync(
     join(root, "src/lib/client-booking-plans.ts"),
@@ -525,7 +560,7 @@ try {
     "isBackupStripeRequestedForStudio(currentStudioRouting)"
   )
   const dueEvaluation = membershipWorker.indexOf("isMembershipRebillingDue")
-  const planClaim = membershipWorker.indexOf("clientBookingPlan.updateMany")
+  const planClaim = membershipWorker.indexOf("const claim =")
   assert.ok(
     backupToggleGuard >= 0 &&
       dueEvaluation > backupToggleGuard &&
@@ -552,6 +587,44 @@ try {
     membershipWorker,
     /providerBoundaryStudioRouting[\s\S]*status: plan\.status[\s\S]*Membership renewal paused while backup Stripe is active/,
     "a backup race must release the claim without advancing membership retry state"
+  )
+
+  const providerMembershipSource = readFileSync(
+    join(root, "src/lib/payments/provider-recurring-billing-service.ts"),
+    "utf8"
+  )
+  const providerMembershipCandidate = providerMembershipSource.slice(
+    providerMembershipSource.indexOf("async function runCandidate"),
+    providerMembershipSource.indexOf("for (const candidate of recoveryCandidates)")
+  )
+  assert.ok(
+    providerMembershipCandidate.indexOf(
+      "isBackupStripeRequestedForStudio(input.studio)"
+    ) >= 0 &&
+      providerMembershipCandidate.indexOf(
+        "isBackupStripeRequestedForStudio(input.studio)"
+      ) < providerMembershipCandidate.indexOf(
+        "claimProviderNeutralMembershipBillingAttempt"
+      ),
+    "provider-neutral memberships must pause before a billing claim while emergency backup is active"
+  )
+
+  const providerPackSource = readFileSync(
+    join(root, "src/lib/payments/provider-pack-recurring-billing-service.ts"),
+    "utf8"
+  )
+  const providerPackClaim = providerPackSource.slice(
+    providerPackSource.indexOf("async function claimProviderNeutralPackRefill"),
+    providerPackSource.indexOf("async function verifyProviderPackZeroCreditOperationClaim")
+  )
+  assert.ok(
+    providerPackClaim.indexOf(
+      "isBackupStripeRequestedForStudio(plan.studio)"
+    ) >= 0 &&
+      providerPackClaim.indexOf(
+        "isBackupStripeRequestedForStudio(plan.studio)"
+      ) < providerPackClaim.indexOf("const agreement ="),
+    "provider-neutral pack renewal must pause before selecting billing authority while emergency backup is active"
   )
 
   const customerSource = readFileSync(join(root, "src/lib/stripe-customers.ts"), "utf8")
@@ -587,7 +660,7 @@ try {
     )
     assert.match(
       routeSource,
-      /getStripeRequestOptions\(runtime\)/,
+      /getStripeRequestOptions\(runtime(?:,|\))/,
       `${routePath} should omit Connect options for standalone backup calls`
     )
   }
@@ -645,7 +718,12 @@ try {
   assert.match(mobileBookingSource, /resolveStripePaymentRoute\(/)
   assert.match(mobileBookingSource, /backupStripeEnabled: true/)
   assert.match(mobileBookingSource, /await verifyStripeProcessorCanCharge\(selection\.stripeProcessor, selection\.paymentAccountId\)/)
-  assert.match(mobileBookingSource, /stripeProcessor: paymentRoute\.processor/)
+  assert.match(mobileBookingSource, /stripeProcessor: paymentRoute\?\.processor \|\|/)
+  assert.match(
+    mobileBookingSource,
+    /if \(genericRouteConfigured\)[\s\S]*createMobileProviderCheckout/,
+    "mobile booking should use legacy Stripe only when no provider-neutral route exists"
+  )
   assert.match(mobileBookingSource, /getStripeRuntime\(selection\.stripeProcessor, selection\.paymentAccountId\)/)
   assert.match(mobileBookingSource, /stripeProcessor: selection\.stripeProcessor/)
   assert.match(mobileBookingSource, /idempotencyKey: `mobile-card-booking:/)
@@ -705,10 +783,14 @@ try {
   )
   assert.match(membershipSource, /getStripeRuntime\(stripeProcessor, plan\.stripeConnectedAccountId\)/)
   assert.match(membershipSource, /getStripeRequestOptions\(runtime/)
-  assert.match(membershipSource, /idempotencyKey: `pack-auto-renew:/)
+  assert.match(
+    membershipSource,
+    /idempotencyKey: renewalClaim\.stripeIdempotencyKey/,
+    "legacy pack refills should use the deterministic plan-and-cycle claim key"
+  )
 
   const packRenewalStart = membershipSource.indexOf(
-    "export async function triggerClientPackAutoRenew"
+    "async function claimLegacyStripePackRenewal"
   )
   const membershipRebillingStart = membershipSource.indexOf(
     "export async function processDueClientMembershipRebilling"
@@ -954,7 +1036,7 @@ try {
   )
   const studioToggleWrite = hqToggleRoute.indexOf("const updatedStudio = await tx.studio.update")
   const backupPlanRetirement = hqToggleRoute.indexOf(
-    "const retired = await tx.clientBookingPlan.updateMany"
+    "const endingMemberships = await tx.clientBookingPlan.updateMany"
   )
   assert.ok(providerBillingGuard >= 0)
   assert.ok(
@@ -966,8 +1048,18 @@ try {
   assert.match(hqToggleRoute, /\{ status: 409 \}/)
   assert.match(
     hqToggleRoute,
-    /status: "cancelled"[\s\S]*autoRenew: false[\s\S]*nextChargeAt: null/,
-    "safe HQ disable should retire every local backup renewal path"
+    /status: "ending"[\s\S]*autoRenew: false[\s\S]*nextChargeAt: null/,
+    "safe HQ disable should end active backup memberships without canceling paid entitlement"
+  )
+  assert.doesNotMatch(
+    hqToggleRoute,
+    /cancelledAt: new Date\(\)/,
+    "failback must not make a paid backup period disappear immediately"
+  )
+  assert.match(
+    hqToggleRoute,
+    /without changing paid credits/,
+    "failback must preserve paid backup credits while disabling renewal"
   )
   assert.match(
     hqToggleRoute,

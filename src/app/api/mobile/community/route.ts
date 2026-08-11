@@ -5,6 +5,7 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { type MobileTokenPayload } from "@/lib/mobile-auth"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { hasCurrentVaultSubscriptionAccess } from "@/lib/vault-access"
 
 type AccessiblePlan = {
   id: string
@@ -93,14 +94,15 @@ async function ensureChatMembership(decoded: MobileTokenPayload, plan: Accessibl
     },
   })
 
+  const now = new Date()
   if (!subscriber) {
     subscriber = await db.vaultSubscriber.create({
       data: {
         planId: plan.id,
         interval: "yearly",
         status: "active",
-        currentPeriodStart: new Date(),
-        currentPeriodEnd: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+        currentPeriodStart: now,
+        currentPeriodEnd: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
         userId: decoded.sub,
         ...(decoded.teacherId ? { teacherId: decoded.teacherId } : {}),
       },
@@ -110,10 +112,15 @@ async function ensureChatMembership(decoded: MobileTokenPayload, plan: Accessibl
     })
   }
 
-  if (subscriber.status !== "active") {
+  if (!hasCurrentVaultSubscriptionAccess(subscriber, now)) {
     subscriber = await db.vaultSubscriber.update({
       where: { id: subscriber.id },
-      data: { status: "active" },
+      data: {
+        status: "active",
+        currentPeriodStart: now,
+        currentPeriodEnd: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
+        cancelledAt: null,
+      },
       include: {
         chatMembership: true,
       },

@@ -36,6 +36,7 @@ export type StandaloneReportPayment = {
   }>
   description: string | null
   createdAt: Date
+  settledAt?: Date | null
   bookingCashAllocations?: unknown
   bookings?: StandalonePaymentBookingAttribution[]
   creditGrants?: StandalonePaymentCreditGrantAttribution[]
@@ -95,7 +96,7 @@ export function standalonePaymentRevenue(payment: StandaloneReportPayment, refun
 }
 
 export function standalonePaymentDate(payment: StandaloneReportPayment) {
-  return new Date(payment.createdAt)
+  return new Date(payment.settledAt || payment.createdAt)
 }
 
 export function standalonePaymentLabel(payment: StandaloneReportPayment) {

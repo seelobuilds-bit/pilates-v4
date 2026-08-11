@@ -1,0 +1,4 @@
+interface:
+  display_name: "Payment Provider Onboarding"
+  short_description: "Safely onboard and certify studio processors"
+  default_prompt: "Use $payment-provider-onboarding to connect and certify a studio-owned payment processor account."

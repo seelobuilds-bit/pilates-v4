@@ -16,6 +16,11 @@ import {
   lockVaultProviderTransition,
   parseVaultPaymentReference,
 } from "@/lib/vault-subscription-safety"
+import {
+  ProviderVaultSubscriptionTransitionError,
+  transitionProviderNeutralVaultSubscription,
+} from "@/lib/payments/provider-vault-subscription-transitions"
+import { ProviderBookingPlanSubscriptionCancellationError } from "@/lib/payments/provider-booking-plan-subscription-cancellation"
 
 type ProviderBackedVaultSubscription = {
   id: string
@@ -139,10 +144,61 @@ export async function POST(
       },
       include: {
         plan: { select: { studioId: true } },
+        providerBillingAgreements: {
+          orderBy: [{ version: "desc" }, { createdAt: "desc" }],
+          take: 1,
+          select: { id: true },
+        },
       },
     })
     if (!subscription) {
       return NextResponse.json({ error: "Subscription not found" }, { status: 404 })
+    }
+
+    if (subscription.providerBillingAgreements.length > 0) {
+      try {
+        const cancellation = await transitionProviderNeutralVaultSubscription({
+          action: "CANCEL",
+          studioId: studio.id,
+          clientId: decoded.clientId,
+          vaultSubscriberId: subscription.id,
+        })
+        void resyncMembershipExpiringAutomationJobsForClient(
+          studio.id,
+          decoded.clientId
+        ).catch((automationError) => {
+          console.error("Failed to resync membership-expiring automations:", automationError)
+        })
+        return NextResponse.json({
+          success: true,
+          message: cancellation.alreadyApplied
+            ? "Subscription cancellation is already scheduled."
+            : "Subscription will cancel at the end of your current billing period.",
+          accessUntil: cancellation.accessUntil,
+        })
+      } catch (error) {
+        if (error instanceof ProviderVaultSubscriptionTransitionError) {
+          const status =
+            error.code === "VAULT_PROVIDER_SUBSCRIPTION_NOT_FOUND"
+              ? 404
+              : error.code === "VAULT_PROVIDER_SUBSCRIPTION_PERIOD_ENDED"
+                ? 400
+                : 409
+          return NextResponse.json(
+            { error: error.message, code: error.code },
+            { status }
+          )
+        }
+        console.error("Provider-neutral Vault cancellation failed:", error)
+        return NextResponse.json(
+          {
+            error:
+              "Provider cancellation could not be confirmed. No local cancellation success was recorded.",
+            code: "VAULT_PROVIDER_ACTION_OUTCOME_UNKNOWN",
+          },
+          { status: 500 }
+        )
+      }
     }
 
     const providerReference = subscription.stripeSubscriptionId
@@ -277,11 +333,26 @@ export async function POST(
       accessUntil: cancellation.accessUntil,
     })
   } catch (error) {
+    if (error instanceof ProviderBookingPlanSubscriptionCancellationError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+          manualReviewRequired:
+            error.code !== "PROVIDER_BOOKING_PLAN_NOT_FOUND",
+        },
+        {
+          status:
+            error.code === "PROVIDER_BOOKING_PLAN_NOT_FOUND" ? 404 : 409,
+        }
+      )
+    }
     console.error("Error cancelling subscription:", error)
     return NextResponse.json(
       {
         error:
-          "Failed to confirm cancellation with Stripe. No local cancellation change was made.",
+          "Cancellation could not be confirmed with the payment provider. No local cancellation success was recorded.",
+        manualReviewRequired: true,
       },
       { status: 500 }
     )

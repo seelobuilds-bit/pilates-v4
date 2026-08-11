@@ -106,8 +106,8 @@ assert.match(
 )
 assert.match(
   teacherClientProfileBookingRoute,
-  /allowedModes: \["existing_external", "existing_card"\]/,
-  "teacher client profile booking route should keep teacher-safe payment modes",
+  /allowedModes: \["existing_external", "existing_card", "existing_credit", "existing_comp"\]/,
+  "teacher client profile booking route should expose the same supported teacher payment modes as its UI",
 )
 
 assert.match(

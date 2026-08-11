@@ -5,6 +5,12 @@ import { FlatList, Linking, Modal, Platform, Pressable, RefreshControl, ScrollVi
 import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { mobileConfig } from "@/src/lib/config"
+import {
+  clearMobileBookingPaymentAttemptId,
+  completeMobileBookingCheckout,
+  getMobileBookingPaymentAttemptId,
+  requireSecureMobileWebCheckoutUrl,
+} from "@/src/lib/provider-checkout"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import type { MobileScheduleItem } from "@/src/types/mobile"
 
@@ -86,7 +92,8 @@ function ScheduleCard({
   onBook: (
     classSessionId: string,
     useCredit: boolean,
-    futureMembershipPlanId: string | null
+    futureMembershipPlanId: string | null,
+    requireProviderCheckout?: boolean
   ) => void
   onCancel: (bookingId: string) => void
   onOpenWebBooking: (classSessionId: string) => void
@@ -147,7 +154,8 @@ function ScheduleCard({
                 onBook(
                   item.id,
                   item.classType.price > 0,
-                  item.futureMembershipPlanId || null
+                  item.futureMembershipPlanId || null,
+                  false
                 )
               }
               disabled={actionLoading}
@@ -157,10 +165,20 @@ function ScheduleCard({
           ) : item.canCheckoutOnWeb ? (
             <Pressable
               style={[styles.actionButton, styles.webButton, actionLoading && styles.actionButtonDisabled]}
-              onPress={() => onOpenWebBooking(item.id)}
+              onPress={() =>
+                item.canCheckoutInApp
+                  ? onBook(item.id, false, null, true)
+                  : onOpenWebBooking(item.id)
+              }
               disabled={actionLoading}
             >
-              <Text style={styles.actionButtonText}>{actionLoading ? "Opening..." : item.bookingActionLabel || "Pay on web"}</Text>
+              <Text style={styles.actionButtonText}>
+                {actionLoading
+                  ? "Opening..."
+                  : item.canCheckoutInApp
+                    ? "Pay now"
+                    : item.bookingActionLabel || "Pay on web"}
+              </Text>
             </Pressable>
           ) : (
             <Text style={styles.metaText}>Booking unavailable</Text>
@@ -252,18 +270,49 @@ export default function ScheduleScreen() {
     async (
       classSessionId: string,
       useCredit: boolean,
-      futureMembershipPlanId: string | null
+      futureMembershipPlanId: string | null,
+      requireProviderCheckout = false
     ) => {
       if (!token) return
       setActionLoadingId(classSessionId)
       setError(null)
       setNotice(null)
       try {
-        await mobileApi.bookClass(token, classSessionId, {
+        const paymentAttemptId =
+          await getMobileBookingPaymentAttemptId(classSessionId)
+        const result = await mobileApi.bookClass(token, classSessionId, {
           useCredit,
           futureMembershipPlanId,
+          requireProviderCheckout,
+          paymentAttemptId,
         })
+        if (result.requiresWebCheckout) {
+          const checkoutUrl = requireSecureMobileWebCheckoutUrl(result.checkoutUrl)
+          await clearMobileBookingPaymentAttemptId(classSessionId)
+          await Linking.openURL(checkoutUrl)
+          setNotice(
+            result.message ||
+              "Finish checkout and accept the recurring payment terms in the secure web flow."
+          )
+          return
+        }
+        if (result.requiresProviderCheckout) {
+          await completeMobileBookingCheckout({
+            token,
+            classSessionId,
+            response: result,
+          })
+        } else if (result.success) {
+          await clearMobileBookingPaymentAttemptId(classSessionId)
+        } else {
+          throw new Error(result.message || "The booking was not completed.")
+        }
         await loadSchedule(true)
+        setNotice(
+          result.requiresProviderCheckout
+            ? "Payment confirmed and booking completed."
+            : "Booking completed."
+        )
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to book class"
         setError(message)

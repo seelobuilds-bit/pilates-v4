@@ -1,4 +1,8 @@
 import { type MobileReportMetric } from "./mobile-report-metrics"
+import {
+  SALE_PERIOD_REVENUE_BASIS,
+  type SalePeriodRevenueBasis,
+} from "./revenue-basis"
 
 export type MobileReportsPayload = {
   role: "OWNER" | "TEACHER" | "CLIENT"
@@ -15,6 +19,7 @@ export type MobileReportsPayload = {
     start: string
     end: string
   }
+  revenueBasis: SalePeriodRevenueBasis | null
   metrics: MobileReportMetric[]
   highlights: Array<{ label: string; value: string }>
   series: Array<{
@@ -45,6 +50,8 @@ export function buildMobileReportsPayload(args: {
       start: args.rangeStart.toISOString(),
       end: args.rangeEnd.toISOString(),
     },
+    revenueBasis:
+      args.role === "OWNER" ? SALE_PERIOD_REVENUE_BASIS : null,
     metrics: args.metrics,
     highlights: args.highlights,
     series: args.series,

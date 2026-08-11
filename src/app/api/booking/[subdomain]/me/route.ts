@@ -54,27 +54,38 @@ export async function GET(
       clientId: client.id,
     })
     const creditSnapshot = createClientCreditSnapshot(creditSummary)
-    const activeMemberships = await db.clientBookingPlan.findMany({
-      where: {
-        studioId: studio.id,
-        clientId: client.id,
-        kind: "MEMBERSHIP",
-        status: { in: ["active", "ending"] },
-      },
-      orderBy: [{ locationName: "asc" }, { title: "asc" }],
-      select: {
-        id: true,
-        title: true,
-        status: true,
-        locationId: true,
-        locationName: true,
-      },
-    })
-    const futureMembershipCreditPlans = await listAvailableFutureMembershipCreditPlans(db, {
-      studio,
-      studioId: studio.id,
-      clientId: client.id,
-    })
+    const [activeMemberships, futureMembershipCreditPlans, previousBooking] =
+      await Promise.all([
+        db.clientBookingPlan.findMany({
+          where: {
+            studioId: studio.id,
+            clientId: client.id,
+            kind: "MEMBERSHIP",
+            status: { in: ["active", "ending"] },
+          },
+          orderBy: [{ locationName: "asc" }, { title: "asc" }],
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            locationId: true,
+            locationName: true,
+          },
+        }),
+        listAvailableFutureMembershipCreditPlans(db, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+        }),
+        db.booking.findFirst({
+          where: {
+            studioId: studio.id,
+            clientId: client.id,
+            status: { not: "CANCELLED" },
+          },
+          select: { id: true },
+        }),
+      ])
 
     return privateJson({
       id: client.id,
@@ -84,6 +95,7 @@ export async function GET(
       phone: client.phone,
       marketingEmailOptIn: client.marketingEmailOptIn,
       marketingSmsOptIn: client.marketingSmsOptIn,
+      hasPreviousBooking: Boolean(previousBooking),
       ...clientCreditResponseFields(creditSnapshot),
       activeMemberships,
       futureMembershipCreditPlans: futureMembershipCreditPlans.map((plan) => ({
