@@ -728,7 +728,8 @@ export class ProviderCheckoutService {
         !input.providerCustomerId?.trim() ||
         input.storedCredentialUsage !== undefined ||
         input.execution.adapter.embeddedCheckoutCanSaveCustomerPaymentMethod !== true ||
-        !input.execution.adapter.completeCustomerInitiatedSavedPayment ||
+        (!input.execution.adapter.completeCustomerInitiatedSavedPayment &&
+          input.execution.adapter.embeddedCheckoutManagesCustomerSavedPaymentMethods !== true) ||
         !input.execution.adapter.listPaymentMethods ||
         required.some(
           (capability) => !input.execution.adapter.capabilities.has(capability)

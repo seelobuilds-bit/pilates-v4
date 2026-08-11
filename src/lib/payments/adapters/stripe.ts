@@ -386,6 +386,8 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
   readonly provider = "STRIPE" as const
   readonly capabilities = STRIPE_PROVIDER_CAPABILITIES
   readonly embeddedCheckoutCanSavePaymentMethod = true as const
+  readonly embeddedCheckoutCanSaveCustomerPaymentMethod = true as const
+  readonly embeddedCheckoutManagesCustomerSavedPaymentMethods = true as const
   readonly refundSettlementObservation = "RECONCILIATION" as const
   readonly hostedCheckoutCanSavePaymentMethod = true as const
 
@@ -447,7 +449,11 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
           payment_intent_data: {
             metadata: request.metadata,
             capture_method: request.captureMode === "MANUAL" ? "manual" : "automatic_async",
-            setup_future_usage: request.savePaymentMethod ? "off_session" : undefined,
+            setup_future_usage: request.savePaymentMethod
+              ? request.savePaymentMethodFor === "CUSTOMER"
+                ? "on_session"
+                : "off_session"
+              : undefined,
           },
         },
         { idempotencyKey: request.idempotencyKey }
@@ -474,13 +480,46 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
         description: request.description,
         metadata: request.metadata,
         capture_method: request.captureMode === "MANUAL" ? "manual" : "automatic_async",
-        setup_future_usage: request.savePaymentMethod ? "off_session" : undefined,
+        setup_future_usage: request.savePaymentMethod
+          ? request.savePaymentMethodFor === "CUSTOMER"
+            ? "on_session"
+            : "off_session"
+          : undefined,
       },
       { idempotencyKey: request.idempotencyKey }
     )
     if (!intent.client_secret) throw new Error("Stripe did not return a PaymentIntent client secret")
     const publicKey = requireStripePublishableKey(context)
     const kind = preference === "NATIVE_SDK" ? "NATIVE_SDK" : "EMBEDDED_WEB"
+    const customerSession = request.customerId
+      ? await client.customerSessions.create({
+          customer: request.customerId,
+          components: {
+            payment_element: {
+              enabled: true,
+              features: {
+                payment_method_redisplay: "enabled",
+                payment_method_redisplay_limit: 10,
+                payment_method_allow_redisplay_filters: [
+                  "always",
+                  "limited",
+                  "unspecified",
+                ],
+                payment_method_remove: "disabled",
+                payment_method_save: "disabled",
+              },
+            },
+          },
+        })
+      : null
+    const providerConfig = {
+      ...(customerSession
+        ? { customerSessionClientSecret: customerSession.client_secret }
+        : {}),
+      ...(request.savePaymentMethodFor === "CUSTOMER"
+        ? { savePaymentMethodFor: "customer" }
+        : {}),
+    }
     return {
       provider: "STRIPE",
       accountScopeId: context.account.accountScopeId,
@@ -494,6 +533,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
               clientSecret: intent.client_secret,
               publicKey,
               sessionId: intent.id,
+              ...(Object.keys(providerConfig).length ? { providerConfig } : {}),
               sdk: "STRIPE",
             }
           : {
@@ -502,6 +542,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
               clientSecret: intent.client_secret,
               publicKey,
               sessionId: intent.id,
+              ...(Object.keys(providerConfig).length ? { providerConfig } : {}),
             },
       expiresAt: null,
     }
@@ -761,6 +802,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
       expiryMonth: method.card?.exp_month || null,
       expiryYear: method.card?.exp_year || null,
       reusable: true,
+      customerInitiatedReusable: true,
       status: "ACTIVE" as const,
     }))
   }

@@ -82,6 +82,23 @@ async function testMollie() {
           _links: { checkout: { href: "https://www.mollie.com/checkout/tr_setup" } },
         }, 201)
       }
+      if (body.storeCredentials === true) {
+        return response({
+          ...payment,
+          status: "paid",
+          customerId: "cst_1",
+          mandateId: "mdt_2",
+          metadata: body.metadata,
+        }, 201)
+      }
+      if (body.mandateId === "mdt_2" && body.sequenceType === "oneoff") {
+        return response({
+          ...payment,
+          customerId: "cst_1",
+          mandateId: "mdt_2",
+          metadata: body.metadata,
+        }, 201)
+      }
       return response({ ...payment, metadata: body.metadata }, 201)
     }
     if (url.includes("/payments/tr_payment/refunds/re_refund")) return response({
@@ -192,6 +209,27 @@ async function testMollie() {
   const embeddedBody = JSON.parse(embeddedCreate?.body || "{}")
   assert.equal(embeddedBody.method, "creditcard")
   assert.equal(embeddedBody.cardToken, "card-token-test")
+  const customerSave = await adapter.completeEmbeddedCheckout(
+    ctx,
+    embedded.providerPaymentId,
+    "customer-card-token",
+    {
+      ...paymentRequest,
+      customerId: "cst_1",
+      savePaymentMethod: true,
+      savePaymentMethodFor: "CUSTOMER",
+      presentationPreference: "EMBEDDED_WEB",
+    }
+  )
+  assert.equal(customerSave.status, "SUCCEEDED")
+  assert.equal(customerSave.paymentMethodId, "cst_1:mdt_2")
+  const customerSaveBody = JSON.parse(
+    [...calls].reverse().find((call) =>
+      call.url.endsWith("/payments") && call.body?.includes("customer-card-token")
+    )?.body || "{}"
+  )
+  assert.equal(customerSaveBody.sequenceType, "oneoff")
+  assert.equal(customerSaveBody.storeCredentials, true)
   await assert.rejects(
     () => adapter.createCheckoutSession(ctx, { ...paymentRequest, amountMinor: 0 }),
     /positive integer/
@@ -309,7 +347,28 @@ async function testMollie() {
   assert.equal(nonReusableSetup.paymentMethod?.reusable, false)
   assert.equal(nonReusableSetup.paymentMethod?.status, "INACTIVE")
   const mandates = await adapter.listPaymentMethods(ctx, "cst_1")
-  assert.deepEqual(mandates.map((method) => method.reusable), [true, false])
+  assert.deepEqual(mandates.map((method) => method.reusable), [true, true])
+  assert.deepEqual(
+    mandates.map((method) => method.customerInitiatedReusable),
+    [false, true]
+  )
+  const customerReuse = await adapter.completeCustomerInitiatedSavedPayment(
+    ctx,
+    embedded.providerPaymentId,
+    {
+      ...paymentRequest,
+      customerId: "cst_1",
+      paymentMethodId: "cst_1:mdt_2",
+      presentationPreference: "EMBEDDED_WEB",
+    }
+  )
+  assert.equal(customerReuse.paymentMethodId, "cst_1:mdt_2")
+  const customerReuseBody = JSON.parse(
+    [...calls].reverse().find((call) =>
+      call.url.endsWith("/payments") && call.body?.includes('"mandateId":"mdt_2"')
+    )?.body || "{}"
+  )
+  assert.equal(customerReuseBody.sequenceType, "oneoff")
 
   const oauthCtx: ProviderExecutionContext = {
     account: { ...ctx.account, connectionType: "OAUTH" },

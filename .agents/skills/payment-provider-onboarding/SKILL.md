@@ -33,10 +33,11 @@ Read [references/security-and-intake.md](references/security-and-intake.md) befo
 4. Add the account in `/studio/settings/payment-providers` with no webhook secret/ID on the first pass unless the provider creates it in advance.
 5. Copy CURRENT's account-specific webhook URL into the exact provider application/account. Subscribe to the required events, then rotate the CURRENT credential to add the provider-generated verification secret or ID when applicable.
 6. Enable only payment methods supported by that account, country, currency, provider environment, browser, and CURRENT adapter. Register every domain or subdomain that can display Apple Pay.
-7. Prove webhook ownership with a real sandbox lifecycle event. A merely saved URL is not verified.
-8. Create `ON_SESSION`, `SAVED_METHOD_SETUP`, and `OFF_SESSION` routes together for the same provider account, location, currency, and environment. Do not create `PROVIDER_SUBSCRIPTION` or `CARD_PRESENT` routes.
-9. Run [references/certification.md](references/certification.md). Keep the account unrouted or restricted until every required capability passes.
-10. Record sanitized evidence: provider, environment, merchant/account reference, location, currency, domain status, webhook status, test type, outcome, provider object IDs where safe, timestamps, and remaining approval gates. Never record secrets or raw provider payloads.
+7. Read [references/customer-saved-cards.md](references/customer-saved-cards.md) before enabling faster checkout for single purchases. Customer-confirmed reuse is not subscription authority.
+8. Prove webhook ownership with a real sandbox lifecycle event. A merely saved URL is not verified.
+9. Create `ON_SESSION`, `SAVED_METHOD_SETUP`, and `OFF_SESSION` routes together for the same provider account, location, currency, and environment. Do not create `PROVIDER_SUBSCRIPTION` or `CARD_PRESENT` routes.
+10. Run [references/certification.md](references/certification.md). Keep the account unrouted or restricted until every required capability passes.
+11. Record sanitized evidence: provider, environment, merchant/account reference, location, currency, domain status, webhook status, test type, outcome, provider object IDs where safe, timestamps, and remaining approval gates. Never record secrets or raw provider payloads.
 
 ## Treat wallets and recurring authority separately
 

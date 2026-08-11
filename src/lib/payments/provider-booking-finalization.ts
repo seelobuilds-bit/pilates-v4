@@ -57,7 +57,7 @@ function recurringConsentFromCheckoutRequest(value: unknown) {
   )
 }
 
-function customerSavedMethodConsentFromCheckoutRequest(value: unknown) {
+export function customerSavedMethodConsentFromCheckoutRequest(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null
   const context = (value as Record<string, unknown>).context
   if (!context || typeof context !== "object" || Array.isArray(context)) return null
@@ -66,7 +66,7 @@ function customerSavedMethodConsentFromCheckoutRequest(value: unknown) {
   )
 }
 
-async function verifyAndPersistCustomerSavedMethod(input: {
+export async function verifyAndPersistCustomerSavedMethod(input: {
   operation: {
     id: string
     studioId: string
@@ -104,18 +104,43 @@ async function verifyAndPersistCustomerSavedMethod(input: {
   ) {
     throw new Error("The processor did not return a saved payment method")
   }
-  const customer = await db.providerCustomer.findFirst({
+  let customer = await db.providerCustomer.findFirst({
     where: {
       id: input.payment.providerCustomerRefId,
       providerAccountId: input.operation.providerAccount.id,
       studioId: input.payment.studioId,
       clientId: input.payment.clientId,
-      externalCustomerId,
       status: "ACTIVE",
     },
   })
   if (!customer) {
     throw new Error("The saved payment customer does not match the checkout")
+  }
+  const adoptsPayPalGeneratedCustomer =
+    customer.externalCustomerId !== externalCustomerId &&
+      input.operation.providerAccount.provider === "PAYPAL" &&
+      /^current_[a-f0-9]{14}$/.test(customer.externalCustomerId) &&
+      !/^current_/.test(externalCustomerId)
+  if (
+    customer.externalCustomerId !== externalCustomerId &&
+    !adoptsPayPalGeneratedCustomer
+  ) {
+    throw new Error("The saved payment customer does not match the checkout")
+  }
+  const originalExternalCustomerId = customer.externalCustomerId
+  if (adoptsPayPalGeneratedCustomer) {
+    const conflicting = await db.providerCustomer.findUnique({
+      where: {
+        providerAccountId_externalCustomerId: {
+          providerAccountId: input.operation.providerAccount.id,
+          externalCustomerId,
+        },
+      },
+      select: { id: true },
+    })
+    if (conflicting && conflicting.id !== customer.id) {
+      throw new Error("The PayPal vault customer is already linked elsewhere")
+    }
   }
   const execution = await getPaymentProviderExecutionResolver().resolve({
     providerAccountId: input.operation.providerAccount.id,
@@ -141,6 +166,21 @@ async function verifyAndPersistCustomerSavedMethod(input: {
   )
   if (exact.length !== 1) {
     throw new Error("The processor did not verify one exact customer-reusable card")
+  }
+  if (adoptsPayPalGeneratedCustomer) {
+    const adopted = await db.providerCustomer.updateMany({
+      where: {
+        id: customer.id,
+        providerAccountId: input.operation.providerAccount.id,
+        externalCustomerId: originalExternalCustomerId,
+        status: "ACTIVE",
+      },
+      data: { externalCustomerId },
+    })
+    if (adopted.count !== 1) {
+      throw new Error("The PayPal vault customer changed during finalization")
+    }
+    customer = { ...customer, externalCustomerId }
   }
   return recordVerifiedCustomerSavedPaymentMethod({
     studioId: input.payment.studioId,

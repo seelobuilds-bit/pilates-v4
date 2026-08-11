@@ -187,8 +187,13 @@ export async function GET(
             locationId: route.locationId,
             currency: route.currency.toLowerCase(),
             provider: route.providerAccount.provider,
-            customerSavedMethodCheckout:
-              route.providerAccount.provider === "REVOLUT",
+            customerSavedMethodCheckout: [
+              "STRIPE",
+              "REVOLUT",
+              "MOLLIE",
+              "SQUARE",
+              "PAYPAL",
+            ].includes(route.providerAccount.provider),
           })),
       bookingFontKey: brandingFoundation.typography.bodyFontKey,
       brandingFoundation,

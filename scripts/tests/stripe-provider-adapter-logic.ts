@@ -118,6 +118,12 @@ const fakeStripe = {
   customers: {
     create: async () => ({ id: "cus_test", email: "member@example.com" }),
   },
+  customerSessions: {
+    create: async (value: unknown) => {
+      calls.push({ method: "customerSessions.create", value })
+      return { client_secret: "cuss_test_secret" }
+    },
+  },
   setupIntents: {
     create: async () => ({ id: "seti_test", status: "requires_payment_method", client_secret: "seti_secret" }),
     retrieve: async () => ({
@@ -181,6 +187,36 @@ async function main() {
   })
   assert.equal(embedded.presentation.kind, "EMBEDDED_WEB")
   assert.equal(embedded.providerPaymentId, "pi_test")
+
+  const customerSaved = await adapter.createCheckoutSession(context, {
+    ...baseRequest,
+    customerId: "cus_test",
+    savePaymentMethod: true,
+    savePaymentMethodFor: "CUSTOMER",
+    presentationPreference: "EMBEDDED_WEB",
+  })
+  assert.equal(customerSaved.presentation.kind, "EMBEDDED_WEB")
+  if (customerSaved.presentation.kind === "EMBEDDED_WEB") {
+    assert.equal(
+      customerSaved.presentation.providerConfig?.customerSessionClientSecret,
+      "cuss_test_secret"
+    )
+  }
+  const customerSavedIntent = calls.findLast(
+    (call) => call.method === "paymentIntents.create"
+  )?.value as { setup_future_usage?: string }
+  assert.equal(customerSavedIntent.setup_future_usage, "on_session")
+  const customerSession = calls.findLast(
+    (call) => call.method === "customerSessions.create"
+  )?.value as {
+    customer?: string
+    components?: { payment_element?: { features?: Record<string, unknown> } }
+  }
+  assert.equal(customerSession.customer, "cus_test")
+  assert.equal(
+    customerSession.components?.payment_element?.features?.payment_method_remove,
+    "disabled"
+  )
 
   await assert.rejects(
     () => adapter.chargeSavedPaymentMethod(context, { ...baseRequest, customerId: "cus_test", paymentMethodId: "pm_test" }),
@@ -328,6 +364,7 @@ async function main() {
     expiryMonth: 12,
     expiryYear: 2030,
     reusable: true,
+    customerInitiatedReusable: true,
     status: "ACTIVE",
   })
 

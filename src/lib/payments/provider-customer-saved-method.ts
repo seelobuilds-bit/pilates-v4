@@ -98,10 +98,10 @@ export async function prepareProviderCustomerSavedMethodCheckout(input: {
     requiredCapability: "EMBEDDED_CHECKOUT",
   })
   const supported =
-    execution.adapter.embeddedCheckoutCanSaveCustomerPaymentMethod === true &&
     Boolean(execution.adapter.createCustomer) &&
     Boolean(execution.adapter.listPaymentMethods) &&
-    Boolean(execution.adapter.completeCustomerInitiatedSavedPayment) &&
+    (Boolean(execution.adapter.completeCustomerInitiatedSavedPayment) ||
+      execution.adapter.embeddedCheckoutManagesCustomerSavedPaymentMethods === true) &&
     execution.adapter.capabilities.has("CUSTOMERS") &&
     execution.adapter.capabilities.has("SAVED_PAYMENT_METHODS")
   if (!supported) {
@@ -111,6 +111,14 @@ export async function prepareProviderCustomerSavedMethodCheckout(input: {
       )
     }
     return null
+  }
+  if (
+    input.saveRequested &&
+    execution.adapter.embeddedCheckoutCanSaveCustomerPaymentMethod !== true
+  ) {
+    throw new Error(
+      "This processor can reuse an approved saved card, but cannot save one during this purchase"
+    )
   }
 
   let customer = await db.providerCustomer.findUnique({
@@ -182,19 +190,24 @@ export async function prepareProviderCustomerSavedMethodCheckout(input: {
       )
       .map((method) => [method.providerPaymentMethodId, method] as const)
   )
-  const savedPaymentMethods = localMethods.flatMap((method) => {
-    const verified = canonical.get(method.externalPaymentMethodId)
-    if (!verified) return []
-    return [{
-      id: method.id,
-      type: verified.type,
-      brand: verified.brand || method.brand || null,
-      last4: verified.last4 || method.last4 || null,
-      expiryMonth: verified.expiryMonth || method.expiryMonth || null,
-      expiryYear: verified.expiryYear || method.expiryYear || null,
-      isDefault: method.isDefault,
-    }]
-  })
+  const savedPaymentMethods = execution.adapter
+    .embeddedCheckoutManagesCustomerSavedPaymentMethods
+    ? []
+    : localMethods.flatMap((method) => {
+        const verified = canonical.get(method.externalPaymentMethodId)
+        if (!verified) return []
+        return [
+          {
+            id: method.id,
+            type: verified.type,
+            brand: verified.brand || method.brand || null,
+            last4: verified.last4 || method.last4 || null,
+            expiryMonth: verified.expiryMonth || method.expiryMonth || null,
+            expiryYear: verified.expiryYear || method.expiryYear || null,
+            isDefault: method.isDefault,
+          },
+        ]
+      })
   return {
     route,
     providerCustomerRefId: customer.id,

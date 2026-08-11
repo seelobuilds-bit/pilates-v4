@@ -53,6 +53,12 @@ export interface PaymentProviderAdapter {
    */
   readonly embeddedCheckoutCanSaveCustomerPaymentMethod?: true
   /**
+   * The provider's embedded SDK securely displays and confirms saved methods
+   * itself (for example Stripe Payment Element with a Customer Session).
+   * These adapters do not use CURRENT's server-side saved-method buttons.
+   */
+  readonly embeddedCheckoutManagesCustomerSavedPaymentMethods?: true
+  /**
    * The processor can idempotently finish an already-approved setup by using
    * the immutable provider setup id as its own confirmation token. This is
    * intentionally opt-in: background recovery must remain read-only for every

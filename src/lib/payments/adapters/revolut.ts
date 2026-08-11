@@ -365,7 +365,10 @@ export class RevolutPaymentProviderAdapter implements PaymentProviderAdapter {
                 ? { savePaymentMethodFor: "customer" }
                 : {}),
             },
-            fallbackUrl: result.requiresActionUrl,
+            fallbackUrl:
+              request.savePaymentMethodFor === "CUSTOMER"
+                ? null
+                : result.requiresActionUrl,
           }
         : { kind: "HOSTED_REDIRECT" as const, url: result.requiresActionUrl },
       expiresAt: null,
