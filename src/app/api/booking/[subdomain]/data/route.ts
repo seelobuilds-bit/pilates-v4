@@ -19,6 +19,7 @@ import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
   toPaymentRouteCandidate,
 } from "@/lib/payments/payment-routing-service"
+import { providerAccountSupportsCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method-capability"
 
 export const dynamic = "force-dynamic"
 
@@ -64,7 +65,7 @@ export async function GET(
         },
         paymentRoutes: {
           where: {
-            purpose: "ON_SESSION",
+            purpose: { in: ["ON_SESSION", "SAVED_METHOD_SETUP"] },
             environment: providerEnvironment,
           },
           include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
@@ -129,7 +130,15 @@ export async function GET(
       studio.paymentRoutes.map(toPaymentRouteCandidate),
       now
     )
-    const providerLayerConfigured = studio.paymentRoutes.length > 0
+    const availableOnSessionRoutes = availableProviderRoutes.filter(
+      (route) => route.purpose === "ON_SESSION"
+    )
+    const availableSavedMethodRoutes = availableProviderRoutes.filter(
+      (route) => route.purpose === "SAVED_METHOD_SETUP"
+    )
+    const providerLayerConfigured = studio.paymentRoutes.some(
+      (route) => route.purpose === "ON_SESSION"
+    )
     const emergencyBackupRequested =
       isBackupStripeRequestedForStudio(studio)
     const defaultCurrency = (studio.stripeCurrency || "usd").toLowerCase()
@@ -150,7 +159,7 @@ export async function GET(
         defaultCurrency,
         ...locationCurrencies.map((entry) => entry.currency),
         ...activePaymentAccounts.map((account) => account.currency?.toLowerCase()).filter(Boolean),
-        ...availableProviderRoutes.map((route) => route.currency.toLowerCase()),
+        ...availableOnSessionRoutes.map((route) => route.currency.toLowerCase()),
       ])
     ).sort()
 
@@ -183,18 +192,25 @@ export async function GET(
       locationCurrencies,
       paymentRouteProviders: emergencyBackupRequested
         ? []
-        : availableProviderRoutes.map((route) => ({
-            locationId: route.locationId,
-            currency: route.currency.toLowerCase(),
-            provider: route.providerAccount.provider,
-            customerSavedMethodCheckout: [
-              "STRIPE",
-              "REVOLUT",
-              "MOLLIE",
-              "SQUARE",
-              "PAYPAL",
-            ].includes(route.providerAccount.provider),
-          })),
+        : availableOnSessionRoutes.map((route) => {
+            const savedMethodRoute = availableSavedMethodRoutes.find(
+              (candidate) =>
+                candidate.providerAccount.id === route.providerAccount.id &&
+                candidate.locationScopeKey === route.locationScopeKey &&
+                candidate.currency.toLowerCase() === route.currency.toLowerCase()
+            )
+            return {
+              locationId: route.locationId,
+              currency: route.currency.toLowerCase(),
+              provider: route.providerAccount.provider,
+              customerSavedMethodCheckout:
+                Boolean(savedMethodRoute) &&
+                providerAccountSupportsCustomerSavedMethodCheckout({
+                  provider: route.providerAccount.provider,
+                  capabilities: route.providerAccount.capabilities,
+                }),
+            }
+          }),
       bookingFontKey: brandingFoundation.typography.bodyFontKey,
       brandingFoundation,
       bookingFlowConfig,
@@ -210,7 +226,7 @@ export async function GET(
         emergencyBackupRequested
           ? isBackupStripeEnabledForStudio(studio)
           : providerLayerConfigured
-          ? availableProviderRoutes.length > 0
+          ? availableOnSessionRoutes.length > 0
           : isBackupStripeEnabledForStudio(studio) ||
             (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
             activePaymentAccounts.length > 0,

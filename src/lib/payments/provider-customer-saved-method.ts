@@ -6,6 +6,7 @@ import {
   paymentProviderRuntimeEnvironment,
 } from "./provider-platform-runtime"
 import type { ProviderPaymentMethod } from "./provider-types"
+import { providerSupportsCustomerSavedMethodCheckout } from "./provider-customer-saved-method-capability"
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -90,12 +91,39 @@ export async function prepareProviderCustomerSavedMethodCheckout(input: {
     purpose: "ON_SESSION",
     environment,
   })
+  let savedMethodRoute: Awaited<
+    ReturnType<typeof resolvePaymentRouteFromDatabase>
+  > | null = null
+  try {
+    savedMethodRoute = await resolvePaymentRouteFromDatabase({
+      studioId: input.studioId,
+      locationId: input.locationId,
+      currency: input.currency,
+      purpose: "SAVED_METHOD_SETUP",
+      environment,
+    })
+  } catch {
+    savedMethodRoute = null
+  }
+  if (
+    !savedMethodRoute ||
+    savedMethodRoute.providerAccountId !== route.providerAccountId ||
+    savedMethodRoute.provider !== route.provider ||
+    !providerSupportsCustomerSavedMethodCheckout(route.provider)
+  ) {
+    if (input.saveRequested) {
+      throw new Error(
+        "This processor account cannot safely save a card for customer-confirmed purchases yet"
+      )
+    }
+    return null
+  }
   const execution = await getPaymentProviderExecutionResolver().resolve({
     providerAccountId: route.providerAccountId,
     expectedStudioId: input.studioId,
     locationId: input.locationId,
     purpose: "NEW_PAYMENT",
-    requiredCapability: "EMBEDDED_CHECKOUT",
+    requiredCapability: "SAVED_PAYMENT_METHODS",
   })
   const supported =
     Boolean(execution.adapter.createCustomer) &&

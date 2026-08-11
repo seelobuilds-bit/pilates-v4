@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
-import { verifyClientToken } from "@/lib/client-auth"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import {
   verifyStripePaymentRouteCanCharge,
   getStripeMetadata,
@@ -26,6 +26,11 @@ import {
   hashProviderStoreOrderPlan,
   settleGenericStoreCheckout,
 } from "@/lib/payments/provider-store-order"
+import {
+  createProviderCustomerSavedMethodConsentEvidence,
+  isProviderCustomerSavedMethodConsentRequest,
+} from "@/lib/payments/provider-customer-saved-method-consent"
+import { prepareProviderCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method"
 
 type CheckoutItemInput = {
   studioProductId: string
@@ -88,6 +93,20 @@ export async function POST(
     const locationId = null
     const checkoutAttemptId =
       typeof body?.checkoutAttemptId === "string" ? body.checkoutAttemptId.trim() : ""
+    const customerSavedMethodConsentRequested =
+      body?.customerSavedMethodConsent !== undefined &&
+      body?.customerSavedMethodConsent !== null
+    if (
+      customerSavedMethodConsentRequested &&
+      !isProviderCustomerSavedMethodConsentRequest(
+        body?.customerSavedMethodConsent
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Accept the save-payment-method option again before continuing" },
+        { status: 400 }
+      )
+    }
 
     if (items.length === 0) {
       return NextResponse.json({ error: "Cart is empty" }, { status: 400 })
@@ -149,11 +168,17 @@ export async function POST(
       return NextResponse.json({ error: "Store is not available" }, { status: 400 })
     }
 
-    const decoded = await verifyClientToken(subdomain)
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
     const client =
       decoded && decoded.studioId === studio.id
         ? await db.client.findUnique({ where: { id: decoded.clientId } })
         : null
+    if (customerSavedMethodConsentRequested && !client) {
+      return NextResponse.json(
+        { error: "Please sign in before saving a payment method" },
+        { status: 401 }
+      )
+    }
 
     const resolvedCustomer: CheckoutCustomerInput = {
       email: (customer.email || client?.email || "").trim(),
@@ -490,6 +515,36 @@ export async function POST(
       returnUrl.searchParams.set("storeOrder", providerOrder.orderNumber)
       const cancelUrl = new URL(`/${encodeURIComponent(subdomain)}/store/cart`, configuredBaseUrl)
       cancelUrl.searchParams.set("checkout", "cancelled")
+      const customerSavedMethodConsent = customerSavedMethodConsentRequested
+        ? createProviderCustomerSavedMethodConsentEvidence({
+            request: body?.customerSavedMethodConsent,
+            checkoutBaseUrl: configuredBaseUrl,
+            source: "web_store",
+            evidence: {
+              purchaseKind: "store_order",
+              orderId: providerOrder.id,
+              locationId,
+              currency,
+              amountMinor: totalMinor,
+              providerStoreOrderPlanHash: planHash,
+            },
+          })
+        : null
+      const customerSavedMethods = client
+        ? await prepareProviderCustomerSavedMethodCheckout({
+            studioId: studio.id,
+            client: {
+              id: client.id,
+              email: client.email,
+              firstName: client.firstName,
+              lastName: client.lastName,
+              phone: client.phone,
+            },
+            locationId,
+            currency,
+            saveRequested: Boolean(customerSavedMethodConsent),
+          })
+        : null
       try {
         const started = await getProviderCheckoutService().start({
           studioId: studio.id,
@@ -517,6 +572,10 @@ export async function POST(
             currency,
             planHash,
             checkoutAttemptId,
+            customerSavedMethodConsentVersion:
+              customerSavedMethodConsent?.version || null,
+            customerSavedMethodConsentTermsHash:
+              customerSavedMethodConsent?.termsTextHash || null,
           },
           clientReturnUrl: returnUrl.toString(),
           clientCancelUrl: cancelUrl.toString(),
@@ -525,10 +584,32 @@ export async function POST(
             body?.checkoutPresentation === "EMBEDDED_WEB"
               ? "EMBEDDED_WEB"
               : "HOSTED_REDIRECT",
-          savePaymentMethod: false,
+          savePaymentMethod: Boolean(customerSavedMethodConsent),
+          savePaymentMethodFor: customerSavedMethodConsent
+            ? "CUSTOMER"
+            : undefined,
+          expectedProviderAccountId:
+            customerSavedMethods?.route.providerAccountId,
+          providerCustomerId: customerSavedMethods?.externalCustomerId,
+          customerSavedPaymentMethods:
+            customerSavedMethods?.savedPaymentMethods || [],
           localMetadata: {
             providerStoreOrderPlan: plan,
             providerStoreOrderPlanHash: planHash,
+            ...(customerSavedMethodConsent
+              ? {
+                  customerSavedMethodConsent: {
+                    version: customerSavedMethodConsent.version,
+                    source: customerSavedMethodConsent.source,
+                    termsTextHash:
+                      customerSavedMethodConsent.termsTextHash,
+                    termsUrl: customerSavedMethodConsent.termsUrl,
+                    consentedAt:
+                      customerSavedMethodConsent.consentedAt.toISOString(),
+                    evidence: customerSavedMethodConsent.evidence,
+                  },
+                }
+              : {}),
           },
           paymentData: {
             subtotalAmountMinor: plan.subtotalMinor,
@@ -540,6 +621,8 @@ export async function POST(
               currency,
               settlementPlanHash: planHash,
             },
+            initialProviderCustomerRefId:
+              customerSavedMethods?.providerCustomerRefId,
           },
         })
         if (started.checkout.status === "FAILED" || started.checkout.status === "CANCELED") {
@@ -582,6 +665,17 @@ export async function POST(
           { status: 409 }
         )
       }
+    }
+
+    if (customerSavedMethodConsentRequested) {
+      return NextResponse.json(
+        {
+          error:
+            "Saved payment methods require the studio's provider checkout route.",
+          code: "STORE_SAVED_METHOD_PROVIDER_ROUTE_REQUIRED",
+        },
+        { status: 409 }
+      )
     }
 
     const paymentRoute = resolveStripePaymentRoute(studio, {

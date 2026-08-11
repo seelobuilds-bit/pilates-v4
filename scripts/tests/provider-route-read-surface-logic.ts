@@ -27,7 +27,11 @@ assert.match(
   "the locked activation path must reject provider-incompatible credential schemes"
 )
 
-assert.match(publicBooking, /providerLayerConfigured\s*\?\s*availableProviderRoutes\.length > 0/)
+assert.match(
+  publicBooking,
+  /providerLayerConfigured\s*\?\s*availableOnSessionRoutes\.length > 0/,
+  "saved-method setup routes alone must not make ordinary checkout look available"
+)
 assert.match(mobileBook, /providerLayerConfigured && !genericRouteConfigured/)
 assert.match(mobileBook, /No backup merchant account was used/)
 

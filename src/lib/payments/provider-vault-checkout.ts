@@ -14,6 +14,7 @@ import {
 import { parsePersistedRecurringConsent } from "./provider-recurring-checkout"
 import { getPaymentProviderExecutionResolver } from "./provider-platform-runtime"
 import { normalizePaymentCurrency } from "./provider-types"
+import { verifyAndPersistCustomerSavedMethod } from "./provider-booking-finalization"
 
 const MAX_VAULT_AMOUNT_MINOR = 100_000_000
 
@@ -532,6 +533,29 @@ export async function finalizeGenericVaultCheckout(operationId: string) {
         data: { enrollmentCount: { increment: 1 } },
       })
       return { kind: "COURSE_ENROLLED" as const, enrollment, replay: false }
+    })
+    await verifyAndPersistCustomerSavedMethod({
+      operation: {
+        id: loaded.id,
+        studioId: loaded.studioId,
+        credentialVersionId: loaded.credentialVersionId,
+        requestMetadata: loaded.requestMetadata,
+        responseMetadata: loaded.responseMetadata,
+        providerAccount: loaded.providerAccount,
+      },
+      payment: {
+        id: payment.id,
+        studioId: payment.studioId,
+        clientId: payment.clientId,
+        locationId: payment.locationId,
+        providerCustomerRefId: payment.providerCustomerRefId,
+        providerTransactionId: payment.providerTransactionId,
+      },
+    }).catch((error) => {
+      console.error(
+        "[PROVIDER VAULT] Payment succeeded but the customer-present saved method was not recorded",
+        error
+      )
     })
     return { ...result, paymentId: payment.id }
   }
