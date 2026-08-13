@@ -763,7 +763,18 @@ export async function loadMembershipArrangementByToken(token: string) {
       studio: { select: { id: true, name: true, primaryColor: true, logoUrl: true } },
       client: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
       location: { select: { id: true, name: true } },
-      payment: { select: { id: true, status: true } },
+      payment: {
+        select: {
+          id: true,
+          status: true,
+          paymentOperations: {
+            where: { type: "CREATE_PAYMENT" },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            select: { status: true },
+          },
+        },
+      },
       resultPlan: { select: { id: true, status: true, nextChargeAt: true } },
     },
   })
@@ -779,7 +790,18 @@ export async function loadMembershipArrangementByToken(token: string) {
         studio: { select: { id: true, name: true, primaryColor: true, logoUrl: true } },
         client: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
         location: { select: { id: true, name: true } },
-        payment: { select: { id: true, status: true } },
+        payment: {
+          select: {
+            id: true,
+            status: true,
+            paymentOperations: {
+              where: { type: "CREATE_PAYMENT" },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { status: true },
+            },
+          },
+        },
         resultPlan: { select: { id: true, status: true, nextChargeAt: true } },
       },
     })
@@ -792,7 +814,18 @@ export async function loadMembershipArrangementByToken(token: string) {
         studio: { select: { id: true, name: true, primaryColor: true, logoUrl: true } },
         client: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
         location: { select: { id: true, name: true } },
-        payment: { select: { id: true, status: true } },
+        payment: {
+          select: {
+            id: true,
+            status: true,
+            paymentOperations: {
+              where: { type: "CREATE_PAYMENT" },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { status: true },
+            },
+          },
+        },
         resultPlan: { select: { id: true, status: true, nextChargeAt: true } },
       },
     })

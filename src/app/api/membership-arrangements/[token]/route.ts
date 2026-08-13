@@ -50,6 +50,8 @@ export async function GET(
         nextChargeAt: arrangement.nextChargeAt,
         expiresAt: arrangement.expiresAt,
         paymentStatus: arrangement.payment?.status || null,
+        paymentOperationStatus:
+          arrangement.payment?.paymentOperations[0]?.status || null,
         resultPlanStatus: arrangement.resultPlan?.status || null,
         paymentMethodSetupRequired:
           arrangement.status === "PROCESSING" &&

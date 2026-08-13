@@ -10,6 +10,7 @@ import {
   parseMembershipArrangementSettlementPlan,
 } from "../../src/lib/payments/membership-arrangement"
 import { classifySucceededProviderCheckoutSettlement } from "../../src/lib/payments/provider-checkout-fulfillment"
+import { membershipArrangementCheckoutAccess } from "../../src/lib/payments/membership-arrangement-checkout-access"
 
 const base = {
   version: 1,
@@ -42,6 +43,43 @@ const base = {
   preparedAt: "2026-08-13T10:00:00.000Z",
   expiresAt: "2026-08-20T10:00:00.000Z",
 } as const
+
+assert.equal(
+  membershipArrangementCheckoutAccess({
+    arrangementStatus: "OPENED",
+    paymentStatus: null,
+    paymentOperationStatus: null,
+  }),
+  "START"
+)
+assert.equal(
+  membershipArrangementCheckoutAccess({
+    arrangementStatus: "PROCESSING",
+    paymentStatus: "PROCESSING",
+    paymentOperationStatus: "REQUIRES_ACTION",
+  }),
+  "RESUME_CUSTOMER_ACTION"
+)
+for (const operationStatus of ["IN_PROGRESS", "OUTCOME_UNKNOWN", "SUCCEEDED", null]) {
+  assert.equal(
+    membershipArrangementCheckoutAccess({
+      arrangementStatus: "PROCESSING",
+      paymentStatus: "PROCESSING",
+      paymentOperationStatus: operationStatus,
+    }),
+    "WAIT_FOR_REVIEW",
+    `${operationStatus || "missing"} must never allow an in-flight payment replay`
+  )
+}
+assert.equal(
+  membershipArrangementCheckoutAccess({
+    arrangementStatus: "PROCESSING",
+    paymentStatus: "SUCCEEDED",
+    paymentOperationStatus: "REQUIRES_ACTION",
+  }),
+  "WAIT_FOR_REVIEW",
+  "a succeeded payment must never display another customer payment action"
+)
 
 const plan = parseMembershipArrangementSettlementPlan(base)
 assert.equal(plan.totalAmountMinor, 4200)

@@ -20,6 +20,7 @@ import {
 } from "@/lib/payments/provider-customer-saved-method-consent"
 import { prepareProviderCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method"
 import { buildPaymentOperationKey } from "@/lib/payments/payment-operations"
+import { membershipArrangementCheckoutAccess } from "@/lib/payments/membership-arrangement-checkout-access"
 import {
   buildPublicRateLimitKey,
   checkPublicRateLimit,
@@ -66,7 +67,22 @@ export async function POST(
         { headers: { "Cache-Control": "no-store" } }
       )
     }
-    if (!["OPENED", "READY", "PROCESSING"].includes(arrangement.status)) {
+    const checkoutAccess = membershipArrangementCheckoutAccess({
+      arrangementStatus: arrangement.status,
+      paymentStatus: arrangement.payment?.status || null,
+      paymentOperationStatus:
+        arrangement.payment?.paymentOperations[0]?.status || null,
+    })
+    if (checkoutAccess === "WAIT_FOR_REVIEW") {
+      return NextResponse.json(
+        {
+          error:
+            "This payment is already being confirmed. Please do not pay again while the studio checks it.",
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } }
+      )
+    }
+    if (checkoutAccess === "CLOSED") {
       return NextResponse.json(
         { error: "This membership payment cannot be started." },
         { status: 409 }

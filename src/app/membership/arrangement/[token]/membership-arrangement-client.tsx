@@ -14,6 +14,7 @@ import {
   PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
 } from "@/lib/payments/provider-customer-saved-method-consent"
 import { PROVIDER_RECURRING_CONSENT_TEXT, PROVIDER_RECURRING_CONSENT_VERSION } from "@/lib/payments/provider-recurring-consent"
+import { membershipArrangementCheckoutAccess } from "@/lib/payments/membership-arrangement-checkout-access"
 
 type PublicArrangement = {
   id: string
@@ -38,6 +39,7 @@ type PublicArrangement = {
   nextChargeAt: string
   expiresAt: string
   paymentStatus: string | null
+  paymentOperationStatus: string | null
   resultPlanStatus: string | null
   paymentMethodSetupRequired: boolean
 }
@@ -96,11 +98,16 @@ export default function MembershipArrangementClient({ token }: { token: string }
   }, [reload])
 
   const recurring = arrangement?.action !== "COLLECT_HISTORIC_ONLY"
-  const paymentNeedsCustomer = Boolean(
-    arrangement?.status === "PROCESSING" &&
-      arrangement.paymentStatus !== "SUCCEEDED" &&
-      !arrangement.paymentMethodSetupRequired
-  )
+  const checkoutAccess = arrangement
+    ? membershipArrangementCheckoutAccess({
+        arrangementStatus: arrangement.status,
+        paymentStatus: arrangement.paymentStatus,
+        paymentOperationStatus: arrangement.paymentOperationStatus,
+      })
+    : "CLOSED"
+  const paymentNeedsCustomer =
+    checkoutAccess === "RESUME_CUSTOMER_ACTION" &&
+    !arrangement?.paymentMethodSetupRequired
   const paymentReturn = useMemo(() => {
     if (typeof window === "undefined") return false
     return new URLSearchParams(window.location.search).get("payment_return") === "membership"
@@ -406,7 +413,7 @@ export default function MembershipArrangementClient({ token }: { token: string }
       </section> : paymentNeedsCustomer ? <Button className="h-13 w-full rounded-2xl text-base" disabled={starting || (recurring && !accepted)} onClick={() => void start()}>
         {starting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <CreditCard className="mr-2 h-5 w-5" />}
         Continue secure payment
-      </Button> : arrangement.status === "PROCESSING" ? <div className="flex items-center justify-center rounded-2xl border bg-white p-5 text-sm text-stone-600 shadow-sm">
+      </Button> : checkoutAccess === "WAIT_FOR_REVIEW" ? <div className="flex items-center justify-center rounded-2xl border bg-white p-5 text-sm text-stone-600 shadow-sm">
         <Loader2 className="mr-2 h-5 w-5 animate-spin" />Confirming the payment. Please do not pay again…
       </div> : <Button className="h-13 w-full rounded-2xl text-base" disabled={starting || (recurring && !accepted)} onClick={() => void start()}>
         {starting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <CreditCard className="mr-2 h-5 w-5" />}
