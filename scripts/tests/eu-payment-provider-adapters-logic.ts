@@ -481,7 +481,12 @@ async function testMollie() {
         presentationPreference: "EMBEDDED_WEB",
       }
     ),
-    /status 422/
+    (error: unknown) => {
+      assert.ok(error instanceof DefinitiveProviderPaymentFailure)
+      assert.equal(error.failureCode, "SAVED_CARD_REJECTED")
+      assert.equal(error.message, "Unprocessable Entity")
+      return true
+    }
   )
   assert.equal(definitiveSavedCardCalls, 1)
 

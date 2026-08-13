@@ -3,21 +3,23 @@
 Date: 13 August 2026
 Branch: `codex/reformed-membership-arrangements`
 Isolated test site: https://reformed-memberships-staging.vercel.app
-Final Preview deployment: `dpl_DXnsS5jj5jcC2tEXRLzMm5iQdghD`
+Final Preview deployment: pending final feature-branch redeploy
 
 ## Plain-English result
 
-The new owner tool works end to end on the isolated staging site with Revolut and Mollie Sandbox.
+The new owner tool works end to end on the isolated staging site for new membership restarts, replacing an existing membership, collecting an older amount with a restart, and collecting an older amount without changing the membership. Real sandbox charges, refunds, cancellation, webhook settlement, credits, and location routing were checked.
 
 An owner can choose one of the studio's existing memberships, confirm what today's payment covers, and create one secure customer link. The customer sees the exact location, membership, amount, credits, start date, next billing date, and consent wording before paying.
 
-The first card payment and the separate zero-value saved-card authorisation both completed. CURRENT then created the membership, added exactly one credit, stored the reusable card authority, and scheduled the next payment. Opening the same link again did not offer another payment.
+The first card payment and the separate zero-value recurring authorisation completed in the successful Revolut test. CURRENT then created the membership, added exactly one credit, stored the reusable authority, and scheduled the next payment. Opening the same link again did not offer another payment.
 
 A full refund was then tested. Revolut processed the refund asynchronously. CURRENT reconciled the exact refund, cancelled future billing, cancelled the membership, removed the unused credit, and displayed the payment as refunded. The old customer link now says it is closed and has no payment button.
 
 A fresh unpaid link was also created and cancelled. Its public page says the link has expired, has no payment button, and the database confirms no Payment or membership was created for it.
 
-Enniskillen routing was also corrected. Its duplicate EUR staging routes were retired and the intended GBP routes remain active for customer checkout, saved-card setup, and automatic renewal. Donegal and Workshop routes were not changed.
+Enniskillen routing was also corrected. Its duplicate EUR staging routes are retired and the intended GBP routes are active for customer checkout, saved-card setup, and automatic renewal. In plain English: every Enniskillen payment path is pinned to Enniskillen's GBP account and cannot silently fall across to Donegal's EUR route. Donegal and Workshop routes were not changed.
+
+One item is not certified: reusing a previously saved Mollie card for a new customer-present purchase. Saving the card worked and Mollie returned a valid customer-present card reference, but the later sandbox payment-create response timed out. CURRENT safely quarantined the operation, did not retry the payment write, and granted no membership or credits. This branch must not be described as fully complete for Mollie saved-card reuse until Mollie or a subsequent sandbox certification returns a conclusive result.
 
 ## Live staging evidence
 
@@ -64,14 +66,17 @@ Successful Mollie amendment and historic-payment flows:
 - each public page showed the exact immutable location, action, amount breakdown, start date, next charge date, credit treatment, and consent before payment;
 - all successful payments settled once through Mollie webhooks even when the sandbox return page did not redirect the browser.
 
-Saved-card interruption safety:
+Saved-card results and interruption safety:
 
-- a GBP 1.00 Mollie saved-card test hit the provider response timeout;
-- CURRENT left both the payment and operation in `OUTCOME_UNKNOWN`/processing, created no membership, and granted no credit;
-- the interrupted operation was not manually retried;
-- the adapter now makes a short in-request recovery using the exact same body, credential, and Mollie idempotency key, which Mollie documents as returning the original cached response for one hour rather than creating a second transaction;
-- automated tests prove an interrupted response reuses the same request and key, while a definite rejection is never retried;
-- real sandbox saved-card reuse must be repeated on the next isolated Preview deployment before this branch is considered complete.
+- a first GBP 1.00 Mollie card payment succeeded and saved a customer-present Mastercard ending 4444 with explicit consent;
+- a later GBP 1.00 purchase using that saved card hit an interrupted provider response;
+- CURRENT left the new Payment processing and its operation `OUTCOME_UNKNOWN`, created no membership, and granted no credit;
+- no second payment write was attempted; subsequent browser checks use provider reads only;
+- the longer Mollie-only timeout experiment did not help and was removed so customers do not wait unnecessarily;
+- a clear provider rejection is now returned as a normal declined-card result and leaves the checkout available for another method, while only genuinely uncertain transport/server outcomes are quarantined;
+- automated tests cover successful saved-card payment, SCA handoff, an unavailable card, identity mismatch, an interrupted response, read-only recovery, and prevention of write replay;
+- Mollie's documented request contract is implemented: `customerId`, `mandateId`, `method=creditcard`, and customer-present `sequenceType=oneoff`;
+- real Mollie sandbox reuse remains the only open certification item.
 
 ## Problems found and fixed during QA
 
@@ -80,6 +85,7 @@ Saved-card interruption safety:
 3. A completed-and-refunded link still said the membership was active. The customer page now reads the linked Payment and membership status and displays a closed-link message.
 4. The authenticated provider reconciliation endpoint returned cacheable responses. It now sends private, no-store headers so operational results cannot be stale or shared.
 5. The Preview database pointed to staging, but generic Supabase service variables pointed at the production Supabase project. The isolated final deployment has deployment-only staging Supabase overrides. No Production database change was made.
+6. Clear saved-card rejections and uncertain provider responses were previously handled the same way. They are now separated: a decline is retryable with a different method, while an uncertain write remains quarantined and cannot be replayed.
 
 ## Automated checks passed
 
@@ -92,9 +98,19 @@ Saved-card interruption safety:
 - Git whitespace/error check;
 - full Vercel production-style build: 275 pages.
 
+The final pass also reran the checkout service, checkout refresh, terminal settlement, credit checkout, customer saved method, Mollie/Revolut adapters, strict provider routing, route readiness, recurring provider switching, refund safety/reconciliation, membership arrangement, re-authorisation, settlement, cancellation, and retry suites. All passed.
+
 ## Staging route status
 
 Donegal, Workshop, and Enniskillen now each have one intended currency across all three required payment purposes. Enniskillen is consistently GBP. The retired duplicate Enniskillen EUR routes are preserved as inactive audit records.
+
+Read-only database evidence for the amendment test:
+
+- original membership: cancelled, automatic renewal off, no next charge;
+- replacement membership: active, GBP 20.40 per week, automatic renewal on, next charge 20 August 2026;
+- today's amendment payment: GBP 25.40, made up of GBP 20.40 membership plus GBP 5.00 older amount;
+- credits: exactly one Enniskillen credit remained; the amendment used “already applied” and added no duplicate credit;
+- historic-only payment: GBP 3.00 succeeded without changing the membership or credits.
 
 ## Safety boundaries confirmed
 
@@ -114,3 +130,7 @@ Donegal, Workshop, and Enniskillen now each have one intended currency across al
 5. Verify every live location has exactly one correct provider and currency route.
 6. Confirm the old billing source cannot charge before sending a replacement recurring link.
 7. Enable one studio at a time, perform a small real payment/refund certification, and monitor webhooks and reconciliation.
+
+## Current release decision
+
+The arrangement and membership-amendment work is ready for continued staging QA. It is not yet safe to claim complete provider parity because Mollie saved-card reuse has not produced one conclusive real sandbox result. Main and Production remain untouched.

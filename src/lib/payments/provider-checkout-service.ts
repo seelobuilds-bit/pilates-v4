@@ -1571,7 +1571,27 @@ export class ProviderCheckoutService {
         state.providerResourceId,
         selectedRequest
       )
-    } catch {
+    } catch (error) {
+      if (isDefinitiveProviderPaymentFailure(error)) {
+        await this.dependencies.record({
+          operationId: state.operationId,
+          status: "REQUIRES_ACTION",
+          errorCode: error.failureCode,
+          errorMessage: error.message,
+          responseMetadata: state.responseMetadata as Prisma.InputJsonValue,
+        })
+        throw new ProviderCheckoutError(
+          "CHECKOUT_PAYMENT_DECLINED",
+          error.message
+        )
+      }
+      console.error("Customer-present saved payment request was interrupted", {
+        provider: state.provider,
+        operationId: state.operationId,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+        errorMessage:
+          error instanceof Error ? error.message : "Non-error rejection",
+      })
       const safeMessage =
         "The saved-card response was interrupted. Do not retry until its status has been checked."
       await this.dependencies.record({

@@ -260,24 +260,6 @@ function refundResult(context: ProviderExecutionContext, raw: unknown): Provider
   }
 }
 
-const MOLLIE_CUSTOMER_PRESENT_SAVED_PAYMENT_TIMEOUT_MS = 30_000
-
-function defaultMollieCustomerPresentSavedPaymentHttpClient(
-  url: string,
-  init: {
-    method: string
-    headers: Record<string, string>
-    body?: string
-  }
-) {
-  return fetch(url, {
-    ...init,
-    signal: AbortSignal.timeout(
-      MOLLIE_CUSTOMER_PRESENT_SAVED_PAYMENT_TIMEOUT_MS
-    ),
-  })
-}
-
 export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
   readonly provider = "MOLLIE" as const
   readonly capabilities = MOLLIE_PROVIDER_CAPABILITIES
@@ -288,11 +270,7 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
 
   constructor(
     private readonly http: ProviderHttpClient = defaultProviderHttpClient,
-    private readonly webhookBaseUrl: () => string | undefined = () => process.env.PAYMENT_PROVIDER_WEBHOOK_BASE_URL,
-    private readonly customerPresentSavedPaymentHttp: ProviderHttpClient =
-      http === defaultProviderHttpClient
-        ? defaultMollieCustomerPresentSavedPaymentHttpClient
-        : http
+    private readonly webhookBaseUrl: () => string | undefined = () => process.env.PAYMENT_PROVIDER_WEBHOOK_BASE_URL
   ) {}
 
   private baseUrl() { return "https://api.mollie.com/v2" }
@@ -338,22 +316,6 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       headers: this.headers(context, idempotencyKey),
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-    return parseProviderJson("Mollie", response, ["x-request-id"])
-  }
-
-  private async requestCustomerPresentSavedPayment(
-    context: ProviderExecutionContext,
-    body: unknown,
-    idempotencyKey: string
-  ) {
-    const response = await this.customerPresentSavedPaymentHttp(
-      `${this.baseUrl()}/payments`,
-      {
-        method: "POST",
-        headers: this.headers(context, idempotencyKey),
-        body: JSON.stringify(body),
-      }
-    )
     return parseProviderJson("Mollie", response, ["x-request-id"])
   }
 
@@ -601,26 +563,39 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     const currency = normalizePaymentCurrency(request.currency)
     // This is Mollie's documented customer-initiated stored-card payload. It may
     // return a secure SCA URL, which CURRENT sends back to the customer's browser.
-    const result = paymentResult(context, await this.requestCustomerPresentSavedPayment(
-      context,
-      {
-      amount: {
-        currency: currency.toUpperCase(),
-        value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency),
-      },
-      method: "creditcard",
-      description: request.description,
-      redirectUrl: request.returnUrl,
-      cancelUrl: request.cancelUrl || request.returnUrl,
-      webhookUrl: this.webhookUrl(context),
-      customerId: request.customerId,
-      mandateId: stored.mandateId,
-      sequenceType: "oneoff",
-      metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
-      ...molliePaymentScopeBody(context),
-      },
-      `${request.idempotencyKey}:customer-saved`
-    ))
+    let payment: unknown
+    try {
+      payment = await this.request(context, "POST", "/payments", {
+        amount: {
+          currency: currency.toUpperCase(),
+          value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency),
+        },
+        method: "creditcard",
+        description: request.description,
+        redirectUrl: request.returnUrl,
+        cancelUrl: request.cancelUrl || request.returnUrl,
+        webhookUrl: this.webhookUrl(context),
+        customerId: request.customerId,
+        mandateId: stored.mandateId,
+        sequenceType: "oneoff",
+        metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
+        ...molliePaymentScopeBody(context),
+      }, `${request.idempotencyKey}:customer-saved`)
+    } catch (error) {
+      if (isDefinitivePaymentHttpFailure(error)) {
+        throw new DefinitiveProviderPaymentFailure(
+          "MOLLIE",
+          optionalString(error.payload?.field) || "SAVED_CARD_REJECTED",
+          optionalString(error.payload?.detail) ||
+            optionalString(error.payload?.message) ||
+            optionalString(error.payload?.title) ||
+            "Mollie rejected this saved card.",
+          error.requestId
+        )
+      }
+      throw error
+    }
+    const result = paymentResult(context, payment)
     if (
       result.customerId !== request.customerId ||
       result.paymentMethodId !== request.paymentMethodId ||
