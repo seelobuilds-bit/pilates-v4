@@ -1240,9 +1240,15 @@ export async function POST(
       if (!configuredBaseUrl) {
         throw new Error("Provider checkout base URL is not configured")
       }
-      if (customerSavedMethodConsentRequested && bookingType !== "single") {
+      if (
+        customerSavedMethodConsentRequested &&
+        autoRenew
+      ) {
         return NextResponse.json(
-          { error: "This saved-payment option is only available for single purchases" },
+          {
+            error:
+              "This purchase already uses the separate recurring-payment authorisation",
+          },
           { status: 400 }
         )
       }
@@ -1259,7 +1265,8 @@ export async function POST(
             source:
               body?.returnSource === "embed" ? "web_embed" : "web_booking",
             evidence: {
-              bookingType: "single",
+              purchaseKind: "booking",
+              bookingType,
               offerId: bookingOffer.id,
               locationId: classSession.location.id,
               currency,
@@ -1269,7 +1276,7 @@ export async function POST(
           })
         : null
       const customerSavedMethods =
-        bookingType === "single" && decoded
+        !autoRenew && decoded
           ? await prepareProviderCustomerSavedMethodCheckout({
               studioId: studio.id,
               client: {

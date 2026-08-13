@@ -19,7 +19,7 @@
     "test:stripe:redirect-return": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-redirect-payment-return-logic.ts",
     "test:stripe:card-on-file": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-card-on-file-logic.ts",
     "test:stripe:refund-ledger": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-refund-ledger-logic.ts",
-    "test:stripe:refund-service": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/payment-refund-service-logic.ts",
+    "test:stripe:refund-service": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/payment-refund-service-logic.ts",
     "test:stripe:owner-unsettled-refund": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/owner-unsettled-payment-refund-logic.ts",
     "test:stripe:refund-booking-finalizer": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/refunded-booking-cancellation-logic.ts",
     "test:stripe:refunded-credit-safety": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/refunded-payment-credit-safety-logic.ts",

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import {
   ProviderCheckoutService,
   type ProviderCheckoutStoredState,
@@ -9,6 +10,10 @@ import {
   PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
 } from "../../src/lib/payments/provider-customer-saved-method-consent"
 import { DefinitiveProviderPaymentFailure } from "../../src/lib/payments/provider-errors"
+import {
+  providerAccountSupportsCustomerSavedMethodCheckout,
+  providerSupportsCustomerSavedMethodCheckout,
+} from "../../src/lib/payments/provider-customer-saved-method-capability"
 
 const now = new Date("2026-08-11T12:00:00.000Z")
 
@@ -306,6 +311,63 @@ async function main() {
     consentedAt: consent.consentedAt.toISOString(),
     termsTextHash: "tampered",
   }), null)
+  for (const source of [
+    "web_store",
+    "web_vault",
+    "membership_arrangement",
+  ] as const) {
+    const surfaceConsent = createProviderCustomerSavedMethodConsentEvidence({
+      request: {
+        accepted: true,
+        version: PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
+      },
+      checkoutBaseUrl: "https://booking.current.test",
+      source,
+      now,
+      evidence: { purchaseKind: source },
+    })
+    assert.equal(
+      parsePersistedCustomerSavedMethodConsent({
+        ...surfaceConsent,
+        consentedAt: surfaceConsent.consentedAt.toISOString(),
+      })?.source,
+      source
+    )
+  }
+
+  for (const provider of [
+    "STRIPE",
+    "REVOLUT",
+    "MOLLIE",
+    "SQUARE",
+    "PAYPAL",
+  ] as const) {
+    assert.equal(providerSupportsCustomerSavedMethodCheckout(provider), true)
+    assert.equal(
+      providerAccountSupportsCustomerSavedMethodCheckout({
+        provider,
+        capabilities: [
+          { capability: "EMBEDDED_CHECKOUT", status: "AVAILABLE" },
+          { capability: "CUSTOMERS", status: "AVAILABLE" },
+          { capability: "SAVED_PAYMENT_METHODS", status: "AVAILABLE" },
+        ],
+      }),
+      true
+    )
+  }
+  assert.equal(providerSupportsCustomerSavedMethodCheckout("SUMUP"), false)
+  assert.equal(
+    providerAccountSupportsCustomerSavedMethodCheckout({
+      provider: "PAYPAL",
+      capabilities: [
+        { capability: "EMBEDDED_CHECKOUT", status: "AVAILABLE" },
+        { capability: "CUSTOMERS", status: "AVAILABLE" },
+        { capability: "SAVED_PAYMENT_METHODS", status: "UNAVAILABLE" },
+      ],
+    }),
+    false,
+    "the toggle must stay hidden when the exact studio account has not verified card vaulting"
+  )
 
   const success = harness()
   const started = await success.service.start(startInput)
@@ -422,7 +484,73 @@ async function main() {
   )
   assert.equal(unsupported.providerRequests.length, 0)
 
-  console.log("Customer-present saved payment method checkout logic passed")
+  for (const surface of [
+    { purpose: "CREDIT_PURCHASE", origin: "CREDIT_PURCHASE" },
+    { purpose: "STORE_ORDER", origin: "STORE" },
+    { purpose: "VAULT_COURSE", origin: "IN_APP_PURCHASE" },
+  ] as const) {
+    const checkout = harness()
+    await checkout.service.start({
+      ...startInput,
+      purpose: surface.purpose,
+      origin: surface.origin,
+      operationKey: `${surface.purpose.toLowerCase()}:studio-1:client-1:attempt-1`,
+    })
+    const request = checkout.providerRequests[0]?.create as Record<string, unknown>
+    assert.equal(request.savePaymentMethod, true)
+    assert.equal(request.savePaymentMethodFor, "CUSTOMER")
+    assert.equal(request.customerId, "customer-1")
+  }
+
+  const bookingSource = readFileSync(
+    "src/app/(booking)/[subdomain]/book/page.tsx",
+    "utf8"
+  )
+  const embedSource = readFileSync(
+    "src/app/(booking)/[subdomain]/embed/page.tsx",
+    "utf8"
+  )
+  for (const source of [bookingSource, embedSource]) {
+    assert.match(
+      source,
+      /customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted\] = useState\(true\)/
+    )
+    assert.match(source, /setCustomerSavedMethodConsentAccepted\(true\)/)
+    assert.match(source, /checkoutIntent === "credits"/)
+    assert.match(source, /locked=\{paymentIntentRequested\}/)
+  }
+  const storeSource = readFileSync(
+    "src/app/(booking)/[subdomain]/store/cart/page.tsx",
+    "utf8"
+  )
+  const vaultSource = readFileSync(
+    "src/app/(booking)/[subdomain]/vault/[slug]/page.tsx",
+    "utf8"
+  )
+  for (const source of [storeSource, vaultSource]) {
+    assert.match(
+      source,
+      /customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted\] = useState\(true\)/
+    )
+    assert.match(source, /CustomerSavedMethodConsent/)
+  }
+  const preparationSource = readFileSync(
+    "src/lib/payments/provider-customer-saved-method.ts",
+    "utf8"
+  )
+  assert.match(preparationSource, /purpose: "SAVED_METHOD_SETUP"/)
+  assert.match(
+    preparationSource,
+    /savedMethodRoute\.providerAccountId !== route\.providerAccountId/,
+    "the saved card must be created on the exact account taking the payment"
+  )
+  assert.match(
+    preparationSource,
+    /requiredCapability: "SAVED_PAYMENT_METHODS"/,
+    "a stale or unapproved account must fail closed before card vaulting"
+  )
+
+  console.log("Customer-present saved payment method checkout and surface logic passed")
 }
 
 void main()

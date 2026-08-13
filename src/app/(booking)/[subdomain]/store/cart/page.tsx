@@ -9,10 +9,13 @@ import {
   ProviderEmbeddedCheckout,
   type ProviderCheckoutEnvelope,
 } from "@/components/payments/provider-embedded-checkout"
+import { CustomerSavedMethodConsent } from "@/components/payments/customer-saved-method-consent"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/utils"
+import { storedClientAuthHeaders } from "@/lib/client-browser-session"
+import { PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION } from "@/lib/payments/provider-customer-saved-method-consent"
 import { ArrowLeft, Loader2, Minus, Plus, ShoppingCart, Trash2 } from "lucide-react"
 
 interface CartItem {
@@ -59,6 +62,9 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
   const [providerCheckout, setProviderCheckout] = useState<ProviderCheckoutEnvelope | null>(null)
   const [orderNumber, setOrderNumber] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [clientSignedIn, setClientSignedIn] = useState(false)
+  const [customerSavedMethodAvailable, setCustomerSavedMethodAvailable] = useState(false)
+  const [customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted] = useState(true)
   const [form, setForm] = useState<CheckoutForm>({
     email: "",
     name: "",
@@ -79,16 +85,28 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
     try {
       const [storeRes, meRes] = await Promise.all([
         fetch(`/api/booking/${subdomain}/store`),
-        fetch(`/api/booking/${subdomain}/me`),
+        fetch(`/api/booking/${subdomain}/me`, {
+          headers: storedClientAuthHeaders(subdomain),
+        }),
       ])
 
       if (storeRes.ok) {
         const storeData = await storeRes.json()
         setStore(storeData.store)
+        const currency = String(storeData.store?.currency || "usd")
+        const capabilityRes = await fetch(
+          `/api/booking/${subdomain}/payment-capabilities?currency=${encodeURIComponent(currency)}`,
+          { cache: "no-store" }
+        )
+        const capability = await capabilityRes.json().catch(() => ({}))
+        setCustomerSavedMethodAvailable(
+          capabilityRes.ok && capability.customerSavedMethodCheckout === true
+        )
       }
 
       if (meRes.ok) {
         const me = await meRes.json()
+        setClientSignedIn(true)
         setForm((prev) => ({
           ...prev,
           email: me.email || prev.email,
@@ -173,7 +191,10 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
       }
       const res = await fetch(`/api/booking/${subdomain}/store/checkout`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...storedClientAuthHeaders(subdomain),
+        },
         body: JSON.stringify({
           items: items.map((item) => ({
             studioProductId: item.studioProductId,
@@ -194,6 +215,16 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
           },
           checkoutAttemptId: attemptId,
           checkoutPresentation: "EMBEDDED_WEB",
+          customerSavedMethodConsent:
+            clientSignedIn &&
+            customerSavedMethodAvailable &&
+            customerSavedMethodConsentAccepted
+              ? {
+                  accepted: true,
+                  version:
+                    PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
+                }
+              : undefined,
         }),
       })
 
@@ -296,6 +327,16 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
             <CardTitle>Complete your card payment</CardTitle>
           </CardHeader>
           <CardContent>
+            {clientSignedIn && customerSavedMethodAvailable ? (
+              <div className="mb-4">
+                <CustomerSavedMethodConsent
+                  checked={customerSavedMethodConsentAccepted}
+                  onCheckedChange={setCustomerSavedMethodConsentAccepted}
+                  locked
+                  accentColor={store.accentColor}
+                />
+              </div>
+            ) : null}
             <ProviderEmbeddedCheckout
               checkout={providerCheckout}
               onRestart={() => {
@@ -503,6 +544,14 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
                   <span>{formatCurrency(total, store.currency)}</span>
                 </div>
               </div>
+
+              {clientSignedIn && customerSavedMethodAvailable ? (
+                <CustomerSavedMethodConsent
+                  checked={customerSavedMethodConsentAccepted}
+                  onCheckedChange={setCustomerSavedMethodConsentAccepted}
+                  accentColor={store.accentColor}
+                />
+              ) : null}
 
               {error && <p className="text-sm text-red-600">{error}</p>}
 

@@ -16,7 +16,10 @@ import {
   usesLocationScopedCredits,
 } from "@/lib/location-scoped-credits"
 import { redeemPromotionForPayment } from "@/lib/promotions"
-import { verifyAndPersistRecurringAuthority } from "./provider-booking-finalization"
+import {
+  verifyAndPersistCustomerSavedMethod,
+  verifyAndPersistRecurringAuthority,
+} from "./provider-booking-finalization"
 import { markProviderInitialRecurringSetupRequired } from "./provider-initial-recurring-setup"
 import { createVerifiedProviderBillingAgreement } from "./provider-recurring-billing-service"
 import { normalizePaymentCurrency, type PaymentProviderName } from "./provider-types"
@@ -1265,6 +1268,30 @@ export async function finalizeGenericCreditCheckout(
       replay: false,
     }
   }, { maxWait: 10_000, timeout: 30_000 })
+
+  await verifyAndPersistCustomerSavedMethod({
+    operation: {
+      id: seed.id,
+      studioId: seed.studioId,
+      credentialVersionId: seed.credentialVersionId,
+      requestMetadata: seed.requestMetadata,
+      responseMetadata: seed.responseMetadata,
+      providerAccount: seed.providerAccount,
+    },
+    payment: {
+      id: seed.payment.id,
+      studioId: seed.payment.studioId,
+      clientId: seed.payment.clientId,
+      locationId: seed.payment.locationId,
+      providerCustomerRefId: seed.payment.providerCustomerRefId,
+      providerTransactionId: seed.payment.providerTransactionId,
+    },
+  }).catch((error) => {
+    console.error(
+      "[PROVIDER CREDIT] Payment succeeded but the customer-present saved method was not recorded",
+      error
+    )
+  })
 
   if (result.kind === "giftPurchase") {
     const delivery = await deliverGiftPurchase(result.giftPurchaseId).catch((error) => {

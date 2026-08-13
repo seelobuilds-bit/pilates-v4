@@ -19,6 +19,9 @@ const legacyHostedCheckoutRoute = read("src/app/api/booking/[subdomain]/checkout
 const legacyStripeWebhook = read("src/app/api/webhooks/stripe/route.ts")
 const bookPage = read("src/app/(booking)/[subdomain]/book/page.tsx")
 const embedPage = read("src/app/(booking)/[subdomain]/embed/page.tsx")
+const customerSavedMethodConsentComponent = read(
+  "src/components/payments/customer-saved-method-consent.tsx"
+)
 const customerSavedMethod = read("src/lib/payments/provider-customer-saved-method.ts")
 const customerSavedMethodDatabase = read("src/lib/payments/provider-customer-saved-method-database.ts")
 
@@ -50,8 +53,13 @@ assert.match(
 )
 assert.match(
   createRoute,
-  /bookingType !== "single"[\s\S]*saved-payment option is only available for single purchases/,
-  "one-off save consent must not be confused with membership or auto-renew authority"
+  /customerSavedMethodConsentRequested &&[\s\S]*autoRenew[\s\S]*separate recurring-payment authorisation/,
+  "one-off save consent must not be confused with auto-renew authority"
+)
+assert.match(
+  createRoute,
+  /purchaseKind: "booking"[\s\S]*bookingType,/,
+  "one-off save consent should cover eligible single-class and pack bookings"
 )
 assert.match(createRoute, /savePaymentMethodFor:[\s\S]*"CUSTOMER"/)
 assert.match(createRoute, /customerSavedPaymentMethods:/)
@@ -172,7 +180,12 @@ assert.match(
 
 assert.match(completeRoute, /expectedAction: "COMPLETE"/)
 assert.match(completeRoute, /confirmCustomerInitiatedSavedPayment/)
-assert.match(completeRoute, /providerConfirmationToken && savedPaymentMethodId/)
+assert.match(
+  completeRoute,
+  /Number\(Boolean\(providerConfirmationToken\)\)[\s\S]*Number\(Boolean\(savedPaymentMethodId\)\)[\s\S]*Number\(recoverSavedPayment\)[\s\S]*>\s*1/,
+  "new-card confirmation, saved-card confirmation, and read-only recovery must be mutually exclusive"
+)
+assert.match(completeRoute, /Choose one payment confirmation action/)
 assert.match(
   completeRoute,
   /getProviderCheckoutRefreshService\(\)\.refresh\(checkoutId, \{[\s\S]*completeApprovedPayment: true/
@@ -210,9 +223,14 @@ for (const page of [bookPage, embedPage]) {
   assert.match(page, /checkout\.presentation\.url/)
   assert.match(page, /bookingPaymentAttemptIdRef/)
   assert.match(page, /currency: selectedDisplayCurrency/)
-  assert.match(page, /PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT/)
+  assert.match(page, /CustomerSavedMethodConsent/)
   assert.match(page, /customerSavedMethodCheckoutAvailable/)
 }
+assert.match(
+  customerSavedMethodConsentComponent,
+  /PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT/,
+  "the shared opt-out control must display the saved-method consent terms"
+)
 for (const page of [bookPage, embedPage]) {
   assert.match(
     page,
