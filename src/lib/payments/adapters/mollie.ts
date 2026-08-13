@@ -306,11 +306,19 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     }
   }
 
-  private async request(context: ProviderExecutionContext, method: "GET" | "POST" | "DELETE", path: string, body?: unknown, idempotencyKey?: string) {
+  private async request(
+    context: ProviderExecutionContext,
+    method: "GET" | "POST" | "DELETE",
+    path: string,
+    body?: unknown,
+    idempotencyKey?: string,
+    timeoutMs?: number
+  ) {
     const response = await this.http(`${this.baseUrl()}${path}`, {
       method,
       headers: this.headers(context, idempotencyKey),
       body: body === undefined ? undefined : JSON.stringify(body),
+      timeoutMs,
     })
     return parseProviderJson("Mollie", response, ["x-request-id"])
   }
@@ -325,7 +333,11 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     // recovery inside the first customer request, with the exact same body,
     // credential and key. If Mollie still cannot return a canonical result, the
     // checkout service leaves the payment OUTCOME_UNKNOWN and never retries it.
-    const retryDelaysMs = [250, 1_000] as const
+    // Mollie's sandbox can take longer than the shared 12-second processor
+    // timeout for this particular customer-present mandate call. Two bounded
+    // 20-second attempts fit inside the route's 60-second execution budget.
+    const savedPaymentTimeoutMs = 20_000
+    const retryDelaysMs = [250] as const
     let retryIndex = 0
     while (true) {
       try {
@@ -334,7 +346,8 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
           "POST",
           "/payments",
           body,
-          idempotencyKey
+          idempotencyKey,
+          savedPaymentTimeoutMs
         )
       } catch (error) {
         if (

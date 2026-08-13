@@ -15,6 +15,7 @@ export type ProviderHttpClient = (
     method: string
     headers: Record<string, string>
     body?: string
+    timeoutMs?: number
   }
 ) => Promise<ProviderHttpResponse>
 
@@ -34,11 +35,17 @@ export const PROVIDER_HTTP_TIMEOUT_MS = 12_000
 
 export function defaultProviderHttpClient(
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string }
+  init: {
+    method: string
+    headers: Record<string, string>
+    body?: string
+    timeoutMs?: number
+  }
 ) {
+  const { timeoutMs = PROVIDER_HTTP_TIMEOUT_MS, ...requestInit } = init
   return fetch(url, {
-    ...init,
-    signal: AbortSignal.timeout(PROVIDER_HTTP_TIMEOUT_MS),
+    ...requestInit,
+    signal: AbortSignal.timeout(timeoutMs),
   })
 }
 

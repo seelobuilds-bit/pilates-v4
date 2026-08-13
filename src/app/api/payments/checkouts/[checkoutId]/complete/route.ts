@@ -13,6 +13,8 @@ import {
 import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-service"
 import { createProviderCheckoutEnvelopeFromState } from "@/lib/payments/provider-checkout-service"
 
+export const maxDuration = 60
+
 type PublicCheckoutStatus =
   | "SUCCEEDED"
   | "PROCESSING"

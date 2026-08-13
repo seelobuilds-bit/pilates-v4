@@ -373,11 +373,16 @@ async function testMollie() {
   const retryCalls: Array<{
     headers: Record<string, string>
     body?: string
+    timeoutMs?: number
   }> = []
   const retryDelays: number[] = []
   const retryingAdapter = new MolliePaymentProviderAdapter(
     async (_url, init) => {
-      retryCalls.push({ headers: init.headers, body: init.body })
+      retryCalls.push({
+        headers: init.headers,
+        body: init.body,
+        timeoutMs: init.timeoutMs,
+      })
       if (retryCalls.length === 1) {
         throw new Error("simulated interrupted Mollie response")
       }
@@ -408,6 +413,10 @@ async function testMollie() {
   assert.equal(recoveredCustomerReuse.providerPaymentId, "tr_payment")
   assert.deepEqual(retryDelays, [250])
   assert.equal(retryCalls.length, 2)
+  assert.deepEqual(
+    retryCalls.map((call) => call.timeoutMs),
+    [20_000, 20_000]
+  )
   assert.equal(
     retryCalls[0]?.headers["Idempotency-Key"],
     retryCalls[1]?.headers["Idempotency-Key"]
