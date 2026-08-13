@@ -270,9 +270,7 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
 
   constructor(
     private readonly http: ProviderHttpClient = defaultProviderHttpClient,
-    private readonly webhookBaseUrl: () => string | undefined = () => process.env.PAYMENT_PROVIDER_WEBHOOK_BASE_URL,
-    private readonly waitForIdempotentRetry: (delayMs: number) => Promise<void> =
-      (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs))
+    private readonly webhookBaseUrl: () => string | undefined = () => process.env.PAYMENT_PROVIDER_WEBHOOK_BASE_URL
   ) {}
 
   private baseUrl() { return "https://api.mollie.com/v2" }
@@ -311,55 +309,14 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     method: "GET" | "POST" | "DELETE",
     path: string,
     body?: unknown,
-    idempotencyKey?: string,
-    timeoutMs?: number
+    idempotencyKey?: string
   ) {
     const response = await this.http(`${this.baseUrl()}${path}`, {
       method,
       headers: this.headers(context, idempotencyKey),
       body: body === undefined ? undefined : JSON.stringify(body),
-      timeoutMs,
     })
     return parseProviderJson("Mollie", response, ["x-request-id"])
-  }
-
-  private async requestCustomerPresentSavedPayment(
-    context: ProviderExecutionContext,
-    body: unknown,
-    idempotencyKey: string
-  ) {
-    // Mollie caches POST responses by Idempotency-Key for one hour and explicitly
-    // documents replaying the same request after a network timeout. Keep this
-    // recovery inside the first customer request, with the exact same body,
-    // credential and key. If Mollie still cannot return a canonical result, the
-    // checkout service leaves the payment OUTCOME_UNKNOWN and never retries it.
-    // Mollie's sandbox can take longer than the shared 12-second processor
-    // timeout for this particular customer-present mandate call. Two bounded
-    // 20-second attempts fit inside the route's 60-second execution budget.
-    const savedPaymentTimeoutMs = 20_000
-    const retryDelaysMs = [250] as const
-    let retryIndex = 0
-    while (true) {
-      try {
-        return await this.request(
-          context,
-          "POST",
-          "/payments",
-          body,
-          idempotencyKey,
-          savedPaymentTimeoutMs
-        )
-      } catch (error) {
-        if (
-          isDefinitivePaymentHttpFailure(error) ||
-          retryIndex >= retryDelaysMs.length
-        ) {
-          throw error
-        }
-        await this.waitForIdempotentRetry(retryDelaysMs[retryIndex])
-        retryIndex += 1
-      }
-    }
   }
 
   async inspectAccount(context: ProviderExecutionContext): Promise<ProviderAccountHealth> {
@@ -567,7 +524,12 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       throw new Error("Mollie saved card belongs to a different customer")
     }
     const currency = normalizePaymentCurrency(request.currency)
-    const result = paymentResult(context, await this.requestCustomerPresentSavedPayment(context, {
+    // Use Mollie's hosted customer payment for customer-present reuse. Supplying
+    // the customer makes eligible cards available as one-click payment methods
+    // while Mollie handles any confirmation or SCA. We deliberately do not send
+    // mandateId here: that direct mandate charge is intended for API-led payment
+    // flows and can leave a browser checkout uncertain if its response is lost.
+    const result = paymentResult(context, await this.request(context, "POST", "/payments", {
       amount: {
         currency: currency.toUpperCase(),
         value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency),
@@ -578,14 +540,12 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       cancelUrl: request.cancelUrl || request.returnUrl,
       webhookUrl: this.webhookUrl(context),
       customerId: request.customerId,
-      mandateId: stored.mandateId,
       sequenceType: "oneoff",
       metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
       ...molliePaymentScopeBody(context),
-    }, `${request.idempotencyKey}:customer-saved`))
+    }, `${request.idempotencyKey}:customer-saved-hosted`))
     if (
       result.customerId !== request.customerId ||
-      result.paymentMethodId !== request.paymentMethodId ||
       result.rawReference?.localPaymentId !== request.localPaymentId
     ) {
       throw new Error("Mollie returned a different saved-card payment")

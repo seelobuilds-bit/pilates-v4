@@ -91,11 +91,10 @@ async function testMollie() {
           metadata: body.metadata,
         }, 201)
       }
-      if (body.mandateId === "mdt_2" && body.sequenceType === "oneoff") {
+      if (body.customerId === "cst_1" && body.sequenceType === "oneoff") {
         return response({
           ...payment,
           customerId: "cst_1",
-          mandateId: "mdt_2",
           metadata: body.metadata,
         }, 201)
       }
@@ -362,92 +361,30 @@ async function testMollie() {
       presentationPreference: "EMBEDDED_WEB",
     }
   )
-  assert.equal(customerReuse.paymentMethodId, "cst_1:mdt_2")
+  assert.equal(customerReuse.status, "REQUIRES_ACTION")
+  assert.equal(customerReuse.customerId, "cst_1")
+  assert.equal(customerReuse.paymentMethodId, null)
+  assert.equal(
+    customerReuse.requiresActionUrl,
+    "https://www.mollie.com/checkout/tr_payment"
+  )
   const customerReuseBody = JSON.parse(
     [...calls].reverse().find((call) =>
-      call.url.endsWith("/payments") && call.body?.includes('"mandateId":"mdt_2"')
+      call.url.endsWith("/payments") &&
+      call.body?.includes('"customerId":"cst_1"') &&
+      call.body?.includes('"sequenceType":"oneoff"') &&
+      !call.body?.includes('"storeCredentials":true')
     )?.body || "{}"
   )
   assert.equal(customerReuseBody.sequenceType, "oneoff")
-
-  const retryCalls: Array<{
-    headers: Record<string, string>
-    body?: string
-    timeoutMs?: number
-  }> = []
-  const retryDelays: number[] = []
-  const retryingAdapter = new MolliePaymentProviderAdapter(
-    async (_url, init) => {
-      retryCalls.push({
-        headers: init.headers,
-        body: init.body,
-        timeoutMs: init.timeoutMs,
-      })
-      if (retryCalls.length === 1) {
-        throw new Error("simulated interrupted Mollie response")
-      }
-      const body = JSON.parse(init.body || "{}")
-      return response({
-        ...payment,
-        customerId: "cst_1",
-        mandateId: "mdt_2",
-        metadata: body.metadata,
-      }, 201)
-    },
-    () => "https://current.test",
-    async (delayMs) => {
-      retryDelays.push(delayMs)
-    }
+  assert.equal(customerReuseBody.customerId, "cst_1")
+  assert.equal(customerReuseBody.method, "creditcard")
+  assert.equal("mandateId" in customerReuseBody, false)
+  const customerReuseCall = [...calls].reverse().find((call) =>
+    call.url.endsWith("/payments") &&
+    call.body === JSON.stringify(customerReuseBody)
   )
-  const recoveredCustomerReuse =
-    await retryingAdapter.completeCustomerInitiatedSavedPayment(
-      ctx,
-      "mollie-pending:payment_1",
-      {
-        ...paymentRequest,
-        customerId: "cst_1",
-        paymentMethodId: "cst_1:mdt_2",
-        presentationPreference: "EMBEDDED_WEB",
-      }
-    )
-  assert.equal(recoveredCustomerReuse.providerPaymentId, "tr_payment")
-  assert.deepEqual(retryDelays, [250])
-  assert.equal(retryCalls.length, 2)
-  assert.deepEqual(
-    retryCalls.map((call) => call.timeoutMs),
-    [20_000, 20_000]
-  )
-  assert.equal(
-    retryCalls[0]?.headers["Idempotency-Key"],
-    retryCalls[1]?.headers["Idempotency-Key"]
-  )
-  assert.equal(retryCalls[0]?.body, retryCalls[1]?.body)
-
-  let definitiveSavedCardCalls = 0
-  const definitiveSavedCardAdapter = new MolliePaymentProviderAdapter(
-    async () => {
-      definitiveSavedCardCalls += 1
-      return response({ title: "Unprocessable Entity" }, 422)
-    },
-    () => "https://current.test",
-    async () => {
-      throw new Error("A definitive decline must not be retried")
-    }
-  )
-  await assert.rejects(
-    () => definitiveSavedCardAdapter.completeCustomerInitiatedSavedPayment(
-      ctx,
-      "mollie-pending:payment_1",
-      {
-        ...paymentRequest,
-        customerId: "cst_1",
-        paymentMethodId: "cst_1:mdt_2",
-        presentationPreference: "EMBEDDED_WEB",
-      }
-    ),
-    /status 422/
-  )
-  assert.equal(definitiveSavedCardCalls, 1)
+  assert.ok(customerReuseCall?.headers["Idempotency-Key"])
 
   const oauthCtx: ProviderExecutionContext = {
     account: { ...ctx.account, connectionType: "OAUTH" },
