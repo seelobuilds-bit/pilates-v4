@@ -3,7 +3,8 @@
 Date: 13 August 2026
 Branch: `codex/reformed-membership-arrangements`
 Isolated test site: https://reformed-memberships-staging.vercel.app
-Final Preview deployment: pending final feature-branch redeploy
+Final Preview deployment: `dpl_8WrihADrgGGw8pqHFy6ShJ8Hwpgk`
+Deployment URL: https://pilates-v4-rt6wek5dp-soulflow.vercel.app
 
 ## Plain-English result
 
@@ -99,6 +100,17 @@ Saved-card results and interruption safety:
 - full Vercel production-style build: 275 pages.
 
 The final pass also reran the checkout service, checkout refresh, terminal settlement, credit checkout, customer saved method, Mollie/Revolut adapters, strict provider routing, route readiness, recurring provider switching, refund safety/reconciliation, membership arrangement, re-authorisation, settlement, cancellation, and retry suites. All passed.
+
+The final deployed UI was also checked without creating another charge:
+
+- the membership catalogue loaded on the isolated alias;
+- Enniskillen memberships displayed in GBP and Donegal memberships displayed in EUR;
+- the active Enniskillen membership was available as the membership being replaced;
+- replacement remained blocked until the owner confirms the old membership cannot charge again;
+- GBP 20.40 membership plus GBP 5.00 older amount calculated to GBP 25.40;
+- the credit control offered both “add after payment” and “already added — do not add again”;
+- historic-only mode displayed a GBP 0.00 membership change and a GBP 5.00 one-off total, with no restart or credit controls;
+- existing successful payments displayed as charged and the quarantined saved-card attempt remained processing.
 
 ## Staging route status
 
