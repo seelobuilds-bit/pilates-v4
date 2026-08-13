@@ -229,7 +229,16 @@ async function reconcileCandidate(input: {
   let results: ProviderRefundResult[]
   try {
     results = await readProviderRefunds(input)
-  } catch {
+  } catch (error) {
+    console.error("Provider refund reconciliation read failed", {
+      operationId: input.row.id,
+      refundAttemptId: input.row.refundId,
+      provider: input.row.providerAccount.provider,
+      error:
+        error instanceof Error
+          ? { name: error.name, message: error.message }
+          : { name: "UnknownError", message: "Unknown provider read failure" },
+    })
     await leaveForManualReview({
       ...input,
       code: "PROVIDER_REFUND_RECONCILIATION_READ_FAILED",
@@ -258,6 +267,13 @@ async function reconcileCandidate(input: {
         match.kind === "IDENTITY_MISMATCH"
           ? match.providerRefundId
           : undefined,
+    })
+    console.error("Provider refund reconciliation identity check failed", {
+      operationId: input.row.id,
+      refundAttemptId: candidate.refundAttemptId,
+      provider: candidate.provider,
+      matchKind: match.kind,
+      resultCount: results.length,
     })
     return "manual" as const
   }
@@ -328,6 +344,15 @@ async function reconcileCandidate(input: {
     ) {
       return "resolved" as const
     }
+    console.error("Provider refund reconciliation apply failed", {
+      operationId: input.row.id,
+      refundAttemptId: candidate.refundAttemptId,
+      provider: candidate.provider,
+      error:
+        error instanceof Error
+          ? { name: error.name, message: error.message }
+          : { name: "UnknownError", message: "Unknown reconciliation failure" },
+    })
     await leaveForManualReview({
       ...input,
       code: "PROVIDER_REFUND_RECONCILIATION_APPLY_FAILED",

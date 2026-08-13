@@ -46,6 +46,7 @@
     "test:payments:paypal-adapter": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/paypal-payment-provider-adapter-logic.ts",
     "test:payments:checkout-abandonment": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-checkout-abandonment-logic.ts",
     "test:payments:membership-reauthorization": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-membership-reauthorization-logic.ts",
+    "test:payments:membership-arrangements": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/membership-arrangement-logic.ts",
     "test:payments:checkout-contract": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/payment-checkout-contract-logic.ts",
     "test:payments:checkout-service": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-checkout-service-logic.ts",
     "test:payments:customer-saved-method": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-customer-saved-method-checkout-logic.ts",

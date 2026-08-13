@@ -531,6 +531,20 @@ export function legacyCompatibilityAmountMinor(payment: PaymentWithRefundFields)
   return paymentAmountMinor
 }
 
+/**
+ * A recurring agreement can be created now but start at the next billing date.
+ * Cancelling it before that date must not manufacture an effective-until value
+ * that predates effective-from; the database deliberately rejects that shape.
+ */
+export function providerAgreementRefundEffectiveUntil(
+  effectiveFrom: Date | null,
+  refundedAt: Date
+) {
+  return !effectiveFrom || refundedAt.getTime() > effectiveFrom.getTime()
+    ? refundedAt
+    : null
+}
+
 async function ensureLegacyRefundBaseline(
   tx: Prisma.TransactionClient,
   payment: PaymentWithRefundFields,
@@ -624,6 +638,9 @@ async function recomputePaymentRefundCompatibility(
       studio: {
         select: { locationScopedCreditsEnabled: true },
       },
+      membershipArrangement: {
+        select: { id: true, resultPlanId: true },
+      },
     },
   })
   if (!payment) throw new StripeRefundInvariantError("Payment disappeared during refund reconciliation")
@@ -675,6 +692,51 @@ async function recomputePaymentRefundCompatibility(
       source: "payment_refund_service",
     })
     await revokeVaultAccessForFullyRefundedPayment(tx, payment.id)
+    if (payment.membershipArrangement?.resultPlanId) {
+      const refundedAt = latestCompletedAt || new Date()
+      const agreements = await tx.providerBillingAgreement.findMany({
+        where: {
+          clientBookingPlanId: payment.membershipArrangement.resultPlanId,
+          status: { in: ["PENDING", "ACTIVE", "PAUSED", "BROKEN"] },
+        },
+        select: {
+          id: true,
+          effectiveFrom: true,
+        },
+      })
+      for (const agreement of agreements) {
+        await tx.providerBillingAgreement.updateMany({
+          where: {
+            id: agreement.id,
+            clientBookingPlanId: payment.membershipArrangement.resultPlanId,
+            status: { in: ["PENDING", "ACTIVE", "PAUSED", "BROKEN"] },
+          },
+          data: {
+            status: "CANCELED",
+            effectiveUntil: providerAgreementRefundEffectiveUntil(
+              agreement.effectiveFrom,
+              refundedAt
+            ),
+            cancelAtPeriodEnd: false,
+            canceledAt: refundedAt,
+          },
+        })
+      }
+      await tx.clientBookingPlan.updateMany({
+        where: {
+          id: payment.membershipArrangement.resultPlanId,
+          studioId: payment.studioId,
+          kind: "MEMBERSHIP",
+        },
+        data: {
+          status: "cancelled",
+          autoRenew: false,
+          nextChargeAt: null,
+          cancelledAt: refundedAt,
+          billingFailureMessage: null,
+        },
+      })
+    }
     await tx.giftPurchase.updateMany({
       where: { paymentId: payment.id, status: { not: "REFUNDED" } },
       data: { status: "REFUNDED" },

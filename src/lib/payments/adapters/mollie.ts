@@ -270,7 +270,9 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
 
   constructor(
     private readonly http: ProviderHttpClient = defaultProviderHttpClient,
-    private readonly webhookBaseUrl: () => string | undefined = () => process.env.PAYMENT_PROVIDER_WEBHOOK_BASE_URL
+    private readonly webhookBaseUrl: () => string | undefined = () => process.env.PAYMENT_PROVIDER_WEBHOOK_BASE_URL,
+    private readonly waitForIdempotentRetry: (delayMs: number) => Promise<void> =
+      (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs))
   ) {}
 
   private baseUrl() { return "https://api.mollie.com/v2" }
@@ -311,6 +313,40 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     return parseProviderJson("Mollie", response, ["x-request-id"])
+  }
+
+  private async requestCustomerPresentSavedPayment(
+    context: ProviderExecutionContext,
+    body: unknown,
+    idempotencyKey: string
+  ) {
+    // Mollie caches POST responses by Idempotency-Key for one hour and explicitly
+    // documents replaying the same request after a network timeout. Keep this
+    // recovery inside the first customer request, with the exact same body,
+    // credential and key. If Mollie still cannot return a canonical result, the
+    // checkout service leaves the payment OUTCOME_UNKNOWN and never retries it.
+    const retryDelaysMs = [250, 1_000] as const
+    let retryIndex = 0
+    while (true) {
+      try {
+        return await this.request(
+          context,
+          "POST",
+          "/payments",
+          body,
+          idempotencyKey
+        )
+      } catch (error) {
+        if (
+          isDefinitivePaymentHttpFailure(error) ||
+          retryIndex >= retryDelaysMs.length
+        ) {
+          throw error
+        }
+        await this.waitForIdempotentRetry(retryDelaysMs[retryIndex])
+        retryIndex += 1
+      }
+    }
   }
 
   async inspectAccount(context: ProviderExecutionContext): Promise<ProviderAccountHealth> {
@@ -518,7 +554,7 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       throw new Error("Mollie saved card belongs to a different customer")
     }
     const currency = normalizePaymentCurrency(request.currency)
-    const result = paymentResult(context, await this.request(context, "POST", "/payments", {
+    const result = paymentResult(context, await this.requestCustomerPresentSavedPayment(context, {
       amount: {
         currency: currency.toUpperCase(),
         value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency),

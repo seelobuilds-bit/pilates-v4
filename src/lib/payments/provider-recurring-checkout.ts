@@ -56,7 +56,7 @@ function recurringTermsUrl(baseUrl: string) {
 export function createProviderRecurringConsentEvidence(input: {
   request: unknown
   checkoutBaseUrl: string
-  source: "web_booking" | "web_embed"
+  source: "web_booking" | "web_embed" | "membership_arrangement"
   now?: Date
   evidence: Prisma.InputJsonObject
 }) {
@@ -388,7 +388,9 @@ export function parsePersistedRecurringConsent(value: unknown) {
   const record = value as Record<string, unknown>
   if (
     record.version !== PROVIDER_RECURRING_CONSENT_VERSION ||
-    (record.source !== "web_booking" && record.source !== "web_embed") ||
+    (record.source !== "web_booking" &&
+      record.source !== "web_embed" &&
+      record.source !== "membership_arrangement") ||
     typeof record.termsTextHash !== "string" ||
     record.termsTextHash !== providerRecurringConsentTermsHash() ||
     typeof record.termsUrl !== "string" ||

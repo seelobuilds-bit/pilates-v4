@@ -42,7 +42,7 @@ function secureTermsUrl(baseUrl: string) {
 export function createProviderCustomerSavedMethodConsentEvidence(input: {
   request: unknown
   checkoutBaseUrl: string
-  source: "web_booking" | "web_embed"
+  source: "web_booking" | "web_embed" | "membership_arrangement"
   now?: Date
   evidence: Prisma.InputJsonObject
 }) {
@@ -69,7 +69,9 @@ export function parsePersistedCustomerSavedMethodConsent(value: unknown) {
   const record = value as Record<string, unknown>
   if (
     record.version !== PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION ||
-    (record.source !== "web_booking" && record.source !== "web_embed") ||
+    (record.source !== "web_booking" &&
+      record.source !== "web_embed" &&
+      record.source !== "membership_arrangement") ||
     record.termsTextHash !== providerCustomerSavedMethodTermsHash() ||
     typeof record.termsUrl !== "string" ||
     typeof record.consentedAt !== "string" ||

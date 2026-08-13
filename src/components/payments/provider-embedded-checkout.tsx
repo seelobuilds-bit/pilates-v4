@@ -42,6 +42,7 @@ export type ProviderCheckoutPurpose =
   | "VAULT_COURSE"
   | "STORE_ORDER"
   | "MEMBERSHIP_PAYMENT_METHOD_UPDATE"
+  | "MEMBERSHIP_ARRANGEMENT"
   | "MANUAL_CUSTOMER_ACTION"
 
 type HostedPresentation = {

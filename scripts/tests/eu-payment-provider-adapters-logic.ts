@@ -370,6 +370,76 @@ async function testMollie() {
   )
   assert.equal(customerReuseBody.sequenceType, "oneoff")
 
+  const retryCalls: Array<{
+    headers: Record<string, string>
+    body?: string
+  }> = []
+  const retryDelays: number[] = []
+  const retryingAdapter = new MolliePaymentProviderAdapter(
+    async (_url, init) => {
+      retryCalls.push({ headers: init.headers, body: init.body })
+      if (retryCalls.length === 1) {
+        throw new Error("simulated interrupted Mollie response")
+      }
+      const body = JSON.parse(init.body || "{}")
+      return response({
+        ...payment,
+        customerId: "cst_1",
+        mandateId: "mdt_2",
+        metadata: body.metadata,
+      }, 201)
+    },
+    () => "https://current.test",
+    async (delayMs) => {
+      retryDelays.push(delayMs)
+    }
+  )
+  const recoveredCustomerReuse =
+    await retryingAdapter.completeCustomerInitiatedSavedPayment(
+      ctx,
+      "mollie-pending:payment_1",
+      {
+        ...paymentRequest,
+        customerId: "cst_1",
+        paymentMethodId: "cst_1:mdt_2",
+        presentationPreference: "EMBEDDED_WEB",
+      }
+    )
+  assert.equal(recoveredCustomerReuse.providerPaymentId, "tr_payment")
+  assert.deepEqual(retryDelays, [250])
+  assert.equal(retryCalls.length, 2)
+  assert.equal(
+    retryCalls[0]?.headers["Idempotency-Key"],
+    retryCalls[1]?.headers["Idempotency-Key"]
+  )
+  assert.equal(retryCalls[0]?.body, retryCalls[1]?.body)
+
+  let definitiveSavedCardCalls = 0
+  const definitiveSavedCardAdapter = new MolliePaymentProviderAdapter(
+    async () => {
+      definitiveSavedCardCalls += 1
+      return response({ title: "Unprocessable Entity" }, 422)
+    },
+    () => "https://current.test",
+    async () => {
+      throw new Error("A definitive decline must not be retried")
+    }
+  )
+  await assert.rejects(
+    () => definitiveSavedCardAdapter.completeCustomerInitiatedSavedPayment(
+      ctx,
+      "mollie-pending:payment_1",
+      {
+        ...paymentRequest,
+        customerId: "cst_1",
+        paymentMethodId: "cst_1:mdt_2",
+        presentationPreference: "EMBEDDED_WEB",
+      }
+    ),
+    /status 422/
+  )
+  assert.equal(definitiveSavedCardCalls, 1)
+
   const oauthCtx: ProviderExecutionContext = {
     account: { ...ctx.account, connectionType: "OAUTH" },
     credentials: { accessToken: "mollie_access" },

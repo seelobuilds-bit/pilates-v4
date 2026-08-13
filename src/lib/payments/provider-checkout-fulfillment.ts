@@ -6,6 +6,7 @@ export type SucceededProviderCheckoutSettlementKind =
   | "CREDIT_PURCHASE"
   | "STORE_ORDER"
   | "VAULT"
+  | "MEMBERSHIP_ARRANGEMENT"
   | "NO_LOCAL_SETTLEMENT"
   | "DEDICATED_FINALIZER_REQUIRED"
   | "UNCLASSIFIED"
@@ -55,6 +56,11 @@ export function classifySucceededProviderCheckoutSettlement(operation: {
   if (metadata.purpose === "MEMBERSHIP_PAYMENT_METHOD_UPDATE") {
     return "DEDICATED_FINALIZER_REQUIRED"
   }
+  if (metadata.purpose === "MEMBERSHIP_ARRANGEMENT") {
+    return operation.type === "CREATE_PAYMENT"
+      ? "MEMBERSHIP_ARRANGEMENT"
+      : "UNCLASSIFIED"
+  }
   return "UNCLASSIFIED"
 }
 
@@ -100,6 +106,14 @@ export async function fulfillSucceededProviderCheckout(operation: {
       "./provider-vault-checkout"
     )
     await finalizeGenericVaultCheckout(operation.id)
+    return
+  }
+
+  if (settlementKind === "MEMBERSHIP_ARRANGEMENT") {
+    const { finalizeMembershipArrangementCheckout } = await import(
+      "./membership-arrangement-finalization"
+    )
+    await finalizeMembershipArrangementCheckout(operation.id)
     return
   }
 
