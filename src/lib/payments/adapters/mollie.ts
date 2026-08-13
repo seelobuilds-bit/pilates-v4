@@ -526,15 +526,17 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     const currency = normalizePaymentCurrency(request.currency)
     // Use Mollie's hosted customer payment for customer-present reuse. Supplying
     // the customer makes eligible cards available as one-click payment methods
-    // while Mollie handles any confirmation or SCA. We deliberately do not send
-    // mandateId here: that direct mandate charge is intended for API-led payment
-    // flows and can leave a browser checkout uncertain if its response is lost.
+    // while Mollie handles any confirmation or SCA. Keep `method` unset so the
+    // hosted payment-method selection screen is shown; setting it to creditcard
+    // skips that screen and asks the customer to enter the card again. We also
+    // deliberately do not send mandateId here: the selected local reference was
+    // used to prove customer ownership, but Mollie must handle the browser-side
+    // one-click consent and confirmation.
     const result = paymentResult(context, await this.request(context, "POST", "/payments", {
       amount: {
         currency: currency.toUpperCase(),
         value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency),
       },
-      method: "creditcard",
       description: request.description,
       redirectUrl: request.returnUrl,
       cancelUrl: request.cancelUrl || request.returnUrl,

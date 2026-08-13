@@ -378,7 +378,7 @@ async function testMollie() {
   )
   assert.equal(customerReuseBody.sequenceType, "oneoff")
   assert.equal(customerReuseBody.customerId, "cst_1")
-  assert.equal(customerReuseBody.method, "creditcard")
+  assert.equal("method" in customerReuseBody, false)
   assert.equal("mandateId" in customerReuseBody, false)
   const customerReuseCall = [...calls].reverse().find((call) =>
     call.url.endsWith("/payments") &&
