@@ -393,7 +393,6 @@ async function testMollie() {
     method: string
     body?: string
   }> = []
-  const recoveryDelays: number[] = []
   const interruptedAdapter = new MolliePaymentProviderAdapter(
     async (url, init) => {
       interruptedCalls.push({ url, method: init.method, body: init.body })
@@ -417,11 +416,31 @@ async function testMollie() {
       }
       throw new Error(`Unexpected recovery request ${init.method} ${url}`)
     },
-    () => "https://current.test",
-    async (delayMs) => { recoveryDelays.push(delayMs) }
+    () => "https://current.test"
+  )
+  await assert.rejects(
+    () => interruptedAdapter.completeCustomerInitiatedSavedPayment(
+      ctx,
+      "mollie-pending:payment_1",
+      {
+        ...paymentRequest,
+        customerId: "cst_1",
+        paymentMethodId: "cst_1:mdt_2",
+        presentationPreference: "EMBEDDED_WEB",
+      }
+    ),
+    /simulated interrupted Mollie response/
+  )
+  assert.equal(
+    interruptedCalls.filter((call) => call.method === "POST").length,
+    1
+  )
+  assert.equal(
+    interruptedCalls.filter((call) => call.method === "GET").length,
+    0
   )
   const recoveredReuse =
-    await interruptedAdapter.completeCustomerInitiatedSavedPayment(
+    await interruptedAdapter.recoverCustomerInitiatedSavedPayment(
       ctx,
       "mollie-pending:payment_1",
       {
@@ -431,6 +450,7 @@ async function testMollie() {
         presentationPreference: "EMBEDDED_WEB",
       }
     )
+  assert.ok(recoveredReuse)
   assert.equal(recoveredReuse.providerPaymentId, "tr_payment")
   assert.equal(recoveredReuse.paymentMethodId, "cst_1:mdt_2")
   assert.equal(
@@ -441,7 +461,6 @@ async function testMollie() {
     interruptedCalls.filter((call) => call.method === "GET").length,
     1
   )
-  assert.deepEqual(recoveryDelays, [])
 
   let definitiveSavedCardCalls = 0
   const definitiveSavedCardAdapter = new MolliePaymentProviderAdapter(
@@ -449,10 +468,7 @@ async function testMollie() {
       definitiveSavedCardCalls += 1
       return response({ title: "Unprocessable Entity" }, 422)
     },
-    () => "https://current.test",
-    async () => {
-      throw new Error("A definitive decline must not be recovered")
-    }
+    () => "https://current.test"
   )
   await assert.rejects(
     () => definitiveSavedCardAdapter.completeCustomerInitiatedSavedPayment(

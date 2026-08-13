@@ -12,7 +12,7 @@ import {
 const now = new Date("2026-08-11T12:00:00.000Z")
 
 function harness(options: {
-  result?: "SUCCEEDED" | "REQUIRES_ACTION" | "MISMATCH"
+  result?: "SUCCEEDED" | "REQUIRES_ACTION" | "MISMATCH" | "INTERRUPTED"
   busy?: boolean
   supportsCustomerSavedMethods?: boolean
 } = {}) {
@@ -41,6 +41,9 @@ function harness(options: {
             request: Record<string, unknown>
           ) => {
             providerRequests.push({ providerPaymentId, request })
+            if (options.result === "INTERRUPTED") {
+              throw new Error("simulated interrupted response")
+            }
             if (options.result === "MISMATCH") {
               return {
                 provider: "REVOLUT" as const,
@@ -67,6 +70,23 @@ function harness(options: {
                 options.result === "REQUIRES_ACTION"
                   ? "https://issuer-bank.test/3ds/challenge"
                   : null,
+            }
+          },
+          recoverCustomerInitiatedSavedPayment: async (
+            _context: unknown,
+            providerPaymentId: string,
+            request: Record<string, unknown>
+          ) => {
+            providerRequests.push({ recover: providerPaymentId, request })
+            return {
+              provider: "REVOLUT" as const,
+              accountScopeId: "merchant-1",
+              providerPaymentId: "order-1",
+              status: "SUCCEEDED" as const,
+              amountMinor: 2500,
+              currency: "eur",
+              customerId: "customer-1",
+              paymentMethodId: "customer-1:card:method-1",
             }
           },
         }
@@ -343,6 +363,29 @@ async function main() {
     /did not match this checkout/
   )
   assert.equal(mismatch.records.at(-1)?.status, "OUTCOME_UNKNOWN")
+
+  const interrupted = harness({ result: "INTERRUPTED" })
+  await interrupted.service.start(startInput)
+  await assert.rejects(
+    () => interrupted.service.confirmCustomerInitiatedSavedPayment({
+      operationId: "operation-1",
+      localPaymentMethodId: "local-method-1",
+    }),
+    /Do not retry until its status has been checked/
+  )
+  assert.equal(interrupted.records.at(-1)?.status, "OUTCOME_UNKNOWN")
+  assert.equal(
+    (interrupted.records.at(-1)?.responseMetadata as Record<string, unknown>)
+      .customerInitiatedSavedPaymentMethodId,
+    "local-method-1"
+  )
+  const recovered =
+    await interrupted.service.recoverCustomerInitiatedSavedPayment({
+      operationId: "operation-1",
+    })
+  assert.equal(recovered.checkout.status, "SUCCEEDED")
+  assert.equal(interrupted.providerRequests.length, 3)
+  assert.equal(interrupted.providerRequests[2]?.recover, "order-1")
 
   const unsupported = harness({ supportsCustomerSavedMethods: false })
   await assert.rejects(

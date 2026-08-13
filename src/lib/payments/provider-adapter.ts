@@ -136,6 +136,17 @@ export interface PaymentProviderAdapter {
     request: ProviderPaymentRequest
   ): Promise<ProviderPaymentResult>
 
+  /**
+   * Read-only recovery for a customer-present saved-card request whose create
+   * response was interrupted. Implementations must only look up the one
+   * already-created payment and must never replay the payment write.
+   */
+  recoverCustomerInitiatedSavedPayment?(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    request: ProviderPaymentRequest
+  ): Promise<ProviderPaymentResult | null>
+
   capturePayment?(
     context: ProviderExecutionContext,
     providerPaymentId: string,
