@@ -260,6 +260,16 @@ assert.doesNotMatch(
   /Custom membership price/i,
   "the owner must select the existing studio catalogue rather than inventing an offer"
 )
+assert.match(
+  ownerPanel,
+  /setData\(body\)[\s\S]{0,180}setCreatedLink\(""\)/,
+  "refreshing server state must clear a link that may have been cancelled in another browser"
+)
+assert.match(
+  ownerPanel,
+  /await load\(\)[\s\S]{0,100}setCreatedLink\(body\.publicUrl\)/,
+  "a newly created link must only be displayed after its authoritative list has refreshed"
+)
 
 const customerPage = readFileSync(
   join(process.cwd(), "src/app/membership/arrangement/[token]/membership-arrangement-client.tsx"),

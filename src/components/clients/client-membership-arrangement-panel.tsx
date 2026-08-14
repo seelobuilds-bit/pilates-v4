@@ -135,6 +135,7 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
       if (!response.ok) throw new Error(body.error || "Membership options could not be loaded")
       setData(body)
       setCatalogueKey((current) => current || body.catalogue.items[0]?.key || "")
+      setCreatedLink("")
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Membership options could not be loaded")
     } finally {
@@ -219,8 +220,8 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
       if (!response.ok || !body.publicUrl) {
         throw new Error(body.error || "Membership link could not be created")
       }
-      setCreatedLink(body.publicUrl)
       await load()
+      setCreatedLink(body.publicUrl)
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : "Membership link could not be created")
     } finally {
