@@ -44,12 +44,53 @@ export async function GET(
   const { clientId } = await params
   const resolved = await access(clientId)
   if ("error" in resolved) return resolved.error
+  const now = new Date()
+  await Promise.all([
+    db.membershipArrangement.updateMany({
+      where: {
+        studioId: resolved.studioId,
+        clientId,
+        status: "PROCESSING",
+        payment: {
+          is: {
+            paymentOperations: {
+              some: {
+                type: "CREATE_PAYMENT",
+                status: "CANCELED",
+                lastErrorCode: "CLIENT_ABANDONED_CHECKOUT",
+              },
+            },
+          },
+        },
+      },
+      data: { status: "CANCELLED", cancelledAt: now },
+    }),
+    db.membershipArrangement.updateMany({
+      where: {
+        studioId: resolved.studioId,
+        clientId,
+        status: "PROCESSING",
+        payment: {
+          is: {
+            paymentOperations: {
+              some: {
+                type: "CREATE_PAYMENT",
+                status: "CANCELED",
+                lastErrorCode: "CHECKOUT_EXPIRED",
+              },
+            },
+          },
+        },
+      },
+      data: { status: "EXPIRED" },
+    }),
+  ])
   await db.membershipArrangement.updateMany({
     where: {
       studioId: resolved.studioId,
       clientId,
       status: { in: ["READY", "OPENED"] },
-      expiresAt: { lte: new Date() },
+      expiresAt: { lte: now },
     },
     data: { status: "EXPIRED" },
   })

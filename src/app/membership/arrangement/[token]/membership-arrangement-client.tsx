@@ -404,7 +404,14 @@ export default function MembershipArrangementClient({ token }: { token: string }
       </section> : checkout ? <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
         <ProviderEmbeddedCheckout
           checkout={checkout}
-          onCancel={() => setCheckout(null)}
+          onCancel={() => {
+            setCheckout(null)
+            setLoading(true)
+            setError("")
+            void reload()
+              .catch((loadError) => setError(loadError instanceof Error ? loadError.message : "This membership link could not be refreshed."))
+              .finally(() => setLoading(false))
+          }}
           onRestart={() => {
             setCheckout(null)
             void start()

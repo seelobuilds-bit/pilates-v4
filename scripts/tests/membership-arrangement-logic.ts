@@ -10,7 +10,11 @@ import {
   parseMembershipArrangementSettlementPlan,
 } from "../../src/lib/payments/membership-arrangement"
 import { classifySucceededProviderCheckoutSettlement } from "../../src/lib/payments/provider-checkout-fulfillment"
-import { membershipArrangementCheckoutAccess } from "../../src/lib/payments/membership-arrangement-checkout-access"
+import {
+  membershipArrangementCheckoutAccess,
+  membershipArrangementHistoricAmountForAction,
+  membershipArrangementStatusAfterCheckoutAbandonment,
+} from "../../src/lib/payments/membership-arrangement-checkout-access"
 
 const base = {
   version: 1,
@@ -52,6 +56,49 @@ assert.equal(
   }),
   "START"
 )
+
+assert.equal(
+  membershipArrangementHistoricAmountForAction({
+    action: "RESTART_MEMBERSHIP",
+    enteredAmountMinor: 1_234,
+  }),
+  0,
+  "a hidden older-balance field must never change a plain restart charge"
+)
+assert.equal(
+  membershipArrangementHistoricAmountForAction({
+    action: "COLLECT_HISTORIC_AND_RESTART",
+    enteredAmountMinor: 1_234,
+  }),
+  1_234
+)
+assert.equal(
+  membershipArrangementStatusAfterCheckoutAbandonment({
+    operationStatus: "CANCELED",
+    lastErrorCode: "CLIENT_ABANDONED_CHECKOUT",
+    paymentId: "payment_1",
+  }),
+  "CANCELLED"
+)
+assert.equal(
+  membershipArrangementStatusAfterCheckoutAbandonment({
+    operationStatus: "CANCELED",
+    lastErrorCode: "CHECKOUT_EXPIRED",
+    paymentId: "payment_1",
+  }),
+  "EXPIRED"
+)
+for (const operationStatus of ["FAILED", "PROCESSING", "OUTCOME_UNKNOWN"]) {
+  assert.equal(
+    membershipArrangementStatusAfterCheckoutAbandonment({
+      operationStatus,
+      lastErrorCode: "CLIENT_ABANDONED_CHECKOUT",
+      paymentId: "payment_1",
+    }),
+    null,
+    `${operationStatus} must never make an arrangement safely repayable`
+  )
+}
 assert.equal(
   membershipArrangementCheckoutAccess({
     arrangementStatus: "PROCESSING",

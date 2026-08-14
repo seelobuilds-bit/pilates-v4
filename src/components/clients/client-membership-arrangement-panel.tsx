@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
+import { membershipArrangementHistoricAmountForAction } from "@/lib/payments/membership-arrangement-checkout-access"
 
 type CatalogueItem = {
   key: string
@@ -178,10 +179,13 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
     )
     setOldBillingConfirmedStopped(false)
   }, [action, data?.plans, existingPlanId, locationPlansThatMayBeLive, selected])
-  const historicMinor = toMinorCurrencyAmount(
-    Number(historicAmount || 0),
-    selected?.currency
-  )
+  const historicMinor = membershipArrangementHistoricAmountForAction({
+    action,
+    enteredAmountMinor: toMinorCurrencyAmount(
+      Number(historicAmount || 0),
+      selected?.currency
+    ),
+  })
   const membershipMinor = action === "COLLECT_HISTORIC_ONLY" ? 0 : selected?.amountMinor || 0
   const totalMinor = Math.max(0, membershipMinor) + Math.max(0, historicMinor)
 
@@ -297,7 +301,14 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
 
           <div className="space-y-2">
             <Label>What should this payment do?</Label>
-            <Select value={action} onValueChange={(value) => setAction(value as Action)}>
+            <Select value={action} onValueChange={(value) => {
+              const nextAction = value as Action
+              setAction(nextAction)
+              if (nextAction === "RESTART_MEMBERSHIP") {
+                setHistoricAmount("")
+                setHistoricReason("")
+              }
+            }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="RESTART_MEMBERSHIP">Restart membership — charge one period today</SelectItem>
