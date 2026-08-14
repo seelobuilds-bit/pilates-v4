@@ -15,10 +15,16 @@ import { toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { paymentProviderRuntimeEnvironment } from "./provider-platform-runtime"
 import { resolvePaymentRouteFromDatabase } from "./payment-routing-service"
 import { normalizePaymentCurrency } from "./provider-types"
+import { resolveMembershipArrangementPeriod } from "./membership-arrangement-period"
+
+export {
+  addMembershipInterval,
+  membershipStartDate,
+  resolveMembershipArrangementPeriod,
+} from "./membership-arrangement-period"
 
 const ARRANGEMENT_VERSION = 1 as const
 const MAX_AMOUNT_MINOR = 10_000_000
-const MAX_LINK_DAYS = 7
 export const POTENTIALLY_LIVE_MEMBERSHIP_PLAN_STATUSES = [
   "active",
   "pending_payment",
@@ -300,40 +306,6 @@ export function hashMembershipArrangementToken(token: string) {
   return createHash("sha256").update(token, "utf8").digest("hex")
 }
 
-export function addMembershipInterval(
-  startsAt: Date,
-  interval: "week" | "month",
-  count: number
-) {
-  if (!Number.isSafeInteger(count) || count <= 0 || count > 120) {
-    throw new Error("Membership interval count is invalid")
-  }
-  const result = new Date(startsAt)
-  if (interval === "week") {
-    result.setUTCDate(result.getUTCDate() + count * 7)
-    return result
-  }
-  const day = result.getUTCDate()
-  result.setUTCDate(1)
-  result.setUTCMonth(result.getUTCMonth() + count)
-  const lastDay = new Date(
-    Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)
-  ).getUTCDate()
-  result.setUTCDate(Math.min(day, lastDay))
-  return result
-}
-
-export function membershipStartDate(dateOnly: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOnly)) {
-    throw new Error("Membership start date is invalid")
-  }
-  const date = new Date(`${dateOnly}T12:00:00.000Z`)
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateOnly) {
-    throw new Error("Membership start date is invalid")
-  }
-  return date
-}
-
 function subscriptionOffer(value: unknown): value is BookingFlowSubscriptionOffer {
   return Boolean(
     value &&
@@ -512,6 +484,7 @@ export async function createMembershipArrangement(input: {
   historicAmountMinor: number
   historicReason?: string | null
   startsOn: string
+  backdatedPeriodConfirmed: boolean
   existingPlanId?: string | null
   oldBillingConfirmedStopped: boolean
   baseUrl: string
@@ -624,28 +597,27 @@ export async function createMembershipArrangement(input: {
     throw new Error("Explain what the historic amount covers")
   }
 
-  const requestedStartsAt = membershipStartDate(input.startsOn)
   const preparedAt = new Date()
-  const today = preparedAt
-  const earliest = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 1))
-  const latest = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 31, 23, 59, 59))
-  if (requestedStartsAt < earliest || requestedStartsAt > latest) {
-    throw new Error("Membership start date must be today or within the next 31 days")
+  const effectiveStartsOn =
+    action === "COLLECT_HISTORIC_ONLY"
+      ? preparedAt.toISOString().slice(0, 10)
+      : input.startsOn
+  const period = resolveMembershipArrangementPeriod({
+    startsOn: effectiveStartsOn,
+    preparedAt,
+    billingInterval: selected.billingInterval,
+    billingIntervalCount: selected.billingIntervalCount,
+  })
+  if (
+    action !== "COLLECT_HISTORIC_ONLY" &&
+    period.isBackdated &&
+    input.backdatedPeriodConfirmed !== true
+  ) {
+    throw new Error(
+      "Confirm that the membership credits or access actually began on the selected past date"
+    )
   }
-  // Credits for a membership starting today must be usable immediately, not
-  // delayed until the date-only noon anchor used for future periods.
-  const startsAt =
-    input.startsOn === preparedAt.toISOString().slice(0, 10)
-      ? preparedAt
-      : requestedStartsAt
-  const intervalEndsAt = addMembershipInterval(
-    startsAt,
-    selected.billingInterval,
-    selected.billingIntervalCount
-  )
-  const expiresAt = new Date(
-    preparedAt.getTime() + MAX_LINK_DAYS * 24 * 60 * 60 * 1_000
-  )
+  const { startsAt, intervalEndsAt, expiresAt } = period
   const token = createMembershipArrangementToken()
   const totalAmountMinor = membershipAmountMinor + historicAmountMinor
 
@@ -699,7 +671,15 @@ export async function createMembershipArrangement(input: {
         existingPlanId: existingPlan?.id || null,
         oldBillingConfirmedStopped: input.oldBillingConfirmedStopped === true,
         expiresAt,
-        offerSnapshot: selected as unknown as Prisma.InputJsonValue,
+        offerSnapshot: {
+          ...selected,
+          recoveryPeriod: {
+            startsOn: effectiveStartsOn,
+            isBackdated: period.isBackdated,
+            backdatedPeriodConfirmed:
+              period.isBackdated && input.backdatedPeriodConfirmed === true,
+          },
+        } as unknown as Prisma.InputJsonValue,
         existingPlanSnapshot: existingPlan
           ? ({
               id: existingPlan.id,

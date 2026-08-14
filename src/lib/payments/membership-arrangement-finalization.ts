@@ -18,6 +18,7 @@ import {
 import { createVerifiedProviderBillingAgreement } from "./provider-recurring-billing-service"
 import { markProviderInitialRecurringSetupRequired } from "./provider-initial-recurring-setup"
 import { normalizePaymentCurrency } from "./provider-types"
+import { MEMBERSHIP_ARRANGEMENT_NEXT_CHARGE_GUARD_HOURS } from "./membership-arrangement-period"
 
 function jsonRecord(value: Prisma.JsonValue | null | undefined) {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -586,6 +587,27 @@ export async function finalizeMembershipArrangementCheckout(operationId: string)
       }
     }
     throw error
+  }
+
+  const nextChargeAt = new Date(plan.nextChargeAt)
+  const minimumSafeNextCharge = new Date(
+    Date.now() +
+      MEMBERSHIP_ARRANGEMENT_NEXT_CHARGE_GUARD_HOURS * 60 * 60 * 1_000
+  )
+  if (nextChargeAt <= minimumSafeNextCharge) {
+    await markArrangementForReview({
+      arrangementId: arrangement.id,
+      planId: prepared.plan.id,
+      message:
+        "Payment and credits are complete, but the selected next payment date is now too close for safe automatic renewal. Set a reviewed future billing date before enabling rebilling.",
+    })
+    await resyncArrangementPlanAutomations(plan.studioId, plan.clientId)
+    return {
+      arrangementId: arrangement.id,
+      planId: prepared.plan.id,
+      replay: !prepared.created,
+      renewalNeedsReview: true,
+    }
   }
 
   if (!recurringAuthority) {
