@@ -12,6 +12,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { membershipArrangementHistoricAmountForAction } from "@/lib/payments/membership-arrangement-checkout-access"
+import {
+  dateOnlyDaysFrom,
+  MEMBERSHIP_ARRANGEMENT_MAX_BACKDATE_DAYS,
+  MEMBERSHIP_ARRANGEMENT_MAX_FUTURE_START_DAYS,
+  resolveMembershipArrangementPeriod,
+} from "@/lib/payments/membership-arrangement-period"
 
 type CatalogueItem = {
   key: string
@@ -94,6 +100,14 @@ function todayDateOnly() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
 }
 
+function dateLabel(value: Date) {
+  return value.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  })
+}
+
 function planMayStillCharge(plan: ExistingPlan | null) {
   return Boolean(
     plan &&
@@ -118,6 +132,7 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
   const [historicAmount, setHistoricAmount] = useState("")
   const [historicReason, setHistoricReason] = useState("")
   const [startsOn, setStartsOn] = useState(todayDateOnly())
+  const [backdatedPeriodConfirmed, setBackdatedPeriodConfirmed] = useState(false)
   const [oldBillingConfirmedStopped, setOldBillingConfirmedStopped] = useState(false)
   const [createdLink, setCreatedLink] = useState("")
   const [copied, setCopied] = useState(false)
@@ -189,6 +204,40 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
   })
   const membershipMinor = action === "COLLECT_HISTORIC_ONLY" ? 0 : selected?.amountMinor || 0
   const totalMinor = Math.max(0, membershipMinor) + Math.max(0, historicMinor)
+  const periodPreview = useMemo(() => {
+    if (action === "COLLECT_HISTORIC_ONLY" || !selected) {
+      return { period: null, error: "" }
+    }
+    try {
+      return {
+        period: resolveMembershipArrangementPeriod({
+          startsOn,
+          preparedAt: new Date(),
+          billingInterval: selected.billingInterval,
+          billingIntervalCount: selected.billingIntervalCount,
+        }),
+        error: "",
+      }
+    } catch (previewError) {
+      return {
+        period: null,
+        error:
+          previewError instanceof Error
+            ? previewError.message
+            : "Membership period is invalid",
+      }
+    }
+  }, [action, selected, startsOn])
+  const period = periodPreview.period
+  const backdatedConfirmationRequired = Boolean(period?.isBackdated)
+  const dateInputMinimum = dateOnlyDaysFrom(
+    new Date(),
+    -MEMBERSHIP_ARRANGEMENT_MAX_BACKDATE_DAYS
+  )
+  const dateInputMaximum = dateOnlyDaysFrom(
+    new Date(),
+    MEMBERSHIP_ARRANGEMENT_MAX_FUTURE_START_DAYS
+  )
 
   const create = async () => {
     if (!selected) {
@@ -210,6 +259,7 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
           historicAmountMinor: Math.max(0, historicMinor),
           historicReason,
           startsOn,
+          backdatedPeriodConfirmed,
           oldBillingConfirmedStopped,
         }),
       })
@@ -312,8 +362,8 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
             }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="RESTART_MEMBERSHIP">Restart membership — charge one period today</SelectItem>
-                <SelectItem value="COLLECT_HISTORIC_AND_RESTART">Collect an older amount and restart today</SelectItem>
+                <SelectItem value="RESTART_MEMBERSHIP">Collect one membership period and start/restart it</SelectItem>
+                <SelectItem value="COLLECT_HISTORIC_AND_RESTART">Collect an older amount and start/restart membership</SelectItem>
                 <SelectItem value="COLLECT_HISTORIC_ONLY">Collect an older amount only — do not change membership</SelectItem>
               </SelectContent>
             </Select>
@@ -332,8 +382,18 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
 
           {action !== "COLLECT_HISTORIC_ONLY" ? <>
             <div className="space-y-2">
-              <Label>Membership starts</Label>
-              <Input type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} min={todayDateOnly()} />
+              <Label>Membership period started / starts</Label>
+              <Input
+                type="date"
+                value={startsOn}
+                onChange={(event) => {
+                  setStartsOn(event.target.value)
+                  setBackdatedPeriodConfirmed(false)
+                }}
+                min={dateInputMinimum}
+                max={dateInputMaximum}
+              />
+              <p className="text-xs text-gray-500">Use the date the customer actually received this period&apos;s credits or membership access, even if payment is being collected later.</p>
             </div>
             <div className="space-y-2">
               <Label>Credits for this new period</Label>
@@ -347,18 +407,36 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
             </div>
           </> : null}
 
+          {action !== "COLLECT_HISTORIC_ONLY" && period ? <div className={`rounded-xl border p-4 text-sm ${period.isBackdated ? "border-amber-300 bg-amber-50 text-amber-950" : "border-blue-200 bg-blue-50 text-blue-950"}`}>
+            <p className="font-semibold">Membership timing</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <div><span className="text-current/70">Current period:</span> {dateLabel(period.startsAt)} – {dateLabel(period.intervalEndsAt)}</div>
+              <div><span className="text-current/70">Next automatic payment:</span> {dateLabel(period.nextChargeAt)}</div>
+              <div><span className="text-current/70">Payment collected:</span> when the customer completes this link</div>
+              <div><span className="text-current/70">Credits:</span> {creditMode === "GRANT_ON_PAYMENT" ? `add ${selected?.creditsPerInterval || 0} after payment` : "already applied — add none"}</div>
+            </div>
+            {period.isBackdated ? <p className="mt-3 flex items-start gap-2 font-medium"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />This membership period began before today. Payment today will not move the next payment date.</p> : null}
+          </div> : null}
+
+          {action !== "COLLECT_HISTORIC_ONLY" && periodPreview.error ? <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{periodPreview.error}</div> : null}
+
+          {action !== "COLLECT_HISTORIC_ONLY" && period?.isBackdated ? <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-amber-400 accent-amber-700" checked={backdatedPeriodConfirmed} onChange={(event) => setBackdatedPeriodConfirmed(event.target.checked)} />
+            <span><strong>Backdated-period check:</strong> I have confirmed the customer&apos;s credits or membership access began on {dateLabel(period.startsAt)}. Their next payment should remain {dateLabel(period.nextChargeAt)}.</span>
+          </label> : null}
+
           {action !== "COLLECT_HISTORIC_ONLY" && planMayStillCharge(selectedPlan) ? <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
             <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-red-300 accent-red-700" checked={oldBillingConfirmedStopped} onChange={(event) => setOldBillingConfirmedStopped(event.target.checked)} />
             <span><strong>Double-charge check:</strong> I have confirmed the old membership cannot charge again. Creating a new recurring link is blocked until this is checked.</span>
           </label> : null}
 
           <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm">
-            <div className="flex justify-between"><span>Membership today</span><span>{selected ? money(membershipMinor, selected.currency) : "—"}</span></div>
+            <div className="flex justify-between"><span>Membership-period payment</span><span>{selected ? money(membershipMinor, selected.currency) : "—"}</span></div>
             {historicMinor > 0 && selected ? <div className="mt-2 flex justify-between"><span>Older amount</span><span>{money(historicMinor, selected.currency)}</span></div> : null}
             <div className="mt-3 flex justify-between border-t pt-3 text-base font-semibold"><span>Total today</span><span>{selected ? money(totalMinor, selected.currency) : "—"}</span></div>
           </div>
 
-          <Button className="w-full" onClick={() => void create()} disabled={creating || !selected || (action !== "COLLECT_HISTORIC_ONLY" && planMayStillCharge(selectedPlan) && !oldBillingConfirmedStopped)}>
+          <Button className="w-full" onClick={() => void create()} disabled={creating || !selected || (action !== "COLLECT_HISTORIC_ONLY" && (!period || Boolean(periodPreview.error))) || (backdatedConfirmationRequired && !backdatedPeriodConfirmed) || (action !== "COLLECT_HISTORIC_ONLY" && planMayStillCharge(selectedPlan) && !oldBillingConfirmedStopped)}>
             {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Link2 className="mr-2 h-4 w-4" />} Create secure link
           </Button>
 

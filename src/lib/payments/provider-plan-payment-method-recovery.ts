@@ -40,6 +40,7 @@ import type {
   ProviderCheckoutPresentation,
   ProviderPaymentMethod,
   PaymentProviderEnvironment,
+  PaymentProviderName,
 } from "./provider-types"
 import { fingerprintProviderSetupMetadata } from "./provider-types"
 import { assertHostedCheckoutUrl } from "./checkout-contract"
@@ -69,7 +70,38 @@ function planSetupPresentationIsSupported(input: {
   provider: Parameters<typeof providerHostedOrigins>[0]["provider"]
   environment: PaymentProviderEnvironment
 }) {
-  if (input.presentation.kind === "EMBEDDED_WEB") return true
+  if (input.presentation.kind === "EMBEDDED_WEB") {
+    const config = input.presentation.providerConfig
+    if (
+      input.presentation.sdk !== input.provider ||
+      !input.presentation.clientSecret ||
+      input.presentation.clientSecret.length > 16_384 ||
+      input.presentation.publicKey.length > 4_096 ||
+      !input.presentation.sessionId ||
+      input.presentation.sessionId.length > 4_096 ||
+      (config !== undefined &&
+        (!config ||
+          typeof config !== "object" ||
+          Array.isArray(config) ||
+          JSON.stringify(config).length > 16_384))
+    ) {
+      return false
+    }
+    if (!input.presentation.fallbackUrl) return true
+    try {
+      assertHostedCheckoutUrl({
+        provider: input.provider,
+        url: input.presentation.fallbackUrl,
+        allowedOrigins: providerHostedOrigins({
+          provider: input.provider,
+          environment: input.environment,
+        }),
+      })
+      return true
+    } catch {
+      return false
+    }
+  }
   if (input.presentation.kind !== "HOSTED_REDIRECT") return false
   try {
     assertHostedCheckoutUrl({
@@ -84,6 +116,94 @@ function planSetupPresentationIsSupported(input: {
   } catch {
     return false
   }
+}
+
+type StoredPlanSetupPresentation = Readonly<{
+  version: 1
+  purpose: typeof RECOVERY_PURPOSE
+  provider: PaymentProviderName
+  providerSetupId: string
+  presentation: ProviderCheckoutPresentation
+}>
+
+type EmbeddedPlanSetupPresentation = Extract<
+  ProviderCheckoutPresentation,
+  { kind: "EMBEDDED_WEB" }
+>
+
+function isEmbeddedPlanSetupSdk(
+  value: unknown
+): value is EmbeddedPlanSetupPresentation["sdk"] {
+  return (
+    value === "STRIPE" ||
+    value === "SUMUP" ||
+    value === "SQUARE" ||
+    value === "REVOLUT" ||
+    value === "MOLLIE" ||
+    value === "PAYPAL"
+  )
+}
+
+export function storedProviderPlanRecoverySetupPresentation(input: {
+  value: unknown
+  provider: PaymentProviderName
+  providerSetupId: string
+  environment: PaymentProviderEnvironment
+}) {
+  const record = jsonRecord(input.value)
+  if (
+    record?.version !== 1 ||
+    record.purpose !== RECOVERY_PURPOSE ||
+    record.provider !== input.provider ||
+    record.providerSetupId !== input.providerSetupId ||
+    !record.presentation ||
+    typeof record.presentation !== "object" ||
+    Array.isArray(record.presentation)
+  ) {
+    return null
+  }
+  const raw = record.presentation as Record<string, unknown>
+  let presentation: ProviderCheckoutPresentation
+  if (raw.kind === "HOSTED_REDIRECT" && typeof raw.url === "string") {
+    presentation = { kind: "HOSTED_REDIRECT", url: raw.url }
+  } else if (
+    raw.kind === "EMBEDDED_WEB" &&
+    isEmbeddedPlanSetupSdk(raw.sdk) &&
+    raw.sdk === input.provider &&
+    typeof raw.clientSecret === "string" &&
+    typeof raw.publicKey === "string" &&
+    typeof raw.sessionId === "string" &&
+    (raw.providerConfig === undefined ||
+      (raw.providerConfig !== null &&
+        typeof raw.providerConfig === "object" &&
+        !Array.isArray(raw.providerConfig))) &&
+    (raw.fallbackUrl === undefined ||
+      raw.fallbackUrl === null ||
+      typeof raw.fallbackUrl === "string")
+  ) {
+    presentation = {
+      kind: "EMBEDDED_WEB",
+      sdk: raw.sdk,
+      clientSecret: raw.clientSecret,
+      publicKey: raw.publicKey,
+      sessionId: raw.sessionId,
+      ...(raw.providerConfig
+        ? { providerConfig: raw.providerConfig as Record<string, unknown> }
+        : {}),
+      ...(raw.fallbackUrl !== undefined
+        ? { fallbackUrl: raw.fallbackUrl as string | null }
+        : {}),
+    }
+  } else {
+    return null
+  }
+  return planSetupPresentationIsSupported({
+    presentation,
+    provider: input.provider,
+    environment: input.environment,
+  })
+    ? presentation
+    : null
 }
 
 export class ProviderPlanPaymentMethodRecoveryError extends Error {
@@ -1472,6 +1592,25 @@ export async function prepareProviderPlanPaymentMethodRecovery(input: {
     )
   }
 
+  const resumedPresentation =
+    operation.status === "REQUIRES_ACTION" && operation.providerResourceId
+      ? storedProviderPlanRecoverySetupPresentation({
+          value: operation.responseMetadata,
+          provider: execution.context.account.provider,
+          providerSetupId: operation.providerResourceId,
+          environment,
+        })
+      : null
+  if (resumedPresentation && operation.providerResourceId) {
+    return {
+      completed: false,
+      operationId: operation.id,
+      providerSetupId: operation.providerResourceId,
+      provider: execution.context.account.provider,
+      presentation: resumedPresentation,
+    }
+  }
+
   const setupClaim = await db.$transaction(async (tx) => {
     await tx.$queryRaw(
       Prisma.sql`SELECT id FROM "PaymentOperation" WHERE id = ${operation.id} FOR UPDATE`
@@ -1773,6 +1912,13 @@ export async function prepareProviderPlanPaymentMethodRecovery(input: {
       true
     )
   }
+  const storedSetupPresentation: StoredPlanSetupPresentation = {
+    version: 1,
+    purpose: RECOVERY_PURPOSE,
+    provider: execution.context.account.provider,
+    providerSetupId,
+    presentation: setup.presentation,
+  }
   await db.$transaction(async (tx) => {
     const operationUpdated = await tx.paymentOperation.updateMany({
       where: {
@@ -1783,6 +1929,8 @@ export async function prepareProviderPlanPaymentMethodRecovery(input: {
       data: {
         status: "REQUIRES_ACTION",
         providerResourceId: providerSetupId,
+        responseMetadata:
+          storedSetupPresentation as unknown as Prisma.InputJsonObject,
         leaseOwner: null,
         leaseExpiresAt: null,
         lastErrorCode: null,

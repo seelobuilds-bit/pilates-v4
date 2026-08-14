@@ -10,6 +10,7 @@ import {
   planProviderPaymentRecoveryReplay,
   planProviderPaymentRecoverySetupClaimDecision,
   providerPlanPaymentRecoveryRoutesMatch,
+  storedProviderPlanRecoverySetupPresentation,
   succeededProviderPlanRecoveryOperationIsSettled,
 } from "../../src/lib/payments/provider-plan-payment-method-recovery"
 import { resolveSingleProviderBillingAuthority } from "../../src/lib/payments/provider-billing-authority"
@@ -17,6 +18,71 @@ import { storedMandateSupersessionDecision } from "../../src/lib/payments/provid
 
 const now = new Date("2026-08-04T12:00:00.000Z")
 const periodEnd = new Date("2026-09-04T12:00:00.000Z")
+
+const storedRevolutPresentation = {
+  kind: "EMBEDDED_WEB" as const,
+  sdk: "REVOLUT" as const,
+  clientSecret: "setup_client_secret",
+  publicKey: "pk_sandbox",
+  sessionId: "setup_exact",
+  providerConfig: { mode: "sandbox" },
+}
+const storedRevolutRecovery = {
+  version: 1,
+  purpose: "PLAN_PAYMENT_METHOD_REPLACEMENT",
+  provider: "REVOLUT",
+  providerSetupId: "setup_exact",
+  presentation: storedRevolutPresentation,
+}
+assert.deepEqual(
+  storedProviderPlanRecoverySetupPresentation({
+    value: storedRevolutRecovery,
+    provider: "REVOLUT",
+    providerSetupId: "setup_exact",
+    environment: "SANDBOX",
+  }),
+  storedRevolutPresentation,
+  "a reload resumes the exact persisted provider setup presentation"
+)
+assert.equal(
+  storedProviderPlanRecoverySetupPresentation({
+    value: storedRevolutRecovery,
+    provider: "REVOLUT",
+    providerSetupId: "setup_other",
+    environment: "SANDBOX",
+  }),
+  null,
+  "a different provider setup identity is never resumed"
+)
+assert.equal(
+  storedProviderPlanRecoverySetupPresentation({
+    value: {
+      ...storedRevolutRecovery,
+      presentation: { ...storedRevolutPresentation, sdk: "STRIPE" },
+    },
+    provider: "REVOLUT",
+    providerSetupId: "setup_exact",
+    environment: "SANDBOX",
+  }),
+  null,
+  "an embedded SDK for a different provider is rejected"
+)
+assert.equal(
+  storedProviderPlanRecoverySetupPresentation({
+    value: {
+      ...storedRevolutRecovery,
+      presentation: {
+        kind: "HOSTED_REDIRECT",
+        url: "https://attacker.example/steal",
+      },
+    },
+    provider: "REVOLUT",
+    providerSetupId: "setup_exact",
+    environment: "SANDBOX",
+  }),
+  null,
+  "an untrusted hosted URL cannot be restored from database metadata"
+)
 
 assert.equal(planProviderPaymentRecoverySetupClaimDecision({
   status: "RESERVED",
@@ -398,6 +464,23 @@ assert.throws(() => exactSetupAttemptForCompletion({
 const recoverySource = readFileSync(
   join(process.cwd(), "src/lib/payments/provider-plan-payment-method-recovery.ts"),
   "utf8"
+)
+const resumedPresentationCheck = recoverySource.indexOf(
+  "const resumedPresentation ="
+)
+const setupClaimStart = recoverySource.indexOf(
+  "const setupClaim =",
+  resumedPresentationCheck
+)
+const providerSetupCreate = recoverySource.indexOf(
+  "execution.adapter.createPaymentMethodSetup",
+  setupClaimStart
+)
+assert.ok(
+  resumedPresentationCheck >= 0 &&
+    setupClaimStart > resumedPresentationCheck &&
+    providerSetupCreate > setupClaimStart,
+  "a reload must return the persisted setup before claiming a new lease or calling the provider again"
 )
 const mandateSupersessionSource = readFileSync(
   join(process.cwd(), "src/lib/payments/provider-mandate-supersession.ts"),

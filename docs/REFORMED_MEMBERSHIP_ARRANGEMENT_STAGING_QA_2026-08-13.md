@@ -169,3 +169,37 @@ Four staging defects were found and fixed during the follow-up:
 The EUR 20.40 sandbox payment was then submitted for a full refund. Revolut accepted a unique refund, and CURRENT records it as `PENDING` with `provider_processing`; no duplicate refund was submitted. Because Preview does not run the Production reconciliation cron, provider completion remains asynchronous. The synthetic membership was manually cancelled, automatic renewal is off, and its test credit was made unavailable, so the QA customer cannot be charged again or spend that credit while the refund is pending.
 
 The follow-up reran membership-arrangement, initial-recurring-setup, checkout-refresh, TypeScript, lint, and Git diff checks successfully. Main and Production were not changed.
+
+## Backdated membership-period follow-up
+
+The recovery tool now treats the date payment is collected and the date the
+membership period began as separate facts. This covers cases where the studio
+already issued the period's credits before the customer could provide their
+new card.
+
+Example verified in the automated suite:
+
+- four-week membership period begins 7 August 2026;
+- customer pays for that period on 14 August 2026;
+- no duplicate credits are issued when “already applied” is selected;
+- the current period remains 7 August–4 September;
+- the next payment remains 4 September, rather than moving four weeks from the
+  late payment date.
+
+The owner must explicitly confirm any past period start. Both the owner preview
+and customer payment page show the exact current-period dates, amount collected
+now, credit treatment, and next payment date. A payment link closes at least 24
+hours before its next renewal. A period that has ended, or ends too soon to be
+activated safely, is rejected with instructions to collect it as an older
+amount and start the current period separately. If a slow provider checkout
+crosses that safety boundary after payment begins, payment and credits are
+preserved but automatic renewal is placed in manual review.
+
+This follow-up needs no schema change: the existing arrangement already stores
+the period start, period end, next charge and immutable credit treatment. The
+new confirmation is retained in the arrangement's audit snapshot. Focused
+membership, checkout, saved-card, recurring-setup, settlement, retry,
+cancellation and refund suites passed, as did TypeScript, changed-file lint and
+the full 275-page production-style build. No customer link, message, live
+payment, Production data, Main merge or Production deployment was created by
+this follow-up.

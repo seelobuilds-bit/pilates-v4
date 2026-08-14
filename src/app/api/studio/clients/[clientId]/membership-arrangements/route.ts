@@ -229,6 +229,7 @@ export async function POST(
       historicReason:
         typeof body?.historicReason === "string" ? body.historicReason : null,
       startsOn: typeof body?.startsOn === "string" ? body.startsOn : "",
+      backdatedPeriodConfirmed: body?.backdatedPeriodConfirmed === true,
       existingPlanId:
         typeof body?.existingPlanId === "string" && body.existingPlanId
           ? body.existingPlanId

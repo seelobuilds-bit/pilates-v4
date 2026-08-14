@@ -99,6 +99,11 @@ export default function MembershipArrangementClient({ token }: { token: string }
   }, [reload])
 
   const recurring = arrangement?.action !== "COLLECT_HISTORIC_ONLY"
+  const backdatedPeriod = Boolean(
+    recurring &&
+      arrangement &&
+      arrangement.startsAt.slice(0, 10) < new Date().toISOString().slice(0, 10)
+  )
   const checkoutAccess = arrangement
     ? membershipArrangementCheckoutAccess({
         arrangementStatus: arrangement.status,
@@ -368,11 +373,17 @@ export default function MembershipArrangementClient({ token }: { token: string }
           </div>
           <div className="grid gap-3 border-t border-stone-200 pt-4 text-sm sm:grid-cols-2">
             <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-stone-500" />{arrangement.locationName}</div>
-            <div>{arrangement.creditsPerInterval} class credit{arrangement.creditsPerInterval === 1 ? "" : "s"} {intervalLabel(arrangement)}</div>
-            <div>Starts {date(arrangement.startsAt)}</div>
-            {recurring ? <div>Next payment {date(arrangement.nextChargeAt)}</div> : null}
+            {recurring ? <>
+              <div>{arrangement.creditsPerInterval} class credit{arrangement.creditsPerInterval === 1 ? "" : "s"} {intervalLabel(arrangement)}</div>
+              <div>Current period {date(arrangement.startsAt)} – {date(arrangement.intervalEndsAt)}</div>
+              <div>Next payment {date(arrangement.nextChargeAt)}</div>
+            </> : <div>One-time previous membership payment — membership dates and credits will not change</div>}
           </div>
         </div>
+
+        {backdatedPeriod ? <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          This payment covers the membership period that began on {date(arrangement.startsAt)}. Paying today does not move the next payment date of {date(arrangement.nextChargeAt)}.
+        </div> : null}
 
         {arrangement.historicAmountMinor > 0 ? <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm">
           <div className="flex justify-between gap-3 font-medium">

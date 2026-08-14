@@ -8,6 +8,7 @@ import {
   hashMembershipArrangementToken,
   membershipStartDate,
   parseMembershipArrangementSettlementPlan,
+  resolveMembershipArrangementPeriod,
 } from "../../src/lib/payments/membership-arrangement"
 import { classifySucceededProviderCheckoutSettlement } from "../../src/lib/payments/provider-checkout-fulfillment"
 import {
@@ -189,6 +190,76 @@ assert.equal(
 assert.equal(membershipStartDate("2026-08-13").toISOString(), "2026-08-13T12:00:00.000Z")
 assert.throws(() => membershipStartDate("13/08/2026"), /invalid/)
 
+const backdatedFourWeekPeriod = resolveMembershipArrangementPeriod({
+  startsOn: "2026-08-07",
+  preparedAt: new Date("2026-08-14T09:00:00.000Z"),
+  billingInterval: "week",
+  billingIntervalCount: 4,
+})
+assert.equal(backdatedFourWeekPeriod.isBackdated, true)
+assert.equal(backdatedFourWeekPeriod.startsAt.toISOString(), "2026-08-07T12:00:00.000Z")
+assert.equal(backdatedFourWeekPeriod.intervalEndsAt.toISOString(), "2026-09-04T12:00:00.000Z")
+assert.equal(backdatedFourWeekPeriod.nextChargeAt.toISOString(), "2026-09-04T12:00:00.000Z")
+assert.equal(
+  backdatedFourWeekPeriod.expiresAt.toISOString(),
+  "2026-08-21T09:00:00.000Z",
+  "a safely backdated four-week period should retain the normal seven-day link window"
+)
+
+const sameDayPeriod = resolveMembershipArrangementPeriod({
+  startsOn: "2026-08-14",
+  preparedAt: new Date("2026-08-14T09:00:00.000Z"),
+  billingInterval: "week",
+  billingIntervalCount: 4,
+})
+assert.equal(
+  sameDayPeriod.startsAt.toISOString(),
+  "2026-08-14T09:00:00.000Z",
+  "a period starting today must be active immediately after payment"
+)
+
+const shortenedBackdatedLink = resolveMembershipArrangementPeriod({
+  startsOn: "2026-08-02",
+  preparedAt: new Date("2026-08-14T10:00:00.000Z"),
+  billingInterval: "week",
+  billingIntervalCount: 2,
+})
+assert.equal(shortenedBackdatedLink.nextChargeAt.toISOString(), "2026-08-16T12:00:00.000Z")
+assert.equal(
+  shortenedBackdatedLink.expiresAt.toISOString(),
+  "2026-08-15T12:00:00.000Z",
+  "a backdated link must close 24 hours before its next renewal"
+)
+
+assert.throws(
+  () => resolveMembershipArrangementPeriod({
+    startsOn: "2026-08-07",
+    preparedAt: new Date("2026-08-14T09:00:00.000Z"),
+    billingInterval: "week",
+    billingIntervalCount: 1,
+  }),
+  /ends too soon/,
+  "an already-ended period must be collected as a historic amount, not activated as an overdue recurring plan"
+)
+assert.throws(
+  () => resolveMembershipArrangementPeriod({
+    startsOn: "2026-09-15",
+    preparedAt: new Date("2026-08-14T09:00:00.000Z"),
+    billingInterval: "week",
+    billingIntervalCount: 4,
+  }),
+  /next 31 days/
+)
+assert.throws(
+  () => resolveMembershipArrangementPeriod({
+    startsOn: "2025-08-12",
+    preparedAt: new Date("2026-08-14T09:00:00.000Z"),
+    billingInterval: "month",
+    billingIntervalCount: 24,
+  }),
+  /previous 366 days/
+)
+
 const token = createMembershipArrangementToken()
 assert.match(token.token, /^[A-Za-z0-9_-]{32,100}$/)
 assert.equal(token.hash, hashMembershipArrangementToken(token.token))
@@ -232,6 +303,11 @@ assert.match(finalizer, /status: "MANUAL_REVIEW"/)
 assert.match(finalizer, /markProviderInitialRecurringSetupRequired/)
 assert.match(
   finalizer,
+  /MEMBERSHIP_ARRANGEMENT_NEXT_CHARGE_GUARD_HOURS[\s\S]*selected next payment date is now too close/,
+  "a slow or abandoned provider checkout must not activate a now-imminent renewal"
+)
+assert.match(
+  finalizer,
   /providerBookingRenewalIdentity:[\s\S]{0,500}activationState: "PENDING_AUTHORITY"/,
   "a paid arrangement must remain pending while the separate recurring-card setup bridge is prepared"
 )
@@ -270,6 +346,27 @@ assert.match(
   /await load\(\)[\s\S]{0,100}setCreatedLink\(body\.publicUrl\)/,
   "a newly created link must only be displayed after its authoritative list has refreshed"
 )
+assert.match(ownerPanel, /Membership period started \/ starts/)
+assert.match(ownerPanel, /Backdated-period check:/)
+assert.match(ownerPanel, /Payment today will not move the next payment date/)
+assert.match(ownerPanel, /backdatedPeriodConfirmed/)
+
+const ownerRoute = readFileSync(
+  join(process.cwd(), "src/app/api/studio/clients/[clientId]/membership-arrangements/route.ts"),
+  "utf8"
+)
+assert.match(ownerRoute, /backdatedPeriodConfirmed: body\?\.backdatedPeriodConfirmed === true/)
+
+const arrangementService = readFileSync(
+  join(process.cwd(), "src/lib/payments/membership-arrangement.ts"),
+  "utf8"
+)
+assert.match(
+  arrangementService,
+  /period\.isBackdated[\s\S]{0,100}input\.backdatedPeriodConfirmed !== true/,
+  "the server must independently require confirmation for a backdated period"
+)
+assert.match(arrangementService, /recoveryPeriod:/)
 
 const customerPage = readFileSync(
   join(process.cwd(), "src/app/membership/arrangement/[token]/membership-arrangement-client.tsx"),
@@ -277,6 +374,8 @@ const customerPage = readFileSync(
 )
 assert.match(customerPage, /const \[accepted, setAccepted\] = useState\(true\)/)
 assert.match(customerPage, /const \[saveForNextTime, setSaveForNextTime\] = useState\(true\)/)
+assert.match(customerPage, /This payment covers the membership period that began on/)
+assert.match(customerPage, /Paying today does not move the next payment date/)
 assert.match(customerPage, /PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT/)
 assert.match(customerPage, /Please do not pay again/)
 assert.match(customerPage, /This does not make another charge/)
