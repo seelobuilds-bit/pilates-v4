@@ -1234,6 +1234,7 @@ export async function prepareProviderPlanPaymentMethodRecovery(input: {
   clientId: string
   planId: string
   consentRequest: unknown
+  returnUrl?: string
   now?: Date
 }): Promise<PreparedRecovery | { completed: true; message: string }> {
   const completedRecovery = await loadCompletedProviderPlanPaymentRecovery(
@@ -1579,6 +1580,31 @@ export async function prepareProviderPlanPaymentMethodRecovery(input: {
         usage: "RECURRING",
         idempotencyKey: setupClaim.idempotencyKey,
         returnUrl: (() => {
+          if (input.returnUrl) {
+            let exact: URL
+            try {
+              exact = new URL(input.returnUrl)
+            } catch {
+              throw new ProviderPlanPaymentMethodRecoveryError(
+                "INVALID_REQUEST",
+                "The payment-method return URL is invalid."
+              )
+            }
+            if (
+              exact.protocol !== "https:" ||
+              exact.username ||
+              exact.password ||
+              exact.origin !== new URL(consent.termsUrl).origin
+            ) {
+              throw new ProviderPlanPaymentMethodRecoveryError(
+                "INVALID_REQUEST",
+                "The payment-method return URL is not allowed."
+              )
+            }
+            exact.searchParams.set("billingReturn", "provider-setup")
+            exact.searchParams.set("billingOperation", operation.id)
+            return exact.toString()
+          }
           const url = new URL(
             `/${encodeURIComponent(plan.studio.subdomain)}/account`,
             consent.termsUrl

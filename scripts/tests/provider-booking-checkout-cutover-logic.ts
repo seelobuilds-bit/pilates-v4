@@ -180,7 +180,12 @@ assert.match(
 
 assert.match(completeRoute, /expectedAction: "COMPLETE"/)
 assert.match(completeRoute, /confirmCustomerInitiatedSavedPayment/)
-assert.match(completeRoute, /providerConfirmationToken && savedPaymentMethodId/)
+assert.match(
+  completeRoute,
+  /Number\(Boolean\(providerConfirmationToken\)\)[\s\S]*Number\(Boolean\(savedPaymentMethodId\)\)[\s\S]*Number\(recoverSavedPayment\)[\s\S]*>\s*1/,
+  "new-card confirmation, saved-card confirmation, and read-only recovery must be mutually exclusive"
+)
+assert.match(completeRoute, /Choose one payment confirmation action/)
 assert.match(
   completeRoute,
   /getProviderCheckoutRefreshService\(\)\.refresh\(checkoutId, \{[\s\S]*completeApprovedPayment: true/

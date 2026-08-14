@@ -13,6 +13,8 @@ import {
 import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-service"
 import { createProviderCheckoutEnvelopeFromState } from "@/lib/payments/provider-checkout-service"
 
+export const maxDuration = 60
+
 type PublicCheckoutStatus =
   | "SUCCEEDED"
   | "PROCESSING"
@@ -174,15 +176,21 @@ export async function POST(
       typeof body?.savedPaymentMethodId === "string"
         ? body.savedPaymentMethodId.trim()
         : ""
+    const recoverSavedPayment = body?.recoverSavedPayment === true
     if (providerConfirmationToken.length > 16_384) {
       return NextResponse.json(
         { error: "The processor confirmation token is invalid" },
         { status: 400 }
       )
     }
-    if (providerConfirmationToken && savedPaymentMethodId) {
+    if (
+      Number(Boolean(providerConfirmationToken)) +
+        Number(Boolean(savedPaymentMethodId)) +
+        Number(recoverSavedPayment) >
+      1
+    ) {
       return NextResponse.json(
-        { error: "Choose either a new payment method or one saved method" },
+        { error: "Choose one payment confirmation action" },
         { status: 400 }
       )
     }
@@ -205,6 +213,11 @@ export async function POST(
           operationId: checkoutId,
           localPaymentMethodId: savedPaymentMethodId,
         })
+      return NextResponse.json(completed)
+    }
+    if (recoverSavedPayment) {
+      const completed = await getProviderCheckoutService()
+        .recoverCustomerInitiatedSavedPayment({ operationId: checkoutId })
       return NextResponse.json(completed)
     }
 

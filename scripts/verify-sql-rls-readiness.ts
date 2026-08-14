@@ -639,6 +639,25 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "constraint", name: "Campaign_promotionId_fkey" },
     ],
   },
+  {
+    sqlFile: "prisma/sql/add_membership_arrangements.sql",
+    probes: [
+      { kind: "enum", name: "MembershipArrangementStatus" },
+      { kind: "enum", name: "MembershipArrangementAction" },
+      { kind: "enum", name: "MembershipArrangementCreditMode" },
+      { kind: "table", table: "MembershipArrangement" },
+      { kind: "column", table: "MembershipArrangement", column: "oldBillingConfirmedStopped" },
+      { kind: "index", name: "MembershipArrangement_tokenHash_key" },
+      { kind: "index", name: "MembershipArrangement_paymentId_key" },
+      { kind: "index", name: "MembershipArrangement_one_open_client_key" },
+      { kind: "constraint", name: "MembershipArrangement_amounts_check" },
+      { kind: "constraint", name: "MembershipArrangement_action_amounts_check" },
+      { kind: "constraint", name: "MembershipArrangement_interval_check" },
+      { kind: "constraint", name: "MembershipArrangement_studioId_fkey" },
+      { kind: "constraint", name: "MembershipArrangement_clientId_fkey" },
+      { kind: "constraint", name: "MembershipArrangement_paymentId_fkey" },
+    ],
+  },
 ]
 
 const flaggedGrantTables = [
@@ -678,6 +697,7 @@ const flaggedGrantTables = [
   "CampaignExclusionTarget",
   "Promotion",
   "PromotionRedemption",
+  "MembershipArrangement",
   "StudioSupportAccessSession",
   "StudioSupportAccessEvent",
 ]

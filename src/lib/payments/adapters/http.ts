@@ -34,7 +34,11 @@ export const PROVIDER_HTTP_TIMEOUT_MS = 12_000
 
 export function defaultProviderHttpClient(
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string }
+  init: {
+    method: string
+    headers: Record<string, string>
+    body?: string
+  }
 ) {
   return fetch(url, {
     ...init,

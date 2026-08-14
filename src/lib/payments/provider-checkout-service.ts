@@ -323,6 +323,7 @@ type StoredCheckoutMetadata = {
   presentation: CheckoutPresentation
   embeddedRequest: ProviderPaymentRequest | null
   customerSavedPaymentMethods?: ProviderCheckoutStartInput["customerSavedPaymentMethods"]
+  customerInitiatedSavedPaymentMethodId?: string
 }
 
 function parseStoredCheckoutMetadata(value: unknown): StoredCheckoutMetadata | null {
@@ -400,6 +401,15 @@ function parseStoredCheckoutMetadata(value: unknown): StoredCheckoutMetadata | n
   if (
     record.customerSavedPaymentMethods !== undefined &&
     !Array.isArray(record.customerSavedPaymentMethods)
+  ) {
+    return null
+  }
+  if (
+    record.customerInitiatedSavedPaymentMethodId !== undefined &&
+    (typeof record.customerInitiatedSavedPaymentMethodId !== "string" ||
+      !record.customerInitiatedSavedPaymentMethodId ||
+      record.customerInitiatedSavedPaymentMethodId.length > 200 ||
+      /[\r\n\0]/.test(record.customerInitiatedSavedPaymentMethodId))
   ) {
     return null
   }
@@ -1335,6 +1345,125 @@ export class ProviderCheckoutService {
     }
   }
 
+  private async completeCustomerInitiatedSavedPaymentResult(input: {
+    state: ProviderCheckoutStoredState
+    stored: StoredCheckoutMetadata
+    requestMetadata: NonNullable<ReturnType<typeof parseProviderCheckoutRequestMetadata>>
+    method: {
+      providerCustomerId: string
+      providerPaymentMethodId: string
+    }
+    selectedRequest: ProviderPaymentRequest
+    result: ProviderPaymentResult
+  }) {
+    const { state, stored, requestMetadata, method, selectedRequest, result } = input
+    if (
+      !embeddedResultMatchesCheckout({ state, result, request: selectedRequest }) ||
+      (result.customerId && result.customerId !== method.providerCustomerId) ||
+      (result.paymentMethodId &&
+        result.paymentMethodId !== method.providerPaymentMethodId)
+    ) {
+      const safeMessage =
+        "The processor returned a saved-card payment that did not match this checkout."
+      await this.dependencies.record({
+        operationId: state.operationId,
+        status: "OUTCOME_UNKNOWN",
+        errorCode: "CUSTOMER_SAVED_PAYMENT_IDENTITY_MISMATCH",
+        errorMessage: safeMessage,
+        responseMetadata: state.responseMetadata as Prisma.InputJsonValue,
+      })
+      throw new ProviderCheckoutError(
+        "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN",
+        safeMessage
+      )
+    }
+
+    const nextStatus = paymentResultOperationStatus(result)
+    let nextPresentation: CheckoutPresentation = stored.presentation
+    if (nextStatus === "REQUIRES_ACTION") {
+      if (!result.requiresActionUrl) {
+        await this.dependencies.record({
+          operationId: state.operationId,
+          status: "OUTCOME_UNKNOWN",
+          errorCode: "CUSTOMER_SAVED_PAYMENT_ACTION_UNAVAILABLE",
+          errorMessage: "The processor requires verification but did not return a secure challenge.",
+          responseMetadata: state.responseMetadata as Prisma.InputJsonValue,
+        })
+        throw new ProviderCheckoutError(
+          "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN",
+          "The bank verification page was unavailable. Do not retry this payment yet."
+        )
+      }
+      // This URL is returned by the authenticated provider API and may be on
+      // the customer's issuing-bank ACS host, so it cannot use a static
+      // processor-host allow-list. It is still restricted to credential-free
+      // HTTPS before it reaches the browser.
+      nextPresentation = {
+        kind: "HOSTED_REDIRECT",
+        url: requireHttpsUrl(
+          result.requiresActionUrl,
+          "Bank authentication URL"
+        ).toString(),
+        expiresAt: null,
+      }
+    }
+    const responseMetadata: Prisma.InputJsonValue = {
+      ...stored,
+      presentation: nextPresentation,
+      providerStatus: result.status,
+      providerFailureCode: result.failureCode || null,
+      providerFailureMessage: result.failureMessage || null,
+      receiptUrl: result.receiptUrl || null,
+      customerId: result.customerId || method.providerCustomerId,
+      paymentMethodId:
+        result.paymentMethodId || method.providerPaymentMethodId,
+      customerInitiatedSavedPayment: true,
+    } as unknown as Prisma.InputJsonValue
+    const now = this.dependencies.now?.() || new Date()
+    const needsSettlement = providerOperationNeedsDurableTerminalSettlement({
+      type: state.operationType,
+      status: nextStatus,
+    })
+    await this.dependencies.record({
+      operationId: state.operationId,
+      status: nextStatus,
+      providerResourceId: result.providerPaymentId,
+      providerSessionId: state.providerSessionId,
+      providerTransactionId: result.providerPaymentId,
+      providerChargeId: result.providerChargeId || null,
+      errorCode: needsSettlement ? PROVIDER_SETTLEMENT_RETRY_REQUIRED : null,
+      errorMessage: needsSettlement
+        ? "The saved-card payment succeeded and local settlement is pending."
+        : result.failureMessage || null,
+      nextRetryAt: needsSettlement ? providerSettlementRetryAt(now) : null,
+      responseMetadata,
+    })
+    let updated = await this.dependencies.load(state.operationId)
+    if (!updated) {
+      throw new ProviderCheckoutError(
+        "CHECKOUT_STATE_INVALID",
+        "The updated checkout is unavailable"
+      )
+    }
+    updated = await this.settleTerminalState(updated)
+    const urls = accessUrls({
+      operationId: updated.operationId,
+      purpose: stored.purpose,
+      baseUrl: this.dependencies.checkoutBaseUrl,
+      secret: this.dependencies.checkoutAccessSecret,
+      now,
+    })
+    return {
+      paymentId: updated.paymentId,
+      checkout: this.checkoutFromState({
+        state: updated,
+        purpose: stored.purpose,
+        cancelUrl: requestMetadata.clientCancelUrl,
+        urls,
+      }),
+    }
+  }
+
   async confirmCustomerInitiatedSavedPayment(input: {
     operationId: string
     localPaymentMethodId: string
@@ -1442,7 +1571,27 @@ export class ProviderCheckoutService {
         state.providerResourceId,
         selectedRequest
       )
-    } catch {
+    } catch (error) {
+      if (isDefinitiveProviderPaymentFailure(error)) {
+        await this.dependencies.record({
+          operationId: state.operationId,
+          status: "REQUIRES_ACTION",
+          errorCode: error.failureCode,
+          errorMessage: error.message,
+          responseMetadata: state.responseMetadata as Prisma.InputJsonValue,
+        })
+        throw new ProviderCheckoutError(
+          "CHECKOUT_PAYMENT_DECLINED",
+          error.message
+        )
+      }
+      console.error("Customer-present saved payment request was interrupted", {
+        provider: state.provider,
+        operationId: state.operationId,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+        errorMessage:
+          error instanceof Error ? error.message : "Non-error rejection",
+      })
       const safeMessage =
         "The saved-card response was interrupted. Do not retry until its status has been checked."
       await this.dependencies.record({
@@ -1450,122 +1599,131 @@ export class ProviderCheckoutService {
         status: "OUTCOME_UNKNOWN",
         errorCode: "CUSTOMER_SAVED_PAYMENT_OUTCOME_UNKNOWN",
         errorMessage: safeMessage,
-        responseMetadata: state.responseMetadata as Prisma.InputJsonValue,
+        responseMetadata: {
+          ...stored,
+          customerInitiatedSavedPaymentMethodId: input.localPaymentMethodId,
+        } as unknown as Prisma.InputJsonValue,
       })
       throw new ProviderCheckoutError(
         "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN",
         safeMessage
       )
     }
-    if (
-      !embeddedResultMatchesCheckout({
-        state,
-        result,
-        request: selectedRequest,
-      }) ||
-      (result.customerId && result.customerId !== method.providerCustomerId) ||
-      (result.paymentMethodId &&
-        result.paymentMethodId !== method.providerPaymentMethodId)
-    ) {
-      const safeMessage =
-        "The processor returned a saved-card payment that did not match this checkout."
-      await this.dependencies.record({
-        operationId: state.operationId,
-        status: "OUTCOME_UNKNOWN",
-        errorCode: "CUSTOMER_SAVED_PAYMENT_IDENTITY_MISMATCH",
-        errorMessage: safeMessage,
-        responseMetadata: state.responseMetadata as Prisma.InputJsonValue,
-      })
-      throw new ProviderCheckoutError(
-        "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN",
-        safeMessage
-      )
-    }
+    return this.completeCustomerInitiatedSavedPaymentResult({
+      state,
+      stored,
+      requestMetadata,
+      method,
+      selectedRequest,
+      result,
+    })
+  }
 
-    const nextStatus = paymentResultOperationStatus(result)
-    let nextPresentation: CheckoutPresentation = stored.presentation
-    if (nextStatus === "REQUIRES_ACTION") {
-      if (!result.requiresActionUrl) {
-        await this.dependencies.record({
-          operationId: state.operationId,
-          status: "OUTCOME_UNKNOWN",
-          errorCode: "CUSTOMER_SAVED_PAYMENT_ACTION_UNAVAILABLE",
-          errorMessage: "The processor requires verification but did not return a secure challenge.",
-          responseMetadata: state.responseMetadata as Prisma.InputJsonValue,
-        })
-        throw new ProviderCheckoutError(
-          "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN",
-          "The bank verification page was unavailable. Do not retry this payment yet."
-        )
-      }
-      // This URL is returned by the authenticated provider API and may be on
-      // the customer's issuing-bank ACS host, so it cannot use a static
-      // processor-host allow-list. It is still restricted to credential-free
-      // HTTPS before it reaches the browser.
-      nextPresentation = {
-        kind: "HOSTED_REDIRECT",
-        url: requireHttpsUrl(
-          result.requiresActionUrl,
-          "Bank authentication URL"
-        ).toString(),
-        expiresAt: null,
-      }
+  async recoverCustomerInitiatedSavedPayment(input: { operationId: string }) {
+    const state = await this.dependencies.load(input.operationId)
+    if (!state) {
+      throw new ProviderCheckoutError("CHECKOUT_STATE_INVALID", "Checkout not found")
     }
-    const responseMetadata: Prisma.InputJsonValue = {
-      ...stored,
-      presentation: nextPresentation,
-      providerStatus: result.status,
-      providerFailureCode: result.failureCode || null,
-      providerFailureMessage: result.failureMessage || null,
-      receiptUrl: result.receiptUrl || null,
-      customerId: result.customerId || method.providerCustomerId,
-      paymentMethodId:
-        result.paymentMethodId || method.providerPaymentMethodId,
-      customerInitiatedSavedPayment: true,
-    } as unknown as Prisma.InputJsonValue
-    const now = this.dependencies.now?.() || new Date()
-    const needsSettlement = providerOperationNeedsDurableTerminalSettlement({
-      type: state.operationType,
-      status: nextStatus,
-    })
-    await this.dependencies.record({
-      operationId: state.operationId,
-      status: nextStatus,
-      providerResourceId: result.providerPaymentId,
-      providerSessionId: state.providerSessionId,
-      providerTransactionId: result.providerPaymentId,
-      providerChargeId: result.providerChargeId || null,
-      errorCode: needsSettlement ? PROVIDER_SETTLEMENT_RETRY_REQUIRED : null,
-      errorMessage: needsSettlement
-        ? "The saved-card payment succeeded and local settlement is pending."
-        : result.failureMessage || null,
-      nextRetryAt: needsSettlement ? providerSettlementRetryAt(now) : null,
-      responseMetadata,
-    })
-    let updated = await this.dependencies.load(state.operationId)
-    if (!updated) {
+    const stored = parseStoredCheckoutMetadata(state.responseMetadata)
+    const requestMetadata = parseProviderCheckoutRequestMetadata(
+      state.requestMetadata
+    )
+    if (
+      state.status !== "OUTCOME_UNKNOWN" ||
+      !stored ||
+      stored.presentation.kind !== "EMBEDDED_WEB" ||
+      !stored.customerInitiatedSavedPaymentMethodId ||
+      !stored.customerSavedPaymentMethods?.some(
+        (method) =>
+          method.id === stored.customerInitiatedSavedPaymentMethodId
+      ) ||
+      !requestMetadata ||
+      requestMetadata.purpose !== stored.purpose ||
+      !state.providerResourceId
+    ) {
       throw new ProviderCheckoutError(
         "CHECKOUT_STATE_INVALID",
-        "The updated checkout is unavailable"
+        "This checkout does not have an interrupted saved-card payment to check"
       )
     }
-    updated = await this.settleTerminalState(updated)
-    const urls = accessUrls({
-      operationId: updated.operationId,
-      purpose: stored.purpose,
-      baseUrl: this.dependencies.checkoutBaseUrl,
-      secret: this.dependencies.checkoutAccessSecret,
-      now,
-    })
-    return {
-      paymentId: updated.paymentId,
-      checkout: this.checkoutFromState({
-        state: updated,
-        purpose: stored.purpose,
-        cancelUrl: requestMetadata.clientCancelUrl,
-        urls,
-      }),
+    if (!this.dependencies.resolveCustomerInitiatedPaymentMethod) {
+      throw new ProviderCheckoutError(
+        "CHECKOUT_STATE_INVALID",
+        "Saved payment method resolution is unavailable"
+      )
     }
+    const providerRequest = verifiedEmbeddedRequest(
+      stored.embeddedRequest,
+      state
+    )
+    const method = await this.dependencies.resolveCustomerInitiatedPaymentMethod({
+      paymentId: state.paymentId,
+      providerAccountId: state.providerAccountId,
+      studioId: state.studioId,
+      locationId: state.locationId,
+      localPaymentMethodId: stored.customerInitiatedSavedPaymentMethodId,
+    })
+    if (
+      providerRequest.customerId !== method.providerCustomerId ||
+      providerRequest.storedCredentialUsage
+    ) {
+      throw new ProviderCheckoutError(
+        "CHECKOUT_STATE_INVALID",
+        "The saved payment customer does not match this checkout"
+      )
+    }
+    const selectedRequest: ProviderPaymentRequest = {
+      ...providerRequest,
+      customerId: method.providerCustomerId,
+      paymentMethodId: method.providerPaymentMethodId,
+      savePaymentMethod: false,
+      savePaymentMethodFor: null,
+      storedCredentialUsage: null,
+    }
+    const execution = await this.dependencies.resolveExecution({
+      providerAccountId: state.providerAccountId,
+      credentialVersionId: state.credentialVersionId,
+      expectedStudioId: state.studioId,
+      locationId: state.locationId,
+      purpose: "PINNED_OPERATION",
+      requiredCapability: "PAYMENTS",
+    })
+    if (
+      execution.context.account.provider !== state.provider ||
+      !execution.adapter.recoverCustomerInitiatedSavedPayment
+    ) {
+      throw new ProviderCheckoutError(
+        "CHECKOUT_STATE_INVALID",
+        "This processor does not support read-only saved-card recovery"
+      )
+    }
+    let result: ProviderPaymentResult | null
+    try {
+      result = await execution.adapter.recoverCustomerInitiatedSavedPayment(
+        execution.context,
+        state.providerResourceId,
+        selectedRequest
+      )
+    } catch {
+      throw new ProviderCheckoutError(
+        "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN",
+        "The saved-card payment status is still being checked. No second charge was attempted."
+      )
+    }
+    if (!result) {
+      throw new ProviderCheckoutError(
+        "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN",
+        "The saved-card payment is not visible yet. No second charge was attempted."
+      )
+    }
+    return this.completeCustomerInitiatedSavedPaymentResult({
+      state,
+      stored,
+      requestMetadata,
+      method,
+      selectedRequest,
+      result,
+    })
   }
 
   async switchEmbeddedToHosted(input: { operationId: string }) {

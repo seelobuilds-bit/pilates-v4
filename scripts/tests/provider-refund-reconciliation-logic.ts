@@ -261,6 +261,12 @@ const cronSource = readFileSync(
   "utf8"
 )
 
+assert.match(
+  cronSource,
+  /privateJson/,
+  "authenticated reconciliation results must never be served from a shared cache"
+)
+
 assert.match(workerSource, /type: "CREATE_REFUND"/)
 assert.match(
   workerSource,

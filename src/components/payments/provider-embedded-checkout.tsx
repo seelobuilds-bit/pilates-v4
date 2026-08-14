@@ -42,6 +42,7 @@ export type ProviderCheckoutPurpose =
   | "VAULT_COURSE"
   | "STORE_ORDER"
   | "MEMBERSHIP_PAYMENT_METHOD_UPDATE"
+  | "MEMBERSHIP_ARRANGEMENT"
   | "MANUAL_CUSTOMER_ACTION"
 
 type HostedPresentation = {
@@ -249,10 +250,46 @@ async function confirmSavedPaymentMethod(
   })
   const body = await readJson(response)
   const current = body.checkout as ProviderCheckoutEnvelope | undefined
+  if (response.ok && current) {
+    await followCheckout(current)
+    return
+  }
+  if (String(body.code || "") === "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN") {
+    const recoveryDelaysMs = [2_000, 4_000, 8_000] as const
+    let recoveryMessage = String(
+      body.error || "The saved-card payment status is still being checked."
+    )
+    for (const delayMs of recoveryDelaysMs) {
+      await new Promise((resolve) => window.setTimeout(resolve, delayMs))
+      const recoveryResponse = await fetch(checkout.completeUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recoverSavedPayment: true }),
+        cache: "no-store",
+      })
+      const recoveryBody = await readJson(recoveryResponse)
+      const recovered = recoveryBody.checkout as ProviderCheckoutEnvelope | undefined
+      if (recoveryResponse.ok && recovered) {
+        await followCheckout(recovered)
+        return
+      }
+      recoveryMessage = String(
+        recoveryBody.error || "The saved-card payment status is still being checked."
+      )
+      if (
+        String(recoveryBody.code || "") !==
+        "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN"
+      ) {
+        throw new Error(recoveryMessage)
+      }
+    }
+    throw new Error(
+      `${recoveryMessage} Please wait before trying anything else.`
+    )
+  }
   if (!response.ok || !current) {
     throw new Error(String(body.error || "The saved card could not be used."))
   }
-  await followCheckout(current)
 }
 
 type CheckoutFormProps = {

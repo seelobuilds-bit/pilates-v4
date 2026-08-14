@@ -1,0 +1,307 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import {
+  addMembershipInterval,
+  createMembershipArrangementToken,
+  hashMembershipArrangementSettlementPlan,
+  hashMembershipArrangementToken,
+  membershipStartDate,
+  parseMembershipArrangementSettlementPlan,
+} from "../../src/lib/payments/membership-arrangement"
+import { classifySucceededProviderCheckoutSettlement } from "../../src/lib/payments/provider-checkout-fulfillment"
+import {
+  membershipArrangementCheckoutAccess,
+  membershipArrangementHistoricAmountForAction,
+  membershipArrangementStatusAfterCheckoutAbandonment,
+} from "../../src/lib/payments/membership-arrangement-checkout-access"
+
+const base = {
+  version: 1,
+  kind: "membership_arrangement",
+  arrangementId: "arrangement_1",
+  studioId: "studio_1",
+  clientId: "client_1",
+  locationId: "location_1",
+  locationName: "Enniskillen",
+  classTypeId: "class_type_1",
+  classTypeName: "Reformer Pilates",
+  action: "COLLECT_HISTORIC_AND_RESTART",
+  creditMode: "GRANT_ON_PAYMENT",
+  offerId: "weekly_membership",
+  offerLabel: "Weekly membership",
+  offerDescription: "One class credit each week",
+  currency: "gbp",
+  membershipAmountMinor: 2700,
+  historicAmountMinor: 1500,
+  totalAmountMinor: 4200,
+  historicReason: "Membership period 15 July–21 July",
+  creditsPerInterval: 1,
+  billingInterval: "week",
+  billingIntervalCount: 1,
+  startsAt: "2026-08-13T12:00:00.000Z",
+  intervalEndsAt: "2026-08-20T12:00:00.000Z",
+  nextChargeAt: "2026-08-20T12:00:00.000Z",
+  existingPlanId: "old_plan_1",
+  existingPlanUpdatedAt: "2026-08-13T09:00:00.000Z",
+  preparedAt: "2026-08-13T10:00:00.000Z",
+  expiresAt: "2026-08-20T10:00:00.000Z",
+} as const
+
+assert.equal(
+  membershipArrangementCheckoutAccess({
+    arrangementStatus: "OPENED",
+    paymentStatus: null,
+    paymentOperationStatus: null,
+  }),
+  "START"
+)
+
+assert.equal(
+  membershipArrangementHistoricAmountForAction({
+    action: "RESTART_MEMBERSHIP",
+    enteredAmountMinor: 1_234,
+  }),
+  0,
+  "a hidden older-balance field must never change a plain restart charge"
+)
+assert.equal(
+  membershipArrangementHistoricAmountForAction({
+    action: "COLLECT_HISTORIC_AND_RESTART",
+    enteredAmountMinor: 1_234,
+  }),
+  1_234
+)
+assert.equal(
+  membershipArrangementStatusAfterCheckoutAbandonment({
+    operationStatus: "CANCELED",
+    lastErrorCode: "CLIENT_ABANDONED_CHECKOUT",
+    paymentId: "payment_1",
+  }),
+  "CANCELLED"
+)
+assert.equal(
+  membershipArrangementStatusAfterCheckoutAbandonment({
+    operationStatus: "CANCELED",
+    lastErrorCode: "CHECKOUT_EXPIRED",
+    paymentId: "payment_1",
+  }),
+  "EXPIRED"
+)
+for (const operationStatus of ["FAILED", "PROCESSING", "OUTCOME_UNKNOWN"]) {
+  assert.equal(
+    membershipArrangementStatusAfterCheckoutAbandonment({
+      operationStatus,
+      lastErrorCode: "CLIENT_ABANDONED_CHECKOUT",
+      paymentId: "payment_1",
+    }),
+    null,
+    `${operationStatus} must never make an arrangement safely repayable`
+  )
+}
+assert.equal(
+  membershipArrangementCheckoutAccess({
+    arrangementStatus: "PROCESSING",
+    paymentStatus: "PROCESSING",
+    paymentOperationStatus: "REQUIRES_ACTION",
+  }),
+  "RESUME_CUSTOMER_ACTION"
+)
+for (const operationStatus of ["IN_PROGRESS", "OUTCOME_UNKNOWN", "SUCCEEDED", null]) {
+  assert.equal(
+    membershipArrangementCheckoutAccess({
+      arrangementStatus: "PROCESSING",
+      paymentStatus: "PROCESSING",
+      paymentOperationStatus: operationStatus,
+    }),
+    "WAIT_FOR_REVIEW",
+    `${operationStatus || "missing"} must never allow an in-flight payment replay`
+  )
+}
+assert.equal(
+  membershipArrangementCheckoutAccess({
+    arrangementStatus: "PROCESSING",
+    paymentStatus: "SUCCEEDED",
+    paymentOperationStatus: "REQUIRES_ACTION",
+  }),
+  "WAIT_FOR_REVIEW",
+  "a succeeded payment must never display another customer payment action"
+)
+
+const plan = parseMembershipArrangementSettlementPlan(base)
+assert.equal(plan.totalAmountMinor, 4200)
+assert.equal(plan.locationId, "location_1")
+assert.equal(plan.creditMode, "GRANT_ON_PAYMENT")
+assert.equal(hashMembershipArrangementSettlementPlan(plan).length, 64)
+
+const changedAmount = parseMembershipArrangementSettlementPlan({
+  ...base,
+  membershipAmountMinor: 2800,
+  totalAmountMinor: 4300,
+})
+assert.notEqual(
+  hashMembershipArrangementSettlementPlan(changedAmount),
+  hashMembershipArrangementSettlementPlan(plan),
+  "changing the exact charge must change the immutable settlement identity"
+)
+const changedLocation = parseMembershipArrangementSettlementPlan({
+  ...base,
+  locationId: "location_2",
+})
+assert.notEqual(
+  hashMembershipArrangementSettlementPlan(changedLocation),
+  hashMembershipArrangementSettlementPlan(plan),
+  "changing the routed location must change the immutable settlement identity"
+)
+
+assert.throws(
+  () => parseMembershipArrangementSettlementPlan({ ...base, unexpected: true }),
+  /unknown or missing fields/
+)
+assert.throws(
+  () => parseMembershipArrangementSettlementPlan({ ...base, totalAmountMinor: 4199 }),
+  /amount breakdown/
+)
+assert.throws(
+  () => parseMembershipArrangementSettlementPlan({
+    ...base,
+    action: "COLLECT_HISTORIC_ONLY",
+  }),
+  /Historic-only arrangement amounts/
+)
+assert.throws(
+  () => parseMembershipArrangementSettlementPlan({
+    ...base,
+    intervalEndsAt: "2026-08-21T12:00:00.000Z",
+  }),
+  /period is invalid/
+)
+
+assert.equal(
+  addMembershipInterval(new Date("2026-01-31T12:00:00.000Z"), "month", 1).toISOString(),
+  "2026-02-28T12:00:00.000Z",
+  "monthly billing must clamp cleanly at month end"
+)
+assert.equal(
+  addMembershipInterval(new Date("2026-08-13T12:00:00.000Z"), "week", 2).toISOString(),
+  "2026-08-27T12:00:00.000Z"
+)
+assert.equal(membershipStartDate("2026-08-13").toISOString(), "2026-08-13T12:00:00.000Z")
+assert.throws(() => membershipStartDate("13/08/2026"), /invalid/)
+
+const token = createMembershipArrangementToken()
+assert.match(token.token, /^[A-Za-z0-9_-]{32,100}$/)
+assert.equal(token.hash, hashMembershipArrangementToken(token.token))
+assert.equal(token.lastFour, token.token.slice(-4))
+assert.equal(token.hash.length, 64)
+assert.notEqual(token.token, token.hash, "the raw public token must never be stored as its database lookup")
+
+const checkoutMetadata = {
+  version: 1,
+  purpose: "MEMBERSHIP_ARRANGEMENT",
+  clientReturnUrl: "https://www.thecurrent.app/membership/arrangement/token",
+  clientCancelUrl: null,
+  locationId: "location_1",
+}
+assert.equal(
+  classifySucceededProviderCheckoutSettlement({
+    type: "CREATE_PAYMENT",
+    status: "SUCCEEDED",
+    requestMetadata: checkoutMetadata,
+  }),
+  "MEMBERSHIP_ARRANGEMENT"
+)
+assert.equal(
+  classifySucceededProviderCheckoutSettlement({
+    type: "CHARGE_SAVED_METHOD",
+    status: "SUCCEEDED",
+    requestMetadata: checkoutMetadata,
+  }),
+  "UNCLASSIFIED",
+  "a recovery link must never silently become an off-session charge"
+)
+
+const finalizer = readFileSync(
+  join(process.cwd(), "src/lib/payments/membership-arrangement-finalization.ts"),
+  "utf8"
+)
+assert.match(finalizer, /MEMBERSHIP_ARRANGEMENT_IDENTITY_MISMATCH/)
+assert.match(finalizer, /MEMBERSHIP_ARRANGEMENT_COMPETING_LIVE_PLAN/)
+assert.match(finalizer, /plan\.creditMode === "GRANT_ON_PAYMENT"/)
+assert.match(finalizer, /status: "MANUAL_REVIEW"/)
+assert.match(finalizer, /markProviderInitialRecurringSetupRequired/)
+assert.match(
+  finalizer,
+  /providerBookingRenewalIdentity:[\s\S]{0,500}activationState: "PENDING_AUTHORITY"/,
+  "a paid arrangement must remain pending while the separate recurring-card setup bridge is prepared"
+)
+assert.doesNotMatch(
+  finalizer,
+  /activationState:\s*recurringAuthority/,
+  "missing recurring authority must not pre-emptively invalidate the safe setup bridge"
+)
+
+const refundService = readFileSync(
+  join(process.cwd(), "src/lib/payment-refund-service.ts"),
+  "utf8"
+)
+assert.match(refundService, /payment\.membershipArrangement\?\.resultPlanId/)
+assert.match(refundService, /providerAgreementRefundEffectiveUntil/)
+assert.match(refundService, /status: "CANCELED"/)
+assert.match(refundService, /status: "cancelled"/)
+
+const ownerPanel = readFileSync(
+  join(process.cwd(), "src/components/clients/client-membership-arrangement-panel.tsx"),
+  "utf8"
+)
+assert.match(ownerPanel, /Choose an existing membership/)
+assert.doesNotMatch(
+  ownerPanel,
+  /Custom membership price/i,
+  "the owner must select the existing studio catalogue rather than inventing an offer"
+)
+assert.match(
+  ownerPanel,
+  /setData\(body\)[\s\S]{0,180}setCreatedLink\(""\)/,
+  "refreshing server state must clear a link that may have been cancelled in another browser"
+)
+assert.match(
+  ownerPanel,
+  /await load\(\)[\s\S]{0,100}setCreatedLink\(body\.publicUrl\)/,
+  "a newly created link must only be displayed after its authoritative list has refreshed"
+)
+
+const customerPage = readFileSync(
+  join(process.cwd(), "src/app/membership/arrangement/[token]/membership-arrangement-client.tsx"),
+  "utf8"
+)
+assert.match(customerPage, /const \[accepted, setAccepted\] = useState\(true\)/)
+assert.match(customerPage, /const \[saveForNextTime, setSaveForNextTime\] = useState\(true\)/)
+assert.match(customerPage, /PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT/)
+assert.match(customerPage, /Please do not pay again/)
+assert.match(customerPage, /This does not make another charge/)
+assert.match(customerPage, /paymentStatus === "REFUNDED"/)
+assert.match(customerPage, /This membership link is closed/)
+assert.match(
+  customerPage,
+  /if \(!checkout && !methodSetup\) return[\s\S]{0,2500}currentAccess !== "RESUME_CUSTOMER_ACTION"[\s\S]{0,500}setCheckout\(null\)/,
+  "a slow provider callback must be recoverable through read-only arrangement polling"
+)
+assert.match(
+  customerPage,
+  /methodSetup && !current\.paymentMethodSetupRequired[\s\S]{0,150}setMethodSetup\(null\)/,
+  "a completed recurring-card setup must leave the disabled secure form without a manual refresh"
+)
+
+const sql = readFileSync(
+  join(process.cwd(), "prisma/sql/add_membership_arrangements.sql"),
+  "utf8"
+)
+assert.match(sql, /ENABLE ROW LEVEL SECURITY/)
+assert.match(sql, /REVOKE ALL ON TABLE "MembershipArrangement" FROM anon, authenticated/)
+assert.match(sql, /"totalAmountMinor" = "membershipAmountMinor" \+ "historicAmountMinor"/)
+assert.match(sql, /MembershipArrangement_action_amounts_check/)
+assert.match(sql, /MembershipArrangement_one_open_client_key/)
+assert.doesNotMatch(sql, /INSERT INTO|UPDATE "(?:Client|Payment|ClientBookingPlan)"|DELETE FROM/)
+
+console.log("membership arrangement safety logic passed")
