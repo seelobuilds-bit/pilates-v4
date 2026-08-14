@@ -146,3 +146,26 @@ Read-only database evidence for the amendment test:
 ## Current release decision
 
 The arrangement and membership-amendment work is ready for continued staging QA. It is not yet safe to claim complete provider parity because Mollie saved-card reuse has not produced one conclusive real sandbox result. Main and Production remain untouched.
+
+## 14 August follow-up QA
+
+A second Revolut sandbox walkthrough was completed on the isolated Preview alias after the initial report. It proved the normal recurring-membership path end to end:
+
+- the public page showed the immutable EUR 20.40 price, Donegal location, dates, credit treatment, and recurring consent;
+- recurring consent was selected by default and remained explicit and visible;
+- Revolut collected exactly one EUR 20.40 sandbox payment;
+- CURRENT created exactly one active weekly membership and one Donegal credit;
+- the separate zero-value recurring-card step completed and stored an active provider billing agreement, payment method, and mandate;
+- the next charge date was set to 21 August 2026;
+- a second recurring arrangement for the active plan was blocked until the owner explicitly confirmed that the existing membership could not charge again.
+
+Four staging defects were found and fixed during the follow-up:
+
+1. An older-payment amount could remain hidden after switching back to a normal restart. Changing mode now clears that amount and the server accepts only fields authoritative for the selected mode.
+2. Cancelling the embedded provider form could leave an unusable processing arrangement. An exact provider cancellation now closes the arrangement without creating a membership, payment, or credit; ambiguous outcomes still fail closed.
+3. Refreshing the owner page could leave a stale green “Link ready” panel visible. The panel is now cleared before authoritative data reloads.
+4. Revolut could finish a payment or recurring-card setup server-side while the secure form remained disabled in the browser. The arrangement page now performs a short read-only status watch and advances automatically. It never retries a payment write or creates another charge.
+
+The EUR 20.40 sandbox payment was then submitted for a full refund. Revolut accepted a unique refund, and CURRENT records it as `PENDING` with `provider_processing`; no duplicate refund was submitted. Because Preview does not run the Production reconciliation cron, provider completion remains asynchronous. The synthetic membership was manually cancelled, automatic renewal is off, and its test credit was made unavailable, so the QA customer cannot be charged again or spend that credit while the refund is pending.
+
+The follow-up reran membership-arrangement, initial-recurring-setup, checkout-refresh, TypeScript, lint, and Git diff checks successfully. Main and Production were not changed.

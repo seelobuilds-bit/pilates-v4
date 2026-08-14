@@ -89,6 +89,7 @@ export default function MembershipArrangementClient({ token }: { token: string }
       throw new Error(body.error || "This membership link could not be opened.")
     }
     setArrangement(body.arrangement)
+    return body.arrangement
   }, [token])
 
   useEffect(() => {
@@ -159,6 +160,33 @@ export default function MembershipArrangementClient({ token }: { token: string }
     void poll()
     return () => { cancelled = true }
   }, [arrangement?.status, paymentReturn, reload])
+
+  useEffect(() => {
+    if (!checkout && !methodSetup) return
+    let cancelled = false
+    const watchSecureStep = async () => {
+      for (let attempt = 0; !cancelled && attempt < 30; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 2_000))
+        const current = await reload().catch(() => null)
+        if (!current || cancelled) continue
+        if (checkout) {
+          const currentAccess = membershipArrangementCheckoutAccess({
+            arrangementStatus: current.status,
+            paymentStatus: current.paymentStatus,
+            paymentOperationStatus: current.paymentOperationStatus,
+          })
+          if (currentAccess !== "RESUME_CUSTOMER_ACTION") {
+            setCheckout(null)
+          }
+        }
+        if (methodSetup && !current.paymentMethodSetupRequired) {
+          setMethodSetup(null)
+        }
+      }
+    }
+    void watchSecureStep()
+    return () => { cancelled = true }
+  }, [checkout, methodSetup, reload])
 
   const start = async () => {
     if (recurring && !accepted) {

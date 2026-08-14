@@ -282,6 +282,16 @@ assert.match(customerPage, /Please do not pay again/)
 assert.match(customerPage, /This does not make another charge/)
 assert.match(customerPage, /paymentStatus === "REFUNDED"/)
 assert.match(customerPage, /This membership link is closed/)
+assert.match(
+  customerPage,
+  /if \(!checkout && !methodSetup\) return[\s\S]{0,2500}currentAccess !== "RESUME_CUSTOMER_ACTION"[\s\S]{0,500}setCheckout\(null\)/,
+  "a slow provider callback must be recoverable through read-only arrangement polling"
+)
+assert.match(
+  customerPage,
+  /methodSetup && !current\.paymentMethodSetupRequired[\s\S]{0,150}setMethodSetup\(null\)/,
+  "a completed recurring-card setup must leave the disabled secure form without a manual refresh"
+)
 
 const sql = readFileSync(
   join(process.cwd(), "prisma/sql/add_membership_arrangements.sql"),
