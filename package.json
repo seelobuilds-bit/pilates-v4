@@ -190,6 +190,7 @@
     "release:ios:archive:reformed": "node scripts/archive-swift-app-store-release.mjs --studio reformed --validate",
     "release:ios:archive:riverflow": "node scripts/archive-swift-app-store-release.mjs --studio riverflow --validate",
     "release:ios:upload": "node scripts/upload-app-store-build.mjs",
+    "release:ios:submit-review": "node scripts/submit-app-store-review.mjs",
     "qa:expo-app-store-preflight": "node scripts/expo-app-store-preflight.mjs",
     "qa:app-store-readiness-report": "node scripts/app-store-readiness-report.mjs",
     "seed:app-store:reformed-review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/seed-reformed-apple-review.ts",

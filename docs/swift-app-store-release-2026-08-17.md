@@ -50,10 +50,10 @@ No live payment route, merchant account, webhook, saved-card policy, or processo
 
 ## App Store Connect state
 
-- Reformed 1.0.1 build 26 passed Apple validation, completed Build Upload processing with zero errors/warnings, is `VALID`, and is attached to version 1.0.1. Build 25 remains a preserved valid upload but was superseded before review when the privacy-manifest audit identified four missing published disclosure categories.
+- Reformed 1.0.1 build 26 passed Apple validation, completed Build Upload processing with zero errors/warnings, is `VALID`, is attached to version 1.0.1, and was submitted to App Review on 2026-08-17. Apple accepted review submission `f02e5281-5732-4829-ad60-2e9c92ae2d01`; the verified state is `WAITING_FOR_REVIEW`. The existing Reformed 1.0 remains live until approval, after which 1.0.1 is configured to release automatically. Build 25 remains a preserved valid upload but was superseded before review when the privacy-manifest audit identified four missing published disclosure categories.
 - Reformed en-GB version metadata, app information, Health & Fitness category, four iPhone screenshots, four iPad screenshots, and protected App Review demo access are applied.
 - Reformed's age-rating capabilities declare health/wellness topics and direct messaging/chat, while public user-generated content, social media, under-13 social-media mode, unrestricted web access, and advertising are disabled.
 - The superseded failed build-24 upload remains isolated at Apple; build 25 is valid but intentionally not the final review build.
-- Riverflow 1.0.0 build 1 is preserved but superseded by corrected, signed build 2. Its App Store Connect New App form is staged for `com.riverflowpilates.app`; creating the production app record requires action-time confirmation in the App Store Connect website.
+- Riverflow 1.0.0 build 1 is preserved but superseded by corrected, signed build 2. Creating the App Store Connect record for `com.riverflowpilates.app` is confirmed; completion is waiting only for an authenticated App Store Connect browser session.
 - After that record exists, the prepared automation applies Riverflow metadata, screenshots, reviewer access, and Reformed-equivalent age-rating answers before uploading and attaching build 2.
-- App Privacy publication and each final App Review submission are website actions and require action-time confirmation immediately before they are sent to Apple.
+- Riverflow App Privacy publication and its final App Review submission are website actions and require action-time confirmation immediately before they are sent to Apple.
