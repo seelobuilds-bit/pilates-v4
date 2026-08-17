@@ -5,6 +5,7 @@ import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { cancelClassSessionsForStudio } from "@/lib/class-session-cancellation"
 import { resolveLocationTimeZone } from "@/lib/timezone"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
+import { resolveBookingCancellationRefund } from "@/lib/booking-cancellation-summary"
 import type { BookingStatus } from "@prisma/client"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
@@ -52,6 +53,26 @@ export async function GET(
           }
         }
       },
+      waitlists: {
+        where: { status: { in: ["WAITING", "NOTIFIED"] } },
+        orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          position: true,
+          status: true,
+          notifiedAt: true,
+          createdAt: true,
+          client: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
       _count: {
         select: {
           bookings: {
@@ -66,35 +87,93 @@ export async function GET(
     return NextResponse.json({ error: "Class not found" }, { status: 404 })
   }
 
-  const studio = await db.studio.findUnique({
-    where: { id: studioId },
-    select: {
-      id: true,
-      stripeAccountId: true,
-      stripeChargesEnabled: true,
-      stripePayoutsEnabled: true,
-      stripeOnboardingComplete: true,
-      stripeCurrency: true,
-      multiStripeAccountsAllowed: true,
-      multiStripeAccountsEnabled: true,
-      stripeAccounts: {
-        orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
-        select: {
-          id: true,
-          label: true,
-          stripeAccountId: true,
-          currency: true,
-          locationId: true,
-          isDefault: true,
-          chargesEnabled: true,
-          payoutsEnabled: true,
-          onboardingComplete: true,
-          disabledAt: true,
-          status: true,
+  const clientIds = Array.from(new Set(classSession.bookings.map((booking) => booking.client.id)))
+  const [studio, priorAttendanceCounts, cancelledBookings] = await Promise.all([
+    db.studio.findUnique({
+      where: { id: studioId },
+      select: {
+        id: true,
+        stripeAccountId: true,
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+        stripeOnboardingComplete: true,
+        stripeCurrency: true,
+        multiStripeAccountsAllowed: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            label: true,
+            stripeAccountId: true,
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+            status: true,
+          },
         },
       },
-    },
-  })
+    }),
+    clientIds.length > 0
+      ? db.booking.groupBy({
+          by: ["clientId"],
+          where: {
+            studioId,
+            clientId: { in: clientIds },
+            status: "COMPLETED",
+            classSession: { startTime: { lt: classSession.startTime } },
+          },
+          _count: { _all: true },
+        })
+      : Promise.resolve([]),
+    db.booking.findMany({
+      where: {
+        studioId,
+        classSessionId: classSession.id,
+        status: "CANCELLED",
+      },
+      orderBy: [{ cancelledAt: "desc" }, { updatedAt: "desc" }],
+      include: {
+        client: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+          },
+        },
+        payment: {
+          select: {
+            status: true,
+            refundedAmount: true,
+            refundedAt: true,
+            currency: true,
+            refunds: {
+              select: {
+                amountMinor: true,
+                status: true,
+                completedAt: true,
+              },
+            },
+          },
+        },
+        creditLedger: {
+          select: {
+            delta: true,
+            reason: true,
+            createdAt: true,
+          },
+        },
+      },
+    }),
+  ])
+  const priorAttendanceByClientId = new Map(
+    priorAttendanceCounts.map((entry) => [entry.clientId, entry._count._all])
+  )
   const paymentCurrency = studio
     ? resolveStripeCurrencyFromStudio(studio, {
         locationId: classSession.locationId,
@@ -104,6 +183,18 @@ export async function GET(
 
   return NextResponse.json({
     ...classSession,
+    bookings: classSession.bookings.map((booking) => ({
+      ...booking,
+      priorClassesAttended: priorAttendanceByClientId.get(booking.client.id) || 0,
+    })),
+    cancelledBookings: cancelledBookings.map((booking) => ({
+      id: booking.id,
+      cancelledAt: booking.cancelledAt || booking.updatedAt,
+      cancellationReason: booking.cancellationReason,
+      attendeeName: booking.attendeeName,
+      client: booking.client,
+      refund: resolveBookingCancellationRefund(booking),
+    })),
     paymentCurrency: paymentCurrency || studio?.stripeCurrency || null,
     ...buildScheduleClientAlertCounts(classSession.bookings),
   })

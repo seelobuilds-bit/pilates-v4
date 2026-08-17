@@ -61,7 +61,8 @@ import {
   Instagram,
   Target,
   MessageCircle,
-  MapPin
+  MapPin,
+  Package
 } from "lucide-react"
 
 // Empty default data - real data will be fetched from API
@@ -175,6 +176,29 @@ const defaultData = {
 }
 
 type ReportDataState = typeof defaultData
+
+type ProductReportState = {
+  products: Array<{
+    kind: "PACK" | "MEMBERSHIP"
+    title: string
+    holderCount: number
+    activeEntitlementCount: number
+    purchaseCount: number
+    remainingCredits: number
+    lastPurchasedAt: string | null
+  }>
+  recentPurchases: Array<{
+    id: string
+    kind: "PACK" | "MEMBERSHIP"
+    title: string
+    purchasedAt: string
+    amountPaid: number | null
+    currency: string | null
+    client: { id: string; firstName: string; lastName: string; email: string }
+    location: { id: string; name: string } | null
+  }>
+  generatedAt: string
+}
 
 const CUSTOM_PERIOD_SEPARATOR = " to "
 const DEFAULT_REPORT_PERIOD_DAYS = 30
@@ -364,6 +388,10 @@ export default function ReportsPage() {
   })
   const [loadingReports, setLoadingReports] = useState(true)
   const [reportsError, setReportsError] = useState<string | null>(null)
+  const [productReport, setProductReport] = useState<ProductReportState | null>(null)
+  const [productsLoading, setProductsLoading] = useState(true)
+  const [productsError, setProductsError] = useState<string | null>(null)
+  const [activeReportTab, setActiveReportTab] = useState("overview")
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null)
   const activeFetchRef = useRef(0)
   const lastSuccessfulFetchRef = useRef(0)
@@ -701,6 +729,32 @@ export default function ReportsPage() {
     void fetchReportData(period, locationId, { signal: controller.signal })
     return () => controller.abort()
   }, [period, locationId, fetchReportData])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function fetchProductReport() {
+      setProductsLoading(true)
+      setProductsError(null)
+      try {
+        const params = new URLSearchParams()
+        if (locationId !== "all") params.set("locationId", locationId)
+        const response = await fetch(`/api/demo/reports/products${params.size ? `?${params}` : ""}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        })
+        const payload = await response.json().catch(() => null)
+        if (!response.ok) throw new Error(payload?.error || "Failed to load product report")
+        setProductReport(payload)
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setProductsError(error instanceof Error ? error.message : "Failed to load product report")
+      } finally {
+        if (!controller.signal.aborted) setProductsLoading(false)
+      }
+    }
+    void fetchProductReport()
+    return () => controller.abort()
+  }, [locationId])
 
   useEffect(() => {
     if (reportLocations.length === 0) return
@@ -1181,7 +1235,7 @@ export default function ReportsPage() {
       </div>
 
       {/* Tabs */}
-      <Tabs defaultValue="overview" className="space-y-6">
+      <Tabs value={activeReportTab} onValueChange={setActiveReportTab} className="space-y-6">
         <TabsList className="app-scrollbar w-fit max-w-full justify-start overflow-x-auto bg-white shadow-sm border-0 p-1">
           <TabsTrigger value="overview" className="shrink-0 whitespace-nowrap px-3 data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
             <BarChart3 className="h-4 w-4 mr-2" />
@@ -1203,6 +1257,10 @@ export default function ReportsPage() {
             <Users className="h-4 w-4 mr-2" />
             Retention
           </TabsTrigger>
+          <TabsTrigger value="products" className="shrink-0 whitespace-nowrap px-3 data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+            <Package className="h-4 w-4 mr-2" />
+            Products
+          </TabsTrigger>
           <TabsTrigger value="marketing" className="shrink-0 whitespace-nowrap px-3 data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
             <Mail className="h-4 w-4 mr-2" />
             Marketing
@@ -1217,7 +1275,7 @@ export default function ReportsPage() {
           </TabsTrigger>
         </TabsList>
 
-        {!loadingReports && !hasReportsData ? (
+        {!loadingReports && !hasReportsData && activeReportTab !== "products" ? (
           <Card className="border-0 shadow-sm">
             <CardContent className="p-10 text-center">
               <div className="w-14 h-14 rounded-full bg-violet-100 flex items-center justify-center mx-auto mb-4">
@@ -2365,6 +2423,85 @@ export default function ReportsPage() {
                   </div>
                 ))}
               </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="products" className="space-y-6">
+          <Card className="border-0 shadow-sm">
+            <CardContent className="p-6">
+              <div className="mb-5">
+                <h3 className="font-semibold text-gray-900">Active packages and memberships</h3>
+                <p className="mt-1 text-sm text-gray-500">
+                  Unique current holders and purchase popularity{locationId === "all" ? " across all locations" : ` at ${selectedLocationName}`}.
+                </p>
+              </div>
+              {productsLoading ? (
+                <div className="flex items-center justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-violet-600" /></div>
+              ) : productsError ? (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{productsError}</div>
+              ) : productReport && productReport.products.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[720px] text-sm">
+                    <thead>
+                      <tr className="border-b text-left text-xs uppercase tracking-wide text-gray-500">
+                        <th className="px-2 py-3">Product</th>
+                        <th className="px-2 py-3">Type</th>
+                        <th className="px-2 py-3 text-right">Current holders</th>
+                        <th className="px-2 py-3 text-right">Active grants</th>
+                        <th className="px-2 py-3 text-right">Purchases</th>
+                        <th className="px-2 py-3 text-right">Credits left</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {productReport.products.map((product) => (
+                        <tr key={`${product.kind}-${product.title}`} className="border-b last:border-0">
+                          <td className="px-2 py-4 font-medium text-gray-900">{product.title}</td>
+                          <td className="px-2 py-4"><Badge variant="outline">{product.kind === "PACK" ? "Package" : "Membership"}</Badge></td>
+                          <td className="px-2 py-4 text-right font-semibold text-violet-700">{product.holderCount}</td>
+                          <td className="px-2 py-4 text-right text-gray-700">{product.activeEntitlementCount}</td>
+                          <td className="px-2 py-4 text-right text-gray-700">{product.purchaseCount}</td>
+                          <td className="px-2 py-4 text-right text-gray-700">{product.remainingCredits}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-8 text-center text-sm text-gray-500">No package or membership purchases found.</div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-sm">
+            <CardContent className="p-6">
+              <div className="mb-5">
+                <h3 className="font-semibold text-gray-900">Recent purchasers</h3>
+                <p className="mt-1 text-sm text-gray-500">The client name and exact purchase date for packages and memberships.</p>
+              </div>
+              {productReport && productReport.recentPurchases.length > 0 ? (
+                <div className="space-y-2">
+                  {productReport.recentPurchases.map((purchase) => (
+                    <div key={purchase.id} className="flex flex-col gap-2 rounded-lg border border-gray-100 bg-gray-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <Link href={`/demo/clients/${purchase.client.id}`} className="font-medium text-violet-700 hover:underline">
+                          {purchase.client.firstName} {purchase.client.lastName}
+                        </Link>
+                        <p className="text-sm text-gray-600">{purchase.title} · {purchase.kind === "PACK" ? "Package" : "Membership"}</p>
+                        <p className="text-xs text-gray-500">{purchase.location?.name || "All locations"}</p>
+                      </div>
+                      <div className="sm:text-right">
+                        <p className="text-sm font-medium text-gray-900">
+                          {new Intl.DateTimeFormat("en-IE", { dateStyle: "medium", timeStyle: "short" }).format(new Date(purchase.purchasedAt))}
+                        </p>
+                        {purchase.amountPaid !== null ? <p className="text-xs text-gray-500">{formatCurrency(purchase.amountPaid, purchase.currency || moneyCurrency, "en-IE")}</p> : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : !productsLoading && !productsError ? (
+                <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500">No recent purchases found.</p>
+              ) : null}
             </CardContent>
           </Card>
         </TabsContent>

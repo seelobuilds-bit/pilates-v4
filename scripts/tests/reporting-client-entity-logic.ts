@@ -45,6 +45,7 @@ const reportBookings = [
         reason: "booking_cancellation_restore",
         source: "client_cancellation",
         createdAt: new Date("2026-03-05T12:31:00.000Z"),
+        clientCreditGrant: { title: "Ten Class Pack", kind: "PACK" },
       },
     ],
     createdAt: new Date("2026-03-05T12:00:00.000Z"),
@@ -74,8 +75,9 @@ assert.equal(stats.locationBreakdown.length, 2)
 assert.equal(stats.monthlyBookings.length, 6)
 assert.equal(stats.activityTimeline.length, 3)
 assert.match(stats.activityTimeline[2].details, /Cancelled by client/)
-assert.match(stats.activityTimeline[2].details, /Refunded GBP 30\.00/)
-assert.match(stats.activityTimeline[2].details, /1 credit added back/)
+assert.match(stats.activityTimeline[2].details, /Refunded \(Cash refunded: GBP 30\.00, 1 class credit restored\)/)
+assert.match(stats.activityTimeline[2].details, /Package: Ten Class Pack/)
+assert.match(stats.activityTimeline[2].date, /^05\/03\/2026, 12:30$/)
 
 const communications = mapClientCommunications([
   {

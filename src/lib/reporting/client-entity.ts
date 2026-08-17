@@ -8,6 +8,12 @@ import { resolveBookingRevenue } from "./revenue"
 import { buildNonCancelledBookingAggregate } from "./booking-aggregates"
 import { standalonePaymentRevenue, type StandaloneReportPayment } from "./standalone-payments"
 import { convertReportCurrency } from "./currency-conversion"
+import {
+  formatLocalDate,
+  formatLocalDateTime,
+  resolveBookingCancellationRefund,
+  resolveBookingProduct,
+} from "../booking-cancellation-summary"
 
 export type ClientEntityBookingLike = {
   status: string
@@ -18,6 +24,11 @@ export type ClientEntityBookingLike = {
     refundedAmount?: number | null
     refundedAt?: Date | null
     currency?: string | null
+    refunds?: Array<{
+      amountMinor?: number | null
+      status?: string | null
+      completedAt?: Date | null
+    }>
   } | null
   cancelledAt?: Date | null
   cancellationReason?: string | null
@@ -26,6 +37,14 @@ export type ClientEntityBookingLike = {
     reason: string
     source?: string | null
     createdAt: Date
+    clientCreditGrant?: {
+      title: string
+      kind?: string | null
+    } | null
+    clientBookingPlan?: {
+      title: string
+      kind?: string | null
+    } | null
   }>
   classSession: {
     startTime: Date
@@ -77,35 +96,15 @@ function resolveCancellationActor(reason: string | null | undefined) {
   return "not recorded"
 }
 
-function formatRefundForTimeline(payment: ClientEntityBookingLike["payment"]) {
-  const amount = payment?.refundedAmount
-  if (!amount || amount <= 0) return null
-  const currency = (payment?.currency || "usd").toUpperCase()
-  const refundedAt = payment.refundedAt ? ` at ${payment.refundedAt.toLocaleString()}` : ""
-  return `Refunded ${currency} ${amount.toFixed(2)}${refundedAt}`
-}
-
-function formatCreditsForTimeline(booking: ClientEntityBookingLike) {
-  const restoredCredits = (booking.creditLedger || [])
-    .filter((entry) => entry.delta > 0 && entry.reason.toLowerCase().includes("cancellation"))
-    .reduce((sum, entry) => sum + entry.delta, 0)
-
-  if (restoredCredits <= 0) return null
-  const latestRestore = (booking.creditLedger || [])
-    .filter((entry) => entry.delta > 0 && entry.reason.toLowerCase().includes("cancellation"))
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]
-  const restoredAt = latestRestore ? ` at ${latestRestore.createdAt.toLocaleString()}` : ""
-  return `${restoredCredits} credit${restoredCredits === 1 ? "" : "s"} added back${restoredAt}`
-}
-
 export function buildClientEntityStats(params: {
   reportBookings: ClientEntityBookingLike[]
   reportPayments?: StandaloneReportPayment[]
   endDate: Date
   credits: number
   displayCurrency?: string
+  timeZone?: string
 }) {
-  const { reportBookings, reportPayments = [], endDate, credits, displayCurrency = "usd" } = params
+  const { reportBookings, reportPayments = [], endDate, credits, displayCurrency = "usd", timeZone = "Europe/Dublin" } = params
   const { nonCancelledBookings, totalRevenue: rawTotalSpent } = buildNonCancelledBookingAggregate({
     bookings: reportBookings,
     getStatus: (booking) => booking.status,
@@ -177,23 +176,27 @@ export function buildClientEntityStats(params: {
     const action = resolveActivityAction(booking.status)
     if (booking.status === "CANCELLED") {
       const cancelledAt = booking.cancelledAt || booking.createdAt
+      const refund = resolveBookingCancellationRefund(booking)
+      const product = resolveBookingProduct(booking)
       const cancellationParts = [
         `Cancelled by ${resolveCancellationActor(booking.cancellationReason)}`,
-        formatRefundForTimeline(booking.payment),
-        formatCreditsForTimeline(booking),
+        `${refund.label}${refund.details.length > 0 ? ` (${refund.details.join(", ")})` : ""}`,
+        product
+          ? `${product.kind === "MEMBERSHIP" ? "Membership" : product.kind === "PACKAGE" ? "Package" : "Product"}: ${product.label}`
+          : "Package/membership: not recorded",
       ].filter(Boolean)
 
       return {
-        date: cancelledAt.toLocaleString(),
+        date: formatLocalDateTime(cancelledAt, timeZone),
         action,
-        details: `${booking.classSession.classType.name} - ${classDate.toLocaleDateString()} ${classDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. ${cancellationParts.join(". ")}`,
+        details: `${booking.classSession.classType.name} - ${formatLocalDateTime(classDate, timeZone)}. ${cancellationParts.join(". ")}`,
       }
     }
 
     return {
-      date: new Date(booking.createdAt).toLocaleDateString(),
+      date: formatLocalDate(new Date(booking.createdAt), timeZone),
       action,
-      details: `${booking.classSession.classType.name} - ${classDate.toLocaleDateString()} ${classDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+      details: `${booking.classSession.classType.name} - ${formatLocalDateTime(classDate, timeZone)}`,
     }
   })
 

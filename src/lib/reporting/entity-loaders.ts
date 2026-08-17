@@ -4,6 +4,7 @@ import { buildClientEntityStats, mapClientCommunications } from "@/lib/reporting
 import { buildLocationEntityStats } from "@/lib/reporting/location-entity"
 import { buildTeacherEntityReportSummary } from "@/lib/reporting/teacher-entity"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import { resolveStudioTimeZone } from "@/lib/timezone"
 
 function pickMostCommonCurrency(
   currencyCounts: Array<{ currency: string; _count: { currency: number } }>,
@@ -254,6 +255,13 @@ export async function loadClientEntityReport(args: {
             refundedAmount: true,
             refundedAt: true,
             currency: true,
+            refunds: {
+              select: {
+                amountMinor: true,
+                status: true,
+                completedAt: true,
+              },
+            },
           },
         },
         creditLedger: {
@@ -262,6 +270,12 @@ export async function loadClientEntityReport(args: {
             reason: true,
             source: true,
             createdAt: true,
+            clientCreditGrant: {
+              select: { title: true, kind: true },
+            },
+            clientBookingPlan: {
+              select: { title: true, kind: true },
+            },
           },
         },
         classSession: {
@@ -492,7 +506,12 @@ export async function loadClientEntityReport(args: {
     }),
     db.studio.findUnique({
       where: { id: args.studioId },
-      select: { stripeCurrency: true, locationScopedCreditsEnabled: true },
+      select: {
+        stripeCurrency: true,
+        locationScopedCreditsEnabled: true,
+        timezone: true,
+        country: true,
+      },
     }),
   ])
 
@@ -528,6 +547,10 @@ export async function loadClientEntityReport(args: {
       endDate: args.endDate,
       credits: visibleCredits,
       displayCurrency: studio?.stripeCurrency || "usd",
+      timeZone: resolveStudioTimeZone({
+        studioTimeZone: studio?.timezone,
+        country: studio?.country,
+      }),
     }),
     totalBookings: totalNonCancelledBookings,
   }

@@ -801,7 +801,7 @@ export async function POST(
         if (existingActiveBooking.paymentId === payment.id) {
           return { kind: "ALREADY_BOOKED" as const, booking: existingActiveBooking }
         }
-        if (classSessionIds.length > 1 || totalBookedSeats === 1) {
+        if (!validWaitlistClaim && (classSessionIds.length > 1 || totalBookedSeats === 1)) {
           return reserveRollback("DUPLICATE")
         }
       }

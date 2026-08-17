@@ -34,6 +34,11 @@ interface ClassSession {
   capacity: number
   classType: { name: string }
   location: { name: string; timezone?: string | null }
+  teacher: {
+    id: string
+    user: { firstName: string; lastName: string }
+  }
+  canManageClass: boolean
   _count: { bookings: number }
   bookings?: {
     id: string
@@ -106,16 +111,16 @@ function getRosterNames(cls: ClassSession) {
 
 function RosterPreview({ cls, limit }: { cls: ClassSession; limit?: number }) {
   const names = getRosterNames(cls)
-
-  if (names.length === 0) {
-    return <p className="mt-2 text-xs text-gray-400">No clients booked yet</p>
-  }
-
   const visibleNames = typeof limit === "number" ? names.slice(0, limit) : names
   const remainingCount = Math.max(names.length - visibleNames.length, 0)
 
   return (
     <div className="mt-3 flex flex-wrap gap-1.5">
+      <p className="w-full text-xs text-gray-500">
+        Instructor: {cls.teacher.user.firstName} {cls.teacher.user.lastName}
+        {!cls.canManageClass ? " · View only" : " · Your class"}
+      </p>
+      {names.length === 0 ? <p className="w-full text-xs text-gray-400">No clients booked yet</p> : null}
       <p className="w-full text-[11px] font-medium uppercase text-gray-400 md:hidden">Booked</p>
       {visibleNames.map((name, index) => (
         <span key={`${cls.id}-${name}-${index}`} className="rounded-full bg-gray-50 px-2 py-0.5 text-xs font-medium text-gray-700 md:bg-white md:shadow-sm">
@@ -261,6 +266,7 @@ export default function TeacherSchedulePage() {
       return (
         cls.classType.name.toLowerCase().includes(normalizedQuery) ||
         cls.location.name.toLowerCase().includes(normalizedQuery) ||
+        `${cls.teacher.user.firstName} ${cls.teacher.user.lastName}`.toLowerCase().includes(normalizedQuery) ||
         dateText.includes(normalizedQuery)
       )
     })
@@ -466,8 +472,8 @@ export default function TeacherSchedulePage() {
       {/* Header */}
       <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">My Schedule</h1>
-          <p className="mt-1 hidden text-gray-500 sm:block">View and manage your upcoming classes</p>
+          <h1 className="text-2xl font-bold text-gray-900">Studio Schedule</h1>
+          <p className="mt-1 hidden text-gray-500 sm:block">View every instructor&apos;s classes; manage your own</p>
         </div>
         <Button 
           onClick={openBlockModal}
@@ -568,7 +574,7 @@ export default function TeacherSchedulePage() {
               <Input
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search class or location"
+                placeholder="Search class, location or instructor"
                 className="pl-9"
               />
             </div>
