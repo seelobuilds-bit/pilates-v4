@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>BaseURL</key>
+  <string>https://www.thecurrent.app</string>
+  <key>Environment</key>
+  <string>production</string>
+  <key>StudioSubdomain</key>
+  <string>riverflow</string>
+  <key>AppDisplayName</key>
+  <string>Riverflow</string>
+  <key>PrimaryColor</key>
+  <string>#7E8B6A</string>
+</dict>
+</plist>

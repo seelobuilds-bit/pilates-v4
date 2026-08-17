@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "releases": {
+    "reformed": {
+      "locale": "en-GB",
+      "primaryCategory": "HEALTH_AND_FITNESS",
+      "appInfo": {
+        "name": "Reformed Pilates Studio",
+        "subtitle": "Pilates bookings and plans",
+        "privacyPolicyUrl": "https://www.thecurrent.app/privacy-policy",
+        "privacyChoicesUrl": "https://www.thecurrent.app/data-deletion"
+      },
+      "version": {
+        "description": "Book and manage your Reformed Pilates sessions in one secure app.\n\n• View upcoming classes and live availability\n• Book with eligible current or future membership credits\n• Complete supported one-off payments through the studio’s configured payment provider\n• Review memberships, packs, billing periods, remaining credits and payment status\n• Access receipts and documents in your vault\n• Contact the Reformed team through your inbox\n• Manage your account and request deletion\n\nPayments and recurring plan changes may open a secure hosted CURRENT page when additional consent is required. Availability and features depend on your Reformed account.",
+        "keywords": "pilates,reformer,classes,booking,membership,fitness,wellness,studio",
+        "marketingUrl": "https://www.thecurrent.app/reformed",
+        "promotionalText": "Book sessions, follow your credits and manage your Reformed Pilates account securely.",
+        "supportUrl": "https://www.thecurrent.app/support",
+        "whatsNew": "Rebuilt in native Swift with faster bookings, clearer memberships and credit balances, provider-neutral secure checkout, improved payment-status handling, inbox and document vault access, and updated privacy and account support."
+      },
+      "reviewNotes": "Sign in with the dedicated Apple review client supplied in App Review Information. The account has no saved payment method and no marketing consent. Bookings show eligible membership credits when available. One-off payments use the studio-configured provider-neutral hosted checkout; recurring membership or auto-renew consent may open a secure CURRENT web page. No purchase is required to inspect the app. Account deletion is available from the account area and at the public deletion URL."
+    },
+    "riverflow": {
+      "locale": "en-GB",
+      "primaryCategory": "HEALTH_AND_FITNESS",
+      "appInfo": {
+        "name": "Riverflow",
+        "subtitle": "Pilates bookings and plans",
+        "privacyPolicyUrl": "https://www.thecurrent.app/privacy-policy",
+        "privacyChoicesUrl": "https://www.thecurrent.app/data-deletion"
+      },
+      "version": {
+        "description": "Book and manage your Riverflow Pilates sessions in one secure app.\n\n• View upcoming classes and live availability\n• Book with eligible current or future membership credits\n• Complete supported one-off payments through the studio’s configured payment provider\n• Review memberships, packs, billing periods, remaining credits and payment status\n• Access receipts and documents in your vault\n• Contact the Riverflow team through your inbox\n• Manage your account and request deletion\n\nPayments and recurring plan changes may open a secure hosted CURRENT page when additional consent is required. Availability and features depend on your Riverflow account.",
+        "keywords": "pilates,reformer,classes,booking,membership,fitness,wellness,studio",
+        "marketingUrl": "https://www.thecurrent.app/riverflow",
+        "promotionalText": "Book sessions, follow your credits and manage your Riverflow account securely.",
+        "supportUrl": "https://www.thecurrent.app/support"
+      },
+      "reviewNotes": "Sign in with the dedicated Apple review client supplied in App Review Information. The account has no saved payment method and no marketing consent. Bookings show eligible membership credits when available. One-off payments use the studio-configured provider-neutral hosted checkout; recurring membership or auto-renew consent may open a secure CURRENT web page. No purchase is required to inspect the app. Account deletion is available from the account area and at the public deletion URL."
+    }
+  }
+}

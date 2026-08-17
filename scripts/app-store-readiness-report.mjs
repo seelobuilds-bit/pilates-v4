@@ -123,11 +123,11 @@ ${output}
 }
 
 const externalGates = [
-  "Complete the App Privacy questionnaire in App Store Connect.",
-  "Complete the Age Rating questionnaire in App Store Connect.",
-  "Confirm the build 5 App Encryption answer is set to no proprietary/non-standard encryption.",
-  "Confirm pricing/availability and manual App Store territory settings.",
-  "Run one final TestFlight smoke test on the attached Swift build before pressing Submit for Review.",
+  "Complete App Privacy for both Reformed and Riverflow in App Store Connect.",
+  "Complete the current Age Rating questionnaire for both apps in App Store Connect.",
+  "Confirm each uploaded Swift build reports no proprietary/non-standard encryption.",
+  "Confirm each app's pricing, availability, and territories.",
+  "Run one final TestFlight smoke test for each attached Swift build before submitting it for review.",
 ]
 
 const report = `# App Store Readiness Report - ${runStartedAt.toISOString()}

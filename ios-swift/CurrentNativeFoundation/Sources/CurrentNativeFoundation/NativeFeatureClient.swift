@@ -628,9 +628,20 @@ public struct MobileClientPlan: Decodable, Sendable, Identifiable {
     public let description: String?
     public let autoRenew: Bool
     public let creditsPerRenewal: Int?
+    public let creditsPerInterval: Int?
+    public let creditsUsedInInterval: Int?
+    public let remainingCredits: Int?
+    public let currentIntervalBonusCredits: Int?
+    public let currentIntervalCreditAllowance: Int?
     public let pricePerCycle: Double?
     public let currency: String?
+    public let billingInterval: String?
+    public let billingIntervalCount: Int?
+    public let currentIntervalStart: String?
+    public let currentIntervalEnd: String?
     public let nextChargeAt: String?
+    public let failedBillingAt: String?
+    public let billingFailureMessage: String?
     public let classTypeName: String?
     public let teacherName: String?
     public let locationName: String?

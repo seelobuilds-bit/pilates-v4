@@ -47,6 +47,7 @@ public struct SwiftUIAppShell: View {
         sessionUser: MobileSessionUser? = nil,
         appMetadata: BrandingFoundation.AppMetadata? = nil,
         appLinks: AppLinks? = nil,
+        initialTab: RootTab? = nil,
         onSignOut: (() -> Void)? = nil
     ) {
         self.role = role
@@ -59,7 +60,7 @@ public struct SwiftUIAppShell: View {
         self.appLinks = appLinks
         self.onSignOut = onSignOut
         let tabs = RoleWorkspaceFactory.make(role: role, features: features).tabs
-        _selectedTab = State(initialValue: tabs.first ?? .workspace)
+        _selectedTab = State(initialValue: initialTab.flatMap { tabs.contains($0) ? $0 : nil } ?? tabs.first ?? .workspace)
     }
 
     public var body: some View {
@@ -201,7 +202,7 @@ public struct CurrentRootScreen: View {
                         title: "Inbox",
                         summary: "Chat with your studio.",
                         threads: [
-                            .init(id: "client-thread-1", title: "Current", preview: "We’ve held your spot for tomorrow’s 09:30 class.", timestampLabel: "9m", unreadCount: 1),
+                            .init(id: "client-thread-1", title: "Studio team", preview: "We’ve held your spot for tomorrow’s 09:30 class.", timestampLabel: "9m", unreadCount: 1),
                             .init(id: "client-thread-2", title: "Mia Turner", preview: "Bring your long loop band for today’s session.", timestampLabel: "1h", unreadCount: 0),
                         ]
                     ),

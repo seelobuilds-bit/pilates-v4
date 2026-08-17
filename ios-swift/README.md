@@ -32,19 +32,28 @@ Once Xcode is available for use on this machine, you will be able to:
    - `ios-swift/CurrentNativeApp.xcodeproj` to run the app in Simulator
    - or `ios-swift/CurrentNativeFoundation/Package.swift` to inspect package previews
 
+## Production targets
+
+- `ReformedNativeApp` — `com.reformedpilates.app`, locked to production studio `reformed`
+- `RiverflowNativeApp` — `com.riverflowpilates.app`, locked to production studio `riverflow`
+
+Both targets compile the same sources and shared `CurrentNativeFoundation` package. Their bundle identity, runtime studio configuration, URL scheme, AppIcon, and App Store version remain separate.
+
 ## Build from Terminal
 
 ```bash
 cd ios-swift
-xcodebuild -scheme CurrentNativeApp -project CurrentNativeApp.xcodeproj -destination 'generic/platform=iOS Simulator' build
+xcodebuild -scheme ReformedNativeApp -project CurrentNativeApp.xcodeproj -configuration Release -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+xcodebuild -scheme RiverflowNativeApp -project CurrentNativeApp.xcodeproj -configuration Release -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
 ## Studio Runtime Config
 
-- The native app reads `ios-swift/CurrentNativeApp/Resources/StudioNativeConfig.plist`
-- Build identity comes from `ios-swift/CurrentNativeApp/Config/StudioNativeBuild.xcconfig`
+- The authoritative release identities are recorded in `ios-swift/release-catalog.json`
+- Reformed runtime/build files live under `ios-swift/CurrentNativeApp`
+- Riverflow runtime/build files live under `ios-swift/RiverflowNativeApp`
 - Personal iPhone signing should live in `ios-swift/CurrentNativeApp/Config/LocalSigning.xcconfig`
-- Use `ios-swift/CurrentNativeApp/Config/LocalSigning.example.xcconfig` as the template
+- Riverflow uses the equivalent ignored file under `ios-swift/RiverflowNativeApp/Config`
 - `LocalSigning.xcconfig` is gitignored so Apple team/device signing stays local
 - Generate it from the shared onboarding manifest with:
 
@@ -58,7 +67,7 @@ pnpm onboarding:ios-config -- --manifest releases/<studio-subdomain>/studio-onbo
 pnpm onboarding:app-assets -- --manifest releases/<studio-subdomain>/studio-onboarding-manifest.json
 ```
 
-- `--apply` copies the generated plist into the live app target resources for the current build
+- Applying generated configuration must name the exact studio target. Production release preflight rejects staging/review URLs, mismatched studio subdomains, bundle IDs, version/build values, and URL schemes.
 - Or prepare both app variants from one manifest:
 
 ```bash
@@ -68,10 +77,28 @@ pnpm onboarding:apps -- --manifest releases/<studio-subdomain>/studio-onboarding
 ## What currently works
 
 - shared native foundation package
-- real iOS app target
+- separate Reformed and Riverflow production targets
 - floating translucent root tab bar
 - role-aware shell
 - public studio bootstrap
 - authenticated bootstrap/session loading
 
-The next phase is replacing preview data in the first core tabs with live API-backed state.
+Run `pnpm qa:ios-app-store-preflight` from the repository root before every archive. It compiles and inspects both production app bundles.
+
+## App Store release commands
+
+The checked release identities, screenshot requirements, and App Store app IDs live in `release-catalog.json`; store copy and reviewer notes live in `app-store-metadata.json`. Keep API credentials in environment variables and signing material only in ignored local paths.
+
+```bash
+pnpm qa:ios-app-store-preflight
+pnpm release:ios:archive:reformed
+pnpm release:ios:archive:riverflow
+pnpm release:ios:upload -- --studio reformed --apply
+pnpm release:ios:upload -- --studio riverflow --apply
+pnpm qa:app-store-release:prepare -- --studio reformed --screenshots --review --refresh-age-rating --attach-build --apply
+pnpm qa:app-store-release:prepare -- --studio riverflow --screenshots --review --refresh-age-rating --copy-age-rating --attach-build --apply
+```
+
+`release:ios:upload` verifies the IPA bundle/version/build against the catalog, resumes only an exact Apple reservation, uploads Apple-specified byte ranges, and commits the full-file checksum before waiting for processing. Use `--commit-only` only when a prior run reported success for every part but its authenticated commit call was interrupted.
+
+Apple does not allow creating a new app record through the App Store Connect API. Create the record in App Store Connect first, then put its numeric ID in `release-catalog.json`. App Privacy publication and the final review submission also remain confirmed website actions.

@@ -1373,22 +1373,77 @@ enum NativeLiveMapper {
 
     static func clientPlans(from response: MobileClientPlansResponse) -> PlansSnapshot {
         let plans = response.plans.map { plan in
-            NativeBookingCard(
+            let isActive = plan.status.lowercased() == "active"
+            let hasBillingFailure = plan.failedBillingAt != nil || !(plan.billingFailureMessage ?? "").isEmpty
+            let intervalCount = max(plan.billingIntervalCount ?? 1, 1)
+            let intervalLabel = plan.billingInterval.map { interval in
+                let normalized = interval.lowercased()
+                return intervalCount == 1 ? normalized : "\(intervalCount) \(normalized)s"
+            }
+            let scheduleLabel: String
+            if hasBillingFailure {
+                scheduleLabel = "Payment needs attention"
+            } else if !isActive {
+                scheduleLabel = plan.status.replacingOccurrences(of: "_", with: " ").capitalized
+            } else if plan.autoRenew, let intervalLabel {
+                scheduleLabel = "Renews every \(intervalLabel)"
+            } else if plan.autoRenew {
+                scheduleLabel = "Auto-renew enabled"
+            } else {
+                scheduleLabel = "No automatic renewal"
+            }
+
+            let creditLabel: String
+            if let remaining = plan.remainingCredits, let allowance = plan.currentIntervalCreditAllowance {
+                creditLabel = "\(remaining) of \(allowance) credits remaining"
+            } else if let remaining = plan.remainingCredits {
+                creditLabel = "\(remaining) credit\(remaining == 1 ? "" : "s") remaining"
+            } else if let allowance = plan.creditsPerInterval ?? plan.creditsPerRenewal {
+                creditLabel = "\(allowance) credit\(allowance == 1 ? "" : "s") / cycle"
+            } else {
+                creditLabel = plan.classTypeName ?? plan.kind.capitalized
+            }
+
+            let dateLabel: String
+            if let failedBillingAt = plan.failedBillingAt {
+                dateLabel = "Payment issue \(dayLabel(failedBillingAt))"
+            } else if let nextChargeAt = plan.nextChargeAt {
+                dateLabel = "Next charge \(dayLabel(nextChargeAt))"
+            } else if let currentIntervalEnd = plan.currentIntervalEnd {
+                dateLabel = "Current period ends \(dayLabel(currentIntervalEnd))"
+            } else if let locationName = plan.locationName, !locationName.isEmpty {
+                dateLabel = locationName
+            } else {
+                dateLabel = "Updated \(dayLabel(plan.updatedAt))"
+            }
+
+            return NativeBookingCard(
                 id: plan.id,
                 title: plan.title,
-                scheduleLabel: plan.autoRenew ? "Auto-renew enabled" : "Manual renewal",
-                teacherName: plan.creditsPerRenewal.map { "\($0) credits / cycle" } ?? (plan.classTypeName ?? "Plan"),
-                locationName: plan.nextChargeAt.map { "Next charge \(dayLabel($0))" } ?? "Updated \(dayLabel(plan.updatedAt))",
-                tone: plan.status == "active" ? .active : .calm,
-                actionLabel: plan.status == "active" ? "Cancel" : "View",
-                actionKind: plan.status == "active" ? .cancel : nil
+                scheduleLabel: scheduleLabel,
+                teacherName: creditLabel,
+                locationName: dateLabel,
+                tone: hasBillingFailure ? .warning : (isActive ? .active : .calm),
+                actionLabel: isActive ? "Cancel" : plan.status.replacingOccurrences(of: "_", with: " ").capitalized,
+                bookingActionDescription: hasBillingFailure ? plan.billingFailureMessage : plan.description,
+                availableCredits: plan.remainingCredits,
+                actionKind: isActive ? .cancel : nil
             )
         }
-        let activeCount = response.plans.filter { $0.status == "active" }.count
-        let credits = response.plans.compactMap(\.creditsPerRenewal).reduce(0, +)
+        let activePlans = response.plans.filter { $0.status.lowercased() == "active" }
+        let activeCount = activePlans.count
+        let knownRemainingCredits = activePlans.compactMap(\.remainingCredits)
+        let billingIssueCount = activePlans.filter {
+            $0.failedBillingAt != nil || !($0.billingFailureMessage ?? "").isEmpty
+        }.count
+        let statusSummary = billingIssueCount > 0
+            ? "\(activeCount) active plan\(activeCount == 1 ? "" : "s") • \(billingIssueCount) payment issue\(billingIssueCount == 1 ? "" : "s")"
+            : "\(activeCount) active plan\(activeCount == 1 ? "" : "s")"
         return PlansSnapshot(
-            creditSummary: credits > 0 ? "\(credits) credits across active plans" : "No credit plans yet",
-            statusSummary: "\(activeCount) active plan\(activeCount == 1 ? "" : "s")",
+            creditSummary: knownRemainingCredits.isEmpty
+                ? "Credit balances appear with each active plan"
+                : "\(knownRemainingCredits.reduce(0, +)) credits remaining across active plans",
+            statusSummary: statusSummary,
             plans: plans
         )
     }

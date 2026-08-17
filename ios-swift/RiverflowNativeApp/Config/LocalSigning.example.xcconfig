@@ -1,0 +1,4 @@
+// Copy to LocalSigning.xcconfig only for local device signing.
+// The real file is ignored and must never contain committed credentials.
+DEVELOPMENT_TEAM = QD4897N7DH
+CODE_SIGN_STYLE = Automatic
