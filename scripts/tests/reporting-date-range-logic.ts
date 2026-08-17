@@ -55,9 +55,9 @@ function run() {
     { defaultDays: 30, maxDays: 365, now: fixedNow }
   )
   assert.equal(oneDayPreset.days, 1)
-  assert.equal(oneDayPreset.startDate.getHours(), 0)
-  assert.equal(oneDayPreset.startDate.getMinutes(), 0)
-  assert.equal(oneDayPreset.startDate.toDateString(), fixedNow.toDateString())
+  assert.equal(oneDayPreset.startDate.getUTCHours(), 0)
+  assert.equal(oneDayPreset.startDate.getUTCMinutes(), 0)
+  sameUtcDate(oneDayPreset.startDate, '2026-03-03')
   assert.equal(oneDayPreset.reportEndDate.toISOString(), '2026-03-04T00:00:00.000Z')
   assert.equal(oneDayPreset.responseEndDate.toISOString(), '2026-03-03T00:00:00.000Z')
   assert.equal(oneDayPreset.previousStartDate.toISOString(), '2026-03-02T00:00:00.000Z')
@@ -67,9 +67,9 @@ function run() {
     { defaultDays: 30, maxDays: 365, now: fixedNow }
   )
   assert.equal(sevenDayPreset.days, 7)
-  assert.equal(sevenDayPreset.startDate.getHours(), 0)
-  assert.equal(sevenDayPreset.startDate.toDateString(), new Date('2026-02-25T00:00:00.000Z').toDateString())
-  assert.equal(sevenDayPreset.previousStartDate.toDateString(), new Date('2026-02-18T00:00:00.000Z').toDateString())
+  assert.equal(sevenDayPreset.startDate.getUTCHours(), 0)
+  sameUtcDate(sevenDayPreset.startDate, '2026-02-25')
+  sameUtcDate(sevenDayPreset.previousStartDate, '2026-02-18')
 
   const matchingCustomRange = resolveReportRange(
     { startDate: '2026-02-25', endDate: '2026-03-03' },

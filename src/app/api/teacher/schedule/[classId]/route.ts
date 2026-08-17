@@ -6,6 +6,8 @@ import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 
+export const dynamic = "force-dynamic"
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ classId: string }> }
@@ -177,30 +179,32 @@ export async function GET(
       : null
     const paymentCurrency = normalizeCurrencyCode(resolvedPaymentCurrency || studio?.stripeCurrency || "usd")
 
-    return NextResponse.json({
-      ...classSession,
-      canManageClass,
-      paymentCurrency,
-      bookings: classSession.bookings.map((booking) => ({
-        ...booking,
-        priorClassesAttended: priorAttendanceByClientId.get(booking.client.id) || 0,
-        client: {
-          ...booking.client,
-          email: moduleAccess.teacherInboxEnabled ? booking.client.email : null,
-          phone: moduleAccess.teacherInboxEnabled ? booking.client.phone : null,
+    return NextResponse.json(
+      {
+        ...classSession,
+        canManageClass,
+        paymentCurrency,
+        bookings: classSession.bookings.map((booking) => ({
+          ...booking,
+          priorClassesAttended: priorAttendanceByClientId.get(booking.client.id) || 0,
+          client: {
+            ...booking.client,
+            email: moduleAccess.teacherInboxEnabled ? booking.client.email : null,
+            phone: moduleAccess.teacherInboxEnabled ? booking.client.phone : null,
+          },
+        })),
+        ...alertCounts,
+        availableSwapTeachers: availableTeachers,
+        swapPolicy: {
+          requiresApproval: studio?.requiresClassSwapApproval !== false,
         },
-      })),
-      ...alertCounts,
-      availableSwapTeachers: availableTeachers,
-      swapPolicy: {
-        requiresApproval: studio?.requiresClassSwapApproval !== false,
+        latestSwapRequest,
+        teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
       },
-      latestSwapRequest,
-      teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
-    })
+      { headers: { "Cache-Control": "private, no-store, max-age=0" } }
+    )
   } catch (error) {
     console.error("Failed to fetch class:", error)
     return NextResponse.json({ error: "Failed to fetch class" }, { status: 500 })
   }
 }
-

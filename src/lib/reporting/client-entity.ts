@@ -84,7 +84,13 @@ function resolveActivityAction(status: string) {
 
 function resolveCancellationActor(reason: string | null | undefined) {
   const normalized = (reason || "").toLowerCase()
-  if (normalized.includes("client cancelled") || normalized.includes("mobile_client_cancellation")) return "client"
+  if (
+    normalized.includes("client cancelled") ||
+    normalized.includes("client cancellation") ||
+    normalized.includes("mobile_client_cancellation")
+  ) {
+    return "client"
+  }
   if (
     normalized.includes("staff cancelled") ||
     normalized.includes("studio") ||
@@ -94,6 +100,13 @@ function resolveCancellationActor(reason: string | null | undefined) {
     return "studio"
   }
   return "not recorded"
+}
+
+function resolveActivityTimestamp(booking: ClientEntityBookingLike) {
+  if (booking.status === "CANCELLED") {
+    return booking.cancelledAt || booking.createdAt
+  }
+  return booking.createdAt
 }
 
 export function buildClientEntityStats(params: {
@@ -171,34 +184,40 @@ export function buildClientEntityStats(params: {
     addCountToMonthlyBuckets(bucketLookup, new Date(booking.classSession.startTime))
   }
 
-  const activityTimeline = reportBookings.slice(0, 10).map((booking) => {
-    const classDate = new Date(booking.classSession.startTime)
-    const action = resolveActivityAction(booking.status)
-    if (booking.status === "CANCELLED") {
-      const cancelledAt = booking.cancelledAt || booking.createdAt
-      const refund = resolveBookingCancellationRefund(booking)
-      const product = resolveBookingProduct(booking)
-      const cancellationParts = [
-        `Cancelled by ${resolveCancellationActor(booking.cancellationReason)}`,
-        `${refund.label}${refund.details.length > 0 ? ` (${refund.details.join(", ")})` : ""}`,
-        product
-          ? `${product.kind === "MEMBERSHIP" ? "Membership" : product.kind === "PACKAGE" ? "Package" : "Product"}: ${product.label}`
-          : "Package/membership: not recorded",
-      ].filter(Boolean)
+  const activityTimeline = [...reportBookings]
+    .sort(
+      (left, right) =>
+        resolveActivityTimestamp(right).getTime() - resolveActivityTimestamp(left).getTime()
+    )
+    .slice(0, 10)
+    .map((booking) => {
+      const classDate = new Date(booking.classSession.startTime)
+      const action = resolveActivityAction(booking.status)
+      if (booking.status === "CANCELLED") {
+        const cancelledAt = booking.cancelledAt || booking.createdAt
+        const refund = resolveBookingCancellationRefund(booking)
+        const product = resolveBookingProduct(booking)
+        const cancellationParts = [
+          `Cancelled by ${resolveCancellationActor(booking.cancellationReason)}`,
+          `${refund.label}${refund.details.length > 0 ? ` (${refund.details.join(", ")})` : ""}`,
+          product
+            ? `${product.kind === "MEMBERSHIP" ? "Membership" : product.kind === "PACKAGE" ? "Package" : "Product"}: ${product.label}`
+            : "Package/membership: not recorded",
+        ].filter(Boolean)
+
+        return {
+          date: formatLocalDateTime(cancelledAt, timeZone),
+          action,
+          details: `${booking.classSession.classType.name} - ${formatLocalDateTime(classDate, timeZone)}. ${cancellationParts.join(". ")}`,
+        }
+      }
 
       return {
-        date: formatLocalDateTime(cancelledAt, timeZone),
+        date: formatLocalDate(new Date(booking.createdAt), timeZone),
         action,
-        details: `${booking.classSession.classType.name} - ${formatLocalDateTime(classDate, timeZone)}. ${cancellationParts.join(". ")}`,
+        details: `${booking.classSession.classType.name} - ${formatLocalDateTime(classDate, timeZone)}`,
       }
-    }
-
-    return {
-      date: formatLocalDate(new Date(booking.createdAt), timeZone),
-      action,
-      details: `${booking.classSession.classType.name} - ${formatLocalDateTime(classDate, timeZone)}`,
-    }
-  })
+    })
 
   return {
     totalSpent: roundTo(totalSpent, 2),

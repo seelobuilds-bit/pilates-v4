@@ -10,6 +10,8 @@ import type { BookingStatus } from "@prisma/client"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
+export const dynamic = "force-dynamic"
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ classId: string }> }
@@ -181,23 +183,26 @@ export async function GET(
       })
     : null
 
-  return NextResponse.json({
-    ...classSession,
-    bookings: classSession.bookings.map((booking) => ({
-      ...booking,
-      priorClassesAttended: priorAttendanceByClientId.get(booking.client.id) || 0,
-    })),
-    cancelledBookings: cancelledBookings.map((booking) => ({
-      id: booking.id,
-      cancelledAt: booking.cancelledAt || booking.updatedAt,
-      cancellationReason: booking.cancellationReason,
-      attendeeName: booking.attendeeName,
-      client: booking.client,
-      refund: resolveBookingCancellationRefund(booking),
-    })),
-    paymentCurrency: paymentCurrency || studio?.stripeCurrency || null,
-    ...buildScheduleClientAlertCounts(classSession.bookings),
-  })
+  return NextResponse.json(
+    {
+      ...classSession,
+      bookings: classSession.bookings.map((booking) => ({
+        ...booking,
+        priorClassesAttended: priorAttendanceByClientId.get(booking.client.id) || 0,
+      })),
+      cancelledBookings: cancelledBookings.map((booking) => ({
+        id: booking.id,
+        cancelledAt: booking.cancelledAt || booking.updatedAt,
+        cancellationReason: booking.cancellationReason,
+        attendeeName: booking.attendeeName,
+        client: booking.client,
+        refund: resolveBookingCancellationRefund(booking),
+      })),
+      paymentCurrency: paymentCurrency || studio?.stripeCurrency || null,
+      ...buildScheduleClientAlertCounts(classSession.bookings),
+    },
+    { headers: { "Cache-Control": "private, no-store, max-age=0" } }
+  )
 }
 
 export async function PATCH(

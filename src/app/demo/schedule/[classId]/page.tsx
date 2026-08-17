@@ -256,7 +256,7 @@ export default function ClassSessionDetailPage({
   const fetchData = useCallback(async () => {
     try {
       const [classRes, settingsRes] = await Promise.all([
-        fetch(`/api/demo/schedule/${resolvedParams.classId}`),
+        fetch(`/api/demo/schedule/${resolvedParams.classId}`, { cache: "no-store" }),
         fetch("/api/demo/settings"),
       ])
       let nextStudioTimeZone = studioTimeZone

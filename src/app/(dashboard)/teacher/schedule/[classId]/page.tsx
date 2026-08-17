@@ -169,7 +169,7 @@ export default function TeacherClassDetailPage({
 
   const fetchData = useCallback(async () => {
     try {
-      const res = await fetch(`/api/teacher/schedule/${resolvedParams.classId}`)
+      const res = await fetch(`/api/teacher/schedule/${resolvedParams.classId}`, { cache: "no-store" })
       if (res.ok) {
         const data = await res.json()
         setClassSession(data)

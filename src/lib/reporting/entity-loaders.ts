@@ -241,12 +241,31 @@ export async function loadClientEntityReport(args: {
       where: {
         clientId: client.id,
         studioId: args.studioId,
-        classSession: {
-          startTime: {
-            gte: args.startDate,
-            lte: args.endDate,
+        OR: [
+          {
+            classSession: {
+              startTime: {
+                gte: args.startDate,
+                lte: args.endDate,
+              },
+            },
           },
-        },
+          {
+            status: "CANCELLED",
+            cancelledAt: {
+              gte: args.startDate,
+              lte: args.endDate,
+            },
+          },
+          {
+            status: "CANCELLED",
+            cancelledAt: null,
+            updatedAt: {
+              gte: args.startDate,
+              lte: args.endDate,
+            },
+          },
+        ],
       },
       include: {
         payment: {
