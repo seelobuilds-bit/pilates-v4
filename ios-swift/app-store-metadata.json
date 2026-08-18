@@ -23,8 +23,16 @@
     "riverflow": {
       "locale": "en-GB",
       "primaryCategory": "HEALTH_AND_FITNESS",
+      "appSettings": {
+        "contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"
+      },
+      "releaseSettings": {
+        "copyright": "2026 Riverflow Pilates",
+        "releaseType": "AFTER_APPROVAL",
+        "usesIdfa": false
+      },
       "appInfo": {
-        "name": "Riverflow",
+        "name": "Riverflow Pilates",
         "subtitle": "Pilates bookings and plans",
         "privacyPolicyUrl": "https://www.thecurrent.app/privacy-policy",
         "privacyChoicesUrl": "https://www.thecurrent.app/data-deletion"

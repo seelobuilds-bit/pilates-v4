@@ -101,6 +101,36 @@ async function findVersion() {
   return version
 }
 
+async function ensureVersionSettings(version) {
+  const settings = metadata.releaseSettings
+  if (!settings) return
+  if (!apply) {
+    console.log(`WOULD_UPDATE App Store version release settings for ${studioKey}`)
+    return
+  }
+  await request(`/v1/appStoreVersions/${encodeURIComponent(version.id)}`, {
+    method: "PATCH",
+    body: updateRequest("appStoreVersions", version.id, settings),
+  })
+  console.log(
+    `UPDATED App Store version release settings: ${settings.releaseType}; copyright set; IDFA ${settings.usesIdfa ? "yes" : "no"}`,
+  )
+}
+
+async function ensureAppSettings() {
+  const settings = metadata.appSettings
+  if (!settings) return
+  if (!apply) {
+    console.log(`WOULD_UPDATE App Store app settings for ${studioKey}`)
+    return
+  }
+  await request(`/v1/apps/${encodeURIComponent(release.appStoreConnectAppId)}`, {
+    method: "PATCH",
+    body: updateRequest("apps", release.appStoreConnectAppId, settings),
+  })
+  console.log(`UPDATED App Store app settings: ${settings.contentRightsDeclaration}`)
+}
+
 async function ensureVersionLocalization(version) {
   const localizations = await request(`/v1/appStoreVersions/${encodeURIComponent(version.id)}/appStoreVersionLocalizations?limit=200`)
   let localization = localizations.data?.find((item) => item.attributes?.locale === metadata.locale)
@@ -203,7 +233,15 @@ async function copyReformedAgeRating(targetAppInfo) {
   }
   await request(`/v1/ageRatingDeclarations/${encodeURIComponent(target.data.id)}`, {
     method: "PATCH",
-    body: updateRequest("ageRatingDeclarations", target.data.id, source.data.attributes),
+    body: updateRequest(
+      "ageRatingDeclarations",
+      target.data.id,
+      Object.fromEntries(
+        Object.entries(source.data.attributes).filter(
+          ([key, value]) => value !== null && !["ageRatingOverride", "ageRatingOverrideV2"].includes(key),
+        ),
+      ),
+    ),
   })
   console.log("COPIED Reformed age-rating answers to Riverflow")
 }
@@ -474,10 +512,12 @@ async function ensureReviewDetails(version) {
 }
 
 const version = await findVersion()
+await ensureAppSettings()
+await ensureVersionSettings(version)
 const localization = await ensureVersionLocalization(version)
 const appInfo = await ensureAppInfo()
-await ensureCurrentAgeRating(appInfo)
 await copyReformedAgeRating(appInfo)
+await ensureCurrentAgeRating(appInfo)
 await replaceScreenshots(localization)
 await ensureReviewDetails(version)
 await attachReleaseBuild(version)

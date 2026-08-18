@@ -7,7 +7,7 @@ This is the non-secret release record for the two studio-specific native Swift a
 | App | App Store version | Bundle ID | CURRENT tenant | Backend |
 | --- | --- | --- | --- | --- |
 | Reformed Pilates Studio | Reformed 1.0.1 (26) | `com.reformedpilates.app` | `reformed` | `https://www.thecurrent.app` |
-| Riverflow | Riverflow 1.0.0 (2) | `com.riverflowpilates.app` | `riverflow` | `https://www.thecurrent.app` |
+| Riverflow Pilates (on-device name: Riverflow) | Riverflow 1.0.0 (2) | `com.riverflowpilates.app` | `riverflow` | `https://www.thecurrent.app` |
 
 Both Release configurations fail closed if the backend, tenant, environment marker, or production host is absent or mismatched. Review/staging tenants cannot be packaged as production releases.
 
@@ -30,6 +30,7 @@ No live payment route, merchant account, webhook, saved-card policy, or processo
 
 - Apple team: `QD4897N7DH`.
 - Reformed App Store Connect app: `6776762578`.
+- Riverflow Pilates App Store Connect app: `6802582326`.
 - Riverflow bundle resource: `MRXX6CNM8V`.
 - Riverflow App Store profile: `3UYS96NPM7`.
 - Both apps use the existing active iOS distribution certificate recovered from the team’s EAS credential store; no certificate was revoked or replaced.
@@ -54,6 +55,11 @@ No live payment route, merchant account, webhook, saved-card policy, or processo
 - Reformed en-GB version metadata, app information, Health & Fitness category, four iPhone screenshots, four iPad screenshots, and protected App Review demo access are applied.
 - Reformed's age-rating capabilities declare health/wellness topics and direct messaging/chat, while public user-generated content, social media, under-13 social-media mode, unrestricted web access, and advertising are disabled.
 - The superseded failed build-24 upload remains isolated at Apple; build 25 is valid but intentionally not the final review build.
-- Riverflow 1.0.0 build 1 is preserved but superseded by corrected, signed build 2. Creating the App Store Connect record for `com.riverflowpilates.app` is confirmed; completion is waiting only for an authenticated App Store Connect browser session.
-- After that record exists, the prepared automation applies Riverflow metadata, screenshots, reviewer access, and Reformed-equivalent age-rating answers before uploading and attaching build 2.
-- Riverflow App Privacy publication and its final App Review submission are website actions and require action-time confirmation immediately before they are sent to Apple.
+- Riverflow 1.0.0 build 1 is preserved but superseded by corrected, signed build 2. Apple validation and Build Upload processing completed with zero errors/warnings; build 2 is `VALID` and attached to version 1.0.0.
+- The App Store product name is `Riverflow Pilates` because the globally unique name `Riverflow` was unavailable. The signed app retains the studio-facing on-device name `Riverflow`.
+- Riverflow en-GB product metadata, Health & Fitness category, four iPhone screenshots, four iPad screenshots, protected App Review demo access, content-rights declaration, non-medical-device declaration, and Reformed-equivalent age-rating answers are applied.
+- Riverflow's published App Privacy disclosure declares the same nine linked, app-functionality data types as its privacy manifest, with tracking disabled.
+- Riverflow is priced free with Ireland as the base storefront and is available in all 175 App Store countries or regions on release. It is configured for automatic release after approval.
+- Riverflow review submission `d35191d8-0589-4941-ab06-b3087a83649e` was accepted on 2026-08-18. The verified state for Riverflow 1.0.0 (2) is `WAITING_FOR_REVIEW`.
+
+Neither pending version is live until Apple approves it. Reformed 1.0 remains live while Reformed 1.0.1 (26) waits for review; Riverflow Pilates has no live App Store version yet and will release automatically after approval.

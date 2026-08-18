@@ -45,7 +45,7 @@
         { "path": "AppStoreAssets/riverflow/iphone-6.9", "displayType": "APP_IPHONE_67", "width": 1320, "height": 2868, "minimumCount": 4 },
         { "path": "AppStoreAssets/riverflow/ipad-13", "displayType": "APP_IPAD_PRO_3GEN_129", "width": 2064, "height": 2752, "minimumCount": 4 }
       ],
-      "appStoreConnectAppId": null
+      "appStoreConnectAppId": "6802582326"
     }
   }
 }

@@ -19,6 +19,7 @@ const studioKey = arg("studio")
 const apply = process.argv.includes("--apply")
 const createProfile = process.argv.includes("--profile")
 const createVersion = process.argv.includes("--version")
+const alignVersion = process.argv.includes("--align-version")
 const auditVersions = process.argv.includes("--audit-versions")
 const failedUploadToDelete = arg("delete-failed-upload")
 const release = catalog.releases?.[studioKey]
@@ -270,6 +271,37 @@ async function inspectReleaseState(app) {
         `INFO existing App Store version ${version.attributes?.versionString || "unknown"}: ${version.attributes?.appStoreState || "UNKNOWN"} (${version.id})`,
       )
       if (auditVersions) await auditVersion(version)
+    }
+    const editableVersions = (allVersions.data || []).filter(
+      (version) => version.attributes?.appStoreState === "PREPARE_FOR_SUBMISSION",
+    )
+    if (alignVersion && editableVersions.length === 1) {
+      const editableVersion = editableVersions[0]
+      if (!apply) {
+        console.log(
+          `WOULD_UPDATE App Store version ${editableVersion.attributes?.versionString || "unknown"} to ${release.marketingVersion}`,
+        )
+        return null
+      }
+      const updated = await request(`/v1/appStoreVersions/${encodeURIComponent(editableVersion.id)}`, {
+        method: "PATCH",
+        body: {
+          data: {
+            type: "appStoreVersions",
+            id: editableVersion.id,
+            attributes: { versionString: String(release.marketingVersion) },
+          },
+        },
+      })
+      console.log(
+        `UPDATED App Store version ${editableVersion.attributes?.versionString || "unknown"} to ${release.marketingVersion}: ${updated.data.id}`,
+      )
+      return updated.data
+    }
+    if (alignVersion && editableVersions.length !== 1) {
+      throw new Error(
+        `Refusing to align ${studioKey}: expected one editable App Store version, found ${editableVersions.length}`,
+      )
     }
     if (!createVersion) {
       console.log(`ACTION_REQUIRED App Store version ${release.marketingVersion}: create version record`)
