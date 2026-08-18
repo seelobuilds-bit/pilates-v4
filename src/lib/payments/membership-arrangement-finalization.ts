@@ -8,6 +8,7 @@ import {
 } from "@/lib/location-scoped-credits"
 import {
   hashMembershipArrangementSettlementPlan,
+  membershipPlanMatchesArrangementOffer,
   parseMembershipArrangementSettlementPlan,
   POTENTIALLY_LIVE_MEMBERSHIP_PLAN_STATUSES,
 } from "./membership-arrangement"
@@ -435,10 +436,30 @@ export async function finalizeMembershipArrangementCheckout(operationId: string)
           id: plan.existingPlanId ? { not: plan.existingPlanId } : undefined,
           OR: [{ locationId: plan.locationId }, { locationId: null }],
         },
-        select: { id: true },
-        take: 1,
+        select: {
+          id: true,
+          locationId: true,
+          metadata: true,
+          pricePerCycle: true,
+          currency: true,
+          creditsPerInterval: true,
+          billingInterval: true,
+          billingIntervalCount: true,
+        },
       })
-      if (competingPlans.length > 0) {
+      if (
+        competingPlans.some((candidate) =>
+          membershipPlanMatchesArrangementOffer(candidate, {
+            offerId: plan.offerId,
+            locationId: plan.locationId,
+            currency: plan.currency,
+            amountMinor: plan.membershipAmountMinor,
+            creditsPerInterval: plan.creditsPerInterval,
+            billingInterval: plan.billingInterval,
+            billingIntervalCount: plan.billingIntervalCount,
+          })
+        )
+      ) {
         throw new Error("MEMBERSHIP_ARRANGEMENT_COMPETING_LIVE_PLAN")
       }
       const resultPlan = await tx.clientBookingPlan.create({

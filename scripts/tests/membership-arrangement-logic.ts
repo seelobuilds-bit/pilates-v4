@@ -5,6 +5,7 @@ import {
   addMembershipInterval,
   createMembershipArrangementToken,
   hashMembershipArrangementSettlementPlan,
+  membershipPlanMatchesArrangementOffer,
   hashMembershipArrangementToken,
   membershipStartDate,
   parseMembershipArrangementSettlementPlan,
@@ -86,6 +87,65 @@ assert.equal(plan.totalAmountMinor, 4200)
 assert.equal(plan.locationId, "location_1")
 assert.equal(plan.creditMode, "GRANT_ON_PAYMENT")
 assert.equal(hashMembershipArrangementSettlementPlan(plan).length, 64)
+
+const eightClassOffer = {
+  offerId: "membership-8",
+  locationId: "enniskillen",
+  currency: "gbp",
+  amountMinor: 11000,
+  creditsPerInterval: 8,
+  billingInterval: "month" as const,
+  billingIntervalCount: 1,
+}
+const liveEightClassPlan = {
+  id: "plan_8",
+  locationId: "enniskillen",
+  metadata: { offerId: "membership-8" },
+  pricePerCycle: 110,
+  currency: "gbp",
+  creditsPerInterval: 8,
+  billingInterval: "month",
+  billingIntervalCount: 1,
+}
+assert.equal(
+  membershipPlanMatchesArrangementOffer(liveEightClassPlan, eightClassOffer),
+  true,
+  "the same stored offer must be treated as a duplicate"
+)
+assert.equal(
+  membershipPlanMatchesArrangementOffer(liveEightClassPlan, {
+    ...eightClassOffer,
+    offerId: "membership-4",
+    amountMinor: 5500,
+    creditsPerInterval: 4,
+  }),
+  false,
+  "a distinct four-class membership must be allowed alongside an eight-class membership"
+)
+assert.equal(
+  membershipPlanMatchesArrangementOffer(
+    { ...liveEightClassPlan, metadata: null, locationId: null },
+    eightClassOffer
+  ),
+  true,
+  "a legacy plan without offer metadata must still block an identical renewal"
+)
+assert.equal(
+  membershipPlanMatchesArrangementOffer(
+    { ...liveEightClassPlan, metadata: null, creditsPerInterval: 4, pricePerCycle: 55 },
+    eightClassOffer
+  ),
+  false,
+  "legacy plans with different renewal economics must not block a distinct membership"
+)
+assert.equal(
+  membershipPlanMatchesArrangementOffer(
+    { ...liveEightClassPlan, locationId: "donegal" },
+    eightClassOffer
+  ),
+  false,
+  "the same offer at a different location must not block location-specific memberships"
+)
 
 const changedAmount = parseMembershipArrangementSettlementPlan({
   ...base,
