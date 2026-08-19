@@ -392,6 +392,19 @@ assert.match(
   "a completed recurring-card setup must leave the disabled secure form without a manual refresh"
 )
 
+const providerCheckoutCompletionRoute = readFileSync(
+  join(
+    process.cwd(),
+    "src/app/api/payments/checkouts/[checkoutId]/complete/route.ts"
+  ),
+  "utf8"
+)
+assert.match(
+  providerCheckoutCompletionRoute,
+  /claims\.purpose === "MEMBERSHIP_ARRANGEMENT"[\s\S]{0,200}finalizeMembershipArrangementCheckout\(checkoutId\)/,
+  "a completed membership arrangement must return to the friendly customer success page"
+)
+
 const sql = readFileSync(
   join(process.cwd(), "prisma/sql/add_membership_arrangements.sql"),
   "utf8"
