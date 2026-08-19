@@ -4,6 +4,7 @@ import { finalizeGenericBookingCheckout } from "@/lib/payments/provider-booking-
 import { finalizeGenericCreditCheckout } from "@/lib/payments/provider-credit-purchase"
 import { settleGenericStoreCheckout } from "@/lib/payments/provider-store-order"
 import { finalizeGenericVaultCheckout } from "@/lib/payments/provider-vault-checkout"
+import { finalizeMembershipArrangementCheckout } from "@/lib/payments/membership-arrangement-finalization"
 import { parseProviderCheckoutRequestMetadata } from "@/lib/payments/provider-checkout-service"
 import {
   getProviderCheckoutPublicConfiguration,
@@ -109,6 +110,8 @@ export async function GET(
       claims.purpose === "VAULT_PLAN_ACCESS"
     ) {
       await finalizeGenericVaultCheckout(checkoutId)
+    } else if (claims.purpose === "MEMBERSHIP_ARRANGEMENT") {
+      await finalizeMembershipArrangementCheckout(checkoutId)
     } else {
       return NextResponse.json(
         { error: "Checkout fulfillment is not available for this purpose" },
