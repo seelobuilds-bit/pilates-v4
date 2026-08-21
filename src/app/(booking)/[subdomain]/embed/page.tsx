@@ -967,6 +967,11 @@ export default function BookingPage() {
     selectedCreditSlots.every(
       (slot) => resolveSlotSingleBookingPrice(slot, studioData) > 0
     )
+  const allSelectedCreditSlotsAreFree =
+    selectedCreditSlots.length > 0 &&
+    selectedCreditSlots.every(
+      (slot) => resolveSlotSingleBookingPrice(slot, studioData) <= 0
+    )
   const canUseAnyMembershipCredit =
     allSelectedCreditSlotsRequirePayment &&
     !futureMembershipCreditSelection.requiresSeparateBooking &&
@@ -1927,6 +1932,7 @@ export default function BookingPage() {
       if (checkoutIntent === "booking") {
         if (!selectedSlot) return
         if (waitlistIntent) return
+        if (bookingType === "single" && allSelectedCreditSlotsAreFree) return
         const selectedSeatCount = selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : seatQuantity
         const isFullCreditCheckout =
           bookingType === "single" &&
@@ -2125,6 +2131,7 @@ export default function BookingPage() {
     useCredit,
     selectedLocationCredits,
     canUseAnyMembershipCredit,
+    allSelectedCreditSlotsAreFree,
     waitlistIntent,
     waitlistClaim?.id,
     seatQuantity,
@@ -2198,7 +2205,7 @@ export default function BookingPage() {
     setBookingLoading(true)
 
     try {
-      // Free booking (no Stripe) - payment handled by embedded form when Stripe is enabled
+      // Free or fully credit-funded booking; paid bookings use the payment checkout above.
       const res = await fetch(`/api/booking/${subdomain}/book`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...embedAuthHeaders },
@@ -2945,6 +2952,9 @@ export default function BookingPage() {
     bookingType === "single" && canUseAnyMembershipCredit
   const existingCreditsAppliedForCheckout = getExistingCreditsAppliedForCheckout(bookingType, selectedBookingOffer?.id, packSize)
   const totalPrice = calculatePrice()
+  const isNoPaymentSingleBooking =
+    bookingType === "single" &&
+    (allSelectedCreditSlotsAreFree || (effectiveUseCredit && totalPrice <= 0))
   const customerSavedMethodConsentAvailable =
     Boolean(client) &&
     bookingType !== "recurring" &&
@@ -2954,8 +2964,7 @@ export default function BookingPage() {
       selectedPaymentLocationId,
       selectedDisplayCurrency
     ) &&
-    (isCreditCheckout ||
-      !(bookingType === "single" && effectiveUseCredit && totalPrice <= 0))
+    (isCreditCheckout || !isNoPaymentSingleBooking)
   const displayedPromotion = checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit
     ? null
     : appliedPromotion
@@ -3713,7 +3722,7 @@ export default function BookingPage() {
                         />
                       </div>
                     ) : null}
-                    {studioData?.stripeEnabled && (isCreditCheckout || !(bookingType === "single" && effectiveUseCredit && totalPrice <= 0)) ? (
+                    {studioData?.stripeEnabled && (isCreditCheckout || !isNoPaymentSingleBooking) ? (
                       !paymentIntentRequested ? (
                         <div className="space-y-4">
                           <div className="rounded-lg border border-gray-200 bg-white p-4">
@@ -3835,10 +3844,16 @@ export default function BookingPage() {
                           <p className="text-sm text-gray-400">Card form will appear here</p>
                         </div>
                       )
-                    ) : !isCreditCheckout && bookingType === "single" && effectiveUseCredit ? (
+                    ) : !isCreditCheckout && isNoPaymentSingleBooking ? (
                       <div className="text-center py-4">
-                        <p className="text-emerald-700 font-medium mb-1">Credit booking selected</p>
-                        <p className="text-sm text-gray-500">No card payment required for this booking.</p>
+                        <p className="text-emerald-700 font-medium mb-1">
+                          {effectiveUseCredit ? "Credit booking selected" : "Free booking"}
+                        </p>
+                        <p className="text-sm text-gray-500">
+                          {effectiveUseCredit
+                            ? "No card payment required for this booking."
+                            : "No card payment or class credit is required."}
+                        </p>
                       </div>
                     ) : (
                       <div className="text-center py-4">
@@ -3854,7 +3869,7 @@ export default function BookingPage() {
                 </Card>
 
                 {/* Confirm button for free/credit booking paths */}
-                {!isCreditCheckout && (!studioData?.stripeEnabled || (bookingType === "single" && effectiveUseCredit && totalPrice <= 0)) && (
+                {!isCreditCheckout && (!studioData?.stripeEnabled || isNoPaymentSingleBooking) && (
                   <Button
                     onClick={handleConfirmBooking}
                     disabled={bookingLoading}

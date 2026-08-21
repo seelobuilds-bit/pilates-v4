@@ -142,6 +142,7 @@
     "test:booking:start-date-server": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-start-date-server-logic.ts",
     "test:booking:plan-savings": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-plan-savings-logic.ts",
     "test:booking:selection-price-display": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-selection-price-display-logic.ts",
+    "test:booking:free-class": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/free-class-booking-logic.ts",
     "test:booking:credit-option-label": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-credit-option-label-logic.ts",
     "test:booking:credit-batch": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-credit-batch-logic.ts",
     "test:gifts:credits": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/gift-credit-logic.ts",
