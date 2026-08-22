@@ -1,6 +1,8 @@
 "use client"
 
 import { Card, CardContent } from "@/components/ui/card"
+import type { PublicAvailabilityDisplay } from "@/lib/booking-flow-config"
+import { formatPublicAvailability } from "@/lib/public-booking-availability"
 import { Calendar, ChevronLeft, ChevronRight, Clock, Link2, MapPin, User } from "lucide-react"
 
 type Step = "location" | "class" | "teacher" | "time" | "checkout"
@@ -65,6 +67,8 @@ export function BookingSelectionSteps({
   formatPrice,
   formatSlotTime,
   getClassPrice,
+  availabilityDisplay,
+  lowAvailabilityThreshold,
   onSelectLocation,
   onSelectClass,
   onSelectTeacher,
@@ -87,6 +91,8 @@ export function BookingSelectionSteps({
   formatPrice: (amount: number) => string
   formatSlotTime?: (slot: SlotOption) => string
   getClassPrice?: (classType: ClassOption) => number
+  availabilityDisplay: PublicAvailabilityDisplay
+  lowAvailabilityThreshold: number
   onSelectLocation: (location: LocationOption) => void
   onSelectClass: (classType: ClassOption) => void
   onSelectTeacher: (teacher: TeacherOption | null) => void
@@ -287,11 +293,13 @@ export function BookingSelectionSteps({
                     </p>
                     <p className="text-sm text-gray-500">{slot.teacher.user.firstName}</p>
                     <p className={`text-sm ${slot.isFull ? "text-amber-700 font-medium" : "text-gray-400"}`}>
-                      {slot.isFull
-                        ? "Class full"
-                        : slot.capacity
-                          ? `${slot.spotsLeft}/${slot.capacity} spots left`
-                          : `${slot.spotsLeft} spots left`}
+                      {formatPublicAvailability({
+                        isFull: slot.isFull,
+                        spotsLeft: slot.spotsLeft,
+                        capacity: slot.capacity,
+                        display: availabilityDisplay,
+                        lowAvailabilityThreshold,
+                      })}
                     </p>
                     {slot.isFull ? (
                       <p className="text-xs text-amber-700 mt-1">

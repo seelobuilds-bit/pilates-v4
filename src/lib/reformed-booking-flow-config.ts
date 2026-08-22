@@ -58,6 +58,8 @@ export function buildReformedBookingFlowConfig(): StudioBookingFlowConfig {
       bookingStartDate: null,
       maxAdvanceBookingDays: 14,
       memberMaxAdvanceBookingDays: 14,
+      publicAvailabilityDisplay: "exact",
+      lowAvailabilityThreshold: 2,
       hideClassTypeNames: false,
       hideTeacherNames: false,
       hiddenClassTypeIds: [],

@@ -41,6 +41,7 @@ import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import type { GiftCreditConfig } from "@/lib/gift-credit-config"
 import { MAX_SINGLE_CREDIT_PURCHASE_QUANTITY } from "@/lib/credit-purchase-quantity"
 import { buildStripePaymentReturnUrl } from "@/lib/stripe-payment-return"
+import { formatPublicAvailability } from "@/lib/public-booking-availability"
 import { PROVIDER_RECURRING_CONSENT_VERSION } from "@/lib/payments/provider-recurring-consent"
 import {
   PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT,
@@ -2956,6 +2957,8 @@ export default function BookingPage() {
   const bookingFlowSettings = studioData.bookingFlowConfig?.normal
   const publicViewToggleEnabled = bookingFlowSettings?.publicViewToggleEnabled !== false
   const buyCreditsOnlyEnabled = bookingFlowSettings?.buyCreditsOnlyEnabled !== false
+  const publicAvailabilityDisplay = bookingFlowSettings?.publicAvailabilityDisplay || "exact"
+  const lowAvailabilityThreshold = bookingFlowSettings?.lowAvailabilityThreshold || 2
 
   const viewToolbar = step !== "checkout" ? (
     <div className="mb-5 space-y-3">
@@ -3246,11 +3249,14 @@ export default function BookingPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-gray-900">{slot.classType.name}</p>
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${slot.isFull ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-700"}`}>
-                          {slot.isFull
-                            ? "Waitlist"
-                            : slot.capacity
-                              ? `${slot.spotsLeft}/${slot.capacity} left`
-                              : `${slot.spotsLeft} left`}
+                          {formatPublicAvailability({
+                            isFull: slot.isFull,
+                            spotsLeft: slot.spotsLeft,
+                            capacity: slot.capacity,
+                            display: publicAvailabilityDisplay,
+                            lowAvailabilityThreshold,
+                            fullLabel: "Waitlist",
+                          })}
                         </span>
                       </div>
                       <p className="mt-1 text-sm text-gray-500">
@@ -3317,6 +3323,8 @@ export default function BookingPage() {
               formatPrice={formatPrice}
               formatSlotTime={(slot) => formatSlotTime(slot, studioTimeZone)}
               getClassPrice={getClassSelectionPrice}
+              availabilityDisplay={publicAvailabilityDisplay}
+              lowAvailabilityThreshold={lowAvailabilityThreshold}
               onSelectLocation={selectLocationAndContinue}
               onSelectClass={selectClassAndContinue}
               onSelectTeacher={selectTeacherAndContinue}
