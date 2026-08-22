@@ -6,7 +6,7 @@ This is the non-secret release record for the two studio-specific native Swift a
 
 | App | App Store version | Bundle ID | CURRENT tenant | Backend |
 | --- | --- | --- | --- | --- |
-| Reformed Pilates Studio | Reformed 1.0.1 (26) | `com.reformedpilates.app` | `reformed` | `https://www.thecurrent.app` |
+| Reformed Pilates Studio | Reformed 1.0.2 (27) | `com.reformedpilates.app` | `reformed` | `https://www.thecurrent.app` |
 | Riverflow Pilates (on-device name: Riverflow) | Riverflow 1.0.0 (2) | `com.riverflowpilates.app` | `riverflow` | `https://www.thecurrent.app` |
 
 Both Release configurations fail closed if the backend, tenant, environment marker, or production host is absent or mismatched. Review/staging tenants cannot be packaged as production releases.
@@ -46,12 +46,12 @@ No live payment route, merchant account, webhook, saved-card policy, or processo
 - The shared privacy manifest exactly mirrors Reformed's published nine linked, app-functionality categories: name, email, phone, fitness, payment info, user ID, device ID, purchase history, and product interaction; tracking is disabled.
 - Each bundle contains `Assets.car`, `PrivacyInfo.xcprivacy`, and the exact production `StudioNativeConfig.plist`.
 - Public support, privacy, terms, and account-deletion surfaces are part of the submission preflight.
-- Reformed signed archive/export source of truth: `ios-swift/releases/reformed/1.0.1-26/`.
+- Reformed 1.0.2 build 27 is the Dark Mode appearance hotfix. Its signed archive/export source of truth will be `ios-swift/releases/reformed/1.0.2-27/` after archive validation.
 - Riverflow signed archive/export source of truth: `ios-swift/releases/riverflow/1.0.0-2/`.
 
 ## App Store Connect state
 
-- Reformed 1.0.1 build 26 passed Apple validation, completed Build Upload processing with zero errors/warnings, is `VALID`, is attached to version 1.0.1, and was submitted to App Review on 2026-08-17. Apple accepted review submission `f02e5281-5732-4829-ad60-2e9c92ae2d01`; the verified state is `WAITING_FOR_REVIEW`. The existing Reformed 1.0 remains live until approval, after which 1.0.1 is configured to release automatically. Build 25 remains a preserved valid upload but was superseded before review when the privacy-manifest audit identified four missing published disclosure categories.
+- Reformed 1.0.1 build 26 passed Apple validation and was released on 2026-08-20. Reformed 1.0.2 build 27 fixes the system Dark Mode interaction that made NavigationStack-backed Schedule, Inbox and Workspace surfaces black while the rest of the studio UI remained light. The hotfix keeps the existing light-only studio palette throughout the native app.
 - Reformed en-GB version metadata, app information, Health & Fitness category, four iPhone screenshots, four iPad screenshots, and protected App Review demo access are applied.
 - Reformed's age-rating capabilities declare health/wellness topics and direct messaging/chat, while public user-generated content, social media, under-13 social-media mode, unrestricted web access, and advertising are disabled.
 - The superseded failed build-24 upload remains isolated at Apple; build 25 is valid but intentionally not the final review build.
@@ -62,4 +62,4 @@ No live payment route, merchant account, webhook, saved-card policy, or processo
 - Riverflow is priced free with Ireland as the base storefront and is available in all 175 App Store countries or regions on release. It is configured for automatic release after approval.
 - Riverflow review submission `d35191d8-0589-4941-ab06-b3087a83649e` was accepted on 2026-08-18. The verified state for Riverflow 1.0.0 (2) is `WAITING_FOR_REVIEW`.
 
-Neither pending version is live until Apple approves it. Reformed 1.0 remains live while Reformed 1.0.1 (26) waits for review; Riverflow Pilates has no live App Store version yet and will release automatically after approval.
+Reformed 1.0.1 (26) remains live until Apple approves the 1.0.2 (27) appearance hotfix. Riverflow release state is tracked separately in App Store Connect.

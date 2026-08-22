@@ -11,44 +11,47 @@ struct CurrentNativeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            switch configResult {
-            case .success(let config):
+            Group {
+                switch configResult {
+                case .success(let config):
 #if DEBUG
-                if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "1" {
-                    SwiftUIAppShell(
-                        role: .client,
-                        theme: StudioTheme(
-                            primaryColorHex: config.primaryColor,
-                            primaryStrongHex: config.primaryColor,
-                            accentSoftHex: "#F2F2F2",
-                            canvasColorHex: "#F9F9F9",
-                            surfaceColorHex: "#FFFFFF",
-                            subtleColorHex: "#EBEBEB",
-                            textPrimaryHex: "#0D0D0D",
-                            textMutedHex: "#706F6E",
-                            logoURL: nil,
-                            logoInverseURL: nil,
-                            logoScale: 100
-                        ),
-                        initialTab: ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_TAB"]
-                            .flatMap(RootTab.init(rawValue:))
-                    )
-                } else {
-                    productionHost(config: config)
-                }
+                    if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "1" {
+                        SwiftUIAppShell(
+                            role: .client,
+                            theme: StudioTheme(
+                                primaryColorHex: config.primaryColor,
+                                primaryStrongHex: config.primaryColor,
+                                accentSoftHex: "#F2F2F2",
+                                canvasColorHex: "#F9F9F9",
+                                surfaceColorHex: "#FFFFFF",
+                                subtleColorHex: "#EBEBEB",
+                                textPrimaryHex: "#0D0D0D",
+                                textMutedHex: "#706F6E",
+                                logoURL: nil,
+                                logoInverseURL: nil,
+                                logoScale: 100
+                            ),
+                            initialTab: ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_TAB"]
+                                .flatMap(RootTab.init(rawValue:))
+                        )
+                    } else {
+                        productionHost(config: config)
+                    }
 #else
-                productionHost(config: config)
+                    productionHost(config: config)
 #endif
-            case .failure(let error):
-                ContentUnavailableView(
-                    "Configuration unavailable",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text(
-                        (error as? LocalizedError)?.errorDescription
-                            ?? "This app build is not configured for a studio."
+                case .failure(let error):
+                    ContentUnavailableView(
+                        "Configuration unavailable",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text(
+                            (error as? LocalizedError)?.errorDescription
+                                ?? "This app build is not configured for a studio."
+                        )
                     )
-                )
+                }
             }
+            .preferredColorScheme(.light)
         }
     }
 

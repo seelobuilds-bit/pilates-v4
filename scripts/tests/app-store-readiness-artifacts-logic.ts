@@ -127,6 +127,7 @@ const mobileBookRoute = readFileSync(mobileBookRoutePath, "utf8")
 const providerConfirmation = readFileSync(providerConfirmationPath, "utf8")
 const clientPlansRoute = readFileSync(clientPlansRoutePath, "utf8")
 const releaseEvidence = readFileSync(releaseEvidencePath, "utf8")
+const infoPlist = readFileSync(infoPlistPath, "utf8")
 
 assert.match(privacyManifest, /NSPrivacyTracking[\s\S]*<false\/>/)
 assert.match(privacyManifest, /NSPrivacyCollectedDataTypeEmailAddress/)
@@ -135,6 +136,7 @@ assert.match(privacyManifest, /NSPrivacyCollectedDataTypeFitness/)
 assert.match(privacyManifest, /NSPrivacyCollectedDataTypePaymentInfo/)
 assert.match(privacyManifest, /NSPrivacyCollectedDataTypeDeviceID/)
 assert.match(privacyManifest, /NSPrivacyCollectedDataTypePurchaseHistory/)
+assert.match(infoPlist, /<key>UIUserInterfaceStyle<\/key>[\s\S]*<string>Light<\/string>/)
 assert.match(projectSpec, /ReformedNativeApp/)
 assert.match(projectSpec, /RiverflowNativeApp/)
 assert.match(xcodeProject, /PBXResourcesBuildPhase/)
@@ -144,6 +146,7 @@ assert.match(generator, /Production iOS configuration must use https:\/\/www\.th
 assert.match(generator, /reformed or riverflow/)
 assert.match(generator, /CURRENT_PROVISIONING_PROFILE_SPECIFIER/)
 assert.match(iosPreflight, /CFBundleShortVersionString/)
+assert.match(iosPreflight, /UIUserInterfaceStyle/)
 assert.match(iosPreflight, /StudioNativeConfig\.plist/)
 assert.match(iosPreflight, /Marketing icon is opaque 1024x1024/)
 assert.match(archiveScript, /--upload/)
@@ -172,7 +175,7 @@ assert.match(clientPlansRoute, /currentIntervalCreditAllowance/)
 assert.match(clientPlansRoute, /billingFailureMessage/)
 
 for (const phrase of [
-  "Reformed 1.0.1 (26)",
+  "Reformed 1.0.2 (27)",
   "Riverflow 1.0.0 (2)",
   "provider-neutral hosted checkout",
   "No live payment route",

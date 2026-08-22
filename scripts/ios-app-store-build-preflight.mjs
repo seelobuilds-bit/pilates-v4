@@ -308,6 +308,7 @@ function buildAndVerify(studio, release) {
     exact(studio, "Built display name is exact", info.CFBundleDisplayName, release.displayName)
     exact(studio, "Built marketing version is exact", info.CFBundleShortVersionString, release.marketingVersion)
     exact(studio, "Built build number is exact", info.CFBundleVersion, release.buildNumber)
+    exact(studio, "Built app keeps the studio light theme in system Dark Mode", info.UIUserInterfaceStyle, "Light")
     const schemes = (info.CFBundleURLTypes || []).flatMap((entry) => entry.CFBundleURLSchemes || [])
     if (schemes.length === 1 && schemes[0] === release.urlScheme) add(studio, "pass", "Built return URL scheme is studio-specific", schemes[0])
     else add(studio, "fail", "Built return URL scheme is studio-specific", schemes.join(", ") || "<none>")
