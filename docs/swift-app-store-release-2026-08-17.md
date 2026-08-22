@@ -51,7 +51,7 @@ No live payment route, merchant account, webhook, saved-card policy, or processo
 
 ## App Store Connect state
 
-- Reformed 1.0.1 build 26 passed Apple validation and was released on 2026-08-20. Reformed 1.0.2 build 27 fixes the system Dark Mode interaction that made NavigationStack-backed Schedule, Inbox and Workspace surfaces black while the rest of the studio UI remained light. The hotfix keeps the existing light-only studio palette throughout the native app.
+- Reformed 1.0.1 build 26 passed Apple validation and was released on 2026-08-20. Reformed 1.0.2 build 27 fixes the system Dark Mode interaction that made NavigationStack-backed Schedule, Inbox and Workspace surfaces black while the rest of the studio UI remained light. Build 27 completed Apple processing with zero errors and zero warnings, is `VALID`, is attached to version 1.0.2, and was submitted to App Review on 2026-08-22. Apple accepted review submission `d81b201f-fcfa-4e22-b701-97ba3bec71bb`; the verified state is `WAITING_FOR_REVIEW`, with automatic release after approval.
 - Reformed en-GB version metadata, app information, Health & Fitness category, four iPhone screenshots, four iPad screenshots, and protected App Review demo access are applied.
 - Reformed's age-rating capabilities declare health/wellness topics and direct messaging/chat, while public user-generated content, social media, under-13 social-media mode, unrestricted web access, and advertising are disabled.
 - The superseded failed build-24 upload remains isolated at Apple; build 25 is valid but intentionally not the final review build.
