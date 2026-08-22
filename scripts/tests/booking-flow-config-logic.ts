@@ -16,6 +16,7 @@ import {
   presentTeacherName,
   resolveBookingFlowPresentationConfig,
 } from "../../src/lib/booking-flow-presentation"
+import { formatPublicAvailability } from "../../src/lib/public-booking-availability"
 import {
   buildAdvanceBookingDateOptions,
   getBookingStartDate,
@@ -39,6 +40,8 @@ const studioFlow = parseStudioBookingFlowConfig({
     bookingStartDate: "2026-07-15",
     maxAdvanceBookingDays: 45,
     memberMaxAdvanceBookingDays: 90,
+    publicAvailabilityDisplay: "low_only",
+    lowAvailabilityThreshold: 3,
     hideClassTypeNames: true,
     hideTeacherNames: true,
     singleOffers: [
@@ -151,6 +154,8 @@ assert.deepEqual(studioFlow.normal.defaultSelection, {
 assert.equal(studioFlow.normal.maxAdvanceBookingDays, 45)
 assert.equal(studioFlow.normal.memberMaxAdvanceBookingDays, 90)
 assert.equal(studioFlow.normal.bookingStartDate, "2026-07-15")
+assert.equal(studioFlow.normal.publicAvailabilityDisplay, "low_only")
+assert.equal(studioFlow.normal.lowAvailabilityThreshold, 3)
 assert.equal(getBookingStartDate({ normal: studioFlow.normal }), "2026-07-15")
 assert.equal(studioFlow.normal.hideClassTypeNames, true)
 assert.equal(studioFlow.normal.hideTeacherNames, true)
@@ -184,6 +189,45 @@ assert.deepEqual(
   { id: "t_1", user: { firstName: "Instructor", lastName: "" } }
 )
 assert.equal(presentTeacherName("Ada", "Lovelace", presentation), "Instructor")
+
+assert.equal(formatPublicAvailability({
+  spotsLeft: 6,
+  capacity: 10,
+  display: "exact",
+  lowAvailabilityThreshold: 2,
+}), "6/10 spots left")
+assert.equal(formatPublicAvailability({
+  spotsLeft: 6,
+  capacity: 10,
+  display: "low_only",
+  lowAvailabilityThreshold: 2,
+}), "Available")
+assert.equal(formatPublicAvailability({
+  spotsLeft: 2,
+  capacity: 10,
+  display: "low_only",
+  lowAvailabilityThreshold: 2,
+}), "2 spots remaining")
+assert.equal(formatPublicAvailability({
+  spotsLeft: 1,
+  capacity: 10,
+  display: "low_only",
+  lowAvailabilityThreshold: 2,
+}), "1 spot remaining")
+assert.equal(formatPublicAvailability({
+  spotsLeft: 6,
+  capacity: 10,
+  display: "hidden",
+  lowAvailabilityThreshold: 2,
+}), "Available")
+assert.equal(formatPublicAvailability({
+  isFull: true,
+  spotsLeft: 0,
+  capacity: 10,
+  display: "hidden",
+  lowAvailabilityThreshold: 2,
+  fullLabel: "Waitlist",
+}), "Waitlist")
 
 assert.equal(resolveBookingFlowOffer(studioFlow.normal, "single", "intro-fixed")?.id, "intro-fixed")
 assert.equal(calculateBookingFlowPrice({
@@ -422,6 +466,8 @@ assert.equal(legacyFlow.normal.subscriptionOffers[0].discountPercent, 17.8)
 assert.equal(legacyFlow.normal.maxAdvanceBookingDays, 14)
 assert.equal(legacyFlow.normal.memberMaxAdvanceBookingDays, 14)
 assert.equal(legacyFlow.normal.bookingStartDate, null)
+assert.equal(legacyFlow.normal.publicAvailabilityDisplay, "exact")
+assert.equal(legacyFlow.normal.lowAvailabilityThreshold, 2)
 assert.deepEqual(legacyFlow.normal.packSizes, [5, 10])
 assert.deepEqual(legacyFlow.normal.packDiscountPercentBySize, { "5": 12, "10": 22 })
 
@@ -432,6 +478,15 @@ const clampedBookingWindowFlow = parseStudioBookingFlowConfig({
 })
 assert.equal(clampedBookingWindowFlow.normal.maxAdvanceBookingDays, 365)
 assert.equal(clampedBookingWindowFlow.normal.memberMaxAdvanceBookingDays, 365)
+
+const clampedAvailabilityFlow = parseStudioBookingFlowConfig({
+  normal: {
+    publicAvailabilityDisplay: "low_only",
+    lowAvailabilityThreshold: 500,
+  },
+})
+assert.equal(clampedAvailabilityFlow.normal.publicAvailabilityDisplay, "low_only")
+assert.equal(clampedAvailabilityFlow.normal.lowAvailabilityThreshold, 99)
 
 const memberBookingWindowFlow = parseStudioBookingFlowConfig({
   normal: {
