@@ -18,6 +18,7 @@ function arg(name) {
 
 const studioKey = arg("studio")
 const apply = process.argv.includes("--apply")
+const cancel = process.argv.includes("--cancel")
 const release = catalog.releases?.[studioKey]
 
 if (!release || !["reformed", "riverflow"].includes(studioKey)) {
@@ -122,6 +123,62 @@ async function findReadySubmission() {
   return submissions.data?.[0] || null
 }
 
+async function findActiveSubmission(version) {
+  const state = version.attributes?.appStoreState
+  if (!["WAITING_FOR_REVIEW", "IN_REVIEW"].includes(state)) {
+    throw new Error(
+      `App Store version ${release.marketingVersion} cannot be canceled from state ${state || "UNKNOWN"}`,
+    )
+  }
+  const query = new URLSearchParams({
+    "filter[state]": state,
+    "filter[platform]": "IOS",
+    limit: "200",
+  })
+  const submissions = await request(
+    `/v1/apps/${encodeURIComponent(release.appStoreConnectAppId)}/reviewSubmissions?${query}`,
+  )
+  if ((submissions.data || []).length !== 1) {
+    throw new Error(
+      `Expected one ${state} iOS review submission for ${studioKey}; Apple returned ${(submissions.data || []).length}`,
+    )
+  }
+  const submission = submissions.data[0]
+  const items = await request(
+    `/v1/reviewSubmissions/${encodeURIComponent(submission.id)}/items?include=appStoreVersion&limit=200`,
+  )
+  const containsVersion = (items.included || []).some(
+    (item) => item.type === "appStoreVersions" && item.id === version.id,
+  )
+  if (!containsVersion) {
+    throw new Error(
+      `Active review submission ${submission.id} does not contain version ${release.marketingVersion}`,
+    )
+  }
+  return submission
+}
+
+async function cancelSubmission(submission) {
+  if (!apply) {
+    console.log(`WOULD_CANCEL review submission ${submission.id}`)
+    return submission
+  }
+  const updated = await request(`/v1/reviewSubmissions/${encodeURIComponent(submission.id)}`, {
+    method: "PATCH",
+    body: {
+      data: {
+        type: "reviewSubmissions",
+        id: submission.id,
+        attributes: { canceled: true },
+      },
+    },
+  })
+  console.log(
+    `CANCELED ${studioKey} ${release.marketingVersion} review submission ${submission.id}: ${updated.data.attributes?.state || "UNKNOWN"}`,
+  )
+  return updated.data
+}
+
 async function createSubmission() {
   const created = await request("/v1/reviewSubmissions", {
     method: "POST",
@@ -198,7 +255,11 @@ const version = await findVersion()
 console.log(
   `PASS App Store version ${release.marketingVersion}: ${version.attributes?.appStoreState || "UNKNOWN"} (${version.id})`,
 )
-if (isAlreadySubmitted(version)) {
+if (cancel) {
+  const submission = await findActiveSubmission(version)
+  console.log(`PASS active review submission contains version ${release.marketingVersion}: ${submission.id}`)
+  await cancelSubmission(submission)
+} else if (isAlreadySubmitted(version)) {
   console.log(`ALREADY_SUBMITTED ${studioKey} ${release.marketingVersion}: ${version.attributes.appStoreState}`)
 } else {
   let submission = await findReadySubmission()

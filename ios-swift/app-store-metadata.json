@@ -16,7 +16,7 @@
         "marketingUrl": "https://www.thecurrent.app/reformed",
         "promotionalText": "Book sessions, follow your credits and manage your Reformed Pilates account securely.",
         "supportUrl": "https://www.thecurrent.app/support",
-        "whatsNew": "Fixes inconsistent black backgrounds on Schedule, Inbox and Workspace when the iPhone is using Dark Mode. Reformed now keeps its intended light studio design throughout the app."
+        "whatsNew": "Adds class attendance controls for studio owners and teachers. Check clients in, mark no-shows, or reset attendance directly from class details. Also includes the consistent light appearance fix across Schedule, Inbox and Workspace."
       },
       "releaseSettings": {
         "copyright": "2026 Reformed Pilates",

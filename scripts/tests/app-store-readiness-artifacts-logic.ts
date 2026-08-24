@@ -175,8 +175,8 @@ assert.match(clientPlansRoute, /currentIntervalCreditAllowance/)
 assert.match(clientPlansRoute, /billingFailureMessage/)
 
 for (const phrase of [
-  "Reformed 1.0.2 (27)",
-  "Riverflow 1.0.0 (2)",
+  "Reformed 1.0.3 (28)",
+  "Riverflow 1.0.0 (3)",
   "provider-neutral hosted checkout",
   "No live payment route",
   "com.reformedpilates.app",
