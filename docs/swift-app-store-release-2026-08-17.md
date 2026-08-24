@@ -46,12 +46,12 @@ No live payment route, merchant account, webhook, saved-card policy, or processo
 - The shared privacy manifest exactly mirrors Reformed's published nine linked, app-functionality categories: name, email, phone, fitness, payment info, user ID, device ID, purchase history, and product interaction; tracking is disabled.
 - Each bundle contains `Assets.car`, `PrivacyInfo.xcprivacy`, and the exact production `StudioNativeConfig.plist`.
 - Public support, privacy, terms, and account-deletion surfaces are part of the submission preflight.
-- Reformed 1.0.2 build 27 is the Dark Mode appearance hotfix. Its signed archive/export source of truth will be `ios-swift/releases/reformed/1.0.2-27/` after archive validation.
+- Reformed 1.0.2 build 27 is the Dark Mode appearance hotfix. Its signed archive/export source of truth is `ios-swift/releases/reformed/1.0.2-27/`.
 - Riverflow signed archive/export source of truth: `ios-swift/releases/riverflow/1.0.0-2/`.
 
 ## App Store Connect state
 
-- Reformed 1.0.1 build 26 passed Apple validation and was released on 2026-08-20. Reformed 1.0.2 build 27 fixes the system Dark Mode interaction that made NavigationStack-backed Schedule, Inbox and Workspace surfaces black while the rest of the studio UI remained light. Build 27 completed Apple processing with zero errors and zero warnings, is `VALID`, is attached to version 1.0.2, and was submitted to App Review on 2026-08-22. Apple accepted review submission `d81b201f-fcfa-4e22-b701-97ba3bec71bb`; the verified state is `WAITING_FOR_REVIEW`, with automatic release after approval.
+- Reformed 1.0.1 build 26 passed Apple validation and was released on 2026-08-20. Reformed 1.0.2 build 27 fixes the system Dark Mode interaction that made NavigationStack-backed Schedule, Inbox and Workspace surfaces black while the rest of the studio UI remained light. Build 27 completed Apple processing with zero errors and zero warnings, is `VALID`, and was accepted under review submission `d81b201f-fcfa-4e22-b701-97ba3bec71bb`. Apple approved the version and its verified state on 2026-08-24 is `READY_FOR_SALE`.
 - Reformed en-GB version metadata, app information, Health & Fitness category, four iPhone screenshots, four iPad screenshots, and protected App Review demo access are applied.
 - Reformed's age-rating capabilities declare health/wellness topics and direct messaging/chat, while public user-generated content, social media, under-13 social-media mode, unrestricted web access, and advertising are disabled.
 - The superseded failed build-24 upload remains isolated at Apple; build 25 is valid but intentionally not the final review build.
@@ -62,4 +62,11 @@ No live payment route, merchant account, webhook, saved-card policy, or processo
 - Riverflow is priced free with Ireland as the base storefront and is available in all 175 App Store countries or regions on release. It is configured for automatic release after approval.
 - Riverflow review submission `d35191d8-0589-4941-ab06-b3087a83649e` was accepted on 2026-08-18. The verified state for Riverflow 1.0.0 (2) is `WAITING_FOR_REVIEW`.
 
-Reformed 1.0.1 (26) remains live until Apple approves the 1.0.2 (27) appearance hotfix. Riverflow release state is tracked separately in App Store Connect.
+Reformed 1.0.2 (27) is live. Riverflow 1.0.0 (2) remains `WAITING_FOR_REVIEW` as verified on 2026-08-24.
+
+## Pending native attendance parity release
+
+- The shared Reformed/Riverflow Swift foundation now gives owner and teacher class-detail screens `Check in`, `No show`, and `Reset` attendance actions for every eligible booking.
+- Mobile attendance updates are enforced server-side: owners are restricted to their studio, teachers are additionally restricted to sessions assigned to their teacher record, and client tokens are rejected.
+- Each successful update refreshes the class roster and attendance totals. Concurrent changes fail closed with a refresh-and-retry response instead of overwriting a newer status.
+- This work requires the mobile attendance backend route to be deployed and new Reformed and Riverflow binaries to be released. It is not present in the currently live App Store builds until those two release steps are completed.

@@ -133,6 +133,11 @@ public struct MobileScheduleDetailRecentBookingClient: Decodable, Sendable {
     public let email: String
 }
 
+public struct MobileAttendanceMutationResponse: Decodable, Sendable {
+    public let bookingId: String
+    public let status: String
+}
+
 public struct MobileReportsResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
@@ -1647,6 +1652,7 @@ public struct MobileLeaderboardDetailResponse: Decodable, Sendable {
 public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
     func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse
+    func updateAttendance(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String, status: String) async throws -> MobileAttendanceMutationResponse
     func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse
     func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse
     func fetchInboxThread(baseURL: URL, bearerToken: String, clientId: String?) async throws -> MobileInboxThreadResponse
@@ -1739,6 +1745,12 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/schedule/\(sessionId)"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func updateAttendance(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String, status: String) async throws -> MobileAttendanceMutationResponse {
+        let url = baseURL.appending(path: "/api/mobile/schedule/\(sessionId)/bookings/\(bookingId)")
+        let body = try JSONEncoder().encode(AttendanceUpdatePayload(status: status))
+        return try await send(url: url, method: "PATCH", bearerToken: bearerToken, body: body)
     }
 
     public func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse {
@@ -2048,6 +2060,10 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
     private struct TimeOffUpdatePayload: Encodable {
         let action: String
         let adminNotes: String?
+    }
+
+    private struct AttendanceUpdatePayload: Encodable {
+        let status: String
     }
 
     private struct BookingCreatePayload: Encodable {

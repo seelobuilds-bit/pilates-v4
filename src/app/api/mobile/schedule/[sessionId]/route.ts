@@ -305,7 +305,7 @@ export async function GET(
 
     return NextResponse.json({
       ...basePayload,
-      recentBookings: session.bookings.slice(0, 50).map((booking) => ({
+      recentBookings: session.bookings.map((booking) => ({
         id: booking.id,
         status: booking.status,
         paidAmount: booking.paidAmount,

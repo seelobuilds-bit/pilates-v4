@@ -91,6 +91,7 @@ public final class ScheduleDetailStore: ObservableObject {
     @Published public private(set) var response: MobileScheduleDetailResponse?
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
+    @Published public private(set) var mutatingBookingId: String?
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
@@ -109,6 +110,33 @@ public final class ScheduleDetailStore: ObservableObject {
         defer { isLoading = false }
         do {
             response = try await client.fetchScheduleDetail(baseURL: baseURL, bearerToken: token, sessionId: sessionId)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    public func updateAttendance(bookingId: String, status: String) async {
+        guard mutatingBookingId == nil else { return }
+        mutatingBookingId = bookingId
+        defer { mutatingBookingId = nil }
+
+        do {
+            let mutation = try await client.updateAttendance(
+                baseURL: baseURL,
+                bearerToken: token,
+                sessionId: sessionId,
+                bookingId: bookingId,
+                status: status
+            )
+            guard mutation.bookingId == bookingId, mutation.status == status else {
+                throw NativeBootstrapClientError.invalidResponse
+            }
+            response = try await client.fetchScheduleDetail(
+                baseURL: baseURL,
+                bearerToken: token,
+                sessionId: sessionId
+            )
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

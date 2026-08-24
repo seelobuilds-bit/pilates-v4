@@ -254,8 +254,16 @@ struct ScheduleDetailLiveScreen: View {
                         if let recentBookings = response.recentBookings, !recentBookings.isEmpty {
                             NativeSection(title: "Who's booked", theme: theme) {
                                 VStack(spacing: 12) {
-                                    ForEach(recentBookings.prefix(6)) { booking in
-                                        NativeRecentBookingCard(booking: booking, theme: theme, typography: typography)
+                                    ForEach(recentBookings) { booking in
+                                        NativeRecentBookingCard(
+                                            booking: booking,
+                                            isUpdating: store.mutatingBookingId == booking.id,
+                                            theme: theme,
+                                            typography: typography,
+                                            onStatusChange: { status in
+                                                await store.updateAttendance(bookingId: booking.id, status: status)
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -2336,11 +2344,26 @@ struct NativeQuickRangeSelector: View {
 
 private struct NativeRecentBookingCard: View {
     let booking: MobileScheduleDetailRecentBooking
+    let isUpdating: Bool
     let theme: StudioTheme
     let typography: StudioTypography
+    let onStatusChange: (String) async -> Void
+
+    private var canUpdateAttendance: Bool {
+        ["CONFIRMED", "COMPLETED", "NO_SHOW"].contains(booking.status)
+    }
+
+    private var statusLabel: String {
+        switch booking.status {
+        case "COMPLETED": return "Checked in"
+        case "NO_SHOW": return "No show"
+        case "CONFIRMED": return "Confirmed"
+        default: return booking.status.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("\(booking.client.firstName) \(booking.client.lastName)")
                 .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
@@ -2351,19 +2374,89 @@ private struct NativeRecentBookingCard: View {
             }
 
             HStack {
-                Text(booking.status.replacingOccurrences(of: "_", with: " ").capitalized)
+                Text(statusLabel)
                     .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.primaryColorHex))
                 Spacer()
-                Text(NativeLiveMapper.relativeTime(booking.createdAt))
-                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                if isUpdating {
+                    ProgressView()
+                        .tint(Color(studioHex: theme.primaryColorHex))
+                        .controlSize(.small)
+                        .accessibilityLabel("Updating attendance")
+                } else {
+                    Text(NativeLiveMapper.relativeTime(booking.createdAt))
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+            }
+
+            if canUpdateAttendance {
+                HStack(spacing: 8) {
+                    if booking.status != "COMPLETED" {
+                        NativeAttendanceActionButton(
+                            title: "Check in",
+                            systemImage: "checkmark.circle.fill",
+                            foregroundColor: .white,
+                            backgroundColor: .green,
+                            isDisabled: isUpdating,
+                            action: { await onStatusChange("COMPLETED") }
+                        )
+                    }
+                    if booking.status != "NO_SHOW" {
+                        NativeAttendanceActionButton(
+                            title: "No show",
+                            systemImage: "person.crop.circle.badge.xmark",
+                            foregroundColor: .red,
+                            backgroundColor: Color.red.opacity(0.1),
+                            isDisabled: isUpdating,
+                            action: { await onStatusChange("NO_SHOW") }
+                        )
+                    }
+                    if booking.status != "CONFIRMED" {
+                        NativeAttendanceActionButton(
+                            title: "Reset",
+                            systemImage: "arrow.counterclockwise",
+                            foregroundColor: Color(studioHex: theme.textPrimaryHex),
+                            backgroundColor: Color(studioHex: theme.subtleColorHex),
+                            isDisabled: isUpdating,
+                            action: { await onStatusChange("CONFIRMED") }
+                        )
+                    }
+                }
             }
         }
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+    }
+}
+
+private struct NativeAttendanceActionButton: View {
+    let title: String
+    let systemImage: String
+    let foregroundColor: Color
+    let backgroundColor: Color
+    let isDisabled: Bool
+    let action: () async -> Void
+
+    var body: some View {
+        Button {
+            Task { await action() }
+        } label: {
+            Label(title, systemImage: systemImage)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .foregroundStyle(foregroundColor)
+                .background(backgroundColor)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.55 : 1)
     }
 }
 
