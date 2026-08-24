@@ -1701,7 +1701,7 @@ export async function finalizeBookingPaymentSettlement(input: {
         },
         select: { id: true },
       })
-      if (existingActiveBooking && (classSessionIds.length > 1 || currentPlan.seats.length === 1)) {
+      if (existingActiveBooking && !validWaitlistClaim && (classSessionIds.length > 1 || currentPlan.seats.length === 1)) {
         return reserveRollback("DUPLICATE")
       }
       if (currentPlan.introEligibilityRequired) {

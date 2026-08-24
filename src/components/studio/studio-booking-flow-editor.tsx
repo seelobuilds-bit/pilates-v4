@@ -615,6 +615,64 @@ export function StudioBookingFlowEditor(props: {
               />
             </div>
           </div>
+          <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-4 md:col-span-2">
+            <Label>Public availability count</Label>
+            <Select
+              value={value.normal.publicAvailabilityDisplay}
+              onValueChange={(publicAvailabilityDisplay) => {
+                if (
+                  publicAvailabilityDisplay !== "exact" &&
+                  publicAvailabilityDisplay !== "low_only" &&
+                  publicAvailabilityDisplay !== "hidden"
+                ) return
+                setNormal((normal) => ({
+                  ...normal,
+                  publicAvailabilityDisplay,
+                }))
+              }}
+              disabled={disabled}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="exact">Show exact spots (current behavior)</SelectItem>
+                <SelectItem value="low_only">Only show when nearly full</SelectItem>
+                <SelectItem value="hidden">Hide spot counts</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-gray-500">
+              {value.normal.publicAvailabilityDisplay === "exact"
+                ? "Clients see the remaining and total capacity, for example 6/10 spots left."
+                : value.normal.publicAvailabilityDisplay === "low_only"
+                  ? "Clients see Available until the class reaches the low-availability threshold."
+                  : "Clients only see Available or Waitlist, never the remaining capacity."}
+            </p>
+            {value.normal.publicAvailabilityDisplay === "low_only" ? (
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Label htmlFor="lowAvailabilityThreshold">Show exact availability at</Label>
+                <Input
+                  id="lowAvailabilityThreshold"
+                  type="number"
+                  min={1}
+                  max={99}
+                  step={1}
+                  value={value.normal.lowAvailabilityThreshold}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    const parsed = Number(event.target.value)
+                    if (!Number.isFinite(parsed)) return
+                    setNormal((normal) => ({
+                      ...normal,
+                      lowAvailabilityThreshold: Math.max(1, Math.min(99, Math.round(parsed))),
+                    }))
+                  }}
+                  className="w-24"
+                />
+                <span className="text-sm text-gray-600">spots remaining or fewer</span>
+              </div>
+            ) : null}
+          </div>
           <div className="space-y-2">
             <Label htmlFor="maxAdvanceBookingDays">Book ahead window</Label>
             <div className="grid gap-3 md:grid-cols-3">

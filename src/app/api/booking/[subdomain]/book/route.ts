@@ -389,7 +389,7 @@ export async function POST(
         select: { id: true },
       })
 
-      if (existingBooking && (classSessionIds.length > 1 || totalBookedSeats === 1)) {
+      if (existingBooking && !waitlistClaimId && (classSessionIds.length > 1 || totalBookedSeats === 1)) {
         throw new Error("You have already booked this class")
       }
 

@@ -59,11 +59,18 @@ interface ClassSession {
   timezone?: string | null
   paymentCurrency?: string | null
   capacity: number
+  canManageClass: boolean
   classType: { id: string; name: string; price: number }
   location: { id: string; name: string; timezone?: string | null }
+  teacher: {
+    id: string
+    user: { firstName: string; lastName: string }
+  }
   bookings: { 
     id: string
     status: BookingStatus
+    attendeeName?: string | null
+    priorClassesAttended: number
     client: { 
       id: string
       firstName: string
@@ -162,7 +169,7 @@ export default function TeacherClassDetailPage({
 
   const fetchData = useCallback(async () => {
     try {
-      const res = await fetch(`/api/teacher/schedule/${resolvedParams.classId}`)
+      const res = await fetch(`/api/teacher/schedule/${resolvedParams.classId}`, { cache: "no-store" })
       if (res.ok) {
         const data = await res.json()
         setClassSession(data)
@@ -312,7 +319,7 @@ export default function TeacherClassDetailPage({
 
     setSendingMessage(true)
     try {
-      const clientIds = classSession.bookings.map(b => b.client.id)
+      const clientIds = Array.from(new Set(classSession.bookings.map(b => b.client.id)))
       const res = await fetch('/api/teacher/messages/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -490,7 +497,7 @@ export default function TeacherClassDetailPage({
   return (
     <div className="min-h-screen bg-gray-50/50 p-4 sm:p-6 lg:p-8">
       {/* Message All Modal */}
-      {showMessageModal && classSession.teacherInboxEnabled && (
+      {showMessageModal && classSession.canManageClass && classSession.teacherInboxEnabled && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <Card className="max-h-[calc(100vh-2rem)] w-full max-w-[560px] overflow-y-auto shadow-xl">
             <CardContent className="p-4 sm:p-6">
@@ -632,7 +639,7 @@ export default function TeacherClassDetailPage({
         </div>
       )}
 
-      {showAddBookingModal && (
+      {showAddBookingModal && classSession.canManageClass && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4">
           <Card className="mx-auto my-4 w-full max-w-[640px] shadow-xl sm:my-8">
             <CardContent className="p-4 sm:p-6">
@@ -947,8 +954,14 @@ export default function TeacherClassDetailPage({
                 year: "numeric"
               })}
             </p>
+            <p className="mt-1 text-sm text-gray-600">
+              Instructor: {classSession.teacher.user.firstName} {classSession.teacher.user.lastName}
+            </p>
+            {!classSession.canManageClass ? (
+              <Badge variant="outline" className="mt-2 border-blue-200 bg-blue-50 text-blue-700">View only</Badge>
+            ) : null}
           </div>
-          {classSession.teacherInboxEnabled && classSession.bookings.length > 0 && (
+          {classSession.canManageClass && classSession.teacherInboxEnabled && classSession.bookings.length > 0 && (
             <Button 
               onClick={openMessageModal}
               className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
@@ -968,15 +981,17 @@ export default function TeacherClassDetailPage({
               <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <h2 className="font-semibold text-gray-900">Booked Clients</h2>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="bg-violet-600 hover:bg-violet-700"
-                    onClick={openAddBookingModal}
-                  >
-                    <UserPlus className="mr-1 h-4 w-4" />
-                    Add client
-                  </Button>
+                  {classSession.canManageClass ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="bg-violet-600 hover:bg-violet-700"
+                      onClick={openAddBookingModal}
+                    >
+                      <UserPlus className="mr-1 h-4 w-4" />
+                      Add client
+                    </Button>
+                  ) : null}
                   {classSession.clientAlertCount > 0 && (
                     <Badge variant="destructive" className="w-fit gap-1">
                       <AlertTriangle className="h-3 w-3" />
@@ -995,43 +1010,61 @@ export default function TeacherClassDetailPage({
                     const healthIssues = booking.client.healthIssues?.trim()
                     const classNotes = booking.client.classNotes?.trim()
                     const hasClientAlerts = Boolean(healthIssues || classNotes)
+                    const attendeeName = booking.attendeeName?.trim()
+                    const accountHolderName = `${booking.client.firstName} ${booking.client.lastName}`
+                    const clientSummary = (
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 text-sm font-medium">
+                          {(attendeeName || booking.client.firstName)[0]}{attendeeName ? "" : booking.client.lastName[0]}
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium text-gray-900">{attendeeName || accountHolderName}</p>
+                            <Badge
+                              variant="outline"
+                              className={booking.priorClassesAttended === 0 ? "border-violet-200 bg-violet-50 text-violet-700" : "border-gray-200 bg-white text-gray-600"}
+                            >
+                              {booking.priorClassesAttended === 0
+                                ? "First class"
+                                : `${booking.priorClassesAttended} prior class${booking.priorClassesAttended === 1 ? "" : "es"}`}
+                            </Badge>
+                          </div>
+                          {attendeeName ? <p className="text-xs text-gray-500">Booked by {accountHolderName}</p> : null}
+                          {classSession.teacherInboxEnabled && booking.client.email && (
+                            <p className="text-sm text-gray-500">{booking.client.email}</p>
+                          )}
+                          {hasClientAlerts && (
+                            <div className="mt-2 space-y-1">
+                              {healthIssues && (
+                                <p className="flex items-start gap-1 rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
+                                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                                  <span className="font-semibold">Health:</span> {healthIssues}
+                                </p>
+                              )}
+                              {classNotes && (
+                                <p className="flex items-start gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">
+                                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                                  <span className="font-semibold">Notes:</span> {classNotes}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )
 
                     return (
                     <div key={booking.id} className="flex flex-col gap-3 rounded-lg bg-gray-50 p-3 transition-colors hover:bg-gray-100 sm:flex-row sm:items-center sm:justify-between">
-                      <Link href={`/teacher/clients/${booking.client.id}`} className="min-w-0 flex-1">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 text-sm font-medium">
-                            {booking.client.firstName[0]}{booking.client.lastName[0]}
-                          </div>
-                          <div>
-                            <p className="font-medium text-gray-900">{booking.client.firstName} {booking.client.lastName}</p>
-                            {classSession.teacherInboxEnabled && booking.client.email && (
-                              <p className="text-sm text-gray-500">{booking.client.email}</p>
-                            )}
-                            {hasClientAlerts && (
-                              <div className="mt-2 space-y-1">
-                                {healthIssues && (
-                                  <p className="flex items-start gap-1 rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
-                                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                                    <span className="font-semibold">Health:</span> {healthIssues}
-                                  </p>
-                                )}
-                                {classNotes && (
-                                  <p className="flex items-start gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">
-                                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                                    <span className="font-semibold">Notes:</span> {classNotes}
-                                  </p>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </Link>
+                      {classSession.canManageClass ? (
+                        <Link href={`/teacher/clients/${booking.client.id}`} className="min-w-0 flex-1">{clientSummary}</Link>
+                      ) : (
+                        <div className="min-w-0 flex-1">{clientSummary}</div>
+                      )}
                       <div className="flex flex-col gap-2 sm:items-end">
                         <Badge variant="outline" className={`w-fit ${getBookingStatusBadgeClass(booking.status)}`}>
                           {getBookingStatusLabel(booking.status)}
                         </Badge>
-                        <div className="flex flex-wrap gap-2">
+                        {classSession.canManageClass ? <div className="flex flex-wrap gap-2">
                           {booking.status !== "COMPLETED" ? (
                             <Button
                               type="button"
@@ -1080,7 +1113,7 @@ export default function TeacherClassDetailPage({
                             <Trash2 className="h-4 w-4 mr-1" />
                             Cancel
                           </Button>
-                        </div>
+                        </div> : null}
                       </div>
                     </div>
                   )})}
@@ -1152,7 +1185,7 @@ export default function TeacherClassDetailPage({
           </Card>
 
           {/* Quick Actions */}
-          {classSession.bookings.length > 0 && (
+          {classSession.canManageClass && classSession.bookings.length > 0 && (
             <Card className="border-0 shadow-sm">
               <CardContent className="p-6">
                 <h3 className="font-semibold text-gray-900 mb-4">Quick Actions</h3>
@@ -1181,7 +1214,7 @@ export default function TeacherClassDetailPage({
             </Card>
           )}
 
-          <Card className="border-0 shadow-sm">
+          {classSession.canManageClass ? <Card className="border-0 shadow-sm">
             <CardContent className="p-6 space-y-4">
               <div>
                 <h3 className="font-semibold text-gray-900">Swap This Class</h3>
@@ -1250,7 +1283,7 @@ export default function TeacherClassDetailPage({
                 )}
               </Button>
             </CardContent>
-          </Card>
+          </Card> : null}
         </div>
       </div>
     </div>

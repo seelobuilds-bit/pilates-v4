@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
     const teacher = await db.teacher.findUnique({
       where: { id: teacherId },
       select: {
+        studioId: true,
         studio: {
           select: {
             timezone: true,
@@ -33,6 +34,9 @@ export async function GET(request: NextRequest) {
         },
       },
     })
+    if (!teacher) {
+      return NextResponse.json({ error: "Teacher not found" }, { status: 404 })
+    }
     const studioTimeZone = resolveStudioTimeZone({
       studioTimeZone: teacher?.studio.timezone,
       country: teacher?.studio.country,
@@ -58,7 +62,7 @@ export async function GET(request: NextRequest) {
 
     const classes = await db.classSession.findMany({
       where: {
-        teacherId,
+        studioId: teacher.studioId,
         startTime: {
           gte: weekRange.start,
           lte: weekRange.end
@@ -67,6 +71,12 @@ export async function GET(request: NextRequest) {
       include: {
         classType: true,
         location: true,
+        teacher: {
+          select: {
+            id: true,
+            user: { select: { firstName: true, lastName: true } },
+          },
+        },
         bookings: {
           where: {
             status: { in: OCCUPIED_BOOKING_STATUSES },
@@ -98,6 +108,7 @@ export async function GET(request: NextRequest) {
 
     const classesWithAlerts = classes.map((classSession) => ({
       ...classSession,
+      canManageClass: classSession.teacherId === teacherId,
       ...buildScheduleClientAlertCounts(classSession.bookings),
     }))
 
@@ -107,7 +118,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch schedule" }, { status: 500 })
   }
 }
-
 
 
 

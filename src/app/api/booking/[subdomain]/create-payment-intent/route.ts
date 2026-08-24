@@ -543,7 +543,7 @@ export async function POST(
       select: { id: true },
     })
 
-    if (existingBooking && (isMultiSessionCheckout || seatQuantity === 1)) {
+    if (existingBooking && !waitlistClaimId && (isMultiSessionCheckout || seatQuantity === 1)) {
       return NextResponse.json({ error: "You have already booked one of these classes" }, { status: 400 })
     }
 

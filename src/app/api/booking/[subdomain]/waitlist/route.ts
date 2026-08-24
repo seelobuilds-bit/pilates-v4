@@ -173,16 +173,6 @@ export async function POST(
         return { kind: "OUTSIDE_BOOKING_WINDOW" as const }
       }
 
-      const existingBooking = await tx.booking.findFirst({
-        where: {
-          clientId: decoded.clientId,
-          classSessionId: classSession.id,
-          status: { in: ["CONFIRMED", "PENDING"] },
-        },
-      })
-
-      if (existingBooking) return { kind: "ALREADY_BOOKED" as const }
-
       const { notified } = await processWaitlistQueue(tx, {
         classSessionId: classSession.id,
         studioId: studio.id,
@@ -283,9 +273,6 @@ export async function POST(
     }
     if (result.kind === "OUTSIDE_BOOKING_WINDOW") {
       return NextResponse.json({ error: "This class is outside the studio booking window" }, { status: 400 })
-    }
-    if (result.kind === "ALREADY_BOOKED") {
-      return NextResponse.json({ error: "You already have a booking for this class" }, { status: 400 })
     }
     if (result.kind === "ALREADY_WAITING") {
       return NextResponse.json(
