@@ -208,6 +208,12 @@ export async function POST(request: NextRequest) {
         ? metadataCreditsPurchased
         : 1
     const bookingType = paymentIntent.metadata?.bookingType || "single"
+    if (!["intro", "single", "recurring", "pack"].includes(bookingType)) {
+      return NextResponse.json(
+        { error: "Payment booking type is invalid" },
+        { status: 400 }
+      )
+    }
     const autoRenewRequested = paymentIntent.metadata?.autoRenew === "true"
     const offerLabel =
       paymentIntent.metadata?.offerLabel || (bookingType === "recurring" ? "Membership" : "Class pack")
@@ -607,6 +613,20 @@ export async function POST(request: NextRequest) {
         return { kind: "PAYMENT_ALREADY_CONSUMED" as const }
       }
 
+      if (bookingType === "intro") {
+        const previousBooking = await tx.booking.findFirst({
+          where: {
+            clientId,
+            studioId: studio.id,
+            status: { not: "CANCELLED" },
+          },
+          select: { id: true },
+        })
+        if (previousBooking) {
+          return reserveRollback("INTRO_INELIGIBLE")
+        }
+      }
+
       if (activeBookingCount >= classSession.capacity) {
         return reserveRollback("FULL")
       }
@@ -653,9 +673,14 @@ export async function POST(request: NextRequest) {
       })
 
       let creditGrantId: string | null = null
-      if (bookingType === "pack" || bookingType === "recurring") {
+      if (
+        bookingType === "pack" ||
+        bookingType === "recurring" ||
+        bookingType === "intro"
+      ) {
         const packExpiresAt =
-          bookingType === "pack" && packExpiresAfterDays
+          (bookingType === "pack" || bookingType === "intro") &&
+          packExpiresAfterDays
             ? new Date(Date.now() + packExpiresAfterDays * 24 * 60 * 60 * 1000)
             : null
         const grant = await grantClientCredits(tx, {

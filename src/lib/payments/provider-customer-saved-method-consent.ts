@@ -47,6 +47,7 @@ export function createProviderCustomerSavedMethodConsentEvidence(input: {
     | "web_embed"
     | "web_store"
     | "web_vault"
+    | "mobile_booking"
     | "membership_arrangement"
   now?: Date
   evidence: Prisma.InputJsonObject
@@ -79,6 +80,7 @@ export function parsePersistedCustomerSavedMethodConsent(value: unknown) {
       source !== "web_embed" &&
       source !== "web_store" &&
       source !== "web_vault" &&
+      source !== "mobile_booking" &&
       source !== "membership_arrangement") ||
     record.termsTextHash !== providerCustomerSavedMethodTermsHash() ||
     typeof record.termsUrl !== "string" ||

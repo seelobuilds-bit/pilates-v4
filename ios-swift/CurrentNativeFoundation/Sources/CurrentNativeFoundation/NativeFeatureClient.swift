@@ -6,7 +6,24 @@ public struct MobileScheduleResponse: Decodable, Sendable {
     public let from: String
     public let to: String
     public let mode: String?
+    public let creditSnapshot: MobileClientCreditSnapshot?
     public let items: [MobileScheduleItem]
+}
+
+public struct MobileClientCreditSnapshot: Decodable, Sendable {
+    public let status: String
+    public let totalUsableCredits: Int
+    public let locationScoped: Bool
+    public let locations: [MobileClientCreditLocation]
+    public let calculatedAt: String
+}
+
+public struct MobileClientCreditLocation: Decodable, Sendable, Identifiable {
+    public let locationId: String
+    public let locationName: String
+    public let usableCredits: Int
+
+    public var id: String { locationId }
 }
 
 public struct MobileScheduleItem: Decodable, Sendable, Identifiable {
@@ -21,6 +38,7 @@ public struct MobileScheduleItem: Decodable, Sendable, Identifiable {
     public let canCheckoutInApp: Bool?
     public let bookingActionLabel: String?
     public let bookingActionDescription: String?
+    public let bookingOptions: [MobileBookingOption]?
     public let startTime: String
     public let endTime: String
     public let capacity: Int
@@ -28,6 +46,20 @@ public struct MobileScheduleItem: Decodable, Sendable, Identifiable {
     public let classType: MobileScheduleClassType
     public let teacher: MobileScheduleTeacher
     public let location: MobileScheduleLocation
+}
+
+public struct MobileBookingOption: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let bookingType: String
+    public let offerId: String
+    public let label: String
+    public let description: String
+    public let price: Double
+    public let currency: String
+    public let credits: Int
+    public let recurring: Bool
+    public let autoRenewAvailable: Bool
+    public let isDefault: Bool
 }
 
 public struct MobileScheduleClassType: Decodable, Sendable {
@@ -209,15 +241,48 @@ public struct MobileBookingPaymentSheet: Decodable, Sendable, Identifiable {
     public let paymentIntentClientSecret: String
     public let paymentIntentId: String
     public let paymentId: String
-    public let customerId: String
-    public let customerEphemeralKeySecret: String
+    public let customerId: String?
+    public let customerEphemeralKeySecret: String?
+    public let customerSessionClientSecret: String?
     public let publishableKey: String
     public let merchantDisplayName: String
     public let connectedAccountId: String
     public let amount: Int
     public let currency: String
+    public let returnUrl: String?
+    public let checkoutId: String?
 
     public var id: String { paymentIntentId }
+
+    public init(
+        paymentIntentClientSecret: String,
+        paymentIntentId: String,
+        paymentId: String,
+        customerId: String?,
+        customerEphemeralKeySecret: String? = nil,
+        customerSessionClientSecret: String? = nil,
+        publishableKey: String,
+        merchantDisplayName: String,
+        connectedAccountId: String,
+        amount: Int,
+        currency: String,
+        returnUrl: String? = nil,
+        checkoutId: String? = nil
+    ) {
+        self.paymentIntentClientSecret = paymentIntentClientSecret
+        self.paymentIntentId = paymentIntentId
+        self.paymentId = paymentId
+        self.customerId = customerId
+        self.customerEphemeralKeySecret = customerEphemeralKeySecret
+        self.customerSessionClientSecret = customerSessionClientSecret
+        self.publishableKey = publishableKey
+        self.merchantDisplayName = merchantDisplayName
+        self.connectedAccountId = connectedAccountId
+        self.amount = amount
+        self.currency = currency
+        self.returnUrl = returnUrl
+        self.checkoutId = checkoutId
+    }
 }
 
 public struct MobileClientPlanCancelMutationResponse: Decodable, Sendable {
@@ -517,6 +582,7 @@ public struct MobileClassFlowPermissions: Decodable, Sendable {
 public struct MobileClientPlansResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
+    public let creditSnapshot: MobileClientCreditSnapshot?
     public let plans: [MobileClientPlan]
 }
 
@@ -1683,7 +1749,14 @@ public protocol NativeFeatureClientProtocol: Sendable {
         useCredit: Bool,
         futureMembershipPlanId: String?,
         paymentAttemptId: String,
-        requireProviderCheckout: Bool
+        requireProviderCheckout: Bool,
+        bookingType: String?,
+        offerId: String?,
+        packSize: Int?,
+        autoRenew: Bool,
+        savePaymentMethod: Bool,
+        recurringConsentAccepted: Bool,
+        nativeReturnUrl: String?
     ) async throws -> MobileBookingMutationResponse
     func confirmProviderCheckout(baseURL: URL, bearerToken: String, checkoutId: String) async throws -> MobileProviderCheckoutCompletion
     func confirmPaymentSheetBooking(baseURL: URL, bearerToken: String, paymentIntentId: String, paymentId: String) async throws -> MobileBookingMutationResponse
@@ -1840,7 +1913,14 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         useCredit: Bool,
         futureMembershipPlanId: String?,
         paymentAttemptId: String,
-        requireProviderCheckout: Bool
+        requireProviderCheckout: Bool,
+        bookingType: String? = nil,
+        offerId: String? = nil,
+        packSize: Int? = nil,
+        autoRenew: Bool = false,
+        savePaymentMethod: Bool = false,
+        recurringConsentAccepted: Bool = false,
+        nativeReturnUrl: String? = nil
     ) async throws -> MobileBookingMutationResponse {
         let url = baseURL.appending(path: "/api/mobile/schedule/book")
         let body = try JSONEncoder().encode(
@@ -1849,7 +1929,19 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
                 useCredit: useCredit,
                 futureMembershipPlanId: futureMembershipPlanId,
                 paymentAttemptId: paymentAttemptId,
-                requireProviderCheckout: requireProviderCheckout
+                requireProviderCheckout: requireProviderCheckout,
+                bookingType: bookingType,
+                offerId: offerId,
+                packSize: packSize,
+                autoRenew: autoRenew,
+                savePaymentMethod: savePaymentMethod,
+                customerSavedMethodConsent: savePaymentMethod
+                    ? .init(accepted: true, version: 1)
+                    : nil,
+                recurringConsent: recurringConsentAccepted
+                    ? .init(accepted: true, version: 1)
+                    : nil,
+                nativeReturnUrl: nativeReturnUrl
             )
         )
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
@@ -2067,10 +2159,23 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
     }
 
     private struct BookingCreatePayload: Encodable {
+        struct Consent: Encodable {
+            let accepted: Bool
+            let version: Int
+        }
+
         let classSessionId: String
         let useCredit: Bool
         let futureMembershipPlanId: String?
         let paymentAttemptId: String
         let requireProviderCheckout: Bool
+        let bookingType: String?
+        let offerId: String?
+        let packSize: Int?
+        let autoRenew: Bool
+        let savePaymentMethod: Bool
+        let customerSavedMethodConsent: Consent?
+        let recurringConsent: Consent?
+        let nativeReturnUrl: String?
     }
 }

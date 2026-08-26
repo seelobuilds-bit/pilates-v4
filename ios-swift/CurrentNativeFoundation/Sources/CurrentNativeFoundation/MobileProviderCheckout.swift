@@ -8,8 +8,16 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
 
     public struct Presentation: Decodable, Sendable {
         public let kind: String
-        public let url: String
+        public let url: String?
         public let expiresAt: String?
+        public let clientSecret: String?
+        public let customerId: String?
+        public let ephemeralKeySecret: String?
+        public let customerSessionClientSecret: String?
+        public let publishableKey: String?
+        public let stripeAccountId: String?
+        public let merchantDisplayName: String?
+        public let returnUrl: String?
     }
 
     public let version: Int
@@ -50,6 +58,44 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
             throw MobileCheckoutValidationError.unsupportedPresentation
         }
         return try validatedSecureCheckoutURL(presentation.url)
+    }
+
+    public func nativeStripePaymentSheet(paymentId: String?) throws -> MobileBookingPaymentSheet {
+        guard
+            version == 1,
+            provider == "STRIPE",
+            purpose == "BOOKING",
+            status == "REQUIRES_ACTION",
+            Self.isValidCheckoutID(checkoutId),
+            let presentation,
+            presentation.kind == "NATIVE_STRIPE",
+            let clientSecret = presentation.clientSecret,
+            !clientSecret.isEmpty,
+            let publishableKey = presentation.publishableKey,
+            !publishableKey.isEmpty,
+            let merchantDisplayName = presentation.merchantDisplayName,
+            !merchantDisplayName.isEmpty,
+            let amount,
+            let paymentId,
+            !paymentId.isEmpty
+        else {
+            throw MobileCheckoutValidationError.unsupportedPresentation
+        }
+        return MobileBookingPaymentSheet(
+            paymentIntentClientSecret: clientSecret,
+            paymentIntentId: checkoutId,
+            paymentId: paymentId,
+            customerId: presentation.customerId,
+            customerEphemeralKeySecret: presentation.ephemeralKeySecret,
+            customerSessionClientSecret: presentation.customerSessionClientSecret,
+            publishableKey: publishableKey,
+            merchantDisplayName: merchantDisplayName,
+            connectedAccountId: presentation.stripeAccountId ?? "",
+            amount: amount.minor,
+            currency: amount.currency,
+            returnUrl: presentation.returnUrl,
+            checkoutId: checkoutId
+        )
     }
 
     private static func isValidCheckoutID(_ value: String) -> Bool {

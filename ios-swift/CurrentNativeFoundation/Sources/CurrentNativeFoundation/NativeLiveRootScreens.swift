@@ -64,11 +64,30 @@ struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
 
         init(payload: MobileBookingPaymentSheet, onCompletion: @escaping (PaymentSheetResult) -> Void) {
             STPAPIClient.shared.publishableKey = payload.publishableKey
+            STPAPIClient.shared.stripeAccount = payload.connectedAccountId.isEmpty
+                ? nil
+                : payload.connectedAccountId
             var configuration = PaymentSheet.Configuration()
             configuration.merchantDisplayName = payload.merchantDisplayName
-            configuration.customer = .init(id: payload.customerId, ephemeralKeySecret: payload.customerEphemeralKeySecret)
+            if
+                let customerId = payload.customerId,
+                let customerSessionClientSecret = payload.customerSessionClientSecret
+            {
+                configuration.customer = .init(
+                    id: customerId,
+                    customerSessionClientSecret: customerSessionClientSecret
+                )
+            } else if
+                let customerId = payload.customerId,
+                let ephemeralKeySecret = payload.customerEphemeralKeySecret
+            {
+                configuration.customer = .init(
+                    id: customerId,
+                    ephemeralKeySecret: ephemeralKeySecret
+                )
+            }
             configuration.allowsDelayedPaymentMethods = false
-            configuration.returnURL = "reformedpilates://stripe-redirect"
+            configuration.returnURL = payload.returnUrl
             paymentSheet = PaymentSheet(
                 paymentIntentClientSecret: payload.paymentIntentClientSecret,
                 configuration: configuration
@@ -84,6 +103,160 @@ struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
     }
 }
 #endif
+
+private struct NativeBookingOptionsSheet: View {
+    let card: NativeBookingCard
+    let onConfirm: (MobileBookingOption, Bool, Bool, Bool) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedOptionID: String
+    @State private var autoRenew = false
+    @State private var savePaymentMethod = false
+    @State private var recurringConsentAccepted = false
+
+    init(
+        card: NativeBookingCard,
+        onConfirm: @escaping (MobileBookingOption, Bool, Bool, Bool) -> Void
+    ) {
+        self.card = card
+        self.onConfirm = onConfirm
+        let initial =
+            card.bookingOptions.first(where: \.isDefault) ??
+            card.bookingOptions.first
+        _selectedOptionID = State(initialValue: initial?.id ?? "")
+    }
+
+    private var selectedOption: MobileBookingOption? {
+        card.bookingOptions.first(where: { $0.id == selectedOptionID })
+    }
+
+    private var recurringPaymentRequested: Bool {
+        selectedOption?.recurring == true ||
+        (selectedOption?.autoRenewAvailable == true && autoRenew)
+    }
+
+    private var canConfirm: Bool {
+        selectedOption != nil &&
+        (!recurringPaymentRequested || recurringConsentAccepted)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(card.title)
+                            .font(.title2.weight(.semibold))
+                        Text("\(card.scheduleLabel) • \(card.locationName)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    VStack(spacing: 10) {
+                        ForEach(card.bookingOptions) { option in
+                            Button {
+                                selectedOptionID = option.id
+                                autoRenew = false
+                                recurringConsentAccepted = false
+                            } label: {
+                                HStack(alignment: .top, spacing: 12) {
+                                    Image(systemName: selectedOptionID == option.id ? "checkmark.circle.fill" : "circle")
+                                        .font(.title3)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack {
+                                            Text(option.label)
+                                                .font(.headline)
+                                            Spacer()
+                                            Text(Self.priceLabel(option))
+                                                .font(.headline)
+                                        }
+                                        Text(option.description)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                            .multilineTextAlignment(.leading)
+                                        Text(Self.creditLabel(option))
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .padding(14)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 16)
+                                        .fill(selectedOptionID == option.id ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.08))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    if selectedOption?.autoRenewAvailable == true {
+                        Toggle("Automatically refill this pack", isOn: $autoRenew)
+                            .font(.subheadline.weight(.semibold))
+                    }
+
+                    if recurringPaymentRequested {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Toggle("I accept recurring payment authorisation", isOn: $recurringConsentAccepted)
+                                .font(.subheadline.weight(.semibold))
+                            Text("I authorise this studio to save my payment method and charge it automatically for future membership or auto-renewal payments until I cancel. Cancelling stops future charges and does not reverse a completed billing period.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Toggle("Save this card for faster booking", isOn: $savePaymentMethod)
+                                .font(.subheadline.weight(.semibold))
+                            Text("You will still choose and confirm the saved card at checkout. This does not authorise automatic membership or unattended charges.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle("Choose booking option")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Continue") {
+                        guard let selectedOption else { return }
+                        onConfirm(
+                            selectedOption,
+                            selectedOption.autoRenewAvailable && autoRenew,
+                            !recurringPaymentRequested && savePaymentMethod,
+                            recurringPaymentRequested && recurringConsentAccepted
+                        )
+                        dismiss()
+                    }
+                    .disabled(!canConfirm)
+                }
+            }
+        }
+    }
+
+    private static func priceLabel(_ option: MobileBookingOption) -> String {
+        option.price.formatted(
+            .currency(code: option.currency.uppercased())
+                .presentation(.narrow)
+        )
+    }
+
+    private static func creditLabel(_ option: MobileBookingOption) -> String {
+        if option.recurring {
+            return "\(option.credits) credit\(option.credits == 1 ? "" : "s") each billing period"
+        }
+        return "\(option.credits) credit\(option.credits == 1 ? "" : "s") included"
+    }
+}
 
 struct OwnerScheduleLiveScreen: View {
     let context: NativeAuthenticatedContext
@@ -479,6 +652,7 @@ struct ClientBookingsLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: ClientBookingsStore
     @State private var selectedDate = Date()
+    @State private var selectedBookingCard: NativeBookingCard?
     @State private var paymentSheetPayload: MobileBookingPaymentSheet?
 #if os(iOS)
     @State private var secureCheckoutSheet: NativeSecureCheckoutSheet?
@@ -508,45 +682,35 @@ struct ClientBookingsLiveScreen: View {
                         await store.load(availableDate: date)
                     },
                     onBookingAction: { card in
-                        Task {
-                            switch card.actionKind {
-                            case .book:
-                                _ = await store.book(
-                                    classSessionId: card.id,
-                                    useCredit: card.useCredit,
-                                    futureMembershipPlanId: card.futureMembershipPlanId,
-                                    requireProviderCheckout: card.requireProviderCheckout,
-                                    availableDate: selectedDate
-                                )
-                                if let pendingPaymentSheet = store.pendingPaymentSheet {
-                                    paymentSheetPayload = pendingPaymentSheet
-                                }
-#if os(iOS)
-                                if
-                                    let providerCheckout = store.pendingProviderCheckout,
-                                    let hostedURL = try? providerCheckout.validatedHostedURLForBooking()
-                                {
-                                    providerCheckoutClassSessionID = card.id
-                                    secureCheckoutSheet = NativeSecureCheckoutSheet(
-                                        id: "provider-\(providerCheckout.checkoutId)",
-                                        url: hostedURL
-                                    )
-                                } else if let webCheckoutURL = store.pendingWebCheckoutURL {
-                                    providerCheckoutClassSessionID = nil
-                                    secureCheckoutSheet = NativeSecureCheckoutSheet(
-                                        id: "web-\(card.id)",
-                                        url: webCheckoutURL
-                                    )
-                                }
-#endif
-                            case .cancel:
-                                _ = await store.cancel(bookingId: card.id)
-                            case .none:
-                                break
+                        switch card.actionKind {
+                        case .book:
+                            if !card.useCredit && !card.bookingOptions.isEmpty {
+                                selectedBookingCard = card
+                            } else {
+                                Task { await startBooking(card: card) }
                             }
+                        case .cancel:
+                            Task {
+                                _ = await store.cancel(bookingId: card.id)
+                            }
+                        case .none:
+                            break
                         }
                     }
                 )
+            }
+        }
+        .sheet(item: $selectedBookingCard) { card in
+            NativeBookingOptionsSheet(card: card) { option, autoRenew, savePaymentMethod, recurringConsentAccepted in
+                Task {
+                    await startBooking(
+                        card: card,
+                        option: option,
+                        autoRenew: autoRenew,
+                        savePaymentMethod: savePaymentMethod,
+                        recurringConsentAccepted: recurringConsentAccepted
+                    )
+                }
             }
         }
 #if os(iOS)
@@ -577,11 +741,24 @@ struct ClientBookingsLiveScreen: View {
                 Task { @MainActor in
                     switch result {
                     case .completed:
-                        _ = await store.confirmPaymentSheet(
-                            paymentIntentId: payload.paymentIntentId,
-                            paymentId: payload.paymentId,
-                            availableDate: selectedDate
-                        )
+                        if payload.checkoutId != nil {
+                            if let classSessionID = store.pendingPaymentSheetClassSessionID {
+                                _ = await store.confirmProviderCheckout(
+                                    classSessionId: classSessionID,
+                                    availableDate: selectedDate
+                                )
+                            } else {
+                                store.setPaymentError(
+                                    "Payment completed, but the class could not be identified safely. Please reopen the schedule before trying again."
+                                )
+                            }
+                        } else {
+                            _ = await store.confirmPaymentSheet(
+                                paymentIntentId: payload.paymentIntentId,
+                                paymentId: payload.paymentId,
+                                availableDate: selectedDate
+                            )
+                        }
                     case .canceled:
                         store.clearPendingPaymentSheet()
                     case .failed(let error):
@@ -595,6 +772,48 @@ struct ClientBookingsLiveScreen: View {
         }
 #endif
         .task { if store.snapshot == nil { await store.load(availableDate: selectedDate) } }
+    }
+
+    @MainActor
+    private func startBooking(
+        card: NativeBookingCard,
+        option: MobileBookingOption? = nil,
+        autoRenew: Bool = false,
+        savePaymentMethod: Bool = false,
+        recurringConsentAccepted: Bool = false
+    ) async {
+        _ = await store.book(
+            classSessionId: card.id,
+            useCredit: card.useCredit,
+            futureMembershipPlanId: card.futureMembershipPlanId,
+            requireProviderCheckout: card.requireProviderCheckout,
+            bookingOption: option,
+            autoRenew: autoRenew,
+            savePaymentMethod: savePaymentMethod,
+            recurringConsentAccepted: recurringConsentAccepted,
+            availableDate: selectedDate
+        )
+        if let pendingPaymentSheet = store.pendingPaymentSheet {
+            paymentSheetPayload = pendingPaymentSheet
+        }
+#if os(iOS)
+        if
+            let providerCheckout = store.pendingProviderCheckout,
+            let hostedURL = try? providerCheckout.validatedHostedURLForBooking()
+        {
+            providerCheckoutClassSessionID = card.id
+            secureCheckoutSheet = NativeSecureCheckoutSheet(
+                id: "provider-\(providerCheckout.checkoutId)",
+                url: hostedURL
+            )
+        } else if let webCheckoutURL = store.pendingWebCheckoutURL {
+            providerCheckoutClassSessionID = nil
+            secureCheckoutSheet = NativeSecureCheckoutSheet(
+                id: "web-\(card.id)",
+                url: webCheckoutURL
+            )
+        }
+#endif
     }
 }
 

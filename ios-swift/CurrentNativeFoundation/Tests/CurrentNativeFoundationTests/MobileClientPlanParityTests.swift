@@ -16,6 +16,13 @@ final class MobileClientPlanParityTests: XCTestCase {
                     "primaryColor": "#7E8B6A",
                     "currency": "EUR"
                   },
+                  "creditSnapshot": {
+                    "status": "AVAILABLE",
+                    "totalUsableCredits": 7,
+                    "locationScoped": false,
+                    "locations": [],
+                    "calculatedAt": "2026-08-10T00:00:00.000Z"
+                  },
                   "plans": [
                     {
                       "id": "membership-current",
@@ -84,7 +91,7 @@ final class MobileClientPlanParityTests: XCTestCase {
         XCTAssertEqual(response.plans[0].currentIntervalBonusCredits, 1)
 
         let snapshot = NativeLiveMapper.clientPlans(from: response)
-        XCTAssertEqual(snapshot.creditSummary, "4 credits remaining across active plans")
+        XCTAssertEqual(snapshot.creditSummary, "7 credits available")
         XCTAssertEqual(snapshot.statusSummary, "2 active plans • 1 payment issue")
         XCTAssertEqual(snapshot.plans[0].scheduleLabel, "Renews every month")
         XCTAssertEqual(snapshot.plans[0].teacherName, "4 of 5 credits remaining")
@@ -95,6 +102,45 @@ final class MobileClientPlanParityTests: XCTestCase {
             snapshot.plans[1].bookingActionDescription,
             "The saved payment method needs attention."
         )
+    }
+
+    func testCreditsRemainVisibleWithoutAnActiveMembership() throws {
+        let response = try JSONDecoder().decode(
+            MobileClientPlansResponse.self,
+            from: Data(
+                """
+                {
+                  "role": "CLIENT",
+                  "studio": {
+                    "id": "studio",
+                    "name": "Reformed Pilates",
+                    "subdomain": "reformed",
+                    "primaryColor": "#111111",
+                    "currency": "EUR"
+                  },
+                  "creditSnapshot": {
+                    "status": "AVAILABLE",
+                    "totalUsableCredits": 3,
+                    "locationScoped": true,
+                    "locations": [
+                      { "locationId": "donegal", "locationName": "Donegal", "usableCredits": 3 },
+                      { "locationId": "enniskillen", "locationName": "Enniskillen", "usableCredits": 0 }
+                    ],
+                    "calculatedAt": "2026-08-10T00:00:00.000Z"
+                  },
+                  "plans": []
+                }
+                """.utf8
+            )
+        )
+
+        let snapshot = NativeLiveMapper.clientPlans(from: response)
+        XCTAssertEqual(
+            snapshot.creditSummary,
+            "3 credits available • Donegal: 3 • Enniskillen: 0"
+        )
+        XCTAssertEqual(snapshot.statusSummary, "0 active plans")
+        XCTAssertTrue(snapshot.plans.isEmpty)
     }
 
     func testOlderPlanPayloadStillDecodesWithoutProjectionFields() throws {

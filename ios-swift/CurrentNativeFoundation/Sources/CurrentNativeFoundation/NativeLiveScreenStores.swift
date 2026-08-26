@@ -417,7 +417,7 @@ public final class ClientBookingsStore: ObservableObject {
     private let attemptStore: MobileBookingAttemptStoring
     private let providerPollAttempts: Int
     private let providerPollDelay: @Sendable () async -> Void
-    private var pendingPaymentSheetClassSessionID: String?
+    public private(set) var pendingPaymentSheetClassSessionID: String?
 
     public init(
         baseURL: URL,
@@ -462,6 +462,10 @@ public final class ClientBookingsStore: ObservableObject {
         useCredit: Bool,
         futureMembershipPlanId: String?,
         requireProviderCheckout: Bool = false,
+        bookingOption: MobileBookingOption? = nil,
+        autoRenew: Bool = false,
+        savePaymentMethod: Bool = false,
+        recurringConsentAccepted: Bool = false,
         availableDate: Date = Date()
     ) async -> Bool {
         mutatingCardId = classSessionId
@@ -479,7 +483,15 @@ public final class ClientBookingsStore: ObservableObject {
                 useCredit: useCredit,
                 futureMembershipPlanId: useCredit ? futureMembershipPlanId : nil,
                 paymentAttemptId: paymentAttemptID,
-                requireProviderCheckout: requireProviderCheckout
+                requireProviderCheckout: requireProviderCheckout,
+                bookingType: useCredit ? "single" : bookingOption?.bookingType,
+                offerId: useCredit ? nil : bookingOption?.offerId,
+                packSize: useCredit ? nil : bookingOption?.credits,
+                autoRenew: !useCredit && autoRenew,
+                savePaymentMethod: !useCredit && savePaymentMethod,
+                recurringConsentAccepted:
+                    !useCredit && recurringConsentAccepted,
+                nativeReturnUrl: Self.nativeStripeReturnURL()
             )
             if response.requiresWebCheckout == true {
                 let checkoutURL = try validatedSecureCheckoutURL(response.checkoutUrl)
@@ -505,8 +517,15 @@ public final class ClientBookingsStore: ObservableObject {
                         response.message ?? "Payment needs review. Do not try to pay again until the studio confirms it."
                     )
                 case "REQUIRES_ACTION":
-                    _ = try checkout.validatedHostedURLForBooking()
                     pendingProviderCheckout = checkout
+                    if checkout.presentation?.kind == "NATIVE_STRIPE" {
+                        pendingPaymentSheet = try checkout.nativeStripePaymentSheet(
+                            paymentId: response.paymentId
+                        )
+                        pendingPaymentSheetClassSessionID = classSessionId
+                    } else {
+                        _ = try checkout.validatedHostedURLForBooking()
+                    }
                     errorMessage = nil
                     return false
                 case "PROCESSING", "SUCCEEDED":
@@ -541,6 +560,21 @@ public final class ClientBookingsStore: ObservableObject {
         }
     }
 
+    private static func nativeStripeReturnURL(bundle: Bundle = .main) -> String? {
+        guard
+            let urlTypes = bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        else { return nil }
+        for urlType in urlTypes {
+            guard let schemes = urlType["CFBundleURLSchemes"] as? [String] else { continue }
+            if let scheme = schemes.first(where: {
+                $0.range(of: "^[a-z][a-z0-9+.-]*$", options: [.regularExpression, .caseInsensitive]) != nil
+            }) {
+                return "\(scheme)://stripe-redirect"
+            }
+        }
+        return nil
+    }
+
     public func confirmPaymentSheet(paymentIntentId: String, paymentId: String, availableDate: Date = Date()) async -> Bool {
         let classSessionID = pendingPaymentSheetClassSessionID
         do {
@@ -565,6 +599,9 @@ public final class ClientBookingsStore: ObservableObject {
     }
 
     public func clearPendingPaymentSheet() {
+        if pendingPaymentSheet?.checkoutId != nil {
+            pendingProviderCheckout = nil
+        }
         pendingPaymentSheet = nil
         pendingPaymentSheetClassSessionID = nil
     }
@@ -593,6 +630,8 @@ public final class ClientBookingsStore: ObservableObject {
                 case "SUCCEEDED" where completion.success:
                     attemptStore.clearAttemptID(for: classSessionId)
                     pendingProviderCheckout = nil
+                    pendingPaymentSheet = nil
+                    pendingPaymentSheetClassSessionID = nil
                     errorMessage = nil
                     await load(availableDate: availableDate)
                     return true
@@ -1389,11 +1428,12 @@ enum NativeLiveMapper {
                 useCredit: useCredit,
                 futureMembershipPlanId: useCredit ? $0.futureMembershipPlanId : nil,
                 requireProviderCheckout: !useCredit && $0.canCheckoutInApp == true,
+                bookingOptions: $0.bookingOptions ?? [],
                 actionKind: .book
             )
         }
         return ClientBookingsSnapshot(
-            creditSummary: upcoming.studio.currency.map { _ in "Bookings ready to manage" } ?? "Bookings ready to manage",
+            creditSummary: clientCreditSummary(upcoming.creditSnapshot ?? available.creditSnapshot),
             upcoming: Array(upcomingCards),
             bookNext: Array(availableCards)
         )
@@ -1468,12 +1508,24 @@ enum NativeLiveMapper {
             ? "\(activeCount) active plan\(activeCount == 1 ? "" : "s") • \(billingIssueCount) payment issue\(billingIssueCount == 1 ? "" : "s")"
             : "\(activeCount) active plan\(activeCount == 1 ? "" : "s")"
         return PlansSnapshot(
-            creditSummary: knownRemainingCredits.isEmpty
-                ? "Credit balances appear with each active plan"
-                : "\(knownRemainingCredits.reduce(0, +)) credits remaining across active plans",
+            creditSummary: response.creditSnapshot.map(clientCreditSummary) ?? (knownRemainingCredits.isEmpty
+                ? "0 credits available"
+                : "\(knownRemainingCredits.reduce(0, +)) credits remaining across active plans"),
             statusSummary: statusSummary,
             plans: plans
         )
+    }
+
+    private static func clientCreditSummary(_ snapshot: MobileClientCreditSnapshot?) -> String {
+        guard let snapshot else { return "Credit balance unavailable" }
+        let total = snapshot.totalUsableCredits
+        let totalLabel = "\(total) credit\(total == 1 ? "" : "s") available"
+        guard snapshot.locationScoped, !snapshot.locations.isEmpty else { return totalLabel }
+
+        let locationLabels = snapshot.locations.map { location in
+            "\(location.locationName): \(location.usableCredits)"
+        }
+        return ([totalLabel] + locationLabels).joined(separator: " • ")
     }
 
     static func clientVault(from response: MobileClientVaultResponse) -> VaultSnapshot {

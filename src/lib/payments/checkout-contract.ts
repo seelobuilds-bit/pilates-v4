@@ -69,11 +69,12 @@ export type CheckoutPresentation =
       clientSecret: string
       customerId: string | null
       ephemeralKeySecret: string | null
+      customerSessionClientSecret?: string | null
       publishableKey: string
       stripeAccountId: string | null
       merchantDisplayName: string
       returnUrl: string
-      fallback: HostedRedirectPresentation
+      fallback: HostedRedirectPresentation | null
     }
 
 export type CheckoutEnvelope = {

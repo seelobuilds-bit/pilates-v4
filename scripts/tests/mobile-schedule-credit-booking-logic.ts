@@ -16,6 +16,11 @@ function run() {
   assert.match(scheduleRoute, /Pay by card/)
   assert.match(scheduleRoute, /No class credits available\. Continue to payment to book/)
   assert.match(scheduleRoute, /getClientCreditSummary/)
+  assert.match(scheduleRoute, /createClientCreditSnapshot/)
+  assert.match(scheduleRoute, /creditSnapshot:/)
+  assert.match(scheduleRoute, /mobileBookingOptions/)
+  assert.match(scheduleRoute, /applyClientBookingEligibility/)
+  assert.match(scheduleRoute, /bookingType === "intro"/)
   assert.match(scheduleRoute, /creditByLocation/)
   assert.match(scheduleRoute, /status: \{ in: \["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"\] \}/)
   assert.match(
@@ -28,6 +33,10 @@ function run() {
   assert.match(scheduleBookRoute, /requireCustomerCardOnFilePaymentMethod/)
   assert.match(scheduleBookRoute, /collectionMethod: "CARD_ON_FILE"/)
   assert.match(scheduleBookRoute, /createMobilePaymentSheet/)
+  assert.match(scheduleBookRoute, /presentPaymentSheet \|\| selection\.bookingType === "intro"/)
+  assert.match(scheduleBookRoute, /recurringPaymentRequested && savePaymentMethod/)
+  assert.match(scheduleBookRoute, /providerCustomerSavedMethodTermsHash/)
+  assert.match(scheduleBookRoute, /providerRecurringConsentTermsHash/)
   assert.match(scheduleBookRoute, /requiresPaymentSheet: true/)
   assert.match(scheduleBookRoute, /resolveStripePaymentRoute\(studio, \{[\s\S]*locationId: classSession\.locationId/)
   assert.doesNotMatch(scheduleBookRoute, /Paid classes must be booked on web checkout for now/)
@@ -108,6 +117,8 @@ function run() {
   assert.match(nativeClient, /futureMembershipPlanId: String\?/)
   assert.match(nativeClient, /bookingActionLabel: String\?/)
   assert.match(nativeClient, /bookingActionDescription: String\?/)
+  assert.match(nativeClient, /creditSnapshot: MobileClientCreditSnapshot\?/)
+  assert.match(nativeClient, /bookingOptions: \[MobileBookingOption\]\?/)
   assert.match(
     nativeClient,
     /func bookClass\([\s\S]*classSessionId: String,[\s\S]*useCredit: Bool,[\s\S]*futureMembershipPlanId: String\?,[\s\S]*paymentAttemptId: String,[\s\S]*requireProviderCheckout: Bool[\s\S]*?\) async throws -> MobileBookingMutationResponse/,
@@ -124,6 +135,8 @@ function run() {
   assert.match(nativeBookingsStore, /useCredit: useCredit,[\s\S]*futureMembershipPlanId: useCredit \? futureMembershipPlanId : nil/)
   assert.match(nativeBookingsStore, /paymentAttemptId: paymentAttemptID/)
   assert.match(nativeBookingsStore, /requireProviderCheckout: requireProviderCheckout/)
+  assert.match(nativeBookingsStore, /clientCreditSummary\(upcoming\.creditSnapshot \?\? available\.creditSnapshot\)/)
+  assert.match(nativeBookingsStore, /bookingOptions: \$0\.bookingOptions \?\? \[\]/)
 
   const nativeBookingModels = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeScheduleModels.swift")
   assert.match(nativeBookingModels, /bookingActionDescription: String\?/)
@@ -139,6 +152,8 @@ function run() {
   assert.match(nativeBookingsScreen, /useCredit: card\.useCredit/)
   assert.match(nativeBookingsScreen, /futureMembershipPlanId: card\.futureMembershipPlanId/)
   assert.match(nativeBookingsScreen, /requireProviderCheckout: card\.requireProviderCheckout/)
+  assert.match(nativeBookingsScreen, /NativeBookingOptionsSheet/)
+  assert.match(nativeBookingsScreen, /Save this card for faster booking/)
 
   const nativeRootScreens = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeRootScreens.swift")
   assert.match(nativeRootScreens, /card\.bookingActionDescription/)

@@ -3,6 +3,8 @@ import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { resolveMembershipCreditProjection } from "@/app/api/booking/[subdomain]/my-subscriptions/membership-credit-projection"
+import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import { createClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 
 export async function GET(request: NextRequest) {
   try {
@@ -15,16 +17,14 @@ export async function GET(request: NextRequest) {
     const clientId = decoded.clientId || decoded.sub
 
     const now = new Date()
-    const planRows = await db.clientBookingPlan.findMany({
-      where: {
-        studioId: auth.studio.id,
-        clientId,
-      },
-      orderBy: [
-        { status: "asc" },
-        { updatedAt: "desc" },
-      ],
-      select: {
+    const [planRows, clientCredits] = await Promise.all([
+      db.clientBookingPlan.findMany({
+        where: {
+          studioId: auth.studio.id,
+          clientId,
+        },
+        orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
+        select: {
         id: true,
         kind: true,
         status: true,
@@ -79,8 +79,14 @@ export async function GET(request: NextRequest) {
             },
           },
         },
-      },
-    })
+        },
+      }),
+      getClientCreditSummary(db, {
+        studio: auth.studio,
+        studioId: auth.studio.id,
+        clientId,
+      }),
+    ])
     const plans = planRows.map(({ creditGrants, ...plan }) => {
       const membershipCreditProjection =
         plan.kind === "MEMBERSHIP"
@@ -106,6 +112,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       role: "CLIENT",
       studio: toMobileStudioSummary(auth.studio),
+      creditSnapshot: createClientCreditSnapshot(clientCredits),
       plans,
     })
   } catch (error) {

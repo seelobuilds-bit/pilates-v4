@@ -495,20 +495,38 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
       ? await client.customerSessions.create({
           customer: request.customerId,
           components: {
-            payment_element: {
-              enabled: true,
-              features: {
-                payment_method_redisplay: "enabled",
-                payment_method_redisplay_limit: 10,
-                payment_method_allow_redisplay_filters: [
-                  "always",
-                  "limited",
-                  "unspecified",
-                ],
-                payment_method_remove: "disabled",
-                payment_method_save: "disabled",
-              },
-            },
+            ...(kind === "NATIVE_SDK"
+              ? {
+                  mobile_payment_element: {
+                    enabled: true,
+                    features: {
+                      payment_method_redisplay: "enabled" as const,
+                      payment_method_allow_redisplay_filters: [
+                        "always" as const,
+                        "limited" as const,
+                        "unspecified" as const,
+                      ],
+                      payment_method_remove: "disabled" as const,
+                      payment_method_save: "disabled" as const,
+                    },
+                  },
+                }
+              : {
+                  payment_element: {
+                    enabled: true,
+                    features: {
+                      payment_method_redisplay: "enabled" as const,
+                      payment_method_redisplay_limit: 10,
+                      payment_method_allow_redisplay_filters: [
+                        "always" as const,
+                        "limited" as const,
+                        "unspecified" as const,
+                      ],
+                      payment_method_remove: "disabled" as const,
+                      payment_method_save: "disabled" as const,
+                    },
+                  },
+                }),
           },
         })
       : null

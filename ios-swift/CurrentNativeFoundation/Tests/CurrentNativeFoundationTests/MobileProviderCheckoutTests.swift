@@ -41,6 +41,47 @@ final class MobileProviderCheckoutTests: XCTestCase {
         }
     }
 
+    func testNativeStripeEnvelopeBuildsAnInAppPaymentSheet() throws {
+        let checkout = try JSONDecoder().decode(
+            MobileProviderCheckoutEnvelope.self,
+            from: Data(
+                """
+                {
+                  "version": 1,
+                  "checkoutId": "checkout_native_123",
+                  "provider": "STRIPE",
+                  "purpose": "BOOKING",
+                  "status": "REQUIRES_ACTION",
+                  "amount": { "minor": 6000, "currency": "GBP" },
+                  "presentation": {
+                    "kind": "NATIVE_STRIPE",
+                    "clientSecret": "pi_native_secret_123",
+                    "customerId": "cus_123",
+                    "ephemeralKeySecret": null,
+                    "customerSessionClientSecret": "cuss_123_secret_456",
+                    "publishableKey": "pk_test_123",
+                    "stripeAccountId": null,
+                    "merchantDisplayName": "Reformed Pilates",
+                    "returnUrl": "reformedpilates://stripe-redirect",
+                    "fallback": null
+                  },
+                  "statusUrl": "https://api.example.test/status",
+                  "completeUrl": "https://api.example.test/complete",
+                  "cancelUrl": null
+                }
+                """.utf8
+            )
+        )
+
+        let sheet = try checkout.nativeStripePaymentSheet(paymentId: "payment_123")
+        XCTAssertEqual(sheet.checkoutId, "checkout_native_123")
+        XCTAssertEqual(sheet.customerId, "cus_123")
+        XCTAssertEqual(sheet.customerSessionClientSecret, "cuss_123_secret_456")
+        XCTAssertEqual(sheet.returnUrl, "reformedpilates://stripe-redirect")
+        XCTAssertEqual(sheet.amount, 6000)
+        XCTAssertEqual(sheet.currency, "GBP")
+    }
+
     @MainActor
     func testAttemptStoreKeepsOneAttemptUntilExplicitlyCleared() {
         let (defaults, suiteName) = isolatedDefaults()
@@ -98,11 +139,29 @@ final class MobileProviderCheckoutTests: XCTestCase {
             useCredit: false,
             futureMembershipPlanId: nil,
             paymentAttemptId: "mobile_stable_attempt_123",
-            requireProviderCheckout: true
+            requireProviderCheckout: true,
+            bookingType: "pack",
+            offerId: "pack-four",
+            packSize: 4,
+            autoRenew: true,
+            recurringConsentAccepted: true,
+            nativeReturnUrl: "riverflowpilates://stripe-redirect"
         )
         XCTAssertEqual(result.checkout?.provider, "MOLLIE")
         XCTAssertEqual(capturedBookingBody?["paymentAttemptId"] as? String, "mobile_stable_attempt_123")
         XCTAssertEqual(capturedBookingBody?["requireProviderCheckout"] as? Bool, true)
+        XCTAssertEqual(capturedBookingBody?["bookingType"] as? String, "pack")
+        XCTAssertEqual(capturedBookingBody?["offerId"] as? String, "pack-four")
+        XCTAssertEqual(capturedBookingBody?["packSize"] as? Int, 4)
+        XCTAssertEqual(capturedBookingBody?["autoRenew"] as? Bool, true)
+        XCTAssertEqual(
+            capturedBookingBody?["nativeReturnUrl"] as? String,
+            "riverflowpilates://stripe-redirect"
+        )
+        let recurringConsent = capturedBookingBody?["recurringConsent"] as? [String: Any]
+        XCTAssertEqual(recurringConsent?["accepted"] as? Bool, true)
+        XCTAssertEqual(recurringConsent?["version"] as? Int, 1)
+        XCTAssertNil(capturedBookingBody?["customerSavedMethodConsent"])
 
         let completion = try await client.confirmProviderCheckout(
             baseURL: URL(string: "https://api.example.test")!,
