@@ -502,19 +502,13 @@ export async function GET(request: NextRequest) {
         id: string
         bookingOption: ReturnType<typeof mobileBookingOptions>[number]
         location: { id: string; name: string }
+        classType: { id: string; name: string; price: number }
         requiresProviderCheckout: boolean
         classTypeNames: Set<string>
         sessions: Array<ReturnType<typeof mapSession>>
       }
       const catalogEntries = new Map<string, CatalogEntry>()
       for (const session of catalogSessions) {
-        if (
-          session.bookings.length > 0 ||
-          session._count.bookings >= session.capacity
-        ) {
-          continue
-        }
-
         const options = mobileBookingOptions({
           studioConfig: appConfig?.bookingFlowConfig,
           classSession: session,
@@ -538,6 +532,13 @@ export async function GET(request: NextRequest) {
           const existing = catalogEntries.get(key)
           if (existing) {
             existing.classTypeNames.add(session.classType.name)
+            if (session.classType.id.localeCompare(existing.classType.id) < 0) {
+              existing.classType = {
+                id: session.classType.id,
+                name: session.classType.name,
+                price: session.classType.price,
+              }
+            }
             if (existing.sessions.length < 12) {
               existing.sessions.push(mapSession(session))
             }
@@ -548,6 +549,11 @@ export async function GET(request: NextRequest) {
             id: `offer-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`,
             bookingOption: option,
             location: session.location,
+            classType: {
+              id: session.classType.id,
+              name: session.classType.name,
+              price: session.classType.price,
+            },
             requiresProviderCheckout: providerCheckoutLocations.has(
               session.location.id
             ),
@@ -577,6 +583,7 @@ export async function GET(request: NextRequest) {
           id: entry.id,
           bookingOption: entry.bookingOption,
           location: entry.location,
+          classType: entry.classType,
           requiresProviderCheckout: entry.requiresProviderCheckout,
           classTypeNames: Array.from(entry.classTypeNames).sort(),
           sessions: entry.sessions,

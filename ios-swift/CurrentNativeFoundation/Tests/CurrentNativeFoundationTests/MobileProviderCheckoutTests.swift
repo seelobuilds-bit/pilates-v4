@@ -172,6 +172,75 @@ final class MobileProviderCheckoutTests: XCTestCase {
         XCTAssertEqual(capturedConfirmationBody?["checkoutId"] as? String, "checkout_123")
     }
 
+    func testFeatureClientPurchasesCreditsWithoutSelectingOrBookingAClass() async throws {
+        var capturedBody: [String: Any]?
+        StubURLProtocol.requestHandler = { request in
+            XCTAssertEqual(
+                request.url?.path,
+                "/api/booking/reformed/create-credit-purchase-intent"
+            )
+            capturedBody = try JSONSerialization.jsonObject(
+                with: Self.bodyData(for: request)
+            ) as? [String: Any]
+            return Self.response(
+                for: request,
+                json: """
+                {
+                  "checkout": \(Self.checkoutJSON(
+                    provider: "MOLLIE",
+                    status: "REQUIRES_ACTION",
+                    url: "https://pay.example.test/credits",
+                    purpose: "CREDIT_PURCHASE"
+                  )),
+                  "paymentId": "payment_credits_123",
+                  "amount": 7500,
+                  "currency": "GBP",
+                  "creditsPurchased": 5
+                }
+                """
+            )
+        }
+
+        let response = try await makeClient().purchaseCredits(
+            baseURL: URL(string: "https://api.example.test")!,
+            bearerToken: "token",
+            studioSubdomain: "reformed",
+            locationId: "donegal",
+            classTypeId: "reformer",
+            option: .init(
+                id: "pack:five-pack",
+                bookingType: "pack",
+                offerId: "five-pack",
+                label: "Five class pack",
+                description: "Five flexible credits",
+                price: 75,
+                currency: "GBP",
+                credits: 5,
+                recurring: false,
+                autoRenewAvailable: true,
+                isDefault: false
+            ),
+            purchaseAttemptId: "mobile_credit_attempt_123",
+            autoRenew: true,
+            savePaymentMethod: false,
+            recurringConsentAccepted: true
+        )
+
+        XCTAssertEqual(
+            try response.checkout?.validatedHostedURLForCreditPurchase()?.absoluteString,
+            "https://pay.example.test/credits"
+        )
+        XCTAssertEqual(capturedBody?["locationId"] as? String, "donegal")
+        XCTAssertEqual(capturedBody?["classTypeId"] as? String, "reformer")
+        XCTAssertEqual(capturedBody?["bookingType"] as? String, "pack")
+        XCTAssertEqual(capturedBody?["offerId"] as? String, "five-pack")
+        XCTAssertEqual(capturedBody?["purchaseAttemptId"] as? String, "mobile_credit_attempt_123")
+        XCTAssertNil(capturedBody?["classSessionId"])
+        XCTAssertEqual(capturedBody?["autoRenew"] as? Bool, true)
+        let consent = capturedBody?["recurringConsent"] as? [String: Any]
+        XCTAssertEqual(consent?["accepted"] as? Bool, true)
+    }
+
     @MainActor
     func testManualReviewRetainsAttemptAndDoesNotReportBookingSuccess() async {
         let (defaults, suiteName) = isolatedDefaults()
@@ -429,13 +498,18 @@ final class MobileProviderCheckoutTests: XCTestCase {
         return data
     }
 
-    private static func checkoutJSON(provider: String, status: String, url: String) -> String {
+    private static func checkoutJSON(
+        provider: String,
+        status: String,
+        url: String,
+        purpose: String = "BOOKING"
+    ) -> String {
         """
         {
           "version": 1,
           "checkoutId": "checkout_123",
           "provider": "\(provider)",
-          "purpose": "BOOKING",
+          "purpose": "\(purpose)",
           "status": "\(status)",
           "amount": { "minor": 1800, "currency": "EUR" },
           "presentation": {

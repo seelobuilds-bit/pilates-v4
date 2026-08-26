@@ -1324,11 +1324,9 @@ export default function BookingPage() {
       locationId: locationOverride.id,
       locationName: locationOverride.name,
     })
-    const selectedMode =
-      flow.defaultSelection.mode !== "recurring" &&
-      flow.enabledModes.includes(flow.defaultSelection.mode)
-        ? flow.defaultSelection.mode
-        : flow.enabledModes.find((mode) => mode !== "recurring")
+    const selectedMode = flow.enabledModes.includes(flow.defaultSelection.mode)
+      ? flow.defaultSelection.mode
+      : flow.enabledModes[0]
     if (!selectedMode) return false
 
     const selectedOffer = resolveBookingFlowOffer(
@@ -1355,22 +1353,6 @@ export default function BookingPage() {
   }
 
   useEffect(() => {
-    if (checkoutIntent === "credits" && bookingType === "recurring") {
-      const selectedMode = resolvedBookingFlow.enabledModes.find(
-        (mode) => mode !== "recurring"
-      )
-      if (selectedMode) {
-        const selectedOffer = resolveBookingFlowOffer(
-          resolvedBookingFlow,
-          selectedMode,
-          null
-        )
-        setBookingType(selectedMode)
-        setSelectedOfferId(selectedOffer?.id || null)
-      }
-      setAutoRenew(false)
-      return
-    }
     if (!resolvedBookingFlow.enabledModes.includes(bookingType)) {
       setBookingType(resolvedBookingFlow.defaultSelection.mode)
     }
@@ -2975,12 +2957,8 @@ export default function BookingPage() {
       (mode === "single" && giftConfig?.allowSingleCredits) ||
       (mode === "pack" && giftConfig?.allowClassPacks)
   )
-  const creditEnabledModes = resolvedBookingFlow.enabledModes.filter(
-    (mode) => mode !== "recurring"
-  )
-  const creditDefaultMode =
-    resolvedBookingFlow.defaultMode !== "recurring" &&
-    creditEnabledModes.includes(resolvedBookingFlow.defaultMode)
+  const creditEnabledModes = resolvedBookingFlow.enabledModes
+  const creditDefaultMode = creditEnabledModes.includes(resolvedBookingFlow.defaultMode)
     ? resolvedBookingFlow.defaultMode
     : creditEnabledModes[0] || "single"
   const personalCreditBookingFlow = isCreditCheckout
@@ -3080,7 +3058,7 @@ export default function BookingPage() {
             </span>
             <span>
               <span className="block text-sm font-semibold text-gray-900">Buy credits only</span>
-              <span className="block text-xs text-gray-500">Purchase a single credit or class pack to use later.</span>
+              <span className="block text-xs text-gray-500">Purchase a single credit, class pack, or membership to use later.</span>
             </span>
           </span>
           <span className="text-sm font-medium" style={accentTextStyle}>Buy</span>

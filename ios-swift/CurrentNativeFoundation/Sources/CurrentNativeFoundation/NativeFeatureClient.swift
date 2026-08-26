@@ -67,9 +67,8 @@ public struct MobileBookingCatalogEntry: Decodable, Sendable, Identifiable {
     public let id: String
     public let bookingOption: MobileBookingOption
     public let location: MobileScheduleLocation
+    public let classType: MobileScheduleClassType
     public let requiresProviderCheckout: Bool?
-    public let classTypeNames: [String]
-    public let sessions: [MobileScheduleItem]
 }
 
 public struct MobileScheduleClassType: Decodable, Sendable {
@@ -293,6 +292,61 @@ public struct MobileBookingPaymentSheet: Decodable, Sendable, Identifiable {
         self.returnUrl = returnUrl
         self.checkoutId = checkoutId
     }
+}
+
+public struct MobileCreditPurchaseResponse: Decodable, Sendable {
+    public let checkout: MobileProviderCheckoutEnvelope?
+    public let paymentId: String?
+    public let clientSecret: String?
+    public let paymentIntentId: String?
+    public let customerId: String?
+    public let customerEphemeralKeySecret: String?
+    public let publishableKey: String?
+    public let merchantDisplayName: String?
+    public let connectedAccountId: String?
+    public let amount: Int?
+    public let currency: String?
+    public let bookingType: String?
+    public let offerId: String?
+    public let creditsPurchased: Int?
+    public let autoRenew: Bool?
+    public let locationName: String?
+    public let classTypeName: String?
+
+    public func legacyPaymentSheet(returnUrl: String?) throws -> MobileBookingPaymentSheet? {
+        guard checkout == nil else { return nil }
+        guard
+            let clientSecret, !clientSecret.isEmpty,
+            let paymentIntentId, !paymentIntentId.isEmpty,
+            let paymentId, !paymentId.isEmpty,
+            let publishableKey, !publishableKey.isEmpty,
+            let amount,
+            let currency, !currency.isEmpty
+        else {
+            throw MobileCheckoutValidationError.unsupportedPresentation
+        }
+        return MobileBookingPaymentSheet(
+            paymentIntentClientSecret: clientSecret,
+            paymentIntentId: paymentIntentId,
+            paymentId: paymentId,
+            customerId: customerId,
+            customerEphemeralKeySecret: customerEphemeralKeySecret,
+            publishableKey: publishableKey,
+            merchantDisplayName: merchantDisplayName ?? "CURRENT",
+            connectedAccountId: connectedAccountId ?? "",
+            amount: amount,
+            currency: currency,
+            returnUrl: returnUrl
+        )
+    }
+}
+
+public struct MobileCreditPurchaseCompletion: Decodable, Sendable {
+    public let success: Bool
+    public let creditsPurchased: Int?
+    public let locationName: String?
+    public let offerLabel: String?
+    public let balanceAfter: Int?
 }
 
 public struct MobileClientPlanCancelMutationResponse: Decodable, Sendable {
@@ -1770,6 +1824,26 @@ public protocol NativeFeatureClientProtocol: Sendable {
     ) async throws -> MobileBookingMutationResponse
     func confirmProviderCheckout(baseURL: URL, bearerToken: String, checkoutId: String) async throws -> MobileProviderCheckoutCompletion
     func confirmPaymentSheetBooking(baseURL: URL, bearerToken: String, paymentIntentId: String, paymentId: String) async throws -> MobileBookingMutationResponse
+    func purchaseCredits(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        locationId: String,
+        classTypeId: String,
+        option: MobileBookingOption,
+        purchaseAttemptId: String,
+        autoRenew: Bool,
+        savePaymentMethod: Bool,
+        recurringConsentAccepted: Bool
+    ) async throws -> MobileCreditPurchaseResponse
+    func confirmCreditPurchase(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        checkoutId: String?,
+        paymentIntentId: String?,
+        paymentId: String?
+    ) async throws -> MobileCreditPurchaseCompletion
     func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
     func cancelClientPlan(baseURL: URL, bearerToken: String, planId: String) async throws -> MobileClientPlanCancelMutationResponse
@@ -1798,6 +1872,34 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchMarketingCampaignDetail(baseURL: URL, bearerToken: String, campaignId: String) async throws -> MobileMarketingCampaignDetailResponse
     func fetchMarketingAutomationDetail(baseURL: URL, bearerToken: String, automationId: String) async throws -> MobileMarketingAutomationDetailResponse
     func fetchLeaderboardDetail(baseURL: URL, bearerToken: String, leaderboardId: String) async throws -> MobileLeaderboardDetailResponse
+}
+
+public extension NativeFeatureClientProtocol {
+    func purchaseCredits(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        locationId: String,
+        classTypeId: String,
+        option: MobileBookingOption,
+        purchaseAttemptId: String,
+        autoRenew: Bool,
+        savePaymentMethod: Bool,
+        recurringConsentAccepted: Bool
+    ) async throws -> MobileCreditPurchaseResponse {
+        throw NativeBootstrapClientError.message("Credit purchases are not available in this client.")
+    }
+
+    func confirmCreditPurchase(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        checkoutId: String?,
+        paymentIntentId: String?,
+        paymentId: String?
+    ) async throws -> MobileCreditPurchaseCompletion {
+        throw NativeBootstrapClientError.message("Credit purchase confirmation is not available in this client.")
+    }
 }
 
 public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
@@ -1969,6 +2071,66 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
             "paymentIntentId": paymentIntentId,
             "paymentId": paymentId,
         ])
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func purchaseCredits(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        locationId: String,
+        classTypeId: String,
+        option: MobileBookingOption,
+        purchaseAttemptId: String,
+        autoRenew: Bool,
+        savePaymentMethod: Bool,
+        recurringConsentAccepted: Bool
+    ) async throws -> MobileCreditPurchaseResponse {
+        let url = baseURL.appending(
+            path: "/api/booking/\(studioSubdomain)/create-credit-purchase-intent"
+        )
+        let body = try JSONEncoder().encode(
+            CreditPurchasePayload(
+                locationId: locationId,
+                classTypeId: classTypeId,
+                bookingType: option.bookingType,
+                offerId: option.offerId,
+                packSize: option.credits,
+                autoRenew: autoRenew,
+                purchaseFor: "self",
+                purchaseAttemptId: purchaseAttemptId,
+                currency: option.currency,
+                returnSource: "book",
+                checkoutPresentation: "EMBEDDED_WEB",
+                customerSavedMethodConsent: savePaymentMethod
+                    ? .init(accepted: true, version: 1)
+                    : nil,
+                recurringConsent: recurringConsentAccepted
+                    ? .init(accepted: true, version: 1)
+                    : nil
+            )
+        )
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func confirmCreditPurchase(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        checkoutId: String?,
+        paymentIntentId: String?,
+        paymentId: String?
+    ) async throws -> MobileCreditPurchaseCompletion {
+        let url = baseURL.appending(
+            path: "/api/booking/\(studioSubdomain)/confirm-credit-purchase"
+        )
+        let body = try JSONEncoder().encode(
+            CreditPurchaseConfirmationPayload(
+                checkoutId: checkoutId,
+                paymentIntentId: paymentIntentId,
+                paymentId: paymentId
+            )
+        )
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
     }
 
@@ -2187,5 +2349,32 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         let customerSavedMethodConsent: Consent?
         let recurringConsent: Consent?
         let nativeReturnUrl: String?
+    }
+
+    private struct CreditPurchasePayload: Encodable {
+        struct Consent: Encodable {
+            let accepted: Bool
+            let version: Int
+        }
+
+        let locationId: String
+        let classTypeId: String
+        let bookingType: String
+        let offerId: String
+        let packSize: Int
+        let autoRenew: Bool
+        let purchaseFor: String
+        let purchaseAttemptId: String
+        let currency: String
+        let returnSource: String
+        let checkoutPresentation: String
+        let customerSavedMethodConsent: Consent?
+        let recurringConsent: Consent?
+    }
+
+    private struct CreditPurchaseConfirmationPayload: Encodable {
+        let checkoutId: String?
+        let paymentIntentId: String?
+        let paymentId: String?
     }
 }

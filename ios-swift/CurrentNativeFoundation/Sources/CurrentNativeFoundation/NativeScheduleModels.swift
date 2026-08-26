@@ -116,22 +116,28 @@ public enum NativeStatusTone: String, Equatable, Sendable {
 public struct NativeBookingOffer: Equatable, Sendable, Identifiable {
     public let id: String
     public let option: MobileBookingOption
+    public let locationId: String
     public let locationName: String
-    public let classTypeNames: [String]
-    public let sessions: [NativeBookingCard]
+    public let classTypeId: String
+    public let classTypeName: String
+    public let requiresProviderCheckout: Bool
 
     public init(
         id: String,
         option: MobileBookingOption,
+        locationId: String,
         locationName: String,
-        classTypeNames: [String],
-        sessions: [NativeBookingCard]
+        classTypeId: String,
+        classTypeName: String,
+        requiresProviderCheckout: Bool = false
     ) {
         self.id = id
         self.option = option
+        self.locationId = locationId
         self.locationName = locationName
-        self.classTypeNames = classTypeNames
-        self.sessions = sessions
+        self.classTypeId = classTypeId
+        self.classTypeName = classTypeName
+        self.requiresProviderCheckout = requiresProviderCheckout
     }
 }
 
@@ -257,21 +263,10 @@ public enum NativePreviewDataFactory {
                         autoRenewAvailable: false,
                         isDefault: false
                     ),
+                    locationId: "main-studio",
                     locationName: "Main Studio",
-                    classTypeNames: ["Reformer"],
-                    sessions: [
-                        .init(
-                            id: "offer-membership-class",
-                            sessionId: "offer-membership-class",
-                            title: "Reformer Flow",
-                            scheduleLabel: "Tomorrow • 10:30",
-                            teacherName: "Mia Turner",
-                            locationName: "Main Studio",
-                            tone: .calm,
-                            actionLabel: "Select",
-                            actionKind: .book
-                        )
-                    ]
+                    classTypeId: "reformer",
+                    classTypeName: "Reformer"
                 ),
                 .init(
                     id: "offer-pack",
@@ -288,21 +283,10 @@ public enum NativePreviewDataFactory {
                         autoRenewAvailable: true,
                         isDefault: false
                     ),
+                    locationId: "main-studio",
                     locationName: "Main Studio",
-                    classTypeNames: ["Reformer", "Mat"],
-                    sessions: [
-                        .init(
-                            id: "offer-pack-class",
-                            sessionId: "offer-pack-class",
-                            title: "Athletic Core",
-                            scheduleLabel: "Saturday • 09:00",
-                            teacherName: "Grace Jones",
-                            locationName: "Main Studio",
-                            tone: .calm,
-                            actionLabel: "Select",
-                            actionKind: .book
-                        )
-                    ]
+                    classTypeId: "reformer",
+                    classTypeName: "Reformer"
                 ),
             ],
             upcoming: [

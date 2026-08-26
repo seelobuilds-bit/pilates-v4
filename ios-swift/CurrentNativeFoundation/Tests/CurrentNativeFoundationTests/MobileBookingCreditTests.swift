@@ -34,20 +34,10 @@ final class MobileBookingCreditTests: XCTestCase {
                   "isDefault": false
                 },
                 "location": { "id": "location", "name": "Studio" },
+                "classType": { "id": "paid", "name": "Card class", "price": 18 },
                 "requiresProviderCheckout": true,
                 "classTypeNames": ["Card class"],
-                "sessions": [
-                  {
-                    "id": "catalog-session",
-                    "startTime": "2026-08-05T09:00:00.000Z",
-                    "endTime": "2026-08-05T10:00:00.000Z",
-                    "capacity": 10,
-                    "bookedCount": 2,
-                    "classType": { "id": "paid", "name": "Card class", "price": 18 },
-                    "teacher": { "id": "teacher", "firstName": "Tess", "lastName": "Trainer" },
-                    "location": { "id": "location", "name": "Studio" }
-                  }
-                ]
+                "sessions": []
               }
             ]
             """,
@@ -168,9 +158,10 @@ final class MobileBookingCreditTests: XCTestCase {
         XCTAssertEqual(snapshot.bookNext[3].bookingOptions.first?.credits, 4)
         XCTAssertEqual(snapshot.availableOffers.count, 1)
         XCTAssertEqual(snapshot.availableOffers.first?.option.label, "Five class pack")
-        XCTAssertEqual(snapshot.availableOffers.first?.sessions.first?.sessionId, "catalog-session")
-        XCTAssertEqual(snapshot.availableOffers.first?.sessions.first?.requireProviderCheckout, true)
-        XCTAssertEqual(snapshot.availableOffers.first?.sessions.first?.bookingOptions.first?.offerId, "five-pack")
+        XCTAssertEqual(snapshot.availableOffers.first?.locationId, "location")
+        XCTAssertEqual(snapshot.availableOffers.first?.classTypeId, "paid")
+        XCTAssertEqual(snapshot.availableOffers.first?.classTypeName, "Card class")
+        XCTAssertEqual(snapshot.availableOffers.first?.requiresProviderCheckout, true)
         XCTAssertEqual(
             snapshot.bookNext[0].bookingActionDescription,
             "2 class credits available. This booking will use 1 credit."

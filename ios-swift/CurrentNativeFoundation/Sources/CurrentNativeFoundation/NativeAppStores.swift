@@ -243,7 +243,13 @@ public struct NativeAppHostView: View {
                     role: role,
                     theme: configStore.theme,
                     typography: configStore.typography,
-                    context: sessionStore.token.map { NativeAuthenticatedContext(baseURL: configStore.baseURL, token: $0) },
+                    context: sessionStore.token.map {
+                        NativeAuthenticatedContext(
+                            baseURL: configStore.baseURL,
+                            token: $0,
+                            studioSubdomain: sessionStore.studioSubdomain ?? studioSubdomain
+                        )
+                    },
                     features: configStore.features,
                     sessionUser: sessionStore.user,
                     appMetadata: configStore.authenticatedBootstrap?.brandingFoundation.app ?? configStore.publicBootstrap?.brandingFoundation.app,

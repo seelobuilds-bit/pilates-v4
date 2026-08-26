@@ -26,10 +26,11 @@ import { normalizePaymentCurrency, type PaymentProviderName } from "./provider-t
 
 const PROVIDER_CREDIT_PLAN_VERSION = 1 as const
 const PROVIDER_RENEWING_CREDIT_PLAN_VERSION = 2 as const
+const PROVIDER_RECURRING_MEMBERSHIP_PLAN_VERSION = 3 as const
 const MAX_CREDITS = 1_000
 const MAX_AMOUNT_MINOR = 100_000_000
 
-type ProviderCreditBookingType = "single" | "intro" | "pack"
+type ProviderCreditBookingType = "single" | "intro" | "pack" | "recurring"
 
 type ProviderCreditGiftRecipient = Readonly<{
   firstName: string
@@ -43,6 +44,7 @@ export type ProviderCreditPurchasePlan = Readonly<{
   version:
     | typeof PROVIDER_CREDIT_PLAN_VERSION
     | typeof PROVIDER_RENEWING_CREDIT_PLAN_VERSION
+    | typeof PROVIDER_RECURRING_MEMBERSHIP_PLAN_VERSION
   kind: "provider_credit_purchase"
   purchaseKind: "credits_only" | "gift_credits"
   purchaseAttemptId: string
@@ -64,6 +66,9 @@ export type ProviderCreditPurchasePlan = Readonly<{
   creditsPurchased: number
   packExpiresAfterDays: number | null
   autoRenew?: true
+  recurringInterval?: "week" | "month"
+  recurringIntervalCount?: number
+  currentIntervalEnd?: string
   promotionRedemptionId: string | null
   giftRecipient: ProviderCreditGiftRecipient | null
 }>
@@ -160,6 +165,18 @@ function optionalPositiveInteger(value: unknown, field: string, maximum: number)
   return requiredPositiveInteger(value, field, maximum)
 }
 
+function requiredIsoDate(value: unknown, field: string) {
+  const normalized = requiredString(value, field, 100)
+  const parsed = new Date(normalized)
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString() !== normalized) {
+    throw new ProviderCreditFinalizationError(
+      "SETTLEMENT_PLAN_INVALID",
+      `${field} is invalid`
+    )
+  }
+  return normalized
+}
+
 function exactKeys(record: Record<string, unknown>, expected: readonly string[], field: string) {
   const actual = Object.keys(record).sort()
   const wanted = [...expected].sort()
@@ -202,6 +219,13 @@ const PLAN_V2_KEYS = [
   "renewalAmountMinor",
 ] as const
 
+const PLAN_V3_KEYS = [
+  ...PLAN_V2_KEYS,
+  "recurringInterval",
+  "recurringIntervalCount",
+  "currentIntervalEnd",
+] as const
+
 const GIFT_KEYS = [
   "firstName",
   "lastName",
@@ -219,13 +243,20 @@ export function parseProviderCreditPurchasePlan(value: unknown): ProviderCreditP
   }
   const record = value as Record<string, unknown>
   const isRenewingPlan = record.version === PROVIDER_RENEWING_CREDIT_PLAN_VERSION
+  const isMembershipPlan =
+    record.version === PROVIDER_RECURRING_MEMBERSHIP_PLAN_VERSION
+  const isRecurringPlan = isRenewingPlan || isMembershipPlan
   exactKeys(
     record,
-    isRenewingPlan ? PLAN_V2_KEYS : PLAN_V1_KEYS,
+    isMembershipPlan
+      ? PLAN_V3_KEYS
+      : isRenewingPlan
+        ? PLAN_V2_KEYS
+        : PLAN_V1_KEYS,
     "Credit settlement plan"
   )
   if (
-    (record.version !== PROVIDER_CREDIT_PLAN_VERSION && !isRenewingPlan) ||
+    (record.version !== PROVIDER_CREDIT_PLAN_VERSION && !isRecurringPlan) ||
     record.kind !== "provider_credit_purchase"
   ) {
     throw new ProviderCreditFinalizationError(
@@ -254,7 +285,12 @@ export function parseProviderCreditPurchasePlan(value: unknown): ProviderCreditP
       "purchaseStartedAt is invalid"
     )
   }
-  if (record.bookingType !== "single" && record.bookingType !== "intro" && record.bookingType !== "pack") {
+  if (
+    record.bookingType !== "single" &&
+    record.bookingType !== "intro" &&
+    record.bookingType !== "pack" &&
+    record.bookingType !== "recurring"
+  ) {
     throw new ProviderCreditFinalizationError(
       "SETTLEMENT_PLAN_INVALID",
       "bookingType is invalid"
@@ -281,7 +317,7 @@ export function parseProviderCreditPurchasePlan(value: unknown): ProviderCreditP
       "Credit purchase totals do not reconcile"
     )
   }
-  const renewalAmountMinor = isRenewingPlan
+  const renewalAmountMinor = isRecurringPlan
     ? requiredPositiveInteger(
         record.renewalAmountMinor,
         "renewalAmountMinor",
@@ -294,7 +330,7 @@ export function parseProviderCreditPurchasePlan(value: unknown): ProviderCreditP
   ) {
     throw new ProviderCreditFinalizationError(
       "SETTLEMENT_PLAN_INVALID",
-      "The pack renewal price cannot be less than its initial payment"
+      "The renewal price cannot be less than its initial payment"
     )
   }
 
@@ -337,15 +373,52 @@ export function parseProviderCreditPurchasePlan(value: unknown): ProviderCreditP
     )
   }
   if (
-    isRenewingPlan &&
+    isRecurringPlan &&
     (record.autoRenew !== true ||
       record.purchaseKind !== "credits_only" ||
-      record.bookingType !== "pack" ||
+      (isMembershipPlan
+        ? record.bookingType !== "recurring"
+        : record.bookingType !== "pack") ||
       Boolean(giftRecipient))
   ) {
     throw new ProviderCreditFinalizationError(
       "SETTLEMENT_PLAN_INVALID",
-      "Only a customer-owned class pack can establish auto-renew"
+      "Only a customer-owned class pack or membership can establish auto-renew"
+    )
+  }
+  const recurringInterval = isMembershipPlan
+    ? record.recurringInterval === "week" || record.recurringInterval === "month"
+      ? record.recurringInterval
+      : (() => {
+          throw new ProviderCreditFinalizationError(
+            "SETTLEMENT_PLAN_INVALID",
+            "recurringInterval is invalid"
+          )
+        })()
+    : undefined
+  const recurringIntervalCount = isMembershipPlan
+    ? requiredPositiveInteger(
+        record.recurringIntervalCount,
+        "recurringIntervalCount",
+        120
+      )
+    : undefined
+  const currentIntervalEnd = isMembershipPlan
+    ? requiredIsoDate(record.currentIntervalEnd, "currentIntervalEnd")
+    : undefined
+  if (
+    isMembershipPlan &&
+    new Date(currentIntervalEnd!).getTime() <= parsedStart.getTime()
+  ) {
+    throw new ProviderCreditFinalizationError(
+      "SETTLEMENT_PLAN_INVALID",
+      "Membership interval must end after it starts"
+    )
+  }
+  if (isMembershipPlan && record.packExpiresAfterDays !== null) {
+    throw new ProviderCreditFinalizationError(
+      "SETTLEMENT_PLAN_INVALID",
+      "A membership cannot use class-pack expiry"
     )
   }
   if (record.promotionRedemptionId !== null && typeof record.promotionRedemptionId !== "string") {
@@ -356,7 +429,7 @@ export function parseProviderCreditPurchasePlan(value: unknown): ProviderCreditP
   }
 
   return {
-    version: isRenewingPlan ? 2 : 1,
+    version: isMembershipPlan ? 3 : isRenewingPlan ? 2 : 1,
     kind: "provider_credit_purchase",
     purchaseKind: record.purchaseKind,
     purchaseAttemptId,
@@ -380,10 +453,17 @@ export function parseProviderCreditPurchasePlan(value: unknown): ProviderCreditP
       "packExpiresAfterDays",
       3_650
     ),
-    ...(isRenewingPlan
+    ...(isRecurringPlan
       ? {
           autoRenew: true as const,
           renewalAmountMinor: renewalAmountMinor!,
+          ...(isMembershipPlan
+            ? {
+                recurringInterval: recurringInterval!,
+                recurringIntervalCount: recurringIntervalCount!,
+                currentIntervalEnd: currentIntervalEnd!,
+              }
+            : {}),
         }
       : {}),
     promotionRedemptionId:
@@ -398,21 +478,34 @@ export function buildProviderCreditPurchasePlan(
   input: Omit<ProviderCreditPurchasePlan, "version" | "kind">
 ) {
   const autoRenew = input.autoRenew === true
+  const isMembership = input.bookingType === "recurring"
   const {
     autoRenew: requestedAutoRenew,
     renewalAmountMinor,
+    recurringInterval,
+    recurringIntervalCount,
+    currentIntervalEnd,
     ...rest
   } = input
   return parseProviderCreditPurchasePlan({
-    version: autoRenew
-      ? PROVIDER_RENEWING_CREDIT_PLAN_VERSION
-      : PROVIDER_CREDIT_PLAN_VERSION,
+    version: isMembership
+      ? PROVIDER_RECURRING_MEMBERSHIP_PLAN_VERSION
+      : autoRenew
+        ? PROVIDER_RENEWING_CREDIT_PLAN_VERSION
+        : PROVIDER_CREDIT_PLAN_VERSION,
     kind: "provider_credit_purchase",
     ...rest,
     ...(autoRenew
       ? {
           autoRenew: requestedAutoRenew,
           renewalAmountMinor,
+          ...(isMembership
+            ? {
+                recurringInterval,
+                recurringIntervalCount,
+                currentIntervalEnd,
+              }
+            : {}),
         }
       : {}),
   })
@@ -421,8 +514,11 @@ export function buildProviderCreditPurchasePlan(
 export function providerCreditPurchaseAutoRenews(
   plan: ProviderCreditPurchasePlan
 ) {
-  return plan.version === PROVIDER_RENEWING_CREDIT_PLAN_VERSION &&
+  return (
+    (plan.version === PROVIDER_RENEWING_CREDIT_PLAN_VERSION ||
+      plan.version === PROVIDER_RECURRING_MEMBERSHIP_PLAN_VERSION) &&
     plan.autoRenew === true
+  )
 }
 
 function jsonString(value: Prisma.JsonValue | null, key: string) {
@@ -438,6 +534,9 @@ function jsonRecord(value: Prisma.JsonValue | null | undefined) {
 }
 
 function expectedExpiry(plan: ProviderCreditPurchasePlan) {
+  if (plan.bookingType === "recurring" && plan.currentIntervalEnd) {
+    return new Date(plan.currentIntervalEnd)
+  }
   if (!plan.packExpiresAfterDays) return null
   return addGiftDays(new Date(plan.purchaseStartedAt), plan.packExpiresAfterDays)
 }
@@ -502,7 +601,10 @@ function exactCreditReplay(input: {
       )
     : grant.clientBookingPlanId === null && ledger.clientBookingPlanId === null
   return (
-    grant.kind === ClientCreditGrantKind.PACK &&
+    grant.kind ===
+      (plan.bookingType === "recurring"
+        ? ClientCreditGrantKind.MEMBERSHIP
+        : ClientCreditGrantKind.PACK) &&
     grant.title === plan.offerLabel &&
     grant.totalCredits === plan.creditsPurchased &&
     grant.startsAt.toISOString() === plan.purchaseStartedAt &&
@@ -521,7 +623,10 @@ function exactCreditReplay(input: {
     jsonString(grant.metadata, "providerAccountId") === input.providerAccountId &&
     jsonString(grant.metadata, "provider") === input.provider &&
     ledger.delta === plan.creditsPurchased &&
-    ledger.reason === "credit_purchase" &&
+    ledger.reason ===
+      (plan.bookingType === "recurring"
+        ? "membership_initial_grant"
+        : "credit_purchase") &&
     ledger.source === "provider_checkout" &&
     ledger.studioId === plan.studioId &&
     ledger.clientId === plan.clientId &&
@@ -798,14 +903,245 @@ async function linkProviderNeutralPackPlan(input: {
   }
 }
 
+async function linkProviderNeutralMembershipPlan(input: {
+  tx: Prisma.TransactionClient
+  plan: ProviderCreditPurchasePlan
+  planHash: string
+  paymentId: string
+  grantId: string
+  provider: PaymentProviderName
+  providerAccountId: string
+  locationScoped: boolean
+}) {
+  const { tx, plan } = input
+  if (
+    plan.bookingType !== "recurring" ||
+    !providerCreditPurchaseAutoRenews(plan) ||
+    !plan.recurringInterval ||
+    !plan.recurringIntervalCount ||
+    !plan.currentIntervalEnd
+  ) {
+    return null
+  }
+
+  await lockClientCreditGrantTransition(tx, {
+    studioId: plan.studioId,
+    clientId: plan.clientId,
+    locationId: plan.locationId,
+    locationScoped: input.locationScoped,
+  })
+
+  const exactPlans = await tx.clientBookingPlan.findMany({
+    where: {
+      studioId: plan.studioId,
+      clientId: plan.clientId,
+      kind: "MEMBERSHIP",
+      metadata: {
+        path: ["initialPaymentId"],
+        equals: input.paymentId,
+      },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  })
+  if (exactPlans.length > 1) {
+    throw new ProviderCreditFinalizationError(
+      "ENTITLEMENT_REPLAY_MISMATCH",
+      "This payment is linked to more than one membership"
+    )
+  }
+
+  const existing = exactPlans[0]
+  const metadata = existing ? jsonRecord(existing.metadata) : null
+  const identity = jsonRecord(
+    metadata?.providerCreditRenewalIdentity as Prisma.JsonValue | null
+  )
+  if (
+    existing &&
+    (metadata?.initialPaymentId !== input.paymentId ||
+      metadata.provider !== input.provider ||
+      metadata.providerAccountId !== input.providerAccountId ||
+      metadata.offerId !== plan.offerId ||
+      metadata.providerCreditSettlementPlanHash !== input.planHash ||
+      identity.version !== 1 ||
+      identity.purchaseAttemptId !== plan.purchaseAttemptId ||
+      identity.offerId !== plan.offerId ||
+      identity.locationId !== plan.locationId ||
+      identity.renewalAmountMinor !== providerCreditRenewalAmountMinor(plan) ||
+      identity.currency !== plan.currency ||
+      existing.kind !== "MEMBERSHIP" ||
+      existing.stripeProcessor !== "PROVIDER_NEUTRAL" ||
+      existing.locationId !== plan.locationId ||
+      existing.classTypeName !== plan.classTypeName ||
+      existing.creditsPerInterval !== plan.creditsPurchased ||
+      existing.billingInterval !== plan.recurringInterval ||
+      existing.billingIntervalCount !== plan.recurringIntervalCount ||
+      existing.currentIntervalStart?.toISOString() !== plan.purchaseStartedAt ||
+      existing.currentIntervalEnd?.toISOString() !== plan.currentIntervalEnd ||
+      !existing.pricePerCycle ||
+      toMinorCurrencyAmount(existing.pricePerCycle, existing.currency) !==
+        providerCreditRenewalAmountMinor(plan) ||
+      normalizePaymentCurrency(existing.currency) !== plan.currency)
+  ) {
+    throw new ProviderCreditFinalizationError(
+      "ENTITLEMENT_REPLAY_MISMATCH",
+      "Existing membership does not match this payment"
+    )
+  }
+
+  let ownsScope = identity?.intentOwner === true
+  if (!existing) {
+    const scopeOwners = await tx.clientBookingPlan.findMany({
+      where: {
+        studioId: plan.studioId,
+        clientId: plan.clientId,
+        kind: "MEMBERSHIP",
+        title: plan.offerLabel,
+        locationId: plan.locationId,
+        status: {
+          in: [
+            "active",
+            "pending_payment",
+            "billing",
+            "payment_method_required",
+            "authentication_required",
+            "manual_review",
+            "paused",
+            "ending",
+          ],
+        },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 2,
+      select: { id: true },
+    })
+    ownsScope = scopeOwners.length === 0
+  }
+
+  const bookingPlan =
+    existing ||
+    (await tx.clientBookingPlan.create({
+      data: {
+        studioId: plan.studioId,
+        clientId: plan.clientId,
+        kind: "MEMBERSHIP",
+        status: ownsScope ? "pending_payment" : "manual_review",
+        title: plan.offerLabel,
+        description: `${plan.creditsPurchased} class credit${
+          plan.creditsPurchased === 1 ? "" : "s"
+        } per billing period.`,
+        startDate: new Date(plan.purchaseStartedAt),
+        autoRenew: false,
+        creditsPerRenewal: null,
+        creditsPerInterval: plan.creditsPurchased,
+        creditsUsedInInterval: 0,
+        pricePerCycle: toMajorCurrencyAmount(
+          providerCreditRenewalAmountMinor(plan),
+          plan.currency
+        ),
+        currency: plan.currency,
+        billingInterval: plan.recurringInterval,
+        billingIntervalCount: plan.recurringIntervalCount,
+        currentIntervalStart: new Date(plan.purchaseStartedAt),
+        currentIntervalEnd: new Date(plan.currentIntervalEnd),
+        nextChargeAt: new Date(plan.currentIntervalEnd),
+        locationId: plan.locationId,
+        classTypeName: plan.classTypeName,
+        teacherName: "Any teacher",
+        locationName: plan.locationName,
+        source: ownsScope
+          ? "provider_neutral_setup"
+          : "provider_neutral_review",
+        stripeSubscriptionId: null,
+        stripePaymentMethodId: null,
+        stripeConnectedAccountId: null,
+        stripeCustomerId: null,
+        stripeProcessor: "PROVIDER_NEUTRAL",
+        lastRenewedAt: new Date(plan.purchaseStartedAt),
+        metadata: {
+          version: 1,
+          billingOwner: "PROVIDER_NEUTRAL",
+          provider: input.provider,
+          providerAccountId: input.providerAccountId,
+          initialPaymentId: input.paymentId,
+          offerId: plan.offerId,
+          providerCreditSettlementPlanHash: input.planHash,
+          providerCreditRenewalIdentity: {
+            version: 1,
+            intentOwner: ownsScope,
+            activationState: ownsScope
+              ? "PENDING_AUTHORITY"
+              : "BLOCKED_DUPLICATE_SCOPE",
+            purchaseAttemptId: plan.purchaseAttemptId,
+            offerId: plan.offerId,
+            locationId: plan.locationId,
+            renewalAmountMinor: providerCreditRenewalAmountMinor(plan),
+            currency: plan.currency,
+          },
+        },
+      },
+    }))
+
+  const linkedGrant = await tx.clientCreditGrant.updateMany({
+    where: {
+      id: input.grantId,
+      paymentId: input.paymentId,
+      studioId: plan.studioId,
+      clientId: plan.clientId,
+      OR: [
+        { clientBookingPlanId: null },
+        { clientBookingPlanId: bookingPlan.id },
+      ],
+    },
+    data: { clientBookingPlanId: bookingPlan.id },
+  })
+  const linkedLedger = await tx.clientCreditLedger.updateMany({
+    where: {
+      paymentId: input.paymentId,
+      studioId: plan.studioId,
+      clientId: plan.clientId,
+      clientCreditGrantId: input.grantId,
+      delta: plan.creditsPurchased,
+      OR: [
+        { clientBookingPlanId: null },
+        { clientBookingPlanId: bookingPlan.id },
+      ],
+    },
+    data: { clientBookingPlanId: bookingPlan.id },
+  })
+  if (linkedGrant.count !== 1 || linkedLedger.count !== 1) {
+    throw new ProviderCreditFinalizationError(
+      "ENTITLEMENT_REPLAY_MISMATCH",
+      "Membership could not be linked to its exact credit entitlement"
+    )
+  }
+  return {
+    planId: bookingPlan.id,
+    activationEligible:
+      ownsScope && bookingPlan.status === "pending_payment",
+  }
+}
+
+async function linkProviderNeutralCreditPlan(
+  input: Parameters<typeof linkProviderNeutralPackPlan>[0]
+) {
+  return input.plan.bookingType === "recurring"
+    ? linkProviderNeutralMembershipPlan(input)
+    : linkProviderNeutralPackPlan(input)
+}
+
 const PROVIDER_PACK_ACTIVATION_REVIEW_MESSAGE =
   "Your paid class-pack credits are available, but automatic refill could not be activated. The studio must review the payment method before future charges."
 const PROVIDER_PACK_RECURRING_SETUP_MESSAGE =
   "Your paid class-pack credits are available. Automatic refill is off until you finish secure payment-method setup in your account."
+const PROVIDER_MEMBERSHIP_ACTIVATION_REVIEW_MESSAGE =
+  "Your paid membership credits are available, but automatic renewal could not be activated. The studio must review the payment method before future charges."
+const PROVIDER_MEMBERSHIP_RECURRING_SETUP_MESSAGE =
+  "Your paid membership credits are available. Automatic renewal is off until you finish secure payment-method setup in your account."
 
-async function markProviderCreditPackActivationReview(input: {
+async function markProviderCreditPlanActivationReview(input: {
   planId: string
   paymentId: string
+  planKind: "PACK" | "MEMBERSHIP"
   reviewReason: "AUTHORITY_UNAVAILABLE" | "AGREEMENT_ACTIVATION_FAILED"
 }) {
   await db.$transaction(async (tx) => {
@@ -815,7 +1151,7 @@ async function markProviderCreditPackActivationReview(input: {
     const bookingPlan = await tx.clientBookingPlan.findFirst({
       where: {
         id: input.planId,
-        kind: "PACK",
+        kind: input.planKind,
         status: "pending_payment",
         autoRenew: false,
         stripeProcessor: "PROVIDER_NEUTRAL",
@@ -845,7 +1181,10 @@ async function markProviderCreditPackActivationReview(input: {
         autoRenew: false,
         nextChargeAt: null,
         source: "provider_neutral_review",
-        billingFailureMessage: PROVIDER_PACK_ACTIVATION_REVIEW_MESSAGE,
+        billingFailureMessage:
+          input.planKind === "MEMBERSHIP"
+            ? PROVIDER_MEMBERSHIP_ACTIVATION_REVIEW_MESSAGE
+            : PROVIDER_PACK_ACTIVATION_REVIEW_MESSAGE,
         failedBillingAt: new Date(),
         metadata: {
           ...metadata,
@@ -1132,7 +1471,7 @@ export async function finalizeGenericCreditCheckout(
         )
       }
       const recurringPlan = providerCreditPurchaseAutoRenews(plan)
-        ? await linkProviderNeutralPackPlan({
+        ? await linkProviderNeutralCreditPlan({
             tx,
             plan,
             planHash,
@@ -1213,13 +1552,19 @@ export async function finalizeGenericCreditCheckout(
       locationId: plan.locationId,
       amount: plan.creditsPurchased,
       ledger: {
-        reason: "credit_purchase",
+        reason:
+          plan.bookingType === "recurring"
+            ? "membership_initial_grant"
+            : "credit_purchase",
         source: "provider_checkout",
         paymentId: operation.payment.id,
         metadata: evidence,
       },
       grant: {
-        kind: ClientCreditGrantKind.PACK,
+        kind:
+          plan.bookingType === "recurring"
+            ? ClientCreditGrantKind.MEMBERSHIP
+            : ClientCreditGrantKind.PACK,
         title: plan.offerLabel,
         startsAt: new Date(plan.purchaseStartedAt),
         expiresAt: expectedExpiry(plan),
@@ -1244,7 +1589,7 @@ export async function finalizeGenericCreditCheckout(
       )
     }
     const recurringPlan = providerCreditPurchaseAutoRenews(plan)
-      ? await linkProviderNeutralPackPlan({
+      ? await linkProviderNeutralCreditPlan({
           tx,
           plan,
           planHash,
@@ -1323,6 +1668,8 @@ export async function finalizeGenericCreditCheckout(
     let recurringAuthority: Awaited<
       ReturnType<typeof verifyAndPersistRecurringAuthority>
     >
+    const recurringPlanKind =
+      plan.bookingType === "recurring" ? "MEMBERSHIP" : "PACK"
     try {
       recurringAuthority = await verifyAndPersistRecurringAuthority({
         operation: {
@@ -1352,16 +1699,25 @@ export async function finalizeGenericCreditCheckout(
             studioId: plan.studioId,
             clientId: plan.clientId,
             planId: result.recurringPlanId,
-            planKind: "PACK",
+            planKind: recurringPlanKind,
             paymentId: seed.payment.id,
             providerAccountId: seed.providerAccount.id,
             providerCustomerId: seed.payment.providerCustomerRefId,
             settlementPlanHash: planHash,
             settlementPlanHashKey: "providerCreditSettlementPlanHash",
             identityKey: "providerCreditRenewalIdentity",
-            currentPeriodStart: null,
-            currentPeriodEnd: null,
-            reviewMessage: PROVIDER_PACK_RECURRING_SETUP_MESSAGE,
+            currentPeriodStart:
+              recurringPlanKind === "MEMBERSHIP"
+                ? new Date(plan.purchaseStartedAt)
+                : null,
+            currentPeriodEnd:
+              recurringPlanKind === "MEMBERSHIP"
+                ? expectedExpiry(plan)
+                : null,
+            reviewMessage:
+              recurringPlanKind === "MEMBERSHIP"
+                ? PROVIDER_MEMBERSHIP_RECURRING_SETUP_MESSAGE
+                : PROVIDER_PACK_RECURRING_SETUP_MESSAGE,
           })
             .then(() => true)
             .catch((setupError) => {
@@ -1373,9 +1729,10 @@ export async function finalizeGenericCreditCheckout(
             })
         : false
       if (!setupPaused) {
-        await markProviderCreditPackActivationReview({
+        await markProviderCreditPlanActivationReview({
           planId: result.recurringPlanId,
           paymentId: seed.payment.id,
+          planKind: recurringPlanKind,
           reviewReason: "AUTHORITY_UNAVAILABLE",
         }).catch((reviewError) => {
           console.error(
@@ -1415,20 +1772,21 @@ export async function finalizeGenericCreditCheckout(
           initialPaymentId: seed.payment.id,
           checkoutOperationId: seed.id,
           providerCreditSettlementPlanHash: planHash,
-          planKind: "PACK",
+          planKind: recurringPlanKind,
         },
       })
       if (agreement.status !== "ACTIVE") {
-        throw new Error("Renewable pack agreement did not become active")
+        throw new Error("Renewable credit agreement did not become active")
       }
     } catch (error) {
       console.error(
         "[PROVIDER CREDIT] Paid credits settled but recurring agreement activation failed",
         error
       )
-      await markProviderCreditPackActivationReview({
+      await markProviderCreditPlanActivationReview({
         planId: result.recurringPlanId,
         paymentId: seed.payment.id,
+        planKind: recurringPlanKind,
         reviewReason: "AGREEMENT_ACTIVATION_FAILED",
       }).catch((reviewError) => {
         console.error(

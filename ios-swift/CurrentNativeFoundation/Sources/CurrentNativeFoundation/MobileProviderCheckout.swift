@@ -34,7 +34,15 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
     public var id: String { checkoutId }
 
     public func validatedHostedURLForBooking() throws -> URL? {
-        guard version == 1, purpose == "BOOKING", Self.isValidCheckoutID(checkoutId) else {
+        try validatedHostedURL(allowedPurpose: "BOOKING")
+    }
+
+    public func validatedHostedURLForCreditPurchase() throws -> URL? {
+        try validatedHostedURL(allowedPurpose: "CREDIT_PURCHASE")
+    }
+
+    private func validatedHostedURL(allowedPurpose: String) throws -> URL? {
+        guard version == 1, purpose == allowedPurpose, Self.isValidCheckoutID(checkoutId) else {
             throw MobileCheckoutValidationError.unsupportedEnvelope
         }
         let supportedStatuses = [

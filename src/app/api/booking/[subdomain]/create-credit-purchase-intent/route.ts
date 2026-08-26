@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { ClientCreditGrantKind, Prisma, type PaymentOrigin } from "@prisma/client"
 import { db } from "@/lib/db"
-import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { resolveCreditPurchaseClientIdentity } from "@/lib/credit-purchase-client-auth"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resolveCustomerCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
@@ -262,8 +262,11 @@ export async function POST(
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const decoded = await verifyClientTokenFromRequest(request, subdomain)
-    if (!decoded || decoded.studioId !== studio.id) {
+    const decoded = await resolveCreditPurchaseClientIdentity(request, {
+      studioId: studio.id,
+      studioSubdomain: studio.subdomain,
+    })
+    if (!decoded) {
       return NextResponse.json({ error: "Please sign in before buying credits" }, { status: 401 })
     }
 
@@ -579,21 +582,6 @@ export async function POST(
           "A durable purchase attempt is required"
         )
       }
-      // Renewable products need a verified reusable mandate and billing
-      // agreement, not merely a successful one-off hosted checkout. Never
-      // create a silently non-renewing membership or pack.
-      if (bookingType === "recurring") {
-        await releasePromotionReservation(input.promotionRedemptionId)
-        promotionRedemptionId = null
-        return NextResponse.json(
-          {
-            error:
-              "This renewable credit option needs a new payment-method agreement before it can use the selected provider.",
-            code: "PROVIDER_RECURRING_AGREEMENT_REQUIRED",
-          },
-          { status: 409 }
-        )
-      }
       if (autoRenew && (bookingType !== "pack" || purchaseFor !== "self")) {
         await releasePromotionReservation(input.promotionRedemptionId)
         promotionRedemptionId = null
@@ -637,7 +625,17 @@ export async function POST(
         offerLabel: purchaseOfferLabel,
         creditsPurchased,
         packExpiresAfterDays: expiresAfterDays,
-        ...(bookingType === "pack" && autoRenew
+        ...(bookingType === "recurring" &&
+        "billingInterval" in bookingOffer &&
+        intervalEnd
+          ? {
+              autoRenew: true as const,
+              renewalAmountMinor: subtotalMinor,
+              recurringInterval: bookingOffer.billingInterval,
+              recurringIntervalCount: bookingOffer.intervalCount,
+              currentIntervalEnd: intervalEnd.toISOString(),
+            }
+          : bookingType === "pack" && autoRenew
           ? {
               autoRenew: true as const,
               renewalAmountMinor: subtotalMinor,
@@ -651,7 +649,7 @@ export async function POST(
       const checkoutOrigin = getProviderCheckoutPublicConfiguration().checkoutBaseUrl
       if (
         customerSavedMethodConsentRequested &&
-        autoRenew
+        providerCreditPurchaseAutoRenews(plan)
       ) {
         throw new CreditPurchaseAttemptMismatchError(
           "This purchase already uses the separate recurring-payment authorisation"
@@ -662,7 +660,11 @@ export async function POST(
             request: body?.customerSavedMethodConsent,
             checkoutBaseUrl: checkoutOrigin,
             source:
-              body?.returnSource === "embed" ? "web_embed" : "web_booking",
+              decoded.source === "mobile"
+                ? "mobile_booking"
+                : body?.returnSource === "embed"
+                  ? "web_embed"
+                  : "web_booking",
             evidence: {
               purchaseKind:
                 purchaseFor === "gift" ? "gift_credits" : "credits_only",
@@ -793,10 +795,14 @@ export async function POST(
               request: body?.recurringConsent,
               checkoutBaseUrl: checkoutOrigin,
               source:
-                body?.returnSource === "embed" ? "web_embed" : "web_booking",
+                decoded.source === "mobile"
+                  ? "mobile_booking"
+                  : body?.returnSource === "embed"
+                    ? "web_embed"
+                    : "web_booking",
               evidence: {
                 purchaseKind: "credits_only",
-                bookingType: "pack",
+                bookingType,
                 offerId: bookingOffer.id,
                 locationId: location.id,
                 currency,
@@ -1166,6 +1172,25 @@ export async function POST(
       })
     }
 
+    if (bookingType === "recurring" || autoRenew) {
+      createProviderRecurringConsentEvidence({
+        request: body?.recurringConsent,
+        checkoutBaseUrl:
+          getProviderCheckoutPublicConfiguration().checkoutBaseUrl,
+        source: decoded.source === "mobile" ? "mobile_booking" : "web_booking",
+        evidence: {
+          purchaseKind: "credits_only",
+          bookingType,
+          offerId: bookingOffer.id,
+          locationId: location.id,
+          currency,
+          amountMinor,
+          creditsPurchased,
+          paymentPath: "legacy_stripe",
+        },
+      })
+    }
+
     if (!purchaseAttemptId) {
       throw new Error("A durable purchase attempt is required")
     }
@@ -1217,6 +1242,24 @@ export async function POST(
       console.error("Failed to resolve saved card for credit checkout:", error)
       return null
     })
+    let customerEphemeralKeySecret: string | null = null
+    if (decoded.source === "mobile") {
+      try {
+        const ephemeralKey = await runtime.stripe.ephemeralKeys.create(
+          { customer: stripeCustomerId },
+          getStripeRequestOptions(runtime, {
+            apiVersion: "2025-12-15.clover",
+          })
+        )
+        customerEphemeralKeySecret = ephemeralKey.secret || null
+      } catch (error) {
+        console.error("Failed to prepare native credit PaymentSheet:", error)
+        return NextResponse.json(
+          { error: "Payment could not be prepared" },
+          { status: 503 }
+        )
+      }
+    }
 
     // Persist the complete commercial entitlement before asking Stripe to
     // charge. Both the browser callback and webhook settle this same hashed
@@ -1427,7 +1470,11 @@ export async function POST(
               enabled: true,
               allow_redirects: "always",
             },
-            setup_future_usage: "off_session",
+            ...(bookingType === "recurring" || autoRenew
+              ? { setup_future_usage: "off_session" as const }
+              : customerSavedMethodConsentRequested
+                ? { setup_future_usage: "on_session" as const }
+                : {}),
             metadata: stripeMetadata,
           },
           getStripeRequestOptions(runtime, {
@@ -1495,6 +1542,9 @@ export async function POST(
       paymentId: durable.payment.id,
       connectedAccountId: runtime.connectedAccountId,
       publishableKey: runtime.publishableKey,
+      customerId: decoded.source === "mobile" ? stripeCustomerId : null,
+      customerEphemeralKeySecret,
+      merchantDisplayName: studio.name,
       amount: amountMinor,
       currency,
       savedCard,
@@ -1532,6 +1582,7 @@ export async function POST(
         : null
     if (
       paymentCode?.startsWith("PAYMENT_ROUTE_") ||
+      paymentCode?.startsWith("RECURRING_") ||
       paymentCode?.startsWith("CHECKOUT_") ||
       paymentCode === "PAYMENT_OPERATION_CONFLICT"
     ) {
@@ -1545,7 +1596,11 @@ export async function POST(
         },
         {
           status:
-            paymentCode === "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN" ? 409 : 503,
+            paymentCode?.startsWith("RECURRING_")
+              ? 400
+              : paymentCode === "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN"
+                ? 409
+                : 503,
         }
       )
     }

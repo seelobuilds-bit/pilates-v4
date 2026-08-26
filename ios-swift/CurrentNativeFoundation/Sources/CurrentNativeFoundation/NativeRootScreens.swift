@@ -894,7 +894,7 @@ private struct NativeBookingOfferCardView: View {
 
             if let onAction {
                 Button(action: onAction) {
-                    Text(offer.sessions.isEmpty ? "Classes coming soon" : "Choose a class")
+                    Text(offer.option.recurring ? "Start membership" : "Buy credits")
                         .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -903,7 +903,6 @@ private struct NativeBookingOfferCardView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(offer.sessions.isEmpty)
             }
         }
         .padding(18)

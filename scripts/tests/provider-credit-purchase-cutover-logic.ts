@@ -89,8 +89,13 @@ assert.throws(
   /totals do not reconcile/
 )
 assert.throws(
-  () => parseProviderCreditPurchasePlan({ ...plan, bookingType: "recurring" }),
-  /bookingType is invalid/
+  () =>
+    parseProviderCreditPurchasePlan({
+      ...renewingPack,
+      version: 3,
+      bookingType: "recurring",
+    }),
+  /missing or unknown fields/
 )
 assert.throws(
   () => parseProviderCreditPurchasePlan({ ...plan, purchaseKind: "gift_credits" }),
@@ -119,6 +124,32 @@ assert.throws(
   /email is invalid/
 )
 
+const recurringMembership = buildProviderCreditPurchasePlan({
+  ...base,
+  bookingType: "recurring",
+  offerId: "membership-four",
+  offerLabel: "Four classes monthly",
+  creditsPurchased: 4,
+  packExpiresAfterDays: null,
+  autoRenew: true,
+  renewalAmountMinor: 5000,
+  recurringInterval: "month",
+  recurringIntervalCount: 1,
+  currentIntervalEnd: "2026-09-04T12:00:00.000Z",
+})
+assert.equal(recurringMembership.version, 3)
+assert.equal(recurringMembership.bookingType, "recurring")
+assert.equal(providerCreditPurchaseAutoRenews(recurringMembership), true)
+assert.equal(recurringMembership.recurringInterval, "month")
+assert.throws(
+  () =>
+    parseProviderCreditPurchasePlan({
+      ...recurringMembership,
+      currentIntervalEnd: "2026-08-01T12:00:00.000Z",
+    }),
+  /must end after it starts/
+)
+
 const createRoute = fs.readFileSync(
   "src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts",
   "utf8"
@@ -137,7 +168,9 @@ assert.match(
   /renewalAmountMinor: subtotalMinor/,
   "pack renewals must use the normal offer price instead of repeating an initial promotion"
 )
-assert.match(createRoute, /PROVIDER_RECURRING_AGREEMENT_REQUIRED/)
+assert.doesNotMatch(createRoute, /bookingType === "recurring"[\s\S]{0,500}PROVIDER_RECURRING_AGREEMENT_REQUIRED/)
+assert.match(createRoute, /recurringInterval: bookingOffer\.billingInterval/)
+assert.match(createRoute, /currentIntervalEnd: intervalEnd\.toISOString\(\)/)
 assert.match(createRoute, /Compatibility tail only/)
 assert.match(
   createRoute,
@@ -213,7 +246,7 @@ assert.ok(
 )
 assert.match(
   finalizer,
-  /markProviderCreditPackActivationReview[\s\S]*status: "manual_review"[\s\S]*nextChargeAt: null/,
+  /markProviderCreditPlanActivationReview[\s\S]*status: "manual_review"[\s\S]*nextChargeAt: null/,
   "authority loss must stop future refill without rolling back paid credits"
 )
 assert.match(
@@ -256,16 +289,12 @@ for (const pagePath of [
   assert.match(page, /body: JSON\.stringify\(\{ checkoutId: providerCheckoutId \}\)/)
   assert.match(page, /\["CREDIT_PURCHASE", "GIFT_CREDIT_PURCHASE"\]/)
   assert.match(page, /if \(data\.checkout\)/)
-  assert.match(page, /mode !== "recurring"/)
   assert.match(
     page,
-    /Purchase a single credit or class pack to use later\./,
-    "credits-only checkout must not advertise unsupported schedule-free memberships"
+    /Purchase a single credit, class pack, or membership to use later\./,
+    "credits-only checkout must advertise supported schedule-free memberships"
   )
-  assert.doesNotMatch(
-    page,
-    /Purchase a single credit, class pack, or membership to use later\./
-  )
+  assert.doesNotMatch(page, /enabledModes\.filter\([\s\S]{0,80}mode !== "recurring"/)
 }
 
 console.log("provider credit purchase cutover logic passed")

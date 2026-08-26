@@ -22,6 +22,8 @@ function run() {
   assert.match(scheduleRoute, /mobileBookingOptions/)
   assert.match(scheduleRoute, /applyClientBookingEligibility/)
   assert.match(scheduleRoute, /bookingCatalog/)
+  assert.match(scheduleRoute, /classType: entry\.classType/)
+  assert.match(scheduleRoute, /session\.classType\.id\.localeCompare\(existing\.classType\.id\)/)
   assert.match(scheduleRoute, /requiresProviderCheckout: providerCheckoutLocations\.has/)
   assert.match(scheduleRoute, /catalogSessions/)
   assert.match(scheduleRoute, /createHash\("sha256"\)/)
@@ -126,6 +128,10 @@ function run() {
   assert.match(nativeClient, /creditSnapshot: MobileClientCreditSnapshot\?/)
   assert.match(nativeClient, /bookingOptions: \[MobileBookingOption\]\?/)
   assert.match(nativeClient, /bookingCatalog: \[MobileBookingCatalogEntry\]\?/)
+  assert.match(nativeClient, /func purchaseCredits\(/)
+  assert.match(nativeClient, /create-credit-purchase-intent/)
+  assert.match(nativeClient, /func confirmCreditPurchase\(/)
+  assert.match(nativeClient, /confirm-credit-purchase/)
   assert.match(
     nativeClient,
     /func bookClass\([\s\S]*classSessionId: String,[\s\S]*useCredit: Bool,[\s\S]*futureMembershipPlanId: String\?,[\s\S]*paymentAttemptId: String,[\s\S]*requireProviderCheckout: Bool[\s\S]*?\) async throws -> MobileBookingMutationResponse/,
@@ -146,6 +152,10 @@ function run() {
   assert.match(nativeBookingsStore, /bookingOptions: \$0\.bookingOptions \?\? \[\]/)
   assert.match(nativeBookingsStore, /availableOffers:/)
   assert.match(nativeBookingsStore, /available\.bookingCatalog/)
+  assert.match(nativeBookingsStore, /public func purchaseCredits\(/)
+  assert.match(nativeBookingsStore, /credit-purchase:\\?\(offer\.id\)/)
+  assert.match(nativeBookingsStore, /confirmCreditPaymentSheet/)
+  assert.match(nativeBookingsStore, /confirmCreditProviderCheckout/)
 
   const nativeBookingModels = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeScheduleModels.swift")
   assert.match(nativeBookingModels, /bookingActionDescription: String\?/)
@@ -163,12 +173,29 @@ function run() {
   assert.match(nativeBookingsScreen, /futureMembershipPlanId: card\.futureMembershipPlanId/)
   assert.match(nativeBookingsScreen, /requireProviderCheckout: card\.requireProviderCheckout/)
   assert.match(nativeBookingsScreen, /NativeBookingOptionsSheet/)
-  assert.match(nativeBookingsScreen, /NativeBookingOfferSessionsSheet/)
+  assert.match(nativeBookingsScreen, /NativeCreditPurchaseSheet/)
+  assert.match(nativeBookingsScreen, /No class is booked now/)
+  assert.doesNotMatch(nativeBookingsScreen, /Choose the first class you want to book/)
   assert.match(nativeBookingsScreen, /Save this card for faster booking/)
 
   const nativeRootScreens = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeRootScreens.swift")
   assert.match(nativeRootScreens, /card\.bookingActionDescription/)
   assert.match(nativeRootScreens, /Memberships & class packs/)
+  assert.match(nativeRootScreens, /offer\.option\.recurring \? "Start membership" : "Buy credits"/)
+  assert.doesNotMatch(nativeRootScreens, /Choose a class/)
+
+  const creditAuth = read("src/lib/credit-purchase-client-auth.ts")
+  assert.match(creditAuth, /decoded\.actorType !== "CLIENT"/)
+  assert.match(creditAuth, /decoded\.role !== "CLIENT"/)
+  assert.match(creditAuth, /decoded\.studioId !== expected\.studioId/)
+  assert.match(creditAuth, /decoded\.studioSubdomain !== expected\.studioSubdomain/)
+
+  for (const routePath of [
+    "src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts",
+    "src/app/api/booking/[subdomain]/confirm-credit-purchase/route.ts",
+  ]) {
+    assert.match(read(routePath), /resolveCreditPurchaseClientIdentity/)
+  }
 
   const mobileRegisterRoute = read("src/app/api/mobile/auth/register/route.ts")
   assert.match(mobileRegisterRoute, /marketingEmailOptIn/)

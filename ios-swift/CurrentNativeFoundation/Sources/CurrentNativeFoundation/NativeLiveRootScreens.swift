@@ -31,10 +31,12 @@ import StripePaymentSheet
 public struct NativeAuthenticatedContext: Sendable {
     public let baseURL: URL
     public let token: String
+    public let studioSubdomain: String
 
-    public init(baseURL: URL, token: String) {
+    public init(baseURL: URL, token: String, studioSubdomain: String = "") {
         self.baseURL = baseURL
         self.token = token
+        self.studioSubdomain = studioSubdomain
     }
 }
 
@@ -258,54 +260,109 @@ private struct NativeBookingOptionsSheet: View {
     }
 }
 
-private struct NativeBookingOfferSessionsSheet: View {
+private struct NativeCreditPurchaseSheet: View {
     let offer: NativeBookingOffer
-    let theme: StudioTheme
-    let typography: StudioTypography
-    let onSelect: (NativeBookingCard) -> Void
+    let onConfirm: (Bool, Bool, Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var autoRenew = false
+    @State private var savePaymentMethod = false
+    @State private var recurringConsentAccepted = false
+
+    private var recurringPaymentRequested: Bool {
+        offer.option.recurring ||
+        (offer.option.autoRenewAvailable && autoRenew)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(offer.option.label)
                             .font(.title2.weight(.semibold))
-                        Text("\(offer.option.credits) credits • \(offer.locationName)")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Text("Choose the first class you want to book. Your selected membership or pack will be applied to that booking.")
+                        Text(offer.option.description)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
 
-                    ForEach(offer.sessions) { session in
-                        Button {
-                            dismiss()
-                            onSelect(session)
-                        } label: {
-                            NativeBookingCardView(
-                                card: session,
-                                theme: theme,
-                                isBusy: false,
-                                onAction: nil
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Label(
+                                "\(offer.option.credits) credit\(offer.option.credits == 1 ? "" : "s")",
+                                systemImage: "ticket.fill"
                             )
-                            .environment(\.nativeTypography, typography)
+                            Spacer()
+                            Text(
+                                offer.option.price.formatted(
+                                    .currency(code: offer.option.currency.uppercased())
+                                        .presentation(.narrow)
+                                )
+                            )
+                            .font(.headline)
                         }
-                        .buttonStyle(.plain)
+                        Label(offer.locationName, systemImage: "mappin.and.ellipse")
+                        Label("Use for eligible classes at this location", systemImage: "figure.pilates")
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .padding(16)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
+
+                    Text("The credits are added to your account after payment. No class is booked now—you can choose an eligible class whenever you are ready.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    if offer.option.autoRenewAvailable {
+                        Toggle("Automatically refill this pack", isOn: $autoRenew)
+                            .font(.subheadline.weight(.semibold))
+                            .onChange(of: autoRenew) { _, _ in
+                                recurringConsentAccepted = false
+                                savePaymentMethod = false
+                            }
+                    }
+
+                    if recurringPaymentRequested {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Toggle("I accept recurring payment authorisation", isOn: $recurringConsentAccepted)
+                                .font(.subheadline.weight(.semibold))
+                            Text("I authorise this studio to save my payment method and charge it automatically for future membership or auto-renewal payments until I cancel. Cancelling stops future charges and does not reverse a completed billing period.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Toggle("Save this card for future purchases", isOn: $savePaymentMethod)
+                                .font(.subheadline.weight(.semibold))
+                            Text("A saved card is only offered again when you choose to pay. This does not authorise recurring or unattended charges.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
                     }
                 }
                 .padding(20)
             }
-            .navigationTitle("Choose a class")
+            .navigationTitle(offer.option.recurring ? "Start membership" : "Buy credits")
 #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
 #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Continue") {
+                        onConfirm(
+                            offer.option.autoRenewAvailable && autoRenew,
+                            !recurringPaymentRequested && savePaymentMethod,
+                            recurringPaymentRequested && recurringConsentAccepted
+                        )
+                        dismiss()
+                    }
+                    .disabled(recurringPaymentRequested && !recurringConsentAccepted)
                 }
             }
         }
@@ -712,6 +769,7 @@ struct ClientBookingsLiveScreen: View {
 #if os(iOS)
     @State private var secureCheckoutSheet: NativeSecureCheckoutSheet?
     @State private var providerCheckoutClassSessionID: String?
+    @State private var providerCheckoutCreditOfferID: String?
 #endif
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
@@ -759,15 +817,14 @@ struct ClientBookingsLiveScreen: View {
             }
         }
         .sheet(item: $selectedBookingOffer) { offer in
-            NativeBookingOfferSessionsSheet(
-                offer: offer,
-                theme: theme,
-                typography: typography
-            ) { card in
-                selectedBookingOffer = nil
-                Task { @MainActor in
-                    await Task.yield()
-                    selectedBookingCard = card
+            NativeCreditPurchaseSheet(offer: offer) { autoRenew, savePaymentMethod, recurringConsentAccepted in
+                Task {
+                    await startCreditPurchase(
+                        offer: offer,
+                        autoRenew: autoRenew,
+                        savePaymentMethod: savePaymentMethod,
+                        recurringConsentAccepted: recurringConsentAccepted
+                    )
                 }
             }
         }
@@ -786,7 +843,16 @@ struct ClientBookingsLiveScreen: View {
         }
 #if os(iOS)
         .sheet(item: $secureCheckoutSheet, onDismiss: {
-            if let classSessionID = providerCheckoutClassSessionID {
+            if let offerID = providerCheckoutCreditOfferID {
+                providerCheckoutCreditOfferID = nil
+                Task {
+                    _ = await store.confirmCreditProviderCheckout(
+                        offerID: offerID,
+                        studioSubdomain: context.studioSubdomain,
+                        availableDate: selectedDate
+                    )
+                }
+            } else if let classSessionID = providerCheckoutClassSessionID {
                 providerCheckoutClassSessionID = nil
                 Task {
                     _ = await store.confirmProviderCheckout(
@@ -812,7 +878,14 @@ struct ClientBookingsLiveScreen: View {
                 Task { @MainActor in
                     switch result {
                     case .completed:
-                        if payload.checkoutId != nil {
+                        if store.pendingCreditPurchaseOfferID != nil {
+                            _ = await store.confirmCreditPaymentSheet(
+                                studioSubdomain: context.studioSubdomain,
+                                paymentIntentId: payload.paymentIntentId,
+                                paymentId: payload.paymentId,
+                                availableDate: selectedDate
+                            )
+                        } else if payload.checkoutId != nil {
                             if let classSessionID = store.pendingPaymentSheetClassSessionID {
                                 _ = await store.confirmProviderCheckout(
                                     classSessionId: classSessionID,
@@ -846,6 +919,43 @@ struct ClientBookingsLiveScreen: View {
     }
 
     @MainActor
+    private func startCreditPurchase(
+        offer: NativeBookingOffer,
+        autoRenew: Bool,
+        savePaymentMethod: Bool,
+        recurringConsentAccepted: Bool
+    ) async {
+        guard !context.studioSubdomain.isEmpty else {
+            store.setPaymentError("The studio could not be identified safely. Please sign in again before purchasing credits.")
+            return
+        }
+        _ = await store.purchaseCredits(
+            offer: offer,
+            studioSubdomain: context.studioSubdomain,
+            autoRenew: autoRenew,
+            savePaymentMethod: savePaymentMethod,
+            recurringConsentAccepted: recurringConsentAccepted,
+            availableDate: selectedDate
+        )
+        if let pendingPaymentSheet = store.pendingPaymentSheet {
+            paymentSheetPayload = pendingPaymentSheet
+        }
+#if os(iOS)
+        if
+            let providerCheckout = store.pendingProviderCheckout,
+            let hostedURL = try? providerCheckout.validatedHostedURLForCreditPurchase()
+        {
+            providerCheckoutClassSessionID = nil
+            providerCheckoutCreditOfferID = offer.id
+            secureCheckoutSheet = NativeSecureCheckoutSheet(
+                id: "credit-provider-\(providerCheckout.checkoutId)",
+                url: hostedURL
+            )
+        }
+#endif
+    }
+
+    @MainActor
     private func startBooking(
         card: NativeBookingCard,
         option: MobileBookingOption? = nil,
@@ -872,6 +982,7 @@ struct ClientBookingsLiveScreen: View {
             let providerCheckout = store.pendingProviderCheckout,
             let hostedURL = try? providerCheckout.validatedHostedURLForBooking()
         {
+            providerCheckoutCreditOfferID = nil
             providerCheckoutClassSessionID = card.id
             secureCheckoutSheet = NativeSecureCheckoutSheet(
                 id: "provider-\(providerCheckout.checkoutId)",
