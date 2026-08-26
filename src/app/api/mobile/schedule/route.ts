@@ -1,5 +1,6 @@
 import { BookingStatus } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
+import { createHash } from "node:crypto"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
@@ -171,15 +172,24 @@ function resolveClientBookingAction(params: {
     canBook,
     canCheckoutOnWeb,
     canCheckoutInApp: canCheckoutOnWeb && params.providerCheckoutConfigured,
-    bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay by card" : canBook ? "Book now" : null,
+    bookingActionLabel:
+      canBook && isPaidClass
+        ? "Use 1 credit"
+        : canCheckoutOnWeb
+          ? "View options"
+          : canBook
+            ? "Book free"
+            : null,
     bookingActionDescription:
       canBook && isPaidClass
         ? params.futureMembershipCreditAvailable
           ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
           : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
-          ? "No class credits available. Continue to payment to book."
-          : null,
+          ? "No class credits are available for this location. Choose a single class, membership, or class pack to continue."
+          : canBook && isFreeClass
+            ? "Free class — no credits or card payment needed."
+            : null,
   }
 }
 
@@ -269,8 +279,12 @@ export async function GET(request: NextRequest) {
     const clientId = decoded.clientId || decoded.sub
 
     if (mode === "all") {
+      const catalogFrom = new Date()
+      const catalogTo = new Date(catalogFrom)
+      catalogTo.setDate(catalogTo.getDate() + 120)
       const [
         sessions,
+        catalogSessions,
         bookings,
         client,
         futureMembershipPlans,
@@ -320,6 +334,60 @@ export async function GET(request: NextRequest) {
           },
           orderBy: { startTime: "asc" },
           take: 300,
+        }),
+        db.classSession.findMany({
+          where: {
+            studioId: studio.id,
+            startTime: {
+              gt: catalogFrom,
+              lte: catalogTo,
+            },
+            classType: { isActive: true },
+            location: { isActive: true },
+          },
+          include: {
+            classType: {
+              select: {
+                id: true,
+                name: true,
+                price: true,
+                bookingFlowConfig: true,
+              },
+            },
+            teacher: {
+              include: {
+                user: {
+                  select: {
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
+              },
+            },
+            location: {
+              select: { id: true, name: true },
+            },
+            bookings: {
+              where: {
+                clientId,
+                status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+              },
+              select: { id: true },
+            },
+            _count: {
+              select: {
+                bookings: {
+                  where: {
+                    status: {
+                      in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"],
+                    },
+                  },
+                },
+              },
+            },
+          },
+          orderBy: { startTime: "asc" },
+          take: 500,
         }),
         db.booking.findMany({
           where: {
@@ -386,6 +454,11 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      const currencyForSession = (session: { location: { id: string } }) =>
+        availableProviderRoutes.find(
+          (route) => route.locationId === session.location.id
+        )?.currency || studioSummary.currency || "EUR"
+
       const items = sessions.map((session) => {
         const booking = bookingsBySession.get(session.id)
         const clientCredits = client.locationScoped
@@ -397,12 +470,7 @@ export async function GET(request: NextRequest) {
             session.startTime >= plan.intervalStart &&
             session.startTime < plan.intervalEnd
         )
-        const exactProviderRoute =
-          availableProviderRoutes.find(
-            (route) => route.locationId === session.location.id
-          )
-        const bookingCurrency =
-          exactProviderRoute?.currency || studioSummary.currency || "EUR"
+        const bookingCurrency = currencyForSession(session)
 
         return {
           ...mapSession(session),
@@ -430,6 +498,90 @@ export async function GET(request: NextRequest) {
         }
       })
 
+      type CatalogEntry = {
+        id: string
+        bookingOption: ReturnType<typeof mobileBookingOptions>[number]
+        location: { id: string; name: string }
+        requiresProviderCheckout: boolean
+        classTypeNames: Set<string>
+        sessions: Array<ReturnType<typeof mapSession>>
+      }
+      const catalogEntries = new Map<string, CatalogEntry>()
+      for (const session of catalogSessions) {
+        if (
+          session.bookings.length > 0 ||
+          session._count.bookings >= session.capacity
+        ) {
+          continue
+        }
+
+        const options = mobileBookingOptions({
+          studioConfig: appConfig?.bookingFlowConfig,
+          classSession: session,
+          currency: currencyForSession(session),
+          introEligible: !previousBooking,
+        }).filter((option) => option.bookingType !== "single")
+
+        for (const option of options) {
+          const key = JSON.stringify({
+            bookingType: option.bookingType,
+            offerId: option.offerId,
+            label: option.label,
+            description: option.description,
+            price: option.price,
+            currency: option.currency,
+            credits: option.credits,
+            recurring: option.recurring,
+            autoRenewAvailable: option.autoRenewAvailable,
+            locationId: session.location.id,
+          })
+          const existing = catalogEntries.get(key)
+          if (existing) {
+            existing.classTypeNames.add(session.classType.name)
+            if (existing.sessions.length < 12) {
+              existing.sessions.push(mapSession(session))
+            }
+            continue
+          }
+
+          catalogEntries.set(key, {
+            id: `offer-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`,
+            bookingOption: option,
+            location: session.location,
+            requiresProviderCheckout: providerCheckoutLocations.has(
+              session.location.id
+            ),
+            classTypeNames: new Set([session.classType.name]),
+            sessions: [mapSession(session)],
+          })
+        }
+      }
+      const bookingTypeRank: Record<string, number> = {
+        intro: 0,
+        recurring: 1,
+        pack: 2,
+      }
+      const bookingCatalog = Array.from(catalogEntries.values())
+        .sort((left, right) => {
+          const typeDifference =
+            (bookingTypeRank[left.bookingOption.bookingType] ?? 99) -
+            (bookingTypeRank[right.bookingOption.bookingType] ?? 99)
+          if (typeDifference !== 0) return typeDifference
+          const labelDifference = left.bookingOption.label.localeCompare(
+            right.bookingOption.label
+          )
+          if (labelDifference !== 0) return labelDifference
+          return left.location.name.localeCompare(right.location.name)
+        })
+        .map((entry) => ({
+          id: entry.id,
+          bookingOption: entry.bookingOption,
+          location: entry.location,
+          requiresProviderCheckout: entry.requiresProviderCheckout,
+          classTypeNames: Array.from(entry.classTypeNames).sort(),
+          sessions: entry.sessions,
+        }))
+
       return NextResponse.json({
         role: "CLIENT",
         studio: studioSummary,
@@ -437,6 +589,7 @@ export async function GET(request: NextRequest) {
         to: to.toISOString(),
         mode,
         creditSnapshot: createClientCreditSnapshot(client),
+        bookingCatalog,
         items,
       })
     }

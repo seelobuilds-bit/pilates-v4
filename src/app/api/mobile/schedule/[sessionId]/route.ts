@@ -73,15 +73,24 @@ function resolveClientBookingAction(params: {
     canBook,
     canCheckoutOnWeb,
     canCheckoutInApp: canCheckoutOnWeb && params.providerCheckoutConfigured,
-    bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay by card" : canBook ? "Book now" : null,
+    bookingActionLabel:
+      canBook && isPaidClass
+        ? "Use 1 credit"
+        : canCheckoutOnWeb
+          ? "View options"
+          : canBook
+            ? "Book free"
+            : null,
     bookingActionDescription:
       canBook && isPaidClass
         ? params.futureMembershipCreditAvailable
           ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
           : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
-          ? "No class credits available. Continue to payment to book."
-          : null,
+          ? "No class credits are available for this location. Choose a single class, membership, or class pack to continue."
+          : canBook && isFreeClass
+            ? "Free class — no credits or card payment needed."
+            : null,
   }
 }
 

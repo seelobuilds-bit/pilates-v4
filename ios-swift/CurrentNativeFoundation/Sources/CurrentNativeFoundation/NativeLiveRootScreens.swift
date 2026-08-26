@@ -258,6 +258,60 @@ private struct NativeBookingOptionsSheet: View {
     }
 }
 
+private struct NativeBookingOfferSessionsSheet: View {
+    let offer: NativeBookingOffer
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onSelect: (NativeBookingCard) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(offer.option.label)
+                            .font(.title2.weight(.semibold))
+                        Text("\(offer.option.credits) credits • \(offer.locationName)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text("Choose the first class you want to book. Your selected membership or pack will be applied to that booking.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    ForEach(offer.sessions) { session in
+                        Button {
+                            dismiss()
+                            onSelect(session)
+                        } label: {
+                            NativeBookingCardView(
+                                card: session,
+                                theme: theme,
+                                isBusy: false,
+                                onAction: nil
+                            )
+                            .environment(\.nativeTypography, typography)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle("Choose a class")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
 struct OwnerScheduleLiveScreen: View {
     let context: NativeAuthenticatedContext
     let theme: StudioTheme
@@ -652,6 +706,7 @@ struct ClientBookingsLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: ClientBookingsStore
     @State private var selectedDate = Date()
+    @State private var selectedBookingOffer: NativeBookingOffer?
     @State private var selectedBookingCard: NativeBookingCard?
     @State private var paymentSheetPayload: MobileBookingPaymentSheet?
 #if os(iOS)
@@ -681,6 +736,9 @@ struct ClientBookingsLiveScreen: View {
                         selectedDate = date
                         await store.load(availableDate: date)
                     },
+                    onOfferAction: { offer in
+                        selectedBookingOffer = offer
+                    },
                     onBookingAction: { card in
                         switch card.actionKind {
                         case .book:
@@ -698,6 +756,19 @@ struct ClientBookingsLiveScreen: View {
                         }
                     }
                 )
+            }
+        }
+        .sheet(item: $selectedBookingOffer) { offer in
+            NativeBookingOfferSessionsSheet(
+                offer: offer,
+                theme: theme,
+                typography: typography
+            ) { card in
+                selectedBookingOffer = nil
+                Task { @MainActor in
+                    await Task.yield()
+                    selectedBookingCard = card
+                }
             }
         }
         .sheet(item: $selectedBookingCard) { card in

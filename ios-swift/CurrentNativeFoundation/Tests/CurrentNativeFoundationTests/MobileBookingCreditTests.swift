@@ -16,6 +16,41 @@ final class MobileBookingCreditTests: XCTestCase {
               "calculatedAt": "2026-08-01T00:00:00.000Z"
             }
             """,
+            bookingCatalogJSON: """
+            [
+              {
+                "id": "catalog-pack-studio",
+                "bookingOption": {
+                  "id": "pack:five-pack",
+                  "bookingType": "pack",
+                  "offerId": "five-pack",
+                  "label": "Five class pack",
+                  "description": "Five flexible classes",
+                  "price": 75,
+                  "currency": "GBP",
+                  "credits": 5,
+                  "recurring": false,
+                  "autoRenewAvailable": true,
+                  "isDefault": false
+                },
+                "location": { "id": "location", "name": "Studio" },
+                "requiresProviderCheckout": true,
+                "classTypeNames": ["Card class"],
+                "sessions": [
+                  {
+                    "id": "catalog-session",
+                    "startTime": "2026-08-05T09:00:00.000Z",
+                    "endTime": "2026-08-05T10:00:00.000Z",
+                    "capacity": 10,
+                    "bookedCount": 2,
+                    "classType": { "id": "paid", "name": "Card class", "price": 18 },
+                    "teacher": { "id": "teacher", "firstName": "Tess", "lastName": "Trainer" },
+                    "location": { "id": "location", "name": "Studio" }
+                  }
+                ]
+              }
+            ]
+            """,
             itemsJSON: """
             [
               {
@@ -59,8 +94,8 @@ final class MobileBookingCreditTests: XCTestCase {
                 "futureMembershipPlanId": null,
                 "canBook": true,
                 "canCheckoutOnWeb": false,
-                "bookingActionLabel": "Book now",
-                "bookingActionDescription": null,
+                "bookingActionLabel": "Book free",
+                "bookingActionDescription": "Free class — no credits or card payment needed.",
                 "startTime": "2026-08-03T09:00:00.000Z",
                 "endTime": "2026-08-03T10:00:00.000Z",
                 "capacity": 10,
@@ -77,8 +112,8 @@ final class MobileBookingCreditTests: XCTestCase {
                 "canBook": false,
                 "canCheckoutOnWeb": true,
                 "canCheckoutInApp": true,
-                "bookingActionLabel": "Pay by card",
-                "bookingActionDescription": "No class credits available. Continue to payment to book.",
+                "bookingActionLabel": "View options",
+                "bookingActionDescription": "No class credits are available for this location. Choose a single class, membership, or class pack to continue.",
                 "bookingOptions": [
                   {
                     "id": "intro:intro-four",
@@ -119,7 +154,7 @@ final class MobileBookingCreditTests: XCTestCase {
             available: response
         )
 
-        XCTAssertEqual(snapshot.bookNext.map(\.actionLabel), ["Use Credits", "Use Credits", "Book now", "Pay by card"])
+        XCTAssertEqual(snapshot.bookNext.map(\.actionLabel), ["Use Credits", "Use Credits", "Book free", "View options"])
         XCTAssertEqual(snapshot.bookNext.map(\.useCredit), [true, true, false, false])
         XCTAssertNil(snapshot.bookNext[0].futureMembershipPlanId)
         XCTAssertEqual(snapshot.bookNext[1].futureMembershipPlanId, "membership-plan-1")
@@ -131,6 +166,11 @@ final class MobileBookingCreditTests: XCTestCase {
         )
         XCTAssertEqual(snapshot.bookNext[3].bookingOptions.first?.bookingType, "intro")
         XCTAssertEqual(snapshot.bookNext[3].bookingOptions.first?.credits, 4)
+        XCTAssertEqual(snapshot.availableOffers.count, 1)
+        XCTAssertEqual(snapshot.availableOffers.first?.option.label, "Five class pack")
+        XCTAssertEqual(snapshot.availableOffers.first?.sessions.first?.sessionId, "catalog-session")
+        XCTAssertEqual(snapshot.availableOffers.first?.sessions.first?.requireProviderCheckout, true)
+        XCTAssertEqual(snapshot.availableOffers.first?.sessions.first?.bookingOptions.first?.offerId, "five-pack")
         XCTAssertEqual(
             snapshot.bookNext[0].bookingActionDescription,
             "2 class credits available. This booking will use 1 credit."
@@ -167,6 +207,7 @@ final class MobileBookingCreditTests: XCTestCase {
 
     private func decodeSchedule(
         creditSnapshotJSON: String = "null",
+        bookingCatalogJSON: String = "[]",
         itemsJSON: String
     ) throws -> MobileScheduleResponse {
         let data = """
@@ -183,6 +224,7 @@ final class MobileBookingCreditTests: XCTestCase {
           "to": "2026-08-05T00:00:00.000Z",
           "mode": "all",
           "creditSnapshot": \(creditSnapshotJSON),
+          "bookingCatalog": \(bookingCatalogJSON),
           "items": \(itemsJSON)
         }
         """.data(using: .utf8)!

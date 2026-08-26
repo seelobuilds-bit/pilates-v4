@@ -15,22 +15,16 @@ struct CurrentNativeApp: App {
                 switch configResult {
                 case .success(let config):
 #if DEBUG
-                    if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "1" {
+                    if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "signup" {
+                        NativeRegistrationPreviewScreen(
+                            displayName: config.appDisplayName,
+                            studioSubdomain: config.studioSubdomain,
+                            theme: screenshotTheme(config: config)
+                        )
+                    } else if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "1" {
                         SwiftUIAppShell(
                             role: .client,
-                            theme: StudioTheme(
-                                primaryColorHex: config.primaryColor,
-                                primaryStrongHex: config.primaryColor,
-                                accentSoftHex: "#F2F2F2",
-                                canvasColorHex: "#F9F9F9",
-                                surfaceColorHex: "#FFFFFF",
-                                subtleColorHex: "#EBEBEB",
-                                textPrimaryHex: "#0D0D0D",
-                                textMutedHex: "#706F6E",
-                                logoURL: nil,
-                                logoInverseURL: nil,
-                                logoScale: 100
-                            ),
+                            theme: screenshotTheme(config: config),
                             initialTab: ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_TAB"]
                                 .flatMap(RootTab.init(rawValue:))
                         )
@@ -73,6 +67,22 @@ struct CurrentNativeApp: App {
                 logoInverseURL: nil,
                 logoScale: 100
             )
+        )
+    }
+
+    private func screenshotTheme(config: StudioNativeAppConfig) -> StudioTheme {
+        StudioTheme(
+            primaryColorHex: config.primaryColor,
+            primaryStrongHex: config.primaryColor,
+            accentSoftHex: "#F2F2F2",
+            canvasColorHex: "#F9F9F9",
+            surfaceColorHex: "#FFFFFF",
+            subtleColorHex: "#EBEBEB",
+            textPrimaryHex: "#0D0D0D",
+            textMutedHex: "#706F6E",
+            logoURL: nil,
+            logoInverseURL: nil,
+            logoScale: 100
         )
     }
 }

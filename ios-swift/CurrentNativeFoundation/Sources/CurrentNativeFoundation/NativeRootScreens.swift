@@ -122,6 +122,7 @@ struct ClientBookingsRootScreen: View {
     let mutatingCardId: String?
     let selectedDate: Date
     let onSelectDate: ((Date) async -> Void)?
+    let onOfferAction: ((NativeBookingOffer) -> Void)?
     let onBookingAction: ((NativeBookingCard) -> Void)?
 
     var body: some View {
@@ -135,6 +136,23 @@ struct ClientBookingsRootScreen: View {
                     typography: typography,
                     trailingDetail: "Here's what's coming up"
                 )
+
+                if !snapshot.availableOffers.isEmpty {
+                    NativeSection(title: "Memberships & class packs", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(snapshot.availableOffers) { offer in
+                                NativeBookingOfferCardView(
+                                    offer: offer,
+                                    theme: theme,
+                                    onAction: onOfferAction == nil
+                                        ? nil
+                                        : { onOfferAction?(offer) }
+                                )
+                                .environment(\.nativeTypography, typography)
+                            }
+                        }
+                    }
+                }
 
                 NativeSection(title: "Coming up", theme: theme) {
                     VStack(spacing: 12) {
@@ -811,6 +829,81 @@ struct NativeBookingCardView: View {
                     .padding(.vertical, 8)
                     .background(actionColor.opacity(0.12))
                     .clipShape(Capsule())
+            }
+        }
+        .padding(18)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+    }
+}
+
+private struct NativeBookingOfferCardView: View {
+    let offer: NativeBookingOffer
+    let theme: StudioTheme
+    let onAction: (() -> Void)?
+    @Environment(\.nativeTypography) private var typography
+
+    private var typeLabel: String {
+        switch offer.option.bookingType {
+        case "intro": return "Intro offer"
+        case "recurring": return "Membership"
+        default: return "Class pack"
+        }
+    }
+
+    private var priceLabel: String {
+        let price = offer.option.price.formatted(
+            .currency(code: offer.option.currency.uppercased())
+                .presentation(.narrow)
+        )
+        return offer.option.recurring ? "\(price) / cycle" : price
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(typeLabel.uppercased())
+                        .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                        .tracking(0.8)
+                    Text(offer.option.label)
+                        .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                }
+                Spacer(minLength: 12)
+                Text(priceLabel)
+                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+            }
+
+            Text(offer.option.description)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            HStack(spacing: 12) {
+                Label(
+                    "\(offer.option.credits) credit\(offer.option.credits == 1 ? "" : "s")",
+                    systemImage: "ticket.fill"
+                )
+                Label(offer.locationName, systemImage: "mappin.and.ellipse")
+            }
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            if let onAction {
+                Button(action: onAction) {
+                    Text(offer.sessions.isEmpty ? "Classes coming soon" : "Choose a class")
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(studioHex: theme.primaryColorHex))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(offer.sessions.isEmpty)
             }
         }
         .padding(18)

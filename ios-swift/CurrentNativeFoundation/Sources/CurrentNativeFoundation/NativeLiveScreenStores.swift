@@ -1432,8 +1432,35 @@ enum NativeLiveMapper {
                 actionKind: .book
             )
         }
+        let availableOffers = (available.bookingCatalog ?? []).map { entry in
+            NativeBookingOffer(
+                id: entry.id,
+                option: entry.bookingOption,
+                locationName: entry.location.name,
+                classTypeNames: entry.classTypeNames,
+                sessions: entry.sessions.map { session in
+                    NativeBookingCard(
+                        id: session.id,
+                        sessionId: session.id,
+                        title: session.classType.name,
+                        scheduleLabel: "\(dayLabel(session.startTime)) • \(timeLabel(session.startTime))",
+                        teacherName: "\(session.teacher.firstName) \(session.teacher.lastName)",
+                        locationName: session.location.name,
+                        tone: .calm,
+                        actionLabel: "Select",
+                        bookingActionDescription: "Book this class with \(entry.bookingOption.label).",
+                        availableCredits: 0,
+                        useCredit: false,
+                        requireProviderCheckout: entry.requiresProviderCheckout ?? false,
+                        bookingOptions: [entry.bookingOption],
+                        actionKind: .book
+                    )
+                }
+            )
+        }
         return ClientBookingsSnapshot(
             creditSummary: clientCreditSummary(upcoming.creditSnapshot ?? available.creditSnapshot),
+            availableOffers: availableOffers,
             upcoming: Array(upcomingCards),
             bookNext: Array(availableCards)
         )

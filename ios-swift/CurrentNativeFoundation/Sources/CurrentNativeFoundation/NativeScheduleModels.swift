@@ -113,6 +113,28 @@ public enum NativeStatusTone: String, Equatable, Sendable {
     case calm
 }
 
+public struct NativeBookingOffer: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let option: MobileBookingOption
+    public let locationName: String
+    public let classTypeNames: [String]
+    public let sessions: [NativeBookingCard]
+
+    public init(
+        id: String,
+        option: MobileBookingOption,
+        locationName: String,
+        classTypeNames: [String],
+        sessions: [NativeBookingCard]
+    ) {
+        self.id = id
+        self.option = option
+        self.locationName = locationName
+        self.classTypeNames = classTypeNames
+        self.sessions = sessions
+    }
+}
+
 public struct OwnerScheduleSnapshot: Equatable, Sendable {
     public let dayLabel: String
     public let nowSummary: String
@@ -159,11 +181,18 @@ public struct TeacherScheduleSnapshot: Equatable, Sendable {
 
 public struct ClientBookingsSnapshot: Equatable, Sendable {
     public let creditSummary: String
+    public let availableOffers: [NativeBookingOffer]
     public let upcoming: [NativeBookingCard]
     public let bookNext: [NativeBookingCard]
 
-    public init(creditSummary: String, upcoming: [NativeBookingCard], bookNext: [NativeBookingCard]) {
+    public init(
+        creditSummary: String,
+        availableOffers: [NativeBookingOffer] = [],
+        upcoming: [NativeBookingCard],
+        bookNext: [NativeBookingCard]
+    ) {
         self.creditSummary = creditSummary
+        self.availableOffers = availableOffers
         self.upcoming = upcoming
         self.bookNext = bookNext
     }
@@ -211,15 +240,78 @@ public enum NativePreviewDataFactory {
 
     public static func clientBookings() -> ClientBookingsSnapshot {
         ClientBookingsSnapshot(
-            creditSummary: "8 class credits available",
+            creditSummary: "0 credits available",
+            availableOffers: [
+                .init(
+                    id: "offer-membership",
+                    option: .init(
+                        id: "recurring:monthly-four",
+                        bookingType: "recurring",
+                        offerId: "monthly-four",
+                        label: "Four Classes Monthly",
+                        description: "Four studio classes every month",
+                        price: 72,
+                        currency: "EUR",
+                        credits: 4,
+                        recurring: true,
+                        autoRenewAvailable: false,
+                        isDefault: false
+                    ),
+                    locationName: "Main Studio",
+                    classTypeNames: ["Reformer"],
+                    sessions: [
+                        .init(
+                            id: "offer-membership-class",
+                            sessionId: "offer-membership-class",
+                            title: "Reformer Flow",
+                            scheduleLabel: "Tomorrow • 10:30",
+                            teacherName: "Mia Turner",
+                            locationName: "Main Studio",
+                            tone: .calm,
+                            actionLabel: "Select",
+                            actionKind: .book
+                        )
+                    ]
+                ),
+                .init(
+                    id: "offer-pack",
+                    option: .init(
+                        id: "pack:ten-class",
+                        bookingType: "pack",
+                        offerId: "ten-class",
+                        label: "Ten Class Pack",
+                        description: "Ten flexible class credits",
+                        price: 150,
+                        currency: "EUR",
+                        credits: 10,
+                        recurring: false,
+                        autoRenewAvailable: true,
+                        isDefault: false
+                    ),
+                    locationName: "Main Studio",
+                    classTypeNames: ["Reformer", "Mat"],
+                    sessions: [
+                        .init(
+                            id: "offer-pack-class",
+                            sessionId: "offer-pack-class",
+                            title: "Athletic Core",
+                            scheduleLabel: "Saturday • 09:00",
+                            teacherName: "Grace Jones",
+                            locationName: "Main Studio",
+                            tone: .calm,
+                            actionLabel: "Select",
+                            actionKind: .book
+                        )
+                    ]
+                ),
+            ],
             upcoming: [
                 .init(id: "booking-1", title: "Athletic Core", scheduleLabel: "Tomorrow • 09:30", teacherName: "Mia Turner", locationName: "Central Studio", tone: .active, actionLabel: "Manage"),
                 .init(id: "booking-2", title: "Mat Flow", scheduleLabel: "Thu • 18:00", teacherName: "Grace Jones", locationName: "Riverside", tone: .calm, actionLabel: "Reschedule"),
             ],
             bookNext: [
-                .init(id: "available-1", title: "Reformer Beginner", scheduleLabel: "Today • 17:30", teacherName: "Poppy Brown", locationName: "Northside", tone: .warning, actionLabel: "Book"),
-                .init(id: "available-2", title: "Jumpboard Conditioning", scheduleLabel: "Fri • 07:00", teacherName: "Noah Mitchell", locationName: "Central Studio", tone: .calm, actionLabel: "Book"),
-                .init(id: "available-3", title: "Prenatal Pilates", scheduleLabel: "Sat • 10:00", teacherName: "Amelia Wilson", locationName: "Riverside", tone: .calm, actionLabel: "Book"),
+                .init(id: "available-1", title: "Reformer Beginner", scheduleLabel: "Today • 17:30", teacherName: "Poppy Brown", locationName: "Main Studio", tone: .warning, actionLabel: "View options", bookingActionDescription: "No class credits are available for this location. Choose a single class, membership, or class pack to continue."),
+                .init(id: "available-2", title: "Community Mat", scheduleLabel: "Fri • 07:00", teacherName: "Noah Mitchell", locationName: "Main Studio", tone: .calm, actionLabel: "Book free", bookingActionDescription: "Free class — no credits or card payment needed."),
             ]
         )
     }

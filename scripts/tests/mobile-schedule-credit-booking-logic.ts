@@ -12,14 +12,19 @@ function run() {
   const scheduleRoute = read("src/app/api/mobile/schedule/route.ts")
   assert.match(scheduleRoute, /function resolveClientBookingAction/)
   assert.match(scheduleRoute, /availableCredits: params\.clientCredits/)
-  assert.match(scheduleRoute, /canBook && isPaidClass \? "Use 1 credit"/)
-  assert.match(scheduleRoute, /Pay by card/)
-  assert.match(scheduleRoute, /No class credits available\. Continue to payment to book/)
+  assert.match(scheduleRoute, /canBook && isPaidClass[\s\S]*\? "Use 1 credit"/)
+  assert.match(scheduleRoute, /View options/)
+  assert.match(scheduleRoute, /Book free/)
+  assert.match(scheduleRoute, /No class credits are available for this location/)
   assert.match(scheduleRoute, /getClientCreditSummary/)
   assert.match(scheduleRoute, /createClientCreditSnapshot/)
   assert.match(scheduleRoute, /creditSnapshot:/)
   assert.match(scheduleRoute, /mobileBookingOptions/)
   assert.match(scheduleRoute, /applyClientBookingEligibility/)
+  assert.match(scheduleRoute, /bookingCatalog/)
+  assert.match(scheduleRoute, /requiresProviderCheckout: providerCheckoutLocations\.has/)
+  assert.match(scheduleRoute, /catalogSessions/)
+  assert.match(scheduleRoute, /createHash\("sha256"\)/)
   assert.match(scheduleRoute, /bookingType === "intro"/)
   assert.match(scheduleRoute, /creditByLocation/)
   assert.match(scheduleRoute, /status: \{ in: \["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"\] \}/)
@@ -74,9 +79,10 @@ function run() {
   const scheduleDetailRoute = read("src/app/api/mobile/schedule/[sessionId]/route.ts")
   assert.match(scheduleDetailRoute, /function resolveClientBookingAction/)
   assert.match(scheduleDetailRoute, /availableCredits: params\.clientCredits/)
-  assert.match(scheduleDetailRoute, /canBook && isPaidClass \? "Use 1 credit"/)
-  assert.match(scheduleDetailRoute, /Pay by card/)
-  assert.match(scheduleDetailRoute, /No class credits available\. Continue to payment to book/)
+  assert.match(scheduleDetailRoute, /canBook && isPaidClass[\s\S]*\? "Use 1 credit"/)
+  assert.match(scheduleDetailRoute, /View options/)
+  assert.match(scheduleDetailRoute, /Book free/)
+  assert.match(scheduleDetailRoute, /No class credits are available for this location/)
   assert.match(scheduleDetailRoute, /getClientCreditBalance/)
   assert.match(
     scheduleDetailRoute,
@@ -119,6 +125,7 @@ function run() {
   assert.match(nativeClient, /bookingActionDescription: String\?/)
   assert.match(nativeClient, /creditSnapshot: MobileClientCreditSnapshot\?/)
   assert.match(nativeClient, /bookingOptions: \[MobileBookingOption\]\?/)
+  assert.match(nativeClient, /bookingCatalog: \[MobileBookingCatalogEntry\]\?/)
   assert.match(
     nativeClient,
     /func bookClass\([\s\S]*classSessionId: String,[\s\S]*useCredit: Bool,[\s\S]*futureMembershipPlanId: String\?,[\s\S]*paymentAttemptId: String,[\s\S]*requireProviderCheckout: Bool[\s\S]*?\) async throws -> MobileBookingMutationResponse/,
@@ -137,6 +144,8 @@ function run() {
   assert.match(nativeBookingsStore, /requireProviderCheckout: requireProviderCheckout/)
   assert.match(nativeBookingsStore, /clientCreditSummary\(upcoming\.creditSnapshot \?\? available\.creditSnapshot\)/)
   assert.match(nativeBookingsStore, /bookingOptions: \$0\.bookingOptions \?\? \[\]/)
+  assert.match(nativeBookingsStore, /availableOffers:/)
+  assert.match(nativeBookingsStore, /available\.bookingCatalog/)
 
   const nativeBookingModels = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeScheduleModels.swift")
   assert.match(nativeBookingModels, /bookingActionDescription: String\?/)
@@ -144,6 +153,7 @@ function run() {
   assert.match(nativeBookingModels, /useCredit: Bool/)
   assert.match(nativeBookingModels, /futureMembershipPlanId: String\?/)
   assert.match(nativeBookingModels, /requireProviderCheckout: Bool/)
+  assert.match(nativeBookingModels, /struct NativeBookingOffer/)
 
   const nativeBookingsScreen = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift")
   assert.match(nativeBookingsScreen, /StripePaymentSheet/)
@@ -153,10 +163,32 @@ function run() {
   assert.match(nativeBookingsScreen, /futureMembershipPlanId: card\.futureMembershipPlanId/)
   assert.match(nativeBookingsScreen, /requireProviderCheckout: card\.requireProviderCheckout/)
   assert.match(nativeBookingsScreen, /NativeBookingOptionsSheet/)
+  assert.match(nativeBookingsScreen, /NativeBookingOfferSessionsSheet/)
   assert.match(nativeBookingsScreen, /Save this card for faster booking/)
 
   const nativeRootScreens = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeRootScreens.swift")
   assert.match(nativeRootScreens, /card\.bookingActionDescription/)
+  assert.match(nativeRootScreens, /Memberships & class packs/)
+
+  const mobileRegisterRoute = read("src/app/api/mobile/auth/register/route.ts")
+  assert.match(mobileRegisterRoute, /marketingEmailOptIn/)
+  assert.match(mobileRegisterRoute, /marketingSmsOptIn/)
+  assert.match(mobileRegisterRoute, /bcrypt\.hash\(password, 10\)/)
+  assert.match(mobileRegisterRoute, /signMobileToken/)
+  assert.match(mobileRegisterRoute, /buildPublicRateLimitKey\("mobile-registration:ip"/)
+  assert.match(mobileRegisterRoute, /buildHashedPublicRateLimitKey/)
+  assert.match(mobileRegisterRoute, /status: 201/)
+
+  const nativeBootstrapClient = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeBootstrapClient.swift")
+  assert.match(nativeBootstrapClient, /NativeRegistrationRequest/)
+  assert.match(nativeBootstrapClient, /\/api\/mobile\/auth\/register/)
+
+  const nativeAppStores = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeAppStores.swift")
+  assert.match(nativeAppStores, /Create your account/)
+  assert.match(nativeAppStores, /Join and book without leaving the app/)
+  assert.match(nativeAppStores, /marketingEmailOptIn: marketingEmailOptIn/)
+  assert.match(nativeAppStores, /marketingSmsOptIn: marketingSmsOptIn/)
+  assert.match(nativeAppStores, /sessionStore\.startSession\(user: response\.user, token: response\.token\)/)
 
   console.log("Mobile schedule credit booking logic passed")
 }

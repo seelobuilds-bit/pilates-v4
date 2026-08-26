@@ -7,6 +7,7 @@ public struct MobileScheduleResponse: Decodable, Sendable {
     public let to: String
     public let mode: String?
     public let creditSnapshot: MobileClientCreditSnapshot?
+    public let bookingCatalog: [MobileBookingCatalogEntry]?
     public let items: [MobileScheduleItem]
 }
 
@@ -60,6 +61,15 @@ public struct MobileBookingOption: Decodable, Equatable, Sendable, Identifiable 
     public let recurring: Bool
     public let autoRenewAvailable: Bool
     public let isDefault: Bool
+}
+
+public struct MobileBookingCatalogEntry: Decodable, Sendable, Identifiable {
+    public let id: String
+    public let bookingOption: MobileBookingOption
+    public let location: MobileScheduleLocation
+    public let requiresProviderCheckout: Bool?
+    public let classTypeNames: [String]
+    public let sessions: [MobileScheduleItem]
 }
 
 public struct MobileScheduleClassType: Decodable, Sendable {
