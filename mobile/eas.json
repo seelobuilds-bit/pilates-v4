@@ -19,6 +19,16 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {},
+    "reformed": {
+      "ios": {
+        "ascAppId": "6776762578"
+      }
+    },
+    "riverflow": {
+      "ios": {
+        "ascAppId": "6802582326"
+      }
+    }
   }
 }
