@@ -6,8 +6,8 @@ This is the non-secret release record for the two studio-specific native Swift a
 
 | App | App Store version | Bundle ID | CURRENT tenant | Backend |
 | --- | --- | --- | --- | --- |
-| Reformed Pilates Studio | Reformed 1.0.4 (30) | `com.reformedpilates.app` | `reformed` | `https://www.thecurrent.app` |
-| Riverflow Pilates (on-device name: Riverflow) | Riverflow 1.0.0 (5) | `com.riverflowpilates.app` | `riverflow` | `https://www.thecurrent.app` |
+| Reformed Pilates Studio | Reformed 1.0.4 (31) | `com.reformedpilates.app` | `reformed` | `https://www.thecurrent.app` |
+| Riverflow Pilates (on-device name: Riverflow) | Riverflow 1.0.0 (6) | `com.riverflowpilates.app` | `riverflow` | `https://www.thecurrent.app` |
 
 Both Release configurations fail closed if the backend, tenant, environment marker, or production host is absent or mismatched. Review/staging tenants cannot be packaged as production releases.
 
@@ -47,8 +47,8 @@ No live payment route, merchant account, webhook, saved-card policy, or processo
 - The shared privacy manifest exactly mirrors Reformed's published nine linked, app-functionality categories: name, email, phone, fitness, payment info, user ID, device ID, purchase history, and product interaction; tracking is disabled.
 - Each bundle contains `Assets.car`, `PrivacyInfo.xcprivacy`, and the exact production `StudioNativeConfig.plist`.
 - Public support, privacy, terms, and account-deletion surfaces are part of the submission preflight.
-- Reformed 1.0.4 build 30 contains the native client purchase, signup, booking, location-specific credits, saved-card display, payment, and staff-attendance release while retaining the Dark Mode appearance hotfix. Its signed archive/export source of truth is `ios-swift/releases/reformed/1.0.4-30/`.
-- Riverflow 1.0.0 build 5 contains the same release. Its signed archive/export source of truth is `ios-swift/releases/riverflow/1.0.0-5/`.
+- Reformed 1.0.4 build 31 contains the corrected Flow/Schedule location booking experience, resumable native credit-purchase PaymentSheet checkout, signup, saved-card display, and staff-attendance release while retaining the Dark Mode appearance hotfix. Its signed archive/export source of truth is `ios-swift/releases/reformed/1.0.4-31/`.
+- Riverflow 1.0.0 build 6 contains the same release. Its signed archive/export source of truth is `ios-swift/releases/riverflow/1.0.0-6/`.
 
 ## App Store Connect state
 
@@ -68,7 +68,7 @@ No live payment route, merchant account, webhook, saved-card policy, or processo
 - Riverflow is priced free with Ireland as the base storefront and is available in all 175 App Store countries or regions on release. It is configured for automatic release after approval.
 - Riverflow build-2 review submission `d35191d8-0589-4941-ab06-b3087a83649e` was canceled only after build 3 became `VALID`. Replacement review submission `d2972213-5958-4c3e-9f91-670d22d27ab1` was accepted with build 3 and the verified state is `WAITING_FOR_REVIEW`.
 
-Reformed 1.0.3 (28) is live. Corrected Reformed 1.0.4 (30) is waiting for external TestFlight Beta App Review; corrected Riverflow 1.0.0 (5) is already in external testing. Cody Bromell (`Codybromell19@gmail.com`) is present in each app's `External Testers` group with automatic notifications enabled.
+Reformed 1.0.3 (28) is live. Reformed 1.0.4 (31) and Riverflow 1.0.0 (6) supersede builds 30 and 5 with the corrected location flow and payment-resume fix. Cody Bromell (`Codybromell19@gmail.com`) is present in each app's `External Testers` group with automatic notifications enabled.
 
 ## Native attendance parity release
 
@@ -77,4 +77,5 @@ Reformed 1.0.3 (28) is live. Corrected Reformed 1.0.4 (30) is waiting for extern
 - Each successful update refreshes the class roster and attendance totals. Concurrent changes fail closed with a refresh-and-retry response instead of overwriting a newer status.
 - The mobile attendance backend route is live at `https://www.thecurrent.app` in production deployment `dpl_ArRxN2AuBco5Lg2ERZBsDWiX3dEJ`. A production route probe returned `401` without a bearer token, confirming the secured endpoint is deployed without mutating a booking.
 - The booking performance, location-credit, saved-card display, and native membership/pack PaymentSheet backend is live in production deployment `dpl_6WmGwroby76Chm7VJ7LyYf5Jht2c`. Authenticated production smoke passed for both studios; Reformed returned separate zero-credit rows for Donegal Town and Enniskillen.
+- The credit-purchase retry fix is live in production deployment `dpl_FnKJedFdsYR5NNXAgX8C2gQPZ86T`. Retrying a pending purchase now reuses its original settlement timestamp and operation identity instead of producing a mismatched plan and a 500 response.
 - Both replacement binaries have completed Apple processing and are submitted. The native controls become available to App Store users after Apple approval and installation of the new versions.

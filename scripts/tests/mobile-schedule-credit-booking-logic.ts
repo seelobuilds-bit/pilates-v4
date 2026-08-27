@@ -158,6 +158,7 @@ function run() {
   assert.match(nativeBookingsStore, /credit-purchase:\\?\(offer\.id\)/)
   assert.match(nativeBookingsStore, /confirmCreditPaymentSheet/)
   assert.match(nativeBookingsStore, /confirmCreditProviderCheckout/)
+  assert.match(nativeBookingsStore, /nativeStripePaymentSheetForCreditPurchase/)
 
   const nativeBookingModels = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeScheduleModels.swift")
   assert.match(nativeBookingModels, /bookingActionDescription: String\?/)
@@ -165,7 +166,13 @@ function run() {
   assert.match(nativeBookingModels, /useCredit: Bool/)
   assert.match(nativeBookingModels, /futureMembershipPlanId: String\?/)
   assert.match(nativeBookingModels, /requireProviderCheckout: Bool/)
+  assert.match(nativeBookingModels, /locationId: String\?/)
   assert.match(nativeBookingModels, /struct NativeBookingOffer/)
+
+  const nativeProviderCheckout = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/MobileProviderCheckout.swift")
+  assert.match(nativeProviderCheckout, /nativeStripePaymentSheetForBooking/)
+  assert.match(nativeProviderCheckout, /nativeStripePaymentSheetForCreditPurchase/)
+  assert.match(nativeProviderCheckout, /allowedPurpose: "CREDIT_PURCHASE"/)
 
   const nativeBookingsScreen = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift")
   assert.match(nativeBookingsScreen, /StripePaymentSheet/)
@@ -182,10 +189,13 @@ function run() {
 
   const nativeRootScreens = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeRootScreens.swift")
   assert.match(nativeRootScreens, /card\.bookingActionDescription/)
-  assert.match(nativeRootScreens, /Buy credits/)
-  assert.match(nativeRootScreens, /Credits by location/)
+  assert.match(nativeRootScreens, /ClientBookingView/)
+  assert.match(nativeRootScreens, /case flow/)
+  assert.match(nativeRootScreens, /case schedule/)
+  assert.match(nativeRootScreens, /Choose a location/)
+  assert.match(nativeRootScreens, /Memberships & class packs/)
+  assert.match(nativeRootScreens, /selectedLocationID/)
   assert.match(nativeRootScreens, /offer\.option\.recurring \? "Start membership" : "Buy credits"/)
-  assert.doesNotMatch(nativeRootScreens, /Choose a class/)
 
   const creditAuth = read("src/lib/credit-purchase-client-auth.ts")
   assert.match(creditAuth, /decoded\.actorType !== "CLIENT"/)

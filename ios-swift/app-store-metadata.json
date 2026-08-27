@@ -16,7 +16,7 @@
         "marketingUrl": "https://www.thecurrent.app/reformed",
         "promotionalText": "Book sessions, follow your credits and manage your Reformed Pilates account securely.",
         "supportUrl": "https://www.thecurrent.app/support",
-        "whatsNew": "Adds class attendance controls for studio owners and teachers. Check clients in, mark no-shows, or reset attendance directly from class details. Also includes the consistent light appearance fix across Schedule, Inbox and Workspace."
+        "whatsNew": "Adds a clearer Flow or Schedule booking view with location filters and location-specific credits. Credit purchases now open safely in the native payment sheet and interrupted checkouts can be resumed without a server error. Also includes class attendance controls and the consistent light appearance fix."
       },
       "releaseSettings": {
         "copyright": "2026 Reformed Pilates",
@@ -47,7 +47,8 @@
         "keywords": "pilates,reformer,classes,booking,membership,fitness,wellness,studio",
         "marketingUrl": "https://www.thecurrent.app/riverflow",
         "promotionalText": "Book sessions, follow your credits and manage your Riverflow account securely.",
-        "supportUrl": "https://www.thecurrent.app/support"
+        "supportUrl": "https://www.thecurrent.app/support",
+        "whatsNew": "Adds a clearer Flow or Schedule booking view with location filters and location-specific credits. Credit purchases now open safely in the native payment sheet and interrupted checkouts can be resumed without a server error. Also includes class attendance controls and the consistent light appearance fix."
       },
       "reviewNotes": "Sign in with the dedicated Apple review client supplied in App Review Information. The account has no saved payment method and no marketing consent. Bookings show eligible membership credits when available. One-off payments use the studio-configured provider-neutral hosted checkout; recurring membership or auto-renew consent may open a secure CURRENT web page. No purchase is required to inspect the app. Account deletion is available from the account area and at the public deletion URL."
     }

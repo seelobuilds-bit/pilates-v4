@@ -176,8 +176,10 @@ assert.match(clientPlansRoute, /billingFailureMessage/)
 
 for (const phrase of [
   "Reformed 1.0.3 (28)",
-  "Riverflow 1.0.0 (3)",
-  "provider-neutral hosted checkout",
+  "Reformed 1.0.4 (31)",
+  "Riverflow 1.0.0 (6)",
+  "native Stripe PaymentSheet checkout",
+  "replay of the same provider operation",
   "No live payment route",
   "com.reformedpilates.app",
   "com.riverflowpilates.app",

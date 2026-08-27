@@ -594,7 +594,7 @@ public final class ClientBookingsStore: ObservableObject {
                 case "REQUIRES_ACTION":
                     pendingProviderCheckout = checkout
                     if checkout.presentation?.kind == "NATIVE_STRIPE" {
-                        pendingPaymentSheet = try checkout.nativeStripePaymentSheet(
+                        pendingPaymentSheet = try checkout.nativeStripePaymentSheetForBooking(
                             paymentId: response.paymentId
                         )
                         pendingPaymentSheetClassSessionID = classSessionId
@@ -684,7 +684,7 @@ public final class ClientBookingsStore: ObservableObject {
                     )
                 case "REQUIRES_ACTION":
                     if checkout.presentation?.kind == "NATIVE_STRIPE" {
-                        pendingPaymentSheet = try checkout.nativeStripePaymentSheet(
+                        pendingPaymentSheet = try checkout.nativeStripePaymentSheetForCreditPurchase(
                             paymentId: response.paymentId
                         )
                     } else {
@@ -1641,6 +1641,7 @@ enum NativeLiveMapper {
                 title: $0.classType.name,
                 scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
+                locationId: $0.location.id,
                 locationName: $0.location.name,
                 tone: .active,
                 actionLabel: "Cancel",
@@ -1661,6 +1662,7 @@ enum NativeLiveMapper {
                 title: $0.classType.name,
                 scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
+                locationId: $0.location.id,
                 locationName: $0.location.name,
                 tone: .calm,
                 actionLabel: useCredit ? "Book with 1 credit" : ($0.bookingActionLabel ?? "Book"),

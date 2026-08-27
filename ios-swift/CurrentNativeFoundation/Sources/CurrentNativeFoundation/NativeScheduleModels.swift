@@ -56,6 +56,7 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
     public let title: String
     public let scheduleLabel: String
     public let teacherName: String
+    public let locationId: String?
     public let locationName: String
     public let tone: NativeStatusTone
     public let actionLabel: String
@@ -73,6 +74,7 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         title: String,
         scheduleLabel: String,
         teacherName: String,
+        locationId: String? = nil,
         locationName: String,
         tone: NativeStatusTone,
         actionLabel: String,
@@ -89,6 +91,7 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         self.title = title
         self.scheduleLabel = scheduleLabel
         self.teacherName = teacherName
+        self.locationId = locationId
         self.locationName = locationName
         self.tone = tone
         self.actionLabel = actionLabel
@@ -329,6 +332,7 @@ public enum NativePreviewDataFactory {
                     title: "Reformer Beginner",
                     scheduleLabel: "Today • 17:30",
                     teacherName: "Poppy Brown",
+                    locationId: "donegal",
                     locationName: "Donegal Town",
                     tone: .warning,
                     actionLabel: "Choose option",
@@ -377,7 +381,7 @@ public enum NativePreviewDataFactory {
                     ],
                     actionKind: .book
                 ),
-                .init(id: "available-2", title: "Community Mat", scheduleLabel: "Fri • 07:00", teacherName: "Noah Mitchell", locationName: "Main Studio", tone: .calm, actionLabel: "Book free", bookingActionDescription: "Free class — no credits or card payment needed."),
+                .init(id: "available-2", title: "Community Mat", scheduleLabel: "Fri • 07:00", teacherName: "Noah Mitchell", locationId: "enniskillen", locationName: "Enniskillen", tone: .calm, actionLabel: "Book free", bookingActionDescription: "Free class — no credits or card payment needed."),
             ]
         )
     }

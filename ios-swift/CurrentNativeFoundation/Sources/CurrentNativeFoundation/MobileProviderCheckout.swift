@@ -68,11 +68,22 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
         return try validatedSecureCheckoutURL(presentation.url)
     }
 
-    public func nativeStripePaymentSheet(paymentId: String?) throws -> MobileBookingPaymentSheet {
+    public func nativeStripePaymentSheetForBooking(paymentId: String?) throws -> MobileBookingPaymentSheet {
+        try nativeStripePaymentSheet(paymentId: paymentId, allowedPurpose: "BOOKING")
+    }
+
+    public func nativeStripePaymentSheetForCreditPurchase(paymentId: String?) throws -> MobileBookingPaymentSheet {
+        try nativeStripePaymentSheet(paymentId: paymentId, allowedPurpose: "CREDIT_PURCHASE")
+    }
+
+    private func nativeStripePaymentSheet(
+        paymentId: String?,
+        allowedPurpose: String
+    ) throws -> MobileBookingPaymentSheet {
         guard
             version == 1,
             provider == "STRIPE",
-            purpose == "BOOKING",
+            purpose == allowedPurpose,
             status == "REQUIRES_ACTION",
             Self.isValidCheckoutID(checkoutId),
             let presentation,

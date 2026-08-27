@@ -73,13 +73,53 @@ final class MobileProviderCheckoutTests: XCTestCase {
             )
         )
 
-        let sheet = try checkout.nativeStripePaymentSheet(paymentId: "payment_123")
+        let sheet = try checkout.nativeStripePaymentSheetForBooking(paymentId: "payment_123")
         XCTAssertEqual(sheet.checkoutId, "checkout_native_123")
         XCTAssertEqual(sheet.customerId, "cus_123")
         XCTAssertEqual(sheet.customerSessionClientSecret, "cuss_123_secret_456")
         XCTAssertEqual(sheet.returnUrl, "reformedpilates://stripe-redirect")
         XCTAssertEqual(sheet.amount, 6000)
         XCTAssertEqual(sheet.currency, "GBP")
+    }
+
+    func testNativeStripeCreditPurchaseEnvelopeBuildsAnInAppPaymentSheet() throws {
+        let checkout = try JSONDecoder().decode(
+            MobileProviderCheckoutEnvelope.self,
+            from: Data(
+                """
+                {
+                  "version": 1,
+                  "checkoutId": "checkout_credit_native_123",
+                  "provider": "STRIPE",
+                  "purpose": "CREDIT_PURCHASE",
+                  "status": "REQUIRES_ACTION",
+                  "amount": { "minor": 7200, "currency": "EUR" },
+                  "presentation": {
+                    "kind": "NATIVE_STRIPE",
+                    "clientSecret": "pi_credit_secret_123",
+                    "customerId": "cus_123",
+                    "ephemeralKeySecret": null,
+                    "customerSessionClientSecret": "cuss_123_secret_456",
+                    "publishableKey": "pk_test_123",
+                    "stripeAccountId": null,
+                    "merchantDisplayName": "Reformed Pilates",
+                    "returnUrl": "reformedpilates://stripe-redirect"
+                  },
+                  "statusUrl": "https://api.example.test/status",
+                  "completeUrl": "https://api.example.test/complete",
+                  "cancelUrl": null
+                }
+                """.utf8
+            )
+        )
+
+        let sheet = try checkout.nativeStripePaymentSheetForCreditPurchase(
+            paymentId: "payment_credit_123"
+        )
+        XCTAssertEqual(sheet.checkoutId, "checkout_credit_native_123")
+        XCTAssertEqual(sheet.paymentId, "payment_credit_123")
+        XCTAssertEqual(sheet.amount, 7200)
+        XCTAssertEqual(sheet.currency, "EUR")
     }
 
     @MainActor

@@ -627,11 +627,71 @@ export async function POST(
           { status: 409 }
         )
       }
+      const existingAttempts = await db.payment.findMany({
+        where: {
+          studioId: studio.id,
+          clientId: client.id,
+          bookingSettlementPlan: {
+            path: ["purchaseAttemptId"],
+            equals: purchaseAttemptId,
+          },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          amount: true,
+          amountMinor: true,
+          currency: true,
+          status: true,
+          origin: true,
+          locationId: true,
+          providerAccountId: true,
+          bookingSettlementPlan: true,
+          bookingSettlementPlanHash: true,
+          promotionRedemption: { select: { id: true } },
+          paymentOperations: {
+            where: { type: "CREATE_PAYMENT" },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            select: { id: true },
+          },
+        },
+      })
+      if (existingAttempts.length > 1) {
+        throw new CreditPurchaseAttemptMismatchError(
+          "Duplicate credit-purchase attempts require manual review"
+        )
+      }
+      let existingStoredPlan: ReturnType<
+        typeof parseProviderCreditPurchasePlan
+      > | null = null
+      if (existingAttempts[0]) {
+        try {
+          existingStoredPlan = parseProviderCreditPurchasePlan(
+            existingAttempts[0].bookingSettlementPlan
+          )
+        } catch {
+          throw new CreditPurchaseAttemptMismatchError(
+            "This purchase attempt belongs to an incompatible historical checkout. Start a new checkout."
+          )
+        }
+      }
+      const stablePurchaseStartedAt = existingStoredPlan
+        ? new Date(existingStoredPlan.purchaseStartedAt)
+        : intervalStart
+      const stableIntervalEnd =
+        bookingType === "recurring" && "billingInterval" in bookingOffer
+          ? addBillingInterval(
+              stablePurchaseStartedAt,
+              bookingOffer.billingInterval,
+              bookingOffer.intervalCount
+            )
+          : null
       const plan = buildProviderCreditPurchasePlan({
         purchaseKind:
           purchaseFor === "gift" ? "gift_credits" : "credits_only",
         purchaseAttemptId,
-        purchaseStartedAt: intervalStart.toISOString(),
+        purchaseStartedAt: stablePurchaseStartedAt.toISOString(),
         studioId: studio.id,
         clientId: client.id,
         locationId: location.id,
@@ -649,13 +709,13 @@ export async function POST(
         packExpiresAfterDays: expiresAfterDays,
         ...(bookingType === "recurring" &&
         "billingInterval" in bookingOffer &&
-        intervalEnd
+        stableIntervalEnd
           ? {
               autoRenew: true as const,
               renewalAmountMinor: subtotalMinor,
               recurringInterval: bookingOffer.billingInterval,
               recurringIntervalCount: bookingOffer.intervalCount,
-              currentIntervalEnd: intervalEnd.toISOString(),
+              currentIntervalEnd: stableIntervalEnd.toISOString(),
             }
           : bookingType === "pack" && autoRenew
           ? {
@@ -711,53 +771,9 @@ export async function POST(
       } else {
         returnUrl.searchParams.set("payment_view", "credits")
       }
-      const existingAttempts = await db.payment.findMany({
-        where: {
-          studioId: studio.id,
-          clientId: client.id,
-          bookingSettlementPlan: {
-            path: ["purchaseAttemptId"],
-            equals: purchaseAttemptId,
-          },
-        },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: {
-          id: true,
-          amount: true,
-          amountMinor: true,
-          currency: true,
-          status: true,
-          origin: true,
-          locationId: true,
-          providerAccountId: true,
-          bookingSettlementPlan: true,
-          bookingSettlementPlanHash: true,
-          promotionRedemption: { select: { id: true } },
-          paymentOperations: {
-            where: { type: "CREATE_PAYMENT" },
-            orderBy: { createdAt: "desc" },
-            take: 1,
-            select: { id: true },
-          },
-        },
-      })
-      if (existingAttempts.length > 1) {
-        throw new CreditPurchaseAttemptMismatchError(
-          "Duplicate credit-purchase attempts require manual review"
-        )
-      }
       const existing = existingAttempts[0]
       if (existing) {
-        let storedPlan
-        try {
-          storedPlan = parseProviderCreditPurchasePlan(
-            existing.bookingSettlementPlan
-          )
-        } catch {
-          throw new CreditPurchaseAttemptMismatchError(
-            "This purchase attempt belongs to an incompatible historical checkout. Start a new checkout."
-          )
-        }
+        const storedPlan = existingStoredPlan!
         const mismatch =
           hashProviderCreditPurchasePlan(storedPlan) !== planHash ||
           existing.bookingSettlementPlanHash !== planHash ||

@@ -170,7 +170,14 @@ assert.match(
 )
 assert.doesNotMatch(createRoute, /bookingType === "recurring"[\s\S]{0,500}PROVIDER_RECURRING_AGREEMENT_REQUIRED/)
 assert.match(createRoute, /recurringInterval: bookingOffer\.billingInterval/)
-assert.match(createRoute, /currentIntervalEnd: intervalEnd\.toISOString\(\)/)
+assert.match(createRoute, /existingStoredPlan[\s\S]*stablePurchaseStartedAt/)
+assert.match(createRoute, /existingStoredPlan\.purchaseStartedAt/)
+assert.match(createRoute, /currentIntervalEnd: stableIntervalEnd\.toISOString\(\)/)
+assert.ok(
+  createRoute.indexOf("const existingAttempts = await db.payment.findMany") <
+    createRoute.indexOf("const plan = buildProviderCreditPurchasePlan"),
+  "a replay must recover its original timestamp before hashing the expected plan"
+)
 assert.match(createRoute, /Compatibility tail only/)
 assert.match(
   createRoute,
