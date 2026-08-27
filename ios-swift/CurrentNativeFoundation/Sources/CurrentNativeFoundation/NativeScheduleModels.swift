@@ -141,6 +141,20 @@ public struct NativeBookingOffer: Equatable, Sendable, Identifiable {
     }
 }
 
+public struct NativeCreditBalance: Equatable, Sendable, Identifiable {
+    public let locationId: String
+    public let locationName: String
+    public let credits: Int
+
+    public var id: String { locationId }
+
+    public init(locationId: String, locationName: String, credits: Int) {
+        self.locationId = locationId
+        self.locationName = locationName
+        self.credits = credits
+    }
+}
+
 public struct OwnerScheduleSnapshot: Equatable, Sendable {
     public let dayLabel: String
     public let nowSummary: String
@@ -187,17 +201,26 @@ public struct TeacherScheduleSnapshot: Equatable, Sendable {
 
 public struct ClientBookingsSnapshot: Equatable, Sendable {
     public let creditSummary: String
+    public let totalCredits: Int
+    public let locationScopedCredits: Bool
+    public let creditBalances: [NativeCreditBalance]
     public let availableOffers: [NativeBookingOffer]
     public let upcoming: [NativeBookingCard]
     public let bookNext: [NativeBookingCard]
 
     public init(
         creditSummary: String,
+        totalCredits: Int = 0,
+        locationScopedCredits: Bool = false,
+        creditBalances: [NativeCreditBalance] = [],
         availableOffers: [NativeBookingOffer] = [],
         upcoming: [NativeBookingCard],
         bookNext: [NativeBookingCard]
     ) {
         self.creditSummary = creditSummary
+        self.totalCredits = totalCredits
+        self.locationScopedCredits = locationScopedCredits
+        self.creditBalances = creditBalances
         self.availableOffers = availableOffers
         self.upcoming = upcoming
         self.bookNext = bookNext
@@ -246,7 +269,13 @@ public enum NativePreviewDataFactory {
 
     public static func clientBookings() -> ClientBookingsSnapshot {
         ClientBookingsSnapshot(
-            creditSummary: "0 credits available",
+            creditSummary: "Credits are specific to each studio location.",
+            totalCredits: 0,
+            locationScopedCredits: true,
+            creditBalances: [
+                .init(locationId: "donegal", locationName: "Donegal Town", credits: 0),
+                .init(locationId: "enniskillen", locationName: "Enniskillen", credits: 0),
+            ],
             availableOffers: [
                 .init(
                     id: "offer-membership",
@@ -263,8 +292,8 @@ public enum NativePreviewDataFactory {
                         autoRenewAvailable: false,
                         isDefault: false
                     ),
-                    locationId: "main-studio",
-                    locationName: "Main Studio",
+                    locationId: "donegal",
+                    locationName: "Donegal Town",
                     classTypeId: "reformer",
                     classTypeName: "Reformer"
                 ),
@@ -283,8 +312,8 @@ public enum NativePreviewDataFactory {
                         autoRenewAvailable: true,
                         isDefault: false
                     ),
-                    locationId: "main-studio",
-                    locationName: "Main Studio",
+                    locationId: "donegal",
+                    locationName: "Donegal Town",
                     classTypeId: "reformer",
                     classTypeName: "Reformer"
                 ),
@@ -294,7 +323,60 @@ public enum NativePreviewDataFactory {
                 .init(id: "booking-2", title: "Mat Flow", scheduleLabel: "Thu • 18:00", teacherName: "Grace Jones", locationName: "Riverside", tone: .calm, actionLabel: "Reschedule"),
             ],
             bookNext: [
-                .init(id: "available-1", title: "Reformer Beginner", scheduleLabel: "Today • 17:30", teacherName: "Poppy Brown", locationName: "Main Studio", tone: .warning, actionLabel: "View options", bookingActionDescription: "No class credits are available for this location. Choose a single class, membership, or class pack to continue."),
+                .init(
+                    id: "available-1",
+                    sessionId: "available-1",
+                    title: "Reformer Beginner",
+                    scheduleLabel: "Today • 17:30",
+                    teacherName: "Poppy Brown",
+                    locationName: "Donegal Town",
+                    tone: .warning,
+                    actionLabel: "Choose option",
+                    bookingActionDescription: "0 credits at this location. Pay for this class or choose a membership or class pack.",
+                    availableCredits: 0,
+                    bookingOptions: [
+                        .init(
+                            id: "single:single-class",
+                            bookingType: "single",
+                            offerId: "single-class",
+                            label: "Single class",
+                            description: "Book this class without buying a pack",
+                            price: 20,
+                            currency: "EUR",
+                            credits: 1,
+                            recurring: false,
+                            autoRenewAvailable: false,
+                            isDefault: true
+                        ),
+                        .init(
+                            id: "recurring:monthly-four",
+                            bookingType: "recurring",
+                            offerId: "monthly-four",
+                            label: "Four Classes Monthly",
+                            description: "Four class credits every month",
+                            price: 72,
+                            currency: "EUR",
+                            credits: 4,
+                            recurring: true,
+                            autoRenewAvailable: false,
+                            isDefault: false
+                        ),
+                        .init(
+                            id: "pack:ten-class",
+                            bookingType: "pack",
+                            offerId: "ten-class",
+                            label: "Ten Class Pack",
+                            description: "Ten flexible class credits",
+                            price: 150,
+                            currency: "EUR",
+                            credits: 10,
+                            recurring: false,
+                            autoRenewAvailable: false,
+                            isDefault: false
+                        ),
+                    ],
+                    actionKind: .book
+                ),
                 .init(id: "available-2", title: "Community Mat", scheduleLabel: "Fri • 07:00", teacherName: "Noah Mitchell", locationName: "Main Studio", tone: .calm, actionLabel: "Book free", bookingActionDescription: "Free class — no credits or card payment needed."),
             ]
         )

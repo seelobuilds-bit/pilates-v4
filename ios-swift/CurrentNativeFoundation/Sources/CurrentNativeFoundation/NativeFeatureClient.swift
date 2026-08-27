@@ -650,6 +650,23 @@ public struct MobileClientPlansResponse: Decodable, Sendable {
     public let plans: [MobileClientPlan]
 }
 
+public struct MobilePaymentMethodsResponse: Decodable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let methods: [MobilePaymentMethod]
+}
+
+public struct MobilePaymentMethod: Decodable, Sendable, Identifiable {
+    public let id: String
+    public let type: String
+    public let brand: String?
+    public let last4: String?
+    public let expiryMonth: Int?
+    public let expiryYear: Int?
+    public let isDefault: Bool
+    public let provider: String
+}
+
 public struct MobileClientVaultResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
@@ -1834,7 +1851,8 @@ public protocol NativeFeatureClientProtocol: Sendable {
         purchaseAttemptId: String,
         autoRenew: Bool,
         savePaymentMethod: Bool,
-        recurringConsentAccepted: Bool
+        recurringConsentAccepted: Bool,
+        nativeReturnUrl: String?
     ) async throws -> MobileCreditPurchaseResponse
     func confirmCreditPurchase(
         baseURL: URL,
@@ -1846,6 +1864,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
     ) async throws -> MobileCreditPurchaseCompletion
     func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
+    func fetchPaymentMethods(baseURL: URL, bearerToken: String) async throws -> MobilePaymentMethodsResponse
     func cancelClientPlan(baseURL: URL, bearerToken: String, planId: String) async throws -> MobileClientPlanCancelMutationResponse
     func fetchClientVault(baseURL: URL, bearerToken: String) async throws -> MobileClientVaultResponse
     func fetchClientVaultCourseDetail(baseURL: URL, bearerToken: String, courseId: String) async throws -> MobileClientVaultCourseDetailResponse
@@ -1875,6 +1894,10 @@ public protocol NativeFeatureClientProtocol: Sendable {
 }
 
 public extension NativeFeatureClientProtocol {
+    func fetchPaymentMethods(baseURL: URL, bearerToken: String) async throws -> MobilePaymentMethodsResponse {
+        throw NativeBootstrapClientError.message("Payment methods are not available in this client.")
+    }
+
     func purchaseCredits(
         baseURL: URL,
         bearerToken: String,
@@ -1885,7 +1908,8 @@ public extension NativeFeatureClientProtocol {
         purchaseAttemptId: String,
         autoRenew: Bool,
         savePaymentMethod: Bool,
-        recurringConsentAccepted: Bool
+        recurringConsentAccepted: Bool,
+        nativeReturnUrl: String?
     ) async throws -> MobileCreditPurchaseResponse {
         throw NativeBootstrapClientError.message("Credit purchases are not available in this client.")
     }
@@ -2084,7 +2108,8 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         purchaseAttemptId: String,
         autoRenew: Bool,
         savePaymentMethod: Bool,
-        recurringConsentAccepted: Bool
+        recurringConsentAccepted: Bool,
+        nativeReturnUrl: String? = nil
     ) async throws -> MobileCreditPurchaseResponse {
         let url = baseURL.appending(
             path: "/api/booking/\(studioSubdomain)/create-credit-purchase-intent"
@@ -2101,7 +2126,8 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
                 purchaseAttemptId: purchaseAttemptId,
                 currency: option.currency,
                 returnSource: "book",
-                checkoutPresentation: "EMBEDDED_WEB",
+                checkoutPresentation: nativeReturnUrl == nil ? "EMBEDDED_WEB" : "NATIVE_SDK",
+                nativeReturnUrl: nativeReturnUrl,
                 customerSavedMethodConsent: savePaymentMethod
                     ? .init(accepted: true, version: 1)
                     : nil,
@@ -2142,6 +2168,10 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/client-plans"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchPaymentMethods(baseURL: URL, bearerToken: String) async throws -> MobilePaymentMethodsResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/payment-methods"), method: "GET", bearerToken: bearerToken)
     }
 
     public func cancelClientPlan(baseURL: URL, bearerToken: String, planId: String) async throws -> MobileClientPlanCancelMutationResponse {
@@ -2368,6 +2398,7 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         let currency: String
         let returnSource: String
         let checkoutPresentation: String
+        let nativeReturnUrl: String?
         let customerSavedMethodConsent: Consent?
         let recurringConsent: Consent?
     }

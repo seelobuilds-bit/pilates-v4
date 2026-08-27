@@ -1,4 +1,5 @@
 #if canImport(SwiftUI)
+import Foundation
 import SwiftUI
 #if os(iOS)
 import UIKit
@@ -106,9 +107,9 @@ struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
 }
 #endif
 
-private struct NativeBookingOptionsSheet: View {
-    let card: NativeBookingCard
-    let onConfirm: (MobileBookingOption, Bool, Bool, Bool) -> Void
+public struct NativeBookingOptionsSheet: View {
+    public let card: NativeBookingCard
+    public let onConfirm: (MobileBookingOption, Bool, Bool, Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var selectedOptionID: String
@@ -116,7 +117,7 @@ private struct NativeBookingOptionsSheet: View {
     @State private var savePaymentMethod = false
     @State private var recurringConsentAccepted = false
 
-    init(
+    public init(
         card: NativeBookingCard,
         onConfirm: @escaping (MobileBookingOption, Bool, Bool, Bool) -> Void
     ) {
@@ -142,7 +143,7 @@ private struct NativeBookingOptionsSheet: View {
         (!recurringPaymentRequested || recurringConsentAccepted)
     }
 
-    var body: some View {
+    public var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -152,7 +153,17 @@ private struct NativeBookingOptionsSheet: View {
                         Text("\(card.scheduleLabel) • \(card.locationName)")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                        if let availableCredits = card.availableCredits {
+                            Label(
+                                "\(availableCredits) credit\(availableCredits == 1 ? "" : "s") at \(card.locationName)",
+                                systemImage: "ticket.fill"
+                            )
+                            .font(.subheadline.weight(.semibold))
+                        }
                     }
+
+                    Text("Choose how you want to book")
+                        .font(.headline)
 
                     VStack(spacing: 10) {
                         ForEach(card.bookingOptions) { option in
@@ -217,10 +228,17 @@ private struct NativeBookingOptionsSheet: View {
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
                     }
+
+                    Label(
+                        "Card details and saved cards open securely inside the app after you continue.",
+                        systemImage: "creditcard.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
                 .padding(20)
             }
-            .navigationTitle("Choose booking option")
+            .navigationTitle("Book class")
 #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
 #endif
@@ -253,6 +271,9 @@ private struct NativeBookingOptionsSheet: View {
     }
 
     private static func creditLabel(_ option: MobileBookingOption) -> String {
+        if option.bookingType == "single" {
+            return "Books this class"
+        }
         if option.recurring {
             return "\(option.credits) credit\(option.credits == 1 ? "" : "s") each billing period"
         }
@@ -342,6 +363,13 @@ private struct NativeCreditPurchaseSheet: View {
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
                     }
+
+                    Label(
+                        "Card details and saved cards open securely inside the app after you continue.",
+                        systemImage: "creditcard.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
                 .padding(20)
             }
@@ -1980,14 +2008,126 @@ private struct ClientVaultLessonDetailScreen: View {
     }
 }
 
+private enum ClientProfileSheet: String, Identifiable {
+    case paymentMethods
+
+    var id: String { rawValue }
+}
+
+private struct ClientPaymentMethodsSheet: View {
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: ClientPaymentMethodsStore
+    @Environment(\.dismiss) private var dismiss
+
+    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(
+            wrappedValue: ClientPaymentMethodsStore(
+                baseURL: context.baseURL,
+                token: context.token
+            )
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Saved cards")
+                        .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    Text("Saved cards appear automatically in the secure in-app payment step. You always choose and confirm the card before a purchase.")
+                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                    if store.isLoading && store.methods.isEmpty {
+                        ProgressView("Loading payment methods…")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 32)
+                    } else if let errorMessage = store.errorMessage {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(errorMessage)
+                                .foregroundStyle(.red)
+                            Button("Try again") { Task { await store.load() } }
+                        }
+                    } else if store.methods.isEmpty {
+                        Label("No saved cards yet", systemImage: "creditcard")
+                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            .padding(18)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(studioHex: theme.surfaceColorHex))
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        Text("Choose “Save this card” during your next one-off purchase to add one securely.")
+                            .font(.caption)
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    } else {
+                        ForEach(store.methods) { method in
+                            HStack(spacing: 14) {
+                                Image(systemName: "creditcard.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(cardLabel(method))
+                                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                                    Text(expiryLabel(method))
+                                        .font(.caption)
+                                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                                }
+                                Spacer()
+                                if method.isDefault {
+                                    Text("Default")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                }
+                            }
+                            .padding(18)
+                            .background(Color(studioHex: theme.surfaceColorHex))
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(Color(studioHex: theme.canvasColorHex))
+            .navigationTitle("Payment methods")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .task { if store.methods.isEmpty { await store.load() } }
+    }
+
+    private func cardLabel(_ method: MobilePaymentMethod) -> String {
+        let brand = (method.brand ?? method.type).replacingOccurrences(of: "_", with: " ").capitalized
+        return method.last4.map { "\(brand) •••• \($0)" } ?? brand
+    }
+
+    private func expiryLabel(_ method: MobilePaymentMethod) -> String {
+        guard let month = method.expiryMonth, let year = method.expiryYear else {
+            return "Available at checkout"
+        }
+        return String(format: "Expires %02d/%02d", month, year % 100)
+    }
+}
+
 struct LiveProfileScreen: View {
     let role: AppRole
     let user: MobileSessionUser?
     let appMetadata: BrandingFoundation.AppMetadata?
     let appLinks: AppLinks?
+    let context: NativeAuthenticatedContext?
     let theme: StudioTheme
     let typography: StudioTypography
     let onSignOut: (() -> Void)?
+    @State private var clientSheet: ClientProfileSheet?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -1995,7 +2135,14 @@ struct LiveProfileScreen: View {
                 ProfileRootScreen(
                     snapshot: snapshot,
                     theme: theme,
-                    typography: typography
+                    typography: typography,
+                    onAction: { action in
+                        if role == .client,
+                           action.title == "Payment methods",
+                           context != nil {
+                            clientSheet = .paymentMethods
+                        }
+                    }
                 )
 
                 if let supportSectionItems, !supportSectionItems.isEmpty {
@@ -2048,6 +2195,18 @@ struct LiveProfileScreen: View {
                 }
             }
             .padding(.top, 28)
+        }
+        .sheet(item: $clientSheet) { sheet in
+            switch sheet {
+            case .paymentMethods:
+                if let context {
+                    ClientPaymentMethodsSheet(
+                        context: context,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+            }
         }
     }
 
@@ -2132,7 +2291,6 @@ struct LiveProfileScreen: View {
             return [
                 .init(id: "web-account", label: "Account", value: "Open your account on web", url: appLinks.accountUrl),
                 .init(id: "web-account-deletion", label: "Account deletion request", value: "Open account settings", url: accountDeletionUrl),
-                .init(id: "web-booking", label: "Booking", value: "Book through the web app", url: appLinks.bookingUrl),
             ]
         case .owner, .teacher:
             return [

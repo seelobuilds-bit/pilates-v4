@@ -130,15 +130,44 @@ struct ClientBookingsRootScreen: View {
             VStack(alignment: .leading, spacing: 20) {
                 NativeHeroCard(
                     eyebrow: "Bookings",
-                    title: "Your classes",
+                    title: "\(snapshot.totalCredits) credit\(snapshot.totalCredits == 1 ? "" : "s") available",
                     summary: snapshot.creditSummary,
                     theme: theme,
                     typography: typography,
-                    trailingDetail: "Here's what's coming up"
+                    trailingDetail: "Choose a date, then book with a credit or select another option."
                 )
 
+                if snapshot.locationScopedCredits, !snapshot.creditBalances.isEmpty {
+                    NativeSection(title: "Credits by location", theme: theme) {
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 140), spacing: 10)],
+                            spacing: 10
+                        ) {
+                            ForEach(snapshot.creditBalances) { balance in
+                                HStack(spacing: 10) {
+                                    Image(systemName: "mappin.and.ellipse")
+                                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(balance.locationName)
+                                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                                            .lineLimit(1)
+                                        Text("\(balance.credits) credit\(balance.credits == 1 ? "" : "s")")
+                                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(14)
+                                .background(Color(studioHex: theme.surfaceColorHex))
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            }
+                        }
+                    }
+                }
+
                 if !snapshot.availableOffers.isEmpty {
-                    NativeSection(title: "Memberships & class packs", theme: theme) {
+                    NativeSection(title: "Buy credits", theme: theme) {
                         VStack(spacing: 12) {
                             ForEach(snapshot.availableOffers) { offer in
                                 NativeBookingOfferCardView(
@@ -512,6 +541,7 @@ struct ProfileRootScreen: View {
     let snapshot: ProfileSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    var onAction: ((ScreenActionItem) -> Void)? = nil
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -537,7 +567,14 @@ struct ProfileRootScreen: View {
                 NativeSection(title: "Actions", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(Array(snapshot.actions.enumerated()), id: \.offset) { _, action in
-                            ActionCard(item: action, theme: theme, typography: typography)
+                            if let onAction {
+                                Button { onAction(action) } label: {
+                                    ActionCard(item: action, theme: theme, typography: typography)
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                ActionCard(item: action, theme: theme, typography: typography)
+                            }
                         }
                     }
                 }
@@ -791,6 +828,15 @@ struct NativeBookingCardView: View {
                 }
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                if let availableCredits = card.availableCredits {
+                    Label(
+                        "\(availableCredits) credit\(availableCredits == 1 ? "" : "s") at \(card.locationName)",
+                        systemImage: "ticket.fill"
+                    )
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                }
 
                 if let bookingActionDescription = card.bookingActionDescription,
                    !bookingActionDescription.isEmpty {

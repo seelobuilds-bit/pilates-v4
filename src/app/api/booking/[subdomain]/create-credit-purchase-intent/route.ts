@@ -75,6 +75,9 @@ import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-
 
 class CreditPurchaseAttemptMismatchError extends Error {}
 
+const MOBILE_NATIVE_RETURN_URL_PATTERN =
+  /^[a-z][a-z0-9+.-]*:\/\/stripe-redirect$/i
+
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
     return value
@@ -189,6 +192,16 @@ export async function POST(
     const customerSavedMethodConsentRequested =
       body?.customerSavedMethodConsent !== undefined &&
       body?.customerSavedMethodConsent !== null
+    const checkoutPresentation =
+      body?.checkoutPresentation === "NATIVE_SDK"
+        ? "NATIVE_SDK"
+        : body?.checkoutPresentation === "EMBEDDED_WEB"
+          ? "EMBEDDED_WEB"
+          : "HOSTED_REDIRECT"
+    const nativeReturnUrl =
+      typeof body?.nativeReturnUrl === "string"
+        ? body.nativeReturnUrl.trim()
+        : null
     const presentedCurrency =
       typeof body?.currency === "string" && body.currency.trim()
         ? normalizeCurrencyCode(body.currency)
@@ -207,6 +220,15 @@ export async function POST(
     ) {
       return NextResponse.json(
         { error: "Accept the save-payment-method option again before continuing" },
+        { status: 400 }
+      )
+    }
+    if (
+      checkoutPresentation === "NATIVE_SDK" &&
+      (!nativeReturnUrl || !MOBILE_NATIVE_RETURN_URL_PATTERN.test(nativeReturnUrl))
+    ) {
+      return NextResponse.json(
+        { error: "nativeReturnUrl is invalid" },
         { status: 400 }
       )
     }
@@ -824,9 +846,7 @@ export async function POST(
               locationId: location.id,
               currency,
               presentationPreference:
-                body?.checkoutPresentation === "EMBEDDED_WEB"
-                  ? "EMBEDDED_WEB"
-                  : "HOSTED_REDIRECT",
+                checkoutPresentation,
             }),
           }
         : null
@@ -901,9 +921,9 @@ export async function POST(
         clientCancelUrl: returnUrl.toString(),
         environment: providerEnvironment,
         presentationPreference:
-          body?.checkoutPresentation === "EMBEDDED_WEB"
-            ? "EMBEDDED_WEB"
-            : "HOSTED_REDIRECT",
+          checkoutPresentation,
+        nativeReturnUrl:
+          checkoutPresentation === "NATIVE_SDK" ? nativeReturnUrl! : undefined,
         savePaymentMethod:
           recurringSetup?.customer.checkoutCanSavePaymentMethod === true ||
           Boolean(customerSavedMethodConsent),

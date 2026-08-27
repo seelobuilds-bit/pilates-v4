@@ -17,8 +17,6 @@ import {
   toPaymentRouteCandidate,
 } from "@/lib/payments/payment-routing-service"
 
-const ACTIVE_BOOKING_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
-
 type BookingCounter = {
   pending: number
   confirmed: number
@@ -75,9 +73,9 @@ function resolveClientBookingAction(params: {
     canCheckoutInApp: canCheckoutOnWeb && params.providerCheckoutConfigured,
     bookingActionLabel:
       canBook && isPaidClass
-        ? "Use 1 credit"
+        ? "Book with 1 credit"
         : canCheckoutOnWeb
-          ? "View options"
+          ? "Choose option"
           : canBook
             ? "Book free"
             : null,
@@ -87,7 +85,7 @@ function resolveClientBookingAction(params: {
           ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
           : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
-          ? "No class credits are available for this location. Choose a single class, membership, or class pack to continue."
+          ? `${params.clientCredits} credits at this location. Pay for this class or choose a membership or class pack.`
           : canBook && isFreeClass
             ? "Free class — no credits or card payment needed."
             : null,
@@ -162,11 +160,26 @@ export async function GET(
             zipCode: true,
           },
         },
+        _count: {
+          select: {
+            bookings: {
+              where: {
+                status: {
+                  in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"],
+                },
+              },
+            },
+          },
+        },
         bookings: {
+          where:
+            decoded.role === "CLIENT"
+              ? { clientId: decoded.clientId || decoded.sub }
+              : undefined,
           orderBy: {
             createdAt: "desc",
           },
-          take: 200,
+          take: decoded.role === "CLIENT" ? 1 : 200,
           select: {
             id: true,
             clientId: true,
@@ -195,7 +208,7 @@ export async function GET(
       incrementCounter(bookingSummary, booking.status)
     }
 
-    const bookedCount = session.bookings.filter((booking) => ACTIVE_BOOKING_STATUSES.has(booking.status)).length
+    const bookedCount = session._count.bookings
     const remainingSpots = Math.max(session.capacity - bookedCount, 0)
     const waitlistCount = await db.waitlist.count({
       where: {
@@ -252,34 +265,36 @@ export async function GET(
 
     if (decoded.role === "CLIENT") {
       const clientId = decoded.clientId || decoded.sub
-      const clientCredits = await getClientCreditBalance(db, {
-        studio,
-        studioId: studio.id,
-        clientId,
-        locationId: session.location.id,
-      })
-      const futureMembershipCredit =
-        await resolveFutureMembershipBookingReservation(db, {
-          studio,
-          studioId: studio.id,
-          clientId,
-          locationId: session.location.id,
-          classStartTime: session.startTime,
-        })
+      const [clientCredits, futureMembershipCredit, providerRoutes] =
+        await Promise.all([
+          getClientCreditBalance(db, {
+            studio,
+            studioId: studio.id,
+            clientId,
+            locationId: session.location.id,
+          }),
+          resolveFutureMembershipBookingReservation(db, {
+            studio,
+            studioId: studio.id,
+            clientId,
+            locationId: session.location.id,
+            classStartTime: session.startTime,
+          }),
+          db.paymentRoute.findMany({
+            where: {
+              studioId: studio.id,
+              locationId: session.location.id,
+              locationScopeKey: paymentLocationScopeKey(session.location.id),
+              purpose: "ON_SESSION",
+              environment: paymentProviderRuntimeEnvironment(),
+            },
+            include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+          }),
+        ])
       const clientBooking = session.bookings.find((booking) => booking.clientId === clientId) || null
       const classStartsInFuture = session.startTime > new Date()
       const hasActiveBooking =
         !!clientBooking && clientBooking.status !== "CANCELLED" && clientBooking.status !== "NO_SHOW"
-      const providerRoutes = await db.paymentRoute.findMany({
-          where: {
-            studioId: studio.id,
-            locationId: session.location.id,
-            locationScopeKey: paymentLocationScopeKey(session.location.id),
-            purpose: "ON_SESSION",
-            environment: paymentProviderRuntimeEnvironment(),
-          },
-          include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
-        })
       const providerCheckoutConfigured = Boolean(
         isBackupStripeRequestedForStudio(studio) ||
           listAvailablePaymentRoutes(

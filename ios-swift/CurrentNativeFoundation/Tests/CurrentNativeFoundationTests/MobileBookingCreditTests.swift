@@ -102,8 +102,8 @@ final class MobileBookingCreditTests: XCTestCase {
                 "canBook": false,
                 "canCheckoutOnWeb": true,
                 "canCheckoutInApp": true,
-                "bookingActionLabel": "View options",
-                "bookingActionDescription": "No class credits are available for this location. Choose a single class, membership, or class pack to continue.",
+                "bookingActionLabel": "Choose option",
+                "bookingActionDescription": "0 credits at this location. Pay for this class or choose a membership or class pack.",
                 "bookingOptions": [
                   {
                     "id": "intro:intro-four",
@@ -144,16 +144,17 @@ final class MobileBookingCreditTests: XCTestCase {
             available: response
         )
 
-        XCTAssertEqual(snapshot.bookNext.map(\.actionLabel), ["Use Credits", "Use Credits", "Book free", "View options"])
+        XCTAssertEqual(snapshot.bookNext.map(\.actionLabel), ["Book with 1 credit", "Book with 1 credit", "Book free", "Choose option"])
         XCTAssertEqual(snapshot.bookNext.map(\.useCredit), [true, true, false, false])
         XCTAssertNil(snapshot.bookNext[0].futureMembershipPlanId)
         XCTAssertEqual(snapshot.bookNext[1].futureMembershipPlanId, "membership-plan-1")
         XCTAssertNil(snapshot.bookNext[2].futureMembershipPlanId)
         XCTAssertNil(snapshot.bookNext[3].futureMembershipPlanId)
-        XCTAssertEqual(
-            snapshot.creditSummary,
-            "5 credits available • Donegal: 3 • Enniskillen: 2"
-        )
+        XCTAssertEqual(snapshot.creditSummary, "Credits are specific to each studio location.")
+        XCTAssertEqual(snapshot.totalCredits, 5)
+        XCTAssertTrue(snapshot.locationScopedCredits)
+        XCTAssertEqual(snapshot.creditBalances.map(\.locationName), ["Donegal", "Enniskillen"])
+        XCTAssertEqual(snapshot.creditBalances.map(\.credits), [3, 2])
         XCTAssertEqual(snapshot.bookNext[3].bookingOptions.first?.bookingType, "intro")
         XCTAssertEqual(snapshot.bookNext[3].bookingOptions.first?.credits, 4)
         XCTAssertEqual(snapshot.availableOffers.count, 1)

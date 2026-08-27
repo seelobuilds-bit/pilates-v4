@@ -174,9 +174,9 @@ function resolveClientBookingAction(params: {
     canCheckoutInApp: canCheckoutOnWeb && params.providerCheckoutConfigured,
     bookingActionLabel:
       canBook && isPaidClass
-        ? "Use 1 credit"
+        ? "Book with 1 credit"
         : canCheckoutOnWeb
-          ? "View options"
+          ? "Choose option"
           : canBook
             ? "Book free"
             : null,
@@ -186,7 +186,7 @@ function resolveClientBookingAction(params: {
           ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
           : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
-          ? "No class credits are available for this location. Choose a single class, membership, or class pack to continue."
+          ? `${params.clientCredits} credits at this location. Pay for this class or choose a membership or class pack.`
           : canBook && isFreeClass
             ? "Free class — no credits or card payment needed."
             : null,
@@ -278,13 +278,169 @@ export async function GET(request: NextRequest) {
 
     const clientId = decoded.clientId || decoded.sub
 
-    if (mode === "all") {
+    if (mode === "catalog") {
       const catalogFrom = new Date()
       const catalogTo = new Date(catalogFrom)
       catalogTo.setDate(catalogTo.getDate() + 120)
+
+      const [catalogSessions, providerRoutes, appConfig, previousBooking] =
+        await Promise.all([
+          db.classSession.findMany({
+            where: {
+              studioId: studio.id,
+              startTime: {
+                gt: catalogFrom,
+                lte: catalogTo,
+              },
+              classType: { isActive: true },
+              location: { isActive: true },
+            },
+            select: {
+              classTypeId: true,
+              locationId: true,
+              classType: {
+                select: {
+                  id: true,
+                  name: true,
+                  price: true,
+                  bookingFlowConfig: true,
+                },
+              },
+              location: {
+                select: { id: true, name: true },
+              },
+            },
+            distinct: ["classTypeId", "locationId"],
+            orderBy: [{ startTime: "asc" }, { id: "asc" }],
+            take: 200,
+          }),
+          db.paymentRoute.findMany({
+            where: {
+              studioId: studio.id,
+              purpose: "ON_SESSION",
+              environment: paymentProviderRuntimeEnvironment(),
+            },
+            include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+          }),
+          db.studioAppConfig.findUnique({
+            where: { studioId: studio.id },
+            select: { bookingFlowConfig: true },
+          }),
+          db.booking.findFirst({
+            where: {
+              studioId: studio.id,
+              clientId,
+              status: { not: "CANCELLED" },
+            },
+            select: { id: true },
+          }),
+        ])
+
+      const availableProviderRoutes = listAvailablePaymentRoutes(
+        providerRoutes.map(toPaymentRouteCandidate)
+      )
+      const providerCheckoutLocations = new Set(
+        availableProviderRoutes
+          .filter((route) => route.locationId)
+          .map((route) => route.locationId as string)
+      )
+      if (isBackupStripeRequestedForStudio(studio)) {
+        for (const session of catalogSessions) {
+          providerCheckoutLocations.add(session.location.id)
+        }
+      }
+      const currencyForLocation = (locationId: string) =>
+        availableProviderRoutes.find((route) => route.locationId === locationId)
+          ?.currency || studioSummary.currency || "EUR"
+
+      type CatalogEntry = {
+        id: string
+        bookingOption: ReturnType<typeof mobileBookingOptions>[number]
+        location: { id: string; name: string }
+        classType: { id: string; name: string; price: number }
+        requiresProviderCheckout: boolean
+      }
+      const catalogEntries = new Map<string, CatalogEntry>()
+      for (const session of catalogSessions) {
+        const options = mobileBookingOptions({
+          studioConfig: appConfig?.bookingFlowConfig,
+          classSession: session,
+          currency: currencyForLocation(session.location.id),
+          introEligible: !previousBooking,
+        }).filter((option) => option.bookingType !== "single")
+
+        for (const option of options) {
+          const key = JSON.stringify({
+            bookingType: option.bookingType,
+            offerId: option.offerId,
+            label: option.label,
+            description: option.description,
+            price: option.price,
+            currency: option.currency,
+            credits: option.credits,
+            recurring: option.recurring,
+            autoRenewAvailable: option.autoRenewAvailable,
+            locationId: session.location.id,
+          })
+          const existing = catalogEntries.get(key)
+          if (existing) {
+            if (session.classType.id.localeCompare(existing.classType.id) < 0) {
+              existing.classType = {
+                id: session.classType.id,
+                name: session.classType.name,
+                price: session.classType.price,
+              }
+            }
+            continue
+          }
+          catalogEntries.set(key, {
+            id: `offer-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`,
+            bookingOption: option,
+            location: session.location,
+            classType: {
+              id: session.classType.id,
+              name: session.classType.name,
+              price: session.classType.price,
+            },
+            requiresProviderCheckout: providerCheckoutLocations.has(
+              session.location.id
+            ),
+          })
+        }
+      }
+      const bookingTypeRank: Record<string, number> = {
+        intro: 0,
+        recurring: 1,
+        pack: 2,
+      }
+      const bookingCatalog = Array.from(catalogEntries.values()).sort(
+        (left, right) => {
+          const typeDifference =
+            (bookingTypeRank[left.bookingOption.bookingType] ?? 99) -
+            (bookingTypeRank[right.bookingOption.bookingType] ?? 99)
+          if (typeDifference !== 0) return typeDifference
+          const labelDifference = left.bookingOption.label.localeCompare(
+            right.bookingOption.label
+          )
+          if (labelDifference !== 0) return labelDifference
+          return left.location.name.localeCompare(right.location.name)
+        }
+      )
+
+      return NextResponse.json({
+        role: "CLIENT",
+        studio: studioSummary,
+        from: catalogFrom.toISOString(),
+        to: catalogTo.toISOString(),
+        mode,
+        bookingCatalog,
+        items: [],
+      })
+    }
+
+    if (mode === "all") {
       const [
         sessions,
-        catalogSessions,
         bookings,
         client,
         futureMembershipPlans,
@@ -334,60 +490,6 @@ export async function GET(request: NextRequest) {
           },
           orderBy: { startTime: "asc" },
           take: 300,
-        }),
-        db.classSession.findMany({
-          where: {
-            studioId: studio.id,
-            startTime: {
-              gt: catalogFrom,
-              lte: catalogTo,
-            },
-            classType: { isActive: true },
-            location: { isActive: true },
-          },
-          include: {
-            classType: {
-              select: {
-                id: true,
-                name: true,
-                price: true,
-                bookingFlowConfig: true,
-              },
-            },
-            teacher: {
-              include: {
-                user: {
-                  select: {
-                    firstName: true,
-                    lastName: true,
-                  },
-                },
-              },
-            },
-            location: {
-              select: { id: true, name: true },
-            },
-            bookings: {
-              where: {
-                clientId,
-                status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
-              },
-              select: { id: true },
-            },
-            _count: {
-              select: {
-                bookings: {
-                  where: {
-                    status: {
-                      in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"],
-                    },
-                  },
-                },
-              },
-            },
-          },
-          orderBy: { startTime: "asc" },
-          take: 500,
         }),
         db.booking.findMany({
           where: {
@@ -498,97 +600,6 @@ export async function GET(request: NextRequest) {
         }
       })
 
-      type CatalogEntry = {
-        id: string
-        bookingOption: ReturnType<typeof mobileBookingOptions>[number]
-        location: { id: string; name: string }
-        classType: { id: string; name: string; price: number }
-        requiresProviderCheckout: boolean
-        classTypeNames: Set<string>
-        sessions: Array<ReturnType<typeof mapSession>>
-      }
-      const catalogEntries = new Map<string, CatalogEntry>()
-      for (const session of catalogSessions) {
-        const options = mobileBookingOptions({
-          studioConfig: appConfig?.bookingFlowConfig,
-          classSession: session,
-          currency: currencyForSession(session),
-          introEligible: !previousBooking,
-        }).filter((option) => option.bookingType !== "single")
-
-        for (const option of options) {
-          const key = JSON.stringify({
-            bookingType: option.bookingType,
-            offerId: option.offerId,
-            label: option.label,
-            description: option.description,
-            price: option.price,
-            currency: option.currency,
-            credits: option.credits,
-            recurring: option.recurring,
-            autoRenewAvailable: option.autoRenewAvailable,
-            locationId: session.location.id,
-          })
-          const existing = catalogEntries.get(key)
-          if (existing) {
-            existing.classTypeNames.add(session.classType.name)
-            if (session.classType.id.localeCompare(existing.classType.id) < 0) {
-              existing.classType = {
-                id: session.classType.id,
-                name: session.classType.name,
-                price: session.classType.price,
-              }
-            }
-            if (existing.sessions.length < 12) {
-              existing.sessions.push(mapSession(session))
-            }
-            continue
-          }
-
-          catalogEntries.set(key, {
-            id: `offer-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`,
-            bookingOption: option,
-            location: session.location,
-            classType: {
-              id: session.classType.id,
-              name: session.classType.name,
-              price: session.classType.price,
-            },
-            requiresProviderCheckout: providerCheckoutLocations.has(
-              session.location.id
-            ),
-            classTypeNames: new Set([session.classType.name]),
-            sessions: [mapSession(session)],
-          })
-        }
-      }
-      const bookingTypeRank: Record<string, number> = {
-        intro: 0,
-        recurring: 1,
-        pack: 2,
-      }
-      const bookingCatalog = Array.from(catalogEntries.values())
-        .sort((left, right) => {
-          const typeDifference =
-            (bookingTypeRank[left.bookingOption.bookingType] ?? 99) -
-            (bookingTypeRank[right.bookingOption.bookingType] ?? 99)
-          if (typeDifference !== 0) return typeDifference
-          const labelDifference = left.bookingOption.label.localeCompare(
-            right.bookingOption.label
-          )
-          if (labelDifference !== 0) return labelDifference
-          return left.location.name.localeCompare(right.location.name)
-        })
-        .map((entry) => ({
-          id: entry.id,
-          bookingOption: entry.bookingOption,
-          location: entry.location,
-          classType: entry.classType,
-          requiresProviderCheckout: entry.requiresProviderCheckout,
-          classTypeNames: Array.from(entry.classTypeNames).sort(),
-          sessions: entry.sessions,
-        }))
-
       return NextResponse.json({
         role: "CLIENT",
         studio: studioSummary,
@@ -596,7 +607,6 @@ export async function GET(request: NextRequest) {
         to: to.toISOString(),
         mode,
         creditSnapshot: createClientCreditSnapshot(client),
-        bookingCatalog,
         items,
       })
     }

@@ -223,7 +223,8 @@ final class MobileProviderCheckoutTests: XCTestCase {
             purchaseAttemptId: "mobile_credit_attempt_123",
             autoRenew: true,
             savePaymentMethod: false,
-            recurringConsentAccepted: true
+            recurringConsentAccepted: true,
+            nativeReturnUrl: "reformedpilates://stripe-redirect"
         )
 
         XCTAssertEqual(
@@ -237,6 +238,11 @@ final class MobileProviderCheckoutTests: XCTestCase {
         XCTAssertEqual(capturedBody?["purchaseAttemptId"] as? String, "mobile_credit_attempt_123")
         XCTAssertNil(capturedBody?["classSessionId"])
         XCTAssertEqual(capturedBody?["autoRenew"] as? Bool, true)
+        XCTAssertEqual(capturedBody?["checkoutPresentation"] as? String, "NATIVE_SDK")
+        XCTAssertEqual(
+            capturedBody?["nativeReturnUrl"] as? String,
+            "reformedpilates://stripe-redirect"
+        )
         let consent = capturedBody?["recurringConsent"] as? [String: Any]
         XCTAssertEqual(consent?["accepted"] as? Bool, true)
     }
