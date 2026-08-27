@@ -27,6 +27,7 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
     public let status: String
     public let amount: Amount?
     public let presentation: Presentation?
+    public let presentUrl: String?
     public let statusUrl: String
     public let completeUrl: String
     public let cancelUrl: String?
@@ -39,6 +40,38 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
 
     public func validatedHostedURLForCreditPurchase() throws -> URL? {
         try validatedHostedURL(allowedPurpose: "CREDIT_PURCHASE")
+    }
+
+    public func validatedInAppURLForBooking() throws -> URL? {
+        try validatedInAppURL(allowedPurpose: "BOOKING")
+    }
+
+    public func validatedInAppURLForCreditPurchase() throws -> URL? {
+        try validatedInAppURL(allowedPurpose: "CREDIT_PURCHASE")
+    }
+
+    private func validatedInAppURL(allowedPurpose: String) throws -> URL? {
+        guard version == 1, purpose == allowedPurpose, Self.isValidCheckoutID(checkoutId) else {
+            throw MobileCheckoutValidationError.unsupportedEnvelope
+        }
+        guard let presentation else {
+            if status == "REQUIRES_ACTION" {
+                throw MobileCheckoutValidationError.unsupportedPresentation
+            }
+            return nil
+        }
+        if presentation.kind == "HOSTED_REDIRECT" {
+            return try validatedSecureCheckoutURL(presentation.url)
+        }
+        guard presentation.kind == "EMBEDDED_WEB" else {
+            throw MobileCheckoutValidationError.unsupportedPresentation
+        }
+        let page = try validatedSecureCheckoutURL(presentUrl)
+        let status = try validatedSecureCheckoutURL(statusUrl)
+        guard page.originMatches(status) else {
+            throw MobileCheckoutValidationError.insecureURL
+        }
+        return page
     }
 
     private func validatedHostedURL(allowedPurpose: String) throws -> URL? {
@@ -168,6 +201,14 @@ public func validatedSecureCheckoutURL(_ value: String?) throws -> URL {
         throw MobileCheckoutValidationError.insecureURL
     }
     return url
+}
+
+private extension URL {
+    func originMatches(_ other: URL) -> Bool {
+        scheme?.lowercased() == other.scheme?.lowercased() &&
+        host?.lowercased() == other.host?.lowercased() &&
+        port == other.port
+    }
 }
 
 @MainActor

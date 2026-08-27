@@ -452,6 +452,12 @@ public final class ClientBookingsStore: ObservableObject {
     private let attemptStore: MobileBookingAttemptStoring
     private let providerPollAttempts: Int
     private let providerPollDelay: @Sendable () async -> Void
+    private var loadGeneration = 0
+    private var availableByDay: [Int: MobileScheduleResponse] = [:]
+    private var cachedUpcoming: MobileScheduleResponse?
+    private var cachedCatalog: MobileScheduleResponse?
+    private var upcomingLoadedAt: Date?
+    private var catalogLoadedAt: Date?
     public private(set) var pendingPaymentSheetClassSessionID: String?
     public private(set) var pendingCreditPurchaseOfferID: String?
 
@@ -474,17 +480,53 @@ public final class ClientBookingsStore: ObservableObject {
     }
 
     public func load(availableDate: Date = Date()) async {
-        isLoading = true
-        do {
-            let bounds = Self.dayBounds(for: availableDate)
-            async let upcoming = client.fetchSchedule(baseURL: baseURL, bearerToken: token, from: nil, to: nil, mode: "booked")
-            async let catalog = client.fetchSchedule(
-                baseURL: baseURL,
-                bearerToken: token,
-                from: nil,
-                to: nil,
-                mode: "catalog"
+        loadGeneration += 1
+        let generation = loadGeneration
+        let bounds = Self.dayBounds(for: availableDate)
+        let dayKey = Int(bounds.start.timeIntervalSince1970)
+        let cachedAvailable = availableByDay[dayKey]
+        let now = Date()
+        let shouldRefreshUpcoming =
+            cachedUpcoming == nil ||
+            now.timeIntervalSince(upcomingLoadedAt ?? .distantPast) > 30
+        let shouldRefreshCatalog =
+            cachedCatalog == nil ||
+            now.timeIntervalSince(catalogLoadedAt ?? .distantPast) > 300
+
+        if let cachedAvailable {
+            snapshot = NativeLiveMapper.clientBookings(
+                upcoming: cachedUpcoming,
+                available: cachedAvailable,
+                catalog: cachedCatalog
             )
+        }
+        isLoading = cachedAvailable == nil
+        errorMessage = nil
+
+        let upcomingTask = shouldRefreshUpcoming
+            ? Task {
+                try await client.fetchSchedule(
+                    baseURL: baseURL,
+                    bearerToken: token,
+                    from: nil,
+                    to: nil,
+                    mode: "booked"
+                )
+            }
+            : nil
+        let catalogTask = shouldRefreshCatalog
+            ? Task {
+                try await client.fetchSchedule(
+                    baseURL: baseURL,
+                    bearerToken: token,
+                    from: nil,
+                    to: nil,
+                    mode: "catalog"
+                )
+            }
+            : nil
+
+        do {
             let available = try await client.fetchSchedule(
                 baseURL: baseURL,
                 bearerToken: token,
@@ -492,42 +534,67 @@ public final class ClientBookingsStore: ObservableObject {
                 to: bounds.end,
                 mode: "all"
             )
+            guard generation == loadGeneration else {
+                upcomingTask?.cancel()
+                catalogTask?.cancel()
+                return
+            }
+            availableByDay[dayKey] = available
 
             // Render the selected day's classes and credit balances immediately.
             // Upcoming bookings and the offer catalog continue loading in parallel
             // and never hold the primary booking screen behind a second request.
             snapshot = NativeLiveMapper.clientBookings(
-                upcoming: nil,
-                available: available
+                upcoming: cachedUpcoming,
+                available: available,
+                catalog: cachedCatalog
             )
             isLoading = false
             errorMessage = nil
 
-            var loadedUpcoming: MobileScheduleResponse?
-            do {
-                loadedUpcoming = try await upcoming
-                snapshot = NativeLiveMapper.clientBookings(
-                    upcoming: loadedUpcoming,
-                    available: available
-                )
-            } catch {
-                // The day's classes remain usable if upcoming bookings are briefly unavailable.
+            if let upcomingTask {
+                do {
+                    let loadedUpcoming = try await upcomingTask.value
+                    guard generation == loadGeneration else {
+                        catalogTask?.cancel()
+                        return
+                    }
+                    cachedUpcoming = loadedUpcoming
+                    upcomingLoadedAt = Date()
+                    snapshot = NativeLiveMapper.clientBookings(
+                        upcoming: loadedUpcoming,
+                        available: available,
+                        catalog: cachedCatalog
+                    )
+                } catch {
+                    // The day's classes remain usable if upcoming bookings are briefly unavailable.
+                }
             }
 
-            do {
-                let catalogResponse = try await catalog
-                snapshot = NativeLiveMapper.clientBookings(
-                    upcoming: loadedUpcoming,
-                    available: available,
-                    catalog: catalogResponse
-                )
-            } catch {
-                // Classes and current credits remain usable if the optional
-                // offer catalog is briefly unavailable.
+            if let catalogTask {
+                do {
+                    let catalogResponse = try await catalogTask.value
+                    guard generation == loadGeneration else { return }
+                    cachedCatalog = catalogResponse
+                    catalogLoadedAt = Date()
+                    snapshot = NativeLiveMapper.clientBookings(
+                        upcoming: cachedUpcoming,
+                        available: available,
+                        catalog: catalogResponse
+                    )
+                } catch {
+                    // Classes and current credits remain usable if the optional
+                    // offer catalog is briefly unavailable.
+                }
             }
         } catch {
+            upcomingTask?.cancel()
+            catalogTask?.cancel()
+            guard generation == loadGeneration else { return }
             isLoading = false
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            errorMessage = cachedAvailable == nil
+                ? ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+                : nil
         }
     }
 
@@ -599,7 +666,7 @@ public final class ClientBookingsStore: ObservableObject {
                         )
                         pendingPaymentSheetClassSessionID = classSessionId
                     } else {
-                        _ = try checkout.validatedHostedURLForBooking()
+                        _ = try checkout.validatedInAppURLForBooking()
                     }
                     errorMessage = nil
                     return false
@@ -627,6 +694,7 @@ public final class ClientBookingsStore: ObservableObject {
             }
             attemptStore.clearAttemptID(for: classSessionId)
             errorMessage = nil
+            invalidateBookingCaches()
             await load(availableDate: availableDate)
             return true
         } catch {
@@ -688,7 +756,7 @@ public final class ClientBookingsStore: ObservableObject {
                             paymentId: response.paymentId
                         )
                     } else {
-                        _ = try checkout.validatedHostedURLForCreditPurchase()
+                        _ = try checkout.validatedInAppURLForCreditPurchase()
                     }
                     errorMessage = nil
                     return false
@@ -747,6 +815,7 @@ public final class ClientBookingsStore: ObservableObject {
             pendingPaymentSheet = nil
             pendingPaymentSheetClassSessionID = nil
             errorMessage = nil
+            invalidateBookingCaches()
             await load(availableDate: availableDate)
             return true
         } catch {
@@ -800,6 +869,7 @@ public final class ClientBookingsStore: ObservableObject {
 
     public func clearPendingWebCheckout() {
         pendingWebCheckoutURL = nil
+        invalidateBookingCaches()
     }
 
     public func confirmProviderCheckout(
@@ -825,6 +895,7 @@ public final class ClientBookingsStore: ObservableObject {
                     pendingPaymentSheet = nil
                     pendingPaymentSheetClassSessionID = nil
                     errorMessage = nil
+                    invalidateBookingCaches()
                     await load(availableDate: availableDate)
                     return true
                 case "FAILED":
@@ -907,18 +978,24 @@ public final class ClientBookingsStore: ObservableObject {
         errorMessage = message
     }
 
-    public func cancel(bookingId: String) async -> Bool {
+    public func cancel(bookingId: String, availableDate: Date = Date()) async -> Bool {
         mutatingCardId = bookingId
         defer { mutatingCardId = nil }
         do {
             _ = try await client.cancelBooking(baseURL: baseURL, bearerToken: token, bookingId: bookingId)
             errorMessage = nil
-            await load()
+            invalidateBookingCaches()
+            await load(availableDate: availableDate)
             return true
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return false
         }
+    }
+
+    private func invalidateBookingCaches() {
+        cachedUpcoming = nil
+        upcomingLoadedAt = nil
     }
 
     private static func dayBounds(for date: Date) -> (start: Date, end: Date) {

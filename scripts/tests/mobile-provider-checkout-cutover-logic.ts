@@ -31,6 +31,9 @@ const nativeStore = read(
 const nativeScreen = read(
   "ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift"
 )
+const appContainedCheckout = read(
+  "src/app/payments/checkouts/[checkoutId]/page.tsx"
+)
 const nativePackage = read("ios-swift/CurrentNativeFoundation/Package.swift")
 const webBooking = read("src/app/(booking)/[subdomain]/book/page.tsx")
 
@@ -47,8 +50,8 @@ assert.match(
 assert.match(bookRoute, /const availableGenericRoutes = listAvailablePaymentRoutes/)
 assert.match(bookRoute, /genericRouteConfigured[\s\S]*createMobileProviderCheckout/)
 assert.match(bookRoute, /prepareProviderRecurringCheckoutCustomer/)
-assert.match(bookRoute, /const presentationPreference = nativeReturnUrl/)
-assert.match(bookRoute, /\("NATIVE_SDK" as const\)/)
+assert.match(bookRoute, /const presentationPreference = checkoutPresentation/)
+assert.match(bookRoute, /body\?\.checkoutPresentation === "EMBEDDED_WEB"/)
 assert.match(bookRoute, /createProviderRecurringConsentEvidence/)
 assert.match(bookRoute, /createProviderCustomerSavedMethodConsentEvidence/)
 assert.match(bookRoute, /providerCustomerSavedMethodTermsHash/)
@@ -199,6 +202,8 @@ for (const surface of [schedule, scheduleDetail]) {
 }
 assert.match(nativeCheckout, /MobileProviderCheckoutEnvelope/)
 assert.match(nativeCheckout, /validatedHostedURLForBooking/)
+assert.match(nativeCheckout, /validatedInAppURLForBooking/)
+assert.match(nativeCheckout, /page\.originMatches\(status\)/)
 assert.match(nativeCheckout, /nativeStripePaymentSheet/)
 assert.match(nativeCheckout, /presentation\.kind == "NATIVE_STRIPE"/)
 assert.match(nativeCheckout, /url\.scheme\?\.lowercased\(\) == "https"/)
@@ -212,12 +217,15 @@ assert.match(nativeStore, /attemptStore\.attemptID\(for: classSessionId\)/)
 assert.match(nativeStore, /case "MANUAL_REVIEW"/)
 assert.match(nativeStore, /Do not pay again/)
 assert.match(nativeStore, /pendingWebCheckoutURL/)
-assert.match(nativeScreen, /SFSafariViewController/)
+assert.match(nativeScreen, /WKWebView/)
+assert.doesNotMatch(nativeScreen, /SFSafariViewController/)
 assert.match(nativeScreen, /pendingProviderCheckout/)
 assert.match(nativeScreen, /customerSessionClientSecret/)
 assert.match(nativeScreen, /Save this card for faster booking/)
 assert.match(nativePackage, /CURRENT_NATIVE_DISABLE_STRIPE/)
 assert.match(nativePackage, /condition: \.when\(platforms: \[\.iOS\]\)/)
+assert.match(appContainedCheckout, /expectedAction: "PRESENT"/)
+assert.match(appContainedCheckout, /presentation\?\.kind !== "EMBEDDED_WEB"/)
 assert.match(webBooking, /mobileBookingTypeFromUrl/)
 assert.match(webBooking, /setRecurringConsentAccepted\(false\)/)
 assert.match(paymentScreen, /chargeAttemptIdRef/)

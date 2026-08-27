@@ -293,7 +293,8 @@ public enum NativePreviewDataFactory {
                         credits: 4,
                         recurring: true,
                         autoRenewAvailable: false,
-                        isDefault: false
+                        isDefault: false,
+                        customerSavedMethodAvailable: true
                     ),
                     locationId: "donegal",
                     locationName: "Donegal Town",
@@ -313,7 +314,8 @@ public enum NativePreviewDataFactory {
                         credits: 10,
                         recurring: false,
                         autoRenewAvailable: true,
-                        isDefault: false
+                        isDefault: false,
+                        customerSavedMethodAvailable: true
                     ),
                     locationId: "donegal",
                     locationName: "Donegal Town",
@@ -350,7 +352,8 @@ public enum NativePreviewDataFactory {
                             credits: 1,
                             recurring: false,
                             autoRenewAvailable: false,
-                            isDefault: true
+                            isDefault: true,
+                            customerSavedMethodAvailable: true
                         ),
                         .init(
                             id: "recurring:monthly-four",
@@ -363,7 +366,8 @@ public enum NativePreviewDataFactory {
                             credits: 4,
                             recurring: true,
                             autoRenewAvailable: false,
-                            isDefault: false
+                            isDefault: false,
+                            customerSavedMethodAvailable: true
                         ),
                         .init(
                             id: "pack:ten-class",
@@ -376,7 +380,8 @@ public enum NativePreviewDataFactory {
                             credits: 10,
                             recurring: false,
                             autoRenewAvailable: false,
-                            isDefault: false
+                            isDefault: false,
+                            customerSavedMethodAvailable: true
                         ),
                     ],
                     actionKind: .book

@@ -99,6 +99,7 @@ function mobileBookingOptions(input: {
   }
   currency: string
   introEligible: boolean
+  customerSavedMethodAvailable: boolean
 }) {
   const flow = applyClientBookingEligibility(
     resolveClassBookingFlowForLocation({
@@ -136,8 +137,36 @@ function mobileBookingOptions(input: {
         isDefault:
           flow.defaultSelection.mode === bookingType &&
           flow.defaultSelection.offerId === offer.id,
+        customerSavedMethodAvailable: input.customerSavedMethodAvailable,
       }
     })
+  )
+}
+
+const CUSTOMER_SAVED_METHOD_PROVIDERS = new Set([
+  "STRIPE",
+  "REVOLUT",
+  "SQUARE",
+  "MOLLIE",
+  "PAYPAL",
+])
+
+function routeSupportsCustomerSavedMethods(
+  route: ReturnType<typeof toPaymentRouteCandidate> | undefined
+) {
+  if (
+    !route ||
+    !CUSTOMER_SAVED_METHOD_PROVIDERS.has(route.providerAccount.provider)
+  ) {
+    return false
+  }
+  const capabilities = new Set<string>(
+    route.providerAccount.capabilities
+      .filter((entry) => entry.status === "AVAILABLE")
+      .map((entry) => entry.capability)
+  )
+  return ["EMBEDDED_CHECKOUT", "CUSTOMERS", "SAVED_PAYMENT_METHODS"].every(
+    (capability) => capabilities.has(capability)
   )
 }
 
@@ -352,6 +381,11 @@ export async function GET(request: NextRequest) {
       const currencyForLocation = (locationId: string) =>
         availableProviderRoutes.find((route) => route.locationId === locationId)
           ?.currency || studioSummary.currency || "EUR"
+      const customerSavedMethodAvailableForLocation = (locationId: string) =>
+        isBackupStripeRequestedForStudio(studio) ||
+        routeSupportsCustomerSavedMethods(
+          availableProviderRoutes.find((route) => route.locationId === locationId)
+        )
 
       type CatalogEntry = {
         id: string
@@ -367,6 +401,8 @@ export async function GET(request: NextRequest) {
           classSession: session,
           currency: currencyForLocation(session.location.id),
           introEligible: !previousBooking,
+          customerSavedMethodAvailable:
+            customerSavedMethodAvailableForLocation(session.location.id),
         }).filter((option) => option.bookingType !== "single")
 
         for (const option of options) {
@@ -560,6 +596,15 @@ export async function GET(request: NextRequest) {
         availableProviderRoutes.find(
           (route) => route.locationId === session.location.id
         )?.currency || studioSummary.currency || "EUR"
+      const customerSavedMethodAvailableForSession = (session: {
+        location: { id: string }
+      }) =>
+        isBackupStripeRequestedForStudio(studio) ||
+        routeSupportsCustomerSavedMethods(
+          availableProviderRoutes.find(
+            (route) => route.locationId === session.location.id
+          )
+        )
 
       const items = sessions.map((session) => {
         const booking = bookingsBySession.get(session.id)
@@ -583,6 +628,8 @@ export async function GET(request: NextRequest) {
             classSession: session,
             currency: bookingCurrency,
             introEligible: !previousBooking,
+            customerSavedMethodAvailable:
+              customerSavedMethodAvailableForSession(session),
           }),
           ...resolveClientBookingAction({
             startTime: session.startTime,

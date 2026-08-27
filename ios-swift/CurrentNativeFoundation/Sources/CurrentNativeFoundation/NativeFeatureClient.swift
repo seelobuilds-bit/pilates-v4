@@ -61,6 +61,35 @@ public struct MobileBookingOption: Decodable, Equatable, Sendable, Identifiable 
     public let recurring: Bool
     public let autoRenewAvailable: Bool
     public let isDefault: Bool
+    public let customerSavedMethodAvailable: Bool?
+
+    public init(
+        id: String,
+        bookingType: String,
+        offerId: String,
+        label: String,
+        description: String,
+        price: Double,
+        currency: String,
+        credits: Int,
+        recurring: Bool,
+        autoRenewAvailable: Bool,
+        isDefault: Bool,
+        customerSavedMethodAvailable: Bool? = nil
+    ) {
+        self.id = id
+        self.bookingType = bookingType
+        self.offerId = offerId
+        self.label = label
+        self.description = description
+        self.price = price
+        self.currency = currency
+        self.credits = credits
+        self.recurring = recurring
+        self.autoRenewAvailable = autoRenewAvailable
+        self.isDefault = isDefault
+        self.customerSavedMethodAvailable = customerSavedMethodAvailable
+    }
 }
 
 public struct MobileBookingCatalogEntry: Decodable, Sendable, Identifiable {
@@ -2077,6 +2106,7 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
                 recurringConsent: recurringConsentAccepted
                     ? .init(accepted: true, version: 1)
                     : nil,
+                checkoutPresentation: "EMBEDDED_WEB",
                 nativeReturnUrl: nativeReturnUrl
             )
         )
@@ -2126,8 +2156,8 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
                 purchaseAttemptId: purchaseAttemptId,
                 currency: option.currency,
                 returnSource: "book",
-                checkoutPresentation: nativeReturnUrl == nil ? "EMBEDDED_WEB" : "NATIVE_SDK",
-                nativeReturnUrl: nativeReturnUrl,
+                checkoutPresentation: "EMBEDDED_WEB",
+                nativeReturnUrl: nil,
                 customerSavedMethodConsent: savePaymentMethod
                     ? .init(accepted: true, version: 1)
                     : nil,
@@ -2378,6 +2408,7 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         let savePaymentMethod: Bool
         let customerSavedMethodConsent: Consent?
         let recurringConsent: Consent?
+        let checkoutPresentation: String
         let nativeReturnUrl: String?
     }
 

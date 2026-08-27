@@ -164,7 +164,9 @@ struct ClientBookingsRootScreen: View {
     }
 
     private var visibleOffers: [NativeBookingOffer] {
-        guard let effectiveLocationID else { return [] }
+        guard let effectiveLocationID else {
+            return bookingView == .schedule ? snapshot.availableOffers : []
+        }
         return snapshot.availableOffers.filter { $0.locationId == effectiveLocationID }
     }
 
@@ -264,6 +266,19 @@ struct ClientBookingsRootScreen: View {
             .padding(.horizontal, 20)
             .padding(.top, 28)
         }
+#if DEBUG
+        .onAppear {
+            let environment = ProcessInfo.processInfo.environment
+            if environment["CURRENT_SCREENSHOT_BOOKING_VIEW"] == "schedule" {
+                bookingView = .schedule
+            }
+            if let locationID = environment["CURRENT_SCREENSHOT_LOCATION"],
+               snapshot.creditBalances.contains(where: { $0.locationId == locationID })
+            {
+                selectedLocationID = locationID
+            }
+        }
+#endif
     }
 
     @ViewBuilder
@@ -319,38 +334,52 @@ struct ClientBookingsRootScreen: View {
     }
 
     private var purchaseOptions: some View {
-        DisclosureGroup(isExpanded: $purchaseOptionsExpanded) {
-            VStack(spacing: 12) {
-                ForEach(visibleOffers) { offer in
-                    NativeBookingOfferCardView(
-                        offer: offer,
-                        theme: theme,
-                        onAction: onOfferAction == nil
-                            ? nil
-                            : { onOfferAction?(offer) }
-                    )
-                    .environment(\.nativeTypography, typography)
+        VStack(spacing: 12) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    purchaseOptionsExpanded.toggle()
                 }
-            }
-            .padding(.top, 12)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "ticket.fill")
-                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Memberships & class packs")
-                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                    Text("Buy credits to use for future bookings")
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "ticket.fill")
+                        .font(.title3)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Buy credits")
+                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        Text("Choose a class pack or membership")
+                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                            .opacity(0.82)
+                    }
+                    Spacer(minLength: 8)
+                    Text(purchaseOptionsExpanded ? "Hide" : "View options")
                         .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    Image(systemName: purchaseOptionsExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
                 }
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            if purchaseOptionsExpanded {
+                VStack(spacing: 12) {
+                    ForEach(visibleOffers) { offer in
+                        NativeBookingOfferCardView(
+                            offer: offer,
+                            theme: theme,
+                            onAction: onOfferAction == nil
+                                ? nil
+                                : { onOfferAction?(offer) }
+                        )
+                        .environment(\.nativeTypography, typography)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .tint(Color(studioHex: theme.primaryColorHex))
-        .padding(16)
-        .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func locationBalanceRow(

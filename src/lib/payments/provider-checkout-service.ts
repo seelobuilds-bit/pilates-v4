@@ -599,7 +599,7 @@ function accessUrls(input: {
 }) {
   const base = requireHttpsUrl(input.baseUrl, "Checkout base URL")
   const expiresAt = new Date(input.now.getTime() + 60 * 60 * 1000)
-  const token = (action: "STATUS" | "COMPLETE" | "ABANDON") =>
+  const token = (action: "PRESENT" | "STATUS" | "COMPLETE" | "ABANDON") =>
     createCheckoutAccessToken({
       checkoutId: input.operationId,
       purpose: input.purpose,
@@ -608,6 +608,11 @@ function accessUrls(input: {
       secret: input.secret,
       now: input.now,
     })
+  const presentUrl = new URL(
+    `/payments/checkouts/${encodeURIComponent(input.operationId)}`,
+    base
+  )
+  presentUrl.searchParams.set("token", token("PRESENT"))
   const statusUrl = new URL(
     `/api/payments/checkouts/${encodeURIComponent(input.operationId)}/status`,
     base
@@ -624,6 +629,7 @@ function accessUrls(input: {
   )
   abandonUrl.searchParams.set("token", token("ABANDON"))
   return {
+    presentUrl: presentUrl.toString(),
     statusUrl: statusUrl.toString(),
     completeUrl: completeUrl.toString(),
     abandonUrl: abandonUrl.toString(),
@@ -662,6 +668,7 @@ function envelope(input: {
     status,
     amount: { minor: input.amountMinor, currency: input.currency },
     presentation,
+    presentUrl: input.urls.presentUrl,
     statusUrl: input.urls.statusUrl,
     completeUrl: input.urls.completeUrl,
     abandonUrl: input.urls.abandonUrl,

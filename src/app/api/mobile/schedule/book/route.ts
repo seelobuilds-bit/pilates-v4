@@ -379,6 +379,7 @@ async function createMobileProviderCheckout({
   savePaymentMethod,
   customerSavedMethodConsentRequest,
   recurringConsentRequest,
+  checkoutPresentation,
   nativeReturnUrl,
 }: {
   studio: MobilePaidBookingStudio
@@ -389,13 +390,12 @@ async function createMobileProviderCheckout({
   savePaymentMethod: boolean
   customerSavedMethodConsentRequest: unknown
   recurringConsentRequest: unknown
+  checkoutPresentation: "HOSTED_REDIRECT" | "EMBEDDED_WEB" | "NATIVE_SDK"
   nativeReturnUrl: string | null
 }) {
   const recurringRequested =
     selection.bookingType === "recurring" || selection.autoRenew
-  const presentationPreference = nativeReturnUrl
-    ? ("NATIVE_SDK" as const)
-    : ("HOSTED_REDIRECT" as const)
+  const presentationPreference = checkoutPresentation
   if (recurringRequested && savePaymentMethod) {
     return {
       kind: "ERROR" as const,
@@ -2344,6 +2344,12 @@ export async function POST(request: NextRequest) {
             customerSavedMethodConsentRequest:
               body?.customerSavedMethodConsent,
             recurringConsentRequest: body?.recurringConsent,
+            checkoutPresentation:
+              body?.checkoutPresentation === "EMBEDDED_WEB"
+                ? "EMBEDDED_WEB"
+                : nativeReturnUrl
+                  ? "NATIVE_SDK"
+                  : "HOSTED_REDIRECT",
             nativeReturnUrl,
           })
           if (providerCheckout.kind === "ERROR") {

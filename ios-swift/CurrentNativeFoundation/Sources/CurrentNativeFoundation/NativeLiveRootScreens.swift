@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 #if os(iOS)
 import UIKit
-import SafariServices
+import WebKit
 #endif
 
 #if os(iOS)
@@ -14,15 +14,87 @@ private struct NativeSecureCheckoutSheet: Identifiable {
 
 private struct NativeSecureCheckoutView: UIViewControllerRepresentable {
     let url: URL
+    let onFinished: () -> Void
 
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        let configuration = SFSafariViewController.Configuration()
-        configuration.entersReaderIfAvailable = false
-        configuration.barCollapsingEnabled = true
-        return SFSafariViewController(url: url, configuration: configuration)
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFinished: onFinished)
     }
 
-    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+    func makeUIViewController(context: Context) -> UIViewController {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
+        webView.allowsBackForwardNavigationGestures = true
+        webView.scrollView.keyboardDismissMode = .interactive
+        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+
+        let viewController = UIViewController()
+        viewController.view.backgroundColor = .systemBackground
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        viewController.view.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: viewController.view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: viewController.view.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: viewController.view.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: viewController.view.bottomAnchor),
+        ])
+        return viewController
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        private let onFinished: () -> Void
+
+        init(onFinished: @escaping () -> Void) {
+            self.onFinished = onFinished
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+        ) {
+            guard let destination = navigationAction.request.url else {
+                decisionHandler(.cancel)
+                return
+            }
+            if destination.scheme?.lowercased() == "current-checkout" {
+                decisionHandler(.cancel)
+                onFinished()
+                return
+            }
+            guard destination.scheme?.lowercased() == "https" else {
+                decisionHandler(.cancel)
+                return
+            }
+            let query = URLComponents(url: destination, resolvingAgainstBaseURL: false)?.queryItems
+            if query?.contains(where: { $0.name == "provider_checkout_status" }) == true {
+                decisionHandler(.cancel)
+                onFinished()
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction,
+            windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            if navigationAction.targetFrame == nil,
+               let destination = navigationAction.request.url
+            {
+                webView.load(URLRequest(url: destination))
+            }
+            return nil
+        }
+    }
 }
 #endif
 #if canImport(StripePaymentSheet)
@@ -114,7 +186,7 @@ public struct NativeBookingOptionsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedOptionID: String
     @State private var autoRenew = false
-    @State private var savePaymentMethod = false
+    @State private var savePaymentMethod: Bool
     @State private var recurringConsentAccepted = false
 
     public init(
@@ -127,6 +199,9 @@ public struct NativeBookingOptionsSheet: View {
             card.bookingOptions.first(where: \.isDefault) ??
             card.bookingOptions.first
         _selectedOptionID = State(initialValue: initial?.id ?? "")
+        _savePaymentMethod = State(
+            initialValue: initial?.customerSavedMethodAvailable == true
+        )
     }
 
     private var selectedOption: MobileBookingOption? {
@@ -170,6 +245,8 @@ public struct NativeBookingOptionsSheet: View {
                             Button {
                                 selectedOptionID = option.id
                                 autoRenew = false
+                                savePaymentMethod =
+                                    option.customerSavedMethodAvailable == true
                                 recurringConsentAccepted = false
                             } label: {
                                 HStack(alignment: .top, spacing: 12) {
@@ -217,7 +294,7 @@ public struct NativeBookingOptionsSheet: View {
                         }
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
-                    } else {
+                    } else if selectedOption?.customerSavedMethodAvailable == true {
                         VStack(alignment: .leading, spacing: 8) {
                             Toggle("Save this card for faster booking", isOn: $savePaymentMethod)
                                 .font(.subheadline.weight(.semibold))
@@ -227,6 +304,13 @@ public struct NativeBookingOptionsSheet: View {
                         }
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
+                    } else {
+                        Label(
+                            "This processor supports secure in-app card payment, but it does not offer saved cards for this purchase.",
+                            systemImage: "creditcard"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
 
                     Label(
@@ -287,8 +371,19 @@ private struct NativeCreditPurchaseSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var autoRenew = false
-    @State private var savePaymentMethod = false
+    @State private var savePaymentMethod: Bool
     @State private var recurringConsentAccepted = false
+
+    init(
+        offer: NativeBookingOffer,
+        onConfirm: @escaping (Bool, Bool, Bool) -> Void
+    ) {
+        self.offer = offer
+        self.onConfirm = onConfirm
+        _savePaymentMethod = State(
+            initialValue: offer.option.customerSavedMethodAvailable == true
+        )
+    }
 
     private var recurringPaymentRequested: Bool {
         offer.option.recurring ||
@@ -338,7 +433,9 @@ private struct NativeCreditPurchaseSheet: View {
                             .font(.subheadline.weight(.semibold))
                             .onChange(of: autoRenew) { _, _ in
                                 recurringConsentAccepted = false
-                                savePaymentMethod = false
+                                savePaymentMethod =
+                                    !autoRenew &&
+                                    offer.option.customerSavedMethodAvailable == true
                             }
                     }
 
@@ -352,7 +449,7 @@ private struct NativeCreditPurchaseSheet: View {
                         }
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
-                    } else {
+                    } else if offer.option.customerSavedMethodAvailable == true {
                         VStack(alignment: .leading, spacing: 8) {
                             Toggle("Save this card for future purchases", isOn: $savePaymentMethod)
                                 .font(.subheadline.weight(.semibold))
@@ -362,6 +459,13 @@ private struct NativeCreditPurchaseSheet: View {
                         }
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
+                    } else {
+                        Label(
+                            "This processor supports secure in-app card payment, but it does not offer saved cards for this purchase.",
+                            systemImage: "creditcard"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
 
                     Label(
@@ -835,7 +939,10 @@ struct ClientBookingsLiveScreen: View {
                             }
                         case .cancel:
                             Task {
-                                _ = await store.cancel(bookingId: card.id)
+                                _ = await store.cancel(
+                                    bookingId: card.id,
+                                    availableDate: selectedDate
+                                )
                             }
                         case .none:
                             break
@@ -893,8 +1000,12 @@ struct ClientBookingsLiveScreen: View {
                 Task { await store.load(availableDate: selectedDate) }
             }
         }) { presentation in
-            NativeSecureCheckoutView(url: presentation.url)
+            NativeSecureCheckoutView(
+                url: presentation.url,
+                onFinished: { secureCheckoutSheet = nil }
+            )
                 .ignoresSafeArea()
+                .presentationDragIndicator(.visible)
         }
 #endif
 #if os(iOS) && canImport(StripePaymentSheet)
@@ -971,7 +1082,7 @@ struct ClientBookingsLiveScreen: View {
 #if os(iOS)
         if
             let providerCheckout = store.pendingProviderCheckout,
-            let hostedURL = try? providerCheckout.validatedHostedURLForCreditPurchase()
+            let hostedURL = try? providerCheckout.validatedInAppURLForCreditPurchase()
         {
             providerCheckoutClassSessionID = nil
             providerCheckoutCreditOfferID = offer.id
@@ -1008,7 +1119,7 @@ struct ClientBookingsLiveScreen: View {
 #if os(iOS)
         if
             let providerCheckout = store.pendingProviderCheckout,
-            let hostedURL = try? providerCheckout.validatedHostedURLForBooking()
+            let hostedURL = try? providerCheckout.validatedInAppURLForBooking()
         {
             providerCheckoutCreditOfferID = nil
             providerCheckoutClassSessionID = card.id
