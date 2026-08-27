@@ -184,7 +184,7 @@ public struct CurrentRootScreen: View {
                     mutatingCardId: nil,
                     selectedDate: .now,
                     onSelectDate: nil,
-                    onOfferAction: { _ in },
+                    onBrowseOffers: { _ in },
                     onBookingAction: nil
                 )
             }

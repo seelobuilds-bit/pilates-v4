@@ -16,14 +16,14 @@
         "marketingUrl": "https://www.thecurrent.app/reformed",
         "promotionalText": "Book sessions, follow your credits and manage your Reformed Pilates account securely.",
         "supportUrl": "https://www.thecurrent.app/support",
-      "whatsNew": "Makes booking faster and clearer with cached schedules, location-specific credits and a prominent Buy credits option. Card details now open securely inside the app for every supported processor, and saved-card selection defaults on when the selected processor supports it."
+      "whatsNew": "Makes booking faster and clearer with cached schedules, location-specific credits and one compact Get class credits flow. Memberships and packs now explain that one credit books the selected class and show the remaining balance. Secure payment stays full-screen inside the app, with saved-card selection on by default when supported."
       },
       "releaseSettings": {
         "copyright": "2026 Reformed Pilates",
         "releaseType": "AFTER_APPROVAL",
         "usesIdfa": false
       },
-      "reviewNotes": "Sign in with the dedicated Apple review client supplied in App Review Information. The account has no saved payment method and no marketing consent. Bookings show eligible membership credits when available. One-off payments use the studio-configured provider-neutral hosted checkout; recurring membership or auto-renew consent may open a secure CURRENT web page. No purchase is required to inspect the app. Account deletion is available from the account area and at the public deletion URL."
+      "reviewNotes": "Sign in with the dedicated Apple review client supplied in App Review Information. The account has no saved payment method and no marketing consent. Bookings show eligible membership credits when available. Stripe uses its native iOS PaymentSheet; other configured processors render their own PCI-secure fields in a full-screen in-app checkout without opening Safari. No purchase is required to inspect the app. Account deletion is available from the account area and at the public deletion URL."
     },
     "riverflow": {
       "locale": "en-GB",
@@ -48,9 +48,9 @@
         "marketingUrl": "https://www.thecurrent.app/riverflow",
         "promotionalText": "Book sessions, follow your credits and manage your Riverflow account securely.",
         "supportUrl": "https://www.thecurrent.app/support",
-      "whatsNew": "Makes booking faster and clearer with cached schedules, location-specific credits and a prominent Buy credits option. Card details now open securely inside the app for every supported processor, and saved-card selection defaults on when the selected processor supports it."
+      "whatsNew": "Makes booking faster and clearer with cached schedules, location-specific credits and one compact Get class credits flow. Memberships and packs now explain that one credit books the selected class and show the remaining balance. Secure payment stays full-screen inside the app, with saved-card selection on by default when supported."
       },
-      "reviewNotes": "Sign in with the dedicated Apple review client supplied in App Review Information. The account has no saved payment method and no marketing consent. Bookings show eligible membership credits when available. One-off payments use the studio-configured provider-neutral hosted checkout; recurring membership or auto-renew consent may open a secure CURRENT web page. No purchase is required to inspect the app. Account deletion is available from the account area and at the public deletion URL."
+      "reviewNotes": "Sign in with the dedicated Apple review client supplied in App Review Information. The account has no saved payment method and no marketing consent. Bookings show eligible membership credits when available. Stripe uses its native iOS PaymentSheet; other configured processors render their own PCI-secure fields in a full-screen in-app checkout without opening Safari. No purchase is required to inspect the app. Account deletion is available from the account area and at the public deletion URL."
     }
   }
 }

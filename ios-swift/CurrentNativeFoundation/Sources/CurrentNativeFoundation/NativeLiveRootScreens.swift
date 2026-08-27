@@ -6,6 +6,21 @@ import UIKit
 import WebKit
 #endif
 
+private extension View {
+    @ViewBuilder
+    func nativeFullScreenCover<Item: Identifiable, Content: View>(
+        item: Binding<Item?>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View {
+#if os(iOS)
+        fullScreenCover(item: item, onDismiss: onDismiss, content: content)
+#else
+        sheet(item: item, onDismiss: onDismiss, content: content)
+#endif
+    }
+}
+
 #if os(iOS)
 private struct NativeSecureCheckoutSheet: Identifiable {
     let id: String
@@ -29,17 +44,24 @@ private struct NativeSecureCheckoutView: UIViewControllerRepresentable {
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.scrollView.keyboardDismissMode = .interactive
-        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+        webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
 
         let viewController = UIViewController()
         viewController.view.backgroundColor = .systemBackground
+        let activityIndicator = UIActivityIndicatorView(style: .medium)
+        activityIndicator.startAnimating()
+        context.coordinator.activityIndicator = activityIndicator
         webView.translatesAutoresizingMaskIntoConstraints = false
+        activityIndicator.translatesAutoresizingMaskIntoConstraints = false
         viewController.view.addSubview(webView)
+        viewController.view.addSubview(activityIndicator)
         NSLayoutConstraint.activate([
             webView.leadingAnchor.constraint(equalTo: viewController.view.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: viewController.view.trailingAnchor),
             webView.topAnchor.constraint(equalTo: viewController.view.topAnchor),
             webView.bottomAnchor.constraint(equalTo: viewController.view.bottomAnchor),
+            activityIndicator.centerXAnchor.constraint(equalTo: viewController.view.centerXAnchor),
+            activityIndicator.centerYAnchor.constraint(equalTo: viewController.view.centerYAnchor),
         ])
         return viewController
     }
@@ -49,6 +71,7 @@ private struct NativeSecureCheckoutView: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         private let onFinished: () -> Void
+        weak var activityIndicator: UIActivityIndicatorView?
 
         init(onFinished: @escaping () -> Void) {
             self.onFinished = onFinished
@@ -81,6 +104,26 @@ private struct NativeSecureCheckoutView: UIViewControllerRepresentable {
             decisionHandler(.allow)
         }
 
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            activityIndicator?.stopAnimating()
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            didFail navigation: WKNavigation!,
+            withError error: Error
+        ) {
+            activityIndicator?.stopAnimating()
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            didFailProvisionalNavigation navigation: WKNavigation!,
+            withError error: Error
+        ) {
+            activityIndicator?.stopAnimating()
+        }
+
         func webView(
             _ webView: WKWebView,
             createWebViewWith configuration: WKWebViewConfiguration,
@@ -94,6 +137,29 @@ private struct NativeSecureCheckoutView: UIViewControllerRepresentable {
             }
             return nil
         }
+    }
+}
+
+private struct NativeSecureCheckoutContainer: View {
+    let presentation: NativeSecureCheckoutSheet
+    let onClose: () -> Void
+    let onFinished: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            NativeSecureCheckoutView(
+                url: presentation.url,
+                onFinished: onFinished
+            )
+            .navigationTitle("Secure payment")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", action: onClose)
+                }
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
     }
 }
 #endif
@@ -185,6 +251,7 @@ public struct NativeBookingOptionsSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var selectedOptionID: String
+    @State private var expandedCategory: String?
     @State private var autoRenew = false
     @State private var savePaymentMethod: Bool
     @State private var recurringConsentAccepted = false
@@ -195,10 +262,24 @@ public struct NativeBookingOptionsSheet: View {
     ) {
         self.card = card
         self.onConfirm = onConfirm
+#if DEBUG
+        let screenshotOption = ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_BOOKING_OPTION"]
+            .flatMap { optionID in card.bookingOptions.first(where: { $0.id == optionID }) }
+#else
+        let screenshotOption: MobileBookingOption? = nil
+#endif
         let initial =
+            screenshotOption ??
             card.bookingOptions.first(where: \.isDefault) ??
             card.bookingOptions.first
         _selectedOptionID = State(initialValue: initial?.id ?? "")
+        _expandedCategory = State(
+            initialValue: initial.flatMap { selected in
+                card.bookingOptions.filter { $0.bookingType == selected.bookingType }.count > 1
+                    ? selected.bookingType
+                    : nil
+            }
+        )
         _savePaymentMethod = State(
             initialValue: initial?.customerSavedMethodAvailable == true
         )
@@ -240,43 +321,28 @@ public struct NativeBookingOptionsSheet: View {
                     Text("Choose how you want to book")
                         .font(.headline)
 
-                    VStack(spacing: 10) {
-                        ForEach(card.bookingOptions) { option in
-                            Button {
-                                selectedOptionID = option.id
-                                autoRenew = false
-                                savePaymentMethod =
-                                    option.customerSavedMethodAvailable == true
-                                recurringConsentAccepted = false
-                            } label: {
-                                HStack(alignment: .top, spacing: 12) {
-                                    Image(systemName: selectedOptionID == option.id ? "checkmark.circle.fill" : "circle")
-                                        .font(.title3)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack {
-                                            Text(option.label)
-                                                .font(.headline)
-                                            Spacer()
-                                            Text(Self.priceLabel(option))
-                                                .font(.headline)
-                                        }
-                                        Text(option.description)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                            .multilineTextAlignment(.leading)
-                                        Text(Self.creditLabel(option))
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                .padding(14)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 16)
-                                        .fill(selectedOptionID == option.id ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.08))
-                                )
+                    VStack(spacing: 12) {
+                        ForEach(Self.categoryOrder, id: \.self) { category in
+                            let options = options(in: category)
+                            if !options.isEmpty {
+                                categoryCard(category, options: options)
                             }
-                            .buttonStyle(.plain)
                         }
+                    }
+
+                    if let selectedOption {
+                        Label(
+                            Self.bookingImpactLabel(selectedOption),
+                            systemImage: "checkmark.circle.fill"
+                        )
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16)
+                                .fill(Color.accentColor.opacity(0.10))
+                        )
                     }
 
                     if selectedOption?.autoRenewAvailable == true {
@@ -314,7 +380,7 @@ public struct NativeBookingOptionsSheet: View {
                     }
 
                     Label(
-                        "Card details and saved cards open securely inside the app after you continue.",
+                        "Continue to enter card details securely without leaving the app.",
                         systemImage: "creditcard.fill"
                     )
                     .font(.caption)
@@ -354,14 +420,165 @@ public struct NativeBookingOptionsSheet: View {
         )
     }
 
-    private static func creditLabel(_ option: MobileBookingOption) -> String {
+    static func bookingImpactLabel(_ option: MobileBookingOption) -> String {
         if option.bookingType == "single" {
-            return "Books this class"
+            return "This pays for and books 1 class now."
         }
+        let remainingCredits = max(option.credits - 1, 0)
         if option.recurring {
-            return "\(option.credits) credit\(option.credits == 1 ? "" : "s") each billing period"
+            return "1 credit books this class now. \(remainingCredits) credit\(remainingCredits == 1 ? " remains" : "s remain") for this billing period."
         }
-        return "\(option.credits) credit\(option.credits == 1 ? "" : "s") included"
+        return "1 credit books this class now. \(remainingCredits) credit\(remainingCredits == 1 ? " remains" : "s remain") for future bookings."
+    }
+
+    private static let categoryOrder = ["intro", "single", "recurring", "pack"]
+
+    private func options(in category: String) -> [MobileBookingOption] {
+        card.bookingOptions.filter { $0.bookingType == category }
+    }
+
+    private func select(_ option: MobileBookingOption) {
+        selectedOptionID = option.id
+        autoRenew = false
+        savePaymentMethod = option.customerSavedMethodAvailable == true
+        recurringConsentAccepted = false
+    }
+
+    private func categoryCard(
+        _ category: String,
+        options: [MobileBookingOption]
+    ) -> some View {
+        let selectedInCategory = options.first(where: { $0.id == selectedOptionID })
+        let representative = selectedInCategory ?? options.first!
+        let categorySelected = selectedInCategory != nil
+        let isExpanded = expandedCategory == category && options.count > 1
+
+        return VStack(spacing: 8) {
+            Button {
+                select(representative)
+                expandedCategory = options.count > 1
+                    ? (isExpanded ? nil : category)
+                    : nil
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: Self.categoryIcon(category))
+                        .font(.headline)
+                        .foregroundStyle(categorySelected ? .white : Color.accentColor)
+                        .frame(width: 40, height: 40)
+                        .background(categorySelected ? Color.accentColor : Color.accentColor.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(Self.categoryTitle(category, representative: representative, optionCount: options.count))
+                            .font(.headline)
+                        Text(Self.categoryDescription(category, option: representative, optionCount: options.count))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text(options.count > 1 ? "Choose" : Self.priceLabel(representative))
+                            .font(.subheadline.weight(.semibold))
+                        if options.count > 1 {
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                }
+                .padding(14)
+                .foregroundStyle(.primary)
+                .background(
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(categorySelected ? Color.accentColor.opacity(0.10) : Color.secondary.opacity(0.06))
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(categorySelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                }
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                VStack(spacing: 8) {
+                    ForEach(options) { option in
+                        Button {
+                            select(option)
+                        } label: {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: selectedOptionID == option.id ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(Color.accentColor)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(option.label)
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(option.description)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer(minLength: 8)
+                                Text(Self.priceLabel(option))
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .padding(12)
+                            .background(
+                                RoundedRectangle(cornerRadius: 13)
+                                    .fill(selectedOptionID == option.id ? Color.accentColor.opacity(0.08) : Color.clear)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(6)
+                .background(Color.secondary.opacity(0.04))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+    }
+
+    private static func categoryTitle(
+        _ category: String,
+        representative: MobileBookingOption,
+        optionCount: Int
+    ) -> String {
+        switch category {
+        case "intro": return optionCount > 1 ? "Intro offer" : representative.label
+        case "single": return optionCount > 1 ? "Single class" : representative.label
+        case "recurring": return optionCount > 1 ? "Membership" : representative.label
+        case "pack": return optionCount > 1 ? "Class pack" : representative.label
+        default: return representative.label
+        }
+    }
+
+    private static func categoryDescription(
+        _ category: String,
+        option: MobileBookingOption,
+        optionCount: Int
+    ) -> String {
+        switch category {
+        case "single": return "Pay for and book this class"
+        case "recurring":
+            return optionCount > 1
+                ? "Choose a membership and use 1 credit now"
+                : "\(option.credits) credits each billing period • use 1 now"
+        case "pack":
+            return optionCount > 1
+                ? "Buy classes in bulk and use 1 now"
+                : "\(option.credits) credits included • use 1 now"
+        case "intro":
+            return optionCount > 1
+                ? "Choose a starter offer and use 1 credit now"
+                : "\(option.credits) starter credits • use 1 now"
+        default: return option.description
+        }
+    }
+
+    private static func categoryIcon(_ category: String) -> String {
+        switch category {
+        case "recurring": return "arrow.trianglehead.2.clockwise.rotate.90"
+        case "pack", "intro": return "sparkles"
+        default: return "calendar"
+        }
     }
 }
 
@@ -469,7 +686,7 @@ private struct NativeCreditPurchaseSheet: View {
                     }
 
                     Label(
-                        "Card details and saved cards open securely inside the app after you continue.",
+                        "Continue to enter card details securely without leaving the app.",
                         systemImage: "creditcard.fill"
                     )
                     .font(.caption)
@@ -498,6 +715,197 @@ private struct NativeCreditPurchaseSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct NativeCreditOfferCatalog: Identifiable {
+    let id: String
+    let offers: [NativeBookingOffer]
+
+    init(offers: [NativeBookingOffer]) {
+        self.offers = offers
+        id = offers.map(\.id).joined(separator: "|")
+    }
+}
+
+private struct NativeCreditCatalogSheet: View {
+    let offers: [NativeBookingOffer]
+    let onChoose: (NativeBookingOffer) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var expandedCategory: String?
+
+    private static let categoryOrder = ["single", "intro", "pack", "recurring"]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Simple credits for your classes")
+                            .font(.title2.weight(.semibold))
+                        Text("Choose what suits you. Credits are added after payment, and no class is booked until you select one.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let locationName = offers.first?.locationName {
+                        Label(locationName, systemImage: "mappin.and.ellipse")
+                            .font(.subheadline.weight(.semibold))
+                    }
+
+                    VStack(spacing: 12) {
+                        ForEach(Self.categoryOrder, id: \.self) { category in
+                            let categoryOffers = offers.filter { $0.option.bookingType == category }
+                            if !categoryOffers.isEmpty {
+                                categoryCard(category, offers: categoryOffers)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle("Get class credits")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func categoryCard(
+        _ category: String,
+        offers categoryOffers: [NativeBookingOffer]
+    ) -> some View {
+        let first = categoryOffers[0]
+        let expanded = expandedCategory == category && categoryOffers.count > 1
+
+        return VStack(spacing: 8) {
+            Button {
+                if categoryOffers.count == 1 {
+                    onChoose(first)
+                } else {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        expandedCategory = expanded ? nil : category
+                    }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: Self.icon(category))
+                        .font(.headline)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 42, height: 42)
+                        .background(Color.accentColor.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(Self.title(category))
+                            .font(.headline)
+                        Text(Self.summary(category, offers: categoryOffers))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 8)
+                    if categoryOffers.count == 1 {
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text(Self.price(first.option))
+                                .font(.subheadline.weight(.semibold))
+                            Text("Choose")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    } else {
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+                .padding(14)
+                .foregroundStyle(.primary)
+                .background(Color.secondary.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            if expanded {
+                VStack(spacing: 8) {
+                    ForEach(categoryOffers) { offer in
+                        Button {
+                            onChoose(offer)
+                        } label: {
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(offer.option.label)
+                                        .font(.subheadline.weight(.semibold))
+                                    Text("\(offer.option.credits) credit\(offer.option.credits == 1 ? "" : "s") • \(offer.option.description)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer(minLength: 8)
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    Text(Self.price(offer.option))
+                                        .font(.subheadline.weight(.semibold))
+                                    Text("Choose")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                            .padding(12)
+                            .background(Color.secondary.opacity(0.04))
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    private static func title(_ category: String) -> String {
+        switch category {
+        case "single": return "Class credits"
+        case "intro": return "Intro offers"
+        case "pack": return "Class packs"
+        case "recurring": return "Memberships"
+        default: return "Credits"
+        }
+    }
+
+    private static func summary(_ category: String, offers: [NativeBookingOffer]) -> String {
+        let credits = offers.map { $0.option.credits }
+        let range = credits.min().flatMap { minimum in
+            credits.max().map { maximum in
+                minimum == maximum ? "\(minimum)" : "\(minimum)–\(maximum)"
+            }
+        } ?? ""
+        switch category {
+        case "single": return "Buy one or more credits to use later"
+        case "intro": return "Starter credits for eligible new clients"
+        case "pack": return "\(range) credits to use when you choose"
+        case "recurring": return "\(range) credits each billing period"
+        default: return "Use for eligible classes"
+        }
+    }
+
+    private static func icon(_ category: String) -> String {
+        switch category {
+        case "recurring": return "arrow.trianglehead.2.clockwise.rotate.90"
+        case "pack", "intro": return "sparkles"
+        default: return "ticket.fill"
+        }
+    }
+
+    private static func price(_ option: MobileBookingOption) -> String {
+        option.price.formatted(
+            .currency(code: option.currency.uppercased())
+                .presentation(.narrow)
+        )
     }
 }
 
@@ -895,9 +1303,12 @@ struct ClientBookingsLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: ClientBookingsStore
     @State private var selectedDate = Date()
+    @State private var selectedCreditCatalog: NativeCreditOfferCatalog?
+    @State private var pendingCatalogOffer: NativeBookingOffer?
     @State private var selectedBookingOffer: NativeBookingOffer?
     @State private var selectedBookingCard: NativeBookingCard?
     @State private var paymentSheetPayload: MobileBookingPaymentSheet?
+    @State private var checkoutPreparing = false
 #if os(iOS)
     @State private var secureCheckoutSheet: NativeSecureCheckoutSheet?
     @State private var providerCheckoutClassSessionID: String?
@@ -926,8 +1337,8 @@ struct ClientBookingsLiveScreen: View {
                         selectedDate = date
                         await store.load(availableDate: date)
                     },
-                    onOfferAction: { offer in
-                        selectedBookingOffer = offer
+                    onBrowseOffers: { offers in
+                        selectedCreditCatalog = NativeCreditOfferCatalog(offers: offers)
                     },
                     onBookingAction: { card in
                         switch card.actionKind {
@@ -951,7 +1362,40 @@ struct ClientBookingsLiveScreen: View {
                 )
             }
         }
-        .sheet(item: $selectedBookingOffer) { offer in
+        .overlay {
+            if checkoutPreparing {
+                ZStack {
+                    Color.black.opacity(0.22)
+                        .ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .controlSize(.large)
+                        Text("Preparing secure checkout…")
+                            .font(.headline)
+                        Text("Keeping your class and payment details together in the app.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(24)
+                    .background(.regularMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .padding(28)
+                }
+            }
+        }
+        .nativeFullScreenCover(item: $selectedCreditCatalog, onDismiss: {
+            if let offer = pendingCatalogOffer {
+                pendingCatalogOffer = nil
+                selectedBookingOffer = offer
+            }
+        }) { catalog in
+            NativeCreditCatalogSheet(offers: catalog.offers) { offer in
+                pendingCatalogOffer = offer
+                selectedCreditCatalog = nil
+            }
+        }
+        .nativeFullScreenCover(item: $selectedBookingOffer) { offer in
             NativeCreditPurchaseSheet(offer: offer) { autoRenew, savePaymentMethod, recurringConsentAccepted in
                 Task {
                     await startCreditPurchase(
@@ -963,7 +1407,7 @@ struct ClientBookingsLiveScreen: View {
                 }
             }
         }
-        .sheet(item: $selectedBookingCard) { card in
+        .nativeFullScreenCover(item: $selectedBookingCard) { card in
             NativeBookingOptionsSheet(card: card) { option, autoRenew, savePaymentMethod, recurringConsentAccepted in
                 Task {
                     await startBooking(
@@ -977,7 +1421,7 @@ struct ClientBookingsLiveScreen: View {
             }
         }
 #if os(iOS)
-        .sheet(item: $secureCheckoutSheet, onDismiss: {
+        .fullScreenCover(item: $secureCheckoutSheet, onDismiss: {
             if let offerID = providerCheckoutCreditOfferID {
                 providerCheckoutCreditOfferID = nil
                 Task {
@@ -1000,16 +1444,15 @@ struct ClientBookingsLiveScreen: View {
                 Task { await store.load(availableDate: selectedDate) }
             }
         }) { presentation in
-            NativeSecureCheckoutView(
-                url: presentation.url,
+            NativeSecureCheckoutContainer(
+                presentation: presentation,
+                onClose: { secureCheckoutSheet = nil },
                 onFinished: { secureCheckoutSheet = nil }
             )
-                .ignoresSafeArea()
-                .presentationDragIndicator(.visible)
         }
 #endif
 #if os(iOS) && canImport(StripePaymentSheet)
-        .sheet(item: $paymentSheetPayload, onDismiss: {
+        .fullScreenCover(item: $paymentSheetPayload, onDismiss: {
             store.clearPendingPaymentSheet()
             Task { await store.load(availableDate: selectedDate) }
         }) { payload in
@@ -1064,6 +1507,8 @@ struct ClientBookingsLiveScreen: View {
         savePaymentMethod: Bool,
         recurringConsentAccepted: Bool
     ) async {
+        checkoutPreparing = true
+        defer { checkoutPreparing = false }
         guard !context.studioSubdomain.isEmpty else {
             store.setPaymentError("The studio could not be identified safely. Please sign in again before purchasing credits.")
             return
@@ -1102,6 +1547,8 @@ struct ClientBookingsLiveScreen: View {
         savePaymentMethod: Bool = false,
         recurringConsentAccepted: Bool = false
     ) async {
+        checkoutPreparing = true
+        defer { checkoutPreparing = false }
         _ = await store.book(
             classSessionId: card.id,
             useCredit: card.useCredit,

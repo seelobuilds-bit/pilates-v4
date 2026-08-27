@@ -134,12 +134,11 @@ struct ClientBookingsRootScreen: View {
     let mutatingCardId: String?
     let selectedDate: Date
     let onSelectDate: ((Date) async -> Void)?
-    let onOfferAction: ((NativeBookingOffer) -> Void)?
+    let onBrowseOffers: (([NativeBookingOffer]) -> Void)?
     let onBookingAction: ((NativeBookingCard) -> Void)?
 
     @State private var bookingView: ClientBookingView = .flow
     @State private var selectedLocationID: String?
-    @State private var purchaseOptionsExpanded = false
 
     private var effectiveLocationID: String? {
         selectedLocationID ?? (snapshot.creditBalances.count == 1
@@ -195,7 +194,6 @@ struct ClientBookingsRootScreen: View {
                             ForEach(snapshot.creditBalances) { balance in
                                 Button {
                                     selectedLocationID = balance.locationId
-                                    purchaseOptionsExpanded = false
                                 } label: {
                                     locationBalanceRow(balance, showsChevron: true)
                                 }
@@ -292,7 +290,6 @@ struct ClientBookingsRootScreen: View {
                             get: { selectedLocationID ?? "all" },
                             set: { value in
                                 selectedLocationID = value == "all" ? nil : value
-                                purchaseOptionsExpanded = false
                             }
                         )
                     ) {
@@ -325,7 +322,6 @@ struct ClientBookingsRootScreen: View {
                     locationBalanceRow(selectedBalance, showsChevron: false)
                     Button("Change") {
                         selectedLocationID = nil
-                        purchaseOptionsExpanded = false
                     }
                     .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                 }
@@ -334,52 +330,55 @@ struct ClientBookingsRootScreen: View {
     }
 
     private var purchaseOptions: some View {
-        VStack(spacing: 12) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    purchaseOptionsExpanded.toggle()
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "ticket.fill")
-                        .font(.title3)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Buy credits")
-                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                        Text("Choose a class pack or membership")
-                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                            .opacity(0.82)
-                    }
-                    Spacer(minLength: 8)
-                    Text(purchaseOptionsExpanded ? "Hide" : "View options")
+        Button {
+            onBrowseOffers?(visibleOffers)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "ticket.fill")
+                    .font(.title3)
+                    .frame(width: 38, height: 38)
+                    .background(Color(studioHex: theme.primaryColorHex).opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Get class credits")
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    Text(Self.offerSummary(visibleOffers))
                         .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                    Image(systemName: purchaseOptionsExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
                 }
-                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                Spacer(minLength: 8)
+                Text("View")
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
             }
-            .buttonStyle(.plain)
-
-            if purchaseOptionsExpanded {
-                VStack(spacing: 12) {
-                    ForEach(visibleOffers) { offer in
-                        NativeBookingOfferCardView(
-                            offer: offer,
-                            theme: theme,
-                            onAction: onOfferAction == nil
-                                ? nil
-                                : { onOfferAction?(offer) }
-                        )
-                        .environment(\.nativeTypography, typography)
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Color(studioHex: theme.surfaceColorHex))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Color(studioHex: theme.primaryColorHex).opacity(0.24), lineWidth: 1)
             }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
+        .buttonStyle(.plain)
+    }
+
+    private static func offerSummary(_ offers: [NativeBookingOffer]) -> String {
+        var labels: [String] = []
+        if offers.contains(where: { $0.option.bookingType == "single" }) {
+            labels.append("single credits")
+        }
+        if offers.contains(where: { $0.option.bookingType == "pack" || $0.option.bookingType == "intro" }) {
+            labels.append("class packs")
+        }
+        if offers.contains(where: { $0.option.bookingType == "recurring" }) {
+            labels.append("memberships")
+        }
+        if labels.isEmpty { return "Credits, packs and memberships" }
+        if labels.count == 1 { return labels[0].capitalized }
+        return labels.dropLast().joined(separator: ", ").capitalized + " and " + labels.last!
     }
 
     private func locationBalanceRow(
