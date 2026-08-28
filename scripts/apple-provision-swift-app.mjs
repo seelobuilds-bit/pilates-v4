@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
 import crypto from "node:crypto"
+import { execFileSync } from "node:child_process"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 
 const repoRoot = process.cwd()
@@ -82,11 +84,38 @@ async function request(apiPath, { method = "GET", body } = {}) {
   return payload
 }
 
-function activeProfileFor(profiles) {
-  return profiles.find((profile) =>
-    profile.attributes?.profileType === "IOS_APP_STORE" &&
-    profile.attributes?.profileState === "ACTIVE"
-  )
+function profileHasApplePayMerchant(profile, merchantIdentifier) {
+  if (!profile.attributes?.profileContent) return false
+  const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "current-profile-audit-"))
+  const profilePath = path.join(temporaryDirectory, "profile.mobileprovision")
+  const plistPath = path.join(temporaryDirectory, "profile.plist")
+  try {
+    fs.writeFileSync(
+      profilePath,
+      Buffer.from(profile.attributes.profileContent, "base64"),
+      { mode: 0o600 },
+    )
+    execFileSync("security", ["cms", "-D", "-i", profilePath, "-o", plistPath])
+    const raw = execFileSync(
+      "plutil",
+      [
+        "-extract",
+        "Entitlements",
+        "json",
+        "-o",
+        "-",
+        plistPath,
+      ],
+      { encoding: "utf8" },
+    )
+    const entitlements = JSON.parse(raw)
+    const merchantIdentifiers = entitlements?.["com.apple.developer.in-app-payments"]
+    return Array.isArray(merchantIdentifiers) && merchantIdentifiers.includes(merchantIdentifier)
+  } catch {
+    return false
+  } finally {
+    fs.rmSync(temporaryDirectory, { recursive: true, force: true })
+  }
 }
 
 async function ensureBundleId() {
@@ -370,9 +399,27 @@ async function ensureProfile(bundle) {
   console.log(`PASS distribution certificate is active: ${certificateId}`)
 
   const profiles = await request(`/v1/bundleIds/${encodeURIComponent(bundle.id)}/profiles?limit=200`)
-  let profile = activeProfileFor(profiles.data || [])
+  const activeProfiles = (profiles.data || []).filter((profile) =>
+    profile.attributes?.profileType === "IOS_APP_STORE" &&
+    profile.attributes?.profileState === "ACTIVE"
+  )
+  let profile = null
+  for (const candidate of activeProfiles) {
+    const hydrated = candidate.attributes?.profileContent
+      ? candidate
+      : (await request(`/v1/profiles/${encodeURIComponent(candidate.id)}`)).data
+    if (profileHasApplePayMerchant(hydrated, release.applePayMerchantIdentifier)) {
+      profile = hydrated
+      break
+    }
+    console.log(
+      `INFO ignoring App Store profile without Apple Pay merchant ${release.applePayMerchantIdentifier}: ${candidate.attributes?.name || candidate.id}`,
+    )
+  }
   if (!profile && !apply) {
-    console.log(`WOULD_CREATE IOS_APP_STORE profile for ${release.bundleIdentifier}`)
+    console.log(
+      `WOULD_CREATE IOS_APP_STORE profile for ${release.bundleIdentifier} with ${release.applePayMerchantIdentifier}`,
+    )
     return null
   }
   if (!profile) {
@@ -382,7 +429,7 @@ async function ensureProfile(bundle) {
         data: {
           type: "profiles",
           attributes: {
-            name: `Current ${release.runtimeDisplayName} App Store ${new Date().toISOString().slice(0, 10)}`,
+          name: `Current ${release.runtimeDisplayName} Apple Pay ${new Date().toISOString().replace(/[:.]/g, "-")}`,
             profileType: "IOS_APP_STORE",
           },
           relationships: {
@@ -395,7 +442,9 @@ async function ensureProfile(bundle) {
     profile = created.data
     console.log(`CREATED App Store profile: ${profile.attributes.name} (${profile.id})`)
   } else {
-    console.log(`PASS App Store profile exists: ${profile.attributes.name} (${profile.id})`)
+    console.log(
+      `PASS App Store profile includes ${release.applePayMerchantIdentifier}: ${profile.attributes.name} (${profile.id})`,
+    )
   }
 
   if (!profile.attributes?.profileContent) {

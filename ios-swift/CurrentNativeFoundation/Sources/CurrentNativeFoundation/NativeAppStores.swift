@@ -214,6 +214,7 @@ public struct NativeAppHostView: View {
     private let authClient: NativeBootstrapClientProtocol
     private let lockedStudioAppDisplayName: String?
     private let lockedStudioSubdomain: String?
+    private let applePayConfiguration: NativeApplePayConfiguration?
 
     public init(
         baseURL: URL,
@@ -222,7 +223,8 @@ public struct NativeAppHostView: View {
         token: String? = nil,
         client: NativeBootstrapClientProtocol = NativeBootstrapClient(),
         lockedStudioAppDisplayName: String? = nil,
-        lockedStudioTheme: StudioTheme? = nil
+        lockedStudioTheme: StudioTheme? = nil,
+        applePayConfiguration: NativeApplePayConfiguration? = nil
     ) {
         let normalizedSubdomain = studioSubdomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedLockedDisplayName = lockedStudioAppDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -234,6 +236,7 @@ public struct NativeAppHostView: View {
         self.authClient = client
         self.lockedStudioAppDisplayName = lockedDisplayName
         self.lockedStudioSubdomain = lockedSubdomain
+        self.applePayConfiguration = applePayConfiguration
     }
 
     public var body: some View {
@@ -247,7 +250,8 @@ public struct NativeAppHostView: View {
                         NativeAuthenticatedContext(
                             baseURL: configStore.baseURL,
                             token: $0,
-                            studioSubdomain: sessionStore.studioSubdomain ?? studioSubdomain
+                            studioSubdomain: sessionStore.studioSubdomain ?? studioSubdomain,
+                            applePayConfiguration: applePayConfiguration
                         )
                     },
                     features: configStore.features,

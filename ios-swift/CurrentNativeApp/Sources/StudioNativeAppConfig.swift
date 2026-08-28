@@ -1,4 +1,5 @@
 import Foundation
+import CurrentNativeFoundation
 
 enum StudioNativeAppConfigError: LocalizedError {
     case missingResource
@@ -26,6 +27,7 @@ struct StudioNativeAppConfig: Sendable {
     let studioSubdomain: String
     let appDisplayName: String
     let primaryColor: String
+    let applePayConfiguration: NativeApplePayConfiguration
 
     static func load(bundle: Bundle = .main) throws -> StudioNativeAppConfig {
         guard
@@ -50,7 +52,29 @@ struct StudioNativeAppConfig: Sendable {
             let appDisplayName = (raw["AppDisplayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
             !appDisplayName.isEmpty,
             let primaryColor = (raw["PrimaryColor"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-            primaryColor.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil
+            primaryColor.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil,
+            let applePayMerchantIdentifier = (raw["ApplePayMerchantIdentifier"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+            applePayMerchantIdentifier.range(
+                of: "^merchant\\.[A-Za-z0-9.-]+$",
+                options: .regularExpression
+            ) != nil,
+            let rawApplePayCountryCodes = raw["ApplePayCountryCodesByCurrency"] as? [String: String],
+            !rawApplePayCountryCodes.isEmpty
+        else {
+            throw StudioNativeAppConfigError.invalidResource
+        }
+
+        let applePayCountryCodes = Dictionary(
+            uniqueKeysWithValues: rawApplePayCountryCodes.map {
+                ($0.key.uppercased(), $0.value.uppercased())
+            }
+        )
+        guard
+            applePayCountryCodes.allSatisfy({ currency, country in
+                currency.range(of: "^[A-Z]{3}$", options: .regularExpression) != nil &&
+                country.range(of: "^[A-Z]{2}$", options: .regularExpression) != nil
+            })
         else {
             throw StudioNativeAppConfigError.invalidResource
         }
@@ -72,7 +96,11 @@ struct StudioNativeAppConfig: Sendable {
             environment: environment,
             studioSubdomain: studioSubdomain,
             appDisplayName: appDisplayName,
-            primaryColor: primaryColor
+            primaryColor: primaryColor,
+            applePayConfiguration: NativeApplePayConfiguration(
+                merchantIdentifier: applePayMerchantIdentifier,
+                countryCodesByCurrency: applePayCountryCodes
+            )
         )
     }
 }

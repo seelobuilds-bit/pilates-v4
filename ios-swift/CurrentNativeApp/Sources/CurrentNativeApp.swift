@@ -71,7 +71,8 @@ struct CurrentNativeApp: App {
                 logoURL: nil,
                 logoInverseURL: nil,
                 logoScale: 100
-            )
+            ),
+            applePayConfiguration: config.applePayConfiguration
         )
     }
 

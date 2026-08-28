@@ -173,21 +173,33 @@ public struct NativeAuthenticatedContext: Sendable {
     public let baseURL: URL
     public let token: String
     public let studioSubdomain: String
+    public let applePayConfiguration: NativeApplePayConfiguration?
 
-    public init(baseURL: URL, token: String, studioSubdomain: String = "") {
+    public init(
+        baseURL: URL,
+        token: String,
+        studioSubdomain: String = "",
+        applePayConfiguration: NativeApplePayConfiguration? = nil
+    ) {
         self.baseURL = baseURL
         self.token = token
         self.studioSubdomain = studioSubdomain
+        self.applePayConfiguration = applePayConfiguration
     }
 }
 
 #if os(iOS) && canImport(StripePaymentSheet)
 struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
     let payload: MobileBookingPaymentSheet
+    let applePayConfiguration: NativeApplePayConfiguration?
     let onCompletion: (PaymentSheetResult) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(payload: payload, onCompletion: onCompletion)
+        Coordinator(
+            payload: payload,
+            applePayConfiguration: applePayConfiguration,
+            onCompletion: onCompletion
+        )
     }
 
     func makeUIViewController(context: Context) -> UIViewController {
@@ -205,7 +217,11 @@ struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
         private let paymentSheet: PaymentSheet
         private let onCompletion: (PaymentSheetResult) -> Void
 
-        init(payload: MobileBookingPaymentSheet, onCompletion: @escaping (PaymentSheetResult) -> Void) {
+        init(
+            payload: MobileBookingPaymentSheet,
+            applePayConfiguration: NativeApplePayConfiguration?,
+            onCompletion: @escaping (PaymentSheetResult) -> Void
+        ) {
             STPAPIClient.shared.publishableKey = payload.publishableKey
             STPAPIClient.shared.stripeAccount = payload.connectedAccountId.isEmpty
                 ? nil
@@ -231,6 +247,17 @@ struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
             }
             configuration.allowsDelayedPaymentMethods = false
             configuration.returnURL = payload.returnUrl
+            if
+                let applePayConfiguration,
+                let merchantCountryCode = applePayConfiguration.countryCode(
+                    forCurrency: payload.currency
+                )
+            {
+                configuration.applePay = .init(
+                    merchantId: applePayConfiguration.merchantIdentifier,
+                    merchantCountryCode: merchantCountryCode
+                )
+            }
             paymentSheet = PaymentSheet(
                 paymentIntentClientSecret: payload.paymentIntentClientSecret,
                 configuration: configuration
@@ -1477,7 +1504,10 @@ struct ClientBookingsLiveScreen: View {
             store.clearPendingPaymentSheet()
             Task { await store.load(availableDate: selectedDate) }
         }) { payload in
-            NativeStripePaymentSheetView(payload: payload) { result in
+            NativeStripePaymentSheetView(
+                payload: payload,
+                applePayConfiguration: context.applePayConfiguration
+            ) { result in
                 Task { @MainActor in
                     switch result {
                     case .completed:

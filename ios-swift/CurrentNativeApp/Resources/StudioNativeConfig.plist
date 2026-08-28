@@ -12,5 +12,14 @@
   <string>Reformed Pilates</string>
   <key>PrimaryColor</key>
   <string>#111111</string>
+  <key>ApplePayMerchantIdentifier</key>
+  <string>merchant.com.reformedpilates.app</string>
+  <key>ApplePayCountryCodesByCurrency</key>
+  <dict>
+    <key>EUR</key>
+    <string>IE</string>
+    <key>GBP</key>
+    <string>GB</string>
+  </dict>
 </dict>
 </plist>

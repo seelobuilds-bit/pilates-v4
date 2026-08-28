@@ -175,6 +175,7 @@ function verifySourceRelease(studio, release) {
   const buildConfigPath = path.join(iosRoot, release.buildConfigPath)
   const studioConfigPath = path.join(iosRoot, release.studioConfigPath)
   const privacyManifestPath = path.join(iosRoot, release.privacyManifestPath)
+  const entitlementsPath = path.join(iosRoot, release.entitlementsPath)
   const appIconContentsPath = path.join(iosRoot, release.appIconContentsPath)
   const appIconMarketingPath = path.join(iosRoot, release.appIconMarketingPath)
 
@@ -182,6 +183,7 @@ function verifySourceRelease(studio, release) {
   const hasBuildConfig = requiredFile(studio, buildConfigPath, "Build xcconfig exists")
   const hasStudioConfig = requiredFile(studio, studioConfigPath, "Studio runtime plist exists")
   const hasPrivacyManifest = requiredFile(studio, privacyManifestPath, "Privacy manifest exists")
+  const hasEntitlements = requiredFile(studio, entitlementsPath, "Apple Pay entitlements exist")
   const hasIconContents = requiredFile(studio, appIconContentsPath, "AppIcon catalog exists")
   requiredFile(studio, appIconMarketingPath, "1024px marketing icon exists")
   verifyScreenshots(studio, release)
@@ -194,6 +196,7 @@ function verifySourceRelease(studio, release) {
     exact(studio, "Build number matches release catalog", config.get("CURRENT_PROJECT_VERSION"), release.buildNumber)
     exact(studio, "URL scheme matches release catalog", config.get("CURRENT_URL_SCHEME"), release.urlScheme)
     exact(studio, "Release xcconfig is production", config.get("CURRENT_STUDIO_RELEASE_ENVIRONMENT"), "production")
+    exact(studio, "Release xcconfig uses the Apple Pay entitlements", config.get("CODE_SIGN_ENTITLEMENTS"), release.entitlementsPath)
     if (config.get("DEVELOPMENT_TEAM")) add(studio, "pass", "Apple development team is configured", config.get("DEVELOPMENT_TEAM"))
     else add(studio, "fail", "Apple development team is configured")
   }
@@ -205,6 +208,20 @@ function verifySourceRelease(studio, release) {
       exact(studio, "Runtime studio matches release catalog", runtime.StudioSubdomain, release.studioSubdomain)
       exact(studio, "Runtime environment matches release catalog", runtime.Environment, release.environment)
       exact(studio, "Runtime app name matches release catalog", runtime.AppDisplayName, release.runtimeDisplayName)
+      exact(studio, "Runtime Apple Pay merchant matches release catalog", runtime.ApplePayMerchantIdentifier, release.applePayMerchantIdentifier)
+      if (
+        JSON.stringify(runtime.ApplePayCountryCodesByCurrency || {}) ===
+        JSON.stringify(release.applePayCountryCodesByCurrency || {})
+      ) {
+        add(studio, "pass", "Runtime Apple Pay countries match release catalog")
+      } else {
+        add(
+          studio,
+          "fail",
+          "Runtime Apple Pay countries match release catalog",
+          JSON.stringify(runtime.ApplePayCountryCodesByCurrency || {}),
+        )
+      }
       if (runtime.Environment === "production" && runtime.BaseURL === "https://www.thecurrent.app" && !String(runtime.StudioSubdomain).includes("review")) {
         add(studio, "pass", "Production runtime cannot resolve to a review tenant")
       } else {
@@ -212,6 +229,24 @@ function verifySourceRelease(studio, release) {
       }
     } catch (error) {
       add(studio, "fail", "Studio runtime plist parses", error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  if (hasEntitlements) {
+    try {
+      const entitlements = readPlist(entitlementsPath)
+      const merchantIds = entitlements["com.apple.developer.in-app-payments"]
+      if (
+        Array.isArray(merchantIds) &&
+        merchantIds.length === 1 &&
+        merchantIds[0] === release.applePayMerchantIdentifier
+      ) {
+        add(studio, "pass", "Apple Pay entitlement is studio-specific", merchantIds[0])
+      } else {
+        add(studio, "fail", "Apple Pay entitlement is studio-specific", JSON.stringify(merchantIds || []))
+      }
+    } catch (error) {
+      add(studio, "fail", "Apple Pay entitlements parse", error instanceof Error ? error.message : String(error))
     }
   }
 
@@ -328,6 +363,7 @@ function buildAndVerify(studio, release) {
     exact(studio, "Bundled backend is production", runtime.BaseURL, "https://www.thecurrent.app")
     exact(studio, "Bundled studio identity is exact", runtime.StudioSubdomain, release.studioSubdomain)
     exact(studio, "Bundled environment is production", runtime.Environment, "production")
+    exact(studio, "Bundled Apple Pay merchant is exact", runtime.ApplePayMerchantIdentifier, release.applePayMerchantIdentifier)
   } catch (error) {
     add(studio, "fail", "Bundled StudioNativeConfig.plist validates", error instanceof Error ? error.message : String(error))
   }

@@ -2,7 +2,7 @@ PRODUCT_BUNDLE_IDENTIFIER = com.reformedpilates.app
 INFOPLIST_KEY_CFBundleDisplayName = Reformed Pilates Studio
 PRODUCT_NAME = Reformed Pilates Studio
 MARKETING_VERSION = 1.0.5
-CURRENT_PROJECT_VERSION = 35
+CURRENT_PROJECT_VERSION = 36
 DEVELOPMENT_TEAM = QD4897N7DH
 CURRENT_CODE_SIGN_STYLE = Automatic
 CURRENT_CODE_SIGN_IDENTITY = Apple Development
@@ -11,6 +11,7 @@ CURRENT_STUDIO_RELEASE_ENVIRONMENT = production
 CURRENT_URL_SCHEME_IDENTIFIER = com.reformedpilates.app
 CURRENT_URL_SCHEME = reformedpilates
 CURRENT_CAMERA_USAGE_DESCRIPTION = Reformed Pilates Studio may use the camera to scan a payment card when you choose to add a card for class bookings.
+CODE_SIGN_ENTITLEMENTS = CurrentNativeApp/Resources/ReformedNativeApp.entitlements
 INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 

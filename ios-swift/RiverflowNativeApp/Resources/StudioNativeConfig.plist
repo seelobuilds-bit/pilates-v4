@@ -12,5 +12,14 @@
   <string>Riverflow</string>
   <key>PrimaryColor</key>
   <string>#7E8B6A</string>
+  <key>ApplePayMerchantIdentifier</key>
+  <string>merchant.com.riverflowpilates.app</string>
+  <key>ApplePayCountryCodesByCurrency</key>
+  <dict>
+    <key>EUR</key>
+    <string>IE</string>
+    <key>GBP</key>
+    <string>GB</string>
+  </dict>
 </dict>
 </plist>

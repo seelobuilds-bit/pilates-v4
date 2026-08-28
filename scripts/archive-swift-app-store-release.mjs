@@ -45,9 +45,13 @@ if (!fs.existsSync(certificatePath) || !certificatePassword) {
   throw new Error("The downloaded EAS distribution certificate is incomplete")
 }
 
-const profilePath = studioKey === "reformed"
-  ? path.resolve(path.dirname(credentialsPath), credentials.ios?.provisioningProfilePath || "")
-  : path.join(repoRoot, "ios-swift", "Signing", "riverflow", "riverflow-app-store.mobileprovision")
+const profilePath = path.join(
+  repoRoot,
+  "ios-swift",
+  "Signing",
+  studioKey,
+  `${studioKey}-app-store.mobileprovision`,
+)
 if (!fs.existsSync(profilePath)) {
   throw new Error(`Provisioning profile does not exist for ${studioKey}`)
 }
@@ -146,6 +150,27 @@ try {
   }
   if (profile.ExpirationDate && Date.parse(profile.ExpirationDate) <= Date.now()) {
     throw new Error(`Provisioning profile ${profile.UUID} is expired`)
+  }
+  let profileApplePayMerchantIds = []
+  try {
+    const profileEntitlements = JSON.parse(
+      run("plutil", [
+        "-extract",
+        "Entitlements",
+        "json",
+        "-o",
+        "-",
+        decodedProfilePath,
+      ]).stdout,
+    )
+    profileApplePayMerchantIds = profileEntitlements?.["com.apple.developer.in-app-payments"] || []
+  } catch {
+    profileApplePayMerchantIds = []
+  }
+  if (!profileApplePayMerchantIds.includes(release.applePayMerchantIdentifier)) {
+    throw new Error(
+      `Provisioning profile ${profile.UUID} does not include Apple Pay merchant ${release.applePayMerchantIdentifier}`,
+    )
   }
 
   const provisioningDirectory = path.join(os.homedir(), "Library", "Developer", "Xcode", "UserData", "Provisioning Profiles")
