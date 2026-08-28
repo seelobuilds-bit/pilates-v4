@@ -134,12 +134,14 @@ async function ensureAppSettings() {
 async function ensureVersionLocalization(version) {
   const localizations = await request(`/v1/appStoreVersions/${encodeURIComponent(version.id)}/appStoreVersionLocalizations?limit=200`)
   let localization = localizations.data?.find((item) => item.attributes?.locale === metadata.locale)
-  const attributes = { locale: metadata.locale, ...metadata.version }
+  const versionMetadata = { ...metadata.version }
+  if (String(release.marketingVersion) === "1.0.0") delete versionMetadata.whatsNew
+  const attributes = { locale: metadata.locale, ...versionMetadata }
   if (localization) {
     if (apply) {
       await request(`/v1/appStoreVersionLocalizations/${encodeURIComponent(localization.id)}`, {
         method: "PATCH",
-        body: updateRequest("appStoreVersionLocalizations", localization.id, metadata.version),
+        body: updateRequest("appStoreVersionLocalizations", localization.id, versionMetadata),
       })
       console.log(`UPDATED ${metadata.locale} version metadata`)
     } else {
@@ -436,12 +438,33 @@ async function replaceScreenshots(localization) {
   }
 }
 
-function readReviewCredentials() {
+async function readReviewCredentials() {
   const credentialsPath = path.join(iosRoot, "Signing", "review-clients.json")
-  const credentials = JSON.parse(fs.readFileSync(credentialsPath, "utf8"))
-  const client = credentials.clients?.[studioKey]
-  if (!client?.email || !client?.password) throw new Error(`Missing protected review client credentials for ${studioKey}`)
-  return client
+  if (fs.existsSync(credentialsPath)) {
+    const credentials = JSON.parse(fs.readFileSync(credentialsPath, "utf8"))
+    const client = credentials.clients?.[studioKey]
+    if (!client?.email || !client?.password) throw new Error(`Missing protected review client credentials for ${studioKey}`)
+    return client
+  }
+
+  const versions = await request(
+    `/v1/apps/${encodeURIComponent(release.appStoreConnectAppId)}/appStoreVersions?filter[platform]=IOS&limit=200`,
+  )
+  for (const priorVersion of versions.data || []) {
+    const detail = await request(
+      `/v1/appStoreVersions/${encodeURIComponent(priorVersion.id)}/appStoreReviewDetail`,
+      { allowNotFound: true },
+    )
+    const attributes = detail?.data?.attributes
+    if (attributes?.demoAccountName && attributes?.demoAccountPassword) {
+      console.log("REUSED protected App Review demo access from an existing Apple version")
+      return {
+        email: attributes.demoAccountName,
+        password: attributes.demoAccountPassword,
+      }
+    }
+  }
+  throw new Error(`Missing protected review client credentials for ${studioKey}`)
 }
 
 async function findReferenceReviewContact() {
@@ -474,7 +497,7 @@ async function findReferenceReviewContact() {
 
 async function ensureReviewDetails(version) {
   if (!prepareReview) return
-  const client = readReviewCredentials()
+  const client = await readReviewCredentials()
   const contact = await findReferenceReviewContact()
   const attributes = {
     ...contact,

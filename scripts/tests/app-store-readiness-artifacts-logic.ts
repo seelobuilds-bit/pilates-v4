@@ -15,6 +15,7 @@ const iosPreflightPath = path.join(repoRoot, "scripts", "ios-app-store-build-pre
 const archiveScriptPath = path.join(repoRoot, "scripts", "archive-swift-app-store-release.mjs")
 const uploadScriptPath = path.join(repoRoot, "scripts", "upload-app-store-build.mjs")
 const appleProvisionScriptPath = path.join(repoRoot, "scripts", "apple-provision-swift-app.mjs")
+const prepareReleaseScriptPath = path.join(repoRoot, "scripts", "prepare-app-store-release.mjs")
 const backendPreflightPath = path.join(repoRoot, "scripts", "app-store-backend-preflight.ts")
 const packageJsonPath = path.join(repoRoot, "package.json")
 const supportPagePath = path.join(repoRoot, "src", "app", "support", "page.tsx")
@@ -39,6 +40,7 @@ for (const filePath of [
   archiveScriptPath,
   uploadScriptPath,
   appleProvisionScriptPath,
+  prepareReleaseScriptPath,
   backendPreflightPath,
   packageJsonPath,
   supportPagePath,
@@ -121,6 +123,7 @@ const iosPreflight = readFileSync(iosPreflightPath, "utf8")
 const archiveScript = readFileSync(archiveScriptPath, "utf8")
 const uploadScript = readFileSync(uploadScriptPath, "utf8")
 const appleProvisionScript = readFileSync(appleProvisionScriptPath, "utf8")
+const prepareReleaseScript = readFileSync(prepareReleaseScriptPath, "utf8")
 const backendPreflight = readFileSync(backendPreflightPath, "utf8")
 const packageJson = readFileSync(packageJsonPath, "utf8")
 const mobileBookRoute = readFileSync(mobileBookRoutePath, "utf8")
@@ -157,6 +160,8 @@ assert.match(uploadScript, /--commit-only/)
 assert.match(uploadScript, /Expect:/)
 assert.match(appleProvisionScript, /IOS_APP_STORE/)
 assert.match(appleProvisionScript, /--studio reformed\|riverflow/)
+assert.match(prepareReleaseScript, /REUSED protected App Review demo access from an existing Apple version/)
+assert.match(prepareReleaseScript, /delete versionMetadata\.whatsNew/)
 assert.match(backendPreflight, /APP_STORE_REVIEW_CLIENT_EMAIL/)
 assert.match(backendPreflight, /accountDeletionUrl/)
 assert.match(packageJson, /"qa:ios-app-store-preflight:reformed"/)
