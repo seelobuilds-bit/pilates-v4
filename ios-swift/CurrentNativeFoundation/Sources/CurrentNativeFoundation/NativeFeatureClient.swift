@@ -2157,7 +2157,7 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
                 currency: option.currency,
                 returnSource: "book",
                 checkoutPresentation: "EMBEDDED_WEB",
-                nativeReturnUrl: nil,
+                nativeReturnUrl: nativeReturnUrl,
                 customerSavedMethodConsent: savePaymentMethod
                     ? .init(accepted: true, version: 1)
                     : nil,

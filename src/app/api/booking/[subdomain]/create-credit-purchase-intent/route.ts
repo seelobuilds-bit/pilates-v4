@@ -67,7 +67,16 @@ import {
   paymentProviderRuntimeEnvironment,
 } from "@/lib/payments/provider-platform-runtime"
 import { legacyStudioStripeInfrastructureEnabled } from "@/lib/payments/legacy-studio-stripe-infrastructure"
-import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import {
+  listAvailablePaymentRoutes,
+  paymentLocationScopeKey,
+  resolveStrictPaymentRoute,
+} from "@/lib/payments/payment-routing"
+import {
+  PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+  toPaymentRouteCandidate,
+} from "@/lib/payments/payment-routing-service"
+import { resolveProviderAwareMobileCheckoutPresentation } from "@/lib/payments/mobile-checkout-presentation"
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { buildPaymentOperationKey } from "@/lib/payments/payment-operations"
 import { createProviderCheckoutEnvelopeFromState } from "@/lib/payments/provider-checkout-service"
@@ -192,7 +201,7 @@ export async function POST(
     const customerSavedMethodConsentRequested =
       body?.customerSavedMethodConsent !== undefined &&
       body?.customerSavedMethodConsent !== null
-    const checkoutPresentation =
+    const requestedCheckoutPresentation =
       body?.checkoutPresentation === "NATIVE_SDK"
         ? "NATIVE_SDK"
         : body?.checkoutPresentation === "EMBEDDED_WEB"
@@ -224,7 +233,7 @@ export async function POST(
       )
     }
     if (
-      checkoutPresentation === "NATIVE_SDK" &&
+      requestedCheckoutPresentation === "NATIVE_SDK" &&
       (!nativeReturnUrl || !MOBILE_NATIVE_RETURN_URL_PATTERN.test(nativeReturnUrl))
     ) {
       return NextResponse.json(
@@ -449,7 +458,7 @@ export async function POST(
         purpose: "ON_SESSION",
         environment: providerEnvironment,
       },
-      select: { currency: true },
+      include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
     })
     const locationAccountCurrency = studio.stripeAccounts.find(
       (account) =>
@@ -560,14 +569,20 @@ export async function POST(
 
     const emergencyBackupRequested =
       isBackupStripeRequestedForStudio(studio)
-    const providerRouteMatchesCurrency = providerRouteCandidates.some(
+    const availableProviderRoutes = listAvailablePaymentRoutes(
+      providerRouteCandidates.map(toPaymentRouteCandidate)
+    )
+    const configuredRouteMatchesCurrency = providerRouteCandidates.some(
+      (route) => normalizeCurrencyCode(route.currency) === currency
+    )
+    const providerRouteMatchesCurrency = availableProviderRoutes.some(
       (route) => normalizeCurrencyCode(route.currency) === currency
     )
     const genericRouteConfigured =
       providerRouteMatchesCurrency && !emergencyBackupRequested
     if (
       providerRouteCandidates.length > 0 &&
-      !providerRouteMatchesCurrency &&
+      !configuredRouteMatchesCurrency &&
       !emergencyBackupRequested
     ) {
       return NextResponse.json(
@@ -577,6 +592,20 @@ export async function POST(
           code: "PAYMENT_ROUTE_CURRENCY_MISMATCH",
         },
         { status: 409 }
+      )
+    }
+    if (
+      providerRouteCandidates.length > 0 &&
+      !genericRouteConfigured &&
+      !emergencyBackupRequested
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "This studio's payment account is not currently available for credit purchases. No legacy payment account was used.",
+          code: "PROVIDER_PAYMENT_ROUTE_UNAVAILABLE",
+        },
+        { status: 503 }
       )
     }
     if (
@@ -827,6 +856,20 @@ export async function POST(
           purchaseFor,
         })
       }
+      const resolvedProviderRoute = resolveStrictPaymentRoute({
+        studioId: studio.id,
+        locationId: location.id,
+        currency,
+        purpose: "ON_SESSION",
+        environment: providerEnvironment,
+        routes: providerRouteCandidates.map(toPaymentRouteCandidate),
+      })
+      const checkoutPresentation =
+        resolveProviderAwareMobileCheckoutPresentation({
+          requested: requestedCheckoutPresentation,
+          provider: resolvedProviderRoute.provider,
+          nativeReturnUrl,
+        })
       const recurringSetup = providerCreditPurchaseAutoRenews(plan)
         ? {
             consent: createProviderRecurringConsentEvidence({

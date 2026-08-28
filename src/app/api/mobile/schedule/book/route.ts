@@ -48,6 +48,7 @@ import {
 import {
   listAvailablePaymentRoutes,
   paymentLocationScopeKey,
+  resolveStrictPaymentRoute,
 } from "@/lib/payments/payment-routing"
 import {
   getProviderCheckoutService,
@@ -57,6 +58,7 @@ import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
   toPaymentRouteCandidate,
 } from "@/lib/payments/payment-routing-service"
+import { resolveProviderAwareMobileCheckoutPresentation } from "@/lib/payments/mobile-checkout-presentation"
 import {
   PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
   executeReservedPaymentRefund,
@@ -1951,6 +1953,12 @@ export async function POST(request: NextRequest) {
     const useCredit = body?.useCredit === true
     const requireProviderCheckout = body?.requireProviderCheckout === true
     const savePaymentMethod = body?.savePaymentMethod === true
+    const requestedCheckoutPresentation =
+      body?.checkoutPresentation === "NATIVE_SDK"
+        ? "NATIVE_SDK"
+        : body?.checkoutPresentation === "EMBEDDED_WEB"
+          ? "EMBEDDED_WEB"
+          : "HOSTED_REDIRECT"
     const nativeReturnUrl =
       typeof body?.nativeReturnUrl === "string"
         ? body.nativeReturnUrl.trim()
@@ -2334,6 +2342,20 @@ export async function POST(request: NextRequest) {
           )
         }
         try {
+          const resolvedProviderRoute = resolveStrictPaymentRoute({
+            studioId: studio.id,
+            locationId: classSession.locationId,
+            currency: bookingSelection.currency,
+            purpose: "ON_SESSION",
+            environment: providerEnvironment,
+            routes: configuredGenericRoutes.map(toPaymentRouteCandidate),
+          })
+          const checkoutPresentation =
+            resolveProviderAwareMobileCheckoutPresentation({
+              requested: requestedCheckoutPresentation,
+              provider: resolvedProviderRoute.provider,
+              nativeReturnUrl,
+            })
           const providerCheckout = await createMobileProviderCheckout({
             studio,
             client,
@@ -2344,12 +2366,7 @@ export async function POST(request: NextRequest) {
             customerSavedMethodConsentRequest:
               body?.customerSavedMethodConsent,
             recurringConsentRequest: body?.recurringConsent,
-            checkoutPresentation:
-              body?.checkoutPresentation === "EMBEDDED_WEB"
-                ? "EMBEDDED_WEB"
-                : nativeReturnUrl
-                  ? "NATIVE_SDK"
-                  : "HOSTED_REDIRECT",
+            checkoutPresentation,
             nativeReturnUrl,
           })
           if (providerCheckout.kind === "ERROR") {
@@ -2375,6 +2392,11 @@ export async function POST(request: NextRequest) {
             error && typeof error === "object" && "code" in error
               ? String(error.code)
               : "PROVIDER_CHECKOUT_UNAVAILABLE"
+          console.error("Mobile provider checkout unavailable", {
+            code,
+            studio: studio.subdomain,
+            requestedCheckoutPresentation,
+          })
           const outcomeUnknown =
             code === "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN"
           return NextResponse.json(

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { requireSecureMobileCheckoutUrl } from "../../mobile/src/lib/secure-checkout-url"
+import { resolveProviderAwareMobileCheckoutPresentation } from "../../src/lib/payments/mobile-checkout-presentation"
 
 const root = process.cwd()
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -12,6 +13,9 @@ const completionRoute = read(
 )
 const legacyConfirmation = read(
   "src/app/api/mobile/schedule/confirm-payment/route.ts"
+)
+const creditPurchaseRoute = read(
+  "src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts"
 )
 const paymentsRoute = read("src/app/api/mobile/payments/route.ts")
 const paymentDetail = read("src/app/api/mobile/payments/[paymentId]/route.ts")
@@ -48,6 +52,8 @@ assert.match(
   /availableGenericRoutes\.length > 0 && !emergencyBackupRequested/
 )
 assert.match(bookRoute, /const availableGenericRoutes = listAvailablePaymentRoutes/)
+assert.match(bookRoute, /resolveProviderAwareMobileCheckoutPresentation/)
+assert.match(bookRoute, /resolveStrictPaymentRoute/)
 assert.match(bookRoute, /genericRouteConfigured[\s\S]*createMobileProviderCheckout/)
 assert.match(bookRoute, /prepareProviderRecurringCheckoutCustomer/)
 assert.match(bookRoute, /const presentationPreference = checkoutPresentation/)
@@ -212,6 +218,10 @@ assert.match(nativeClient, /paymentAttemptId: String/)
 assert.match(nativeClient, /requireProviderCheckout: Bool/)
 assert.match(nativeClient, /customerSavedMethodConsent/)
 assert.match(nativeClient, /recurringConsent/)
+assert.match(
+  nativeClient,
+  /checkoutPresentation: "EMBEDDED_WEB",[\s\S]*nativeReturnUrl: nativeReturnUrl/
+)
 assert.match(nativeClient, /confirm-provider-checkout/)
 assert.match(nativeStore, /attemptStore\.attemptID\(for: classSessionId\)/)
 assert.match(nativeStore, /case "MANUAL_REVIEW"/)
@@ -230,5 +240,48 @@ assert.match(webBooking, /mobileBookingTypeFromUrl/)
 assert.match(webBooking, /setRecurringConsentAccepted\(false\)/)
 assert.match(paymentScreen, /chargeAttemptIdRef/)
 assert.match(paymentScreen, /PROVIDER_MANUAL_CHARGE_TERMINAL_FAILED/)
+assert.match(creditPurchaseRoute, /resolveProviderAwareMobileCheckoutPresentation/)
+assert.match(creditPurchaseRoute, /availableProviderRoutes/)
+assert.match(
+  creditPurchaseRoute,
+  /PROVIDER_PAYMENT_ROUTE_UNAVAILABLE[\s\S]*No legacy payment account was used|No legacy payment account was used[\s\S]*PROVIDER_PAYMENT_ROUTE_UNAVAILABLE/
+)
+
+assert.equal(
+  resolveProviderAwareMobileCheckoutPresentation({
+    requested: "EMBEDDED_WEB",
+    provider: "STRIPE",
+    nativeReturnUrl: "reformedpilates://stripe-redirect",
+  }),
+  "NATIVE_SDK",
+  "Stripe should use its fully native Payment Sheet in a native app"
+)
+assert.equal(
+  resolveProviderAwareMobileCheckoutPresentation({
+    requested: "EMBEDDED_WEB",
+    provider: "MOLLIE",
+    nativeReturnUrl: "reformedpilates://stripe-redirect",
+  }),
+  "EMBEDDED_WEB",
+  "non-Stripe processors should retain their secure in-app embedded fields"
+)
+assert.equal(
+  resolveProviderAwareMobileCheckoutPresentation({
+    requested: "HOSTED_REDIRECT",
+    provider: "STRIPE",
+    nativeReturnUrl: "reformedpilates://stripe-redirect",
+  }),
+  "HOSTED_REDIRECT",
+  "an explicitly hosted web checkout must remain hosted"
+)
+assert.equal(
+  resolveProviderAwareMobileCheckoutPresentation({
+    requested: "NATIVE_SDK",
+    provider: "STRIPE",
+    nativeReturnUrl: null,
+  }),
+  "EMBEDDED_WEB",
+  "native Stripe checkout must fail over to secure embedded fields without a return URL"
+)
 
 console.log("mobile provider checkout cutover logic passed")

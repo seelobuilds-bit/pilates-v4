@@ -352,7 +352,10 @@ final class MobileProviderCheckoutTests: XCTestCase {
         XCTAssertNil(capturedBody?["classSessionId"])
         XCTAssertEqual(capturedBody?["autoRenew"] as? Bool, true)
         XCTAssertEqual(capturedBody?["checkoutPresentation"] as? String, "EMBEDDED_WEB")
-        XCTAssertNil(capturedBody?["nativeReturnUrl"])
+        XCTAssertEqual(
+            capturedBody?["nativeReturnUrl"] as? String,
+            "reformedpilates://stripe-redirect"
+        )
         let consent = capturedBody?["recurringConsent"] as? [String: Any]
         XCTAssertEqual(consent?["accepted"] as? Bool, true)
     }

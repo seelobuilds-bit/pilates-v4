@@ -3297,7 +3297,20 @@ struct NativeDayNavigator: View {
     private var calendar: Calendar { .current }
 
     private var visibleDates: [Date] {
-        (-2...2).compactMap { calendar.date(byAdding: .day, value: $0, to: selectedDate) }
+        let today = calendar.startOfDay(for: Date())
+        let selection = calendar.startOfDay(for: selectedDate)
+        let lowerBoundary = min(today, selection)
+        let upperBoundary = max(today, selection)
+        guard
+            let start = calendar.date(byAdding: .day, value: -7, to: lowerBoundary),
+            let end = calendar.date(byAdding: .day, value: 56, to: upperBoundary)
+        else {
+            return [selection]
+        }
+        let dayCount = calendar.dateComponents([.day], from: start, to: end).day ?? 0
+        return (0...max(dayCount, 0)).compactMap {
+            calendar.date(byAdding: .day, value: $0, to: start)
+        }
     }
 
     var body: some View {
@@ -3353,33 +3366,47 @@ struct NativeDayNavigator: View {
                 .buttonStyle(.plain)
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(visibleDates, id: \.self) { date in
-                        Button {
-                            select(date)
-                        } label: {
-                            VStack(spacing: 4) {
-                                Text(shortWeekdayLabel(for: date))
-                                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                                Text(dayNumberLabel(for: date))
-                                    .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 10) {
+                        ForEach(visibleDates, id: \.self) { date in
+                            Button {
+                                select(date)
+                            } label: {
+                                VStack(spacing: 3) {
+                                    Text(shortWeekdayLabel(for: date))
+                                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                    Text(dayNumberLabel(for: date))
+                                        .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+                                    Text(shortMonthLabel(for: date))
+                                        .font(.caption2.weight(.medium))
+                                        .opacity(isSelected(date) ? 0.82 : 0.58)
+                                }
+                                .foregroundStyle(isSelected(date) ? Color.white : Color(studioHex: theme.textPrimaryHex))
+                                .frame(width: 58, height: 74)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .fill(isSelected(date) ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.surfaceColorHex))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                                .stroke(isSelected(date) ? .clear : Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                                        )
+                                )
                             }
-                            .foregroundStyle(isSelected(date) ? Color.white : Color(studioHex: theme.textPrimaryHex))
-                            .frame(width: 60, height: 64)
-                            .background(
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .fill(isSelected(date) ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.surfaceColorHex))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                            .stroke(isSelected(date) ? .clear : Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                                    )
-                            )
+                            .buttonStyle(.plain)
+                            .id(date)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, 20)
                 }
-                .padding(.horizontal, 20)
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+                .onAppear {
+                    scrollToSelected(using: proxy, animated: false)
+                }
+                .onChange(of: selectedDate) { _, _ in
+                    scrollToSelected(using: proxy, animated: true)
+                }
             }
         }
         .padding(.horizontal, 20)
@@ -3423,6 +3450,28 @@ struct NativeDayNavigator: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "EEE"
         return formatter.string(from: date)
+    }
+
+    private func shortMonthLabel(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM"
+        return formatter.string(from: date)
+    }
+
+    private func scrollToSelected(
+        using proxy: ScrollViewProxy,
+        animated: Bool
+    ) {
+        let target = calendar.startOfDay(for: selectedDate)
+        DispatchQueue.main.async {
+            if animated {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    proxy.scrollTo(target, anchor: .center)
+                }
+            } else {
+                proxy.scrollTo(target, anchor: .center)
+            }
+        }
     }
 
     private func dayNumberLabel(for date: Date) -> String {
