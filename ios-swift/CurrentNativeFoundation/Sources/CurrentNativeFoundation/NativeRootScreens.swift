@@ -163,9 +163,7 @@ struct ClientBookingsRootScreen: View {
     }
 
     private var visibleOffers: [NativeBookingOffer] {
-        guard let effectiveLocationID else {
-            return bookingView == .schedule ? snapshot.availableOffers : []
-        }
+        guard let effectiveLocationID else { return [] }
         return snapshot.availableOffers.filter { $0.locationId == effectiveLocationID }
     }
 

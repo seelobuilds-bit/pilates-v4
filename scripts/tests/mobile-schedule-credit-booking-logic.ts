@@ -27,6 +27,11 @@ function run() {
   assert.match(scheduleRoute, /requiresProviderCheckout: providerCheckoutLocations\.has/)
   assert.match(scheduleRoute, /catalogSessions/)
   assert.match(scheduleRoute, /if \(mode === "catalog"\)/)
+  assert.match(scheduleRoute, /parseStudioBookingFlowConfig\(/)
+  assert.match(
+    scheduleRoute,
+    /if \(!bookingFlowConfig\.normal\.buyCreditsOnlyEnabled\) \{[\s\S]*bookingCatalog: \[\]/,
+  )
   assert.match(scheduleRoute, /distinct: \["classTypeId", "locationId"\]/)
   assert.match(scheduleRoute, /createHash\("sha256"\)/)
   assert.match(scheduleRoute, /bookingType === "intro"/)
@@ -177,7 +182,7 @@ function run() {
   const nativeBookingsScreen = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift")
   assert.match(nativeBookingsScreen, /StripePaymentSheet/)
   assert.match(nativeBookingsScreen, /PaymentSheet\([\s\S]*paymentIntentClientSecret/)
-  assert.match(nativeBookingsScreen, /\.sheet\(item: \$paymentSheetPayload/)
+  assert.match(nativeBookingsScreen, /\.fullScreenCover\(item: \$paymentSheetPayload/)
   assert.match(nativeBookingsScreen, /useCredit: card\.useCredit/)
   assert.match(nativeBookingsScreen, /futureMembershipPlanId: card\.futureMembershipPlanId/)
   assert.match(nativeBookingsScreen, /requireProviderCheckout: card\.requireProviderCheckout/)
@@ -193,8 +198,12 @@ function run() {
   assert.match(nativeRootScreens, /case flow/)
   assert.match(nativeRootScreens, /case schedule/)
   assert.match(nativeRootScreens, /Choose a location/)
-  assert.match(nativeRootScreens, /Memberships & class packs/)
+  assert.match(nativeRootScreens, /Get class credits/)
   assert.match(nativeRootScreens, /selectedLocationID/)
+  assert.match(
+    nativeRootScreens,
+    /private var visibleOffers:[\s\S]*guard let effectiveLocationID else \{ return \[\] \}/,
+  )
   assert.match(nativeRootScreens, /offer\.option\.recurring \? "Start membership" : "Buy credits"/)
 
   const creditAuth = read("src/lib/credit-purchase-client-auth.ts")

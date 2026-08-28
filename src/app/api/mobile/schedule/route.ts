@@ -15,6 +15,7 @@ import {
   applyClientBookingEligibility,
   calculateBookingFlowPrice,
   getBookingFlowOffers,
+  parseStudioBookingFlowConfig,
   resolveClassBookingFlowForLocation,
   type BookingFlowMode,
 } from "@/lib/booking-flow-config"
@@ -364,6 +365,21 @@ export async function GET(request: NextRequest) {
             select: { id: true },
           }),
         ])
+
+      const bookingFlowConfig = parseStudioBookingFlowConfig(
+        appConfig?.bookingFlowConfig
+      )
+      if (!bookingFlowConfig.normal.buyCreditsOnlyEnabled) {
+        return NextResponse.json({
+          role: "CLIENT",
+          studio: studioSummary,
+          from: catalogFrom.toISOString(),
+          to: catalogTo.toISOString(),
+          mode,
+          bookingCatalog: [],
+          items: [],
+        })
+      }
 
       const availableProviderRoutes = listAvailablePaymentRoutes(
         providerRoutes.map(toPaymentRouteCandidate)
