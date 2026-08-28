@@ -17,7 +17,8 @@ struct CurrentNativeApp: App {
 #if DEBUG
                     if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "booking-options" {
                         NativeBookingOptionsSheet(
-                            card: NativePreviewDataFactory.clientBookings().bookNext[0]
+                            card: NativePreviewDataFactory.clientBookings().bookNext[0],
+                            theme: screenshotTheme(config: config)
                         ) { _, _, _, _ in }
                     } else if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "signup" {
                         NativeRegistrationPreviewScreen(

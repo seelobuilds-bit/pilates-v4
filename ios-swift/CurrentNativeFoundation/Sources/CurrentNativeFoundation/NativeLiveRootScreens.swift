@@ -142,6 +142,7 @@ private struct NativeSecureCheckoutView: UIViewControllerRepresentable {
 
 private struct NativeSecureCheckoutContainer: View {
     let presentation: NativeSecureCheckoutSheet
+    let theme: StudioTheme
     let onClose: () -> Void
     let onFinished: () -> Void
 
@@ -159,6 +160,7 @@ private struct NativeSecureCheckoutContainer: View {
                 }
             }
         }
+        .tint(Color(studioHex: theme.primaryColorHex))
         .background(Color(uiColor: .systemBackground))
     }
 }
@@ -247,6 +249,7 @@ struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
 
 public struct NativeBookingOptionsSheet: View {
     public let card: NativeBookingCard
+    public let theme: StudioTheme
     public let onConfirm: (MobileBookingOption, Bool, Bool, Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -258,9 +261,11 @@ public struct NativeBookingOptionsSheet: View {
 
     public init(
         card: NativeBookingCard,
+        theme: StudioTheme,
         onConfirm: @escaping (MobileBookingOption, Bool, Bool, Bool) -> Void
     ) {
         self.card = card
+        self.theme = theme
         self.onConfirm = onConfirm
 #if DEBUG
         let screenshotOption = ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_BOOKING_OPTION"]
@@ -336,12 +341,12 @@ public struct NativeBookingOptionsSheet: View {
                             systemImage: "checkmark.circle.fill"
                         )
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(accentColor)
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(
                             RoundedRectangle(cornerRadius: 16)
-                                .fill(Color.accentColor.opacity(0.10))
+                                .fill(accentColor.opacity(0.10))
                         )
                     }
 
@@ -411,6 +416,11 @@ public struct NativeBookingOptionsSheet: View {
                 }
             }
         }
+        .tint(accentColor)
+    }
+
+    private var accentColor: Color {
+        Color(studioHex: theme.primaryColorHex)
     }
 
     private static func priceLabel(_ option: MobileBookingOption) -> String {
@@ -463,9 +473,9 @@ public struct NativeBookingOptionsSheet: View {
                 HStack(spacing: 12) {
                     Image(systemName: Self.categoryIcon(category))
                         .font(.headline)
-                        .foregroundStyle(categorySelected ? .white : Color.accentColor)
+                        .foregroundStyle(categorySelected ? .white : accentColor)
                         .frame(width: 40, height: 40)
-                        .background(categorySelected ? Color.accentColor : Color.accentColor.opacity(0.12))
+                        .background(categorySelected ? accentColor : accentColor.opacity(0.12))
                         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
 
                     VStack(alignment: .leading, spacing: 3) {
@@ -490,11 +500,11 @@ public struct NativeBookingOptionsSheet: View {
                 .foregroundStyle(.primary)
                 .background(
                     RoundedRectangle(cornerRadius: 16)
-                        .fill(categorySelected ? Color.accentColor.opacity(0.10) : Color.secondary.opacity(0.06))
+                        .fill(categorySelected ? accentColor.opacity(0.10) : Color.secondary.opacity(0.06))
                 )
                 .overlay {
                     RoundedRectangle(cornerRadius: 16)
-                        .stroke(categorySelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                        .stroke(categorySelected ? accentColor : Color.clear, lineWidth: 1.5)
                 }
             }
             .buttonStyle(.plain)
@@ -507,7 +517,7 @@ public struct NativeBookingOptionsSheet: View {
                         } label: {
                             HStack(alignment: .top, spacing: 10) {
                                 Image(systemName: selectedOptionID == option.id ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(accentColor)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(option.label)
                                         .font(.subheadline.weight(.semibold))
@@ -523,7 +533,7 @@ public struct NativeBookingOptionsSheet: View {
                             .padding(12)
                             .background(
                                 RoundedRectangle(cornerRadius: 13)
-                                    .fill(selectedOptionID == option.id ? Color.accentColor.opacity(0.08) : Color.clear)
+                                    .fill(selectedOptionID == option.id ? accentColor.opacity(0.08) : Color.clear)
                             )
                         }
                         .buttonStyle(.plain)
@@ -584,6 +594,7 @@ public struct NativeBookingOptionsSheet: View {
 
 private struct NativeCreditPurchaseSheet: View {
     let offer: NativeBookingOffer
+    let theme: StudioTheme
     let onConfirm: (Bool, Bool, Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -593,9 +604,11 @@ private struct NativeCreditPurchaseSheet: View {
 
     init(
         offer: NativeBookingOffer,
+        theme: StudioTheme,
         onConfirm: @escaping (Bool, Bool, Bool) -> Void
     ) {
         self.offer = offer
+        self.theme = theme
         self.onConfirm = onConfirm
         _savePaymentMethod = State(
             initialValue: offer.option.customerSavedMethodAvailable == true
@@ -715,6 +728,7 @@ private struct NativeCreditPurchaseSheet: View {
                 }
             }
         }
+        .tint(Color(studioHex: theme.primaryColorHex))
     }
 }
 
@@ -730,6 +744,7 @@ private struct NativeCreditOfferCatalog: Identifiable {
 
 private struct NativeCreditCatalogSheet: View {
     let offers: [NativeBookingOffer]
+    let theme: StudioTheme
     let onChoose: (NativeBookingOffer) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -775,6 +790,11 @@ private struct NativeCreditCatalogSheet: View {
                 }
             }
         }
+        .tint(accentColor)
+    }
+
+    private var accentColor: Color {
+        Color(studioHex: theme.primaryColorHex)
     }
 
     private func categoryCard(
@@ -797,9 +817,9 @@ private struct NativeCreditCatalogSheet: View {
                 HStack(spacing: 12) {
                     Image(systemName: Self.icon(category))
                         .font(.headline)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(accentColor)
                         .frame(width: 42, height: 42)
-                        .background(Color.accentColor.opacity(0.12))
+                        .background(accentColor.opacity(0.12))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(Self.title(category))
@@ -816,12 +836,12 @@ private struct NativeCreditCatalogSheet: View {
                                 .font(.subheadline.weight(.semibold))
                             Text("Choose")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(accentColor)
                         }
                     } else {
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(accentColor)
                     }
                 }
                 .padding(14)
@@ -852,7 +872,7 @@ private struct NativeCreditCatalogSheet: View {
                                         .font(.subheadline.weight(.semibold))
                                     Text("Choose")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(accentColor)
                                 }
                             }
                             .padding(12)
@@ -1390,13 +1410,13 @@ struct ClientBookingsLiveScreen: View {
                 selectedBookingOffer = offer
             }
         }) { catalog in
-            NativeCreditCatalogSheet(offers: catalog.offers) { offer in
+            NativeCreditCatalogSheet(offers: catalog.offers, theme: theme) { offer in
                 pendingCatalogOffer = offer
                 selectedCreditCatalog = nil
             }
         }
         .nativeFullScreenCover(item: $selectedBookingOffer) { offer in
-            NativeCreditPurchaseSheet(offer: offer) { autoRenew, savePaymentMethod, recurringConsentAccepted in
+            NativeCreditPurchaseSheet(offer: offer, theme: theme) { autoRenew, savePaymentMethod, recurringConsentAccepted in
                 Task {
                     await startCreditPurchase(
                         offer: offer,
@@ -1408,7 +1428,7 @@ struct ClientBookingsLiveScreen: View {
             }
         }
         .nativeFullScreenCover(item: $selectedBookingCard) { card in
-            NativeBookingOptionsSheet(card: card) { option, autoRenew, savePaymentMethod, recurringConsentAccepted in
+            NativeBookingOptionsSheet(card: card, theme: theme) { option, autoRenew, savePaymentMethod, recurringConsentAccepted in
                 Task {
                     await startBooking(
                         card: card,
@@ -1446,6 +1466,7 @@ struct ClientBookingsLiveScreen: View {
         }) { presentation in
             NativeSecureCheckoutContainer(
                 presentation: presentation,
+                theme: theme,
                 onClose: { secureCheckoutSheet = nil },
                 onFinished: { secureCheckoutSheet = nil }
             )
