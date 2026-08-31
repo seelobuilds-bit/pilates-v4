@@ -1,0 +1,2172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; style-src 'unsafe-inline' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; font-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; media-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; worker-src blob:; connect-src blob: data:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Riverflow + Reformed Improvement Tracker</title>
+<style>:root{color-scheme:light dark;background:light-dark(rgb(255 255 255), rgb(24 24 24))}html,body{margin:0}body{box-sizing:border-box;padding:1rem;background:inherit}iframe{display:block;width:100%;height:calc(100vh - 2rem);margin:0 auto;border:0}</style>
+</head>
+<body>
+<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Riverflow + Reformed Improvement Tracker" srcdoc="&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;meta name=&quot;referrer&quot; content=&quot;no-referrer&quot;&gt;
+&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src &#x27;none&#x27;; script-src &#x27;unsafe-inline&#x27; &#x27;unsafe-eval&#x27; &#x27;wasm-unsafe-eval&#x27; blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; style-src &#x27;unsafe-inline&#x27; blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; font-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; media-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; worker-src blob:; connect-src blob: data:; frame-src &#x27;none&#x27;; object-src &#x27;none&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;none&#x27;&quot;&gt;
+&lt;title&gt;Riverflow + Reformed Improvement Tracker&lt;/title&gt;
+&lt;style&gt;:root {
+  color-scheme: light dark;
+  background-color: var(
+    --background,
+    var(--color-background-primary, light-dark(rgb(255 255 255), rgb(24 24 24)))
+  ) !important;
+
+  /* Agent-facing contract; keep in sync with SKILL.md. */
+  --background: var(
+    --color-background-primary,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --card: color-mix(in oklab, var(--foreground) 5%, var(--background));
+  --card-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --popover: var(
+    --color-background-secondary,
+    light-dark(rgb(255 255 255), rgb(45 45 45))
+  );
+  --popover-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --primary: var(
+    --color-text-info,
+    light-dark(rgb(51 156 255), rgb(131 195 255))
+  );
+  --primary-foreground: var(
+    --color-text-inverse,
+    light-dark(rgb(255 255 255), rgb(13 13 13))
+  );
+  --secondary: var(
+    --color-background-secondary,
+    light-dark(rgb(255 255 255 / 96%), rgb(54 54 54 / 96%))
+  );
+  --secondary-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --muted: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --muted-foreground: var(
+    --color-text-secondary,
+    light-dark(rgb(26 28 31 / 49.4%), rgb(255 255 255 / 49.8%))
+  );
+  --accent: var(
+    --color-background-info,
+    light-dark(rgb(229 242 255), rgb(13 39 63))
+  );
+  --accent-foreground: var(
+    --color-text-info,
+    light-dark(rgb(51 156 255), rgb(131 195 255))
+  );
+  --destructive: var(
+    --color-text-warning,
+    light-dark(rgb(226 85 7), rgb(255 133 73))
+  );
+  --border: var(
+    --color-border-secondary,
+    light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%))
+  );
+  --input: var(
+    --color-border-primary,
+    light-dark(
+      rgb(26 28 31 / 11.8%),
+      color-mix(in oklab, rgb(0 0 0) 10%, transparent)
+    )
+  );
+  --ring: var(
+    --color-ring-primary,
+    light-dark(rgb(51 156 255), rgb(131 195 255 / 76%))
+  );
+  --font-size-base: var(--font-text-md-size, 14px);
+  --blue: light-dark(rgb(51 156 255), rgb(51 156 255));
+  --orange: light-dark(rgb(226 85 7), rgb(251 106 34));
+  --green: light-dark(rgb(0 162 64), rgb(64 201 119));
+  --red: light-dark(rgb(224 46 42), rgb(255 103 100));
+  --purple: light-dark(rgb(146 79 247), rgb(173 123 249));
+  --yellow: light-dark(rgb(255 195 0), rgb(255 210 64));
+  --viz-series-1: var(--primary);
+  --viz-series-2: light-dark(rgb(243 136 59), rgb(245 154 86));
+  --viz-series-3: light-dark(rgb(93 201 119), rgb(116 213 139));
+  --viz-series-4: light-dark(rgb(235 119 177), rgb(240 143 192));
+  --viz-series-5: light-dark(rgb(155 121 236), rgb(170 145 239));
+  --viz-series-6: light-dark(rgb(58 185 177), rgb(90 203 194));
+
+  /* Internal implementation variables; not part of the agent contract. */
+  --font-sans: -apple-system, system-ui, &quot;Segoe UI&quot;, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;,
+    monospace;
+  --font-size-normal: max(11px, var(--font-size-base));
+  --font-size-tooltip: calc(var(--font-size-base) - 1px);
+  --font-size-small: max(11px, calc(var(--font-size-base) - 2px));
+  --font-size-h1: calc(var(--font-size-normal) * 1.7142857143);
+  --font-size-h2: calc(var(--font-size-normal) * 1.4285714286);
+  --font-size-h3: calc(var(--font-size-normal) * 1.2857142857);
+  --font-weight-normal: 430;
+  --font-weight-medium: 500;
+  --line-height-normal: calc(var(--font-size-normal) * 1.5);
+  --line-height-tooltip: calc(var(--font-size-tooltip) * 1.4285714286);
+  --line-height-small: calc(var(--font-size-small) + 4px);
+  --radius: var(--border-radius-lg, 12.5px);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-2xl: calc(var(--radius) * 1.6);
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px -1px rgb(0 0 0 / 8%);
+  --checkmark-image: url(&quot;data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 17 17&#x27;%3E%3Cpath d=&#x27;M12.8961 3.64101C13.1297 3.41418 13.4984 3.37523 13.7779 3.56581C14.0571 3.75635 14.1554 4.11331 14.0299 4.41347L13.9615 4.53847L7.71151 13.7045C7.59411 13.8767 7.4063 13.9877 7.19881 14.0072C6.99136 14.0267 6.78564 13.9533 6.63826 13.806L2.88826 10.056L2.79842 9.9457C2.6192 9.67407 2.64927 9.30496 2.88826 9.06581C3.12738 8.82669 3.49647 8.79676 3.76815 8.97597L3.8785 9.06581L7.03084 12.2182L12.8053 3.74941L12.8961 3.64101Z&#x27;/%3E%3C/svg%3E&quot;);
+
+  /* Legacy aliases; not part of the current agent contract. */
+  --viz-bg: transparent;
+  --viz-panel: var(--card);
+  --viz-border: var(--border);
+  --viz-text: var(--foreground);
+  --viz-muted: var(--muted-foreground);
+  --viz-accent: var(--primary);
+  --viz-accent-text: var(--primary-foreground);
+  --viz-accent-bg: var(--accent);
+  --viz-font-size: var(--font-size-base);
+  --viz-warning: var(--destructive);
+}
+
+:root[data-theme=&quot;light&quot;] {
+  color-scheme: light;
+}
+
+:root[data-theme=&quot;dark&quot;] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html &gt; body {
+  /* Preserve MCP aliases for older inline renderers without creating :root cycles. */
+  --color-background-primary: var(
+    --background,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --color-text-primary: var(
+    --foreground,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --color-border-secondary: var(
+    --border,
+    light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%))
+  );
+
+  margin: 0;
+  padding: 5px;
+  color: var(--foreground);
+  background: transparent !important;
+  font-family: var(--font-sans) !important;
+  font-size: var(--font-size-normal);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-normal);
+}
+
+a {
+  color: color-mix(in srgb, var(--viz-accent) 80%, var(--viz-text) 20%);
+  cursor: pointer;
+  font-weight: var(--font-weight-medium, 500);
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+
+a:is(:hover, :focus-visible) {
+  text-decoration-line: underline;
+  text-decoration-style: dashed;
+  text-decoration-thickness: 0.5px;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin-block: 0;
+}
+
+h1 {
+  font-size: var(--font-size-h1);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+h2 {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+h3,
+h4,
+h5,
+h6 {
+  font-size: var(--font-size-h3);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.3;
+}
+
+b,
+strong,
+th {
+  font-weight: var(--font-weight-medium);
+}
+
+code:not(pre code) {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  corner-shape: superellipse(1.5);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  word-break: break-word;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--foreground);
+  font: inherit;
+  text-align: start;
+}
+
+.table :is(th, td) {
+  padding-block: 10px;
+  padding-inline: 0 24px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.table-responsive &gt; .table :is(th, td) {
+  overflow-wrap: break-word;
+}
+
+.table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.table :is(caption, thead th) {
+  font-weight: 600;
+}
+
+.table thead th {
+  padding-block: 8px;
+  border-bottom-color: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+
+.table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+.table.table-sm :is(th, td) {
+  padding-block: 6px;
+}
+
+.table.table-sm :is(th, td):not(:last-child) {
+  padding-inline-end: 16px;
+}
+
+.table :is(.text-end, [align=&quot;right&quot;]) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.table :is(.text-center, [align=&quot;center&quot;]) {
+  text-align: center;
+}
+
+.table .text-nowrap {
+  white-space: nowrap;
+}
+
+#widget {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  background: transparent !important;
+}
+
+.card {
+  min-width: 0;
+  padding: 12px;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  border-radius: var(--radius-2xl);
+  corner-shape: superellipse(1.5);
+  color: var(--card-foreground);
+  background: var(--card);
+}
+
+#widget &gt; :not(.card, .progress) {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(
+    20rem,
+    var(--tooltip-available-width, calc(100vw - 10px)),
+    calc(100vw - 10px)
+  );
+  max-height: min(
+    var(--tooltip-available-height, calc(100vh - 10px)),
+    calc(100vh - 10px)
+  );
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--popover-foreground);
+  background: var(--popover);
+  box-shadow: none;
+  font-size: var(--font-size-tooltip);
+  line-height: var(--line-height-tooltip);
+  overflow-wrap: break-word;
+  white-space: normal;
+  pointer-events: none;
+  user-select: none;
+}
+
+.viz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(180px, 24%), 1fr));
+  gap: 10px;
+}
+
+.viz-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.viz-stat-value {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+.viz-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.progress {
+  display: flex;
+  height: 6px;
+  margin-block: calc((var(--line-height-normal, 1.5em) - 6px) / 2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+}
+
+.progress-bar {
+  height: 100%;
+  flex-shrink: 0;
+  border: 0;
+  background: var(--viz-series-1);
+}
+
+.viz-badge {
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  color: var(--accent-foreground);
+  background: var(--accent);
+  font-weight: var(--font-weight-medium);
+}
+
+small,
+.text-small,
+.viz-badge {
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+}
+
+.text-muted {
+  color: var(--muted-foreground);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.viz-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.viz-controls &gt; .form-label {
+  display: grid;
+  min-width: min(100%, 260px);
+  flex: 1 1 280px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 0;
+}
+
+.viz-controls &gt; .form-label &gt; :is(.form-control, .form-range, .form-select) {
+  grid-column: 1 / -1;
+}
+
+.btn,
+.form-check-input,
+.form-control,
+.form-range,
+.form-select {
+  font: inherit;
+}
+
+.btn {
+  appearance: button;
+  display: inline-flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 8px;
+  -webkit-app-region: no-drag;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: var(--cursor-interaction, pointer);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.btn:is(.btn-block, .viz-tile) {
+  inline-size: 100%;
+}
+
+.btn.viz-tile {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+a.btn {
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.btn:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.btn-primary {
+  border-color: transparent;
+  color: var(--primary-foreground);
+  background: var(--foreground);
+  background-clip: padding-box;
+}
+
+.btn-primary .text-muted {
+  color: color-mix(in srgb, var(--primary-foreground) 50%, transparent);
+}
+
+.btn-primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 80%, transparent);
+  background-clip: padding-box;
+}
+
+.btn-ghost {
+  border-color: transparent;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+
+.btn-ghost:not(:disabled):hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+[data-lucide] {
+  stroke-width: 1.6;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--foreground);
+}
+
+.form-control {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--foreground);
+  background: var(--secondary);
+}
+
+.form-control::placeholder {
+  color: var(--muted-foreground);
+}
+
+.form-control[type=&quot;file&quot;] {
+  padding: 0;
+  overflow: hidden;
+  cursor: var(--cursor-interaction, pointer);
+}
+
+.form-control[type=&quot;file&quot;]::file-selector-button {
+  min-height: 26px;
+  margin-right: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-right: 1px solid var(--input);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: inherit;
+  font: inherit;
+}
+
+.form-control[type=&quot;file&quot;]:not(:disabled):hover::file-selector-button {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-control-color[type=&quot;color&quot;] {
+  width: 40px;
+  height: 28px;
+  padding: 3px;
+  cursor: var(--cursor-interaction, pointer);
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch {
+  border: 0;
+  border-radius: calc(var(--radius-lg) - 4px);
+  corner-shape: superellipse(1.5);
+}
+
+textarea.form-control {
+  height: auto;
+  min-height: 72px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.form-control:focus-visible {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-control:disabled,
+.form-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.form-select {
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 32px 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--foreground);
+  background-color: var(--secondary);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%),
+    linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 10px) 50%;
+  background-repeat: no-repeat;
+  background-size: 4px 4px;
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-select:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-select:focus-visible {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-check {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  gap: 6px;
+}
+
+.form-check-input {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 1px solid var(--input);
+  color: var(--primary-foreground);
+  background-color: transparent;
+  cursor: var(--cursor-interaction, default);
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;] {
+  border-color: var(--input);
+  border-radius: var(--radius-sm);
+  corner-shape: superellipse(1.5);
+  background-color: var(--secondary);
+  box-shadow: var(--shadow-sm);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input:not(:disabled):not(:checked):hover {
+  background-color: var(--card);
+}
+
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;]:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;checkbox&quot;]:checked::before {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--primary-foreground);
+  content: &quot;&quot;;
+  mask: var(--checkmark-image) center / 12px 12px no-repeat;
+}
+
+.form-check-input[type=&quot;radio&quot;] {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+}
+
+.form-check-input[type=&quot;radio&quot;]:checked {
+  border: 2px solid var(--primary);
+  background:
+    radial-gradient(circle, var(--primary-foreground) 0 2.5px, transparent 3px),
+    var(--primary);
+}
+
+.form-check:not(.form-switch) .form-check-input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+}
+
+.form-switch .form-check-input:disabled,
+.form-switch .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.form-check-label {
+  color: var(--foreground);
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-switch .form-check-input {
+  position: relative;
+  width: 32px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  box-shadow: none;
+  transition: background-color 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid light-dark(var(--primary-foreground), var(--foreground));
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+  box-shadow: var(--shadow-sm);
+  content: &quot;&quot;;
+  transform: translate(2px, -50%);
+  transition: transform 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input:checked {
+  background: var(--primary);
+}
+
+.form-switch .form-check-input:checked::before {
+  transform: translate(14px, -50%);
+}
+
+.form-switch .form-check-input:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.form-range {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  outline: none;
+  border: 0;
+  accent-color: var(--primary);
+  background: linear-gradient(
+      color-mix(in srgb, var(--foreground) 7%, transparent),
+      color-mix(in srgb, var(--foreground) 7%, transparent)
+    )
+    center / 100% 2px no-repeat;
+}
+
+.form-range::-webkit-slider-runnable-track {
+  height: 28px;
+  background: transparent;
+}
+
+.form-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+}
+
+.form-range:focus-visible::-webkit-slider-thumb {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-range::-moz-range-track {
+  height: 28px;
+  background: transparent;
+}
+
+.form-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+}
+
+.form-range:focus-visible::-moz-range-thumb {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-range:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.btn:not(.btn-primary, .viz-tile):is(
+  [aria-pressed=&quot;true&quot;],
+  [aria-selected=&quot;true&quot;],
+  .is-selected
+) {
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+
+.btn.viz-tile:is([aria-pressed=&quot;true&quot;], [aria-selected=&quot;true&quot;], .is-selected) {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+#widget &gt; svg {
+  width: 100%;
+}
+
+/* Model-authored chart rules can otherwise stretch icons after these styles load. */
+svg.lucide {
+  display: block;
+  width: 16px !important;
+  height: 16px !important;
+  flex: none;
+  margin: 0 !important;
+  stroke-width: 1.6;
+}
+
+.text-warning,
+.text-destructive {
+  color: var(--destructive);
+}
+
+html&gt;body{padding:0}&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;div id=&quot;rrf-friendly-tracker&quot; class=&quot;rrf-stack&quot;&gt;
+  &lt;style&gt;
+    #rrf-friendly-tracker.rrf-stack { display: grid; gap: 18px; }
+    #rrf-friendly-tracker .rrf-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    #rrf-friendly-tracker .rrf-title-copy { display: grid; gap: 4px; }
+    #rrf-friendly-tracker .rrf-progress-wrap { display: grid; gap: 6px; }
+    #rrf-friendly-tracker .rrf-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    #rrf-friendly-tracker .rrf-detail-block { display: grid; gap: 5px; }
+    #rrf-friendly-tracker .rrf-empty { text-align: center; padding: 24px 0; }
+    #rrf-friendly-tracker .rrf-status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; background: var(--muted-foreground); }
+    #rrf-friendly-tracker .rrf-status-ready { background: var(--green); }
+    #rrf-friendly-tracker .rrf-status-working { background: var(--blue); }
+    #rrf-friendly-tracker .rrf-status-waiting { background: var(--orange); }
+    #rrf-friendly-tracker .rrf-status-planning { background: var(--purple); }
+    #rrf-friendly-tracker .rrf-status-bug { background: var(--red); }
+    #rrf-friendly-tracker .rrf-status-not-started { background: var(--muted-foreground); }
+    #rrf-friendly-tracker .rrf-audit-list { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+    #rrf-friendly-tracker .rrf-card-stack { display: grid; gap: 10px; }
+    #rrf-friendly-tracker .rrf-section-heading { display: grid; gap: 4px; }
+    #rrf-friendly-tracker .rrf-case-date { display: block; margin-top: 3px; }
+    #rrf-friendly-tracker .rrf-guide-steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+    #rrf-friendly-tracker [hidden] { display: none !important; }
+    @media (max-width: 560px) {
+      #rrf-friendly-tracker .rrf-detail-grid { grid-template-columns: 1fr; }
+      #rrf-friendly-tracker .table-responsive { overflow: visible; }
+      #rrf-friendly-tracker .rrf-task-table,
+      #rrf-friendly-tracker .rrf-customer-table { display: block; width: 100%; }
+      #rrf-friendly-tracker .rrf-task-table thead,
+      #rrf-friendly-tracker .rrf-customer-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      #rrf-friendly-tracker .rrf-task-table tbody,
+      #rrf-friendly-tracker .rrf-customer-table tbody { display: grid; gap: 10px; }
+      #rrf-friendly-tracker .rrf-task-table tr,
+      #rrf-friendly-tracker .rrf-customer-table tr { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+      #rrf-friendly-tracker .rrf-task-table tr { grid-template-areas: &quot;item status&quot; &quot;title title&quot; &quot;studio studio&quot;; }
+      #rrf-friendly-tracker .rrf-customer-table tr { grid-template-columns: 1fr; grid-template-areas: &quot;customer&quot; &quot;state&quot; &quot;issue&quot; &quot;work&quot;; }
+      #rrf-friendly-tracker .rrf-task-table td,
+      #rrf-friendly-tracker .rrf-customer-table td { padding: 0; border: 0; }
+      #rrf-friendly-tracker .rrf-task-table td:nth-child(1) { grid-area: item; }
+      #rrf-friendly-tracker .rrf-task-table td:nth-child(2) { grid-area: title; font-weight: 600; }
+      #rrf-friendly-tracker .rrf-task-table td:nth-child(3) { grid-area: studio; color: var(--muted-foreground); }
+      #rrf-friendly-tracker .rrf-task-table td:nth-child(3)::before { content: &quot;Applies to: &quot;; }
+      #rrf-friendly-tracker .rrf-task-table td:nth-child(4) { grid-area: status; justify-self: end; }
+      #rrf-friendly-tracker .rrf-customer-table td:nth-child(1) { grid-area: customer; }
+      #rrf-friendly-tracker .rrf-customer-table td:nth-child(2) { grid-area: issue; }
+      #rrf-friendly-tracker .rrf-customer-table td:nth-child(3) { grid-area: state; justify-self: start; }
+      #rrf-friendly-tracker .rrf-customer-table td:nth-child(4) { grid-area: work; color: var(--muted-foreground); }
+      #rrf-friendly-tracker .rrf-customer-table td:nth-child(4)::before { content: &quot;Linked work: &quot;; }
+    }
+  &lt;/style&gt;
+
+  &lt;div class=&quot;rrf-title-row&quot;&gt;
+    &lt;div class=&quot;rrf-title-copy&quot;&gt;
+      &lt;h1&gt;Riverflow + Reformed&lt;/h1&gt;
+      &lt;p class=&quot;text-muted&quot;&gt;One simple list for every improvement, issue and customer query.&lt;/p&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;viz-row&quot;&gt;
+      &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; id=&quot;rrf-jump-customers&quot;&gt;Customer cases&lt;/button&gt;
+      &lt;button type=&quot;button&quot; class=&quot;btn btn-primary&quot; id=&quot;rrf-add-request&quot;&gt;
+        &lt;i data-lucide=&quot;plus&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;
+        Add a new request
+      &lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;div class=&quot;viz-grid&quot;&gt;
+    &lt;div class=&quot;card viz-stat&quot;&gt;
+      &lt;span class=&quot;text-muted&quot;&gt;Total jobs&lt;/span&gt;
+      &lt;span class=&quot;viz-stat-value&quot;&gt;29&lt;/span&gt;
+      &lt;span class=&quot;text-small text-muted&quot;&gt;All in one tracker&lt;/span&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;card viz-stat&quot;&gt;
+      &lt;span class=&quot;text-muted&quot;&gt;Code already there&lt;/span&gt;
+      &lt;span class=&quot;viz-stat-value&quot;&gt;13&lt;/span&gt;
+      &lt;span class=&quot;text-small text-muted&quot;&gt;Ready to test or partly built&lt;/span&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;card viz-stat&quot;&gt;
+      &lt;span class=&quot;text-muted&quot;&gt;Do first&lt;/span&gt;
+      &lt;span class=&quot;viz-stat-value&quot;&gt;6&lt;/span&gt;
+      &lt;span class=&quot;text-small text-muted&quot;&gt;Money, credits and booking trust&lt;/span&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;card viz-stat&quot;&gt;
+      &lt;span class=&quot;text-muted&quot;&gt;Customer cases&lt;/span&gt;
+      &lt;span class=&quot;viz-stat-value&quot;&gt;17&lt;/span&gt;
+      &lt;span class=&quot;text-small text-muted&quot;&gt;Named or clearly identified cases&lt;/span&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;div class=&quot;rrf-progress-wrap&quot;&gt;
+    &lt;div class=&quot;viz-row&quot;&gt;
+      &lt;strong&gt;Work underway&lt;/strong&gt;
+      &lt;span class=&quot;text-muted&quot;&gt;13 of 29 items have code available or are partly built&lt;/span&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;progress&quot; role=&quot;progressbar&quot; aria-label=&quot;Items with code available&quot; aria-valuenow=&quot;13&quot; aria-valuemin=&quot;0&quot; aria-valuemax=&quot;29&quot;&gt;
+      &lt;div class=&quot;progress-bar&quot; style=&quot;width:44.8%&quot;&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;div class=&quot;card rrf-card-stack&quot;&gt;
+    &lt;div&gt;
+      &lt;span class=&quot;text-small text-muted&quot;&gt;How to use this page&lt;/span&gt;
+      &lt;h2&gt;Understand first, then act safely&lt;/h2&gt;
+    &lt;/div&gt;
+    &lt;ol class=&quot;rrf-guide-steps&quot;&gt;
+      &lt;li&gt;Find the customer and click their name to open the full explanation.&lt;/li&gt;
+      &lt;li&gt;Read &lt;strong&gt;What we know&lt;/strong&gt; and &lt;strong&gt;Where to look&lt;/strong&gt; before changing anything.&lt;/li&gt;
+      &lt;li&gt;Follow &lt;strong&gt;Next safe action&lt;/strong&gt;. Payment and membership cases begin with a read-only check.&lt;/li&gt;
+      &lt;li&gt;Only mark it sorted when the &lt;strong&gt;Finished when&lt;/strong&gt; proof is complete.&lt;/li&gt;
+    &lt;/ol&gt;
+  &lt;/div&gt;
+
+  &lt;div class=&quot;card rrf-card-stack&quot;&gt;
+    &lt;div&gt;
+      &lt;span class=&quot;text-small text-muted&quot;&gt;Latest careful review&lt;/span&gt;
+      &lt;h2&gt;30 days of customer issues checked&lt;/h2&gt;
+    &lt;/div&gt;
+    &lt;p class=&quot;text-muted&quot;&gt;28 July–27 August · both groups · screenshots, one voice note and the four-page Reformed update included.&lt;/p&gt;
+    &lt;ul class=&quot;rrf-audit-list&quot;&gt;
+      &lt;li&gt;&lt;strong&gt;Visible now:&lt;/strong&gt; 17 customer cases with names or clear batch references, dates, status and linked work.&lt;/li&gt;
+      &lt;li&gt;&lt;strong&gt;Do first:&lt;/strong&gt; explain and repair payments or renewals that did not create the right credits.&lt;/li&gt;
+      &lt;li&gt;&lt;strong&gt;Riverflow:&lt;/strong&gt; stop external SumUp appointment sales being mistaken for CURRENT purchases.&lt;/li&gt;
+      &lt;li&gt;&lt;strong&gt;Reformed:&lt;/strong&gt; reconcile every membership affected by the payment-account move.&lt;/li&gt;
+      &lt;li&gt;&lt;strong&gt;Careful rule:&lt;/strong&gt; “I will fix it” is not marked finished unless the code, studio or owner confirms it.&lt;/li&gt;
+    &lt;/ul&gt;
+  &lt;/div&gt;
+
+  &lt;section id=&quot;rrf-customer-cases&quot; class=&quot;rrf-stack&quot; aria-labelledby=&quot;rrf-customer-title&quot;&gt;
+    &lt;div class=&quot;rrf-section-heading&quot;&gt;
+      &lt;span class=&quot;text-small text-muted&quot;&gt;Customer case register&lt;/span&gt;
+      &lt;h2 id=&quot;rrf-customer-title&quot;&gt;Specific customers who need follow-up&lt;/h2&gt;
+      &lt;p class=&quot;text-muted&quot;&gt;&lt;span id=&quot;rrf-customer-count&quot;&gt;17 cases&lt;/span&gt; from the private chats. Contact details, passwords and payment identifiers are not copied here.&lt;/p&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;viz-controls&quot; aria-label=&quot;Customer case filters&quot;&gt;
+      &lt;label class=&quot;form-label&quot; for=&quot;rrf-customer-search&quot;&gt;
+        Find a customer
+        &lt;input id=&quot;rrf-customer-search&quot; class=&quot;form-control&quot; type=&quot;search&quot; placeholder=&quot;Type a name or case number&quot;&gt;
+      &lt;/label&gt;
+      &lt;label class=&quot;form-label&quot; for=&quot;rrf-customer-studio&quot;&gt;
+        Studio
+        &lt;select id=&quot;rrf-customer-studio&quot; class=&quot;form-select&quot;&gt;
+          &lt;option value=&quot;all&quot;&gt;Riverflow and Reformed&lt;/option&gt;
+          &lt;option value=&quot;riverflow&quot;&gt;Riverflow&lt;/option&gt;
+          &lt;option value=&quot;reformed&quot;&gt;Reformed&lt;/option&gt;
+        &lt;/select&gt;
+      &lt;/label&gt;
+      &lt;label class=&quot;form-label&quot; for=&quot;rrf-customer-state&quot;&gt;
+        State
+        &lt;select id=&quot;rrf-customer-state&quot; class=&quot;form-select&quot;&gt;
+          &lt;option value=&quot;all&quot;&gt;Show every case&lt;/option&gt;
+          &lt;option value=&quot;open&quot;&gt;Open&lt;/option&gt;
+          &lt;option value=&quot;needs-check&quot;&gt;Needs confirmation&lt;/option&gt;
+          &lt;option value=&quot;resolved&quot;&gt;Appears resolved&lt;/option&gt;
+        &lt;/select&gt;
+      &lt;/label&gt;
+    &lt;/div&gt;
+    &lt;div id=&quot;rrf-selected-customer&quot; class=&quot;card&quot; aria-live=&quot;polite&quot;&gt;
+      &lt;div class=&quot;rrf-title-copy&quot;&gt;
+        &lt;span class=&quot;text-small text-muted&quot;&gt;Customer explanation&lt;/span&gt;
+        &lt;h3 id=&quot;rrf-customer-selected-title&quot;&gt;Choose a customer below&lt;/h3&gt;
+        &lt;p id=&quot;rrf-customer-selected-issue&quot; class=&quot;text-muted&quot;&gt;Their full context, where to check and exact closure proof will appear here.&lt;/p&gt;
+      &lt;/div&gt;
+      &lt;div id=&quot;rrf-customer-selected-details&quot; class=&quot;rrf-detail-grid&quot; hidden&gt;
+        &lt;div class=&quot;rrf-detail-block&quot;&gt;
+          &lt;strong&gt;Why this matters&lt;/strong&gt;
+          &lt;span id=&quot;rrf-customer-selected-why&quot;&gt;&lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div class=&quot;rrf-detail-block&quot;&gt;
+          &lt;strong&gt;What we know&lt;/strong&gt;
+          &lt;span id=&quot;rrf-customer-selected-known&quot;&gt;&lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div class=&quot;rrf-detail-block&quot;&gt;
+          &lt;strong&gt;Who needs to act&lt;/strong&gt;
+          &lt;span id=&quot;rrf-customer-selected-owner&quot;&gt;&lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div class=&quot;rrf-detail-block&quot;&gt;
+          &lt;strong&gt;Where to look&lt;/strong&gt;
+          &lt;span id=&quot;rrf-customer-selected-where&quot;&gt;&lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div class=&quot;rrf-detail-block&quot;&gt;
+          &lt;strong&gt;Next safe action&lt;/strong&gt;
+          &lt;span id=&quot;rrf-customer-selected-next&quot;&gt;&lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div class=&quot;rrf-detail-block&quot;&gt;
+          &lt;strong&gt;Finished when&lt;/strong&gt;
+          &lt;span id=&quot;rrf-customer-selected-done&quot;&gt;&lt;/span&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div id=&quot;rrf-customer-selected-actions&quot; class=&quot;viz-row&quot; hidden&gt;
+        &lt;button type=&quot;button&quot; class=&quot;btn btn-primary&quot; id=&quot;rrf-work-customer&quot;&gt;Work on this customer case&lt;/button&gt;
+        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; id=&quot;rrf-note-customer&quot;&gt;Add a case note&lt;/button&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;table-responsive&quot;&gt;
+      &lt;table class=&quot;table table-sm rrf-customer-table&quot;&gt;
+        &lt;thead&gt;
+          &lt;tr&gt;
+            &lt;th&gt;Customer&lt;/th&gt;
+            &lt;th&gt;What happened&lt;/th&gt;
+            &lt;th&gt;State&lt;/th&gt;
+            &lt;th&gt;Linked work&lt;/th&gt;
+          &lt;/tr&gt;
+        &lt;/thead&gt;
+        &lt;tbody id=&quot;rrf-customer-list&quot;&gt;&lt;/tbody&gt;
+      &lt;/table&gt;
+    &lt;/div&gt;
+    &lt;div id=&quot;rrf-customer-empty&quot; class=&quot;rrf-empty text-muted&quot; hidden&gt;No customer cases match those filters.&lt;/div&gt;
+  &lt;/section&gt;
+
+  &lt;div class=&quot;viz-controls&quot; aria-label=&quot;Tracker filters&quot;&gt;
+    &lt;label class=&quot;form-label&quot; for=&quot;rrf-priority-filter&quot;&gt;
+      Stage
+      &lt;select id=&quot;rrf-priority-filter&quot; class=&quot;form-select&quot;&gt;
+        &lt;option value=&quot;P0&quot;&gt;Start here: money and trust&lt;/option&gt;
+        &lt;option value=&quot;all&quot;&gt;Show everything&lt;/option&gt;
+        &lt;option value=&quot;P1&quot;&gt;Bookings and daily operations&lt;/option&gt;
+        &lt;option value=&quot;P2&quot;&gt;Offers, links and tracking&lt;/option&gt;
+        &lt;option value=&quot;P3&quot;&gt;Apps and future growth&lt;/option&gt;
+      &lt;/select&gt;
+    &lt;/label&gt;
+    &lt;label class=&quot;form-label&quot; for=&quot;rrf-studio-filter&quot;&gt;
+      Studio
+      &lt;select id=&quot;rrf-studio-filter&quot; class=&quot;form-select&quot;&gt;
+        &lt;option value=&quot;all&quot;&gt;Riverflow and Reformed&lt;/option&gt;
+        &lt;option value=&quot;riverflow&quot;&gt;Riverflow&lt;/option&gt;
+        &lt;option value=&quot;reformed&quot;&gt;Reformed&lt;/option&gt;
+        &lt;option value=&quot;shared&quot;&gt;Shared improvements only&lt;/option&gt;
+      &lt;/select&gt;
+    &lt;/label&gt;
+  &lt;/div&gt;
+
+    &lt;div id=&quot;rrf-selected&quot; class=&quot;card&quot; aria-live=&quot;polite&quot;&gt;
+    &lt;div class=&quot;rrf-title-copy&quot;&gt;
+      &lt;span class=&quot;text-small text-muted&quot;&gt;Selected item&lt;/span&gt;
+      &lt;h2 id=&quot;rrf-selected-title&quot;&gt;Choose an item below&lt;/h2&gt;
+      &lt;p id=&quot;rrf-selected-summary&quot; class=&quot;text-muted&quot;&gt;You will see the next step and what “finished” means here.&lt;/p&gt;
+    &lt;/div&gt;
+    &lt;div id=&quot;rrf-selected-details&quot; class=&quot;rrf-detail-grid&quot; hidden&gt;
+      &lt;div class=&quot;rrf-detail-block&quot;&gt;
+        &lt;strong&gt;Why this matters&lt;/strong&gt;
+        &lt;span id=&quot;rrf-selected-why&quot;&gt;&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;rrf-detail-block&quot;&gt;
+        &lt;strong&gt;Who needs to act&lt;/strong&gt;
+        &lt;span id=&quot;rrf-selected-owner&quot;&gt;&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;rrf-detail-block&quot;&gt;
+        &lt;strong&gt;Where to go&lt;/strong&gt;
+        &lt;span id=&quot;rrf-selected-where&quot;&gt;&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;rrf-detail-block&quot;&gt;
+        &lt;strong&gt;Next step&lt;/strong&gt;
+        &lt;span id=&quot;rrf-selected-next&quot;&gt;&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;rrf-detail-block&quot;&gt;
+        &lt;strong&gt;Finished when&lt;/strong&gt;
+        &lt;span id=&quot;rrf-selected-done&quot;&gt;&lt;/span&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div id=&quot;rrf-selected-actions&quot; class=&quot;viz-row&quot; hidden&gt;
+      &lt;button type=&quot;button&quot; class=&quot;btn btn-primary&quot; id=&quot;rrf-work-next&quot;&gt;
+        &lt;i data-lucide=&quot;play&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;
+        Work on this next
+      &lt;/button&gt;
+      &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; id=&quot;rrf-add-note&quot;&gt;
+        &lt;i data-lucide=&quot;message-square-plus&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;
+        Add a note
+      &lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;div class=&quot;table-responsive&quot;&gt;
+    &lt;table class=&quot;table table-sm rrf-task-table&quot;&gt;
+      &lt;thead&gt;
+        &lt;tr&gt;
+          &lt;th&gt;Item&lt;/th&gt;
+          &lt;th&gt;What we need to do&lt;/th&gt;
+          &lt;th&gt;Applies to&lt;/th&gt;
+          &lt;th&gt;Status&lt;/th&gt;
+        &lt;/tr&gt;
+      &lt;/thead&gt;
+      &lt;tbody id=&quot;rrf-task-list&quot;&gt;&lt;/tbody&gt;
+    &lt;/table&gt;
+  &lt;/div&gt;
+
+  &lt;div id=&quot;rrf-empty&quot; class=&quot;rrf-empty text-muted&quot; hidden&gt;No items match those filters.&lt;/div&gt;
+
+  &lt;div class=&quot;card rrf-card-stack&quot;&gt;
+    &lt;div&gt;
+      &lt;span class=&quot;text-small text-muted&quot;&gt;Checked and kept for the record&lt;/span&gt;
+      &lt;h2&gt;Reports that appear resolved&lt;/h2&gt;
+    &lt;/div&gt;
+    &lt;ul class=&quot;rrf-audit-list&quot;&gt;
+      &lt;li&gt;Reformed&#x27;s one-off dashboard loading error was confirmed sorted after a refresh.&lt;/li&gt;
+      &lt;li&gt;Riverflow client editing, drop-in wording and instructor photos were supplied or accepted.&lt;/li&gt;
+      &lt;li&gt;Reformed&#x27;s free-class creation problem was confirmed sorted.&lt;/li&gt;
+      &lt;li&gt;Riverflow&#x27;s public class numbers were hidden and the owner confirmed the result.&lt;/li&gt;
+    &lt;/ul&gt;
+    &lt;p class=&quot;text-small text-muted&quot;&gt;These can be reopened if they happen again. They have not been turned into duplicate jobs.&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/div&gt;
+
+&lt;script&gt;
+  (() =&gt; {
+    const root = document.getElementById(&quot;rrf-friendly-tracker&quot;)
+    if (!root) return
+
+    const customerCases = [
+      {
+        id: &quot;RF-CQ-001&quot;, studio: &quot;riverflow&quot;, customer: &quot;Lorna Mallon + Ruth Martin&quot;, date: &quot;12 Aug&quot;,
+        issue: &quot;Paid for the intro through public SumUp Appointments, received random appointment times and had no matching CURRENT credits.&quot;,
+        state: &quot;open&quot;, stateLabel: &quot;Open&quot;, dotStatus: &quot;bug&quot;, work: &quot;RRF-002 · RRF-018&quot;
+      },
+      {
+        id: &quot;RF-CQ-002&quot;, studio: &quot;riverflow&quot;, customer: &quot;Fiona Tallon&quot;, date: &quot;12 Aug&quot;,
+        issue: &quot;CURRENT showed €330 spent for a 20-class pack but zero credits and no active entitlement.&quot;,
+        state: &quot;open&quot;, stateLabel: &quot;Urgent&quot;, dotStatus: &quot;bug&quot;, work: &quot;RRF-018&quot;
+      },
+      {
+        id: &quot;RF-CQ-003&quot;, studio: &quot;riverflow&quot;, customer: &quot;Leona Halligan&quot;, date: &quot;Reported 28 Jul&quot;,
+        issue: &quot;Paid for an intro offer but did not receive the four credits; staff added credits manually.&quot;,
+        state: &quot;needs-check&quot;, stateLabel: &quot;Manual fix only&quot;, dotStatus: &quot;waiting&quot;, work: &quot;RRF-018&quot;
+      },
+      {
+        id: &quot;RF-CQ-004&quot;, studio: &quot;riverflow&quot;, customer: &quot;Carole O&#x27;Neill&quot;, date: &quot;28 Jul&quot;,
+        issue: &quot;Paid for the intro pack twice but received only one set of four credits; another manual grant was proposed.&quot;,
+        state: &quot;needs-check&quot;, stateLabel: &quot;Needs reconciliation&quot;, dotStatus: &quot;waiting&quot;, work: &quot;RRF-018 · RRF-029&quot;
+      },
+      {
+        id: &quot;RF-CQ-005&quot;, studio: &quot;riverflow&quot;, customer: &quot;Loraine — surname not supplied&quot;, date: &quot;28 Jul&quot;,
+        issue: &quot;Bought a drop-in first and was then blocked from buying the intro, although Riverflow wanted to allow that journey.&quot;,
+        state: &quot;open&quot;, stateLabel: &quot;Product gap&quot;, dotStatus: &quot;bug&quot;, work: &quot;RRF-029&quot;
+      },
+      {
+        id: &quot;RF-CQ-006&quot;, studio: &quot;riverflow&quot;, customer: &quot;Kate Waldron&quot;, date: &quot;29 Jul&quot;,
+        issue: &quot;Paid for four classes but received no credits; staff associated it with Revolut and added credits manually.&quot;,
+        state: &quot;needs-check&quot;, stateLabel: &quot;Manual fix only&quot;, dotStatus: &quot;waiting&quot;, work: &quot;RRF-018&quot;
+      },
+      {
+        id: &quot;RF-CQ-007&quot;, studio: &quot;riverflow&quot;, customer: &quot;Two unnamed potential clients&quot;, date: &quot;6 Aug&quot;,
+        issue: &quot;Only saw the €65 intro price and believed there was no drop-in option.&quot;,
+        state: &quot;resolved&quot;, stateLabel: &quot;Appears resolved&quot;, dotStatus: &quot;ready&quot;, work: &quot;RRF-017 · RRF-029&quot;
+      },
+      {
+        id: &quot;RF-CQ-008&quot;, studio: &quot;riverflow&quot;, customer: &quot;Several unnamed intro buyers&quot;, date: &quot;Reported 28 Jul&quot;,
+        issue: &quot;The studio said several people from the previous week had paid without credits and asked for a complete search.&quot;,
+        state: &quot;needs-check&quot;, stateLabel: &quot;Needs full audit&quot;, dotStatus: &quot;waiting&quot;, work: &quot;RRF-018&quot;
+      },
+      {
+        id: &quot;RE-CQ-001&quot;, studio: &quot;reformed&quot;, customer: &quot;Lorna Gilmore&quot;, date: &quot;20 Aug&quot;,
+        issue: &quot;Membership restart showed raw checkout JSON; four credits appeared, but the first £55 charge was not visible.&quot;,
+        state: &quot;open&quot;, stateLabel: &quot;Open&quot;, dotStatus: &quot;bug&quot;, work: &quot;RRF-018 · RRF-019&quot;
+      },
+      {
+        id: &quot;RE-CQ-002&quot;, studio: &quot;reformed&quot;, customer: &quot;Lorna Gilmore&quot;, date: &quot;10 Aug&quot;,
+        issue: &quot;Existing membership appeared cancelled and blocked future booking, so staff added credits manually.&quot;,
+        state: &quot;open&quot;, stateLabel: &quot;Open&quot;, dotStatus: &quot;bug&quot;, work: &quot;RRF-019 · RRF-020&quot;
+      },
+      {
+        id: &quot;RE-CQ-003&quot;, studio: &quot;reformed&quot;, customer: &quot;Lisa Clarke&quot;, date: &quot;11 Aug&quot;,
+        issue: &quot;Password reset still led to an invalid-password result; a temporary password was supplied.&quot;,
+        state: &quot;needs-check&quot;, stateLabel: &quot;Needs confirmation&quot;, dotStatus: &quot;waiting&quot;, work: &quot;RRF-024&quot;
+      },
+      {
+        id: &quot;RE-CQ-004&quot;, studio: &quot;reformed&quot;, customer: &quot;Oonagh Campbell&quot;, date: &quot;18 Aug&quot;,
+        issue: &quot;Membership link expired; she said she had replied but received no response or confirmed replacement.&quot;,
+        state: &quot;open&quot;, stateLabel: &quot;Open&quot;, dotStatus: &quot;bug&quot;, work: &quot;RRF-019&quot;
+      },
+      {
+        id: &quot;RE-CQ-005&quot;, studio: &quot;reformed&quot;, customer: &quot;Gabrielle McGloin&quot;, date: &quot;26 Aug&quot;,
+        issue: &quot;Said she had not been charged, while the studio did not know what contact or recovery had happened.&quot;,
+        state: &quot;open&quot;, stateLabel: &quot;Open&quot;, dotStatus: &quot;bug&quot;, work: &quot;RRF-018 · RRF-019&quot;
+      },
+      {
+        id: &quot;RE-CQ-006&quot;, studio: &quot;reformed&quot;, customer: &quot;Tanya McCoy&quot;, date: &quot;16 + 26 Aug&quot;,
+        issue: &quot;Manual credits were added; membership did not renew, a second link did not arrive, and membership versus pack credits were unclear.&quot;,
+        state: &quot;open&quot;, stateLabel: &quot;Open&quot;, dotStatus: &quot;bug&quot;, work: &quot;RRF-018 · RRF-019 · RRF-020&quot;
+      },
+      {
+        id: &quot;RE-CQ-007&quot;, studio: &quot;reformed&quot;, customer: &quot;Name not supplied&quot;, date: &quot;24 Aug&quot;,
+        issue: &quot;A paused member returned early, but neither the client nor the studio could unpause the membership.&quot;,
+        state: &quot;open&quot;, stateLabel: &quot;Open&quot;, dotStatus: &quot;bug&quot;, work: &quot;RRF-022&quot;
+      },
+      {
+        id: &quot;RE-CQ-008&quot;, studio: &quot;reformed&quot;, customer: &quot;Ruth Hogan&quot;, date: &quot;7 Aug&quot;,
+        issue: &quot;Needed a receipt for a health-insurance claim; automatic receipts for all clients were requested.&quot;,
+        state: &quot;needs-check&quot;, stateLabel: &quot;Needs confirmation&quot;, dotStatus: &quot;waiting&quot;, work: &quot;RRF-026&quot;
+      },
+      {
+        id: &quot;RE-CQ-009&quot;, studio: &quot;reformed&quot;, customer: &quot;At least four unnamed members&quot;, date: &quot;10–17 Aug&quot;,
+        issue: &quot;Members were not charged or had no credits after promised recovery dates; staff repeatedly added credits manually.&quot;,
+        state: &quot;open&quot;, stateLabel: &quot;Open batch&quot;, dotStatus: &quot;bug&quot;, work: &quot;RRF-018 · RRF-019&quot;
+      }
+    ]
+
+    const customerGuidance = {
+      &quot;RF-CQ-001&quot;: {
+        why: &quot;Money, appointments and credits are split across SumUp and CURRENT, so neither system contains the full truth by itself.&quot;,
+        known: &quot;Both screenshots show external SumUp appointment purchases and CURRENT profiles with no matching credits. No completed reconciliation appears in the chat.&quot;,
+        owner: &quot;CURRENT operations, with Riverflow confirming which checkout route should remain public.&quot;,
+        where: &quot;SumUp → Sales and Appointments for both purchases; CURRENT → Clients → each customer → Bookings &amp; Commerce and Activity.&quot;,
+        next: &quot;Read-only match both SumUp payments to CURRENT orders and grants. Do not add more credits until existing manual or delayed grants are checked.&quot;,
+        done: &quot;Both customers have the correct entitlement once, unwanted appointments are handled, and Riverflow has one clearly documented public checkout route.&quot;
+      },
+      &quot;RF-CQ-002&quot;: {
+        why: &quot;A €330 successful purchase with zero credits is a high-value customer-trust and accounting failure.&quot;,
+        known: &quot;The supplied CURRENT screenshot shows €330 spent, zero credits and no active entitlement. The code contains payment and grant machinery, so this is a failed journey or data exception.&quot;,
+        owner: &quot;CURRENT engineering and operations; read-only investigation first.&quot;,
+        where: &quot;CURRENT → Clients → Fiona Tallon → Bookings &amp; Commerce and Activity; payment reports; matching provider transaction; credit-grant record.&quot;,
+        next: &quot;Trace provider payment → CURRENT payment/order → finalisation/webhook → credit grant, including retries and any manual changes.&quot;,
+        done: &quot;The correct 20 credits exist exactly once, the €330 is fully explained, and the same paid-without-credit condition would be detected automatically.&quot;
+      },
+      &quot;RF-CQ-003&quot;: {
+        why: &quot;Manual credits helped Leona book but may hide a delayed automatic grant or a provider failure that can affect others.&quot;,
+        known: &quot;Riverflow reported the missing four intro credits and said they were being added manually. No root-cause or later customer confirmation was recorded.&quot;,
+        owner: &quot;CURRENT operations.&quot;,
+        where: &quot;CURRENT → Clients → Leona Halligan → commerce, activity and credit history; matching provider payment.&quot;,
+        next: &quot;Compare the original payment with all automatic and manual credit grants for the account and reported date.&quot;,
+        done: &quot;The original payment and balance are reconciled, no duplicate grant exists, and the underlying failure has an evidence-backed outcome.&quot;
+      },
+      &quot;RF-CQ-004&quot;: {
+        why: &quot;A duplicate intro payment needs both a money decision and an entitlement decision; simply adding credits may be wrong.&quot;,
+        known: &quot;Chat says Carole paid twice but initially received one four-credit grant. Another manual grant was proposed, with no recorded refund or policy decision.&quot;,
+        owner: &quot;CURRENT operations plus a Riverflow owner decision on refund versus honouring the second purchase.&quot;,
+        where: &quot;CURRENT → Carole O&#x27;Neill → purchase/credit history; both provider payments; refund history; Riverflow intro-offer rule.&quot;,
+        next: &quot;Reconcile both payments and every grant before deciding whether the second payment is refunded or honoured.&quot;,
+        done: &quot;Both payments have a clear outcome, Carole&#x27;s balance is correct once, and future duplicate intro purchases are prevented with a clear message.&quot;
+      },
+      &quot;RF-CQ-005&quot;: {
+        why: &quot;Riverflow publicly promised that a drop-in customer could still buy the intro, but current eligibility blocks anyone with a previous booking.&quot;,
+        known: &quot;Loraine reported the block after a drop-in. Current code prevents a second intro but also treats any prior booking as ineligible, so the studio-specific exception is missing.&quot;,
+        owner: &quot;Riverflow confirms the commercial rule; CURRENT builds and tests the configurable behaviour.&quot;,
+        where: &quot;Riverflow dashboard → Booking Flow and Intro Offers; public Riverflow checkout; Loraine&#x27;s purchase/booking history.&quot;,
+        next: &quot;Write the exact rule in one sentence, then test no history, prior drop-in, prior intro, cancelled booking and duplicate checkout.&quot;,
+        done: &quot;A prior drop-in can still buy the intro when Riverflow allows it, while a previous intro cannot be bought twice.&quot;
+      },
+      &quot;RF-CQ-006&quot;: {
+        why: &quot;Kate could book after a manual fix, but the reported Revolut-to-credit failure may still affect other customers or later create a duplicate.&quot;,
+        known: &quot;Riverflow said Kate paid for four classes and received no credits; manual credits were authorised. No root-cause evidence followed.&quot;,
+        owner: &quot;CURRENT operations.&quot;,
+        where: &quot;CURRENT → Clients → Kate Waldron → commerce/activity/credits; matching Revolut or provider transaction; credit-grant records.&quot;,
+        next: &quot;Trace the original provider payment and every grant, including the manual one and any later automatic retry.&quot;,
+        done: &quot;Kate has the correct balance once and any provider-specific failure is either fixed or has a clear owner and reproducible evidence.&quot;
+      },
+      &quot;RF-CQ-007&quot;: {
+        why: &quot;Potential clients may leave before booking if they think €65 is the only way to try Riverflow.&quot;,
+        known: &quot;The site wording was changed to mention the €25 drop-in and Riverflow accepted it. The real purchase eligibility still needs to match the promise.&quot;,
+        owner: &quot;Riverflow content owner with CURRENT public-journey QA.&quot;,
+        where: &quot;Riverflow public landing/pricing pages on phone and desktop; Booking Flow offer visibility; intro eligibility settings.&quot;,
+        next: &quot;Recheck the public wording, drop-in purchase and later intro purchase as one complete journey.&quot;,
+        done: &quot;Both options are easy to find and the wording accurately describes what checkout actually allows.&quot;
+      },
+      &quot;RF-CQ-008&quot;: {
+        why: &quot;Several unnamed buyers means the known customer names may only be a sample of a wider payment-to-credit problem.&quot;,
+        known: &quot;Riverflow asked for a complete search. A chat reply said no further cases were seen, but no saved exception report or client list was supplied.&quot;,
+        owner: &quot;CURRENT operations.&quot;,
+        where: &quot;Provider sales export for the reported dates compared with CURRENT payments, orders and credit grants.&quot;,
+        next: &quot;Generate and save a dated paid-without-credit exception report instead of relying on the earlier chat assurance.&quot;,
+        done: &quot;Every exception has a customer and outcome, or a saved zero-result proves no unmatched purchases remain for the period.&quot;
+      },
+      &quot;RE-CQ-001&quot;: {
+        why: &quot;Credits appeared while the first charge was unclear, creating risk of free credits, duplicate collection or a later dispute.&quot;,
+        known: &quot;Screenshots show raw checkout JSON, four credits appearing without a visible first payment, then an active membership with a future £55 renewal.&quot;,
+        owner: &quot;CURRENT operations.&quot;,
+        where: &quot;CURRENT → Lorna Gilmore → membership, commerce, activity and credits; membership-arrangement record; Stripe charge and webhook.&quot;,
+        next: &quot;Build one read-only timeline for the arrangement, first charge, four-credit grant and next renewal before collecting or granting anything else.&quot;,
+        done: &quot;The charge, credits and renewal schedule form one consistent timeline with no missing or duplicate money or credits.&quot;
+      },
+      &quot;RE-CQ-002&quot;: {
+        why: &quot;A cancelled-looking plan plus manual credits makes Lorna&#x27;s real membership state and future balance difficult to trust.&quot;,
+        known: &quot;The membership blocked future booking, staff added credits manually, and a later restart journey produced different payment/credit evidence.&quot;,
+        owner: &quot;CURRENT operations; handle this together with RE-CQ-001 as one account history.&quot;,
+        where: &quot;CURRENT → Lorna Gilmore → plan status, future bookings, manual grants, commerce and activity before and after the restart.&quot;,
+        next: &quot;Reconstruct the complete account timeline and choose one final membership state rather than applying another isolated manual fix.&quot;,
+        done: &quot;Future booking works, the membership state is correct, and every manual/automatic credit is included in the explained balance.&quot;
+      },
+      &quot;RE-CQ-003&quot;: {
+        why: &quot;A failed password reset blocks the customer, and staff should never need to keep or share a customer&#x27;s password.&quot;,
+        known: &quot;Lisa still received an invalid-password result after reset. A temporary credential was supplied, but no successful customer confirmation is recorded.&quot;,
+        owner: &quot;CURRENT product and QA.&quot;,
+        where: &quot;Forgot-password request, reset-link expiry/reuse, password update and next-login journey using a safe test account; then confirm Lisa&#x27;s access.&quot;,
+        next: &quot;Run the full reset matrix without recording credentials and identify whether the failure is link, update, login or account-state related.&quot;,
+        done: &quot;Lisa confirms access or equivalent production-like acceptance passes, and no temporary password is retained.&quot;
+      },
+      &quot;RE-CQ-004&quot;: {
+        why: &quot;An expired link and missed follow-up can leave a willing member unable to pay or book while the studio assumes recovery is underway.&quot;,
+        known: &quot;Oonagh said she replied but heard nothing. No refreshed link or completed membership appears later in the export.&quot;,
+        owner: &quot;CURRENT operations.&quot;,
+        where: &quot;CURRENT → Oonagh Campbell → membership-arrangement status and outbound messages; provider payment state.&quot;,
+        next: &quot;Find the exact expired arrangement, confirm no charge succeeded, and assign one owned replacement or alternative outcome.&quot;,
+        done: &quot;Oonagh has one completed valid arrangement or a recorded alternative resolution, with the contact and result logged.&quot;
+      },
+      &quot;RE-CQ-005&quot;: {
+        why: &quot;The studio cannot accurately answer whether Gabrielle should have been charged or contacted.&quot;,
+        known: &quot;Gabrielle told an instructor she had not been charged. The chat contains no later charge, credit or communication outcome.&quot;,
+        owner: &quot;CURRENT operations.&quot;,
+        where: &quot;CURRENT → Gabrielle McGloin → recurring plan, expected renewal, payments, credits and messages; matching provider history.&quot;,
+        next: &quot;Compare the expected renewal with provider charge, CURRENT order/grant and all outbound contact before replying.&quot;,
+        done: &quot;Her charge, credits and membership state agree, and Gabrielle receives one accurate recorded resolution.&quot;
+      },
+      &quot;RE-CQ-006&quot;: {
+        why: &quot;Tanya&#x27;s renewal, manual credits, missing link and separate pack are one combined account dispute, not isolated symptoms.&quot;,
+        known: &quot;Screenshot evidence confirms manual credits, a missed renewal, no promised second link and uncertainty over which balance bookings use.&quot;,
+        owner: &quot;CURRENT operations, with product support for entitlement-allocation clarity.&quot;,
+        where: &quot;CURRENT → Tanya McCoy → recurring plan, payment links, manual grants, bookings and entitlement allocation; provider charges.&quot;,
+        next: &quot;Reconcile the full account in date order, then restore or deliberately close the membership and explain each remaining balance.&quot;,
+        done: &quot;The membership has a clear state, all credits have a source, missing communication is resolved and Tanya can understand which balance a booking uses.&quot;
+      },
+      &quot;RE-CQ-007&quot;: {
+        why: &quot;Without unpause, a returning member can stay blocked or receive charges and credits on the wrong dates.&quot;,
+        known: &quot;Both client and studio controls lacked an unpause option. Pause scheduling exists, but no reverse action was found.&quot;,
+        owner: &quot;CURRENT product plus an authorised Reformed operator for the actual account.&quot;,
+        where: &quot;Identify the member privately; customer account membership page; studio client membership controls; provider recurring plan and pause dates.&quot;,
+        next: &quot;Confirm the intended return date, then design/test an audited reversal before applying it to the real account.&quot;,
+        done: &quot;The pause is reversed once with correct billing and credit dates, and both client and staff can see the result.&quot;
+      },
+      &quot;RE-CQ-008&quot;: {
+        why: &quot;A missing receipt affects a real reimbursement claim and suggests the general receipt journey may be incomplete.&quot;,
+        known: &quot;A receipt and future automatic receipts were promised, but the export contains no delivery confirmation.&quot;,
+        owner: &quot;CURRENT operations and product.&quot;,
+        where: &quot;CURRENT → Ruth Hogan → last payment and stored receipt; transactional email delivery; staff receipt-resend route.&quot;,
+        next: &quot;Confirm whether Ruth received the correct receipt, then test purchase, renewal, refund and resend journeys.&quot;,
+        done: &quot;Ruth&#x27;s delivery is confirmed and both studios pass the provider-neutral receipt checklist.&quot;
+      },
+      &quot;RE-CQ-009&quot;: {
+        why: &quot;Repeated manual credits across several members can hide arrears, duplicate grants and inconsistent membership states.&quot;,
+        known: &quot;Reformed reported at least four complaints after promised dates and repeatedly added credits manually. The affected-account list and outcomes were not recorded.&quot;,
+        owner: &quot;CURRENT operations, with Reformed reviewing the affected list.&quot;,
+        where: &quot;Recurring-membership exception report across expected renewals, provider charges, orders, credits, arrangements, messages and manual grants.&quot;,
+        next: &quot;Build the named client-by-client recovery report before any further bulk charge or manual-credit action.&quot;,
+        done: &quot;Every affected member has an explained balance, arrears decision, communication outcome and no unresolved hidden batch state.&quot;
+      }
+    }
+
+    const tasks = [
+      {
+        id: &quot;RRF-001&quot;, priority: &quot;P0&quot;, studio: &quot;riverflow&quot;, applies: &quot;Riverflow&quot;,
+        title: &quot;Make sure all Riverflow money is accounted for&quot;,
+        summary: &quot;Match sales, provider payouts, fees, refunds, held money and bank deposits.&quot;,
+        status: &quot;not-started&quot;, statusLabel: &quot;Not started&quot;,
+        next: &quot;Gather the provider settlement report and matching bank records for the same dates.&quot;,
+        done: &quot;Every euro has a clear home: paid, pending, held, refunded, failed or explained.&quot;
+      },
+      {
+        id: &quot;RRF-002&quot;, priority: &quot;P0&quot;, studio: &quot;riverflow&quot;, applies: &quot;Riverflow&quot;,
+        title: &quot;Finish Riverflow payment setup safely&quot;,
+        summary: &quot;Test the chosen Riverflow payment account before making any live switch.&quot;,
+        status: &quot;waiting&quot;, statusLabel: &quot;Needs input&quot;,
+        next: &quot;Confirm the provider and account owner, then approve sandbox onboarding.&quot;,
+        done: &quot;Test payments, refunds, saved cards, repeat payments and webhooks all pass.&quot;
+      },
+      {
+        id: &quot;RRF-003&quot;, priority: &quot;P0&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Make mobile booking impossible to misunderstand&quot;,
+        summary: &quot;Customers must clearly see the difference between selecting and confirming a class.&quot;,
+        status: &quot;not-started&quot;, statusLabel: &quot;Not started&quot;,
+        next: &quot;Test both booking journeys on a narrow phone and record exactly where people get stuck.&quot;,
+        done: &quot;No customer can reasonably think a selected class is already booked.&quot;
+      },
+      {
+        id: &quot;RRF-004&quot;, priority: &quot;P0&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Hide exact class numbers from customers&quot;,
+        summary: &quot;Customers see available or full, while staff still see exact numbers.&quot;,
+        status: &quot;ready&quot;, statusLabel: &quot;Ready to test&quot;,
+        next: &quot;Choose the display style for each studio and check public and staff views in staging.&quot;,
+        done: &quot;Quiet classes no longer show exact attendance to the public.&quot;
+      },
+      {
+        id: &quot;RRF-005&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Make customer groups easy to build&quot;,
+        summary: &quot;Choose real class types and locations instead of typing names by hand.&quot;,
+        status: &quot;working&quot;, statusLabel: &quot;Built locally&quot;,
+        next: &quot;Test the new choices with real Riverflow and Reformed class and location data.&quot;,
+        done: &quot;Spelling or capital letters can no longer break a customer group.&quot;
+      },
+      {
+        id: &quot;RRF-006&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Know what each customer has bought&quot;,
+        summary: &quot;Separate single-class, intro, class-pack and membership customers.&quot;,
+        status: &quot;working&quot;, statusLabel: &quot;Partly built&quot;,
+        next: &quot;Add used-up and expired intro states, then test old and new payment records.&quot;,
+        done: &quot;We can reliably find intro customers who have not moved to a pack or membership.&quot;
+      },
+      {
+        id: &quot;RRF-007&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Start an email flow when someone joins a group&quot;,
+        summary: &quot;Automatically begin the right journey at the right customer moment.&quot;,
+        status: &quot;not-started&quot;, statusLabel: &quot;Not started&quot;,
+        next: &quot;Agree when a customer may enter again and how duplicate emails are prevented.&quot;,
+        done: &quot;Each customer starts the flow once, with safe and clear re-entry rules.&quot;
+      },
+      {
+        id: &quot;RRF-008&quot;, priority: &quot;P1&quot;, studio: &quot;riverflow&quot;, applies: &quot;Riverflow&quot;,
+        title: &quot;Build Riverflow&#x27;s customer email journeys&quot;,
+        summary: &quot;Welcome, no booking, single to intro, intro to pack, win-back and birthday emails.&quot;,
+        status: &quot;waiting&quot;, statusLabel: &quot;Needs copy&quot;,
+        next: &quot;Finish the customer-group logic and agree the timing, offers and wording.&quot;,
+        done: &quot;Every flow is previewed, tested and approved before real customers receive it.&quot;
+      },
+      {
+        id: &quot;RRF-009&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Show which emails actually create sales&quot;,
+        summary: &quot;Report bookings, purchases and sensible revenue from each email journey.&quot;,
+        status: &quot;not-started&quot;, statusLabel: &quot;Not started&quot;,
+        next: &quot;Agree how long after an email a booking or purchase should count as a conversion.&quot;,
+        done: &quot;Owners can see who converted, what they bought and the value created.&quot;
+      },
+      {
+        id: &quot;RRF-010&quot;, priority: &quot;P2&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Run flash offers and track physical vouchers&quot;,
+        summary: &quot;Create short offers and voucher campaigns with safe limits and source tracking.&quot;,
+        status: &quot;ready&quot;, statusLabel: &quot;Ready to test&quot;,
+        next: &quot;Create one staging offer and test expiry, limits, refunds and its direct link.&quot;,
+        done: &quot;Codes cannot be overused and every voucher source can be measured.&quot;
+      },
+      {
+        id: &quot;RRF-011&quot;, priority: &quot;P2&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Give retreats and events a simple booking link&quot;,
+        summary: &quot;Occasional visitors should land directly on the event they want.&quot;,
+        status: &quot;planning&quot;, statusLabel: &quot;Planning&quot;,
+        next: &quot;Choose between a filtered normal booking page and a dedicated event type.&quot;,
+        done: &quot;One verified link opens the correct event without creating a second payment system.&quot;
+      },
+      {
+        id: &quot;RRF-012&quot;, priority: &quot;P2&quot;, studio: &quot;riverflow&quot;, applies: &quot;Riverflow&quot;,
+        title: &quot;Add Riverflow&#x27;s waiver and terms&quot;,
+        summary: &quot;Customers accept approved terms and Riverflow can retrieve proof later.&quot;,
+        status: &quot;waiting&quot;, statusLabel: &quot;Needs legal wording&quot;,
+        next: &quot;Get approved wording and decide exactly when customers must sign it.&quot;,
+        done: &quot;Signed and missing forms are visible, and the saved proof cannot be changed.&quot;
+      },
+      {
+        id: &quot;RRF-013&quot;, priority: &quot;P3&quot;, studio: &quot;both&quot;, applies: &quot;Both separately&quot;,
+        title: &quot;Get the Riverflow and Reformed apps ready&quot;,
+        summary: &quot;Prepare each studio&#x27;s app, payment route, devices, privacy and store review.&quot;,
+        status: &quot;not-started&quot;, statusLabel: &quot;Not started&quot;,
+        next: &quot;Run a separate launch checklist for each studio.&quot;,
+        done: &quot;Each app passes its own device, payment, push, privacy and store checks.&quot;
+      },
+      {
+        id: &quot;RRF-014&quot;, priority: &quot;P3&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Create helpful posts for quiet classes&quot;,
+        summary: &quot;Let owners promote classes without showing exact customer numbers.&quot;,
+        status: &quot;planning&quot;, statusLabel: &quot;Later idea&quot;,
+        next: &quot;Return to this after booking and email conversion work is stable.&quot;,
+        done: &quot;Owners control timing and approval, and exact attendance stays private.&quot;
+      },
+      {
+        id: &quot;RRF-015&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Test every important email properly&quot;,
+        summary: &quot;Check templates, branding, names, review links, test sends and booking confirmations.&quot;,
+        status: &quot;ready&quot;, statusLabel: &quot;Ready to test&quot;,
+        next: &quot;Run the same safe staging email checklist for Riverflow and Reformed.&quot;,
+        done: &quot;Both studios pass the checklist without sending a real customer campaign.&quot;
+      },
+      {
+        id: &quot;RRF-016&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Ask customers clearly if they want marketing&quot;,
+        summary: &quot;Use a genuine choice and keep proof of the answer.&quot;,
+        status: &quot;waiting&quot;, statusLabel: &quot;Needs wording&quot;,
+        next: &quot;Agree who may receive the request and approve the exact wording.&quot;,
+        done: &quot;Nothing is pre-ticked, opt-out is immediate and the choice is recorded.&quot;
+      },
+      {
+        id: &quot;RRF-017&quot;, priority: &quot;P2&quot;, studio: &quot;riverflow&quot;, applies: &quot;Riverflow&quot;,
+        title: &quot;Make Riverflow&#x27;s links simple and consistent&quot;,
+        summary: &quot;Use clear public, booking, offer and retreat addresses.&quot;,
+        status: &quot;planning&quot;, statusLabel: &quot;Planning&quot;,
+        next: &quot;List the current domain setup and agree the final links before changing DNS.&quot;,
+        done: &quot;Every link opens the expected page on phone and desktop.&quot;
+      },
+      {
+        id: &quot;RRF-018&quot;, priority: &quot;P0&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Make paid credits appear every time&quot;,
+        summary: &quot;A successful pack or membership payment must create the right credits once — never zero and never twice.&quot;,
+        status: &quot;bug&quot;, statusLabel: &quot;Urgent investigation&quot;,
+        next: &quot;Trace the known Riverflow pack and Reformed membership examples without changing any records.&quot;,
+        done: &quot;Every example is explained and safely repaired, with automatic checks for missing or duplicate credits.&quot;
+      },
+      {
+        id: &quot;RRF-019&quot;, priority: &quot;P0&quot;, studio: &quot;reformed&quot;, applies: &quot;Reformed&quot;,
+        title: &quot;Finish the Reformed membership recovery&quot;,
+        summary: &quot;Find every membership missed or confused during the payment-account move and give it one clear outcome.&quot;,
+        status: &quot;not-started&quot;, statusLabel: &quot;Not started&quot;,
+        next: &quot;Build a read-only list of expected renewals, actual charges, credits, failed links and manual fixes.&quot;,
+        done: &quot;Every affected membership has evidence, an owner, a recovery action and a communication record.&quot;
+      },
+      {
+        id: &quot;RRF-020&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Show exactly where every credit went&quot;,
+        summary: &quot;Staff need one clear story for the package used, booking, cancellation, refund and remaining balance.&quot;,
+        status: &quot;working&quot;, statusLabel: &quot;Partly built&quot;,
+        next: &quot;Join the existing cancellation and refund history to the exact membership or pack that funded the booking.&quot;,
+        done: &quot;Staff can send one simple screenshot that fully explains a customer&#x27;s balance.&quot;
+      },
+      {
+        id: &quot;RRF-021&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Let instructors start with only their classes&quot;,
+        summary: &quot;Their own schedule should appear first, with an optional read-only view of the wider studio.&quot;,
+        status: &quot;working&quot;, statusLabel: &quot;Partly built&quot;,
+        next: &quot;Add the missing default or preference while keeping other instructors&#x27; classes read-only.&quot;,
+        done: &quot;The choice is remembered and instructors cannot change somebody else&#x27;s class.&quot;
+      },
+      {
+        id: &quot;RRF-022&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Allow a paused membership to restart early&quot;,
+        summary: &quot;Customers and authorised staff need a safe way to cancel an upcoming pause.&quot;,
+        status: &quot;working&quot;, statusLabel: &quot;Partly built&quot;,
+        next: &quot;Add the missing reverse-pause action and make the billing and credit dates clear.&quot;,
+        done: &quot;The pause is reversed once, dates remain correct and the action is recorded.&quot;
+      },
+      {
+        id: &quot;RRF-023&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Fix imported repeating classes and missing dates&quot;,
+        summary: &quot;Older imported series must behave like new repeating classes and future timetables must not silently disappear.&quot;,
+        status: &quot;working&quot;, statusLabel: &quot;Partly built&quot;,
+        next: &quot;Audit old classes without a series link and investigate Reformed&#x27;s missing 8 September timetable.&quot;,
+        done: &quot;Old and new series can be managed safely, and unexpected future gaps are flagged.&quot;
+      },
+      {
+        id: &quot;RRF-024&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Make password recovery dependable&quot;,
+        summary: &quot;A reset link and the next login must work, with helpful messages when a link is old or reused.&quot;,
+        status: &quot;ready&quot;, statusLabel: &quot;Ready to test&quot;,
+        next: &quot;Run the full reset and first-login checklist in a production-like environment.&quot;,
+        done: &quot;Valid links work once and staff never need to keep a customer&#x27;s password.&quot;
+      },
+      {
+        id: &quot;RRF-025&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Allow another spot after the first booking&quot;,
+        summary: &quot;A customer who is already booked must be able to return later for another place or its waitlist.&quot;,
+        status: &quot;working&quot;, statusLabel: &quot;Partly built&quot;,
+        next: &quot;Test the later-add journey separately from choosing several places in the first checkout.&quot;,
+        done: &quot;Payment, credits, capacity, ownership, cancellation and waitlist promotion are all correct.&quot;
+      },
+      {
+        id: &quot;RRF-026&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Give every customer proper payment proof&quot;,
+        summary: &quot;Send a clear receipt automatically and let staff find or resend it later.&quot;,
+        status: &quot;working&quot;, statusLabel: &quot;Partly built&quot;,
+        next: &quot;Connect the existing receipt links and payment email to purchases, renewals, refunds and staff resend.&quot;,
+        done: &quot;Each payment journey has the right receipt and audit record, whatever provider is used.&quot;
+      },
+      {
+        id: &quot;RRF-027&quot;, priority: &quot;P2&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Connect Meta and Google advert tracking&quot;,
+        summary: &quot;Measure adverts for each studio without mixing accounts or ignoring customer consent.&quot;,
+        status: &quot;planning&quot;, statusLabel: &quot;Planning&quot;,
+        next: &quot;Agree the tags, events, consent rules and studio domains before adding production details.&quot;,
+        done: &quot;Test events reach only the correct studio account and respect the customer&#x27;s choice.&quot;
+      },
+      {
+        id: &quot;RRF-028&quot;, priority: &quot;P1&quot;, studio: &quot;reformed&quot;, applies: &quot;Reformed&quot;,
+        title: &quot;Turn Reformed&#x27;s local demo into a real release&quot;,
+        summary: &quot;The 17 demonstrated booking improvements need proper staging and live acceptance.&quot;,
+        status: &quot;working&quot;, statusLabel: &quot;Built locally&quot;,
+        next: &quot;Check every handoff item against the current build and record pass, gap or owner decision.&quot;,
+        done: &quot;Every item has evidence and any failed item is linked to its exact tracker job.&quot;
+      },
+      {
+        id: &quot;RRF-029&quot;, priority: &quot;P1&quot;, studio: &quot;shared&quot;, applies: &quot;Both&quot;,
+        title: &quot;Allow an intro after a drop-in when the studio chooses&quot;,
+        summary: &quot;Riverflow wants a customer to try one drop-in and still buy the intro, while a second intro purchase must be prevented.&quot;,
+        status: &quot;planning&quot;, statusLabel: &quot;Rule to confirm&quot;,
+        next: &quot;Confirm Riverflow&#x27;s exact rule, then make eligibility configurable and test previous drop-in and previous intro cases.&quot;,
+        done: &quot;The correct customers can buy the intro once, duplicate payments are handled safely and every rejection is clear.&quot;
+      }
+    ]
+
+    const taskGuidance = {
+      &quot;RRF-001&quot;: { owner: &quot;CURRENT operations and Riverflow finance/owners&quot;, why: &quot;Riverflow cannot trust the dashboard or cash position until sales, fees, holds and bank payouts agree.&quot;, where: &quot;CURRENT payment reports, provider settlement reports, refund records and Riverflow bank deposits for the same date range.&quot; },
+      &quot;RRF-002&quot;: { owner: &quot;CURRENT controlled payment operations with Riverflow account owners&quot;, why: &quot;An unclear provider route creates failed payments, missing credits and sales outside CURRENT.&quot;, where: &quot;Riverflow&#x27;s studio-owned provider settings, API/webhook configuration, sandbox checkout and refund evidence.&quot; },
+      &quot;RRF-003&quot;: { owner: &quot;CURRENT product and QA&quot;, why: &quot;A customer who mistakes selection for confirmation may arrive without a real booking or pay twice.&quot;, where: &quot;Riverflow and Reformed public schedule and guided booking flows on a 320–360px phone, including the confirmation email.&quot; },
+      &quot;RRF-004&quot;: { owner: &quot;Studio owners choose the setting; CURRENT QA verifies it&quot;, why: &quot;Exact low attendance can discourage bookings even though staff still need the real count.&quot;, where: &quot;Studio dashboard → Booking Flow → Booking Availability; then compare public and staff class views.&quot; },
+      &quot;RRF-005&quot;: { owner: &quot;CURRENT product/QA&quot;, why: &quot;Free-typed class or location names can silently exclude the customers an owner meant to contact.&quot;, where: &quot;Studio dashboard → Marketing → Segments → create/edit rules using real class types and locations.&quot; },
+      &quot;RRF-006&quot;: { owner: &quot;CURRENT product/QA&quot;, why: &quot;Conversion messages depend on accurately knowing what a customer bought and whether an entitlement is still usable.&quot;, where: &quot;Marketing segment purchase rules, client purchase history, reports and legacy/provider-neutral payment records.&quot; },
+      &quot;RRF-007&quot;: { owner: &quot;CURRENT product/engineering&quot;, why: &quot;Without a segment-entry trigger, the right email journey starts late, never starts, or sends more than once.&quot;, where: &quot;Marketing → Segments and Automations; segment membership history, trigger jobs and deduplication records.&quot; },
+      &quot;RRF-008&quot;: { owner: &quot;Riverflow approves audience, timing, offers and copy; CURRENT configures/tests&quot;, why: &quot;Riverflow is manually chasing conversions that should happen consistently and stop as soon as the client acts.&quot;, where: &quot;Riverflow dashboard → Marketing → Automations, after RRF-006 and RRF-007 are accepted.&quot; },
+      &quot;RRF-009&quot;: { owner: &quot;CURRENT product/data&quot;, why: &quot;Opens and clicks do not tell Riverflow whether a campaign actually created a booking or sale.&quot;, where: &quot;Campaign/automation recipients, booking and purchase events, attribution rules and reporting views.&quot; },
+      &quot;RRF-010&quot;: { owner: &quot;Studio owner configures; CURRENT QA verifies&quot;, why: &quot;Offers and vouchers can be overused or misattributed if limits live only in the page.&quot;, where: &quot;Marketing → Promotions, public `?promo=` checkout link, redemption/refund records and concurrency tests.&quot; },
+      &quot;RRF-011&quot;: { owner: &quot;CURRENT product with studio owner journey decision&quot;, why: &quot;Retreat visitors need a direct path without creating a separate customer, payment or refund ledger.&quot;, where: &quot;Public booking routes, class types/events, occasional-client checkout and canonical payment records.&quot; },
+      &quot;RRF-012&quot;: { owner: &quot;Riverflow supplies approved wording; CURRENT configures and verifies&quot;, why: &quot;A waiver is only useful when the correct version, signer, time and retrievable evidence are preserved.&quot;, where: &quot;Studio dashboard → Forms/Waivers; client signing status and immutable evidence view.&quot; },
+      &quot;RRF-013&quot;: { owner: &quot;CURRENT app/release operations with each studio&quot;, why: &quot;An app can pass store review but still fail on payments, login, push, privacy or studio-specific configuration.&quot;, where: &quot;App configuration, real devices, studio payment route, push service, privacy assets and Apple/Google store dashboards.&quot; },
+      &quot;RRF-014&quot;: { owner: &quot;CURRENT product with studio owners&quot;, why: &quot;Low-fill promotion can help bookings but must not expose exact attendance or post without owner control.&quot;, where: &quot;Owner social settings, class-fill thresholds, approval flow and public post output.&quot; },
+      &quot;RRF-015&quot;: { owner: &quot;CURRENT product/QA&quot;, why: &quot;A message feature is not dependable until delivery, branding, variables, links and failures are visible end to end.&quot;, where: &quot;Marketing → Templates, Campaigns and Automations; test inboxes; provider delivery/open/click events; booking confirmations.&quot; },
+      &quot;RRF-016&quot;: { owner: &quot;Studio owner/legal decision with CURRENT product support&quot;, why: &quot;Marketing without clear consent risks contacting the wrong people and losing trust.&quot;, where: &quot;Client communication preferences, signup/consent journey, stored evidence, unsubscribe and campaign audience filters.&quot; },
+      &quot;RRF-017&quot;: { owner: &quot;CURRENT operations with Riverflow domain owners&quot;, why: &quot;Inconsistent domains and links make marketing harder and can send customers to the wrong or incomplete journey.&quot;, where: &quot;GoDaddy/DNS, Riverflow public site, booking/promo/event routes and mobile/desktop link tests.&quot; },
+      &quot;RRF-018&quot;: { owner: &quot;CURRENT engineering and operations&quot;, why: &quot;Successful money without the right entitlement is the most serious recurring trust defect in both studios.&quot;, where: &quot;Affected client → Bookings &amp; Commerce and Activity; provider payment; CURRENT order; webhook/finalisation; credit grant and manual changes.&quot; },
+      &quot;RRF-019&quot;: { owner: &quot;CURRENT operations with Reformed reviewing the account list&quot;, why: &quot;The payment transition left unclear renewals, arrears, credits and communications across multiple members.&quot;, where: &quot;Client-by-client recurring-membership exception report plus provider charges, CURRENT orders/grants, arrangements and messages.&quot; },
+      &quot;RRF-020&quot;: { owner: &quot;CURRENT product&quot;, why: &quot;Staff cannot resolve balance disputes if they cannot show which pack or membership funded each booking and cancellation.&quot;, where: &quot;Client profile → Activity and Bookings &amp; Commerce; booking allocation, cancellation, refund, late-cancel and remaining entitlement data.&quot; },
+      &quot;RRF-021&quot;: { owner: &quot;CURRENT product with studio owner permission choice&quot;, why: &quot;Showing everything by default makes instructors&#x27; daily work confusing, while broad edit access would be unsafe.&quot;, where: &quot;Instructor schedule login, own/all preference and role checks on other instructors&#x27; classes.&quot; },
+      &quot;RRF-022&quot;: { owner: &quot;CURRENT product plus authorised studio operator&quot;, why: &quot;A member returning early needs billing and credits restarted on the correct date, not an improvised workaround.&quot;, where: &quot;Customer membership page, studio client controls, scheduled pause record and provider recurring plan.&quot; },
+      &quot;RRF-023&quot;: { owner: &quot;CURRENT engineering/migration and Reformed schedule owner&quot;, why: &quot;Imported series without a usable identity cannot be changed safely and may create silent timetable gaps.&quot;, where: &quot;Studio → Schedule/Classes, recurring-series records, imported LegitFit data and future-date gap checks.&quot; },
+      &quot;RRF-024&quot;: { owner: &quot;CURRENT product/QA&quot;, why: &quot;Customers need to recover access without staff creating or retaining passwords for them.&quot;, where: &quot;Forgot-password, reset-link expiry/reuse, password update and next-login journeys on web/mobile.&quot; },
+      &quot;RRF-025&quot;: { owner: &quot;CURRENT product/QA&quot;, why: &quot;A returning customer adding another place is different from choosing multiple places during the first checkout.&quot;, where: &quot;Existing booking → later add-place public journey, waitlist route, capacity, payment/credits, partial cancellation and notifications.&quot; },
+      &quot;RRF-026&quot;: { owner: &quot;CURRENT product and operations&quot;, why: &quot;Customers need dependable payment proof for reimbursements and disputes, regardless of provider.&quot;, where: &quot;Client payment/receipt record, payment-success email, provider receipt URL, refund receipt and staff resend journey.&quot; },
+      &quot;RRF-027&quot;: { owner: &quot;CURRENT product with each studio&#x27;s marketing owner&quot;, why: &quot;Ad measurement is useful only if events reach the correct account and respect consent.&quot;, where: &quot;Website/ad tracking configuration, approved Meta/Google accounts, consent state, domains and test-event tools.&quot; },
+      &quot;RRF-028&quot;: { owner: &quot;CURRENT release/QA with Reformed acceptance&quot;, why: &quot;A local demo marked DONE is not evidence that the same behaviour is safely live for real staff and customers.&quot;, where: &quot;The 17-item Reformed checklist across current branch, staging, production, affected roles and rollback evidence.&quot; },
+      &quot;RRF-029&quot;: { owner: &quot;Riverflow confirms the rule; CURRENT product builds/tests&quot;, why: &quot;The website promise and actual intro eligibility currently disagree for a customer who buys a drop-in first.&quot;, where: &quot;Riverflow → Booking Flow and Intro Offers; public checkout; purchase history; previous-drop-in and previous-intro test accounts.&quot; }
+    }
+
+    const priorityFilter = root.querySelector(&quot;#rrf-priority-filter&quot;)
+    const studioFilter = root.querySelector(&quot;#rrf-studio-filter&quot;)
+    const taskList = root.querySelector(&quot;#rrf-task-list&quot;)
+    const emptyState = root.querySelector(&quot;#rrf-empty&quot;)
+    const customerSearch = root.querySelector(&quot;#rrf-customer-search&quot;)
+    const customerStudio = root.querySelector(&quot;#rrf-customer-studio&quot;)
+    const customerState = root.querySelector(&quot;#rrf-customer-state&quot;)
+    const customerList = root.querySelector(&quot;#rrf-customer-list&quot;)
+    const customerEmpty = root.querySelector(&quot;#rrf-customer-empty&quot;)
+    const customerCount = root.querySelector(&quot;#rrf-customer-count&quot;)
+    const selectedTitle = root.querySelector(&quot;#rrf-selected-title&quot;)
+    const selectedSummary = root.querySelector(&quot;#rrf-selected-summary&quot;)
+    const selectedDetails = root.querySelector(&quot;#rrf-selected-details&quot;)
+    const selectedWhy = root.querySelector(&quot;#rrf-selected-why&quot;)
+    const selectedOwner = root.querySelector(&quot;#rrf-selected-owner&quot;)
+    const selectedWhere = root.querySelector(&quot;#rrf-selected-where&quot;)
+    const selectedNext = root.querySelector(&quot;#rrf-selected-next&quot;)
+    const selectedDone = root.querySelector(&quot;#rrf-selected-done&quot;)
+    const selectedActions = root.querySelector(&quot;#rrf-selected-actions&quot;)
+    const selectedCustomerTitle = root.querySelector(&quot;#rrf-customer-selected-title&quot;)
+    const selectedCustomerIssue = root.querySelector(&quot;#rrf-customer-selected-issue&quot;)
+    const selectedCustomerDetails = root.querySelector(&quot;#rrf-customer-selected-details&quot;)
+    const selectedCustomerWhy = root.querySelector(&quot;#rrf-customer-selected-why&quot;)
+    const selectedCustomerKnown = root.querySelector(&quot;#rrf-customer-selected-known&quot;)
+    const selectedCustomerOwner = root.querySelector(&quot;#rrf-customer-selected-owner&quot;)
+    const selectedCustomerWhere = root.querySelector(&quot;#rrf-customer-selected-where&quot;)
+    const selectedCustomerNext = root.querySelector(&quot;#rrf-customer-selected-next&quot;)
+    const selectedCustomerDone = root.querySelector(&quot;#rrf-customer-selected-done&quot;)
+    const selectedCustomerActions = root.querySelector(&quot;#rrf-customer-selected-actions&quot;)
+    let selectedTask = null
+    let selectedCustomerCase = null
+
+    function studioMatches(task, value) {
+      if (value === &quot;all&quot;) return true
+      if (value === &quot;shared&quot;) return task.studio === &quot;shared&quot;
+      if (value === &quot;riverflow&quot;) return [&quot;riverflow&quot;, &quot;shared&quot;, &quot;both&quot;].includes(task.studio)
+      if (value === &quot;reformed&quot;) return [&quot;reformed&quot;, &quot;shared&quot;, &quot;both&quot;].includes(task.studio)
+      return true
+    }
+
+    function selectTask(task) {
+      selectedTask = task
+      const guidance = taskGuidance[task.id]
+      selectedTitle.textContent = `${task.id} — ${task.title}`
+      selectedSummary.textContent = task.summary
+      selectedWhy.textContent = guidance.why
+      selectedOwner.textContent = guidance.owner
+      selectedWhere.textContent = guidance.where
+      selectedNext.textContent = task.next
+      selectedDone.textContent = task.done
+      selectedDetails.hidden = false
+      selectedActions.hidden = false
+    }
+
+    function selectCustomerCase(customerCase) {
+      selectedCustomerCase = customerCase
+      const guidance = customerGuidance[customerCase.id]
+      selectedCustomerTitle.textContent = `${customerCase.id} — ${customerCase.customer}`
+      selectedCustomerIssue.textContent = customerCase.issue
+      selectedCustomerWhy.textContent = guidance.why
+      selectedCustomerKnown.textContent = guidance.known
+      selectedCustomerOwner.textContent = guidance.owner
+      selectedCustomerWhere.textContent = guidance.where
+      selectedCustomerNext.textContent = guidance.next
+      selectedCustomerDone.textContent = guidance.done
+      selectedCustomerDetails.hidden = false
+      selectedCustomerActions.hidden = false
+      root.querySelector(&quot;#rrf-selected-customer&quot;).scrollIntoView({ behavior: &quot;smooth&quot;, block: &quot;nearest&quot; })
+    }
+
+    function renderTasks() {
+      const priority = priorityFilter.value
+      const studio = studioFilter.value
+      const visible = tasks.filter((task) =&gt;
+        (priority === &quot;all&quot; || task.priority === priority) &amp;&amp; studioMatches(task, studio)
+      )
+
+      taskList.replaceChildren()
+      emptyState.hidden = visible.length &gt; 0
+
+      visible.forEach((task) =&gt; {
+        const row = document.createElement(&quot;tr&quot;)
+        const itemCell = document.createElement(&quot;td&quot;)
+        itemCell.className = &quot;text-nowrap&quot;
+        const itemButton = document.createElement(&quot;button&quot;)
+        itemButton.type = &quot;button&quot;
+        itemButton.className = &quot;btn btn-ghost&quot;
+        itemButton.textContent = task.id
+        itemButton.setAttribute(&quot;aria-label&quot;, `Open ${task.id}: ${task.title}`)
+        itemButton.addEventListener(&quot;click&quot;, () =&gt; selectTask(task))
+        itemCell.appendChild(itemButton)
+
+        const taskCell = document.createElement(&quot;td&quot;)
+        taskCell.textContent = task.title
+
+        const appliesCell = document.createElement(&quot;td&quot;)
+        appliesCell.textContent = task.applies
+
+        const statusCell = document.createElement(&quot;td&quot;)
+        statusCell.className = &quot;text-nowrap&quot;
+        const dot = document.createElement(&quot;span&quot;)
+        dot.className = `rrf-status-dot rrf-status-${task.status}`
+        dot.setAttribute(&quot;aria-hidden&quot;, &quot;true&quot;)
+        statusCell.append(dot, document.createTextNode(task.statusLabel))
+
+        row.append(itemCell, taskCell, appliesCell, statusCell)
+        taskList.appendChild(row)
+      })
+    }
+
+    function renderCustomerCases() {
+      const search = customerSearch.value.trim().toLowerCase()
+      const studio = customerStudio.value
+      const state = customerState.value
+      const visible = customerCases.filter((customerCase) =&gt; {
+        const matchesStudio = studio === &quot;all&quot; || customerCase.studio === studio
+        const matchesState = state === &quot;all&quot; || customerCase.state === state
+        const guidance = customerGuidance[customerCase.id]
+        const searchable = [customerCase.id, customerCase.customer, customerCase.date, customerCase.issue, customerCase.work, guidance.why, guidance.where]
+          .join(&quot; &quot;)
+          .toLowerCase()
+        return matchesStudio &amp;&amp; matchesState &amp;&amp; (!search || searchable.includes(search))
+      })
+
+      customerList.replaceChildren()
+      customerEmpty.hidden = visible.length &gt; 0
+      customerCount.textContent = visible.length === customerCases.length
+        ? `${customerCases.length} cases`
+        : `${visible.length} of ${customerCases.length} cases`
+
+      visible.forEach((customerCase) =&gt; {
+        const row = document.createElement(&quot;tr&quot;)
+
+        const customerCell = document.createElement(&quot;td&quot;)
+        const customerName = document.createElement(&quot;button&quot;)
+        customerName.type = &quot;button&quot;
+        customerName.className = &quot;btn btn-ghost&quot;
+        customerName.textContent = customerCase.customer
+        customerName.setAttribute(&quot;aria-label&quot;, `Open ${customerCase.id}: ${customerCase.customer}`)
+        customerName.addEventListener(&quot;click&quot;, () =&gt; selectCustomerCase(customerCase))
+        const customerDate = document.createElement(&quot;span&quot;)
+        customerDate.className = &quot;rrf-case-date text-small text-muted&quot;
+        customerDate.textContent = `${customerCase.id} · ${customerCase.date} · ${customerCase.studio === &quot;riverflow&quot; ? &quot;Riverflow&quot; : &quot;Reformed&quot;}`
+        customerCell.append(customerName, customerDate)
+
+        const issueCell = document.createElement(&quot;td&quot;)
+        issueCell.textContent = customerCase.issue
+
+        const stateCell = document.createElement(&quot;td&quot;)
+        const dot = document.createElement(&quot;span&quot;)
+        dot.className = `rrf-status-dot rrf-status-${customerCase.dotStatus}`
+        dot.setAttribute(&quot;aria-hidden&quot;, &quot;true&quot;)
+        stateCell.append(dot, document.createTextNode(customerCase.stateLabel))
+
+        const workCell = document.createElement(&quot;td&quot;)
+        workCell.textContent = customerCase.work
+
+        row.append(customerCell, issueCell, stateCell, workCell)
+        customerList.appendChild(row)
+      })
+    }
+
+    async function sendFollowUp(prompt, title) {
+      if (window.openai &amp;&amp; typeof window.openai.sendFollowUpMessage === &quot;function&quot;) {
+        await window.openai.sendFollowUpMessage({ prompt, title })
+      }
+    }
+
+    root.querySelector(&quot;#rrf-work-next&quot;).addEventListener(&quot;click&quot;, () =&gt; {
+      if (!selectedTask) return
+      void sendFollowUp(
+        `Let&#x27;s work on ${selectedTask.id} next: ${selectedTask.title}. Use the Riverflow/Reformed tracker, update it as you work, and start with this next action: ${selectedTask.next}`,
+        `Start ${selectedTask.id}`
+      )
+    })
+
+    root.querySelector(&quot;#rrf-add-note&quot;).addEventListener(&quot;click&quot;, () =&gt; {
+      if (!selectedTask) return
+      void sendFollowUp(
+        `I want to add a note or change to ${selectedTask.id} (${selectedTask.title}) in the Riverflow/Reformed tracker. Ask me for the note, then update the tracker.`,
+        `Update ${selectedTask.id}`
+      )
+    })
+
+    root.querySelector(&quot;#rrf-work-customer&quot;).addEventListener(&quot;click&quot;, () =&gt; {
+      if (!selectedCustomerCase) return
+      const guidance = customerGuidance[selectedCustomerCase.id]
+      void sendFollowUp(
+        `Let&#x27;s work on customer case ${selectedCustomerCase.id}: ${selectedCustomerCase.customer}. Start read-only. What happened: ${selectedCustomerCase.issue} Where to look: ${guidance.where} Next safe action: ${guidance.next} Update the Riverflow/Reformed tracker with evidence as you work.`,
+        `Start ${selectedCustomerCase.id}`
+      )
+    })
+
+    root.querySelector(&quot;#rrf-note-customer&quot;).addEventListener(&quot;click&quot;, () =&gt; {
+      if (!selectedCustomerCase) return
+      void sendFollowUp(
+        `I want to add evidence or a note to customer case ${selectedCustomerCase.id} (${selectedCustomerCase.customer}) in the Riverflow/Reformed tracker. Ask me for the update, check it against the existing case, and keep the customer context clear.`,
+        `Update ${selectedCustomerCase.id}`
+      )
+    })
+
+    root.querySelector(&quot;#rrf-add-request&quot;).addEventListener(&quot;click&quot;, () =&gt; {
+      void sendFollowUp(
+        &quot;I want to add a new request to the Riverflow/Reformed tracker. Ask whether it is for Riverflow, Reformed, or both, then add it to the tracker in simple English.&quot;,
+        &quot;Add a new request&quot;
+      )
+    })
+
+    root.querySelector(&quot;#rrf-jump-customers&quot;).addEventListener(&quot;click&quot;, () =&gt; {
+      root.querySelector(&quot;#rrf-customer-cases&quot;).scrollIntoView({ behavior: &quot;smooth&quot;, block: &quot;start&quot; })
+    })
+
+    priorityFilter.addEventListener(&quot;change&quot;, renderTasks)
+    studioFilter.addEventListener(&quot;change&quot;, renderTasks)
+    customerSearch.addEventListener(&quot;input&quot;, renderCustomerCases)
+    customerStudio.addEventListener(&quot;change&quot;, renderCustomerCases)
+    customerState.addEventListener(&quot;change&quot;, renderCustomerCases)
+    renderCustomerCases()
+    renderTasks()
+  })()
+&lt;/script&gt;
+
+&lt;script src=&quot;https://unpkg.com/@floating-ui/core@1.7.3/dist/floating-ui.core.umd.min.js&quot;&gt;&lt;/script&gt;
+&lt;script src=&quot;https://unpkg.com/@floating-ui/dom@1.7.4/dist/floating-ui.dom.umd.min.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+(() =&gt; {
+  if (window.FloatingUIDOM == null) {
+    return;
+  }
+  const { autoUpdate, computePosition, flip, offset, shift, size } =
+    window.FloatingUIDOM;
+  const tooltipPlacements = new Set([&quot;top&quot;, &quot;right&quot;, &quot;bottom&quot;, &quot;left&quot;]);
+  const tooltipId = `codex-visualization-tooltip-${
+    window.crypto?.randomUUID?.() ?? Date.now().toString(36)
+  }`;
+  const tooltipGap = 5;
+  const hoverDelay = 700;
+  const skipDelay = 300;
+  let activeTrigger = null;
+  let pendingTrigger = null;
+  let tooltip = null;
+  let openTimeout = null;
+  let autoUpdateCleanup = null;
+  let positionRequest = 0;
+  let skipDelayUntil = 0;
+
+  const getTrigger = (target) =&gt;
+    target?.nodeType === Node.ELEMENT_NODE
+      ? target.closest(&quot;[data-tooltip]&quot;)
+      : null;
+  const containsTarget = (trigger, target) =&gt;
+    target?.nodeType != null &amp;&amp; trigger.contains(target);
+  const getContent = (trigger) =&gt;
+    trigger.getAttribute(&quot;data-tooltip&quot;)?.trim() ?? &quot;&quot;;
+  const getPlacement = (trigger) =&gt; {
+    const placement = trigger.getAttribute(&quot;data-tooltip-placement&quot;);
+    return tooltipPlacements.has(placement) ? placement : &quot;top&quot;;
+  };
+  const getTooltip = () =&gt; {
+    if (tooltip == null) {
+      tooltip = document.createElement(&quot;div&quot;);
+      tooltip.id = tooltipId;
+      tooltip.className = &quot;tooltip&quot;;
+      tooltip.setAttribute(&quot;role&quot;, &quot;tooltip&quot;);
+    }
+    return tooltip;
+  };
+  const setDescribedBy = (trigger, described) =&gt; {
+    const ids = new Set(
+      (trigger.getAttribute(&quot;aria-describedby&quot;) ?? &quot;&quot;)
+        .split(/\s+/)
+        .filter(Boolean),
+    );
+    if (described) {
+      ids.add(tooltipId);
+    } else {
+      ids.delete(tooltipId);
+    }
+    if (ids.size === 0) {
+      trigger.removeAttribute(&quot;aria-describedby&quot;);
+    } else {
+      trigger.setAttribute(&quot;aria-describedby&quot;, [...ids].join(&quot; &quot;));
+    }
+  };
+  const clearOpenTimeout = () =&gt; {
+    if (openTimeout != null) {
+      window.clearTimeout(openTimeout);
+      openTimeout = null;
+    }
+    pendingTrigger = null;
+  };
+  const closeTooltip = (activateSkipDelay = true) =&gt; {
+    clearOpenTimeout();
+    positionRequest += 1;
+    autoUpdateCleanup?.();
+    autoUpdateCleanup = null;
+    if (activeTrigger == null) {
+      return;
+    }
+    setDescribedBy(activeTrigger, false);
+    activeTrigger = null;
+    tooltip?.remove();
+    if (activateSkipDelay) {
+      skipDelayUntil = Date.now() + skipDelay;
+    }
+  };
+  const updatePosition = (trigger, floating) =&gt; {
+    const request = ++positionRequest;
+    void computePosition(trigger, floating, {
+      middleware: [
+        offset(tooltipGap),
+        flip({ padding: tooltipGap }),
+        shift({ padding: tooltipGap }),
+        size({
+          padding: tooltipGap,
+          apply({ availableHeight, availableWidth, elements }) {
+            elements.floating.style.setProperty(
+              &quot;--tooltip-available-width&quot;,
+              `${Math.max(0, availableWidth)}px`,
+            );
+            elements.floating.style.setProperty(
+              &quot;--tooltip-available-height&quot;,
+              `${Math.max(0, availableHeight)}px`,
+            );
+          },
+        }),
+      ],
+      placement: getPlacement(trigger),
+      strategy: &quot;fixed&quot;,
+    })
+      .then(({ x, y }) =&gt; {
+        if (activeTrigger !== trigger || request !== positionRequest) {
+          return;
+        }
+        const scale = window.devicePixelRatio || 1;
+        floating.style.transform = `translate(${Math.round(x * scale) / scale}px, ${Math.round(y * scale) / scale}px)`;
+        floating.style.visibility = &quot;visible&quot;;
+      })
+      .catch(() =&gt; {
+        if (activeTrigger === trigger &amp;&amp; request === positionRequest) {
+          closeTooltip(false);
+        }
+      });
+  };
+  const openTooltip = (trigger) =&gt; {
+    const content = getContent(trigger);
+    if (!trigger.isConnected || content.length === 0) {
+      return;
+    }
+    clearOpenTimeout();
+    if (activeTrigger === trigger) {
+      return;
+    }
+    closeTooltip();
+    const floating = getTooltip();
+    floating.textContent = content;
+    floating.style.visibility = &quot;hidden&quot;;
+    floating.style.transform = &quot;translate(0, 0)&quot;;
+    document.body.appendChild(floating);
+    activeTrigger = trigger;
+    setDescribedBy(trigger, true);
+    autoUpdateCleanup = autoUpdate(trigger, floating, () =&gt; {
+      updatePosition(trigger, floating);
+    });
+  };
+  const requestOpen = (trigger, immediate = false) =&gt; {
+    if (
+      getContent(trigger).length === 0 ||
+      activeTrigger === trigger ||
+      pendingTrigger === trigger
+    ) {
+      return;
+    }
+    clearOpenTimeout();
+    pendingTrigger = trigger;
+    const delay =
+      immediate || activeTrigger != null || Date.now() &lt; skipDelayUntil
+        ? 0
+        : hoverDelay;
+    if (delay === 0) {
+      openTooltip(trigger);
+      return;
+    }
+    openTimeout = window.setTimeout(() =&gt; {
+      openTimeout = null;
+      pendingTrigger = null;
+      openTooltip(trigger);
+    }, delay);
+  };
+  const handlePointerOpen = (event) =&gt; {
+    if (event.pointerType === &quot;touch&quot;) {
+      return;
+    }
+    const trigger = getTrigger(event.target);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    requestOpen(trigger);
+  };
+  const handleLeave = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    if (activeTrigger === trigger || pendingTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const handleFocusIn = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (trigger?.matches(&quot;:focus-visible&quot;)) {
+      requestOpen(trigger, true);
+    }
+  };
+  const handleKeyDown = (event) =&gt; {
+    if (event.key === &quot;Escape&quot;) {
+      closeTooltip();
+    }
+  };
+  const handleContextMenu = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (activeTrigger === trigger || pendingTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const destroy = () =&gt; {
+    closeTooltip(false);
+    document.removeEventListener(&quot;pointerover&quot;, handlePointerOpen);
+    document.removeEventListener(&quot;pointerout&quot;, handleLeave);
+    document.removeEventListener(&quot;focusin&quot;, handleFocusIn);
+    document.removeEventListener(&quot;focusout&quot;, handleLeave);
+    document.removeEventListener(&quot;keydown&quot;, handleKeyDown);
+    document.removeEventListener(&quot;contextmenu&quot;, handleContextMenu);
+    tooltip = null;
+  };
+
+  document.addEventListener(&quot;pointerover&quot;, handlePointerOpen);
+  document.addEventListener(&quot;pointerout&quot;, handleLeave);
+  document.addEventListener(&quot;focusin&quot;, handleFocusIn);
+  document.addEventListener(&quot;focusout&quot;, handleLeave);
+  document.addEventListener(&quot;keydown&quot;, handleKeyDown);
+  document.addEventListener(&quot;contextmenu&quot;, handleContextMenu);
+  window.addEventListener(&quot;pagehide&quot;, destroy, { once: true });
+})();
+&lt;/script&gt;
+&lt;script id=&quot;codex-visualization-lucide&quot; async src=&quot;https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+(() =&gt; {
+  const initialize = () =&gt; {
+    globalThis.lucide?.createIcons({ attrs: { width: 16, height: 16 } });
+  };
+  if (globalThis.lucide != null) {
+    initialize();
+    return;
+  }
+  document
+    .getElementById(&quot;codex-visualization-lucide&quot;)
+    ?.addEventListener(&quot;load&quot;, initialize, { once: true });
+})();
+&lt;/script&gt;
+
+&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+</body>
+</html>

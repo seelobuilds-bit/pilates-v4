@@ -2,7 +2,11 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
-import { shouldGateGrowthAcademySupportConversation } from "@/lib/support-conversation-logic"
+import {
+  canAccessSupportConversation,
+  normalizeSupportText,
+  shouldGateGrowthAcademySupportConversation,
+} from "@/lib/support-conversation-logic"
 
 // POST - Send a new message in a conversation
 export async function POST(
@@ -16,10 +20,14 @@ export async function POST(
     }
 
     const { id: conversationId } = await params
-    const { content, attachments } = await request.json()
-    const { role, id: userId, teacherId } = session.user
+    const body = await request.json().catch(() => null)
+    const content = normalizeSupportText(body?.content, 5000)
+    const attachments = Array.isArray(body?.attachments)
+      ? body.attachments.filter((value: unknown): value is string => typeof value === "string").slice(0, 10)
+      : []
+    const { role, id: userId, teacherId, studioId } = session.user
 
-    if (!content?.trim()) {
+    if (!content) {
       return NextResponse.json({ error: "Message content is required" }, { status: 400 })
     }
 
@@ -41,15 +49,11 @@ export async function POST(
       if (disabledResponse) return disabledResponse
     }
 
-    // Check authorization
-    if (role !== "HQ_ADMIN") {
-      const isOwner = 
-        (role === "TEACHER" && conversation.teacherId === teacherId) ||
-        (role !== "TEACHER" && conversation.userId === userId)
-      
-      if (!isOwner) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
-      }
+    if (!canAccessSupportConversation(
+      { role, userId, teacherId, studioId },
+      conversation
+    )) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
     }
 
     // Determine sender info
@@ -61,7 +65,7 @@ export async function POST(
     const message = await db.supportMessage.create({
       data: {
         conversationId,
-        content: content.trim(),
+        content,
         senderType,
         senderId,
         senderName,
@@ -102,7 +106,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to send message" }, { status: 500 })
   }
 }
-
 
 
 

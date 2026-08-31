@@ -2,7 +2,12 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
-import { shouldGateGrowthAcademySupportConversation } from "@/lib/support-conversation-logic"
+import {
+  canAccessSupportConversation,
+  normalizeSupportPriority,
+  normalizeSupportStatus,
+  shouldGateGrowthAcademySupportConversation,
+} from "@/lib/support-conversation-logic"
 
 // GET - Get a single conversation with all messages
 export async function GET(
@@ -16,7 +21,7 @@ export async function GET(
     }
 
     const { id } = await params
-    const { role, id: userId, teacherId } = session.user
+    const { role, id: userId, teacherId, studioId } = session.user
 
     const conversation = await db.supportConversation.findUnique({
       where: { id },
@@ -36,15 +41,11 @@ export async function GET(
       if (disabledResponse) return disabledResponse
     }
 
-    // Check authorization
-    if (role !== "HQ_ADMIN") {
-      const isOwner = 
-        (role === "TEACHER" && conversation.teacherId === teacherId) ||
-        (role !== "TEACHER" && conversation.userId === userId)
-      
-      if (!isOwner) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
-      }
+    if (!canAccessSupportConversation(
+      { role, userId, teacherId, studioId },
+      conversation
+    )) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
     }
 
     // Mark messages as read and update unread status
@@ -92,7 +93,16 @@ export async function GET(
       }
     })
 
-    return NextResponse.json({ conversation: updatedConversation })
+    const studio = updatedConversation?.studioId
+      ? await db.studio.findUnique({
+          where: { id: updatedConversation.studioId },
+          select: { id: true, name: true, subdomain: true },
+        })
+      : null
+
+    return NextResponse.json({
+      conversation: updatedConversation ? { ...updatedConversation, studio } : null,
+    })
   } catch (error) {
     console.error("Failed to fetch conversation:", error)
     return NextResponse.json({ error: "Failed to fetch conversation" }, { status: 500 })
@@ -111,11 +121,21 @@ export async function PATCH(
     }
 
     const { id } = await params
-    const { status, priority, assignedToId } = await request.json()
+    const body = await request.json().catch(() => null)
+    const status = normalizeSupportStatus(body?.status)
+    const priority = normalizeSupportPriority(body?.priority)
+    const assignedToId = body?.assignedToId
 
     // Only HQ can update status
     if (session.user.role !== "HQ_ADMIN") {
       return NextResponse.json({ error: "Only HQ can update conversation status" }, { status: 403 })
+    }
+
+    if (body?.status !== undefined && !status) {
+      return NextResponse.json({ error: "Invalid issue status" }, { status: 400 })
+    }
+    if (body?.priority !== undefined && !priority) {
+      return NextResponse.json({ error: "Invalid issue priority" }, { status: 400 })
     }
 
     const existingConversation = await db.supportConversation.findUnique({
@@ -140,6 +160,9 @@ export async function PATCH(
     if (status === "RESOLVED" || status === "CLOSED") {
       updateData.resolvedAt = new Date()
       updateData.resolvedById = session.user.id
+    } else if (status) {
+      updateData.resolvedAt = null
+      updateData.resolvedById = null
     }
 
     const conversation = await db.supportConversation.update({
@@ -173,7 +196,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Failed to update conversation" }, { status: 500 })
   }
 }
-
 
 
 

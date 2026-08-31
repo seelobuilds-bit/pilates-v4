@@ -5,6 +5,7 @@ import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 import {
   isGrowthAcademySupportCategory,
   normalizeSupportCategory,
+  normalizeSupportPriority,
   normalizeSupportText,
   resolveGrowthAcademySupportAccess,
   shouldGateGrowthAcademySupportConversation,
@@ -18,7 +19,7 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const { role, id: userId, teacherId } = session.user
+    const { role, id: userId, teacherId, studioId } = session.user
 
     let conversations
     
@@ -45,8 +46,19 @@ export async function GET() {
           }
         }
       })
+    } else if (role === "OWNER" && studioId) {
+      // Studio owners share one studio-wide issue list, including issues opened by HQ.
+      conversations = await db.supportConversation.findMany({
+        where: { studioId },
+        orderBy: { lastMessageAt: "desc" },
+        include: {
+          messages: {
+            orderBy: { createdAt: "desc" },
+            take: 1
+          }
+        }
+      })
     } else {
-      // Studio owner sees their conversations
       conversations = await db.supportConversation.findMany({
         where: { userId },
         orderBy: { lastMessageAt: "desc" },
@@ -72,7 +84,21 @@ export async function GET() {
       }
     }
 
-    return NextResponse.json({ conversations: visibleConversations })
+    const studioIds = [...new Set(visibleConversations.map((conversation) => conversation.studioId).filter(Boolean))] as string[]
+    const studios = studioIds.length
+      ? await db.studio.findMany({
+          where: { id: { in: studioIds } },
+          select: { id: true, name: true, subdomain: true },
+        })
+      : []
+    const studiosById = new Map(studios.map((studio) => [studio.id, studio]))
+
+    return NextResponse.json({
+      conversations: visibleConversations.map((conversation) => ({
+        ...conversation,
+        studio: conversation.studioId ? studiosById.get(conversation.studioId) ?? null : null,
+      })),
+    })
   } catch (error) {
     console.error("Failed to fetch conversations:", error)
     return NextResponse.json({ error: "Failed to fetch conversations" }, { status: 500 })
@@ -92,6 +118,7 @@ export async function POST(request: Request) {
     const subject = normalizeSupportText(body?.subject, 160)
     const message = normalizeSupportText(body?.message, 5000)
     const category = normalizeSupportCategory(body?.category)
+    const priority = normalizeSupportPriority(body?.priority) || "MEDIUM"
 
     if (!subject || !message) {
       return NextResponse.json({ error: "Subject and message are required" }, { status: 400 })
@@ -99,6 +126,21 @@ export async function POST(request: Request) {
 
     if (role === "TEACHER" && !teacherId) {
       return NextResponse.json({ error: "Teacher support requires an active teacher profile" }, { status: 403 })
+    }
+
+    const requestedStudioId = role === "HQ_ADMIN"
+      ? normalizeSupportText(body?.studioId, 120) || null
+      : studioId || null
+
+    let targetStudio = null
+    if (requestedStudioId) {
+      targetStudio = await db.studio.findUnique({
+        where: { id: requestedStudioId },
+        select: { id: true, name: true, subdomain: true },
+      })
+      if (!targetStudio) {
+        return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+      }
     }
 
     if (isGrowthAcademySupportCategory(category)) {
@@ -114,7 +156,7 @@ export async function POST(request: Request) {
     }
 
     // Determine sender info
-    const senderType = role === "TEACHER" ? "teacher" : "user"
+    const senderType = role === "HQ_ADMIN" ? "hq" : role === "TEACHER" ? "teacher" : "user"
     const senderName = `${session.user.firstName || ""} ${session.user.lastName || ""}`.trim() || "Current user"
 
     // Create conversation with initial message
@@ -122,11 +164,12 @@ export async function POST(request: Request) {
       data: {
         subject,
         category: category || undefined,
+        priority,
         userId: role !== "TEACHER" ? userId : undefined,
         teacherId: role === "TEACHER" ? teacherId : undefined,
-        studioId: studioId || undefined,
-        unreadByHQ: true,
-        unreadByUser: false,
+        studioId: requestedStudioId || undefined,
+        unreadByHQ: role !== "HQ_ADMIN",
+        unreadByUser: role === "HQ_ADMIN" && Boolean(requestedStudioId),
         messages: {
           create: {
             content: message,
@@ -144,14 +187,12 @@ export async function POST(request: Request) {
       }
     })
 
-    return NextResponse.json({ conversation })
+    return NextResponse.json({ conversation: { ...conversation, studio: targetStudio } })
   } catch (error) {
     console.error("Failed to create conversation:", error)
     return NextResponse.json({ error: "Failed to create conversation" }, { status: 500 })
   }
 }
-
-
 
 
 

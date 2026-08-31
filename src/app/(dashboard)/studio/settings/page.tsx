@@ -36,6 +36,7 @@ import {
   Search,
   Check,
   ChevronsUpDown,
+  ClipboardList,
 } from "lucide-react"
 import Link from "next/link"
 import { GiftCreditSettings } from "@/components/studio/gift-credit-settings"
@@ -861,6 +862,25 @@ export default function SettingsPage() {
             <Link href="/studio/settings/payment-providers">
               <Button className="bg-violet-600 hover:bg-violet-700">
                 Manage payment processors
+                <ChevronRight className="ml-2 h-4 w-4" />
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+        <Card className="border-blue-200 bg-blue-50/50 shadow-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <ClipboardList className="h-5 w-5 text-blue-600" />
+              Issues & updates
+            </CardTitle>
+            <CardDescription>
+              See every issue linked to your studio, follow CURRENT's progress and add anything new without it getting lost in chat.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link href="/studio/settings/issues">
+              <Button className="bg-blue-700 hover:bg-blue-800">
+                Open issue tracker
                 <ChevronRight className="ml-2 h-4 w-4" />
               </Button>
             </Link>
