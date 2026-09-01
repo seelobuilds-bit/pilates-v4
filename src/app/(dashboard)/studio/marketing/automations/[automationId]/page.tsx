@@ -25,6 +25,11 @@ import {
   parseMarketingEmailBuilderDocument,
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
+import {
+  getAutomationComposerPresets,
+  getAutomationComposerUrlVariables,
+  getAutomationComposerVariables,
+} from "@/lib/marketing/automation-template"
 
 type StepForm = {
   id: string
@@ -183,6 +188,16 @@ export default function AutomationConfigPage({
     () => [{ id: "all", name: "All locations" }, ...locations.filter((loc) => loc.isActive !== false)],
     [locations]
   )
+
+  const composerVariables = useMemo(
+    () => getAutomationComposerVariables(trigger, { includeFormVariables: formTemplateId !== "none" }),
+    [formTemplateId, trigger]
+  )
+  const composerUrlVariables = useMemo(
+    () => getAutomationComposerUrlVariables(trigger, { includeFormVariables: formTemplateId !== "none" }),
+    [formTemplateId, trigger]
+  )
+  const composerPresets = useMemo(() => getAutomationComposerPresets(trigger), [trigger])
 
   useEffect(() => {
     async function load() {
@@ -730,6 +745,9 @@ export default function AutomationConfigPage({
                   <div className="mt-4">
                     <MarketingMessageComposer
                       channel={step.channel}
+                      availableVariables={composerVariables}
+                      availableUrlVariables={composerUrlVariables}
+                      availablePresets={composerPresets}
                       subject={step.subject}
                       body={step.body}
                       htmlBody={step.htmlBody}

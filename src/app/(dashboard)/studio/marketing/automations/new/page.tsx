@@ -35,6 +35,11 @@ import {
   toDelayMinutes,
 } from "@/lib/automation-delay"
 import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
+import {
+  getAutomationComposerPresets,
+  getAutomationComposerUrlVariables,
+  getAutomationComposerVariables,
+} from "@/lib/marketing/automation-template"
 
 const TRIGGERS = [
   {
@@ -199,6 +204,16 @@ export default function NewAutomationPage() {
     () => [{ id: "all", name: "All locations" }, ...locations.filter((loc) => loc.isActive !== false)],
     [locations]
   )
+
+  const composerVariables = useMemo(
+    () => getAutomationComposerVariables(trigger, { includeFormVariables: formTemplateId !== "none" }),
+    [formTemplateId, trigger]
+  )
+  const composerUrlVariables = useMemo(
+    () => getAutomationComposerUrlVariables(trigger, { includeFormVariables: formTemplateId !== "none" }),
+    [formTemplateId, trigger]
+  )
+  const composerPresets = useMemo(() => getAutomationComposerPresets(trigger), [trigger])
 
   useEffect(() => {
     const triggerFromQuery = searchParams.get("trigger")
@@ -674,6 +689,9 @@ export default function NewAutomationPage() {
                   <div className="mt-4">
                     <MarketingMessageComposer
                       channel={step.channel}
+                      availableVariables={composerVariables}
+                      availableUrlVariables={composerUrlVariables}
+                      availablePresets={composerPresets}
                       subject={step.subject}
                       body={step.body}
                       htmlBody={step.htmlBody}

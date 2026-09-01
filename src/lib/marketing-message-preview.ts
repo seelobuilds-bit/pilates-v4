@@ -62,9 +62,23 @@ export const MARKETING_PREVIEW_VARIABLES: Readonly<Record<string, string>> = {
   className: "Reformer Flow",
   date: "Thursday",
   time: "9:30 AM",
+  classDate: "Thursday",
+  classTime: "9:30 AM",
   location: "Main Studio",
   locationName: "Main Studio",
   locationAddress: "1 Studio Street, Dublin, Ireland",
+  teacherName: "Jordan Lee",
+  inactiveDays: "30",
+  lastActivityDate: "1 July 2026",
+  lastBookingDate: "1 July 2026",
+  birthdayDate: "15 August 2026",
+  membershipName: "10 Class Pack",
+  membershipType: "Class pack",
+  expiryDate: "31 August 2026",
+  expiryTime: "11:59 PM",
+  daysBeforeExpiry: "7",
+  formTitle: "Studio Waiver",
+  formLink: "https://studio.example/forms/waiver",
 }
 
 const BUILDER_METADATA_PREFIX = "current-email-builder:"
@@ -324,7 +338,7 @@ export function getMarketingEmailBuilderPreset(key: MarketingEmailPresetKey): Ma
       {
         ...createMarketingEmailBuilderBlock("text"),
         id: "winback-text",
-        content: "It has been a little while since we saw you in the studio. Come back for {className} and ease back in.",
+        content: "It has been a little while since we saw you in the studio. Find a class that suits you and ease back in.",
       },
       { ...createMarketingEmailBuilderBlock("button"), id: "winback-button", label: "Find a class", url: "{bookingLink}" },
     ],

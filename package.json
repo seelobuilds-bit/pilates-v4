@@ -291,6 +291,7 @@
     "test:marketing:campaign-delivery-rendering": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/campaign-delivery-rendering-logic.ts",
     "test:marketing:templates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-templates-logic.ts",
     "test:marketing:test-send": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-test-send-logic.ts",
+    "test:marketing:automation-template": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-template-logic.ts",
     "test:promotions": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/promotions-logic.ts",
     "test:marketing:reachability": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-reachability-logic.ts",
     "test:marketing:campaign-exclusions": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/campaign-exclusion-logic.ts",

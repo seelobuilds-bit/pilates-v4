@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
@@ -28,7 +29,6 @@ import {
   ChevronRight,
   Filter,
   Star,
-  Copy,
   Loader2,
   AlertCircle,
   Instagram,
@@ -177,6 +177,8 @@ const defaultAutomationTemplates = [
 ]
 
 export default function MarketingPage() {
+  const router = useRouter()
+  const searchParams = useSearchParams()
   const [automations, setAutomations] = useState<Automation[]>([])
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [segments, setSegments] = useState<SegmentSummary[]>([])
@@ -196,6 +198,20 @@ export default function MarketingPage() {
   useEffect(() => {
     fetchData()
   }, [])
+
+  useEffect(() => {
+    const requestedTab = searchParams.get("tab")
+    if (requestedTab && ["automations", "campaigns", "segments", "templates", "social", "promotions"].includes(requestedTab)) {
+      setActiveTab(requestedTab)
+    }
+  }, [searchParams])
+
+  const handleTabChange = (tab: string) => {
+    setActiveTab(tab)
+    const nextParams = new URLSearchParams(searchParams.toString())
+    nextParams.set("tab", tab)
+    router.replace(`/studio/marketing?${nextParams.toString()}`, { scroll: false })
+  }
 
   const refreshDraftAudienceCounts = useCallback(async (drafts: Campaign[]) => {
     const requestId = draftAudienceRequestRef.current + 1
@@ -483,7 +499,7 @@ export default function MarketingPage() {
       </div>
 
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList className="app-scrollbar mb-6 flex w-fit max-w-full justify-start overflow-x-auto bg-white shadow-sm border-0">
           <TabsTrigger value="automations" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
             <Zap className="h-4 w-4 mr-2" />
@@ -862,11 +878,7 @@ export default function MarketingPage() {
                         >
                           <div className="flex items-start justify-between mb-2">
                             <p className="font-medium text-gray-900">{template.name}</p>
-                            <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                              <button className="p-1.5 hover:bg-gray-200 rounded">
-                                <Copy className="h-4 w-4 text-gray-400" />
-                              </button>
-                            </div>
+                            <ChevronRight className="h-4 w-4 text-gray-400 opacity-0 transition-opacity group-hover:opacity-100" />
                           </div>
                           {template.subject && (
                             <p className="text-sm text-gray-600 mb-1">
@@ -895,11 +907,7 @@ export default function MarketingPage() {
                         >
                           <div className="flex items-start justify-between mb-2">
                             <p className="font-medium text-gray-900">{template.name}</p>
-                            <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                              <button className="p-1.5 hover:bg-gray-200 rounded">
-                                <Copy className="h-4 w-4 text-gray-400" />
-                              </button>
-                            </div>
+                            <ChevronRight className="h-4 w-4 text-gray-400 opacity-0 transition-opacity group-hover:opacity-100" />
                           </div>
                           <p className="text-sm text-gray-500 line-clamp-2">{template.body}</p>
                           <p className="mt-3 text-xs text-gray-400">Used {template.usedCount || 0} times</p>

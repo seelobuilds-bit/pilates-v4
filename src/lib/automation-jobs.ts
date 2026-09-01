@@ -17,6 +17,8 @@ import { appendMarketingOptOut, buildMarketingOptOutUrl } from "@/lib/marketing/
 import { canReachMarketingClient } from "@/lib/marketing/reachability"
 import { evaluateStoredSegment } from "@/lib/segments"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
+import { buildStudioUrl } from "@/lib/studio-links"
+import { renderAutomationTemplate } from "@/lib/marketing/automation-template"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import {
@@ -108,7 +110,7 @@ const bookingAutomationInclude = {
     },
   },
   studio: {
-    select: { id: true, name: true, timezone: true, country: true },
+    select: { id: true, name: true, subdomain: true, timezone: true, country: true },
   },
 } satisfies Prisma.BookingInclude
 
@@ -155,10 +157,6 @@ type JobSeed = {
 type DispatchResult =
   | { ok: true; messageId: string | null }
   | { ok: false; reason: string }
-
-function renderTemplate(template: string, vars: TemplateVars) {
-  return template.replace(/\{\{(\w+)\}\}/g, (_full, key: string) => vars[key] ?? "")
-}
 
 function toDateLabel(date: Date, timeZone?: string | null) {
   return formatDateInTimeZone(date, timeZone || "UTC", {
@@ -277,7 +275,7 @@ async function loadClientForWelcomeAutomation(clientId: string) {
     where: { id: clientId },
     include: {
       studio: {
-        select: { id: true, name: true, timezone: true, country: true },
+        select: { id: true, name: true, subdomain: true, timezone: true, country: true },
       },
     },
   })
@@ -288,7 +286,7 @@ async function loadClientForLifecycleAutomation(clientId: string) {
     where: { id: clientId },
     include: {
       studio: {
-        select: { id: true, name: true, timezone: true, country: true },
+        select: { id: true, name: true, subdomain: true, timezone: true, country: true },
       },
     },
   })
@@ -359,12 +357,19 @@ function buildBookingTemplateVars(booking: NonNullable<BookingRecord>): Template
     studioTimeZone: booking.studio.timezone,
     country: booking.studio.country,
   })
+  const date = toDateLabel(new Date(booking.classSession.startTime), classTimeZone)
+  const time = toTimeLabel(new Date(booking.classSession.startTime), classTimeZone)
+
   return {
     firstName: booking.client.firstName,
     lastName: booking.client.lastName,
+    studioName: booking.studio.name,
+    bookingLink: buildStudioUrl({ subdomain: booking.studio.subdomain, path: "/book" }),
     className: booking.classSession.classType.name,
-    classDate: toDateLabel(new Date(booking.classSession.startTime), classTimeZone),
-    classTime: toTimeLabel(new Date(booking.classSession.startTime), classTimeZone),
+    date,
+    time,
+    classDate: date,
+    classTime: time,
     locationName: booking.classSession.location.name,
     teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
   }
@@ -375,6 +380,7 @@ function buildWelcomeTemplateVars(client: NonNullable<WelcomeClientRecord>): Tem
     firstName: client.firstName,
     lastName: client.lastName,
     studioName: client.studio.name,
+    bookingLink: buildStudioUrl({ subdomain: client.studio.subdomain, path: "/book" }),
   }
 }
 
@@ -386,6 +392,7 @@ function buildLifecycleTemplateVars(
     firstName: client.firstName,
     lastName: client.lastName,
     studioName: client.studio.name,
+    bookingLink: buildStudioUrl({ subdomain: client.studio.subdomain, path: "/book" }),
     ...extra,
   }
 }
@@ -603,7 +610,7 @@ async function queueWelcomeJobsForClient(clientId: string) {
     },
     include: {
       studio: {
-        select: { id: true, name: true, timezone: true, country: true },
+        select: { id: true, name: true, subdomain: true, timezone: true, country: true },
       },
       targetSegments: {
         include: {
@@ -654,7 +661,7 @@ async function queueInactiveJobsForClient(studioId: string, clientId: string) {
     },
     include: {
       studio: {
-        select: { id: true, name: true, timezone: true, country: true },
+        select: { id: true, name: true, subdomain: true, timezone: true, country: true },
       },
       targetSegments: {
         include: {
@@ -1121,7 +1128,7 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
         },
       },
       studio: {
-        select: { id: true, name: true, timezone: true, country: true },
+        select: { id: true, name: true, subdomain: true, timezone: true, country: true },
       },
     },
     orderBy: [
@@ -2032,11 +2039,11 @@ async function sendAutomationJob(jobId: string) {
     vars.formTitle = job.automation.formTemplate.title
   }
 
-  const renderedSubject = job.subject ? renderTemplate(job.subject, vars) : null
-  let renderedBody = renderTemplate(job.body, vars)
-  let renderedHtmlBody = job.htmlBody ? renderTemplate(job.htmlBody, vars) : null
+  const renderedSubject = job.subject ? renderAutomationTemplate(job.subject, vars) : null
+  let renderedBody = renderAutomationTemplate(job.body, vars)
+  let renderedHtmlBody = job.htmlBody ? renderAutomationTemplate(job.htmlBody, vars) : null
 
-  if (vars.formLink && !job.body.includes("{{formLink}}")) {
+  if (vars.formLink && !/\{\{?formLink\}\}?/.test(job.body)) {
     renderedBody = `${renderedBody}\n\nComplete ${vars.formTitle || "your form"}: ${vars.formLink}`.trim()
     renderedHtmlBody = `${renderedHtmlBody || `<p>${renderedBody.replace(/\n/g, "<br>")}</p>`}<p><a href="${vars.formLink}">Complete ${vars.formTitle || "your form"}</a></p>`
   }
