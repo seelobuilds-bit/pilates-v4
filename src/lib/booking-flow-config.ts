@@ -1125,6 +1125,65 @@ export function applyClientBookingEligibility(
   }
 }
 
+/**
+ * Buying credits for later has no class session to anchor a class-priced
+ * single offer to. Reusing whichever class happened to be selected can turn a
+ * special-event price into one general credit. Only fixed-price single offers
+ * are therefore safe in this flow. Prefer an eligible intro offer or pack over
+ * a single credit so a studio's normal drop-in default cannot silently become
+ * the standalone credit-purchase default.
+ */
+export function resolveStandaloneCreditPurchaseFlow(
+  flow: StudioNormalBookingFlow
+): StudioNormalBookingFlow {
+  const singleOffers = flow.singleOffers.filter(
+    (offer) =>
+      offer.pricingMode === "fixedPrice" &&
+      offer.fixedPrice !== null &&
+      offer.fixedPrice !== undefined
+  )
+  const enabledModes = flow.enabledModes.filter(
+    (mode) =>
+      mode !== "recurring" &&
+      (mode !== "single" || singleOffers.length > 0)
+  )
+  const eligibleFlow = {
+    ...flow,
+    enabledModes,
+    singleOffers,
+  }
+  const configuredDefault = flow.defaultSelection.mode
+  const preferredModes: BookingFlowMode[] = [
+    ...(configuredDefault === "intro" || configuredDefault === "pack"
+      ? [configuredDefault]
+      : []),
+    "intro",
+    "pack",
+    "single",
+  ]
+  const defaultMode =
+    preferredModes.find(
+      (mode, index) =>
+        preferredModes.indexOf(mode) === index &&
+        enabledModes.includes(mode) &&
+        getBookingFlowOffers(eligibleFlow, mode).length > 0
+    ) || "single"
+  const defaultOffer = resolveBookingFlowOffer(
+    eligibleFlow,
+    defaultMode,
+    configuredDefault === defaultMode ? flow.defaultSelection.offerId : null
+  )
+
+  return {
+    ...eligibleFlow,
+    defaultMode,
+    defaultSelection: {
+      mode: defaultMode,
+      offerId: defaultOffer?.id || null,
+    },
+  }
+}
+
 export function sanitizeStudioBookingFlowConfigInput(
   value: unknown,
   options?: { existingValue?: unknown }

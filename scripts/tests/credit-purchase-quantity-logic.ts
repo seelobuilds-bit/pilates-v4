@@ -25,6 +25,11 @@ const intentRoute = fs.readFileSync(
 assert.match(intentRoute, /parseSingleCreditPurchaseQuantity\(body\?\.creditQuantity\)/)
 assert.match(intentRoute, /unitOrOfferAmount \* singleCreditQuantity/)
 assert.match(intentRoute, /creditsPurchased = bookingType === "single" \? singleCreditQuantity : 1/)
+assert.match(intentRoute, /body\?\.creditPurchaseSummaryConfirmed === true/)
+assert.match(intentRoute, /CREDIT_PURCHASE_SUMMARY_CONFIRMATION_REQUIRED/)
+assert.match(intentRoute, /CREDIT_PURCHASE_OFFER_REQUIRED/)
+assert.match(intentRoute, /resolveStandaloneCreditPurchaseFlow/)
+assert.doesNotMatch(intentRoute, /normalizeRequestedBookingType\(rawBookingType, bookingFlow\.defaultMode\)/)
 
 for (const pagePath of [
   "src/app/(booking)/[subdomain]/book/page.tsx",
@@ -33,6 +38,10 @@ for (const pagePath of [
   const page = fs.readFileSync(pagePath, "utf8")
   assert.match(page, /creditQuantity: bookingType === "single" \? creditQuantity : undefined/)
   assert.match(page, /basePrice \* creditQuantity/)
+  assert.match(page, /creditPurchaseSummaryConfirmed/)
+  assert.match(page, /I confirm I am buying \{creditPurchaseCreditCount\} credit/)
+  assert.match(page, /resolveStandaloneCreditPurchaseFlow/)
+  assert.match(page, /The intro offer is not available because this account already has a booking/)
 }
 
 const checkoutPanel = fs.readFileSync(

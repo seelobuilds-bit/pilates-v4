@@ -19,6 +19,7 @@ import {
   isBookingTypeAllowed,
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
+  resolveStandaloneCreditPurchaseFlow,
 } from "@/lib/booking-flow-config"
 import { isGiftableCreditMode, parseGiftCreditConfig } from "@/lib/gift-credit-config"
 import {
@@ -75,11 +76,11 @@ import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-
 
 class CreditPurchaseAttemptMismatchError extends Error {}
 
-function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
+function normalizeRequestedBookingType(value: unknown): BookingFlowMode | null {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
     return value
   }
-  return fallback
+  return null
 }
 
 function normalizeRequestedPackSize(value: unknown, allowedPackSizes: number[]) {
@@ -182,6 +183,8 @@ export async function POST(
     const rawOfferId = typeof body?.offerId === "string" ? body.offerId : null
     const rawPackSize = body?.packSize
     const rawAutoRenew = body?.autoRenew
+    const creditPurchaseSummaryConfirmed =
+      body?.creditPurchaseSummaryConfirmed === true
     const purchaseFor = body?.purchaseFor === "gift" ? "gift" : "self"
     const purchaseAttemptId = normalizePurchaseAttemptId(body?.purchaseAttemptId)
     const promotionCode = normalizePromotionCode(body?.promotionCode)
@@ -214,6 +217,25 @@ export async function POST(
     if (!locationId || !classTypeId || (purchaseFor === "self" && !purchaseAttemptId)) {
       return NextResponse.json(
         { error: "Location, credit type, and a purchase attempt are required" },
+        { status: 400 }
+      )
+    }
+    if (!creditPurchaseSummaryConfirmed) {
+      return NextResponse.json(
+        {
+          error: "Confirm the exact credit quantity and total before continuing to payment.",
+          code: "CREDIT_PURCHASE_SUMMARY_CONFIRMATION_REQUIRED",
+        },
+        { status: 400 }
+      )
+    }
+    const requestedBookingType = normalizeRequestedBookingType(rawBookingType)
+    if (!requestedBookingType) {
+      return NextResponse.json(
+        {
+          error: "Choose a credit offer before continuing to payment.",
+          code: "CREDIT_PURCHASE_OFFER_REQUIRED",
+        },
         { status: 400 }
       )
     }
@@ -311,13 +333,15 @@ export async function POST(
       return NextResponse.json({ error: "Credit type not found" }, { status: 404 })
     }
 
-    const bookingFlow = resolveClassBookingFlowForLocation({
-      studioConfig: studio.appConfig?.bookingFlowConfig,
-      classOverride: classType.bookingFlowConfig,
-      locationId: location.id,
-      locationName: location.name,
-    })
-    const bookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
+    const bookingFlow = resolveStandaloneCreditPurchaseFlow(
+      resolveClassBookingFlowForLocation({
+        studioConfig: studio.appConfig?.bookingFlowConfig,
+        classOverride: classType.bookingFlowConfig,
+        locationId: location.id,
+        locationName: location.name,
+      })
+    )
+    const bookingType = requestedBookingType
     if (!isBookingTypeAllowed(bookingFlow, bookingType)) {
       return NextResponse.json({ error: "This credit option is not available" }, { status: 400 })
     }

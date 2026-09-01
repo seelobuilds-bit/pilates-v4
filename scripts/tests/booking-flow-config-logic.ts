@@ -7,6 +7,7 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlow,
   resolveClassBookingFlowForLocation,
+  resolveStandaloneCreditPurchaseFlow,
   sanitizeClassBookingFlowOverrideInput,
   sanitizeStudioBookingFlowConfigInput,
 } from "../../src/lib/booking-flow-config"
@@ -289,6 +290,78 @@ assert.equal(
   applyClientBookingEligibility(introFlow.normal, { introEligible: true }),
   introFlow.normal,
 )
+
+const retreatCreditFlow = parseStudioBookingFlowConfig({
+  normal: {
+    enabledModes: ["intro", "single", "pack"],
+    defaultSelection: { mode: "single", offerId: "single-drop-in" },
+    singleOffers: [
+      {
+        id: "single-drop-in",
+        label: "Single session",
+        description: "Uses the selected class price",
+        pricingMode: "classPrice",
+      },
+    ],
+    introOffers: [
+      {
+        id: "intro-4",
+        label: "Intro 4",
+        description: "Four starter credits",
+        packSize: 4,
+        fixedPrice: 65,
+        discountPercent: 0,
+      },
+    ],
+    packOffers: [
+      {
+        id: "pack-5",
+        label: "5 Class Pack",
+        description: "Five credits",
+        packSize: 5,
+        fixedPrice: 99,
+        discountPercent: 0,
+        autoRenewEnabled: false,
+      },
+    ],
+  },
+}).normal
+const firstTimeStandaloneFlow = resolveStandaloneCreditPurchaseFlow(retreatCreditFlow)
+assert.deepEqual(firstTimeStandaloneFlow.enabledModes, ["intro", "pack"])
+assert.deepEqual(firstTimeStandaloneFlow.defaultSelection, {
+  mode: "intro",
+  offerId: "intro-4",
+})
+const returningStandaloneFlow = resolveStandaloneCreditPurchaseFlow(
+  applyClientBookingEligibility(retreatCreditFlow, { introEligible: false })
+)
+assert.deepEqual(returningStandaloneFlow.enabledModes, ["pack"])
+assert.deepEqual(returningStandaloneFlow.defaultSelection, {
+  mode: "pack",
+  offerId: "pack-5",
+})
+
+const fixedSingleStandaloneFlow = resolveStandaloneCreditPurchaseFlow(
+  parseStudioBookingFlowConfig({
+    normal: {
+      enabledModes: ["single"],
+      singleOffers: [
+        {
+          id: "fixed-credit",
+          label: "Single credit",
+          description: "A fixed-price credit for later",
+          pricingMode: "fixedPrice",
+          fixedPrice: 25,
+        },
+      ],
+    },
+  }).normal
+)
+assert.deepEqual(fixedSingleStandaloneFlow.enabledModes, ["single"])
+assert.deepEqual(fixedSingleStandaloneFlow.defaultSelection, {
+  mode: "single",
+  offerId: "fixed-credit",
+})
 
 const multiCurrencyIntroFlow = parseStudioBookingFlowConfig({
   normal: {

@@ -35,6 +35,7 @@ import {
   calculateBookingFlowPrice,
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
+  resolveStandaloneCreditPurchaseFlow,
 } from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
 import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -872,6 +873,7 @@ export default function BookingPage() {
   const [useCredit, setUseCredit] = useState(false)
   const [seatQuantity, setSeatQuantity] = useState(1)
   const [creditQuantity, setCreditQuantity] = useState(1)
+  const [creditPurchaseSummaryConfirmed, setCreditPurchaseSummaryConfirmed] = useState(false)
 
   const [client, setClient] = useState<ClientInfo | null>(null)
 
@@ -1292,26 +1294,25 @@ export default function BookingPage() {
     classType: ClassType,
     locationOverride: Location
   ) {
-    const flow = resolveClassBookingFlowForLocation({
-      studioConfig: studioData?.bookingFlowConfig,
-      classOverride: classType.bookingFlowConfig,
-      locationId: locationOverride.id,
-      locationName: locationOverride.name,
-    })
-    const selectedMode =
-      flow.defaultSelection.mode !== "recurring" &&
-      flow.enabledModes.includes(flow.defaultSelection.mode)
-        ? flow.defaultSelection.mode
-        : flow.enabledModes.find((mode) => mode !== "recurring")
-    if (!selectedMode) return false
-
+    const flow = resolveStandaloneCreditPurchaseFlow(
+      applyClientBookingEligibility(
+        resolveClassBookingFlowForLocation({
+          studioConfig: studioData?.bookingFlowConfig,
+          classOverride: classType.bookingFlowConfig,
+          locationId: locationOverride.id,
+          locationName: locationOverride.name,
+        }),
+        { introEligible: client?.hasPreviousBooking !== true }
+      )
+    )
+    const selectedMode = flow.defaultSelection.mode
     const selectedOffer = resolveBookingFlowOffer(
       flow,
       selectedMode,
-      selectedMode === flow.defaultSelection.mode
-        ? flow.defaultSelection.offerId
-        : null
+      flow.defaultSelection.offerId
     )
+    if (!flow.enabledModes.includes(selectedMode) || !selectedOffer) return false
+
     setBookingType(selectedMode)
     setSelectedOfferId(selectedOffer?.id || null)
     if (selectedOffer && "packSize" in selectedOffer) {
@@ -1329,18 +1330,20 @@ export default function BookingPage() {
   }
 
   useEffect(() => {
-    if (checkoutIntent === "credits" && bookingType === "recurring") {
-      const selectedMode = resolvedBookingFlow.enabledModes.find(
-        (mode) => mode !== "recurring"
-      )
-      if (selectedMode) {
+    if (checkoutIntent === "credits") {
+      const creditFlow = resolveStandaloneCreditPurchaseFlow(resolvedBookingFlow)
+      if (!creditFlow.enabledModes.includes(bookingType)) {
+        const selectedMode = creditFlow.defaultSelection.mode
         const selectedOffer = resolveBookingFlowOffer(
-          resolvedBookingFlow,
+          creditFlow,
           selectedMode,
-          null
+          creditFlow.defaultSelection.offerId
         )
-        setBookingType(selectedMode)
-        setSelectedOfferId(selectedOffer?.id || null)
+        if (creditFlow.enabledModes.includes(selectedMode) && selectedOffer) {
+          setBookingType(selectedMode)
+          setSelectedOfferId(selectedOffer.id)
+          if ("packSize" in selectedOffer) setPackSize(selectedOffer.packSize)
+        }
       }
       setAutoRenew(false)
       return
@@ -1831,6 +1834,7 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
+    setCreditPurchaseSummaryConfirmed(false)
   }
 
   async function handleApplyPromotion(codeOverride?: string) {
@@ -1977,6 +1981,7 @@ export default function BookingPage() {
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
                   autoRenew: bookingType === "pack" ? autoRenew : undefined,
                   creditQuantity: bookingType === "single" ? creditQuantity : undefined,
+                  creditPurchaseSummaryConfirmed,
                   purchaseFor: isGiftPurchase ? "gift" : "self",
                   currency: selectedDisplayCurrency,
                   returnSource: "embed",
@@ -2137,6 +2142,7 @@ export default function BookingPage() {
     waitlistClaim?.id,
     seatQuantity,
     creditQuantity,
+    creditPurchaseSummaryConfirmed,
     selectedScheduleQuantities,
     appliedPromotion?.code,
   ])
@@ -2155,6 +2161,7 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
+    setCreditPurchaseSummaryConfirmed(false)
     setRecurringConsentAccepted(false)
     setCustomerSavedMethodConsentAccepted(true)
     setAppliedPromotion(null)
@@ -2913,33 +2920,21 @@ export default function BookingPage() {
       giftRecipient.lastName.trim() &&
       /^\S+@\S+\.\S+$/.test(giftRecipient.email.trim())
   )
-  const giftEnabledModes = resolvedBookingFlow.enabledModes.filter(
+  const personalCreditBookingFlow = isCreditCheckout
+    ? resolveStandaloneCreditPurchaseFlow(resolvedBookingFlow)
+    : resolvedBookingFlow
+  const giftEnabledModes = personalCreditBookingFlow.enabledModes.filter(
     (mode) =>
       (mode === "single" && giftConfig?.allowSingleCredits) ||
       (mode === "pack" && giftConfig?.allowClassPacks)
   )
-  const creditEnabledModes = resolvedBookingFlow.enabledModes.filter(
-    (mode) => mode !== "recurring"
-  )
-  const creditDefaultMode =
-    resolvedBookingFlow.defaultMode !== "recurring" &&
-    creditEnabledModes.includes(resolvedBookingFlow.defaultMode)
-    ? resolvedBookingFlow.defaultMode
-    : creditEnabledModes[0] || "single"
-  const personalCreditBookingFlow = isCreditCheckout
-    ? {
-        ...resolvedBookingFlow,
-        enabledModes: creditEnabledModes,
-        defaultMode: creditDefaultMode,
-      }
-    : resolvedBookingFlow
   const checkoutBookingFlow = isGiftPurchase
     ? {
-        ...resolvedBookingFlow,
+        ...personalCreditBookingFlow,
         enabledModes: giftEnabledModes,
         defaultMode: giftEnabledModes[0] || "single",
         autoRenewPackEnabled: false,
-        packOffers: resolvedBookingFlow.packOffers.map((offer) => ({ ...offer, autoRenewEnabled: false })),
+        packOffers: personalCreditBookingFlow.packOffers.map((offer) => ({ ...offer, autoRenewEnabled: false })),
       }
     : personalCreditBookingFlow
   const selectedBookingSlots = !isCreditCheckout && selectedScheduleSlots.length > 0 ? selectedScheduleSlots : selectedSlot ? [selectedSlot] : []
@@ -2972,6 +2967,25 @@ export default function BookingPage() {
   const discountedTotalPrice = displayedPromotion
     ? toMajorCurrencyAmount(displayedPromotion.finalAmountMinor, selectedDisplayCurrency)
     : totalPrice
+  const creditPurchaseCreditCount =
+    bookingType === "single"
+      ? creditQuantity
+      : bookingType === "intro"
+        ? selectedIntroOffer?.packSize || packSize
+        : bookingType === "pack"
+          ? selectedPackOffer?.packSize || packSize
+          : selectedSubscriptionOffer?.creditsPerInterval || 0
+  const introOfferUnavailable = Boolean(
+    isCreditCheckout &&
+      purchaseFor === "self" &&
+      client?.hasPreviousBooking === true &&
+      resolveClassBookingFlowForLocation({
+        studioConfig: studioData.bookingFlowConfig,
+        classOverride: selectedClass?.bookingFlowConfig,
+        locationId: selectedLocation?.id,
+        locationName: selectedLocation?.name,
+      }).enabledModes.includes("intro")
+  )
   const scheduleDateOptions = visibleDates
   const bookingFlowSettings = studioData.bookingFlowConfig?.normal
   const publicViewToggleEnabled = bookingFlowSettings?.publicViewToggleEnabled !== false
@@ -3395,17 +3409,31 @@ export default function BookingPage() {
               </Card>
             ) : null}
 
+            {introOfferUnavailable ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                The intro offer is not available because this account already has a booking. Choose a class pack, or book a single class directly.
+              </div>
+            ) : null}
+
             {isCreditCheckout && giftConfig?.enabled && (giftConfig.allowSingleCredits || giftConfig.allowClassPacks) ? (
               <GiftCreditRecipientPanel
                 purchaseFor={purchaseFor}
                 onPurchaseForChange={(next) => {
                   setPurchaseFor(next)
                   if (next === "gift") {
-                    const singleAllowed = giftConfig.allowSingleCredits
-                    const packAllowed = giftConfig.allowClassPacks
-                    if ((bookingType === "single" && !singleAllowed) || (bookingType === "pack" && !packAllowed) || (bookingType !== "single" && bookingType !== "pack")) {
-                      setBookingType(singleAllowed ? "single" : "pack")
-                      setSelectedOfferId(null)
+                    if (!giftEnabledModes.includes(bookingType)) {
+                      const fallbackMode = giftEnabledModes[0]
+                      const fallbackOffer = fallbackMode
+                        ? resolveBookingFlowOffer(
+                            checkoutBookingFlow,
+                            fallbackMode,
+                            null
+                          )
+                        : null
+                      if (fallbackMode && fallbackOffer) {
+                        setBookingType(fallbackMode)
+                        setSelectedOfferId(fallbackOffer.id)
+                      }
                     }
                     setAutoRenew(false)
                   }
@@ -3738,8 +3766,25 @@ export default function BookingPage() {
                             <p className="mt-1 text-sm text-gray-500">
                               {isGiftPurchase
                                 ? "The recipient will receive a secure claim link after your payment succeeds."
-                                : "We will only prepare the secure payment after you confirm this booking summary."}
+                                : isCreditCheckout
+                                  ? "Confirm the exact credit quantity and price before secure payment is prepared."
+                                  : "We will only prepare the secure payment after you confirm this booking summary."}
                             </p>
+                            {isCreditCheckout ? (
+                              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                                <input
+                                  type="checkbox"
+                                  className="mt-0.5 h-4 w-4"
+                                  checked={creditPurchaseSummaryConfirmed}
+                                  onChange={(event) =>
+                                    setCreditPurchaseSummaryConfirmed(event.target.checked)
+                                  }
+                                />
+                                <span className="text-sm font-medium text-gray-900">
+                                  I confirm I am buying {creditPurchaseCreditCount} credit{creditPurchaseCreditCount === 1 ? "" : "s"} for {formatPrice(discountedTotalPrice)}. No class is being booked now.
+                                </span>
+                              </label>
+                            ) : null}
                           </div>
                           <Button
                             type="button"
@@ -3747,6 +3792,7 @@ export default function BookingPage() {
                             style={primaryButtonStyle}
                             onClick={() => setPaymentIntentRequested(true)}
                             disabled={
+                              (isCreditCheckout && !creditPurchaseSummaryConfirmed) ||
                               (isGiftPurchase && !giftRecipientComplete) ||
                               ((bookingType === "recurring" ||
                                 (bookingType === "pack" && autoRenew)) &&
@@ -3755,6 +3801,11 @@ export default function BookingPage() {
                           >
                             Confirm and continue to payment
                           </Button>
+                          {isCreditCheckout && !creditPurchaseSummaryConfirmed ? (
+                            <p className="text-center text-xs text-amber-700">
+                              Confirm the exact credit quantity and total to continue.
+                            </p>
+                          ) : null}
                           {isGiftPurchase && !giftRecipientComplete ? <p className="text-center text-xs text-amber-700">Add the recipient&apos;s name and valid email to continue.</p> : null}
                           {(bookingType === "recurring" ||
                             (bookingType === "pack" && autoRenew)) &&

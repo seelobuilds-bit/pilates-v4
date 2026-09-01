@@ -256,7 +256,7 @@ for (const pagePath of [
   assert.match(page, /body: JSON\.stringify\(\{ checkoutId: providerCheckoutId \}\)/)
   assert.match(page, /\["CREDIT_PURCHASE", "GIFT_CREDIT_PURCHASE"\]/)
   assert.match(page, /if \(data\.checkout\)/)
-  assert.match(page, /mode !== "recurring"/)
+  assert.match(page, /resolveStandaloneCreditPurchaseFlow/)
   assert.match(
     page,
     /Purchase a single credit or class pack to use later\./,
