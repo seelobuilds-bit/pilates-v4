@@ -164,6 +164,14 @@ function run() {
   assert.match(nativeBookingsStore, /confirmCreditPaymentSheet/)
   assert.match(nativeBookingsStore, /confirmCreditProviderCheckout/)
   assert.match(nativeBookingsStore, /nativeStripePaymentSheetForCreditPurchase/)
+  assert.match(
+    nativeBookingsStore,
+    /let recurringPaymentRequested =[\s\S]*bookingOption\?\.recurring == true \|\| autoRenew/,
+  )
+  assert.match(
+    nativeBookingsStore,
+    /let recurringPaymentRequested = offer\.option\.recurring \|\| autoRenew/,
+  )
 
   const nativeBookingModels = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeScheduleModels.swift")
   assert.match(nativeBookingModels, /bookingActionDescription: String\?/)
@@ -189,6 +197,9 @@ function run() {
   assert.match(nativeBookingsScreen, /NativeBookingOptionsSheet/)
   assert.match(nativeBookingsScreen, /NativeCreditPurchaseSheet/)
   assert.match(nativeBookingsScreen, /No class is booked now/)
+  assert.match(nativeBookingsScreen, /Future payments are included/)
+  assert.match(nativeBookingsScreen, /By continuing, you confirm:/)
+  assert.doesNotMatch(nativeBookingsScreen, /I accept recurring payment authorisation/)
   assert.doesNotMatch(nativeBookingsScreen, /Choose the first class you want to book/)
   assert.match(nativeBookingsScreen, /Save this card for faster booking/)
 

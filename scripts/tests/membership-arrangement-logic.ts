@@ -372,7 +372,13 @@ const customerPage = readFileSync(
   join(process.cwd(), "src/app/membership/arrangement/[token]/membership-arrangement-client.tsx"),
   "utf8"
 )
-assert.match(customerPage, /const \[accepted, setAccepted\] = useState\(true\)/)
+assert.match(customerPage, /Future payments are included/)
+assert.match(customerPage, /By continuing, you confirm:/)
+assert.match(
+  customerPage,
+  /recurringConsent:[\s\S]*accepted: true,[\s\S]*PROVIDER_RECURRING_CONSENT_VERSION/
+)
+assert.doesNotMatch(customerPage, /setAccepted/)
 assert.match(customerPage, /const \[saveForNextTime, setSaveForNextTime\] = useState\(true\)/)
 assert.match(customerPage, /This payment covers the membership period that began on/)
 assert.match(customerPage, /Paying today does not move the next payment date/)

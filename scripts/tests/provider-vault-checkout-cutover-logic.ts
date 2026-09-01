@@ -301,6 +301,9 @@ for (const source of [accountPage, coursePage]) {
   assert.match(source, /https:/)
 }
 assert.match(accountPage, /PROVIDER_RECURRING_CONSENT_TEXT/)
+assert.match(accountPage, /Future payments are included/)
+assert.match(accountPage, /Authorise and Continue Securely/)
+assert.doesNotMatch(accountPage, /const \[recurringConsentAccepted,/)
 assert.match(accountPage, /vault\/checkout\/confirm/)
 assert.match(
   accountPage,

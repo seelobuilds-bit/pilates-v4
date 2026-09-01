@@ -618,6 +618,9 @@ public final class ClientBookingsStore: ObservableObject {
         pendingWebCheckoutURL = nil
         do {
             let paymentAttemptID = attemptStore.attemptID(for: classSessionId)
+            let recurringPaymentRequested =
+                !useCredit &&
+                (bookingOption?.recurring == true || autoRenew)
             let response = try await client.bookClass(
                 baseURL: baseURL,
                 bearerToken: token,
@@ -632,7 +635,8 @@ public final class ClientBookingsStore: ObservableObject {
                 autoRenew: !useCredit && autoRenew,
                 savePaymentMethod: !useCredit && savePaymentMethod,
                 recurringConsentAccepted:
-                    !useCredit && recurringConsentAccepted,
+                    recurringPaymentRequested ||
+                    (!useCredit && recurringConsentAccepted),
                 nativeReturnUrl: Self.nativeStripeReturnURL()
             )
             if response.requiresWebCheckout == true {
@@ -723,6 +727,7 @@ public final class ClientBookingsStore: ObservableObject {
             let attemptKey = "credit-purchase:\(offer.id)"
             let purchaseAttemptID = attemptStore.attemptID(for: attemptKey)
             let returnURL = Self.nativeStripeReturnURL()
+            let recurringPaymentRequested = offer.option.recurring || autoRenew
             let response = try await client.purchaseCredits(
                 baseURL: baseURL,
                 bearerToken: token,
@@ -733,7 +738,8 @@ public final class ClientBookingsStore: ObservableObject {
                 purchaseAttemptId: purchaseAttemptID,
                 autoRenew: autoRenew,
                 savePaymentMethod: savePaymentMethod,
-                recurringConsentAccepted: recurringConsentAccepted,
+                recurringConsentAccepted:
+                    recurringPaymentRequested || recurringConsentAccepted,
                 nativeReturnUrl: returnURL
             )
 

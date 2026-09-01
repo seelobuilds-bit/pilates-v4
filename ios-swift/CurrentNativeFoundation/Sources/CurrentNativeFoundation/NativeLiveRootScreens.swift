@@ -284,7 +284,6 @@ public struct NativeBookingOptionsSheet: View {
     @State private var expandedCategory: String?
     @State private var autoRenew = false
     @State private var savePaymentMethod: Bool
-    @State private var recurringConsentAccepted = false
 
     public init(
         card: NativeBookingCard,
@@ -327,8 +326,7 @@ public struct NativeBookingOptionsSheet: View {
     }
 
     private var canConfirm: Bool {
-        selectedOption != nil &&
-        (!recurringPaymentRequested || recurringConsentAccepted)
+        selectedOption != nil
     }
 
     public var body: some View {
@@ -384,9 +382,12 @@ public struct NativeBookingOptionsSheet: View {
 
                     if recurringPaymentRequested {
                         VStack(alignment: .leading, spacing: 8) {
-                            Toggle("I accept recurring payment authorisation", isOn: $recurringConsentAccepted)
-                                .font(.subheadline.weight(.semibold))
-                            Text("I authorise this studio to save my payment method and charge it automatically for future membership or auto-renewal payments until I cancel. Cancelling stops future charges and does not reverse a completed billing period.")
+                            Label(
+                                "Future payments are included",
+                                systemImage: "arrow.trianglehead.2.clockwise.rotate.90"
+                            )
+                            .font(.subheadline.weight(.semibold))
+                            Text("By continuing, you confirm: I authorise this studio to save my payment method and charge it automatically for future membership or auto-renewal payments until I cancel. I understand that cancelling stops future charges and does not reverse a completed billing period.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -429,13 +430,13 @@ public struct NativeBookingOptionsSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Continue") {
+                    Button(recurringPaymentRequested ? "Authorise" : "Continue") {
                         guard let selectedOption else { return }
                         onConfirm(
                             selectedOption,
                             selectedOption.autoRenewAvailable && autoRenew,
                             !recurringPaymentRequested && savePaymentMethod,
-                            recurringPaymentRequested && recurringConsentAccepted
+                            recurringPaymentRequested
                         )
                         dismiss()
                     }
@@ -478,7 +479,6 @@ public struct NativeBookingOptionsSheet: View {
         selectedOptionID = option.id
         autoRenew = false
         savePaymentMethod = option.customerSavedMethodAvailable == true
-        recurringConsentAccepted = false
     }
 
     private func categoryCard(
@@ -627,7 +627,6 @@ private struct NativeCreditPurchaseSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var autoRenew = false
     @State private var savePaymentMethod: Bool
-    @State private var recurringConsentAccepted = false
 
     init(
         offer: NativeBookingOffer,
@@ -689,7 +688,6 @@ private struct NativeCreditPurchaseSheet: View {
                         Toggle("Automatically refill this pack", isOn: $autoRenew)
                             .font(.subheadline.weight(.semibold))
                             .onChange(of: autoRenew) { _, _ in
-                                recurringConsentAccepted = false
                                 savePaymentMethod =
                                     !autoRenew &&
                                     offer.option.customerSavedMethodAvailable == true
@@ -698,9 +696,12 @@ private struct NativeCreditPurchaseSheet: View {
 
                     if recurringPaymentRequested {
                         VStack(alignment: .leading, spacing: 8) {
-                            Toggle("I accept recurring payment authorisation", isOn: $recurringConsentAccepted)
-                                .font(.subheadline.weight(.semibold))
-                            Text("I authorise this studio to save my payment method and charge it automatically for future membership or auto-renewal payments until I cancel. Cancelling stops future charges and does not reverse a completed billing period.")
+                            Label(
+                                "Future payments are included",
+                                systemImage: "arrow.trianglehead.2.clockwise.rotate.90"
+                            )
+                            .font(.subheadline.weight(.semibold))
+                            Text("By continuing, you confirm: I authorise this studio to save my payment method and charge it automatically for future membership or auto-renewal payments until I cancel. I understand that cancelling stops future charges and does not reverse a completed billing period.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -743,15 +744,14 @@ private struct NativeCreditPurchaseSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Continue") {
+                    Button(recurringPaymentRequested ? "Authorise" : "Continue") {
                         onConfirm(
                             offer.option.autoRenewAvailable && autoRenew,
                             !recurringPaymentRequested && savePaymentMethod,
-                            recurringPaymentRequested && recurringConsentAccepted
+                            recurringPaymentRequested
                         )
                         dismiss()
                     }
-                    .disabled(recurringPaymentRequested && !recurringConsentAccepted)
                 }
             }
         }

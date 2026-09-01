@@ -82,8 +82,8 @@ assert.match(
 )
 assert.match(
   recurringCheckout,
-  /presentationPreference === "EMBEDDED_WEB"[\s\S]*embeddedCheckoutCanSavePaymentMethod/,
-  "recurring setup must judge the embedded card field rather than the provider's hosted checkout"
+  /presentationPreference !== "HOSTED_REDIRECT"[\s\S]*embeddedCheckoutCanSavePaymentMethod/,
+  "recurring setup must judge embedded web and native card fields rather than the provider's hosted checkout"
 )
 assert.match(createRoute, /checkoutCanSavePaymentMethod/)
 assert.match(createRoute, /paymentAttemptId/)

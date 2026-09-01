@@ -867,7 +867,6 @@ export default function BookingPage() {
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null)
   const [packSize, setPackSize] = useState(5)
   const [autoRenew, setAutoRenew] = useState(false)
-  const [recurringConsentAccepted, setRecurringConsentAccepted] = useState(false)
   const [customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted] = useState(true)
   const [useCredit, setUseCredit] = useState(false)
   const [seatQuantity, setSeatQuantity] = useState(1)
@@ -1967,7 +1966,7 @@ export default function BookingPage() {
                     bookingType === "recurring" ||
                     (bookingType === "pack" && autoRenew)
                       ? {
-                          accepted: recurringConsentAccepted,
+                          accepted: true,
                           version: PROVIDER_RECURRING_CONSENT_VERSION,
                         }
                       : undefined,
@@ -2004,7 +2003,7 @@ export default function BookingPage() {
                     bookingType === "recurring" ||
                     (bookingType === "pack" && autoRenew)
                       ? {
-                          accepted: recurringConsentAccepted,
+                          accepted: true,
                           version: PROVIDER_RECURRING_CONSENT_VERSION,
                         }
                       : undefined,
@@ -2107,7 +2106,6 @@ export default function BookingPage() {
     selectedDisplayCurrency,
     packSize,
     autoRenew,
-    recurringConsentAccepted,
     customerSavedMethodConsentAccepted,
     purchaseFor,
     giftRecipient,
@@ -2137,7 +2135,6 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
-    setRecurringConsentAccepted(false)
     setCustomerSavedMethodConsentAccepted(true)
     setAppliedPromotion(null)
     setPromotionError(null)
@@ -3422,8 +3419,6 @@ export default function BookingPage() {
               selectedPackOffer={selectedPackOffer}
               autoRenew={autoRenew}
               onAutoRenewChange={setAutoRenew}
-              recurringConsentAccepted={recurringConsentAccepted}
-              onRecurringConsentChange={setRecurringConsentAccepted}
               className={isMultiClassCheckout ? `${bookedClassCount} ${selectedClass?.name || "classes"}` : selectedClass?.name}
               locationName={selectedLocation?.name}
               dateTimeLabel={isCreditCheckout ? "Use" : isMultiClassCheckout ? "Selected" : bookingType === "pack" || bookingType === "intro" ? "First Class" : "Date & Time"}
@@ -3724,23 +3719,14 @@ export default function BookingPage() {
                             className="w-full h-12 text-base"
                             style={primaryButtonStyle}
                             onClick={() => setPaymentIntentRequested(true)}
-                            disabled={
-                              (isGiftPurchase && !giftRecipientComplete) ||
-                              ((bookingType === "recurring" ||
-                                (bookingType === "pack" && autoRenew)) &&
-                                !recurringConsentAccepted)
-                            }
+                            disabled={isGiftPurchase && !giftRecipientComplete}
                           >
-                            Confirm and continue to payment
+                            {bookingType === "recurring" ||
+                            (bookingType === "pack" && autoRenew)
+                              ? "Authorise and continue to payment"
+                              : "Confirm and continue to payment"}
                           </Button>
                           {isGiftPurchase && !giftRecipientComplete ? <p className="text-center text-xs text-amber-700">Add the recipient&apos;s name and valid email to continue.</p> : null}
-                          {(bookingType === "recurring" ||
-                            (bookingType === "pack" && autoRenew)) &&
-                          !recurringConsentAccepted ? (
-                            <p className="text-center text-xs text-amber-700">
-                              Accept the recurring payment authorisation to continue.
-                            </p>
-                          ) : null}
                         </div>
                       ) : creatingPaymentIntent ? (
                         <div className="text-center py-8">
