@@ -144,16 +144,36 @@ assert.match(
   "booking embed should authenticate credit PaymentIntent creation",
 )
 
+// The two customer credit-purchase endpoints accept either the browser client
+// token or a strictly scoped native client token through a shared helper. The
+// helper itself must still fall back to the browser token check.
+const creditPurchaseClientAuth = readSource("src/lib/credit-purchase-client-auth.ts")
+assert.match(
+  creditPurchaseClientAuth,
+  /verifyClientTokenFromRequest\(request, expected\.studioSubdomain\)/,
+  "credit purchase client auth helper should verify the browser client token",
+)
+assert.match(
+  creditPurchaseClientAuth,
+  /decoded\.actorType !== "CLIENT"[\s\S]*decoded\.studioId !== expected\.studioId/,
+  "credit purchase client auth helper should reject non-client or cross-studio native tokens",
+)
+
 for (const relativePath of [
   "src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts",
   "src/app/api/booking/[subdomain]/confirm-credit-purchase/route.ts",
-  "src/app/api/booking/[subdomain]/charge-saved-card/route.ts",
 ]) {
   assert.match(
     readSource(relativePath),
-    /verifyClientTokenFromRequest\(request, subdomain\)/,
+    /resolveCreditPurchaseClientIdentity\(request, \{/,
     `${relativePath} should continue to require an authenticated client`,
   )
 }
+
+assert.match(
+  readSource("src/app/api/booking/[subdomain]/charge-saved-card/route.ts"),
+  /verifyClientTokenFromRequest\(request, subdomain\)/,
+  "src/app/api/booking/[subdomain]/charge-saved-card/route.ts should continue to require an authenticated client",
+)
 
 console.log("Booking credit authentication regression logic passed.")
