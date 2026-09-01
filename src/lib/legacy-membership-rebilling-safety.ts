@@ -114,7 +114,7 @@ export function readExactLegacyMembershipRetryLineage(input: {
     return null
   }
 
-  const nextAttemptNumber = (failedAttempts + 1) as 2 | 3 | 4
+  const nextAttemptNumber = (failedAttempts + 1) as 2 | 3
   const expectedRetryAt = membershipRetryScheduledAt(
     firstFailedAt,
     nextAttemptNumber
@@ -248,7 +248,7 @@ export function assessLegacyMembershipRebillingSafety(input: {
       windowHours: MEMBERSHIP_RETRY_WINDOW_HOURS,
       billingKind: "RETRY",
       intervalStart: retryLineage.intervalStart,
-      attemptNumber: (retryLineage.failedAttempts + 1) as 2 | 3 | 4,
+      attemptNumber: (retryLineage.failedAttempts + 1) as 2 | 3,
       retryLineage,
     })
   }

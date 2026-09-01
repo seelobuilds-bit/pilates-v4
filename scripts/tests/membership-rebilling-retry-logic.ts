@@ -21,8 +21,8 @@ const bookPage = readFileSync(join(root, "src/app/(booking)/[subdomain]/book/pag
 const embedPage = readFileSync(join(root, "src/app/(booking)/[subdomain]/embed/page.tsx"), "utf8")
 const cronInventory = readFileSync(join(root, "docs/operational-cron-inventory.md"), "utf8")
 
-assert.match(source, /const MEMBERSHIP_REBILL_MAX_RETRIES = MEMBERSHIP_BILLING_MAX_RETRIES/, "membership rebilling should use the shared three-retry policy")
-assert.match(source, /retryOffsetsDays: \[3, 5, 7\]/, "membership retries should run only on days 3, 5, and 7")
+assert.match(source, /const MEMBERSHIP_REBILL_MAX_RETRIES = MEMBERSHIP_BILLING_MAX_RETRIES/, "membership rebilling should use the shared two-retry policy")
+assert.match(source, /retryOffsetsDays: \[3, 5\]/, "membership retries should run only on days 3 and 5")
 assert.match(source, /status: "pending_payment"/, "failed renewals should move to pending_payment")
 assert.match(source, /status: "pending_payment"[\s\S]*resolveMembershipRetrySweep/, "pending_payment plans should be considered by the fixed-window retry sweep")
 assert.doesNotMatch(source, /failedBillingAt: \{ lte: now \}/, "imported pending-payment plans without exact retry metadata must never be charged from a fallback date")
@@ -53,7 +53,7 @@ assert.match(
   /amountMinor > rebillingSafety\.maxAmountMinor[\s\S]*stopMembershipForConfigurationReview/,
   "unexpectedly large renewals should stop for review before a provider call"
 )
-assert.match(source, /attemptNumber > MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS/, "no scheduler path should exceed four total attempts")
+assert.match(source, /attemptNumber > MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS/, "no scheduler path should exceed three total attempts")
 assert.match(source, /membership_rebill_\$\{plan\.id\}_\$\{intervalStart\.getTime\(\)\}_attempt_\$\{attemptNumber\}/, "each retry should create a distinct payment attempt row")
 assert.match(source, /idempotencyKey: stripeIdempotencyKey/, "Stripe attempts should be idempotent per membership interval and attempt")
 assert.match(source, /clientBookingPlanId_billingPeriodStart_attemptNumber/, "a database unique key should claim each billing-period attempt once")
@@ -534,6 +534,6 @@ assert.ok(
 
 assert.match(bookPage, /still fails after retries/, "booking page should explain future reservations are released after retries")
 assert.match(embedPage, /still fails after retries/, "embed booking page should explain future reservations are released after retries")
-assert.match(cronInventory, /days 3, 5, and 7/, "cron inventory should document the retry policy")
+assert.match(cronInventory, /days 3 and 5/, "cron inventory should document the retry policy")
 
 console.log("Membership rebilling retry logic passed")

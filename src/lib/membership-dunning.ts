@@ -1,14 +1,13 @@
-export const MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS = 4
-export const MEMBERSHIP_BILLING_MAX_RETRIES = 3
+export const MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS = 3
+export const MEMBERSHIP_BILLING_MAX_RETRIES = 2
 export const MEMBERSHIP_RETRY_WINDOW_HOURS = 24
 
 export const MEMBERSHIP_RETRY_OFFSETS_DAYS = {
   2: 3,
   3: 5,
-  4: 7,
 } as const
 
-export type MembershipBillingAttemptNumber = 1 | 2 | 3 | 4
+export type MembershipBillingAttemptNumber = 1 | 2 | 3
 export type MembershipFailureBucket = "BLOCKED" | "PERMANENT" | "SOFT"
 export type MembershipRetryDecision =
   | "MANUAL_REVIEW_REQUIRED"
@@ -172,20 +171,30 @@ export function classifyMembershipPaymentFailure(input: {
     }
   }
 
-  const unrecognizedCode = Boolean(providerCode && !SOFT_DECLINE_CODES.has(providerCode))
-  if (unrecognizedCode) {
-    input.warn?.("Unrecognized membership payment decline code; defaulting to a limited soft retry.", {
+  const recognizedSoftCode = Boolean(
+    providerCode && SOFT_DECLINE_CODES.has(providerCode)
+  )
+  if (!recognizedSoftCode) {
+    input.warn?.("Unrecognized or missing membership decline code; stopping automatic retries for manual review.", {
       declineCode,
       errorCode,
       outcomeType,
     })
+    return {
+      bucket: "BLOCKED",
+      declineCode,
+      errorCode,
+      outcomeType,
+      unrecognizedCode: true,
+      decision: "MANUAL_REVIEW_REQUIRED",
+    }
   }
   return {
     bucket: "SOFT",
     declineCode,
     errorCode,
     outcomeType,
-    unrecognizedCode,
+    unrecognizedCode: false,
     decision: "RETRY_SCHEDULED",
   }
 }
@@ -196,14 +205,14 @@ function addUtcDays(value: Date, days: number) {
 
 export function membershipRetryScheduledAt(
   originalFailureAt: Date,
-  attemptNumber: 2 | 3 | 4
+  attemptNumber: 2 | 3
 ) {
   return addUtcDays(originalFailureAt, MEMBERSHIP_RETRY_OFFSETS_DAYS[attemptNumber])
 }
 
 export function membershipRetryWindow(input: {
   originalFailureAt: Date
-  attemptNumber: 2 | 3 | 4
+  attemptNumber: 2 | 3
 }) {
   const opensAt = membershipRetryScheduledAt(input.originalFailureAt, input.attemptNumber)
   return {
@@ -243,19 +252,19 @@ export function resolveMembershipBillingPeriodEnd(input: {
 export type MembershipRetrySweep =
   | {
       kind: "WAIT"
-      attemptNumber: 2 | 3 | 4
+      attemptNumber: 2 | 3
       scheduledAt: Date
-      skippedAttemptNumbers: Array<2 | 3 | 4>
+      skippedAttemptNumbers: Array<2 | 3>
     }
   | {
       kind: "DUE"
-      attemptNumber: 2 | 3 | 4
+      attemptNumber: 2 | 3
       scheduledAt: Date
-      skippedAttemptNumbers: Array<2 | 3 | 4>
+      skippedAttemptNumbers: Array<2 | 3>
     }
   | {
       kind: "EXHAUSTED"
-      skippedAttemptNumbers: Array<2 | 3 | 4>
+      skippedAttemptNumbers: Array<2 | 3>
     }
 
 export function resolveMembershipRetrySweep(input: {
@@ -264,9 +273,9 @@ export function resolveMembershipRetrySweep(input: {
   now: Date
 }): MembershipRetrySweep {
   const completed = new Set(input.completedAttemptNumbers)
-  const skippedAttemptNumbers: Array<2 | 3 | 4> = []
+  const skippedAttemptNumbers: Array<2 | 3> = []
 
-  for (const attemptNumber of [2, 3, 4] as const) {
+  for (const attemptNumber of [2, 3] as const) {
     if (completed.has(attemptNumber)) continue
     const window = membershipRetryWindow({
       originalFailureAt: input.originalFailureAt,
@@ -311,7 +320,7 @@ export function decideMembershipFailureAction(input: {
       nextRetryAt: null,
     }
   }
-  const nextAttemptNumber = (input.attemptNumber + 1) as 2 | 3 | 4
+  const nextAttemptNumber = (input.attemptNumber + 1) as 2 | 3
   return {
     decision: "RETRY_SCHEDULED" as const,
     nextRetryAt: membershipRetryScheduledAt(input.originalFailureAt, nextAttemptNumber),

@@ -267,7 +267,7 @@ export function planProviderNeutralMembershipFailure(input: {
     nextAttemptNumber:
       action.nextRetryAt === null
         ? null
-        : ((input.attemptNumber + 1) as 2 | 3 | 4),
+        : ((input.attemptNumber + 1) as 2 | 3),
   }
 }
 
