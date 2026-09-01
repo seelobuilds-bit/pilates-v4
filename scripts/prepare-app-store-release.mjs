@@ -184,14 +184,23 @@ async function ensureAppInfo() {
   const localizations = await request(`/v1/appInfos/${encodeURIComponent(appInfo.id)}/appInfoLocalizations?limit=50`)
   const localization = localizations.data?.find((item) => item.attributes?.locale === metadata.locale)
   if (localization) {
-    if (apply) {
+    const changedAttributes = Object.fromEntries(
+      Object.entries(metadata.appInfo).filter(
+        ([key, value]) => localization.attributes?.[key] !== value,
+      ),
+    )
+    if (Object.keys(changedAttributes).length === 0) {
+      console.log(`PASS ${metadata.locale} app information is already current`)
+    } else if (apply) {
       await request(`/v1/appInfoLocalizations/${encodeURIComponent(localization.id)}`, {
         method: "PATCH",
-        body: updateRequest("appInfoLocalizations", localization.id, metadata.appInfo),
+        body: updateRequest("appInfoLocalizations", localization.id, changedAttributes),
       })
       console.log(`UPDATED ${metadata.locale} app information`)
     } else {
-      console.log(`WOULD_UPDATE ${metadata.locale} app information`)
+      console.log(
+        `WOULD_UPDATE ${metadata.locale} app information: ${Object.keys(changedAttributes).join(", ")}`,
+      )
     }
   } else if (apply) {
     await request("/v1/appInfoLocalizations", {
@@ -209,7 +218,12 @@ async function ensureAppInfo() {
     console.log(`WOULD_CREATE ${metadata.locale} app information`)
   }
 
-  if (apply) {
+  const primaryCategory = await request(
+    `/v1/appInfos/${encodeURIComponent(appInfo.id)}/relationships/primaryCategory`,
+  )
+  if (primaryCategory?.data?.id === metadata.primaryCategory) {
+    console.log(`PASS primary category is already current: ${metadata.primaryCategory}`)
+  } else if (apply) {
     await request(`/v1/appInfos/${encodeURIComponent(appInfo.id)}`, {
       method: "PATCH",
       body: updateRequest("appInfos", appInfo.id, null, {
@@ -252,6 +266,13 @@ async function ensureCurrentAgeRating(appInfo) {
   if (!refreshAgeRating) return
   const declaration = await request(`/v1/appInfos/${encodeURIComponent(appInfo.id)}/ageRatingDeclaration`)
   if (!declaration?.data) throw new Error(`Could not resolve the ${studioKey} age-rating declaration`)
+  if (
+    declaration.data.attributes?.socialMedia === false &&
+    declaration.data.attributes?.socialMediaAgeRestricted === false
+  ) {
+    console.log("PASS current social-media age-rating answers are already set")
+    return
+  }
   if (!apply) {
     console.log("WOULD_SET current social-media age-rating answers: no social media; no under-13 social-media mode")
     return
