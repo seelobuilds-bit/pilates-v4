@@ -511,13 +511,13 @@ async function main() {
     "utf8"
   )
   for (const source of [bookingSource, embedSource]) {
+    assert.doesNotMatch(source, /customerSavedMethodConsentAccepted/)
     assert.match(
       source,
-      /customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted\] = useState\(true\)/
+      /customerSavedMethodConsent:[\s\S]{0,350}accepted: true,[\s\S]{0,150}PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION/
     )
-    assert.match(source, /setCustomerSavedMethodConsentAccepted\(true\)/)
     assert.match(source, /checkoutIntent === "credits"/)
-    assert.match(source, /locked=\{paymentIntentRequested\}/)
+    assert.match(source, /Save card and continue to payment/)
   }
   const storeSource = readFileSync(
     "src/app/(booking)/[subdomain]/store/cart/page.tsx",
@@ -528,12 +528,16 @@ async function main() {
     "utf8"
   )
   for (const source of [storeSource, vaultSource]) {
-    assert.match(
-      source,
-      /customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted\] = useState\(true\)/
-    )
+    assert.doesNotMatch(source, /customerSavedMethodConsentAccepted/)
     assert.match(source, /CustomerSavedMethodConsent/)
   }
+  const consentComponent = readFileSync(
+    "src/components/payments/customer-saved-method-consent.tsx",
+    "utf8"
+  )
+  assert.match(consentComponent, /Card saved for faster checkout/)
+  assert.match(consentComponent, /By continuing, you confirm:/)
+  assert.doesNotMatch(consentComponent, /Switch/)
   const preparationSource = readFileSync(
     "src/lib/payments/provider-customer-saved-method.ts",
     "utf8"

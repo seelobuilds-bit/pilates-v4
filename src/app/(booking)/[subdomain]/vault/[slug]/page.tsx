@@ -109,7 +109,6 @@ export default function CourseDetailPage({
   const [providerCheckout, setProviderCheckout] = useState<ProviderCheckoutEnvelope | null>(null)
   const [clientSignedIn, setClientSignedIn] = useState(false)
   const [customerSavedMethodAvailable, setCustomerSavedMethodAvailable] = useState(false)
-  const [customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted] = useState(true)
   const confirmingCheckoutRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -283,8 +282,7 @@ export default function CourseDetailPage({
               checkoutPresentation: "EMBEDDED_WEB",
               customerSavedMethodConsent:
                 clientSignedIn &&
-                customerSavedMethodAvailable &&
-                customerSavedMethodConsentAccepted
+                customerSavedMethodAvailable
                   ? {
                       accepted: true,
                       version:
@@ -399,9 +397,6 @@ export default function CourseDetailPage({
             {clientSignedIn && customerSavedMethodAvailable ? (
               <div className="mb-4">
                 <CustomerSavedMethodConsent
-                  checked={customerSavedMethodConsentAccepted}
-                  onCheckedChange={setCustomerSavedMethodConsentAccepted}
-                  locked
                 />
               </div>
             ) : null}
@@ -550,8 +545,6 @@ export default function CourseDetailPage({
                       clientSignedIn &&
                       customerSavedMethodAvailable ? (
                         <CustomerSavedMethodConsent
-                          checked={customerSavedMethodConsentAccepted}
-                          onCheckedChange={setCustomerSavedMethodConsentAccepted}
                         />
                       ) : null}
                       
@@ -750,8 +743,6 @@ export default function CourseDetailPage({
                     customerSavedMethodAvailable ? (
                       <div className="mx-auto mb-4 max-w-xl text-left">
                         <CustomerSavedMethodConsent
-                          checked={customerSavedMethodConsentAccepted}
-                          onCheckedChange={setCustomerSavedMethodConsentAccepted}
                         />
                       </div>
                     ) : null}
@@ -821,7 +812,6 @@ export default function CourseDetailPage({
     </div>
   )
 }
-
 
 
 

@@ -621,6 +621,10 @@ public final class ClientBookingsStore: ObservableObject {
             let recurringPaymentRequested =
                 !useCredit &&
                 (bookingOption?.recurring == true || autoRenew)
+            let customerSavedMethodRequested =
+                !useCredit &&
+                !recurringPaymentRequested &&
+                (bookingOption?.customerSavedMethodAvailable == true || savePaymentMethod)
             let response = try await client.bookClass(
                 baseURL: baseURL,
                 bearerToken: token,
@@ -633,7 +637,7 @@ public final class ClientBookingsStore: ObservableObject {
                 offerId: useCredit ? nil : bookingOption?.offerId,
                 packSize: useCredit ? nil : bookingOption?.credits,
                 autoRenew: !useCredit && autoRenew,
-                savePaymentMethod: !useCredit && savePaymentMethod,
+                savePaymentMethod: customerSavedMethodRequested,
                 recurringConsentAccepted:
                     recurringPaymentRequested ||
                     (!useCredit && recurringConsentAccepted),
@@ -728,6 +732,9 @@ public final class ClientBookingsStore: ObservableObject {
             let purchaseAttemptID = attemptStore.attemptID(for: attemptKey)
             let returnURL = Self.nativeStripeReturnURL()
             let recurringPaymentRequested = offer.option.recurring || autoRenew
+            let customerSavedMethodRequested =
+                !recurringPaymentRequested &&
+                (offer.option.customerSavedMethodAvailable == true || savePaymentMethod)
             let response = try await client.purchaseCredits(
                 baseURL: baseURL,
                 bearerToken: token,
@@ -737,7 +744,7 @@ public final class ClientBookingsStore: ObservableObject {
                 option: offer.option,
                 purchaseAttemptId: purchaseAttemptID,
                 autoRenew: autoRenew,
-                savePaymentMethod: savePaymentMethod,
+                savePaymentMethod: customerSavedMethodRequested,
                 recurringConsentAccepted:
                     recurringPaymentRequested || recurringConsentAccepted,
                 nativeReturnUrl: returnURL

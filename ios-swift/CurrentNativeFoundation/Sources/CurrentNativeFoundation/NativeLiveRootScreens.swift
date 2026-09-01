@@ -283,7 +283,6 @@ public struct NativeBookingOptionsSheet: View {
     @State private var selectedOptionID: String
     @State private var expandedCategory: String?
     @State private var autoRenew = false
-    @State private var savePaymentMethod: Bool
 
     public init(
         card: NativeBookingCard,
@@ -310,9 +309,6 @@ public struct NativeBookingOptionsSheet: View {
                     ? selected.bookingType
                     : nil
             }
-        )
-        _savePaymentMethod = State(
-            initialValue: initial?.customerSavedMethodAvailable == true
         )
     }
 
@@ -395,9 +391,12 @@ public struct NativeBookingOptionsSheet: View {
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
                     } else if selectedOption?.customerSavedMethodAvailable == true {
                         VStack(alignment: .leading, spacing: 8) {
-                            Toggle("Save this card for faster booking", isOn: $savePaymentMethod)
+                            Label(
+                                "Card saved for faster checkout",
+                                systemImage: "creditcard.and.123"
+                            )
                                 .font(.subheadline.weight(.semibold))
-                            Text("You will still choose and confirm the saved card at checkout. This does not authorise automatic membership or unattended charges.")
+                            Text("By continuing, you confirm: Save this payment method with this studio for faster future purchases. You will still choose and confirm it at checkout, and this does not authorise automatic membership or other unattended charges.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -435,7 +434,8 @@ public struct NativeBookingOptionsSheet: View {
                         onConfirm(
                             selectedOption,
                             selectedOption.autoRenewAvailable && autoRenew,
-                            !recurringPaymentRequested && savePaymentMethod,
+                            !recurringPaymentRequested &&
+                                selectedOption.customerSavedMethodAvailable == true,
                             recurringPaymentRequested
                         )
                         dismiss()
@@ -478,7 +478,6 @@ public struct NativeBookingOptionsSheet: View {
     private func select(_ option: MobileBookingOption) {
         selectedOptionID = option.id
         autoRenew = false
-        savePaymentMethod = option.customerSavedMethodAvailable == true
     }
 
     private func categoryCard(
@@ -626,7 +625,6 @@ private struct NativeCreditPurchaseSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var autoRenew = false
-    @State private var savePaymentMethod: Bool
 
     init(
         offer: NativeBookingOffer,
@@ -636,9 +634,6 @@ private struct NativeCreditPurchaseSheet: View {
         self.offer = offer
         self.theme = theme
         self.onConfirm = onConfirm
-        _savePaymentMethod = State(
-            initialValue: offer.option.customerSavedMethodAvailable == true
-        )
     }
 
     private var recurringPaymentRequested: Bool {
@@ -687,11 +682,6 @@ private struct NativeCreditPurchaseSheet: View {
                     if offer.option.autoRenewAvailable {
                         Toggle("Automatically refill this pack", isOn: $autoRenew)
                             .font(.subheadline.weight(.semibold))
-                            .onChange(of: autoRenew) { _, _ in
-                                savePaymentMethod =
-                                    !autoRenew &&
-                                    offer.option.customerSavedMethodAvailable == true
-                            }
                     }
 
                     if recurringPaymentRequested {
@@ -709,9 +699,12 @@ private struct NativeCreditPurchaseSheet: View {
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
                     } else if offer.option.customerSavedMethodAvailable == true {
                         VStack(alignment: .leading, spacing: 8) {
-                            Toggle("Save this card for future purchases", isOn: $savePaymentMethod)
+                            Label(
+                                "Card saved for faster checkout",
+                                systemImage: "creditcard.and.123"
+                            )
                                 .font(.subheadline.weight(.semibold))
-                            Text("A saved card is only offered again when you choose to pay. This does not authorise recurring or unattended charges.")
+                            Text("By continuing, you confirm: Save this payment method with this studio for faster future purchases. You will still choose and confirm it at checkout, and this does not authorise automatic membership or other unattended charges.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -747,7 +740,8 @@ private struct NativeCreditPurchaseSheet: View {
                     Button(recurringPaymentRequested ? "Authorise" : "Continue") {
                         onConfirm(
                             offer.option.autoRenewAvailable && autoRenew,
-                            !recurringPaymentRequested && savePaymentMethod,
+                            !recurringPaymentRequested &&
+                                offer.option.customerSavedMethodAvailable == true,
                             recurringPaymentRequested
                         )
                         dismiss()
@@ -2668,7 +2662,7 @@ private struct ClientPaymentMethodsSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color(studioHex: theme.surfaceColorHex))
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        Text("Choose “Save this card” during your next one-off purchase to add one securely.")
+                        Text("Your next supported one-off card purchase saves the card securely for faster checkout.")
                             .font(.caption)
                             .foregroundStyle(Color(studioHex: theme.textMutedHex))
                     } else {

@@ -73,7 +73,6 @@ export default function MembershipArrangementClient({ token }: { token: string }
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
   const [methodStarting, setMethodStarting] = useState(false)
-  const [saveForNextTime, setSaveForNextTime] = useState(true)
   const [error, setError] = useState("")
 
   const reload = useCallback(async () => {
@@ -205,9 +204,9 @@ export default function MembershipArrangementClient({ token }: { token: string }
             recurringConsent: recurring
               ? { accepted: true, version: PROVIDER_RECURRING_CONSENT_VERSION }
               : undefined,
-            savePaymentMethod: recurring ? true : saveForNextTime,
+            savePaymentMethod: true,
             savedMethodConsent:
-              !recurring && saveForNextTime
+              !recurring
                 ? {
                     accepted: true,
                     version: PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
@@ -405,10 +404,10 @@ export default function MembershipArrangementClient({ token }: { token: string }
       </section> : null}
 
       {!recurring && !checkout ? <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <label className="flex cursor-pointer items-start gap-3 text-sm leading-6">
-          <input type="checkbox" checked={saveForNextTime} onChange={(event) => setSaveForNextTime(event.target.checked)} className="mt-1 h-4 w-4 rounded border-stone-300 accent-stone-950" />
-          <span>{PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT}</span>
-        </label>
+        <div className="text-sm leading-6 text-stone-700">
+          <p className="font-semibold text-stone-950">Card saved for faster checkout</p>
+          <p>By continuing, you confirm: {PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT}</p>
+        </div>
       </section> : null}
 
       {arrangement.paymentMethodSetupRequired ? <section className="rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm">
@@ -454,7 +453,7 @@ export default function MembershipArrangementClient({ token }: { token: string }
         <Loader2 className="mr-2 h-5 w-5 animate-spin" />Confirming the payment. Please do not pay again…
       </div> : <Button className="h-13 w-full rounded-2xl text-base" disabled={starting} onClick={() => void start()}>
         {starting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <CreditCard className="mr-2 h-5 w-5" />}
-        Pay {money(arrangement.totalAmountMinor, arrangement.currency)} securely
+        {recurring ? "Authorise and continue" : `Save card and pay ${money(arrangement.totalAmountMinor, arrangement.currency)}`}
       </Button>}
 
       {error ? <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-center text-sm text-red-700">{error}</p> : null}

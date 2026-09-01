@@ -201,7 +201,12 @@ function run() {
   assert.match(nativeBookingsScreen, /By continuing, you confirm:/)
   assert.doesNotMatch(nativeBookingsScreen, /I accept recurring payment authorisation/)
   assert.doesNotMatch(nativeBookingsScreen, /Choose the first class you want to book/)
-  assert.match(nativeBookingsScreen, /Save this card for faster booking/)
+  assert.match(nativeBookingsScreen, /Card saved for faster checkout/)
+  assert.doesNotMatch(nativeBookingsScreen, /Toggle\("Save this card/)
+  assert.match(
+    nativeBookingsStore,
+    /let customerSavedMethodRequested =[\s\S]*customerSavedMethodAvailable == true \|\| savePaymentMethod/,
+  )
 
   const nativeRootScreens = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeRootScreens.swift")
   assert.match(nativeRootScreens, /card\.bookingActionDescription/)

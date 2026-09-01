@@ -879,7 +879,6 @@ export default function BookingPage() {
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null)
   const [packSize, setPackSize] = useState(5)
   const [autoRenew, setAutoRenew] = useState(false)
-  const [customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted] = useState(true)
   const [useCredit, setUseCredit] = useState(false)
   const [seatQuantity, setSeatQuantity] = useState(1)
   const [creditQuantity, setCreditQuantity] = useState(1)
@@ -2018,8 +2017,7 @@ export default function BookingPage() {
                       : undefined,
                   customerSavedMethodConsent:
                     bookingType !== "recurring" &&
-                    !(bookingType === "pack" && autoRenew) &&
-                    customerSavedMethodConsentAccepted
+                    !(bookingType === "pack" && autoRenew)
                       ? {
                           accepted: true,
                           version:
@@ -2055,8 +2053,7 @@ export default function BookingPage() {
                       : undefined,
                   customerSavedMethodConsent:
                     bookingType !== "recurring" &&
-                    !(bookingType === "pack" && autoRenew) &&
-                    customerSavedMethodConsentAccepted
+                    !(bookingType === "pack" && autoRenew)
                       ? {
                           accepted: true,
                           version:
@@ -2156,7 +2153,6 @@ export default function BookingPage() {
     selectedDisplayCurrency,
     packSize,
     autoRenew,
-    customerSavedMethodConsentAccepted,
     purchaseFor,
     giftRecipient,
     useCredit,
@@ -2185,7 +2181,6 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
-    setCustomerSavedMethodConsentAccepted(true)
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -3752,9 +3747,6 @@ export default function BookingPage() {
                     {customerSavedMethodConsentAvailable ? (
                       <div className="mb-4">
                         <CustomerSavedMethodConsent
-                          checked={customerSavedMethodConsentAccepted}
-                          onCheckedChange={setCustomerSavedMethodConsentAccepted}
-                          locked={paymentIntentRequested}
                           accentColor={primaryColor}
                         />
                       </div>
@@ -3780,6 +3772,8 @@ export default function BookingPage() {
                             {bookingType === "recurring" ||
                             (bookingType === "pack" && autoRenew)
                               ? "Authorise and continue to payment"
+                              : customerSavedMethodConsentAvailable
+                                ? "Save card and continue to payment"
                               : "Confirm and continue to payment"}
                           </Button>
                           {isGiftPurchase && !giftRecipientComplete ? <p className="text-center text-xs text-amber-700">Add the recipient&apos;s name and valid email to continue.</p> : null}

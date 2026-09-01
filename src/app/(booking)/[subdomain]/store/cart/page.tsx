@@ -64,7 +64,6 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
   const [error, setError] = useState<string | null>(null)
   const [clientSignedIn, setClientSignedIn] = useState(false)
   const [customerSavedMethodAvailable, setCustomerSavedMethodAvailable] = useState(false)
-  const [customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted] = useState(true)
   const [form, setForm] = useState<CheckoutForm>({
     email: "",
     name: "",
@@ -217,8 +216,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
           checkoutPresentation: "EMBEDDED_WEB",
           customerSavedMethodConsent:
             clientSignedIn &&
-            customerSavedMethodAvailable &&
-            customerSavedMethodConsentAccepted
+            customerSavedMethodAvailable
               ? {
                   accepted: true,
                   version:
@@ -330,9 +328,6 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
             {clientSignedIn && customerSavedMethodAvailable ? (
               <div className="mb-4">
                 <CustomerSavedMethodConsent
-                  checked={customerSavedMethodConsentAccepted}
-                  onCheckedChange={setCustomerSavedMethodConsentAccepted}
-                  locked
                   accentColor={store.accentColor}
                 />
               </div>
@@ -547,8 +542,6 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
 
               {clientSignedIn && customerSavedMethodAvailable ? (
                 <CustomerSavedMethodConsent
-                  checked={customerSavedMethodConsentAccepted}
-                  onCheckedChange={setCustomerSavedMethodConsentAccepted}
                   accentColor={store.accentColor}
                 />
               ) : null}
@@ -562,7 +555,9 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
                     Opening payment...
                   </>
                 ) : (
-                  "Continue to Payment"
+                  clientSignedIn && customerSavedMethodAvailable
+                    ? "Save card and continue to payment"
+                    : "Continue to Payment"
                 )}
               </Button>
             </form>

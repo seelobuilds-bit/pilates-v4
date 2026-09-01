@@ -379,7 +379,9 @@ assert.match(
   /recurringConsent:[\s\S]*accepted: true,[\s\S]*PROVIDER_RECURRING_CONSENT_VERSION/
 )
 assert.doesNotMatch(customerPage, /setAccepted/)
-assert.match(customerPage, /const \[saveForNextTime, setSaveForNextTime\] = useState\(true\)/)
+assert.doesNotMatch(customerPage, /saveForNextTime/)
+assert.match(customerPage, /savePaymentMethod: true/)
+assert.match(customerPage, /Card saved for faster checkout/)
 assert.match(customerPage, /This payment covers the membership period that began on/)
 assert.match(customerPage, /Paying today does not move the next payment date/)
 assert.match(customerPage, /PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT/)
