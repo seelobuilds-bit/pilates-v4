@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Filter, Loader2, Plus, Save, Trash2, Users } from "lucide-react"
@@ -15,6 +15,13 @@ type SegmentCondition = {
   field: string
   operator: string
   value: string
+  label: string
+}
+
+type StudioDirectoryOption = {
+  id: string
+  name: string
+  isActive?: boolean
 }
 
 type PreviewClient = {
@@ -32,6 +39,7 @@ const fieldOptions = [
   { value: "credits", label: "Credits Balance" },
   { value: "birthday_month", label: "Birthday Month" },
   { value: "class_type", label: "Class Type Attended" },
+  { value: "purchase_type", label: "Purchase Type" },
   { value: "location", label: "Preferred Location" },
   { value: "email_opened", label: "Email Engagement" },
   { value: "status", label: "Account Status" },
@@ -69,6 +77,10 @@ const operatorOptions: Record<string, { value: string; label: string }[]> = {
     { value: "attended", label: "Has attended" },
     { value: "not_attended", label: "Has not attended" },
   ],
+  purchase_type: [
+    { value: "purchased", label: "Has purchased" },
+    { value: "not_purchased", label: "Has not purchased" },
+  ],
   location: [
     { value: "eq", label: "Is" },
     { value: "neq", label: "Is not" },
@@ -101,6 +113,7 @@ function createCondition(): SegmentCondition {
     field: "",
     operator: "",
     value: "",
+    label: "",
   }
 }
 
@@ -135,6 +148,8 @@ export default function NewSegmentPage() {
   const [description, setDescription] = useState("")
   const [matchType, setMatchType] = useState<"all" | "any">("all")
   const [conditions, setConditions] = useState<SegmentCondition[]>([createCondition()])
+  const [classTypes, setClassTypes] = useState<StudioDirectoryOption[]>([])
+  const [locations, setLocations] = useState<StudioDirectoryOption[]>([])
   const [previewCount, setPreviewCount] = useState<number | null>(null)
   const [previewClients, setPreviewClients] = useState<PreviewClient[]>([])
   const [previewing, setPreviewing] = useState(false)
@@ -144,14 +159,53 @@ export default function NewSegmentPage() {
   const normalizedRules = useMemo(
     () => ({
       operator: matchType === "all" ? "AND" : "OR",
-      conditions: conditions.map(({ field, operator, value }) => ({
+      conditions: conditions.map(({ field, operator, value, label }) => ({
         field,
         operator,
-        value: shouldHideValue({ id: "", field, operator, value }) ? null : value,
+        value: shouldHideValue({ id: "", field, operator, value, label }) ? null : value,
+        label: label || null,
       })),
     }),
     [conditions, matchType]
   )
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadDirectoryOptions() {
+      try {
+        const [classTypesResponse, locationsResponse] = await Promise.all([
+          fetch("/api/studio/class-types", { signal: controller.signal }),
+          fetch("/api/studio/locations", { signal: controller.signal }),
+        ])
+
+        if (classTypesResponse.ok) {
+          const payload = await classTypesResponse.json()
+          setClassTypes(
+            Array.isArray(payload)
+              ? payload.filter((option: StudioDirectoryOption) => option.isActive !== false)
+              : []
+          )
+        }
+
+        if (locationsResponse.ok) {
+          const payload = await locationsResponse.json()
+          setLocations(
+            Array.isArray(payload)
+              ? payload.filter((option: StudioDirectoryOption) => option.isActive !== false)
+              : []
+          )
+        }
+      } catch (loadError) {
+        if ((loadError as { name?: string }).name !== "AbortError") {
+          console.error("Failed to load segment directory options", loadError)
+        }
+      }
+    }
+
+    void loadDirectoryOptions()
+    return () => controller.abort()
+  }, [])
 
   const isValid =
     name.trim().length > 0 &&
@@ -170,9 +224,11 @@ export default function NewSegmentPage() {
         if (patch.field) {
           next.operator = ""
           next.value = ""
+          next.label = ""
         }
         if (patch.operator && shouldHideValue(next)) {
           next.value = ""
+          next.label = ""
         }
         return next
       })
@@ -395,6 +451,55 @@ export default function NewSegmentPage() {
                                 {month}
                               </SelectItem>
                             ))}
+                          </SelectContent>
+                        </Select>
+                      ) : condition.field === "class_type" || condition.field === "location" ? (
+                        <Select
+                          value={condition.value}
+                          onValueChange={(value) => {
+                            const options = condition.field === "class_type" ? classTypes : locations
+                            updateCondition(condition.id, {
+                              value,
+                              label: options.find((option) => option.id === value)?.name || "",
+                            })
+                          }}
+                          disabled={!condition.operator}
+                        >
+                          <SelectTrigger>
+                            <SelectValue
+                              placeholder={
+                                condition.field === "class_type"
+                                  ? classTypes.length > 0
+                                    ? "Select class type"
+                                    : "No active class types"
+                                  : locations.length > 0
+                                    ? "Select location"
+                                    : "No active locations"
+                              }
+                            />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(condition.field === "class_type" ? classTypes : locations).map((option) => (
+                              <SelectItem key={option.id} value={option.id}>
+                                {option.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : condition.field === "purchase_type" ? (
+                        <Select
+                          value={condition.value}
+                          onValueChange={(value) => updateCondition(condition.id, { value })}
+                          disabled={!condition.operator}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select purchase type" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="single">Single class</SelectItem>
+                            <SelectItem value="intro">Intro offer</SelectItem>
+                            <SelectItem value="pack">Class pack</SelectItem>
+                            <SelectItem value="membership">Membership</SelectItem>
                           </SelectContent>
                         </Select>
                       ) : condition.field === "status" ? (

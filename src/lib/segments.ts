@@ -1,6 +1,11 @@
 import { BookingStatus, type Segment } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getClientCreditSummaries } from "@/lib/location-scoped-credits"
+import {
+  collectMarketingPurchaseTypes,
+  normalizeMarketingPurchaseType,
+  type MarketingPurchaseType,
+} from "@/lib/marketing/purchase-history"
 
 const ACTIVE_SEGMENT_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 
@@ -8,6 +13,7 @@ export type SegmentCondition = {
   field: string
   operator: string
   value?: string | number | null
+  label?: string | null
 }
 
 export type SegmentRules = {
@@ -35,6 +41,7 @@ type SegmentSnapshot = {
   preferredLocationName: string | null
   attendedClassTypeIds: Set<string>
   attendedClassTypeNames: Set<string>
+  purchasedTypes: Set<MarketingPurchaseType>
   lastEmailOpenedAt: Date | null
 }
 
@@ -79,7 +86,7 @@ function coerceSegmentRules(input: unknown): SegmentRules {
   const conditions: SegmentCondition[] = Array.isArray(value.conditions)
     ? value.conditions.flatMap((condition) => {
         if (!condition || typeof condition !== "object") return []
-        const row = condition as { field?: unknown; operator?: unknown; value?: unknown }
+        const row = condition as { field?: unknown; operator?: unknown; value?: unknown; label?: unknown }
         const field = typeof row.field === "string" ? row.field.trim() : ""
         const condOperator = typeof row.operator === "string" ? row.operator.trim() : ""
         if (!field || !condOperator) return []
@@ -93,6 +100,7 @@ function coerceSegmentRules(input: unknown): SegmentRules {
                 : row.value == null
                   ? null
                   : String(row.value),
+            label: typeof row.label === "string" && row.label.trim() ? row.label.trim() : null,
           },
         ]
       })
@@ -235,6 +243,17 @@ function loadSegmentClientRecords(studioId: string, clientIds?: string[]) {
           createdAt: true,
         },
       },
+      payments: {
+        where: { status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] } },
+        select: { bookingSettlementPlan: true },
+      },
+      creditGrants: {
+        where: { status: { notIn: ["REFUNDED", "VOID"] } },
+        select: { kind: true, metadata: true },
+      },
+      bookingPlans: {
+        select: { kind: true, metadata: true },
+      },
     },
     orderBy: { createdAt: "desc" },
   })
@@ -298,6 +317,11 @@ function buildSegmentSnapshot(client: SegmentClientRecord, now: Date): SegmentSn
     preferredLocationName: preferredLocation?.name || null,
     attendedClassTypeIds,
     attendedClassTypeNames,
+    purchasedTypes: collectMarketingPurchaseTypes({
+      payments: client.payments,
+      creditGrants: client.creditGrants,
+      bookingPlans: client.bookingPlans,
+    }),
     lastEmailOpenedAt,
   }
 }
@@ -339,6 +363,14 @@ function matchesCondition(snapshot: SegmentSnapshot, condition: SegmentCondition
       if (condition.operator === "not_attended") return !hasAttended
       return false
     }
+    case "purchase_type": {
+      const purchaseType = normalizeMarketingPurchaseType(rawValue)
+      if (!purchaseType) return false
+      const hasPurchased = snapshot.purchasedTypes.has(purchaseType)
+      if (condition.operator === "purchased") return hasPurchased
+      if (condition.operator === "not_purchased") return !hasPurchased
+      return false
+    }
     case "location": {
       const normalizedValue = String(rawValue || "").trim().toLowerCase()
       if (!normalizedValue) return false
@@ -371,7 +403,8 @@ function matchesCondition(snapshot: SegmentSnapshot, condition: SegmentCondition
 }
 
 export function describeSegmentCondition(condition: SegmentCondition) {
-  const valueLabel = condition.value == null || condition.value === "" ? "" : ` ${condition.value}`
+  const displayValue = condition.label || condition.value
+  const valueLabel = displayValue == null || displayValue === "" ? "" : ` ${displayValue}`
   const fieldLabels: Record<string, string> = {
     bookingsLast30Days: "Bookings in last 30 days",
     daysSinceLastBooking: "Days since last booking",
@@ -381,6 +414,7 @@ export function describeSegmentCondition(condition: SegmentCondition) {
     credits: "Credits",
     birthday_month: "Birthday month",
     class_type: "Class type",
+    purchase_type: "Purchase type",
     location: "Preferred location",
     email_opened: "Email engagement",
     status: "Status",
@@ -397,6 +431,8 @@ export function describeSegmentCondition(condition: SegmentCondition) {
     after: "is after",
     attended: "has attended",
     not_attended: "has not attended",
+    purchased: "has purchased",
+    not_purchased: "has not purchased",
     neq: "is not",
     opened_recent: "opened within",
     not_opened_recent: "not opened within",
