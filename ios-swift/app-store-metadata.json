@@ -11,12 +11,12 @@
         "privacyChoicesUrl": "https://www.thecurrent.app/data-deletion"
       },
       "version": {
-      "description": "Book and manage your Reformed Pilates sessions in one secure app.\n\n• View upcoming classes and live availability\n• Book with eligible current or future membership credits\n• Complete supported one-off payments securely inside the app\n• Review memberships, packs, billing periods, remaining credits and payment status\n• Access receipts and documents in your vault\n• Contact the Reformed team through your inbox\n• Manage your account and request deletion\n\nCard details are handled directly by the studio’s selected payment processor. Availability and features depend on your Reformed account.",
+        "description": "Book and manage your Reformed Pilates sessions in one secure app.\n\n• View upcoming classes and live availability\n• Book with eligible current or future membership credits\n• Complete supported one-off payments securely inside the app\n• Review memberships, packs, billing periods, remaining credits and payment status\n• Access receipts and documents in your vault\n• Contact the Reformed team through your inbox\n• Manage your account and request deletion\n\nCard details are handled directly by the studio’s selected payment processor. Availability and features depend on your Reformed account.",
         "keywords": "pilates,reformer,classes,booking,membership,fitness,wellness,studio",
         "marketingUrl": "https://www.thecurrent.app/reformed",
         "promotionalText": "Book sessions, follow your credits and manage your Reformed Pilates account securely.",
         "supportUrl": "https://www.thecurrent.app/support",
-      "whatsNew": "Supported card purchases now save the card securely for faster future checkout, with clear disclosure in the purchase flow. Membership and auto-renew purchases continue to include the required future-payment authorisation directly in the purchase action."
+        "whatsNew": "Booking classes is now clearer and easier. The schedule has an improved location selector, eligible credit bookings use a prominent Book with 1 credit action, and unavailable classes are labelled clearly instead of appearing bookable."
       },
       "releaseSettings": {
         "copyright": "2026 Reformed Pilates",
