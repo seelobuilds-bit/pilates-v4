@@ -151,6 +151,12 @@ struct ClientBookingsRootScreen: View {
         return snapshot.creditBalances.first(where: { $0.locationId == effectiveLocationID })
     }
 
+    private var locationFilterLabel: String {
+        guard let selectedLocationID else { return "All locations" }
+        return snapshot.creditBalances.first(where: { $0.locationId == selectedLocationID })?.locationName
+            ?? "All locations"
+    }
+
     private var requiresFlowLocationChoice: Bool {
         bookingView == .flow &&
         selectedLocationID == nil &&
@@ -282,21 +288,50 @@ struct ClientBookingsRootScreen: View {
         if bookingView == .schedule && !snapshot.creditBalances.isEmpty {
             NativeSection(title: "Location", theme: theme) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Picker(
-                        "Show classes at",
-                        selection: Binding(
-                            get: { selectedLocationID ?? "all" },
-                            set: { value in
-                                selectedLocationID = value == "all" ? nil : value
+                    Menu {
+                        Button {
+                            selectedLocationID = nil
+                        } label: {
+                            if selectedLocationID == nil {
+                                Label("All locations", systemImage: "checkmark")
+                            } else {
+                                Text("All locations")
                             }
-                        )
-                    ) {
-                        Text("All locations").tag("all")
-                        ForEach(snapshot.creditBalances) { balance in
-                            Text(balance.locationName).tag(balance.locationId)
                         }
+                        ForEach(snapshot.creditBalances) { balance in
+                            Button {
+                                selectedLocationID = balance.locationId
+                            } label: {
+                                if selectedLocationID == balance.locationId {
+                                    Label(balance.locationName, systemImage: "checkmark")
+                                } else {
+                                    Text(balance.locationName)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "mappin.and.ellipse")
+                                .font(.system(size: 15, weight: .semibold))
+                            Text(locationFilterLabel)
+                                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        .padding(.horizontal, 14)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .background(Color(studioHex: theme.surfaceColorHex))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color(studioHex: theme.textPrimaryHex).opacity(0.12), lineWidth: 1)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .pickerStyle(.menu)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Filter classes by location")
+                    .accessibilityValue(locationFilterLabel)
 
                     if let selectedBalance {
                         locationBalanceRow(selectedBalance, showsChevron: false)
@@ -982,86 +1017,94 @@ struct NativeBookingCardView: View {
     let onAction: (() -> Void)?
     @Environment(\.nativeTypography) private var typography
 
-    var actionColor: Color {
-        switch card.tone {
-        case .active:
-            return Color(studioHex: theme.primaryColorHex)
-        case .warning:
-            return Color.orange
-        case .calm:
-            return Color(studioHex: theme.textMutedHex)
-        }
+    private var actionColor: Color {
+        card.actionKind == .book
+            ? Color(studioHex: theme.primaryColorHex)
+            : Color(studioHex: theme.textMutedHex)
+    }
+
+    private var actionForegroundColor: Color {
+        card.actionKind == .book ? .white : actionColor
+    }
+
+    private var actionBackgroundColor: Color {
+        card.actionKind == .book ? actionColor : actionColor.opacity(0.12)
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 14) {
                 Text(card.title)
                     .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                Text(card.scheduleLabel)
-                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-
-                HStack(spacing: 10) {
-                    Label(card.teacherName, systemImage: "person.fill")
-                    Label(card.locationName, systemImage: "mappin.and.ellipse")
-                }
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(studioHex: theme.textMutedHex))
-
-                if let availableCredits = card.availableCredits {
-                    Label(
-                        "\(availableCredits) credit\(availableCredits == 1 ? "" : "s") at \(card.locationName)",
-                        systemImage: "ticket.fill"
-                    )
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                }
-
-                if let bookingActionDescription = card.bookingActionDescription,
-                   !bookingActionDescription.isEmpty {
-                    Text(bookingActionDescription)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                }
+                Spacer(minLength: 0)
+                actionPill
             }
 
-            Spacer(minLength: 0)
+            Text(card.scheduleLabel)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
 
-            if let onAction, card.actionKind != nil {
-                Button(action: onAction) {
-                    HStack(spacing: 6) {
-                        if isBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(actionColor)
-                        }
-                        Text(isBusy ? "Working..." : card.actionLabel)
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .foregroundStyle(actionColor)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(actionColor.opacity(0.12))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(isBusy)
-            } else {
-                Text(card.actionLabel)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(actionColor)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(actionColor.opacity(0.12))
-                    .clipShape(Capsule())
+            HStack(spacing: 10) {
+                Label(card.teacherName, systemImage: "person.fill")
+                Label(card.locationName, systemImage: "mappin.and.ellipse")
+            }
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            if let availableCredits = card.availableCredits {
+                Label(
+                    "\(availableCredits) credit\(availableCredits == 1 ? "" : "s") at \(card.locationName)",
+                    systemImage: "ticket.fill"
+                )
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+            }
+
+            if let bookingActionDescription = card.bookingActionDescription,
+               !bookingActionDescription.isEmpty {
+                Text(bookingActionDescription)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
             }
         }
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+    }
+
+    @ViewBuilder
+    private var actionPill: some View {
+        if let onAction, card.actionKind != nil {
+            Button(action: onAction) {
+                HStack(spacing: 6) {
+                    if isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(actionForegroundColor)
+                    }
+                    Text(isBusy ? "Working..." : card.actionLabel)
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(actionForegroundColor)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 40)
+                .background(actionBackgroundColor)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(isBusy)
+            .opacity(isBusy ? 0.72 : 1)
+        } else {
+            Text(card.actionLabel)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(actionColor)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(actionColor.opacity(0.12))
+                .clipShape(Capsule())
+        }
     }
 }
 

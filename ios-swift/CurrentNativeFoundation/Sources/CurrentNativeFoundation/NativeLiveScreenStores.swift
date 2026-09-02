@@ -1741,6 +1741,10 @@ enum NativeLiveMapper {
         let availableCards = available.items.filter { $0.bookingId == nil }.map {
             let hasCurrentCredit = ($0.availableCredits ?? 0) > 0
             let hasExactFutureMembershipCredit = !($0.futureMembershipPlanId ?? "").isEmpty
+            let canPerformBookingAction =
+                $0.canBook != false ||
+                $0.canCheckoutOnWeb == true ||
+                $0.canCheckoutInApp == true
             let useCredit =
                 $0.classType.price > 0 &&
                 $0.canBook == true &&
@@ -1755,14 +1759,16 @@ enum NativeLiveMapper {
                 locationId: $0.location.id,
                 locationName: $0.location.name,
                 tone: .calm,
-                actionLabel: useCredit ? "Book with 1 credit" : ($0.bookingActionLabel ?? "Book"),
+                actionLabel: useCredit
+                    ? "Book with 1 credit"
+                    : ($0.bookingActionLabel ?? (canPerformBookingAction ? "Book" : "Booking closed")),
                 bookingActionDescription: $0.bookingActionDescription,
                 availableCredits: $0.availableCredits,
                 useCredit: useCredit,
                 futureMembershipPlanId: useCredit ? $0.futureMembershipPlanId : nil,
                 requireProviderCheckout: !useCredit && $0.canCheckoutInApp == true,
                 bookingOptions: $0.bookingOptions ?? [],
-                actionKind: .book
+                actionKind: canPerformBookingAction ? .book : nil
             )
         }
         let availableOffers = (catalog?.bookingCatalog ?? available.bookingCatalog ?? []).map { entry in
