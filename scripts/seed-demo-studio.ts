@@ -279,9 +279,45 @@ async function resetExistingDemoStudio() {
 
   const teacherUserIds = existingStudio.teachers.map((teacher) => teacher.userId)
   const ownerId = existingStudio.owner.id
+  const studioId = existingStudio.id
+
+  // Payment-provider and membership ledger tables reference Studio with
+  // ON DELETE RESTRICT, so the studio row cannot be deleted while they hold
+  // rows for it. Clear them first, children before parents. A few of these
+  // tables reference each other in a cycle, so the nullable cross-links are
+  // detached before the deletes. Every statement is scoped to this studio.
+  await prisma.$transaction([
+    // Store orders reference the studio store with RESTRICT; order items
+    // cascade from the order.
+    prisma.merchOrder.deleteMany({ where: { store: { studioId } } }),
+    prisma.storedPaymentMandate.updateMany({
+      where: { studioId },
+      data: { supersededById: null, setupPaymentOperationId: null },
+    }),
+    prisma.providerBillingAgreement.updateMany({
+      where: { studioId },
+      data: { storedPaymentMandateId: null, providerPaymentMethodId: null },
+    }),
+    prisma.paymentOperation.updateMany({
+      where: { studioId },
+      data: { refundId: null, providerBillingAgreementId: null },
+    }),
+    prisma.membershipBillingAttempt.deleteMany({ where: { studioId } }),
+    prisma.membershipArrangement.deleteMany({ where: { studioId } }),
+    prisma.paymentDispute.deleteMany({ where: { studioId } }),
+    prisma.providerWebhookEvent.deleteMany({ where: { studioId } }),
+    prisma.storedPaymentMandate.deleteMany({ where: { studioId } }),
+    prisma.paymentOperation.deleteMany({ where: { studioId } }),
+    prisma.paymentRefund.deleteMany({ where: { studioId } }),
+    prisma.providerBillingAgreement.deleteMany({ where: { studioId } }),
+    prisma.providerPaymentMethod.deleteMany({ where: { studioId } }),
+    prisma.providerCustomer.deleteMany({ where: { studioId } }),
+    prisma.paymentRoute.deleteMany({ where: { studioId } }),
+    prisma.paymentProviderAccount.deleteMany({ where: { studioId } }),
+  ])
 
   await prisma.studio.delete({
-    where: { id: existingStudio.id },
+    where: { id: studioId },
   })
 
   await prisma.user.deleteMany({
