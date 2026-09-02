@@ -1,11 +1,17 @@
 name: CI
 
 on:
-  pull_request:
+  # Run on every branch push so work is tested the moment it reaches GitHub,
+  # not only once a pull request is opened. Pull requests still get a check
+  # from the push run on their head commit.
   push:
     branches:
-      - main
-      - master
+      - "**"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   quality:
