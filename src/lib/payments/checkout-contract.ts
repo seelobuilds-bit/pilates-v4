@@ -69,11 +69,12 @@ export type CheckoutPresentation =
       clientSecret: string
       customerId: string | null
       ephemeralKeySecret: string | null
+      customerSessionClientSecret?: string | null
       publishableKey: string
       stripeAccountId: string | null
       merchantDisplayName: string
       returnUrl: string
-      fallback: HostedRedirectPresentation
+      fallback: HostedRedirectPresentation | null
     }
 
 export type CheckoutEnvelope = {
@@ -84,6 +85,12 @@ export type CheckoutEnvelope = {
   status: CheckoutStatus
   amount: { minor: number; currency: string } | null
   presentation: CheckoutPresentation | null
+  /**
+   * A short-lived CURRENT-owned page that renders an EMBEDDED_WEB
+   * presentation. Native apps use this instead of collecting or relaying card
+   * data themselves.
+   */
+  presentUrl: string
   statusUrl: string
   completeUrl: string
   abandonUrl: string
@@ -206,6 +213,7 @@ export function createCheckoutEnvelope(input: CheckoutEnvelope): CheckoutEnvelop
     normalizePaymentCurrency(input.amount.currency)
   }
   parseHttpsUrl(input.statusUrl, "statusUrl")
+  parseHttpsUrl(input.presentUrl, "presentUrl")
   parseHttpsUrl(input.completeUrl, "completeUrl")
   parseHttpsUrl(input.abandonUrl, "abandonUrl")
   if (input.cancelUrl) parseHttpsUrl(input.cancelUrl, "cancelUrl")

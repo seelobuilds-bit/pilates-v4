@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "releases": {
+    "reformed": {
+      "locale": "en-GB",
+      "primaryCategory": "HEALTH_AND_FITNESS",
+      "appInfo": {
+        "name": "Reformed Pilates Studio",
+        "subtitle": "Pilates bookings and plans",
+        "privacyPolicyUrl": "https://www.thecurrent.app/privacy-policy",
+        "privacyChoicesUrl": "https://www.thecurrent.app/data-deletion"
+      },
+      "version": {
+      "description": "Book and manage your Reformed Pilates sessions in one secure app.\n\n• View upcoming classes and live availability\n• Book with eligible current or future membership credits\n• Complete supported one-off payments securely inside the app\n• Review memberships, packs, billing periods, remaining credits and payment status\n• Access receipts and documents in your vault\n• Contact the Reformed team through your inbox\n• Manage your account and request deletion\n\nCard details are handled directly by the studio’s selected payment processor. Availability and features depend on your Reformed account.",
+        "keywords": "pilates,reformer,classes,booking,membership,fitness,wellness,studio",
+        "marketingUrl": "https://www.thecurrent.app/reformed",
+        "promotionalText": "Book sessions, follow your credits and manage your Reformed Pilates account securely.",
+        "supportUrl": "https://www.thecurrent.app/support",
+      "whatsNew": "Supported card purchases now save the card securely for faster future checkout, with clear disclosure in the purchase flow. Membership and auto-renew purchases continue to include the required future-payment authorisation directly in the purchase action."
+      },
+      "releaseSettings": {
+        "copyright": "2026 Reformed Pilates",
+        "releaseType": "AFTER_APPROVAL",
+        "usesIdfa": false
+      },
+      "reviewNotes": "Sign in with the dedicated Apple review client supplied in App Review Information. The account has no saved payment method and no marketing consent. Bookings show eligible membership credits when available. Supported one-off card purchases clearly disclose that the card is saved securely for future customer-confirmed checkout; memberships and auto-renew purchases separately display recurring terms and include the required future-payment authorisation in the purchase action. Stripe uses its native iOS PaymentSheet, including Apple Pay on an eligible device; other configured processors render their own PCI-secure fields in a full-screen in-app checkout without opening Safari. No purchase is required to inspect the app. Account deletion is available from the account area and at the public deletion URL."
+    },
+    "riverflow": {
+      "locale": "en-GB",
+      "primaryCategory": "HEALTH_AND_FITNESS",
+      "appSettings": {
+        "contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"
+      },
+      "releaseSettings": {
+        "copyright": "2026 Riverflow Pilates",
+        "releaseType": "AFTER_APPROVAL",
+        "usesIdfa": false
+      },
+      "appInfo": {
+        "name": "Riverflow Pilates",
+        "subtitle": "Pilates bookings and plans",
+        "privacyPolicyUrl": "https://www.thecurrent.app/privacy-policy",
+        "privacyChoicesUrl": "https://www.thecurrent.app/data-deletion"
+      },
+      "version": {
+      "description": "Book and manage your Riverflow Pilates sessions in one secure app.\n\n• View upcoming classes and live availability\n• Book with eligible current or future membership credits\n• Complete supported one-off payments securely inside the app\n• Review memberships, packs, billing periods, remaining credits and payment status\n• Access receipts and documents in your vault\n• Contact the Riverflow team through your inbox\n• Manage your account and request deletion\n\nCard details are handled directly by the studio’s selected payment processor. Availability and features depend on your Riverflow account.",
+        "keywords": "pilates,reformer,classes,booking,membership,fitness,wellness,studio",
+        "marketingUrl": "https://www.thecurrent.app/riverflow",
+        "promotionalText": "Book sessions, follow your credits and manage your Riverflow account securely.",
+        "supportUrl": "https://www.thecurrent.app/support",
+      "whatsNew": "Supported card purchases now save the card securely for faster future checkout, with clear disclosure in the purchase flow. Booking remains fast and fully contained in the app, with location-specific credits, Apple Pay and saved-card selection when supported."
+      },
+      "reviewNotes": "Sign in with the dedicated Apple review client supplied in App Review Information. The account has no saved payment method and no marketing consent. Bookings show eligible membership credits when available. Supported one-off card purchases clearly disclose that the card is saved securely for future customer-confirmed checkout; memberships and auto-renew purchases separately display recurring terms and include the required future-payment authorisation in the purchase action. Stripe uses its native iOS PaymentSheet, including Apple Pay on an eligible device; other configured processors render their own PCI-secure fields in a full-screen in-app checkout without opening Safari. No purchase is required to inspect the app. Account deletion is available from the account area and at the public deletion URL."
+    }
+  }
+}

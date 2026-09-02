@@ -47,6 +47,7 @@ public struct SwiftUIAppShell: View {
         sessionUser: MobileSessionUser? = nil,
         appMetadata: BrandingFoundation.AppMetadata? = nil,
         appLinks: AppLinks? = nil,
+        initialTab: RootTab? = nil,
         onSignOut: (() -> Void)? = nil
     ) {
         self.role = role
@@ -59,7 +60,7 @@ public struct SwiftUIAppShell: View {
         self.appLinks = appLinks
         self.onSignOut = onSignOut
         let tabs = RoleWorkspaceFactory.make(role: role, features: features).tabs
-        _selectedTab = State(initialValue: tabs.first ?? .workspace)
+        _selectedTab = State(initialValue: initialTab.flatMap { tabs.contains($0) ? $0 : nil } ?? tabs.first ?? .workspace)
     }
 
     public var body: some View {
@@ -149,7 +150,7 @@ public struct CurrentRootScreen: View {
         case (.owner, .workspace):
             WorkspaceLiveScreen(role: .owner, context: context, features: features, theme: theme, typography: typography)
         case (.owner, .profile):
-            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, context: context, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.teacher, .schedule):
             if let context {
                 TeacherScheduleLiveScreen(context: context, theme: theme, typography: typography)
@@ -171,7 +172,7 @@ public struct CurrentRootScreen: View {
         case (.teacher, .workspace):
             WorkspaceLiveScreen(role: .teacher, context: context, features: features, theme: theme, typography: typography)
         case (.teacher, .profile):
-            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, context: context, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.client, .bookings):
             if let context {
                 ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
@@ -183,6 +184,7 @@ public struct CurrentRootScreen: View {
                     mutatingCardId: nil,
                     selectedDate: .now,
                     onSelectDate: nil,
+                    onBrowseOffers: { _ in },
                     onBookingAction: nil
                 )
             }
@@ -201,7 +203,7 @@ public struct CurrentRootScreen: View {
                         title: "Inbox",
                         summary: "Chat with your studio.",
                         threads: [
-                            .init(id: "client-thread-1", title: "Current", preview: "We’ve held your spot for tomorrow’s 09:30 class.", timestampLabel: "9m", unreadCount: 1),
+                            .init(id: "client-thread-1", title: "Studio team", preview: "We’ve held your spot for tomorrow’s 09:30 class.", timestampLabel: "9m", unreadCount: 1),
                             .init(id: "client-thread-2", title: "Mia Turner", preview: "Bring your long loop band for today’s session.", timestampLabel: "1h", unreadCount: 0),
                         ]
                     ),
@@ -222,7 +224,7 @@ public struct CurrentRootScreen: View {
                 )
             }
         case (.client, .profile):
-            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, context: context, theme: theme, typography: typography, onSignOut: onSignOut)
         default:
             let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
             ScrollView(showsIndicators: false) {

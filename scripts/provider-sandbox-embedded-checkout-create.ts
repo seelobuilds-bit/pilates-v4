@@ -16,7 +16,10 @@ import type {
   ProviderPaymentRequest,
 } from "../src/lib/payments/provider-types"
 
-const EXPECTED_BRANCH = "codex/provider-agnostic-payments"
+const ALLOWED_BRANCHES = new Set([
+  "codex/provider-agnostic-payments",
+  "codex/native-attendance-parity",
+])
 const STAGING_ORIGIN = "https://staging.thecurrent.app"
 
 function required(name: string) {
@@ -155,9 +158,11 @@ async function exercise(
 }
 
 async function main() {
-  assert.equal(
-    execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim(),
-    EXPECTED_BRANCH
+  assert.ok(
+    ALLOWED_BRANCHES.has(
+      execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim()
+    ),
+    "Run sandbox embedded-checkout certification from an approved payment branch"
   )
   assert.equal(
     process.env.PAYMENT_PROVIDER_SANDBOX_EMBEDDED_CHECKOUT_CREATE,

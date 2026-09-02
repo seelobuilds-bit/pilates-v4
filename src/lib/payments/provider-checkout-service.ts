@@ -89,7 +89,9 @@ export type ProviderCheckoutStartInput = Readonly<{
   providerCustomerId?: string
   paymentData?: ProviderPaymentReservationData
   localMetadata?: Prisma.InputJsonValue
-  presentationPreference?: "HOSTED_REDIRECT" | "EMBEDDED_WEB"
+  presentationPreference?: "HOSTED_REDIRECT" | "EMBEDDED_WEB" | "NATIVE_SDK"
+  merchantDisplayName?: string
+  nativeReturnUrl?: string
   customerSavedPaymentMethods?: ReadonlyArray<{
     id: string
     type: string
@@ -211,6 +213,17 @@ function requireHttpsUrl(value: string, label: string) {
     )
   }
   return url
+}
+
+function requireNativeReturnUrl(value: string | undefined) {
+  const normalized = String(value || "").trim()
+  if (!/^[a-z][a-z0-9+.-]*:\/\/stripe-redirect$/i.test(normalized)) {
+    throw new ProviderCheckoutError(
+      "CHECKOUT_CONFIGURATION_ERROR",
+      "Native checkout return URL is invalid"
+    )
+  }
+  return normalized
 }
 
 function checkoutStatus(status: PaymentOperationStatus): CheckoutStatus {
@@ -395,6 +408,27 @@ function parseStoredCheckoutMetadata(value: unknown): StoredCheckoutMetadata | n
       ) return null
       requireHttpsUrl(fallback.url, "Stored hosted fallback URL")
     }
+  } else if (presentation.kind === "NATIVE_STRIPE") {
+    if (
+      typeof presentation.clientSecret !== "string" ||
+      !presentation.clientSecret ||
+      presentation.clientSecret.length > 16_384 ||
+      (presentation.customerId !== null &&
+        typeof presentation.customerId !== "string") ||
+      (presentation.ephemeralKeySecret !== null &&
+        typeof presentation.ephemeralKeySecret !== "string") ||
+      (presentation.customerSessionClientSecret !== undefined &&
+        presentation.customerSessionClientSecret !== null &&
+        typeof presentation.customerSessionClientSecret !== "string") ||
+      typeof presentation.publishableKey !== "string" ||
+      !presentation.publishableKey ||
+      presentation.publishableKey.length > 4096 ||
+      typeof presentation.merchantDisplayName !== "string" ||
+      !presentation.merchantDisplayName ||
+      typeof presentation.returnUrl !== "string" ||
+      !/^[a-z][a-z0-9+.-]*:\/\/stripe-redirect$/i.test(presentation.returnUrl) ||
+      presentation.fallback !== null
+    ) return null
   } else {
     return null
   }
@@ -438,6 +472,9 @@ function publicCheckoutPresentation(input: {
     provider: PaymentProviderName,
     environment: PaymentProviderEnvironment
   ): readonly string[]
+  providerCustomerId: string | null
+  merchantDisplayName: string
+  nativeReturnUrl: string | null
 }): CheckoutPresentation {
   const allowedOrigins = input.allowedHostedOrigins(
     input.provider,
@@ -454,8 +491,39 @@ function publicCheckoutPresentation(input: {
       expiresAt: input.expiresAt?.toISOString() || null,
     }
   }
+  if (input.presentation.kind === "NATIVE_SDK") {
+    if (
+      input.provider !== "STRIPE" ||
+      input.presentation.sdk !== "STRIPE" ||
+      !input.presentation.clientSecret ||
+      input.presentation.clientSecret.length > 16_384 ||
+      !input.presentation.publicKey ||
+      input.presentation.publicKey.length > 4096 ||
+      !input.nativeReturnUrl
+    ) {
+      throw new Error("The provider returned an invalid native checkout")
+    }
+    const customerSessionClientSecret =
+      typeof input.presentation.providerConfig?.customerSessionClientSecret ===
+      "string"
+        ? input.presentation.providerConfig.customerSessionClientSecret
+        : null
+    return {
+      kind: "NATIVE_STRIPE",
+      intent: "PAYMENT",
+      clientSecret: input.presentation.clientSecret,
+      customerId: input.providerCustomerId,
+      ephemeralKeySecret: null,
+      customerSessionClientSecret,
+      publishableKey: input.presentation.publicKey,
+      stripeAccountId: null,
+      merchantDisplayName: input.merchantDisplayName,
+      returnUrl: input.nativeReturnUrl,
+      fallback: null,
+    }
+  }
   if (input.presentation.kind !== "EMBEDDED_WEB") {
-    throw new Error("The provider did not return a supported web checkout")
+    throw new Error("The provider did not return a supported checkout")
   }
   if (
     input.presentation.sdk !== input.provider ||
@@ -531,7 +599,7 @@ function accessUrls(input: {
 }) {
   const base = requireHttpsUrl(input.baseUrl, "Checkout base URL")
   const expiresAt = new Date(input.now.getTime() + 60 * 60 * 1000)
-  const token = (action: "STATUS" | "COMPLETE" | "ABANDON") =>
+  const token = (action: "PRESENT" | "STATUS" | "COMPLETE" | "ABANDON") =>
     createCheckoutAccessToken({
       checkoutId: input.operationId,
       purpose: input.purpose,
@@ -540,6 +608,11 @@ function accessUrls(input: {
       secret: input.secret,
       now: input.now,
     })
+  const presentUrl = new URL(
+    `/payments/checkouts/${encodeURIComponent(input.operationId)}`,
+    base
+  )
+  presentUrl.searchParams.set("token", token("PRESENT"))
   const statusUrl = new URL(
     `/api/payments/checkouts/${encodeURIComponent(input.operationId)}/status`,
     base
@@ -556,6 +629,7 @@ function accessUrls(input: {
   )
   abandonUrl.searchParams.set("token", token("ABANDON"))
   return {
+    presentUrl: presentUrl.toString(),
     statusUrl: statusUrl.toString(),
     completeUrl: completeUrl.toString(),
     abandonUrl: abandonUrl.toString(),
@@ -594,6 +668,7 @@ function envelope(input: {
     status,
     amount: { minor: input.amountMinor, currency: input.currency },
     presentation,
+    presentUrl: input.urls.presentUrl,
     statusUrl: input.urls.statusUrl,
     completeUrl: input.urls.completeUrl,
     abandonUrl: input.urls.abandonUrl,
@@ -727,14 +802,14 @@ export class ProviderCheckoutService {
     savePaymentMethodFor?: "CUSTOMER" | "MERCHANT"
     providerCustomerId: string | null
     storedCredentialUsage?: StoredCredentialUsage
-    presentationPreference: "HOSTED_REDIRECT" | "EMBEDDED_WEB"
+    presentationPreference: "HOSTED_REDIRECT" | "EMBEDDED_WEB" | "NATIVE_SDK"
   }) {
     if (!input.savePaymentMethod) return
     const saveFor = input.savePaymentMethodFor || "MERCHANT"
     if (saveFor === "CUSTOMER") {
       const required = ["EMBEDDED_CHECKOUT", "CUSTOMERS", "SAVED_PAYMENT_METHODS"] as const
       if (
-        input.presentationPreference !== "EMBEDDED_WEB" ||
+        input.presentationPreference === "HOSTED_REDIRECT" ||
         !input.providerCustomerId?.trim() ||
         input.storedCredentialUsage !== undefined ||
         input.execution.adapter.embeddedCheckoutCanSaveCustomerPaymentMethod !== true ||
@@ -752,10 +827,10 @@ export class ProviderCheckoutService {
       }
       return
     }
-    const presentationCapability = input.presentationPreference === "EMBEDDED_WEB"
+    const presentationCapability = input.presentationPreference !== "HOSTED_REDIRECT"
       ? "EMBEDDED_CHECKOUT"
       : "HOSTED_CHECKOUT"
-    const canSave = input.presentationPreference === "EMBEDDED_WEB"
+    const canSave = input.presentationPreference !== "HOSTED_REDIRECT"
       ? input.execution.adapter.embeddedCheckoutCanSavePaymentMethod === true
       : input.execution.adapter.hostedCheckoutCanSavePaymentMethod === true
     const required = [
@@ -855,7 +930,7 @@ export class ProviderCheckoutService {
         locationId: input.locationId,
         purpose: "NEW_PAYMENT",
         requiredCapability:
-          presentationPreference === "EMBEDDED_WEB"
+          presentationPreference !== "HOSTED_REDIRECT"
             ? "EMBEDDED_CHECKOUT"
             : "HOSTED_CHECKOUT",
       })
@@ -918,7 +993,7 @@ export class ProviderCheckoutService {
         locationId: replayState.locationId,
         purpose: "PINNED_OPERATION",
         requiredCapability:
-          presentationPreference === "EMBEDDED_WEB"
+          presentationPreference !== "HOSTED_REDIRECT"
             ? "EMBEDDED_CHECKOUT"
             : "HOSTED_CHECKOUT",
       })
@@ -1013,7 +1088,9 @@ export class ProviderCheckoutService {
         (presentationPreference === "HOSTED_REDIRECT" &&
           session.presentation.kind !== "HOSTED_REDIRECT") ||
         (presentationPreference === "EMBEDDED_WEB" &&
-          session.presentation.kind !== "EMBEDDED_WEB")
+          session.presentation.kind !== "EMBEDDED_WEB") ||
+        (presentationPreference === "NATIVE_SDK" &&
+          session.presentation.kind !== "NATIVE_SDK")
       ) {
         throw new Error("Provider returned a different checkout presentation")
       }
@@ -1023,6 +1100,12 @@ export class ProviderCheckoutService {
         expiresAt: session.expiresAt,
         environment: input.environment,
         allowedHostedOrigins: this.dependencies.allowedHostedOrigins,
+        providerCustomerId,
+        merchantDisplayName: input.merchantDisplayName || "CURRENT",
+        nativeReturnUrl:
+          presentationPreference === "NATIVE_SDK"
+            ? requireNativeReturnUrl(input.nativeReturnUrl)
+            : null,
       })
     } catch {
       const safeMessage =
@@ -1856,6 +1939,9 @@ export class ProviderCheckoutService {
         expiresAt: session.expiresAt,
         environment: execution.context.account.environment,
         allowedHostedOrigins: this.dependencies.allowedHostedOrigins,
+        providerCustomerId: state.providerCustomerId,
+        merchantDisplayName: "CURRENT",
+        nativeReturnUrl: null,
       })
     } catch {
       const safeMessage =

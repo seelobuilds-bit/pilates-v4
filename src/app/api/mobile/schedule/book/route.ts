@@ -34,6 +34,7 @@ import {
   grantClientCredits,
 } from "@/lib/location-scoped-credits"
 import {
+  applyClientBookingEligibility,
   type BookingFlowMode,
   calculateBookingFlowPrice,
   isBookingTypeAllowed,
@@ -47,6 +48,7 @@ import {
 import {
   listAvailablePaymentRoutes,
   paymentLocationScopeKey,
+  resolveStrictPaymentRoute,
 } from "@/lib/payments/payment-routing"
 import {
   getProviderCheckoutService,
@@ -56,12 +58,29 @@ import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
   toPaymentRouteCandidate,
 } from "@/lib/payments/payment-routing-service"
+import { resolveProviderAwareMobileCheckoutPresentation } from "@/lib/payments/mobile-checkout-presentation"
 import {
   PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
   executeReservedPaymentRefund,
   reservePaymentRefundAttempt,
   syncPaymentBackedClientPlan,
 } from "@/lib/payment-refund-service"
+import { prepareProviderCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method"
+import {
+  createProviderRecurringConsentEvidence,
+  prepareProviderRecurringCheckoutCustomer,
+  providerRecurringConsentTermsHash,
+} from "@/lib/payments/provider-recurring-checkout"
+import {
+  isProviderRecurringConsentRequest,
+  PROVIDER_RECURRING_CONSENT_VERSION,
+} from "@/lib/payments/provider-recurring-consent"
+import {
+  createProviderCustomerSavedMethodConsentEvidence,
+  isProviderCustomerSavedMethodConsentRequest,
+  PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
+  providerCustomerSavedMethodTermsHash,
+} from "@/lib/payments/provider-customer-saved-method-consent"
 
 function bookingConfirmationRollbackOperationKey(paymentId: string) {
   return `booking-confirm:${paymentId}:rollback:v1`
@@ -80,6 +99,8 @@ const MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR =
   "The selected next membership credit is no longer available."
 const MOBILE_FUTURE_MEMBERSHIP_PLAN_ID_PATTERN = /^[A-Za-z0-9_-]{1,191}$/
 const MOBILE_PAYMENT_ATTEMPT_ID_PATTERN = /^[A-Za-z0-9_-]{8,100}$/
+const MOBILE_NATIVE_RETURN_URL_PATTERN =
+  /^[a-z][a-z0-9+.-]*:\/\/stripe-redirect$/i
 
 function isExactBookingConfirmationRollback(
   refund: { source: string; operationKey: string },
@@ -122,6 +143,7 @@ function formatStartTime(value: Date) {
 
 type MobilePaidBookingStudio = {
   id: string
+  name: string
   subdomain: string
   locationScopedCreditsEnabled: boolean
   stripeAccountId: string | null
@@ -153,6 +175,7 @@ type MobilePaidBookingClient = {
   email: string
   firstName: string
   lastName: string
+  phone: string | null
   studioId: string
   stripeCustomerId: string | null
 }
@@ -193,7 +216,7 @@ type MobileBookingSelection = {
 }
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
-  if (value === "single" || value === "recurring" || value === "pack") {
+  if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
     return value
   }
   return fallback
@@ -252,6 +275,7 @@ function resolveMobileBookingSelection({
   rawAutoRenew,
   genericCurrency,
   skipLegacyPaymentRoute,
+  introEligible,
 }: {
   studio: MobilePaidBookingStudio
   classSession: MobilePaidBookingSession
@@ -261,6 +285,7 @@ function resolveMobileBookingSelection({
   rawAutoRenew: unknown
   genericCurrency?: string | null
   skipLegacyPaymentRoute?: boolean
+  introEligible: boolean
 }) {
   const paymentRoute = genericCurrency || skipLegacyPaymentRoute
     ? null
@@ -270,12 +295,15 @@ function resolveMobileBookingSelection({
       })
   if (paymentRoute) assertStripePaymentRouteCanCharge(paymentRoute)
 
-  const bookingFlow = resolveClassBookingFlowForLocation({
-    studioConfig: studio.appConfig?.bookingFlowConfig,
-    classOverride: classSession.classType.bookingFlowConfig,
-    locationId: classSession.locationId,
-    locationName: classSession.location.name,
-  })
+  const bookingFlow = applyClientBookingEligibility(
+    resolveClassBookingFlowForLocation({
+      studioConfig: studio.appConfig?.bookingFlowConfig,
+      classOverride: classSession.classType.bookingFlowConfig,
+      locationId: classSession.locationId,
+      locationName: classSession.location.name,
+    }),
+    { introEligible }
+  )
   const requestedBookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
   const bookingType = isBookingTypeAllowed(bookingFlow, requestedBookingType)
     ? requestedBookingType
@@ -283,10 +311,6 @@ function resolveMobileBookingSelection({
 
   if (!isBookingTypeAllowed(bookingFlow, bookingType)) {
     throw new Error("This class does not allow that booking option")
-  }
-
-  if (bookingType === "intro") {
-    throw new Error("Intro offers are only available in the web booking flow")
   }
 
   const bookingOffer = resolveBookingFlowOffer(
@@ -299,7 +323,7 @@ function resolveMobileBookingSelection({
   }
 
   const packSize =
-    bookingType === "pack" && "packSize" in bookingOffer
+    (bookingType === "pack" || bookingType === "intro") && "packSize" in bookingOffer
       ? bookingOffer.packSize
       : normalizeRequestedPackSize(rawPackSize, bookingFlow.packSizes)
   const autoRenew: boolean =
@@ -326,7 +350,7 @@ function resolveMobileBookingSelection({
     packSize,
     autoRenew,
     creditsPurchased:
-      bookingType === "pack"
+      bookingType === "pack" || bookingType === "intro"
         ? packSize
         : bookingType === "recurring" && "creditsPerInterval" in bookingOffer
           ? bookingOffer.creditsPerInterval || 1
@@ -340,7 +364,10 @@ function resolveMobileBookingSelection({
     stripeProcessor: paymentRoute?.processor || ("PRIMARY" as const),
     publishableKey: paymentRoute?.publishableKey || "",
     packExpiresAfterDays:
-      bookingType === "pack" && "expiresAfterDays" in bookingOffer ? bookingOffer.expiresAfterDays || null : null,
+      (bookingType === "pack" || bookingType === "intro") &&
+      "expiresAfterDays" in bookingOffer
+        ? bookingOffer.expiresAfterDays || null
+        : null,
     bookingOffer,
   }
 }
@@ -351,20 +378,33 @@ async function createMobileProviderCheckout({
   classSession,
   selection,
   paymentAttemptId,
+  savePaymentMethod,
+  customerSavedMethodConsentRequest,
+  recurringConsentRequest,
+  checkoutPresentation,
+  nativeReturnUrl,
 }: {
   studio: MobilePaidBookingStudio
   client: MobilePaidBookingClient
   classSession: MobilePaidBookingSession
   selection: ReturnType<typeof resolveMobileBookingSelection>
   paymentAttemptId: string
+  savePaymentMethod: boolean
+  customerSavedMethodConsentRequest: unknown
+  recurringConsentRequest: unknown
+  checkoutPresentation: "HOSTED_REDIRECT" | "EMBEDDED_WEB" | "NATIVE_SDK"
+  nativeReturnUrl: string | null
 }) {
-  if (selection.bookingType === "recurring" || selection.autoRenew) {
+  const recurringRequested =
+    selection.bookingType === "recurring" || selection.autoRenew
+  const presentationPreference = checkoutPresentation
+  if (recurringRequested && savePaymentMethod) {
     return {
       kind: "ERROR" as const,
-      status: 409,
-      code: "PROVIDER_BILLING_AGREEMENT_REQUIRED",
+      status: 400,
+      code: "PAYMENT_CONSENT_CONFLICT",
       message:
-        "This recurring option needs a verified payment mandate for this studio's selected provider.",
+        "Recurring payment authorisation already includes saving the payment method.",
     }
   }
 
@@ -380,13 +420,31 @@ async function createMobileProviderCheckout({
     currency: selection.currency,
   })
   const benefitStartsAt = new Date()
+  const recurringOffer =
+    selection.bookingType === "recurring" &&
+    "billingInterval" in selection.bookingOffer
+      ? selection.bookingOffer
+      : null
+  const recurringIntervalEnd = recurringOffer
+    ? (() => {
+        const end = new Date(benefitStartsAt)
+        if (recurringOffer.billingInterval === "month") {
+          end.setMonth(end.getMonth() + recurringOffer.intervalCount)
+        } else {
+          end.setDate(end.getDate() + recurringOffer.intervalCount * 7)
+        }
+        return end
+      })()
+    : null
   const benefitExpiresAt =
-    selection.bookingType === "pack" && selection.packExpiresAfterDays
+    recurringIntervalEnd ||
+    ((selection.bookingType === "pack" || selection.bookingType === "intro") &&
+    selection.packExpiresAfterDays
       ? new Date(
           benefitStartsAt.getTime() +
             selection.packExpiresAfterDays * 24 * 60 * 60 * 1000
         )
-      : null
+      : null)
   const bookingSettlementPlan = buildBookingSettlementPlan({
     studioId: studio.id,
     clientId: client.id,
@@ -400,14 +458,18 @@ async function createMobileProviderCheckout({
         seatNumber: 1,
         cashAmountMinor: bookingCashAllocations[0]?.amountMinor || 0,
         creditFunding:
-          selection.bookingType === "pack" ? ("PURCHASED" as const) : ("NONE" as const),
+          selection.bookingType === "pack" || selection.bookingType === "intro"
+            ? ("PURCHASED" as const)
+            : selection.bookingType === "recurring"
+              ? ("PURCHASED" as const)
+            : ("NONE" as const),
         existingCreditGrantId: null,
       },
     ],
     waitlistClaimId: null,
-    introEligibilityRequired: false,
+    introEligibilityRequired: selection.bookingType === "intro",
     benefit:
-      selection.bookingType === "pack"
+      selection.bookingType === "pack" || selection.bookingType === "intro"
         ? {
             kind: "PACK",
             title: selection.offerLabel,
@@ -416,8 +478,37 @@ async function createMobileProviderCheckout({
             expiresAt: benefitExpiresAt?.toISOString() || null,
             amountPaidMajor: selection.totalPrice,
           }
+        : selection.bookingType === "recurring"
+          ? {
+              kind: "MEMBERSHIP",
+              title: selection.offerLabel,
+              creditsPurchased: selection.creditsPurchased,
+              startsAt: benefitStartsAt.toISOString(),
+              expiresAt: benefitExpiresAt?.toISOString() || null,
+              amountPaidMajor: selection.totalPrice,
+            }
         : null,
-    renewal: null,
+    renewal: recurringOffer && recurringIntervalEnd
+      ? {
+          kind: "MEMBERSHIP",
+          title: selection.offerLabel,
+          description: recurringOffer.description,
+          pricePerCycleMajor: selection.totalPrice,
+          billingInterval: recurringOffer.billingInterval,
+          billingIntervalCount: recurringOffer.intervalCount,
+          creditsPerInterval: selection.creditsPurchased,
+          currentIntervalStart: benefitStartsAt.toISOString(),
+          currentIntervalEnd: recurringIntervalEnd.toISOString(),
+          nextChargeAt: recurringIntervalEnd.toISOString(),
+        }
+      : selection.autoRenew
+        ? {
+            kind: "PACK",
+            creditsPerRenewal: selection.creditsPurchased,
+            pricePerCycleMajor: selection.totalPrice,
+            expiresAfterDays: selection.packExpiresAfterDays || null,
+          }
+        : null,
   })
   const bookingSettlementPlanHash = hashBookingSettlementPlan(
     bookingSettlementPlan
@@ -432,6 +523,69 @@ async function createMobileProviderCheckout({
   )
   returnUrl.searchParams.set("payment_return", "booking")
   returnUrl.searchParams.set("source", "mobile")
+
+  const customerSavedMethodConsent = savePaymentMethod
+    ? createProviderCustomerSavedMethodConsentEvidence({
+        request: customerSavedMethodConsentRequest,
+        checkoutBaseUrl: configuredBaseUrl,
+        source: "mobile_booking",
+        evidence: {
+          purchaseKind: "booking",
+          bookingType: selection.bookingType,
+          offerId: selection.offerId,
+          locationId: classSession.locationId,
+          currency: selection.currency,
+          amountMinor: selection.amountMinor,
+          bookingSettlementPlanHash,
+        },
+      })
+    : null
+  const customerSavedMethods = !recurringRequested
+    ? await prepareProviderCustomerSavedMethodCheckout({
+        studioId: studio.id,
+        client: {
+          id: client.id,
+          email: client.email,
+          firstName: client.firstName,
+          lastName: client.lastName,
+          phone: client.phone,
+        },
+        locationId: classSession.locationId,
+        currency: selection.currency,
+        saveRequested: Boolean(customerSavedMethodConsent),
+      })
+    : null
+  const recurringSetup = recurringRequested
+    ? {
+        consent: createProviderRecurringConsentEvidence({
+          request: recurringConsentRequest,
+          checkoutBaseUrl: configuredBaseUrl,
+          source: "mobile_booking",
+          evidence: {
+            bookingType: selection.bookingType,
+            offerId: selection.offerId,
+            locationId: classSession.locationId,
+            currency: selection.currency,
+            amountMinor: selection.amountMinor,
+            creditsPerRenewal: selection.creditsPurchased,
+            bookingSettlementPlanHash,
+          },
+        }),
+        customer: await prepareProviderRecurringCheckoutCustomer({
+          studioId: studio.id,
+          client: {
+            id: client.id,
+            email: client.email,
+            firstName: client.firstName,
+            lastName: client.lastName,
+            phone: client.phone,
+          },
+          locationId: classSession.locationId,
+          currency: selection.currency,
+          presentationPreference,
+        }),
+      }
+    : null
 
   const checkout = await getProviderCheckoutService().start({
     studioId: studio.id,
@@ -449,7 +603,7 @@ async function createMobileProviderCheckout({
       classSessionId: classSession.id,
       locationId: classSession.locationId,
       bookingType: selection.bookingType,
-      source: "mobile_hosted_checkout",
+      source: "mobile_native_checkout",
     },
     requestFingerprintPayload: {
       version: 1,
@@ -461,15 +615,77 @@ async function createMobileProviderCheckout({
       currency: selection.currency,
       bookingSettlementPlanHash,
       paymentAttemptId,
+      recurringConsentVersion: recurringSetup?.consent.version || null,
+      recurringConsentTermsHash:
+        recurringSetup?.consent.termsTextHash || null,
+      customerSavedMethodConsentVersion:
+        customerSavedMethodConsent?.version || null,
+      customerSavedMethodConsentTermsHash:
+        customerSavedMethodConsent?.termsTextHash || null,
     },
     clientReturnUrl: returnUrl.toString(),
     clientCancelUrl: returnUrl.toString(),
     environment: paymentProviderRuntimeEnvironment(),
-    savePaymentMethod: false,
+    presentationPreference,
+    merchantDisplayName: studio.name,
+    nativeReturnUrl: nativeReturnUrl || undefined,
+    savePaymentMethod:
+      recurringSetup?.customer.checkoutCanSavePaymentMethod === true ||
+      Boolean(customerSavedMethodConsent),
+    savePaymentMethodFor: recurringSetup
+      ? "MERCHANT"
+      : customerSavedMethodConsent
+        ? "CUSTOMER"
+        : undefined,
+    storedCredentialUsage:
+      recurringSetup?.customer.checkoutCanSavePaymentMethod === true
+        ? "RECURRING"
+        : undefined,
+    expectedProviderAccountId:
+      recurringSetup?.customer.route.providerAccountId ||
+      customerSavedMethods?.route.providerAccountId,
+    providerCustomerId:
+      recurringSetup?.customer.externalCustomerId ||
+      customerSavedMethods?.externalCustomerId,
+    customerSavedPaymentMethods:
+      customerSavedMethods?.savedPaymentMethods || [],
     localMetadata: {
       version: 1,
       surface: "mobile_schedule",
       bookingSettlementPlanHash,
+      ...(recurringSetup
+        ? {
+            recurringConsent: {
+              version: recurringSetup.consent.version,
+              source: recurringSetup.consent.source,
+              termsTextHash: recurringSetup.consent.termsTextHash,
+              termsUrl: recurringSetup.consent.termsUrl,
+              consentedAt: recurringSetup.consent.consentedAt.toISOString(),
+              evidence: recurringSetup.consent.evidence,
+            },
+            recurringAcquisition: {
+              version: 1,
+              checkoutCanSavePaymentMethod:
+                recurringSetup.customer.checkoutCanSavePaymentMethod,
+              requiresPostPaymentSetup:
+                recurringSetup.customer.requiresPostPaymentSetup,
+              setupRouteId: recurringSetup.customer.setupRoute.routeId,
+            },
+          }
+        : {}),
+      ...(customerSavedMethodConsent
+        ? {
+            customerSavedMethodConsent: {
+              version: customerSavedMethodConsent.version,
+              source: customerSavedMethodConsent.source,
+              termsTextHash: customerSavedMethodConsent.termsTextHash,
+              termsUrl: customerSavedMethodConsent.termsUrl,
+              consentedAt:
+                customerSavedMethodConsent.consentedAt.toISOString(),
+              evidence: customerSavedMethodConsent.evidence,
+            },
+          }
+        : {}),
     },
     paymentData: {
       subtotalAmountMinor: selection.amountMinor,
@@ -479,6 +695,9 @@ async function createMobileProviderCheckout({
       bookingSettlementPlan:
         bookingSettlementPlan as Prisma.InputJsonValue,
       bookingSettlementPlanHash,
+      initialProviderCustomerRefId:
+        recurringSetup?.customer.providerCustomerRefId ||
+        customerSavedMethods?.providerCustomerRefId,
     },
   })
 
@@ -495,18 +714,23 @@ async function createMobilePaymentSheet({
   classSession,
   stripeCustomerId,
   selection,
+  savePaymentMethod = false,
 }: {
   studio: MobilePaidBookingStudio
   client: MobilePaidBookingClient
   classSession: MobilePaidBookingSession
   stripeCustomerId: string
   selection: MobileBookingSelection
+  savePaymentMethod?: boolean
 }) {
   const runtime = getStripeRuntime(selection.stripeProcessor, selection.paymentAccountId)
   const publishableKey = runtime.publishableKey
   if (!publishableKey) {
     return { kind: "ERROR" as const, status: 500, message: "Stripe publishable key is not configured" }
   }
+  const customerSavedMethodConsentedAt = savePaymentMethod
+    ? new Date().toISOString()
+    : null
 
   // Even the legacy PaymentSheet tail reserves the local money record before
   // any provider write. This gives an ambiguous Stripe response a durable
@@ -567,7 +791,9 @@ async function createMobilePaymentSheet({
         },
         ...(selection.bookingType === "pack" && selection.autoRenew
           ? { setup_future_usage: "off_session" as const }
-          : {}),
+          : savePaymentMethod
+            ? { setup_future_usage: "on_session" as const }
+            : {}),
         metadata: {
           paymentId: payment.id,
           clientId: client.id,
@@ -584,15 +810,32 @@ async function createMobilePaymentSheet({
           offerLabel: selection.offerLabel,
           creditsPurchased: String(selection.creditsPurchased),
           packSize:
-            selection.bookingType === "pack" ? String(selection.packSize) : "",
+            selection.bookingType === "pack" || selection.bookingType === "intro"
+              ? String(selection.packSize)
+              : "",
           autoRenew:
             selection.bookingType === "pack" ? String(selection.autoRenew) : "false",
           packExpiresAfterDays:
-            selection.bookingType === "pack" && selection.packExpiresAfterDays
+            (selection.bookingType === "pack" || selection.bookingType === "intro") &&
+            selection.packExpiresAfterDays
               ? String(selection.packExpiresAfterDays)
               : "",
           unitClassPriceMinor: String(selection.unitClassPriceMinor),
           source: "mobile_payment_sheet_booking",
+          customerSavedMethodConsentVersion: savePaymentMethod
+            ? String(PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION)
+            : "",
+          customerSavedMethodConsentSource: savePaymentMethod
+            ? "mobile_booking"
+            : "",
+          customerSavedMethodConsentTermsHash: savePaymentMethod
+            ? providerCustomerSavedMethodTermsHash()
+            : "",
+          customerSavedMethodConsentAuthority: savePaymentMethod
+            ? "CUSTOMER_INITIATED_ONLY"
+            : "",
+          customerSavedMethodConsentedAt:
+            customerSavedMethodConsentedAt || "",
           ...getStripeMetadata(selection.stripeProcessor),
         },
       },
@@ -683,6 +926,7 @@ async function createMobileSubscriptionPaymentSheet({
   if (!publishableKey) {
     return { kind: "ERROR" as const, status: 500, message: "Stripe publishable key is not configured" }
   }
+  const recurringConsentedAt = new Date().toISOString()
 
   const payment = await db.payment.create({
     data: {
@@ -770,6 +1014,10 @@ async function createMobileSubscriptionPaymentSheet({
           currentIntervalEnd: intervalEnd.toISOString(),
           nextChargeAt: intervalEnd.toISOString(),
           source: "mobile_subscription_booking",
+          recurringConsentVersion: String(PROVIDER_RECURRING_CONSENT_VERSION),
+          recurringConsentSource: "mobile_booking",
+          recurringConsentTermsHash: providerRecurringConsentTermsHash(),
+          recurringConsentedAt,
           ...getStripeMetadata(selection.stripeProcessor),
         },
       },
@@ -821,11 +1069,15 @@ async function tryBookPaidClassWithSavedCard({
   client,
   classSession,
   selection,
+  presentPaymentSheet,
+  savePaymentMethod,
 }: {
   studio: MobilePaidBookingStudio
   client: MobilePaidBookingClient
   classSession: MobilePaidBookingSession
   selection: ReturnType<typeof resolveMobileBookingSelection>
+  presentPaymentSheet: boolean
+  savePaymentMethod: boolean
 }) {
   await verifyStripeProcessorCanCharge(selection.stripeProcessor, selection.paymentAccountId)
   const runtime = getStripeRuntime(selection.stripeProcessor, selection.paymentAccountId)
@@ -842,6 +1094,17 @@ async function tryBookPaidClassWithSavedCard({
       classSession,
       stripeCustomerId,
       selection,
+    })
+  }
+
+  if (presentPaymentSheet || selection.bookingType === "intro") {
+    return createMobilePaymentSheet({
+      studio,
+      client,
+      classSession,
+      stripeCustomerId,
+      selection,
+      savePaymentMethod,
     })
   }
 
@@ -1689,6 +1952,17 @@ export async function POST(request: NextRequest) {
     const classSessionId = String(body?.classSessionId || "").trim()
     const useCredit = body?.useCredit === true
     const requireProviderCheckout = body?.requireProviderCheckout === true
+    const savePaymentMethod = body?.savePaymentMethod === true
+    const requestedCheckoutPresentation =
+      body?.checkoutPresentation === "NATIVE_SDK"
+        ? "NATIVE_SDK"
+        : body?.checkoutPresentation === "EMBEDDED_WEB"
+          ? "EMBEDDED_WEB"
+          : "HOSTED_REDIRECT"
+    const nativeReturnUrl =
+      typeof body?.nativeReturnUrl === "string"
+        ? body.nativeReturnUrl.trim()
+        : null
     const paymentAttemptId =
       typeof body?.paymentAttemptId === "string"
         ? body.paymentAttemptId.trim()
@@ -1703,6 +1977,35 @@ export async function POST(request: NextRequest) {
     ) {
       return NextResponse.json(
         { error: "requireProviderCheckout must be a boolean" },
+        { status: 400 }
+      )
+    }
+    if (
+      body?.savePaymentMethod !== undefined &&
+      typeof body.savePaymentMethod !== "boolean"
+    ) {
+      return NextResponse.json(
+        { error: "savePaymentMethod must be a boolean" },
+        { status: 400 }
+      )
+    }
+    if (
+      body?.nativeReturnUrl !== undefined &&
+      (!nativeReturnUrl || !MOBILE_NATIVE_RETURN_URL_PATTERN.test(nativeReturnUrl))
+    ) {
+      return NextResponse.json(
+        { error: "nativeReturnUrl is invalid" },
+        { status: 400 }
+      )
+    }
+    if (
+      savePaymentMethod &&
+      !isProviderCustomerSavedMethodConsentRequest(
+        body?.customerSavedMethodConsent
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Accept the save-payment-method option before continuing" },
         { status: 400 }
       )
     }
@@ -1748,6 +2051,7 @@ export async function POST(request: NextRequest) {
         email: true,
         firstName: true,
         lastName: true,
+        phone: true,
         studioId: true,
         credits: true,
         stripeCustomerId: true,
@@ -1803,6 +2107,15 @@ export async function POST(request: NextRequest) {
     if (classSession.startTime < new Date()) {
       return NextResponse.json({ error: "Cannot book a class in the past" }, { status: 400 })
     }
+
+    const previousBooking = await db.booking.findFirst({
+      where: {
+        studioId: studio.id,
+        clientId: client.id,
+        status: { not: "CANCELLED" },
+      },
+      select: { id: true },
+    })
 
     const providerEnvironment = paymentProviderRuntimeEnvironment()
     const configuredGenericRoutes = await db.paymentRoute.findMany({
@@ -1862,12 +2175,13 @@ export async function POST(request: NextRequest) {
       bookingSelection = resolveMobileBookingSelection({
         studio,
         classSession,
-        rawBookingType: body?.bookingType,
+        rawBookingType: useCredit ? "single" : body?.bookingType,
         rawOfferId: body?.offerId,
         rawPackSize: body?.packSize,
         rawAutoRenew: body?.autoRenew,
         genericCurrency,
         skipLegacyPaymentRoute: providerPaymentNotExpected,
+        introEligible: !previousBooking,
       })
     } catch (error) {
       return NextResponse.json(
@@ -1947,9 +2261,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "You are already booked in this class" }, { status: 409 })
     }
 
+    const recurringPaymentRequested =
+      bookingSelection.bookingType === "recurring" ||
+      bookingSelection.autoRenew
+    const nativeRecurringConsentAccepted =
+      isProviderRecurringConsentRequest(body?.recurringConsent)
+
+    if (recurringPaymentRequested && savePaymentMethod) {
+      return NextResponse.json(
+        {
+          error:
+            "Recurring payment authorisation already includes saving the payment method.",
+        },
+        { status: 400 }
+      )
+    }
+
     if (
       !canUseCredit &&
-      (bookingSelection.bookingType === "recurring" || bookingSelection.autoRenew)
+      recurringPaymentRequested &&
+      !nativeRecurringConsentAccepted
     ) {
       // Mobile does not collect the versioned recurring-payment consent used
       // by the provider-neutral billing agreement flow. Hand the exact
@@ -2011,12 +2342,32 @@ export async function POST(request: NextRequest) {
           )
         }
         try {
+          const resolvedProviderRoute = resolveStrictPaymentRoute({
+            studioId: studio.id,
+            locationId: classSession.locationId,
+            currency: bookingSelection.currency,
+            purpose: "ON_SESSION",
+            environment: providerEnvironment,
+            routes: configuredGenericRoutes.map(toPaymentRouteCandidate),
+          })
+          const checkoutPresentation =
+            resolveProviderAwareMobileCheckoutPresentation({
+              requested: requestedCheckoutPresentation,
+              provider: resolvedProviderRoute.provider,
+              nativeReturnUrl,
+            })
           const providerCheckout = await createMobileProviderCheckout({
             studio,
             client,
             classSession,
             selection: bookingSelection,
             paymentAttemptId,
+            savePaymentMethod,
+            customerSavedMethodConsentRequest:
+              body?.customerSavedMethodConsent,
+            recurringConsentRequest: body?.recurringConsent,
+            checkoutPresentation,
+            nativeReturnUrl,
           })
           if (providerCheckout.kind === "ERROR") {
             return NextResponse.json(
@@ -2041,6 +2392,11 @@ export async function POST(request: NextRequest) {
             error && typeof error === "object" && "code" in error
               ? String(error.code)
               : "PROVIDER_CHECKOUT_UNAVAILABLE"
+          console.error("Mobile provider checkout unavailable", {
+            code,
+            studio: studio.subdomain,
+            requestedCheckoutPresentation,
+          })
           const outcomeUnknown =
             code === "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN"
           return NextResponse.json(
@@ -2060,6 +2416,8 @@ export async function POST(request: NextRequest) {
         client,
         classSession,
         selection: bookingSelection,
+        presentPaymentSheet: true,
+        savePaymentMethod,
       })
 
       if (paidBooking.kind === "PAYMENT_SHEET_REQUIRED") {

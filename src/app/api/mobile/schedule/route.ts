@@ -1,14 +1,25 @@
 import { BookingStatus } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
+import { createHash } from "node:crypto"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import { createClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import { listAvailableFutureMembershipCreditPlans } from "@/lib/client-booking-plans"
 import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
 import { listAvailablePaymentRoutes } from "@/lib/payments/payment-routing"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
+import {
+  applyClientBookingEligibility,
+  calculateBookingFlowPrice,
+  getBookingFlowOffers,
+  parseStudioBookingFlowConfig,
+  resolveClassBookingFlowForLocation,
+  type BookingFlowMode,
+} from "@/lib/booking-flow-config"
+import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
   toPaymentRouteCandidate,
@@ -40,7 +51,7 @@ function mapSession(session: {
   endTime: Date
   capacity: number
   teacherId: string
-  classType: { id: string; name: string; price: number }
+  classType: { id: string; name: string; price: number; bookingFlowConfig?: unknown }
   teacher: { user: { firstName: string; lastName: string } }
   location: { id: string; name: string }
   _count: { bookings: number }
@@ -66,6 +77,98 @@ function mapSession(session: {
       name: session.location.name,
     },
   }
+}
+
+function bookingOptionCredits(
+  bookingType: BookingFlowMode,
+  offer: ReturnType<typeof getBookingFlowOffers>[number]
+) {
+  if ((bookingType === "pack" || bookingType === "intro") && "packSize" in offer) {
+    return offer.packSize
+  }
+  if (bookingType === "recurring" && "creditsPerInterval" in offer) {
+    return offer.creditsPerInterval || 1
+  }
+  return 1
+}
+
+function mobileBookingOptions(input: {
+  studioConfig: unknown
+  classSession: {
+    classType: { price: number; bookingFlowConfig?: unknown }
+    location: { id: string; name: string }
+  }
+  currency: string
+  introEligible: boolean
+  customerSavedMethodAvailable: boolean
+}) {
+  const flow = applyClientBookingEligibility(
+    resolveClassBookingFlowForLocation({
+      studioConfig: input.studioConfig,
+      classOverride: input.classSession.classType.bookingFlowConfig,
+      locationId: input.classSession.location.id,
+      locationName: input.classSession.location.name,
+    }),
+    { introEligible: input.introEligible }
+  )
+
+  return flow.enabledModes.flatMap((bookingType) =>
+    getBookingFlowOffers(flow, bookingType).map((offer) => {
+      const credits = bookingOptionCredits(bookingType, offer)
+      return {
+        id: `${bookingType}:${offer.id}`,
+        bookingType,
+        offerId: offer.id,
+        label: offer.label,
+        description: offer.description,
+        price: calculateBookingFlowPrice({
+          basePrice: input.classSession.classType.price,
+          bookingType,
+          flow,
+          packSize: credits,
+          offerId: offer.id,
+        }),
+        currency: normalizeCurrencyCode(input.currency),
+        credits,
+        recurring: bookingType === "recurring",
+        autoRenewAvailable:
+          bookingType === "pack" &&
+          "autoRenewEnabled" in offer &&
+          Boolean(offer.autoRenewEnabled),
+        isDefault:
+          flow.defaultSelection.mode === bookingType &&
+          flow.defaultSelection.offerId === offer.id,
+        customerSavedMethodAvailable: input.customerSavedMethodAvailable,
+      }
+    })
+  )
+}
+
+const CUSTOMER_SAVED_METHOD_PROVIDERS = new Set([
+  "STRIPE",
+  "REVOLUT",
+  "SQUARE",
+  "MOLLIE",
+  "PAYPAL",
+])
+
+function routeSupportsCustomerSavedMethods(
+  route: ReturnType<typeof toPaymentRouteCandidate> | undefined
+) {
+  if (
+    !route ||
+    !CUSTOMER_SAVED_METHOD_PROVIDERS.has(route.providerAccount.provider)
+  ) {
+    return false
+  }
+  const capabilities = new Set<string>(
+    route.providerAccount.capabilities
+      .filter((entry) => entry.status === "AVAILABLE")
+      .map((entry) => entry.capability)
+  )
+  return ["EMBEDDED_CHECKOUT", "CUSTOMERS", "SAVED_PAYMENT_METHODS"].every(
+    (capability) => capabilities.has(capability)
+  )
 }
 
 function resolveClientBookingAction(params: {
@@ -99,15 +202,24 @@ function resolveClientBookingAction(params: {
     canBook,
     canCheckoutOnWeb,
     canCheckoutInApp: canCheckoutOnWeb && params.providerCheckoutConfigured,
-    bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay by card" : canBook ? "Book now" : null,
+    bookingActionLabel:
+      canBook && isPaidClass
+        ? "Book with 1 credit"
+        : canCheckoutOnWeb
+          ? "Choose option"
+          : canBook
+            ? "Book free"
+            : null,
     bookingActionDescription:
       canBook && isPaidClass
         ? params.futureMembershipCreditAvailable
           ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
           : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
-          ? "No class credits available. Continue to payment to book."
-          : null,
+          ? `${params.clientCredits} credits at this location. Pay for this class or choose a membership or class pack.`
+          : canBook && isFreeClass
+            ? "Free class — no credits or card payment needed."
+            : null,
   }
 }
 
@@ -196,8 +308,198 @@ export async function GET(request: NextRequest) {
 
     const clientId = decoded.clientId || decoded.sub
 
+    if (mode === "catalog") {
+      const catalogFrom = new Date()
+      const catalogTo = new Date(catalogFrom)
+      catalogTo.setDate(catalogTo.getDate() + 120)
+
+      const [catalogSessions, providerRoutes, appConfig, previousBooking] =
+        await Promise.all([
+          db.classSession.findMany({
+            where: {
+              studioId: studio.id,
+              startTime: {
+                gt: catalogFrom,
+                lte: catalogTo,
+              },
+              classType: { isActive: true },
+              location: { isActive: true },
+            },
+            select: {
+              classTypeId: true,
+              locationId: true,
+              classType: {
+                select: {
+                  id: true,
+                  name: true,
+                  price: true,
+                  bookingFlowConfig: true,
+                },
+              },
+              location: {
+                select: { id: true, name: true },
+              },
+            },
+            distinct: ["classTypeId", "locationId"],
+            orderBy: [{ startTime: "asc" }, { id: "asc" }],
+            take: 200,
+          }),
+          db.paymentRoute.findMany({
+            where: {
+              studioId: studio.id,
+              purpose: "ON_SESSION",
+              environment: paymentProviderRuntimeEnvironment(),
+            },
+            include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+          }),
+          db.studioAppConfig.findUnique({
+            where: { studioId: studio.id },
+            select: { bookingFlowConfig: true },
+          }),
+          db.booking.findFirst({
+            where: {
+              studioId: studio.id,
+              clientId,
+              status: { not: "CANCELLED" },
+            },
+            select: { id: true },
+          }),
+        ])
+
+      const bookingFlowConfig = parseStudioBookingFlowConfig(
+        appConfig?.bookingFlowConfig
+      )
+      if (!bookingFlowConfig.normal.buyCreditsOnlyEnabled) {
+        return NextResponse.json({
+          role: "CLIENT",
+          studio: studioSummary,
+          from: catalogFrom.toISOString(),
+          to: catalogTo.toISOString(),
+          mode,
+          bookingCatalog: [],
+          items: [],
+        })
+      }
+
+      const availableProviderRoutes = listAvailablePaymentRoutes(
+        providerRoutes.map(toPaymentRouteCandidate)
+      )
+      const providerCheckoutLocations = new Set(
+        availableProviderRoutes
+          .filter((route) => route.locationId)
+          .map((route) => route.locationId as string)
+      )
+      if (isBackupStripeRequestedForStudio(studio)) {
+        for (const session of catalogSessions) {
+          providerCheckoutLocations.add(session.location.id)
+        }
+      }
+      const currencyForLocation = (locationId: string) =>
+        availableProviderRoutes.find((route) => route.locationId === locationId)
+          ?.currency || studioSummary.currency || "EUR"
+      const customerSavedMethodAvailableForLocation = (locationId: string) =>
+        isBackupStripeRequestedForStudio(studio) ||
+        routeSupportsCustomerSavedMethods(
+          availableProviderRoutes.find((route) => route.locationId === locationId)
+        )
+
+      type CatalogEntry = {
+        id: string
+        bookingOption: ReturnType<typeof mobileBookingOptions>[number]
+        location: { id: string; name: string }
+        classType: { id: string; name: string; price: number }
+        requiresProviderCheckout: boolean
+      }
+      const catalogEntries = new Map<string, CatalogEntry>()
+      for (const session of catalogSessions) {
+        const options = mobileBookingOptions({
+          studioConfig: appConfig?.bookingFlowConfig,
+          classSession: session,
+          currency: currencyForLocation(session.location.id),
+          introEligible: !previousBooking,
+          customerSavedMethodAvailable:
+            customerSavedMethodAvailableForLocation(session.location.id),
+        }).filter((option) => option.bookingType !== "single")
+
+        for (const option of options) {
+          const key = JSON.stringify({
+            bookingType: option.bookingType,
+            offerId: option.offerId,
+            label: option.label,
+            description: option.description,
+            price: option.price,
+            currency: option.currency,
+            credits: option.credits,
+            recurring: option.recurring,
+            autoRenewAvailable: option.autoRenewAvailable,
+            locationId: session.location.id,
+          })
+          const existing = catalogEntries.get(key)
+          if (existing) {
+            if (session.classType.id.localeCompare(existing.classType.id) < 0) {
+              existing.classType = {
+                id: session.classType.id,
+                name: session.classType.name,
+                price: session.classType.price,
+              }
+            }
+            continue
+          }
+          catalogEntries.set(key, {
+            id: `offer-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`,
+            bookingOption: option,
+            location: session.location,
+            classType: {
+              id: session.classType.id,
+              name: session.classType.name,
+              price: session.classType.price,
+            },
+            requiresProviderCheckout: providerCheckoutLocations.has(
+              session.location.id
+            ),
+          })
+        }
+      }
+      const bookingTypeRank: Record<string, number> = {
+        intro: 0,
+        recurring: 1,
+        pack: 2,
+      }
+      const bookingCatalog = Array.from(catalogEntries.values()).sort(
+        (left, right) => {
+          const typeDifference =
+            (bookingTypeRank[left.bookingOption.bookingType] ?? 99) -
+            (bookingTypeRank[right.bookingOption.bookingType] ?? 99)
+          if (typeDifference !== 0) return typeDifference
+          const labelDifference = left.bookingOption.label.localeCompare(
+            right.bookingOption.label
+          )
+          if (labelDifference !== 0) return labelDifference
+          return left.location.name.localeCompare(right.location.name)
+        }
+      )
+
+      return NextResponse.json({
+        role: "CLIENT",
+        studio: studioSummary,
+        from: catalogFrom.toISOString(),
+        to: catalogTo.toISOString(),
+        mode,
+        bookingCatalog,
+        items: [],
+      })
+    }
+
     if (mode === "all") {
-      const [sessions, bookings, client, futureMembershipPlans, providerRoutes] = await Promise.all([
+      const [
+        sessions,
+        bookings,
+        client,
+        futureMembershipPlans,
+        providerRoutes,
+        appConfig,
+        previousBooking,
+      ] = await Promise.all([
         db.classSession.findMany({
           where: {
             studioId: studio.id,
@@ -208,7 +510,12 @@ export async function GET(request: NextRequest) {
           },
           include: {
             classType: {
-              select: { id: true, name: true, price: true },
+              select: {
+                id: true,
+                name: true,
+                price: true,
+                bookingFlowConfig: true,
+              },
             },
             teacher: {
               include: {
@@ -271,14 +578,27 @@ export async function GET(request: NextRequest) {
           },
           include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
         }),
+        db.studioAppConfig.findUnique({
+          where: { studioId: studio.id },
+          select: { bookingFlowConfig: true },
+        }),
+        db.booking.findFirst({
+          where: {
+            studioId: studio.id,
+            clientId,
+            status: { not: "CANCELLED" },
+          },
+          select: { id: true },
+        }),
       ])
 
       const bookingsBySession = new Map(bookings.map((booking) => [booking.classSessionId, booking]))
       const creditByLocation = new Map(client.balances.map((balance) => [balance.locationId, balance.credits]))
+      const availableProviderRoutes = listAvailablePaymentRoutes(
+        providerRoutes.map(toPaymentRouteCandidate)
+      )
       const providerCheckoutLocations = new Set(
-        listAvailablePaymentRoutes(
-          providerRoutes.map(toPaymentRouteCandidate)
-        )
+        availableProviderRoutes
           .filter((route) => route.locationId)
           .map((route) => route.locationId as string)
       )
@@ -287,6 +607,20 @@ export async function GET(request: NextRequest) {
           providerCheckoutLocations.add(session.location.id)
         }
       }
+
+      const currencyForSession = (session: { location: { id: string } }) =>
+        availableProviderRoutes.find(
+          (route) => route.locationId === session.location.id
+        )?.currency || studioSummary.currency || "EUR"
+      const customerSavedMethodAvailableForSession = (session: {
+        location: { id: string }
+      }) =>
+        isBackupStripeRequestedForStudio(studio) ||
+        routeSupportsCustomerSavedMethods(
+          availableProviderRoutes.find(
+            (route) => route.locationId === session.location.id
+          )
+        )
 
       const items = sessions.map((session) => {
         const booking = bookingsBySession.get(session.id)
@@ -299,11 +633,20 @@ export async function GET(request: NextRequest) {
             session.startTime >= plan.intervalStart &&
             session.startTime < plan.intervalEnd
         )
+        const bookingCurrency = currencyForSession(session)
 
         return {
           ...mapSession(session),
           bookingId: booking?.id,
           bookingStatus: booking?.status,
+          bookingOptions: mobileBookingOptions({
+            studioConfig: appConfig?.bookingFlowConfig,
+            classSession: session,
+            currency: bookingCurrency,
+            introEligible: !previousBooking,
+            customerSavedMethodAvailable:
+              customerSavedMethodAvailableForSession(session),
+          }),
           ...resolveClientBookingAction({
             startTime: session.startTime,
             capacity: session.capacity,
@@ -326,60 +669,68 @@ export async function GET(request: NextRequest) {
         from: from.toISOString(),
         to: to.toISOString(),
         mode,
+        creditSnapshot: createClientCreditSnapshot(client),
         items,
       })
     }
 
-    const bookings = await db.booking.findMany({
-      where: {
+    const [bookings, clientCredits] = await Promise.all([
+      db.booking.findMany({
+        where: {
+          studioId: studio.id,
+          clientId,
+          status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+          classSession: {
+            startTime: {
+              gte: from,
+              lte: to,
+            },
+          },
+        },
+        include: {
+          classSession: {
+            include: {
+              classType: {
+                select: { id: true, name: true, price: true },
+              },
+              teacher: {
+                include: {
+                  user: {
+                    select: {
+                      firstName: true,
+                      lastName: true,
+                    },
+                  },
+                },
+              },
+              location: {
+                select: { id: true, name: true },
+              },
+              _count: {
+                select: {
+                  bookings: {
+                    where: {
+                      status: { in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        orderBy: {
+          classSession: {
+            startTime: "asc",
+          },
+        },
+        take: 300,
+      }),
+      getClientCreditSummary(db, {
+        studio,
         studioId: studio.id,
         clientId,
-        status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
-        classSession: {
-          startTime: {
-            gte: from,
-            lte: to,
-          },
-        },
-      },
-      include: {
-        classSession: {
-          include: {
-            classType: {
-              select: { id: true, name: true, price: true },
-            },
-            teacher: {
-              include: {
-                user: {
-                  select: {
-                    firstName: true,
-                    lastName: true,
-                  },
-                },
-              },
-            },
-            location: {
-              select: { id: true, name: true },
-            },
-            _count: {
-              select: {
-                bookings: {
-                  where: {
-                    status: { in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      orderBy: {
-        classSession: {
-          startTime: "asc",
-        },
-      },
-      take: 300,
-    })
+      }),
+    ])
 
     return NextResponse.json({
       role: "CLIENT",
@@ -387,6 +738,7 @@ export async function GET(request: NextRequest) {
       from: from.toISOString(),
       to: to.toISOString(),
       mode,
+      creditSnapshot: createClientCreditSnapshot(clientCredits),
       items: bookings.map((booking) => ({
         ...mapSession(booking.classSession),
         bookingId: booking.id,

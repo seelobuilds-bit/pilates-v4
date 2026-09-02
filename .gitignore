@@ -47,6 +47,7 @@ prisma/synthetic-batches/
 /mobile/releases/
 /releases/
 /ios-swift/releases/
+/ios-swift/DerivedData/
 /imports/
 /migration-data/
 
@@ -66,5 +67,7 @@ prisma/synthetic-batches/
 /scripts/seed-reformed-studio.ts
 /src/content/decks/Current_Style_Preview.html
 /ios-swift/CurrentNativeApp/Config/LocalSigning.xcconfig
+/ios-swift/RiverflowNativeApp/Config/LocalSigning.xcconfig
+/ios-swift/Signing/
 mobile/credentials.json
 mobile/credentials/

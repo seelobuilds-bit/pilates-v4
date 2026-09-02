@@ -214,6 +214,7 @@ public struct NativeAppHostView: View {
     private let authClient: NativeBootstrapClientProtocol
     private let lockedStudioAppDisplayName: String?
     private let lockedStudioSubdomain: String?
+    private let applePayConfiguration: NativeApplePayConfiguration?
 
     public init(
         baseURL: URL,
@@ -222,7 +223,8 @@ public struct NativeAppHostView: View {
         token: String? = nil,
         client: NativeBootstrapClientProtocol = NativeBootstrapClient(),
         lockedStudioAppDisplayName: String? = nil,
-        lockedStudioTheme: StudioTheme? = nil
+        lockedStudioTheme: StudioTheme? = nil,
+        applePayConfiguration: NativeApplePayConfiguration? = nil
     ) {
         let normalizedSubdomain = studioSubdomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedLockedDisplayName = lockedStudioAppDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -234,6 +236,7 @@ public struct NativeAppHostView: View {
         self.authClient = client
         self.lockedStudioAppDisplayName = lockedDisplayName
         self.lockedStudioSubdomain = lockedSubdomain
+        self.applePayConfiguration = applePayConfiguration
     }
 
     public var body: some View {
@@ -243,7 +246,14 @@ public struct NativeAppHostView: View {
                     role: role,
                     theme: configStore.theme,
                     typography: configStore.typography,
-                    context: sessionStore.token.map { NativeAuthenticatedContext(baseURL: configStore.baseURL, token: $0) },
+                    context: sessionStore.token.map {
+                        NativeAuthenticatedContext(
+                            baseURL: configStore.baseURL,
+                            token: $0,
+                            studioSubdomain: sessionStore.studioSubdomain ?? studioSubdomain,
+                            applePayConfiguration: applePayConfiguration
+                        )
+                    },
                     features: configStore.features,
                     sessionUser: sessionStore.user,
                     appMetadata: configStore.authenticatedBootstrap?.brandingFoundation.app ?? configStore.publicBootstrap?.brandingFoundation.app,
@@ -269,12 +279,21 @@ public struct NativeAppHostView: View {
                         typography: configStore.typography,
                         isLoading: isAuthenticating,
                         errorMessage: authErrorMessage,
+                        privacyPolicyURL: validatedWebURL(
+                            configStore.publicBootstrap?.brandingFoundation.app.privacyPolicyUrl
+                        ),
+                        termsURL: validatedWebURL(
+                            configStore.publicBootstrap?.brandingFoundation.app.termsUrl
+                        ),
                         onBack: lockedStudioAppDisplayName == nil ? {
                             configStore.clearPublicConfig()
                             authErrorMessage = nil
                         } : nil,
                         onSignIn: { email, password in
                             await signIn(email: email, password: password)
+                        },
+                        onRegister: { registration in
+                            await register(registration)
                         }
                     )
                 } else if lockedStudioAppDisplayName != nil {
@@ -379,6 +398,35 @@ public struct NativeAppHostView: View {
             authErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         isAuthenticating = false
+    }
+
+    private func register(_ registration: NativeRegistrationRequest) async {
+        isAuthenticating = true
+        authErrorMessage = nil
+        do {
+            let response = try await authClient.register(
+                baseURL: configStore.baseURL,
+                request: registration,
+                studioSubdomain: lockedStudioSubdomain ?? studioSubdomain
+            )
+            sessionStore.startSession(user: response.user, token: response.token)
+            await configStore.loadAuthenticatedConfig(token: response.token)
+        } catch {
+            authErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        isAuthenticating = false
+    }
+
+    private func validatedWebURL(_ rawValue: String?) -> URL? {
+        guard
+            let rawValue,
+            let url = URL(string: rawValue),
+            ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+            url.host != nil
+        else {
+            return nil
+        }
+        return url
     }
 }
 
@@ -588,6 +636,11 @@ struct NativeLockedStudioLoadingView: View {
     }
 }
 
+enum NativeAuthenticationMode {
+    case signIn
+    case registration
+}
+
 struct NativeLoginView: View {
     @Binding var subdomain: String
     let studioName: String?
@@ -597,154 +650,154 @@ struct NativeLoginView: View {
     let typography: StudioTypography
     let isLoading: Bool
     let errorMessage: String?
+    let privacyPolicyURL: URL?
+    let termsURL: URL?
     let onBack: (() -> Void)?
     let onSignIn: (_ email: String, _ password: String) async -> Void
+    let onRegister: (_ request: NativeRegistrationRequest) async -> Void
 
+    @State private var mode: NativeAuthenticationMode
+    @State private var firstName = ""
+    @State private var lastName = ""
     @State private var email = ""
+    @State private var phone = ""
     @State private var password = ""
+    @State private var passwordConfirmation = ""
+    @State private var marketingEmailOptIn = false
+    @State private var marketingSmsOptIn = false
+    @State private var validationError: String?
 
-    private var isMissingCredentials: Bool {
-        email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
+    init(
+        subdomain: Binding<String>,
+        studioName: String?,
+        appDisplayName: String?,
+        logoURL: URL?,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        isLoading: Bool,
+        errorMessage: String?,
+        privacyPolicyURL: URL?,
+        termsURL: URL?,
+        initialMode: NativeAuthenticationMode = .signIn,
+        onBack: (() -> Void)?,
+        onSignIn: @escaping (_ email: String, _ password: String) async -> Void,
+        onRegister: @escaping (_ request: NativeRegistrationRequest) async -> Void
+    ) {
+        _subdomain = subdomain
+        self.studioName = studioName
+        self.appDisplayName = appDisplayName
+        self.logoURL = logoURL
+        self.theme = theme
+        self.typography = typography
+        self.isLoading = isLoading
+        self.errorMessage = errorMessage
+        self.privacyPolicyURL = privacyPolicyURL
+        self.termsURL = termsURL
+        _mode = State(initialValue: initialMode)
+        self.onBack = onBack
+        self.onSignIn = onSignIn
+        self.onRegister = onRegister
+    }
+
+    private var isRegistering: Bool { mode == .registration }
+
+    private var isMissingRequiredFields: Bool {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            password.isEmpty ||
+            (isRegistering && (
+                firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                passwordConfirmation.isEmpty
+            ))
+    }
+
+    private var visibleError: String? {
+        validationError ?? errorMessage
     }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
-                // Top accent gradient
-                LinearGradient(
-                    colors: [
-                        Color(studioHex: theme.primaryColorHex).opacity(0.08),
-                        Color(studioHex: theme.canvasColorHex)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 140)
-                .overlay(alignment: .topLeading) {
-                    if let onBack {
-                        Button(action: onBack) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "chevron.left")
-                                    .font(.system(size: 14, weight: .semibold))
-                                Text("Back")
-                                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                            }
-                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                            .padding(.top, 60)
-                            .padding(.leading, 24)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    NativeBrandMark(
-                        displayName: appDisplayName ?? studioName ?? "CURRENT",
-                        logoURL: logoURL,
-                        theme: theme,
-                        typography: typography
-                    )
-                    .padding(.bottom, 16)
-                }
+                header
 
                 VStack(spacing: 8) {
-                    Text("Sign in")
+                    Text(isRegistering ? "Create your account" : "Sign in")
                         .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
                         .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
                         .multilineTextAlignment(.center)
 
-                    Text("Use your existing account details.")
+                    Text(isRegistering ? "Join and book without leaving the app." : "Use your existing account details.")
                         .font(NativeTypographyResolver.font(for: .body, typography: typography))
                         .foregroundStyle(Color(studioHex: theme.textMutedHex))
                 }
                 .padding(.horizontal, 24)
-                .padding(.bottom, 28)
+                .padding(.bottom, 24)
 
                 VStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Email")
-                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
-
-                        ZStack(alignment: .leading) {
-                            if email.isEmpty {
-                                Text("you@example.com")
-                                    .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                                    .foregroundColor(Color(studioHex: theme.textMutedHex).opacity(0.55))
-                            }
-                            TextField("", text: $email)
-                                .modifier(NativeEmailFieldBehavior())
-                                .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                                .tint(Color(studioHex: theme.primaryColorHex))
+                    if isRegistering {
+                        HStack(alignment: .top, spacing: 12) {
+                            nativeTextField(label: "First name", placeholder: "First", text: $firstName)
+                            nativeTextField(label: "Last name", placeholder: "Last", text: $lastName)
                         }
-                            .padding(16)
-                            .background(Color(studioHex: theme.surfaceColorHex))
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                            )
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Password")
-                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    nativeTextField(
+                        label: "Email",
+                        placeholder: "you@example.com",
+                        text: $email,
+                        behavior: .email
+                    )
 
-                        ZStack(alignment: .leading) {
-                            if password.isEmpty {
-                                Text("Your password")
-                                    .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                                    .foregroundColor(Color(studioHex: theme.textMutedHex).opacity(0.55))
-                            }
-                            SecureField("", text: $password)
-                                .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                                .tint(Color(studioHex: theme.primaryColorHex))
+                    if isRegistering {
+                        nativeTextField(
+                            label: "Phone (optional)",
+                            placeholder: "+353 ...",
+                            text: $phone,
+                            behavior: .phone
+                        )
+                    }
+
+                    nativeSecureField(label: "Password", placeholder: isRegistering ? "At least 8 characters" : "Your password", text: $password)
+
+                    if isRegistering {
+                        nativeSecureField(label: "Confirm password", placeholder: "Repeat password", text: $passwordConfirmation)
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            Toggle("Email me studio news and offers", isOn: $marketingEmailOptIn)
+                            Toggle("Text me studio news and offers", isOn: $marketingSmsOptIn)
+                                .disabled(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
-                            .padding(16)
-                            .background(Color(studioHex: theme.surfaceColorHex))
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                            )
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        .tint(Color(studioHex: theme.primaryColorHex))
+                    }
+
+                    if let visibleError, !visibleError.isEmpty {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.circle.fill")
+                            Text(visibleError)
+                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        }
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    authenticationButton
+
+                    if isRegistering {
+                        legalNotice
                     }
 
                     Button {
-                        Task {
-                            await onSignIn(email.trimmingCharacters(in: .whitespacesAndNewlines), password)
-                        }
+                        validationError = nil
+                        mode = isRegistering ? .signIn : .registration
                     } label: {
-                        HStack(spacing: 8) {
-                            if isLoading {
-                                ProgressView()
-                                    .tint(.white)
-                                    .controlSize(.small)
-                            }
-                            Text(isLoading ? "Signing in..." : "Sign in")
-                                .foregroundStyle(isMissingCredentials && !isLoading ? Color(studioHex: theme.textMutedHex) : .white)
-                        }
-                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(Color(studioHex: isMissingCredentials && !isLoading ? theme.subtleColorHex : theme.primaryColorHex))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        Text(isRegistering ? "Already have an account? Sign in" : "New here? Create an account")
+                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
                     }
                     .buttonStyle(.plain)
-                    .disabled(isLoading || isMissingCredentials)
-                    .padding(.top, 4)
-
-                    if let errorMessage, !errorMessage.isEmpty {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.circle.fill")
-                                .foregroundStyle(.red)
-                            Text(errorMessage)
-                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                                .foregroundStyle(.red)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    .disabled(isLoading)
                 }
                 .padding(24)
                 .background(Color(studioHex: theme.surfaceColorHex))
@@ -756,6 +809,185 @@ struct NativeLoginView: View {
             }
         }
         .ignoresSafeArea(.container, edges: .top)
+        .onChange(of: phone) { _, updatedPhone in
+            if updatedPhone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                marketingSmsOptIn = false
+            }
+        }
+    }
+
+    private var header: some View {
+        LinearGradient(
+            colors: [
+                Color(studioHex: theme.primaryColorHex).opacity(0.08),
+                Color(studioHex: theme.canvasColorHex)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: 140)
+        .overlay(alignment: .topLeading) {
+            if let onBack {
+                Button(action: onBack) {
+                    Label("Back", systemImage: "chevron.left")
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        .padding(.top, 60)
+                        .padding(.leading, 24)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            NativeBrandMark(
+                displayName: appDisplayName ?? studioName ?? "CURRENT",
+                logoURL: logoURL,
+                theme: theme,
+                typography: typography
+            )
+            .padding(.bottom, 16)
+        }
+    }
+
+    private var authenticationButton: some View {
+        Button {
+            validationError = nil
+            Task {
+                if isRegistering {
+                    guard validateRegistration() else { return }
+                    await onRegister(
+                        NativeRegistrationRequest(
+                            firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
+                            lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines),
+                            email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                            phone: phone.trimmingCharacters(in: .whitespacesAndNewlines),
+                            password: password,
+                            marketingEmailOptIn: marketingEmailOptIn,
+                            marketingSmsOptIn: marketingSmsOptIn
+                        )
+                    )
+                } else {
+                    await onSignIn(email.trimmingCharacters(in: .whitespacesAndNewlines), password)
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if isLoading {
+                    ProgressView()
+                        .tint(.white)
+                        .controlSize(.small)
+                }
+                Text(isLoading ? (isRegistering ? "Creating account..." : "Signing in...") : (isRegistering ? "Create account" : "Sign in"))
+                    .foregroundStyle(isMissingRequiredFields && !isLoading ? Color(studioHex: theme.textMutedHex) : .white)
+            }
+            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
+            .background(Color(studioHex: isMissingRequiredFields && !isLoading ? theme.subtleColorHex : theme.primaryColorHex))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoading || isMissingRequiredFields)
+        .padding(.top, 4)
+    }
+
+    @ViewBuilder
+    private var legalNotice: some View {
+        if termsURL != nil || privacyPolicyURL != nil {
+            VStack(spacing: 6) {
+                Text("By creating an account, you agree to the studio policies.")
+                HStack(spacing: 16) {
+                    if let termsURL {
+                        Link("Terms", destination: termsURL)
+                    }
+                    if let privacyPolicyURL {
+                        Link("Privacy policy", destination: privacyPolicyURL)
+                    }
+                }
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+            }
+            .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            .multilineTextAlignment(.center)
+        }
+    }
+
+    private func validateRegistration() -> Bool {
+        guard password.count >= 8 else {
+            validationError = "Use at least 8 characters for your password."
+            return false
+        }
+        guard password == passwordConfirmation else {
+            validationError = "The passwords do not match."
+            return false
+        }
+        guard email.contains("@") else {
+            validationError = "Enter a valid email address."
+            return false
+        }
+        return true
+    }
+
+    private enum NativeFieldBehavior {
+        case standard
+        case email
+        case phone
+    }
+
+    private func nativeTextField(
+        label: String,
+        placeholder: String,
+        text: Binding<String>,
+        behavior: NativeFieldBehavior = .standard
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(label)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            Group {
+                switch behavior {
+                case .standard:
+                    TextField(placeholder, text: text)
+                case .email:
+                    TextField(placeholder, text: text)
+                        .modifier(NativeEmailFieldBehavior())
+                case .phone:
+                    TextField(placeholder, text: text)
+                        .modifier(NativePhoneFieldBehavior())
+                }
+            }
+            .font(NativeTypographyResolver.font(for: .body, typography: typography))
+            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+            .tint(Color(studioHex: theme.primaryColorHex))
+            .padding(16)
+            .background(Color(studioHex: theme.surfaceColorHex))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+            )
+        }
+    }
+
+    private func nativeSecureField(label: String, placeholder: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(label)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            SecureField(placeholder, text: text)
+                .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                .tint(Color(studioHex: theme.primaryColorHex))
+                .padding(16)
+                .background(Color(studioHex: theme.surfaceColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                )
+        }
     }
 }
 
@@ -804,6 +1036,18 @@ private struct NativeEmailFieldBehavior: ViewModifier {
     }
 }
 
+private struct NativePhoneFieldBehavior: ViewModifier {
+    func body(content: Content) -> some View {
+#if os(iOS)
+        content
+            .keyboardType(.phonePad)
+            .textContentType(.telephoneNumber)
+#else
+        content
+#endif
+    }
+}
+
 private struct NativeSubdomainFieldBehavior: ViewModifier {
     func body(content: Content) -> some View {
 #if os(iOS)
@@ -816,6 +1060,37 @@ private struct NativeSubdomainFieldBehavior: ViewModifier {
 #else
         content
 #endif
+    }
+}
+
+public struct NativeRegistrationPreviewScreen: View {
+    @State private var subdomain: String
+    private let displayName: String
+    private let theme: StudioTheme
+
+    public init(displayName: String, studioSubdomain: String, theme: StudioTheme) {
+        _subdomain = State(initialValue: studioSubdomain)
+        self.displayName = displayName
+        self.theme = theme
+    }
+
+    public var body: some View {
+        NativeLoginView(
+            subdomain: $subdomain,
+            studioName: displayName,
+            appDisplayName: displayName,
+            logoURL: theme.logoURL,
+            theme: theme,
+            typography: .currentDefault,
+            isLoading: false,
+            errorMessage: nil,
+            privacyPolicyURL: URL(string: "https://www.thecurrent.app/privacy"),
+            termsURL: URL(string: "https://www.thecurrent.app/terms"),
+            initialMode: .registration,
+            onBack: nil,
+            onSignIn: { _, _ in },
+            onRegister: { _ in }
+        )
     }
 }
 

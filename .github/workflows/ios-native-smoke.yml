@@ -12,9 +12,15 @@ on:
 
 jobs:
   ios-native-smoke:
-    name: Swift package and simulator build
+    name: Swift package and ${{ matrix.scheme }} simulator build
     runs-on: macos-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme:
+          - ReformedNativeApp
+          - RiverflowNativeApp
 
     steps:
       - name: Checkout
@@ -27,7 +33,9 @@ jobs:
       - name: iOS simulator build
         run: |
           xcodebuild \
-            -scheme CurrentNativeApp \
+            -scheme "${{ matrix.scheme }}" \
             -project ios-swift/CurrentNativeApp.xcodeproj \
+            -configuration Release \
             -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
             build

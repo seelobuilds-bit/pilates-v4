@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { resolveCreditPurchaseClientIdentity } from "@/lib/credit-purchase-client-auth"
 import {
   getStripeRequestOptions,
   getStripeRuntime,
@@ -47,8 +47,11 @@ export async function POST(
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const decoded = await verifyClientTokenFromRequest(request, subdomain)
-    if (!decoded || decoded.studioId !== studio.id) {
+    const decoded = await resolveCreditPurchaseClientIdentity(request, {
+      studioId: studio.id,
+      studioSubdomain: subdomain,
+    })
+    if (!decoded) {
       return NextResponse.json(
         { error: "Please sign in again to complete this purchase" },
         { status: 401 }

@@ -115,6 +115,18 @@ struct TeacherScheduleRootScreen: View {
     }
 }
 
+private enum ClientBookingView: String, CaseIterable {
+    case flow
+    case schedule
+
+    var label: String {
+        switch self {
+        case .flow: "Flow"
+        case .schedule: "Schedule"
+        }
+    }
+}
+
 struct ClientBookingsRootScreen: View {
     let snapshot: ClientBookingsSnapshot
     let theme: StudioTheme
@@ -122,53 +134,127 @@ struct ClientBookingsRootScreen: View {
     let mutatingCardId: String?
     let selectedDate: Date
     let onSelectDate: ((Date) async -> Void)?
+    let onBrowseOffers: (([NativeBookingOffer]) -> Void)?
     let onBookingAction: ((NativeBookingCard) -> Void)?
+
+    @State private var bookingView: ClientBookingView = .flow
+    @State private var selectedLocationID: String?
+
+    private var effectiveLocationID: String? {
+        selectedLocationID ?? (snapshot.creditBalances.count == 1
+            ? snapshot.creditBalances.first?.locationId
+            : nil)
+    }
+
+    private var selectedBalance: NativeCreditBalance? {
+        guard let effectiveLocationID else { return nil }
+        return snapshot.creditBalances.first(where: { $0.locationId == effectiveLocationID })
+    }
+
+    private var requiresFlowLocationChoice: Bool {
+        bookingView == .flow &&
+        selectedLocationID == nil &&
+        snapshot.creditBalances.count > 1
+    }
+
+    private var visibleBookings: [NativeBookingCard] {
+        guard let effectiveLocationID else { return snapshot.bookNext }
+        return snapshot.bookNext.filter { $0.locationId == effectiveLocationID }
+    }
+
+    private var visibleOffers: [NativeBookingOffer] {
+        guard let effectiveLocationID else { return [] }
+        return snapshot.availableOffers.filter { $0.locationId == effectiveLocationID }
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
                 NativeHeroCard(
                     eyebrow: "Bookings",
-                    title: "Your classes",
+                    title: "\(snapshot.totalCredits) credit\(snapshot.totalCredits == 1 ? "" : "s") available",
                     summary: snapshot.creditSummary,
                     theme: theme,
                     typography: typography,
-                    trailingDetail: "Here's what's coming up"
+                    trailingDetail: "Choose a location, then book with a credit or select another option."
                 )
 
-                NativeSection(title: "Coming up", theme: theme) {
-                    VStack(spacing: 12) {
-                        ForEach(snapshot.upcoming) { booking in
-                            NativeBookingCardView(
-                                card: booking,
-                                theme: theme,
-                                isBusy: mutatingCardId == booking.id,
-                                onAction: onBookingAction == nil ? nil : { onBookingAction?(booking) }
-                            )
-                                .environment(\.nativeTypography, typography)
-                        }
+                Picker("Booking view", selection: $bookingView) {
+                    ForEach(ClientBookingView.allCases, id: \.self) { view in
+                        Text(view.label).tag(view)
                     }
                 }
+                .pickerStyle(.segmented)
 
-                NativeDayNavigator(
-                    selectedDate: .constant(selectedDate),
-                    theme: theme,
-                    typography: typography,
-                    onSelectDate: { date in
-                        await onSelectDate?(date)
+                if requiresFlowLocationChoice {
+                    NativeSection(title: "Choose a location", theme: theme) {
+                        VStack(spacing: 10) {
+                            ForEach(snapshot.creditBalances) { balance in
+                                Button {
+                                    selectedLocationID = balance.locationId
+                                } label: {
+                                    locationBalanceRow(balance, showsChevron: true)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
-                )
+                } else {
+                    locationControls
 
-                NativeSection(title: "Book a class", theme: theme) {
-                    VStack(spacing: 12) {
-                        ForEach(snapshot.bookNext) { booking in
-                            NativeBookingCardView(
-                                card: booking,
-                                theme: theme,
-                                isBusy: mutatingCardId == booking.id,
-                                onAction: onBookingAction == nil ? nil : { onBookingAction?(booking) }
-                            )
-                                .environment(\.nativeTypography, typography)
+                    if !visibleOffers.isEmpty {
+                        purchaseOptions
+                    }
+
+                    NativeDayNavigator(
+                        selectedDate: .constant(selectedDate),
+                        theme: theme,
+                        typography: typography,
+                        onSelectDate: { date in
+                            await onSelectDate?(date)
+                        }
+                    )
+
+                    NativeSection(
+                        title: selectedBalance.map { "Classes at \($0.locationName)" } ?? "Book a class",
+                        theme: theme
+                    ) {
+                        if visibleBookings.isEmpty {
+                            Text("No classes match this location and date. Try another date or location.")
+                                .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(16)
+                                .background(Color(studioHex: theme.surfaceColorHex))
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        } else {
+                            VStack(spacing: 12) {
+                                ForEach(visibleBookings) { booking in
+                                    NativeBookingCardView(
+                                        card: booking,
+                                        theme: theme,
+                                        isBusy: mutatingCardId == booking.id,
+                                        onAction: onBookingAction == nil ? nil : { onBookingAction?(booking) }
+                                    )
+                                    .environment(\.nativeTypography, typography)
+                                }
+                            }
+                        }
+                    }
+
+                    if !snapshot.upcoming.isEmpty {
+                        NativeSection(title: "Your upcoming bookings", theme: theme) {
+                            VStack(spacing: 12) {
+                                ForEach(snapshot.upcoming) { booking in
+                                    NativeBookingCardView(
+                                        card: booking,
+                                        theme: theme,
+                                        isBusy: mutatingCardId == booking.id,
+                                        onAction: onBookingAction == nil ? nil : { onBookingAction?(booking) }
+                                    )
+                                    .environment(\.nativeTypography, typography)
+                                }
+                            }
                         }
                     }
                 }
@@ -176,6 +262,148 @@ struct ClientBookingsRootScreen: View {
             .padding(.horizontal, 20)
             .padding(.top, 28)
         }
+#if DEBUG
+        .onAppear {
+            let environment = ProcessInfo.processInfo.environment
+            if environment["CURRENT_SCREENSHOT_BOOKING_VIEW"] == "schedule" {
+                bookingView = .schedule
+            }
+            if let locationID = environment["CURRENT_SCREENSHOT_LOCATION"],
+               snapshot.creditBalances.contains(where: { $0.locationId == locationID })
+            {
+                selectedLocationID = locationID
+            }
+        }
+#endif
+    }
+
+    @ViewBuilder
+    private var locationControls: some View {
+        if bookingView == .schedule && !snapshot.creditBalances.isEmpty {
+            NativeSection(title: "Location", theme: theme) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker(
+                        "Show classes at",
+                        selection: Binding(
+                            get: { selectedLocationID ?? "all" },
+                            set: { value in
+                                selectedLocationID = value == "all" ? nil : value
+                            }
+                        )
+                    ) {
+                        Text("All locations").tag("all")
+                        ForEach(snapshot.creditBalances) { balance in
+                            Text(balance.locationName).tag(balance.locationId)
+                        }
+                    }
+                    .pickerStyle(.menu)
+
+                    if let selectedBalance {
+                        locationBalanceRow(selectedBalance, showsChevron: false)
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(snapshot.creditBalances.enumerated()), id: \.element.id) { index, balance in
+                                locationBalanceRow(balance, showsChevron: false)
+                                if index < snapshot.creditBalances.count - 1 {
+                                    Divider()
+                                }
+                            }
+                        }
+                        .background(Color(studioHex: theme.surfaceColorHex))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                }
+            }
+        } else if let selectedBalance {
+            NativeSection(title: "Selected location", theme: theme) {
+                HStack(spacing: 12) {
+                    locationBalanceRow(selectedBalance, showsChevron: false)
+                    Button("Change") {
+                        selectedLocationID = nil
+                    }
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                }
+            }
+        }
+    }
+
+    private var purchaseOptions: some View {
+        Button {
+            onBrowseOffers?(visibleOffers)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "ticket.fill")
+                    .font(.title3)
+                    .frame(width: 38, height: 38)
+                    .background(Color(studioHex: theme.primaryColorHex).opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Get class credits")
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    Text(Self.offerSummary(visibleOffers))
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                Spacer(minLength: 8)
+                Text("View")
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Color(studioHex: theme.surfaceColorHex))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Color(studioHex: theme.primaryColorHex).opacity(0.24), lineWidth: 1)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private static func offerSummary(_ offers: [NativeBookingOffer]) -> String {
+        var labels: [String] = []
+        if offers.contains(where: { $0.option.bookingType == "single" }) {
+            labels.append("single credits")
+        }
+        if offers.contains(where: { $0.option.bookingType == "pack" || $0.option.bookingType == "intro" }) {
+            labels.append("class packs")
+        }
+        if offers.contains(where: { $0.option.bookingType == "recurring" }) {
+            labels.append("memberships")
+        }
+        if labels.isEmpty { return "Credits, packs and memberships" }
+        if labels.count == 1 { return labels[0].capitalized }
+        return labels.dropLast().joined(separator: ", ").capitalized + " and " + labels.last!
+    }
+
+    private func locationBalanceRow(
+        _ balance: NativeCreditBalance,
+        showsChevron: Bool
+    ) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "mappin.and.ellipse")
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(balance.locationName)
+                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                Text("\(balance.credits) credit\(balance.credits == 1 ? "" : "s") available")
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            }
+            Spacer(minLength: 8)
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            }
+        }
+        .padding(14)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -494,6 +722,7 @@ struct ProfileRootScreen: View {
     let snapshot: ProfileSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    var onAction: ((ScreenActionItem) -> Void)? = nil
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -519,7 +748,14 @@ struct ProfileRootScreen: View {
                 NativeSection(title: "Actions", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(Array(snapshot.actions.enumerated()), id: \.offset) { _, action in
-                            ActionCard(item: action, theme: theme, typography: typography)
+                            if let onAction {
+                                Button { onAction(action) } label: {
+                                    ActionCard(item: action, theme: theme, typography: typography)
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                ActionCard(item: action, theme: theme, typography: typography)
+                            }
                         }
                     }
                 }
@@ -774,6 +1010,15 @@ struct NativeBookingCardView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
 
+                if let availableCredits = card.availableCredits {
+                    Label(
+                        "\(availableCredits) credit\(availableCredits == 1 ? "" : "s") at \(card.locationName)",
+                        systemImage: "ticket.fill"
+                    )
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                }
+
                 if let bookingActionDescription = card.bookingActionDescription,
                    !bookingActionDescription.isEmpty {
                     Text(bookingActionDescription)
@@ -811,6 +1056,80 @@ struct NativeBookingCardView: View {
                     .padding(.vertical, 8)
                     .background(actionColor.opacity(0.12))
                     .clipShape(Capsule())
+            }
+        }
+        .padding(18)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+    }
+}
+
+private struct NativeBookingOfferCardView: View {
+    let offer: NativeBookingOffer
+    let theme: StudioTheme
+    let onAction: (() -> Void)?
+    @Environment(\.nativeTypography) private var typography
+
+    private var typeLabel: String {
+        switch offer.option.bookingType {
+        case "intro": return "Intro offer"
+        case "recurring": return "Membership"
+        default: return "Class pack"
+        }
+    }
+
+    private var priceLabel: String {
+        let price = offer.option.price.formatted(
+            .currency(code: offer.option.currency.uppercased())
+                .presentation(.narrow)
+        )
+        return offer.option.recurring ? "\(price) / cycle" : price
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(typeLabel.uppercased())
+                        .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                        .tracking(0.8)
+                    Text(offer.option.label)
+                        .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                }
+                Spacer(minLength: 12)
+                Text(priceLabel)
+                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+            }
+
+            Text(offer.option.description)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            HStack(spacing: 12) {
+                Label(
+                    "\(offer.option.credits) credit\(offer.option.credits == 1 ? "" : "s")",
+                    systemImage: "ticket.fill"
+                )
+                Label(offer.locationName, systemImage: "mappin.and.ellipse")
+            }
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            if let onAction {
+                Button(action: onAction) {
+                    Text(offer.option.recurring ? "Start membership" : "Buy credits")
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(studioHex: theme.primaryColorHex))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(18)

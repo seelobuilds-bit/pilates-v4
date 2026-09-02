@@ -75,6 +75,7 @@ export type ProviderCheckoutEnvelope = {
     | "MANUAL_REVIEW"
   amount?: { minor: number; currency: string } | null
   presentation: HostedPresentation | EmbeddedPresentation | null
+  presentUrl?: string
   statusUrl: string
   completeUrl: string
   abandonUrl: string

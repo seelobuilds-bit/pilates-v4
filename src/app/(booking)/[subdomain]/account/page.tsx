@@ -1948,7 +1948,6 @@ export default function AccountPage() {
   const [paymentAmount, setPaymentAmount] = useState<number>(0)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
   const [paymentError, setPaymentError] = useState<string | null>(null)
-  const [recurringConsentAccepted, setRecurringConsentAccepted] = useState(false)
   const vaultCheckoutReturnHandledRef = useRef<string | null>(null)
   const vaultCheckoutRequestVersionRef = useRef(0)
   const [paymentMethodUpdate, setPaymentMethodUpdate] = useState<{
@@ -2510,7 +2509,6 @@ export default function AccountPage() {
     setConnectedAccountId(null)
     setSavedCard(null)
     setPaymentError(null)
-    setRecurringConsentAccepted(false)
 
     if (selectedPrice === null) {
       setPaymentError("This billing interval is not available for this plan.")
@@ -2528,12 +2526,7 @@ export default function AccountPage() {
   }
 
   async function handlePaidVaultSubscribe() {
-    if (!selectedPlan || !recurringConsentAccepted) {
-      setPaymentError(
-        "Accept the recurring payment authorisation before continuing."
-      )
-      return
-    }
+    if (!selectedPlan) return
     const requestVersion = ++vaultCheckoutRequestVersionRef.current
     const requestedPlan = selectedPlan
     const requestedInterval = selectedInterval
@@ -2691,7 +2684,6 @@ export default function AccountPage() {
     setPaymentId(null)
     setConnectedAccountId(null)
     setSavedCard(null)
-    setRecurringConsentAccepted(false)
     // Refresh data
     fetchData()
   }
@@ -2713,7 +2705,6 @@ export default function AccountPage() {
     setConnectedAccountId(null)
     setSavedCard(null)
     setPaymentError(null)
-    setRecurringConsentAccepted(false)
   }
 
   async function handleCancelSubscription() {
@@ -4726,18 +4717,12 @@ export default function AccountPage() {
                       </span>
                     </div>
                   </div>
-                  <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-4 text-sm text-gray-700">
-                    <input
-                      type="checkbox"
-                      checked={recurringConsentAccepted}
-                      onChange={(event) => {
-                        setRecurringConsentAccepted(event.target.checked)
-                        setPaymentError(null)
-                      }}
-                      className="mt-1 h-4 w-4"
-                    />
-                    <span>{PROVIDER_RECURRING_CONSENT_TEXT}</span>
-                  </label>
+                  <div className="rounded-lg border border-gray-200 p-4 text-sm text-gray-700">
+                    <p className="font-medium text-gray-900">Future payments are included</p>
+                    <p className="mt-1">
+                      By continuing, you confirm: {PROVIDER_RECURRING_CONSENT_TEXT}
+                    </p>
+                  </div>
                   <div className="flex flex-col gap-3 sm:flex-row">
                     <Button
                       variant="outline"
@@ -4748,14 +4733,12 @@ export default function AccountPage() {
                     </Button>
                     <Button
                       onClick={() => void handlePaidVaultSubscribe()}
-                      disabled={
-                        creatingPaymentIntent || !recurringConsentAccepted
-                      }
+                      disabled={creatingPaymentIntent}
                       className="flex-1"
                       style={{ backgroundColor: primaryColor }}
                     >
                       <Lock className="mr-2 h-4 w-4" />
-                      Continue Securely
+                      Authorise and Continue Securely
                     </Button>
                   </div>
                 </div>

@@ -73,8 +73,6 @@ export default function MembershipArrangementClient({ token }: { token: string }
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
   const [methodStarting, setMethodStarting] = useState(false)
-  const [accepted, setAccepted] = useState(true)
-  const [saveForNextTime, setSaveForNextTime] = useState(true)
   const [error, setError] = useState("")
 
   const reload = useCallback(async () => {
@@ -194,10 +192,6 @@ export default function MembershipArrangementClient({ token }: { token: string }
   }, [checkout, methodSetup, reload])
 
   const start = async () => {
-    if (recurring && !accepted) {
-      setError("Please accept the recurring payment authorisation to continue.")
-      return
-    }
     setStarting(true)
     setError("")
     try {
@@ -210,9 +204,9 @@ export default function MembershipArrangementClient({ token }: { token: string }
             recurringConsent: recurring
               ? { accepted: true, version: PROVIDER_RECURRING_CONSENT_VERSION }
               : undefined,
-            savePaymentMethod: recurring ? true : saveForNextTime,
+            savePaymentMethod: true,
             savedMethodConsent:
-              !recurring && saveForNextTime
+              !recurring
                 ? {
                     accepted: true,
                     version: PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
@@ -242,10 +236,6 @@ export default function MembershipArrangementClient({ token }: { token: string }
   }
 
   const startPaymentMethodSetup = async () => {
-    if (!accepted) {
-      setError("Please accept the recurring payment authorisation to continue.")
-      return
-    }
     setMethodStarting(true)
     setError("")
     try {
@@ -404,20 +394,20 @@ export default function MembershipArrangementClient({ token }: { token: string }
       </section>
 
       {recurring && !checkout && !methodSetup ? <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <label className="flex cursor-pointer items-start gap-3 text-sm leading-6">
-          <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} className="mt-1 h-4 w-4 rounded border-stone-300 accent-stone-950" />
-          <span>{PROVIDER_RECURRING_CONSENT_TEXT}</span>
-        </label>
-        <p className="mt-3 pl-7 text-xs text-stone-500">
+        <div className="text-sm leading-6 text-stone-700">
+          <p className="font-semibold text-stone-950">Future payments are included</p>
+          <p>By continuing, you confirm: {PROVIDER_RECURRING_CONSENT_TEXT}</p>
+        </div>
+        <p className="mt-3 text-xs text-stone-500">
           Today: {money(arrangement.totalAmountMinor, arrangement.currency)}. Then {money(arrangement.membershipAmountMinor, arrangement.currency)} {intervalLabel(arrangement)}, next on {date(arrangement.nextChargeAt)}.
         </p>
       </section> : null}
 
       {!recurring && !checkout ? <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <label className="flex cursor-pointer items-start gap-3 text-sm leading-6">
-          <input type="checkbox" checked={saveForNextTime} onChange={(event) => setSaveForNextTime(event.target.checked)} className="mt-1 h-4 w-4 rounded border-stone-300 accent-stone-950" />
-          <span>{PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT}</span>
-        </label>
+        <div className="text-sm leading-6 text-stone-700">
+          <p className="font-semibold text-stone-950">Card saved for faster checkout</p>
+          <p>By continuing, you confirm: {PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT}</p>
+        </div>
       </section> : null}
 
       {arrangement.paymentMethodSetupRequired ? <section className="rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm">
@@ -436,7 +426,7 @@ export default function MembershipArrangementClient({ token }: { token: string }
               void reload()
             }}
           />
-        </div> : <Button className="mt-5 h-12 w-full rounded-xl" disabled={methodStarting || !accepted} onClick={() => void startPaymentMethodSetup()}>
+        </div> : <Button className="mt-5 h-12 w-full rounded-xl" disabled={methodStarting} onClick={() => void startPaymentMethodSetup()}>
           {methodStarting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <CreditCard className="mr-2 h-5 w-5" />}
           Authorise card for renewals
         </Button>}
@@ -456,14 +446,14 @@ export default function MembershipArrangementClient({ token }: { token: string }
             void start()
           }}
         />
-      </section> : paymentNeedsCustomer ? <Button className="h-13 w-full rounded-2xl text-base" disabled={starting || (recurring && !accepted)} onClick={() => void start()}>
+      </section> : paymentNeedsCustomer ? <Button className="h-13 w-full rounded-2xl text-base" disabled={starting} onClick={() => void start()}>
         {starting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <CreditCard className="mr-2 h-5 w-5" />}
         Continue secure payment
       </Button> : checkoutAccess === "WAIT_FOR_REVIEW" ? <div className="flex items-center justify-center rounded-2xl border bg-white p-5 text-sm text-stone-600 shadow-sm">
         <Loader2 className="mr-2 h-5 w-5 animate-spin" />Confirming the payment. Please do not pay again…
-      </div> : <Button className="h-13 w-full rounded-2xl text-base" disabled={starting || (recurring && !accepted)} onClick={() => void start()}>
+      </div> : <Button className="h-13 w-full rounded-2xl text-base" disabled={starting} onClick={() => void start()}>
         {starting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <CreditCard className="mr-2 h-5 w-5" />}
-        Pay {money(arrangement.totalAmountMinor, arrangement.currency)} securely
+        {recurring ? "Authorise and continue" : `Save card and pay ${money(arrangement.totalAmountMinor, arrangement.currency)}`}
       </Button>}
 
       {error ? <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-center text-sm text-red-700">{error}</p> : null}

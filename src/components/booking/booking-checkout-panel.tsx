@@ -68,8 +68,6 @@ export function BookingCheckoutPanel({
   selectedPackOffer,
   autoRenew,
   onAutoRenewChange,
-  recurringConsentAccepted,
-  onRecurringConsentChange,
   className,
   locationName,
   dateTimeLabel,
@@ -107,8 +105,6 @@ export function BookingCheckoutPanel({
   selectedPackOffer: BookingFlowPackOffer | null
   autoRenew: boolean
   onAutoRenewChange: (checked: boolean) => void
-  recurringConsentAccepted: boolean
-  onRecurringConsentChange: (checked: boolean) => void
   className: string | undefined
   locationName: string | undefined
   dateTimeLabel: string
@@ -341,21 +337,14 @@ export function BookingCheckoutPanel({
 
         {recurringConsentRequired ? (
           <div className="mb-6 rounded-xl border border-gray-200 bg-white p-4">
-            <label className="flex cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                checked={recurringConsentAccepted}
-                onChange={(event) =>
-                  onRecurringConsentChange(event.currentTarget.checked)
-                }
-                className="mt-1 h-4 w-4 rounded border-gray-300"
-                aria-describedby="recurring-payment-consent-description"
-              />
+            <div className="flex items-start gap-3">
+              <RefreshCw className="mt-0.5 h-4 w-4 shrink-0" style={accentTextStyle} />
               <span
                 id="recurring-payment-consent-description"
                 className="text-sm leading-5 text-gray-700"
               >
-                {PROVIDER_RECURRING_CONSENT_TEXT}{" "}
+                <strong>Future payments are included.</strong>{" "}
+                By continuing, you confirm: {PROVIDER_RECURRING_CONSENT_TEXT}{" "}
                 <a
                   href="/terms-of-service"
                   target="_blank"
@@ -375,7 +364,7 @@ export function BookingCheckoutPanel({
                 </a>
                 .
               </span>
-            </label>
+            </div>
           </div>
         ) : null}
 

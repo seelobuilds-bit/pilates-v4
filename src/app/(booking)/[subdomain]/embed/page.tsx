@@ -867,8 +867,6 @@ export default function BookingPage() {
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null)
   const [packSize, setPackSize] = useState(5)
   const [autoRenew, setAutoRenew] = useState(false)
-  const [recurringConsentAccepted, setRecurringConsentAccepted] = useState(false)
-  const [customerSavedMethodConsentAccepted, setCustomerSavedMethodConsentAccepted] = useState(true)
   const [useCredit, setUseCredit] = useState(false)
   const [seatQuantity, setSeatQuantity] = useState(1)
   const [creditQuantity, setCreditQuantity] = useState(1)
@@ -1298,11 +1296,9 @@ export default function BookingPage() {
       locationId: locationOverride.id,
       locationName: locationOverride.name,
     })
-    const selectedMode =
-      flow.defaultSelection.mode !== "recurring" &&
-      flow.enabledModes.includes(flow.defaultSelection.mode)
-        ? flow.defaultSelection.mode
-        : flow.enabledModes.find((mode) => mode !== "recurring")
+    const selectedMode = flow.enabledModes.includes(flow.defaultSelection.mode)
+      ? flow.defaultSelection.mode
+      : flow.enabledModes[0]
     if (!selectedMode) return false
 
     const selectedOffer = resolveBookingFlowOffer(
@@ -1329,22 +1325,6 @@ export default function BookingPage() {
   }
 
   useEffect(() => {
-    if (checkoutIntent === "credits" && bookingType === "recurring") {
-      const selectedMode = resolvedBookingFlow.enabledModes.find(
-        (mode) => mode !== "recurring"
-      )
-      if (selectedMode) {
-        const selectedOffer = resolveBookingFlowOffer(
-          resolvedBookingFlow,
-          selectedMode,
-          null
-        )
-        setBookingType(selectedMode)
-        setSelectedOfferId(selectedOffer?.id || null)
-      }
-      setAutoRenew(false)
-      return
-    }
     if (!resolvedBookingFlow.enabledModes.includes(bookingType)) {
       setBookingType(resolvedBookingFlow.defaultSelection.mode)
     }
@@ -1985,14 +1965,13 @@ export default function BookingPage() {
                     bookingType === "recurring" ||
                     (bookingType === "pack" && autoRenew)
                       ? {
-                          accepted: recurringConsentAccepted,
+                          accepted: true,
                           version: PROVIDER_RECURRING_CONSENT_VERSION,
                         }
                       : undefined,
                   customerSavedMethodConsent:
                     bookingType !== "recurring" &&
-                    !(bookingType === "pack" && autoRenew) &&
-                    customerSavedMethodConsentAccepted
+                    !(bookingType === "pack" && autoRenew)
                       ? {
                           accepted: true,
                           version:
@@ -2022,14 +2001,13 @@ export default function BookingPage() {
                     bookingType === "recurring" ||
                     (bookingType === "pack" && autoRenew)
                       ? {
-                          accepted: recurringConsentAccepted,
+                          accepted: true,
                           version: PROVIDER_RECURRING_CONSENT_VERSION,
                         }
                       : undefined,
                   customerSavedMethodConsent:
                     bookingType !== "recurring" &&
-                    !(bookingType === "pack" && autoRenew) &&
-                    customerSavedMethodConsentAccepted
+                    !(bookingType === "pack" && autoRenew)
                       ? {
                           accepted: true,
                           version:
@@ -2125,8 +2103,6 @@ export default function BookingPage() {
     selectedDisplayCurrency,
     packSize,
     autoRenew,
-    recurringConsentAccepted,
-    customerSavedMethodConsentAccepted,
     purchaseFor,
     giftRecipient,
     useCredit,
@@ -2155,8 +2131,6 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
-    setRecurringConsentAccepted(false)
-    setCustomerSavedMethodConsentAccepted(true)
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -2918,12 +2892,8 @@ export default function BookingPage() {
       (mode === "single" && giftConfig?.allowSingleCredits) ||
       (mode === "pack" && giftConfig?.allowClassPacks)
   )
-  const creditEnabledModes = resolvedBookingFlow.enabledModes.filter(
-    (mode) => mode !== "recurring"
-  )
-  const creditDefaultMode =
-    resolvedBookingFlow.defaultMode !== "recurring" &&
-    creditEnabledModes.includes(resolvedBookingFlow.defaultMode)
+  const creditEnabledModes = resolvedBookingFlow.enabledModes
+  const creditDefaultMode = creditEnabledModes.includes(resolvedBookingFlow.defaultMode)
     ? resolvedBookingFlow.defaultMode
     : creditEnabledModes[0] || "single"
   const personalCreditBookingFlow = isCreditCheckout
@@ -3023,7 +2993,7 @@ export default function BookingPage() {
             </span>
             <span>
               <span className="block text-sm font-semibold text-gray-900">Buy credits only</span>
-              <span className="block text-xs text-gray-500">Purchase a single credit or class pack to use later.</span>
+              <span className="block text-xs text-gray-500">Purchase a single credit, class pack, or membership to use later.</span>
             </span>
           </span>
           <span className="text-sm font-medium" style={accentTextStyle}>Buy</span>
@@ -3444,8 +3414,6 @@ export default function BookingPage() {
               selectedPackOffer={selectedPackOffer}
               autoRenew={autoRenew}
               onAutoRenewChange={setAutoRenew}
-              recurringConsentAccepted={recurringConsentAccepted}
-              onRecurringConsentChange={setRecurringConsentAccepted}
               className={isMultiClassCheckout ? `${bookedClassCount} ${selectedClass?.name || "classes"}` : selectedClass?.name}
               locationName={selectedLocation?.name}
               dateTimeLabel={isCreditCheckout ? "Use" : isMultiClassCheckout ? "Selected" : bookingType === "pack" || bookingType === "intro" ? "First Class" : "Date & Time"}
@@ -3723,9 +3691,6 @@ export default function BookingPage() {
                     {customerSavedMethodConsentAvailable ? (
                       <div className="mb-4">
                         <CustomerSavedMethodConsent
-                          checked={customerSavedMethodConsentAccepted}
-                          onCheckedChange={setCustomerSavedMethodConsentAccepted}
-                          locked={paymentIntentRequested}
                           accentColor={primaryColor}
                         />
                       </div>
@@ -3746,23 +3711,16 @@ export default function BookingPage() {
                             className="w-full h-12 text-base"
                             style={primaryButtonStyle}
                             onClick={() => setPaymentIntentRequested(true)}
-                            disabled={
-                              (isGiftPurchase && !giftRecipientComplete) ||
-                              ((bookingType === "recurring" ||
-                                (bookingType === "pack" && autoRenew)) &&
-                                !recurringConsentAccepted)
-                            }
+                            disabled={isGiftPurchase && !giftRecipientComplete}
                           >
-                            Confirm and continue to payment
+                            {bookingType === "recurring" ||
+                            (bookingType === "pack" && autoRenew)
+                              ? "Authorise and continue to payment"
+                              : customerSavedMethodConsentAvailable
+                                ? "Save card and continue to payment"
+                              : "Confirm and continue to payment"}
                           </Button>
                           {isGiftPurchase && !giftRecipientComplete ? <p className="text-center text-xs text-amber-700">Add the recipient&apos;s name and valid email to continue.</p> : null}
-                          {(bookingType === "recurring" ||
-                            (bookingType === "pack" && autoRenew)) &&
-                          !recurringConsentAccepted ? (
-                            <p className="text-center text-xs text-amber-700">
-                              Accept the recurring payment authorisation to continue.
-                            </p>
-                          ) : null}
                         </div>
                       ) : creatingPaymentIntent ? (
                         <div className="text-center py-8">

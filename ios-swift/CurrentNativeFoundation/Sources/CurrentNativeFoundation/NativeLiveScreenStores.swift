@@ -91,6 +91,7 @@ public final class ScheduleDetailStore: ObservableObject {
     @Published public private(set) var response: MobileScheduleDetailResponse?
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
+    @Published public private(set) var mutatingBookingId: String?
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
@@ -109,6 +110,33 @@ public final class ScheduleDetailStore: ObservableObject {
         defer { isLoading = false }
         do {
             response = try await client.fetchScheduleDetail(baseURL: baseURL, bearerToken: token, sessionId: sessionId)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    public func updateAttendance(bookingId: String, status: String) async {
+        guard mutatingBookingId == nil else { return }
+        mutatingBookingId = bookingId
+        defer { mutatingBookingId = nil }
+
+        do {
+            let mutation = try await client.updateAttendance(
+                baseURL: baseURL,
+                bearerToken: token,
+                sessionId: sessionId,
+                bookingId: bookingId,
+                status: status
+            )
+            guard mutation.bookingId == bookingId, mutation.status == status else {
+                throw NativeBootstrapClientError.invalidResponse
+            }
+            response = try await client.fetchScheduleDetail(
+                baseURL: baseURL,
+                bearerToken: token,
+                sessionId: sessionId
+            )
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -374,6 +402,41 @@ public final class InboxThreadStore: ObservableObject {
 }
 
 @MainActor
+public final class ClientPaymentMethodsStore: ObservableObject {
+    @Published public private(set) var methods: [MobilePaymentMethod] = []
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    public init(
+        baseURL: URL,
+        token: String,
+        client: NativeFeatureClientProtocol = NativeFeatureClient()
+    ) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            methods = try await client.fetchPaymentMethods(
+                baseURL: baseURL,
+                bearerToken: token
+            ).methods
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
 public final class ClientBookingsStore: ObservableObject {
     @Published public private(set) var snapshot: ClientBookingsSnapshot?
     @Published public private(set) var isLoading = false
@@ -389,7 +452,14 @@ public final class ClientBookingsStore: ObservableObject {
     private let attemptStore: MobileBookingAttemptStoring
     private let providerPollAttempts: Int
     private let providerPollDelay: @Sendable () async -> Void
-    private var pendingPaymentSheetClassSessionID: String?
+    private var loadGeneration = 0
+    private var availableByDay: [Int: MobileScheduleResponse] = [:]
+    private var cachedUpcoming: MobileScheduleResponse?
+    private var cachedCatalog: MobileScheduleResponse?
+    private var upcomingLoadedAt: Date?
+    private var catalogLoadedAt: Date?
+    public private(set) var pendingPaymentSheetClassSessionID: String?
+    public private(set) var pendingCreditPurchaseOfferID: String?
 
     public init(
         baseURL: URL,
@@ -410,22 +480,121 @@ public final class ClientBookingsStore: ObservableObject {
     }
 
     public func load(availableDate: Date = Date()) async {
-        isLoading = true
-        defer { isLoading = false }
+        loadGeneration += 1
+        let generation = loadGeneration
+        let bounds = Self.dayBounds(for: availableDate)
+        let dayKey = Int(bounds.start.timeIntervalSince1970)
+        let cachedAvailable = availableByDay[dayKey]
+        let now = Date()
+        let shouldRefreshUpcoming =
+            cachedUpcoming == nil ||
+            now.timeIntervalSince(upcomingLoadedAt ?? .distantPast) > 30
+        let shouldRefreshCatalog =
+            cachedCatalog == nil ||
+            now.timeIntervalSince(catalogLoadedAt ?? .distantPast) > 300
+
+        if let cachedAvailable {
+            snapshot = NativeLiveMapper.clientBookings(
+                upcoming: cachedUpcoming,
+                available: cachedAvailable,
+                catalog: cachedCatalog
+            )
+        }
+        isLoading = cachedAvailable == nil
+        errorMessage = nil
+
+        let upcomingTask = shouldRefreshUpcoming
+            ? Task {
+                try await client.fetchSchedule(
+                    baseURL: baseURL,
+                    bearerToken: token,
+                    from: nil,
+                    to: nil,
+                    mode: "booked"
+                )
+            }
+            : nil
+        let catalogTask = shouldRefreshCatalog
+            ? Task {
+                try await client.fetchSchedule(
+                    baseURL: baseURL,
+                    bearerToken: token,
+                    from: nil,
+                    to: nil,
+                    mode: "catalog"
+                )
+            }
+            : nil
+
         do {
-            let bounds = Self.dayBounds(for: availableDate)
-            async let upcoming = client.fetchSchedule(baseURL: baseURL, bearerToken: token, from: nil, to: nil, mode: "booked")
-            async let available = client.fetchSchedule(
+            let available = try await client.fetchSchedule(
                 baseURL: baseURL,
                 bearerToken: token,
                 from: bounds.start,
                 to: bounds.end,
                 mode: "all"
             )
-            snapshot = try await NativeLiveMapper.clientBookings(upcoming: upcoming, available: available)
+            guard generation == loadGeneration else {
+                upcomingTask?.cancel()
+                catalogTask?.cancel()
+                return
+            }
+            availableByDay[dayKey] = available
+
+            // Render the selected day's classes and credit balances immediately.
+            // Upcoming bookings and the offer catalog continue loading in parallel
+            // and never hold the primary booking screen behind a second request.
+            snapshot = NativeLiveMapper.clientBookings(
+                upcoming: cachedUpcoming,
+                available: available,
+                catalog: cachedCatalog
+            )
+            isLoading = false
             errorMessage = nil
+
+            if let upcomingTask {
+                do {
+                    let loadedUpcoming = try await upcomingTask.value
+                    guard generation == loadGeneration else {
+                        catalogTask?.cancel()
+                        return
+                    }
+                    cachedUpcoming = loadedUpcoming
+                    upcomingLoadedAt = Date()
+                    snapshot = NativeLiveMapper.clientBookings(
+                        upcoming: loadedUpcoming,
+                        available: available,
+                        catalog: cachedCatalog
+                    )
+                } catch {
+                    // The day's classes remain usable if upcoming bookings are briefly unavailable.
+                }
+            }
+
+            if let catalogTask {
+                do {
+                    let catalogResponse = try await catalogTask.value
+                    guard generation == loadGeneration else { return }
+                    cachedCatalog = catalogResponse
+                    catalogLoadedAt = Date()
+                    snapshot = NativeLiveMapper.clientBookings(
+                        upcoming: cachedUpcoming,
+                        available: available,
+                        catalog: catalogResponse
+                    )
+                } catch {
+                    // Classes and current credits remain usable if the optional
+                    // offer catalog is briefly unavailable.
+                }
+            }
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            upcomingTask?.cancel()
+            catalogTask?.cancel()
+            guard generation == loadGeneration else { return }
+            isLoading = false
+            errorMessage = cachedAvailable == nil
+                ? ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+                : nil
         }
     }
 
@@ -434,16 +603,28 @@ public final class ClientBookingsStore: ObservableObject {
         useCredit: Bool,
         futureMembershipPlanId: String?,
         requireProviderCheckout: Bool = false,
+        bookingOption: MobileBookingOption? = nil,
+        autoRenew: Bool = false,
+        savePaymentMethod: Bool = false,
+        recurringConsentAccepted: Bool = false,
         availableDate: Date = Date()
     ) async -> Bool {
         mutatingCardId = classSessionId
         defer { mutatingCardId = nil }
         pendingPaymentSheet = nil
         pendingPaymentSheetClassSessionID = nil
+        pendingCreditPurchaseOfferID = nil
         pendingProviderCheckout = nil
         pendingWebCheckoutURL = nil
         do {
             let paymentAttemptID = attemptStore.attemptID(for: classSessionId)
+            let recurringPaymentRequested =
+                !useCredit &&
+                (bookingOption?.recurring == true || autoRenew)
+            let customerSavedMethodRequested =
+                !useCredit &&
+                !recurringPaymentRequested &&
+                (bookingOption?.customerSavedMethodAvailable == true || savePaymentMethod)
             let response = try await client.bookClass(
                 baseURL: baseURL,
                 bearerToken: token,
@@ -451,7 +632,16 @@ public final class ClientBookingsStore: ObservableObject {
                 useCredit: useCredit,
                 futureMembershipPlanId: useCredit ? futureMembershipPlanId : nil,
                 paymentAttemptId: paymentAttemptID,
-                requireProviderCheckout: requireProviderCheckout
+                requireProviderCheckout: requireProviderCheckout,
+                bookingType: useCredit ? "single" : bookingOption?.bookingType,
+                offerId: useCredit ? nil : bookingOption?.offerId,
+                packSize: useCredit ? nil : bookingOption?.credits,
+                autoRenew: !useCredit && autoRenew,
+                savePaymentMethod: customerSavedMethodRequested,
+                recurringConsentAccepted:
+                    recurringPaymentRequested ||
+                    (!useCredit && recurringConsentAccepted),
+                nativeReturnUrl: Self.nativeStripeReturnURL()
             )
             if response.requiresWebCheckout == true {
                 let checkoutURL = try validatedSecureCheckoutURL(response.checkoutUrl)
@@ -477,8 +667,15 @@ public final class ClientBookingsStore: ObservableObject {
                         response.message ?? "Payment needs review. Do not try to pay again until the studio confirms it."
                     )
                 case "REQUIRES_ACTION":
-                    _ = try checkout.validatedHostedURLForBooking()
                     pendingProviderCheckout = checkout
+                    if checkout.presentation?.kind == "NATIVE_STRIPE" {
+                        pendingPaymentSheet = try checkout.nativeStripePaymentSheetForBooking(
+                            paymentId: response.paymentId
+                        )
+                        pendingPaymentSheetClassSessionID = classSessionId
+                    } else {
+                        _ = try checkout.validatedInAppURLForBooking()
+                    }
                     errorMessage = nil
                     return false
                 case "PROCESSING", "SUCCEEDED":
@@ -505,12 +702,115 @@ public final class ClientBookingsStore: ObservableObject {
             }
             attemptStore.clearAttemptID(for: classSessionId)
             errorMessage = nil
+            invalidateBookingCaches()
             await load(availableDate: availableDate)
             return true
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return false
         }
+    }
+
+    public func purchaseCredits(
+        offer: NativeBookingOffer,
+        studioSubdomain: String,
+        autoRenew: Bool = false,
+        savePaymentMethod: Bool = false,
+        recurringConsentAccepted: Bool = false,
+        availableDate: Date = Date()
+    ) async -> Bool {
+        mutatingCardId = offer.id
+        defer { mutatingCardId = nil }
+        pendingPaymentSheet = nil
+        pendingPaymentSheetClassSessionID = nil
+        pendingCreditPurchaseOfferID = nil
+        pendingProviderCheckout = nil
+        pendingWebCheckoutURL = nil
+
+        do {
+            let attemptKey = "credit-purchase:\(offer.id)"
+            let purchaseAttemptID = attemptStore.attemptID(for: attemptKey)
+            let returnURL = Self.nativeStripeReturnURL()
+            let recurringPaymentRequested = offer.option.recurring || autoRenew
+            let customerSavedMethodRequested =
+                !recurringPaymentRequested &&
+                (offer.option.customerSavedMethodAvailable == true || savePaymentMethod)
+            let response = try await client.purchaseCredits(
+                baseURL: baseURL,
+                bearerToken: token,
+                studioSubdomain: studioSubdomain,
+                locationId: offer.locationId,
+                classTypeId: offer.classTypeId,
+                option: offer.option,
+                purchaseAttemptId: purchaseAttemptID,
+                autoRenew: autoRenew,
+                savePaymentMethod: customerSavedMethodRequested,
+                recurringConsentAccepted:
+                    recurringPaymentRequested || recurringConsentAccepted,
+                nativeReturnUrl: returnURL
+            )
+
+            if let checkout = response.checkout {
+                pendingProviderCheckout = checkout
+                pendingCreditPurchaseOfferID = offer.id
+                switch checkout.status {
+                case "FAILED", "CANCELED":
+                    attemptStore.clearAttemptID(for: attemptKey)
+                    pendingProviderCheckout = nil
+                    pendingCreditPurchaseOfferID = nil
+                    throw NativeBootstrapClientError.message("Payment was not completed.")
+                case "MANUAL_REVIEW":
+                    throw NativeBootstrapClientError.message(
+                        "Payment needs review. Do not try to pay again until the studio confirms it."
+                    )
+                case "REQUIRES_ACTION":
+                    if checkout.presentation?.kind == "NATIVE_STRIPE" {
+                        pendingPaymentSheet = try checkout.nativeStripePaymentSheetForCreditPurchase(
+                            paymentId: response.paymentId
+                        )
+                    } else {
+                        _ = try checkout.validatedInAppURLForCreditPurchase()
+                    }
+                    errorMessage = nil
+                    return false
+                case "PROCESSING", "SUCCEEDED":
+                    return await confirmCreditProviderCheckout(
+                        offerID: offer.id,
+                        studioSubdomain: studioSubdomain,
+                        availableDate: availableDate
+                    )
+                default:
+                    throw MobileCheckoutValidationError.unsupportedEnvelope
+                }
+            }
+
+            if let paymentSheet = try response.legacyPaymentSheet(returnUrl: returnURL) {
+                pendingPaymentSheet = paymentSheet
+                pendingCreditPurchaseOfferID = offer.id
+                errorMessage = nil
+                return false
+            }
+
+            throw MobileCheckoutValidationError.unsupportedPresentation
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    private static func nativeStripeReturnURL(bundle: Bundle = .main) -> String? {
+        guard
+            let urlTypes = bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        else { return nil }
+        for urlType in urlTypes {
+            guard let schemes = urlType["CFBundleURLSchemes"] as? [String] else { continue }
+            if let scheme = schemes.first(where: {
+                $0.range(of: "^[a-z][a-z0-9+.-]*$", options: [.regularExpression, .caseInsensitive]) != nil
+            }) {
+                return "\(scheme)://stripe-redirect"
+            }
+        }
+        return nil
     }
 
     public func confirmPaymentSheet(paymentIntentId: String, paymentId: String, availableDate: Date = Date()) async -> Bool {
@@ -528,6 +828,41 @@ public final class ClientBookingsStore: ObservableObject {
             pendingPaymentSheet = nil
             pendingPaymentSheetClassSessionID = nil
             errorMessage = nil
+            invalidateBookingCaches()
+            await load(availableDate: availableDate)
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    public func confirmCreditPaymentSheet(
+        studioSubdomain: String,
+        paymentIntentId: String,
+        paymentId: String,
+        availableDate: Date = Date()
+    ) async -> Bool {
+        guard let offerID = pendingCreditPurchaseOfferID else {
+            errorMessage = "Payment completed, but the credit purchase could not be identified safely. Reopen memberships and packs to check the same purchase."
+            return false
+        }
+        do {
+            let completion = try await client.confirmCreditPurchase(
+                baseURL: baseURL,
+                bearerToken: token,
+                studioSubdomain: studioSubdomain,
+                checkoutId: nil,
+                paymentIntentId: paymentIntentId,
+                paymentId: paymentId
+            )
+            guard completion.success else {
+                throw NativeBootstrapClientError.message("The credit purchase was not completed.")
+            }
+            attemptStore.clearAttemptID(for: "credit-purchase:\(offerID)")
+            pendingPaymentSheet = nil
+            pendingCreditPurchaseOfferID = nil
+            errorMessage = nil
             await load(availableDate: availableDate)
             return true
         } catch {
@@ -537,12 +872,17 @@ public final class ClientBookingsStore: ObservableObject {
     }
 
     public func clearPendingPaymentSheet() {
+        if pendingPaymentSheet?.checkoutId != nil {
+            pendingProviderCheckout = nil
+        }
         pendingPaymentSheet = nil
         pendingPaymentSheetClassSessionID = nil
+        pendingCreditPurchaseOfferID = nil
     }
 
     public func clearPendingWebCheckout() {
         pendingWebCheckoutURL = nil
+        invalidateBookingCaches()
     }
 
     public func confirmProviderCheckout(
@@ -565,7 +905,10 @@ public final class ClientBookingsStore: ObservableObject {
                 case "SUCCEEDED" where completion.success:
                     attemptStore.clearAttemptID(for: classSessionId)
                     pendingProviderCheckout = nil
+                    pendingPaymentSheet = nil
+                    pendingPaymentSheetClassSessionID = nil
                     errorMessage = nil
+                    invalidateBookingCaches()
                     await load(availableDate: availableDate)
                     return true
                 case "FAILED":
@@ -599,22 +942,73 @@ public final class ClientBookingsStore: ObservableObject {
         }
     }
 
+    public func confirmCreditProviderCheckout(
+        offerID: String,
+        studioSubdomain: String,
+        availableDate: Date = Date()
+    ) async -> Bool {
+        guard let checkout = pendingProviderCheckout else {
+            errorMessage = "The payment checkout is no longer available. Reopen this credit offer to check the same purchase."
+            return false
+        }
+
+        var latestError: Error?
+        for pollIndex in 0 ..< providerPollAttempts {
+            do {
+                let completion = try await client.confirmCreditPurchase(
+                    baseURL: baseURL,
+                    bearerToken: token,
+                    studioSubdomain: studioSubdomain,
+                    checkoutId: checkout.checkoutId,
+                    paymentIntentId: nil,
+                    paymentId: nil
+                )
+                if completion.success {
+                    attemptStore.clearAttemptID(for: "credit-purchase:\(offerID)")
+                    pendingProviderCheckout = nil
+                    pendingCreditPurchaseOfferID = nil
+                    errorMessage = nil
+                    await load(availableDate: availableDate)
+                    return true
+                }
+            } catch {
+                latestError = error
+            }
+            if pollIndex + 1 < providerPollAttempts {
+                await providerPollDelay()
+            }
+        }
+
+        pendingProviderCheckout = nil
+        pendingCreditPurchaseOfferID = nil
+        errorMessage = latestError.map {
+            ($0 as? LocalizedError)?.errorDescription ?? $0.localizedDescription
+        } ?? "Payment is still being confirmed. Do not pay again; reopen this credit offer later to check the same purchase."
+        return false
+    }
+
     public func setPaymentError(_ message: String) {
         errorMessage = message
     }
 
-    public func cancel(bookingId: String) async -> Bool {
+    public func cancel(bookingId: String, availableDate: Date = Date()) async -> Bool {
         mutatingCardId = bookingId
         defer { mutatingCardId = nil }
         do {
             _ = try await client.cancelBooking(baseURL: baseURL, bearerToken: token, bookingId: bookingId)
             errorMessage = nil
-            await load()
+            invalidateBookingCaches()
+            await load(availableDate: availableDate)
             return true
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return false
         }
+    }
+
+    private func invalidateBookingCaches() {
+        cachedUpcoming = nil
+        upcomingLoadedAt = nil
     }
 
     private static func dayBounds(for date: Date) -> (start: Date, end: Date) {
@@ -1325,21 +1719,26 @@ enum NativeLiveMapper {
         )
     }
 
-    static func clientBookings(upcoming: MobileScheduleResponse, available: MobileScheduleResponse) -> ClientBookingsSnapshot {
-        let upcomingCards = upcoming.items.prefix(4).map {
+    static func clientBookings(
+        upcoming: MobileScheduleResponse?,
+        available: MobileScheduleResponse,
+        catalog: MobileScheduleResponse? = nil
+    ) -> ClientBookingsSnapshot {
+        let upcomingCards = (upcoming?.items ?? []).prefix(4).map {
             NativeBookingCard(
                 id: $0.bookingId ?? $0.id,
                 sessionId: $0.id,
                 title: $0.classType.name,
                 scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
+                locationId: $0.location.id,
                 locationName: $0.location.name,
                 tone: .active,
                 actionLabel: "Cancel",
                 actionKind: .cancel
             )
         }
-        let availableCards = available.items.filter { $0.bookingId == nil }.prefix(4).map {
+        let availableCards = available.items.filter { $0.bookingId == nil }.map {
             let hasCurrentCredit = ($0.availableCredits ?? 0) > 0
             let hasExactFutureMembershipCredit = !($0.futureMembershipPlanId ?? "").isEmpty
             let useCredit =
@@ -1353,19 +1752,43 @@ enum NativeLiveMapper {
                 title: $0.classType.name,
                 scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
+                locationId: $0.location.id,
                 locationName: $0.location.name,
                 tone: .calm,
-                actionLabel: useCredit ? "Use Credits" : ($0.bookingActionLabel ?? "Book"),
+                actionLabel: useCredit ? "Book with 1 credit" : ($0.bookingActionLabel ?? "Book"),
                 bookingActionDescription: $0.bookingActionDescription,
                 availableCredits: $0.availableCredits,
                 useCredit: useCredit,
                 futureMembershipPlanId: useCredit ? $0.futureMembershipPlanId : nil,
                 requireProviderCheckout: !useCredit && $0.canCheckoutInApp == true,
+                bookingOptions: $0.bookingOptions ?? [],
                 actionKind: .book
             )
         }
+        let availableOffers = (catalog?.bookingCatalog ?? available.bookingCatalog ?? []).map { entry in
+            NativeBookingOffer(
+                id: entry.id,
+                option: entry.bookingOption,
+                locationId: entry.location.id,
+                locationName: entry.location.name,
+                classTypeId: entry.classType.id,
+                classTypeName: entry.classType.name,
+                requiresProviderCheckout: entry.requiresProviderCheckout ?? false
+            )
+        }
+        let creditSnapshot = upcoming?.creditSnapshot ?? available.creditSnapshot
         return ClientBookingsSnapshot(
-            creditSummary: upcoming.studio.currency.map { _ in "Bookings ready to manage" } ?? "Bookings ready to manage",
+            creditSummary: clientBookingCreditSummary(creditSnapshot),
+            totalCredits: creditSnapshot?.totalUsableCredits ?? 0,
+            locationScopedCredits: creditSnapshot?.locationScoped ?? false,
+            creditBalances: (creditSnapshot?.locations ?? []).map {
+                NativeCreditBalance(
+                    locationId: $0.locationId,
+                    locationName: $0.locationName,
+                    credits: $0.usableCredits
+                )
+            },
+            availableOffers: availableOffers,
             upcoming: Array(upcomingCards),
             bookNext: Array(availableCards)
         )
@@ -1373,24 +1796,100 @@ enum NativeLiveMapper {
 
     static func clientPlans(from response: MobileClientPlansResponse) -> PlansSnapshot {
         let plans = response.plans.map { plan in
-            NativeBookingCard(
+            let isActive = plan.status.lowercased() == "active"
+            let hasBillingFailure = plan.failedBillingAt != nil || !(plan.billingFailureMessage ?? "").isEmpty
+            let intervalCount = max(plan.billingIntervalCount ?? 1, 1)
+            let intervalLabel = plan.billingInterval.map { interval in
+                let normalized = interval.lowercased()
+                return intervalCount == 1 ? normalized : "\(intervalCount) \(normalized)s"
+            }
+            let scheduleLabel: String
+            if hasBillingFailure {
+                scheduleLabel = "Payment needs attention"
+            } else if !isActive {
+                scheduleLabel = plan.status.replacingOccurrences(of: "_", with: " ").capitalized
+            } else if plan.autoRenew, let intervalLabel {
+                scheduleLabel = "Renews every \(intervalLabel)"
+            } else if plan.autoRenew {
+                scheduleLabel = "Auto-renew enabled"
+            } else {
+                scheduleLabel = "No automatic renewal"
+            }
+
+            let creditLabel: String
+            if let remaining = plan.remainingCredits, let allowance = plan.currentIntervalCreditAllowance {
+                creditLabel = "\(remaining) of \(allowance) credits remaining"
+            } else if let remaining = plan.remainingCredits {
+                creditLabel = "\(remaining) credit\(remaining == 1 ? "" : "s") remaining"
+            } else if let allowance = plan.creditsPerInterval ?? plan.creditsPerRenewal {
+                creditLabel = "\(allowance) credit\(allowance == 1 ? "" : "s") / cycle"
+            } else {
+                creditLabel = plan.classTypeName ?? plan.kind.capitalized
+            }
+
+            let dateLabel: String
+            if let failedBillingAt = plan.failedBillingAt {
+                dateLabel = "Payment issue \(dayLabel(failedBillingAt))"
+            } else if let nextChargeAt = plan.nextChargeAt {
+                dateLabel = "Next charge \(dayLabel(nextChargeAt))"
+            } else if let currentIntervalEnd = plan.currentIntervalEnd {
+                dateLabel = "Current period ends \(dayLabel(currentIntervalEnd))"
+            } else if let locationName = plan.locationName, !locationName.isEmpty {
+                dateLabel = locationName
+            } else {
+                dateLabel = "Updated \(dayLabel(plan.updatedAt))"
+            }
+
+            return NativeBookingCard(
                 id: plan.id,
                 title: plan.title,
-                scheduleLabel: plan.autoRenew ? "Auto-renew enabled" : "Manual renewal",
-                teacherName: plan.creditsPerRenewal.map { "\($0) credits / cycle" } ?? (plan.classTypeName ?? "Plan"),
-                locationName: plan.nextChargeAt.map { "Next charge \(dayLabel($0))" } ?? "Updated \(dayLabel(plan.updatedAt))",
-                tone: plan.status == "active" ? .active : .calm,
-                actionLabel: plan.status == "active" ? "Cancel" : "View",
-                actionKind: plan.status == "active" ? .cancel : nil
+                scheduleLabel: scheduleLabel,
+                teacherName: creditLabel,
+                locationName: dateLabel,
+                tone: hasBillingFailure ? .warning : (isActive ? .active : .calm),
+                actionLabel: isActive ? "Cancel" : plan.status.replacingOccurrences(of: "_", with: " ").capitalized,
+                bookingActionDescription: hasBillingFailure ? plan.billingFailureMessage : plan.description,
+                availableCredits: plan.remainingCredits,
+                actionKind: isActive ? .cancel : nil
             )
         }
-        let activeCount = response.plans.filter { $0.status == "active" }.count
-        let credits = response.plans.compactMap(\.creditsPerRenewal).reduce(0, +)
+        let activePlans = response.plans.filter { $0.status.lowercased() == "active" }
+        let activeCount = activePlans.count
+        let knownRemainingCredits = activePlans.compactMap(\.remainingCredits)
+        let billingIssueCount = activePlans.filter {
+            $0.failedBillingAt != nil || !($0.billingFailureMessage ?? "").isEmpty
+        }.count
+        let statusSummary = billingIssueCount > 0
+            ? "\(activeCount) active plan\(activeCount == 1 ? "" : "s") • \(billingIssueCount) payment issue\(billingIssueCount == 1 ? "" : "s")"
+            : "\(activeCount) active plan\(activeCount == 1 ? "" : "s")"
         return PlansSnapshot(
-            creditSummary: credits > 0 ? "\(credits) credits across active plans" : "No credit plans yet",
-            statusSummary: "\(activeCount) active plan\(activeCount == 1 ? "" : "s")",
+            creditSummary: response.creditSnapshot.map(clientCreditSummary) ?? (knownRemainingCredits.isEmpty
+                ? "0 credits available"
+                : "\(knownRemainingCredits.reduce(0, +)) credits remaining across active plans"),
+            statusSummary: statusSummary,
             plans: plans
         )
+    }
+
+    private static func clientCreditSummary(_ snapshot: MobileClientCreditSnapshot?) -> String {
+        guard let snapshot else { return "Credit balance unavailable" }
+        let total = snapshot.totalUsableCredits
+        let totalLabel = "\(total) credit\(total == 1 ? "" : "s") available"
+        guard snapshot.locationScoped, !snapshot.locations.isEmpty else { return totalLabel }
+
+        let locationLabels = snapshot.locations.map { location in
+            "\(location.locationName): \(location.usableCredits)"
+        }
+        return ([totalLabel] + locationLabels).joined(separator: " • ")
+    }
+
+    private static func clientBookingCreditSummary(_ snapshot: MobileClientCreditSnapshot?) -> String {
+        guard let snapshot else { return "Credit balance unavailable" }
+        if snapshot.locationScoped {
+            return "Credits are specific to each studio location."
+        }
+        let total = snapshot.totalUsableCredits
+        return "(total) credit\(total == 1 ? "" : "s") available for any location."
     }
 
     static func clientVault(from response: MobileClientVaultResponse) -> VaultSnapshot {

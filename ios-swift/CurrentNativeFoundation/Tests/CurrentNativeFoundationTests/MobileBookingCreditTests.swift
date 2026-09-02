@@ -4,6 +4,43 @@ import XCTest
 final class MobileBookingCreditTests: XCTestCase {
     func testCreditBookingActionsDecodeAndMapWithoutChangingFreeOrCardPayments() throws {
         let response = try decodeSchedule(
+            creditSnapshotJSON: """
+            {
+              "status": "AVAILABLE",
+              "totalUsableCredits": 5,
+              "locationScoped": true,
+              "locations": [
+                { "locationId": "donegal", "locationName": "Donegal", "usableCredits": 3 },
+                { "locationId": "enniskillen", "locationName": "Enniskillen", "usableCredits": 2 }
+              ],
+              "calculatedAt": "2026-08-01T00:00:00.000Z"
+            }
+            """,
+            bookingCatalogJSON: """
+            [
+              {
+                "id": "catalog-pack-studio",
+                "bookingOption": {
+                  "id": "pack:five-pack",
+                  "bookingType": "pack",
+                  "offerId": "five-pack",
+                  "label": "Five class pack",
+                  "description": "Five flexible classes",
+                  "price": 75,
+                  "currency": "GBP",
+                  "credits": 5,
+                  "recurring": false,
+                  "autoRenewAvailable": true,
+                  "isDefault": false
+                },
+                "location": { "id": "location", "name": "Studio" },
+                "classType": { "id": "paid", "name": "Card class", "price": 18 },
+                "requiresProviderCheckout": true,
+                "classTypeNames": ["Card class"],
+                "sessions": []
+              }
+            ]
+            """,
             itemsJSON: """
             [
               {
@@ -47,8 +84,8 @@ final class MobileBookingCreditTests: XCTestCase {
                 "futureMembershipPlanId": null,
                 "canBook": true,
                 "canCheckoutOnWeb": false,
-                "bookingActionLabel": "Book now",
-                "bookingActionDescription": null,
+                "bookingActionLabel": "Book free",
+                "bookingActionDescription": "Free class — no credits or card payment needed.",
                 "startTime": "2026-08-03T09:00:00.000Z",
                 "endTime": "2026-08-03T10:00:00.000Z",
                 "capacity": 10,
@@ -64,8 +101,24 @@ final class MobileBookingCreditTests: XCTestCase {
                 "futureMembershipPlanId": null,
                 "canBook": false,
                 "canCheckoutOnWeb": true,
-                "bookingActionLabel": "Pay by card",
-                "bookingActionDescription": "No class credits available. Continue to payment to book.",
+                "canCheckoutInApp": true,
+                "bookingActionLabel": "Choose option",
+                "bookingActionDescription": "0 credits at this location. Pay for this class or choose a membership or class pack.",
+                "bookingOptions": [
+                  {
+                    "id": "intro:intro-four",
+                    "bookingType": "intro",
+                    "offerId": "intro-four",
+                    "label": "Intro four pack",
+                    "description": "Four classes for new clients",
+                    "price": 60,
+                    "currency": "GBP",
+                    "credits": 4,
+                    "recurring": false,
+                    "autoRenewAvailable": false,
+                    "isDefault": true
+                  }
+                ],
                 "startTime": "2026-08-04T09:00:00.000Z",
                 "endTime": "2026-08-04T10:00:00.000Z",
                 "capacity": 10,
@@ -91,12 +144,25 @@ final class MobileBookingCreditTests: XCTestCase {
             available: response
         )
 
-        XCTAssertEqual(snapshot.bookNext.map(\.actionLabel), ["Use Credits", "Use Credits", "Book now", "Pay by card"])
+        XCTAssertEqual(snapshot.bookNext.map(\.actionLabel), ["Book with 1 credit", "Book with 1 credit", "Book free", "Choose option"])
         XCTAssertEqual(snapshot.bookNext.map(\.useCredit), [true, true, false, false])
         XCTAssertNil(snapshot.bookNext[0].futureMembershipPlanId)
         XCTAssertEqual(snapshot.bookNext[1].futureMembershipPlanId, "membership-plan-1")
         XCTAssertNil(snapshot.bookNext[2].futureMembershipPlanId)
         XCTAssertNil(snapshot.bookNext[3].futureMembershipPlanId)
+        XCTAssertEqual(snapshot.creditSummary, "Credits are specific to each studio location.")
+        XCTAssertEqual(snapshot.totalCredits, 5)
+        XCTAssertTrue(snapshot.locationScopedCredits)
+        XCTAssertEqual(snapshot.creditBalances.map(\.locationName), ["Donegal", "Enniskillen"])
+        XCTAssertEqual(snapshot.creditBalances.map(\.credits), [3, 2])
+        XCTAssertEqual(snapshot.bookNext[3].bookingOptions.first?.bookingType, "intro")
+        XCTAssertEqual(snapshot.bookNext[3].bookingOptions.first?.credits, 4)
+        XCTAssertEqual(snapshot.availableOffers.count, 1)
+        XCTAssertEqual(snapshot.availableOffers.first?.option.label, "Five class pack")
+        XCTAssertEqual(snapshot.availableOffers.first?.locationId, "location")
+        XCTAssertEqual(snapshot.availableOffers.first?.classTypeId, "paid")
+        XCTAssertEqual(snapshot.availableOffers.first?.classTypeName, "Card class")
+        XCTAssertEqual(snapshot.availableOffers.first?.requiresProviderCheckout, true)
         XCTAssertEqual(
             snapshot.bookNext[0].bookingActionDescription,
             "2 class credits available. This booking will use 1 credit."
@@ -131,7 +197,11 @@ final class MobileBookingCreditTests: XCTestCase {
         XCTAssertNil(snapshot.bookNext.first?.futureMembershipPlanId)
     }
 
-    private func decodeSchedule(itemsJSON: String) throws -> MobileScheduleResponse {
+    private func decodeSchedule(
+        creditSnapshotJSON: String = "null",
+        bookingCatalogJSON: String = "[]",
+        itemsJSON: String
+    ) throws -> MobileScheduleResponse {
         let data = """
         {
           "role": "CLIENT",
@@ -145,6 +215,8 @@ final class MobileBookingCreditTests: XCTestCase {
           "from": "2026-08-01T00:00:00.000Z",
           "to": "2026-08-05T00:00:00.000Z",
           "mode": "all",
+          "creditSnapshot": \(creditSnapshotJSON),
+          "bookingCatalog": \(bookingCatalogJSON),
           "items": \(itemsJSON)
         }
         """.data(using: .utf8)!
