@@ -1,9 +1,10 @@
 name: Sync staging with main
 
-# Keeps the `staging` branch (and staging.thecurrent.app) identical to `main`.
-# Runs after every push to main and fast-forwards staging. If staging has
-# diverged and cannot be fast-forwarded, the job fails loudly instead of
-# force-pushing; resolve by merging main into staging by hand.
+# Keeps the `staging` branch (and staging.thecurrent.app) carrying everything
+# on `main`. Runs after every push to main and merges main into staging with a
+# normal merge commit, so it never needs a force push and works even when
+# staging has its own historical merge commits. If the merge conflicts, the job
+# fails loudly instead of guessing; resolve by merging main into staging by hand.
 
 on:
   push:
@@ -19,22 +20,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  fast-forward:
+  merge-main-into-staging:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout main
+      - name: Checkout staging
         uses: actions/checkout@v4
         with:
+          ref: staging
           fetch-depth: 0
 
-      - name: Fast-forward staging to main
+      - name: Merge main into staging and push
         run: |
-          git fetch origin staging:refs/remotes/origin/staging
-          if git merge-base --is-ancestor origin/staging "$GITHUB_SHA"; then
-            git push origin "$GITHUB_SHA":refs/heads/staging
-            echo "staging fast-forwarded to $GITHUB_SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "staging already contains main; nothing to do"
+            exit 0
+          fi
+          if git merge --no-ff --no-edit origin/main -m "Sync staging with main ($(git rev-parse --short origin/main))"; then
+            git push origin HEAD:staging
+            echo "staging now contains main $(git rev-parse --short origin/main)"
           else
-            echo "::error::staging has commits that are not on main; cannot fast-forward. Merge main into staging manually."
+            git merge --abort || true
+            echo "::error::Merging main into staging conflicted. Merge main into staging manually and push."
             exit 1
           fi
