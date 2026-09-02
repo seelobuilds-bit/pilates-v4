@@ -362,13 +362,133 @@ async function testMollie() {
       presentationPreference: "EMBEDDED_WEB",
     }
   )
+  assert.equal(customerReuse.status, "REQUIRES_ACTION")
+  assert.equal(customerReuse.customerId, "cst_1")
   assert.equal(customerReuse.paymentMethodId, "cst_1:mdt_2")
+  assert.equal(
+    customerReuse.requiresActionUrl,
+    "https://www.mollie.com/checkout/tr_payment"
+  )
   const customerReuseBody = JSON.parse(
     [...calls].reverse().find((call) =>
-      call.url.endsWith("/payments") && call.body?.includes('"mandateId":"mdt_2"')
+      call.url.endsWith("/payments") &&
+      call.body?.includes('"customerId":"cst_1"') &&
+      call.body?.includes('"mandateId":"mdt_2"') &&
+      call.body?.includes('"sequenceType":"oneoff"') &&
+      !call.body?.includes('"storeCredentials":true')
     )?.body || "{}"
   )
   assert.equal(customerReuseBody.sequenceType, "oneoff")
+  assert.equal(customerReuseBody.customerId, "cst_1")
+  assert.equal(customerReuseBody.method, "creditcard")
+  assert.equal(customerReuseBody.mandateId, "mdt_2")
+  const customerReuseCall = [...calls].reverse().find((call) =>
+    call.url.endsWith("/payments") &&
+    call.body === JSON.stringify(customerReuseBody)
+  )
+  assert.ok(customerReuseCall?.headers["Idempotency-Key"])
+
+  const interruptedCalls: Array<{
+    url: string
+    method: string
+    body?: string
+  }> = []
+  const interruptedAdapter = new MolliePaymentProviderAdapter(
+    async (url, init) => {
+      interruptedCalls.push({ url, method: init.method, body: init.body })
+      if (url.endsWith("/payments") && init.method === "POST") {
+        throw new Error("simulated interrupted Mollie response")
+      }
+      if (
+        url.includes("/customers/cst_1/payments?") &&
+        init.method === "GET"
+      ) {
+        return response({
+          _embedded: {
+            payments: [{
+              ...payment,
+              customerId: "cst_1",
+              mandateId: "mdt_2",
+              metadata: { localPaymentId: "payment_1" },
+            }],
+          },
+        })
+      }
+      throw new Error(`Unexpected recovery request ${init.method} ${url}`)
+    },
+    () => "https://current.test"
+  )
+  await assert.rejects(
+    () => interruptedAdapter.completeCustomerInitiatedSavedPayment(
+      ctx,
+      "mollie-pending:payment_1",
+      {
+        ...paymentRequest,
+        customerId: "cst_1",
+        paymentMethodId: "cst_1:mdt_2",
+        presentationPreference: "EMBEDDED_WEB",
+      }
+    ),
+    /simulated interrupted Mollie response/
+  )
+  assert.equal(
+    interruptedCalls.filter((call) => call.method === "POST").length,
+    1
+  )
+  assert.equal(
+    interruptedCalls.filter((call) => call.method === "GET").length,
+    0
+  )
+  const recoveredReuse =
+    await interruptedAdapter.recoverCustomerInitiatedSavedPayment(
+      ctx,
+      "mollie-pending:payment_1",
+      {
+        ...paymentRequest,
+        customerId: "cst_1",
+        paymentMethodId: "cst_1:mdt_2",
+        presentationPreference: "EMBEDDED_WEB",
+      }
+    )
+  assert.ok(recoveredReuse)
+  assert.equal(recoveredReuse.providerPaymentId, "tr_payment")
+  assert.equal(recoveredReuse.paymentMethodId, "cst_1:mdt_2")
+  assert.equal(
+    interruptedCalls.filter((call) => call.method === "POST").length,
+    1
+  )
+  assert.equal(
+    interruptedCalls.filter((call) => call.method === "GET").length,
+    1
+  )
+
+  let definitiveSavedCardCalls = 0
+  const definitiveSavedCardAdapter = new MolliePaymentProviderAdapter(
+    async () => {
+      definitiveSavedCardCalls += 1
+      return response({ title: "Unprocessable Entity" }, 422)
+    },
+    () => "https://current.test"
+  )
+  await assert.rejects(
+    () => definitiveSavedCardAdapter.completeCustomerInitiatedSavedPayment(
+      ctx,
+      "mollie-pending:payment_1",
+      {
+        ...paymentRequest,
+        customerId: "cst_1",
+        paymentMethodId: "cst_1:mdt_2",
+        presentationPreference: "EMBEDDED_WEB",
+      }
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof DefinitiveProviderPaymentFailure)
+      assert.equal(error.failureCode, "SAVED_CARD_REJECTED")
+      assert.equal(error.message, "Unprocessable Entity")
+      return true
+    }
+  )
+  assert.equal(definitiveSavedCardCalls, 1)
 
   const oauthCtx: ProviderExecutionContext = {
     account: { ...ctx.account, connectionType: "OAUTH" },

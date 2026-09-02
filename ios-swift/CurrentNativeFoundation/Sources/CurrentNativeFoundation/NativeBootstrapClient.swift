@@ -48,10 +48,39 @@ public enum NativeBootstrapClientError: Error, LocalizedError {
     }
 }
 
+public struct NativeRegistrationRequest: Equatable, Sendable {
+    public let firstName: String
+    public let lastName: String
+    public let email: String
+    public let phone: String
+    public let password: String
+    public let marketingEmailOptIn: Bool
+    public let marketingSmsOptIn: Bool
+
+    public init(
+        firstName: String,
+        lastName: String,
+        email: String,
+        phone: String,
+        password: String,
+        marketingEmailOptIn: Bool,
+        marketingSmsOptIn: Bool
+    ) {
+        self.firstName = firstName
+        self.lastName = lastName
+        self.email = email
+        self.phone = phone
+        self.password = password
+        self.marketingEmailOptIn = marketingEmailOptIn
+        self.marketingSmsOptIn = marketingSmsOptIn
+    }
+}
+
 public protocol NativeBootstrapClientProtocol: Sendable {
     func fetchPublicAppConfig(baseURL: URL, subdomain: String) async throws -> StudioAppBootstrap
     func fetchAuthenticatedBootstrap(baseURL: URL, bearerToken: String) async throws -> AuthenticatedStudioBootstrap
     func login(baseURL: URL, email: String, password: String, studioSubdomain: String) async throws -> NativeLoginResponse
+    func register(baseURL: URL, request: NativeRegistrationRequest, studioSubdomain: String) async throws -> NativeLoginResponse
     func fetchCurrentSession(baseURL: URL, bearerToken: String) async throws -> MobileSessionUser
 }
 
@@ -98,6 +127,33 @@ public struct NativeBootstrapClient: NativeBootstrapClientProtocol, Sendable {
         return try decoder.decode(NativeLoginResponse.self, from: data)
     }
 
+    public func register(
+        baseURL: URL,
+        request registration: NativeRegistrationRequest,
+        studioSubdomain: String
+    ) async throws -> NativeLoginResponse {
+        let requestURL = baseURL.appending(path: "/api/mobile/auth/register")
+        var request = URLRequest(url: requestURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(
+            RegistrationPayload(
+                studioSubdomain: studioSubdomain,
+                firstName: registration.firstName,
+                lastName: registration.lastName,
+                email: registration.email,
+                phone: registration.phone,
+                password: registration.password,
+                marketingEmailOptIn: registration.marketingEmailOptIn,
+                marketingSmsOptIn: registration.marketingSmsOptIn
+            )
+        )
+
+        let (data, response) = try await session.data(for: request)
+        try validate(response: response, data: data)
+        return try decoder.decode(NativeLoginResponse.self, from: data)
+    }
+
     public func fetchCurrentSession(baseURL: URL, bearerToken: String) async throws -> MobileSessionUser {
         let requestURL = baseURL.appending(path: "/api/mobile/auth/me")
         var request = URLRequest(url: requestURL)
@@ -138,6 +194,17 @@ private extension NativeBootstrapClient {
         let email: String
         let password: String
         let studioSubdomain: String
+    }
+
+    struct RegistrationPayload: Encodable {
+        let studioSubdomain: String
+        let firstName: String
+        let lastName: String
+        let email: String
+        let phone: String
+        let password: String
+        let marketingEmailOptIn: Bool
+        let marketingSmsOptIn: Bool
     }
 
     struct ErrorPayload: Decodable {

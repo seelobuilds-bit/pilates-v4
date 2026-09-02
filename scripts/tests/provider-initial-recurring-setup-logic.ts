@@ -100,8 +100,8 @@ assert.match(accountPage, /automatic renewal remains off/)
 for (const page of [bookingPage, embedPage]) {
   assert.match(
     page,
-    /purchaseAttemptId:[\s\S]{0,1800}checkoutPresentation: "EMBEDDED_WEB",[\s\S]{0,500}recurringConsent:[\s\S]{0,300}accepted: recurringConsentAccepted/,
-    "credit-only renewable packs must send the recurring consent displayed by the client"
+    /purchaseAttemptId:[\s\S]{0,1800}checkoutPresentation: "EMBEDDED_WEB",[\s\S]{0,500}recurringConsent:[\s\S]{0,300}accepted: true/,
+    "the recurring checkout action must send the authorisation displayed by the client"
   )
   assert.doesNotMatch(
     page,
@@ -114,6 +114,9 @@ assert.doesNotMatch(
   /const recurringConsentRequired\s*=\s*!creditsOnly/,
   "the shared checkout panel must display recurring consent for credit-only renewable products"
 )
+assert.match(checkoutPanel, /Future payments are included/)
+assert.match(checkoutPanel, /By continuing, you confirm:/)
+assert.doesNotMatch(checkoutPanel, /recurringConsentAccepted/)
 
 console.log(
   "two-stage initial recurring setup remains non-chargeable until exact authority is verified"

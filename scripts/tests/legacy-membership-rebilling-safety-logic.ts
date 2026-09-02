@@ -13,13 +13,13 @@ const now = new Date("2026-08-04T12:00:00.000Z")
 
 function exactRetryPlan(input: {
   status?: "pending_payment" | "billing"
-  failedAttempts?: 1 | 2 | 3
+  failedAttempts?: 1 | 2
   nextRetryAt?: Date
 }) {
   const failedAttempts = input.failedAttempts || 1
-  const nextAttemptNumber = (failedAttempts + 1) as 2 | 3 | 4
+  const nextAttemptNumber = (failedAttempts + 1) as 2 | 3
   const nextRetryAt = input.nextRetryAt || new Date(now.getTime() - HOUR_MS)
-  const offsetDays = nextAttemptNumber === 2 ? 3 : nextAttemptNumber === 3 ? 5 : 7
+  const offsetDays = nextAttemptNumber === 2 ? 3 : 5
   const firstFailedAt = new Date(nextRetryAt.getTime() - offsetDays * DAY_MS)
   const lastFailedAt = new Date(
     firstFailedAt.getTime() + Math.max(0, failedAttempts - 1) * DAY_MS

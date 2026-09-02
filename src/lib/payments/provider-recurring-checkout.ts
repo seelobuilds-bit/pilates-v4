@@ -56,7 +56,7 @@ function recurringTermsUrl(baseUrl: string) {
 export function createProviderRecurringConsentEvidence(input: {
   request: unknown
   checkoutBaseUrl: string
-  source: "web_booking" | "web_embed"
+  source: "web_booking" | "web_embed" | "mobile_booking" | "membership_arrangement"
   now?: Date
   evidence: Prisma.InputJsonObject
 }) {
@@ -94,9 +94,9 @@ function safeExternalReference(value: string, label: string) {
 function recurringAcquisitionMode(input: {
   adapter: PaymentProviderAdapter
   availableCapabilities: ReadonlySet<PaymentProviderCapability>
-  presentationPreference: "HOSTED_REDIRECT" | "EMBEDDED_WEB"
+  presentationPreference: "HOSTED_REDIRECT" | "EMBEDDED_WEB" | "NATIVE_SDK"
 }) {
-  const presentationCapability = input.presentationPreference === "EMBEDDED_WEB"
+  const presentationCapability = input.presentationPreference !== "HOSTED_REDIRECT"
     ? "EMBEDDED_CHECKOUT"
     : "HOSTED_CHECKOUT"
   const requiredCapabilities = [
@@ -108,7 +108,7 @@ function recurringAcquisitionMode(input: {
       !input.availableCapabilities.has(capability) ||
       !input.adapter.capabilities.has(capability)
   )
-  const checkoutCanSavePaymentMethod = input.presentationPreference === "EMBEDDED_WEB"
+  const checkoutCanSavePaymentMethod = input.presentationPreference !== "HOSTED_REDIRECT"
     ? input.adapter.embeddedCheckoutCanSavePaymentMethod === true
     : input.adapter.hostedCheckoutCanSavePaymentMethod === true
   if (
@@ -206,7 +206,7 @@ export async function prepareProviderRecurringCheckoutCustomer(input: {
   }
   locationId: string | null
   currency: string
-  presentationPreference?: "HOSTED_REDIRECT" | "EMBEDDED_WEB"
+  presentationPreference?: "HOSTED_REDIRECT" | "EMBEDDED_WEB" | "NATIVE_SDK"
 }) {
   const preparationStartedAt = Date.now()
   const presentationPreference = input.presentationPreference || "HOSTED_REDIRECT"
@@ -278,7 +278,7 @@ export async function prepareProviderRecurringCheckoutCustomer(input: {
       locationId: input.locationId,
       purpose: "NEW_PAYMENT",
       requiredCapability:
-        presentationPreference === "EMBEDDED_WEB"
+        presentationPreference !== "HOSTED_REDIRECT"
           ? "EMBEDDED_CHECKOUT"
           : "HOSTED_CHECKOUT",
     }),
@@ -388,7 +388,10 @@ export function parsePersistedRecurringConsent(value: unknown) {
   const record = value as Record<string, unknown>
   if (
     record.version !== PROVIDER_RECURRING_CONSENT_VERSION ||
-    (record.source !== "web_booking" && record.source !== "web_embed") ||
+    (record.source !== "web_booking" &&
+      record.source !== "web_embed" &&
+      record.source !== "mobile_booking" &&
+      record.source !== "membership_arrangement") ||
     typeof record.termsTextHash !== "string" ||
     record.termsTextHash !== providerRecurringConsentTermsHash() ||
     typeof record.termsUrl !== "string" ||

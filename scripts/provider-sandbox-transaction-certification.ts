@@ -12,7 +12,10 @@ import { SumUpPaymentProviderAdapter } from "../src/lib/payments/adapters/sumup"
 import type { PaymentProviderAdapter } from "../src/lib/payments/provider-adapter"
 import type { PaymentProviderName, ProviderExecutionContext, ProviderRefundResult } from "../src/lib/payments/provider-types"
 
-const EXPECTED_BRANCH = "codex/provider-agnostic-payments"
+const ALLOWED_BRANCHES = new Set([
+  "codex/provider-agnostic-payments",
+  "codex/native-attendance-parity",
+])
 const TEST_ENV_PATH = resolve(process.cwd(), ".env.payment-tests.local")
 const STAGING_ORIGIN = "https://staging.thecurrent.app"
 
@@ -228,7 +231,12 @@ async function certifyProvider(
 }
 
 async function main() {
-  assert.equal(execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim(), EXPECTED_BRANCH)
+  assert.ok(
+    ALLOWED_BRANCHES.has(
+      execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim()
+    ),
+    "Run sandbox transaction certification from an approved payment branch"
+  )
   assert.equal(
     process.env.PAYMENT_PROVIDER_SANDBOX_TRANSACTION_CERTIFICATION,
     "true",

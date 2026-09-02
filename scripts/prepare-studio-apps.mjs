@@ -38,6 +38,7 @@ if (!manifestPath) {
 const resolvedManifest = path.resolve(process.cwd(), manifestPath)
 const manifest = JSON.parse(fs.readFileSync(resolvedManifest, "utf8"))
 const dryRun = hasFlag("dry-run")
+const slug = manifest?.studio?.subdomain || path.basename(path.dirname(resolvedManifest))
 
 const assetArgs = ["scripts/materialize-studio-app-assets.mjs", "--manifest", resolvedManifest]
 const mobileArgs = ["mobile/scripts/create-studio-variant.mjs", "--manifest", resolvedManifest]
@@ -52,7 +53,7 @@ if (dryRun) {
 }
 
 if (hasFlag("apply-ios-config")) {
-  iosArgs.push("--apply")
+  iosArgs.push("--apply", "--target", slug)
 }
 
 run("node", assetArgs)
@@ -60,7 +61,6 @@ run("node", mobileArgs)
 run("node", iosArgs)
 run("node", briefArgs)
 
-const slug = manifest?.studio?.subdomain || path.basename(path.dirname(resolvedManifest))
 const summaryPath = path.join(process.cwd(), "releases", slug, "app-package-prep-summary.json")
 const artifacts = Array.isArray(manifest?.appPackageRequirements?.artifacts)
   ? manifest.appPackageRequirements.artifacts

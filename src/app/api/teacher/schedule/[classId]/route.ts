@@ -6,6 +6,8 @@ import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 
+export const dynamic = "force-dynamic"
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ classId: string }> }
@@ -19,12 +21,19 @@ export async function GET(
   try {
     const { classId } = await params
     const teacherId = session.user.teacherId
+    const currentTeacher = await db.teacher.findUnique({
+      where: { id: teacherId },
+      select: { studioId: true },
+    })
+    if (!currentTeacher) {
+      return NextResponse.json({ error: "Teacher not found" }, { status: 404 })
+    }
 
-    // Fetch class session - only if it belongs to this teacher
+    // Teachers can inspect every class in their studio; write endpoints still enforce ownership.
     const classSession = await db.classSession.findFirst({
       where: {
         id: classId,
-        teacherId
+        studioId: currentTeacher.studioId,
       },
       include: {
         classType: {
@@ -40,6 +49,12 @@ export async function GET(
             name: true,
             timezone: true,
           }
+        },
+        teacher: {
+          select: {
+            id: true,
+            user: { select: { firstName: true, lastName: true } },
+          },
         },
         bookings: {
           where: {
@@ -73,7 +88,10 @@ export async function GET(
       return NextResponse.json({ error: "Class not found" }, { status: 404 })
     }
 
-    const [studio, availableTeachers, latestSwapRequest, moduleAccess] = await Promise.all([
+    const canManageClass = classSession.teacherId === teacherId
+    const clientIds = Array.from(new Set(classSession.bookings.map((booking) => booking.client.id)))
+
+    const [studio, availableTeachers, latestSwapRequest, moduleAccess, priorAttendanceCounts] = await Promise.all([
       db.studio.findUnique({
         where: { id: classSession.studioId },
         select: {
@@ -104,7 +122,7 @@ export async function GET(
           },
         },
       }),
-      db.teacher.findMany({
+      canManageClass ? db.teacher.findMany({
         where: {
           studioId: classSession.studioId,
           isActive: true,
@@ -117,8 +135,8 @@ export async function GET(
           },
         },
         orderBy: { createdAt: "asc" },
-      }),
-      db.classSwapRequest.findFirst({
+      }) : Promise.resolve([]),
+      canManageClass ? db.classSwapRequest.findFirst({
         where: {
           classSessionId: classSession.id,
           fromTeacherId: teacherId,
@@ -132,9 +150,25 @@ export async function GET(
           },
         },
         orderBy: { createdAt: "desc" },
-      }),
+      }) : Promise.resolve(null),
       getStudioModuleAccess(classSession.studioId),
+      clientIds.length > 0
+        ? db.booking.groupBy({
+            by: ["clientId"],
+            where: {
+              studioId: classSession.studioId,
+              clientId: { in: clientIds },
+              status: "COMPLETED",
+              classSession: { startTime: { lt: classSession.startTime } },
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
     ])
+
+    const priorAttendanceByClientId = new Map(
+      priorAttendanceCounts.map((entry) => [entry.clientId, entry._count._all])
+    )
 
     const alertCounts = buildScheduleClientAlertCounts(classSession.bookings)
     const resolvedPaymentCurrency = studio
@@ -145,29 +179,32 @@ export async function GET(
       : null
     const paymentCurrency = normalizeCurrencyCode(resolvedPaymentCurrency || studio?.stripeCurrency || "usd")
 
-    return NextResponse.json({
-      ...classSession,
-      paymentCurrency,
-      bookings: classSession.bookings.map((booking) => ({
-        ...booking,
-        client: {
-          ...booking.client,
-          email: moduleAccess.teacherInboxEnabled ? booking.client.email : null,
-          phone: moduleAccess.teacherInboxEnabled ? booking.client.phone : null,
+    return NextResponse.json(
+      {
+        ...classSession,
+        canManageClass,
+        paymentCurrency,
+        bookings: classSession.bookings.map((booking) => ({
+          ...booking,
+          priorClassesAttended: priorAttendanceByClientId.get(booking.client.id) || 0,
+          client: {
+            ...booking.client,
+            email: moduleAccess.teacherInboxEnabled ? booking.client.email : null,
+            phone: moduleAccess.teacherInboxEnabled ? booking.client.phone : null,
+          },
+        })),
+        ...alertCounts,
+        availableSwapTeachers: availableTeachers,
+        swapPolicy: {
+          requiresApproval: studio?.requiresClassSwapApproval !== false,
         },
-      })),
-      ...alertCounts,
-      availableSwapTeachers: availableTeachers,
-      swapPolicy: {
-        requiresApproval: studio?.requiresClassSwapApproval !== false,
+        latestSwapRequest,
+        teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
       },
-      latestSwapRequest,
-      teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
-    })
+      { headers: { "Cache-Control": "private, no-store, max-age=0" } }
+    )
   } catch (error) {
     console.error("Failed to fetch class:", error)
     return NextResponse.json({ error: "Failed to fetch class" }, { status: 500 })
   }
 }
-
-

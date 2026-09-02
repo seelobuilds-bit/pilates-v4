@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog"
 import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
 import { ClientStorePurchasePanel } from "@/components/clients/client-store-purchase-panel"
+import { ClientMembershipArrangementPanel } from "@/components/clients/client-membership-arrangement-panel"
 import { ClientFormsPanel } from "@/components/clients/client-forms-panel"
 import {
   ClientNotesPanel,
@@ -806,7 +807,7 @@ export default function ClientDetailPage({
 
   async function handleSetOneTimePassword() {
     if (!client) return
-    if (!confirm(`Set a new one-time password for ${client.firstName} ${client.lastName}? Their current password will be replaced until they create a new one.`)) {
+    if (!confirm(`Set a new temporary password for ${client.firstName} ${client.lastName}? Their current password will be replaced until they successfully create a new one.`)) {
       return
     }
 
@@ -830,7 +831,7 @@ export default function ClientDetailPage({
       setOneTimePassword(data.oneTimePassword || "")
       setOneTimePasswordMessage({
         type: "success",
-        text: `One-time password set. It expires in ${data.expiresInHours || 24} hours and the client must create a new password after using it.`,
+        text: `Temporary password set. It expires in ${data.expiresInHours || 24} hours and remains usable until the client successfully creates a new password.`,
       })
     } catch (error) {
       console.error("Failed to set one-time password:", error)
@@ -2103,6 +2104,7 @@ export default function ClientDetailPage({
         </TabsContent>
 
         <TabsContent value="commerce" className="space-y-6">
+            <ClientMembershipArrangementPanel clientId={resolvedParams.clientId} />
             {storeEnabled ? (
               <ClientStorePurchasePanel
                 endpointBase={`/api/demo/clients/${resolvedParams.clientId}/store-purchases`}
@@ -2810,7 +2812,7 @@ export default function ClientDetailPage({
                       <div className="flex items-start gap-3">
                         <KeyRound className="mt-0.5 h-5 w-5 text-gray-400" />
                         <div>
-                          <p className="font-medium text-gray-900">One-time password</p>
+                          <p className="font-medium text-gray-900">Temporary password</p>
                           <p className="text-sm text-gray-500">
                             Generate a temporary password if the client cannot find their setup email.
                           </p>
@@ -2858,7 +2860,7 @@ export default function ClientDetailPage({
                       </div>
                     ) : null}
                     <p className="text-xs text-gray-500">
-                      After using it, the client is sent to create a new password before account access opens.
+                      The client is sent to create a permanent password. If setup is interrupted, they can safely try again before this password expires.
                     </p>
                   </div>
                 </div>

@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest } from "next/server"
 import { getSession } from "@/lib/session"
+import { privateJson } from "@/lib/private-api-response"
 import { processProviderWebhookInbox } from "@/lib/payments/provider-webhook-worker"
 import { processProviderPaymentReconciliation } from "@/lib/payments/provider-reconciliation-worker"
 import { processProviderRefundReconciliation } from "@/lib/payments/provider-refund-reconciliation-worker"
@@ -15,11 +16,11 @@ export async function GET(request: NextRequest) {
   if (!authorized) {
     const session = await getSession()
     if (session?.user?.role !== "HQ_ADMIN") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+      return privateJson({ error: "Unauthorized" }, { status: 401 })
     }
   }
   if (!providerPaymentInfrastructureEnabled()) {
-    return NextResponse.json({
+    return privateJson({
       ok: true,
       skipped: true,
       reason: "PAYMENT_PROVIDER_INFRASTRUCTURE_DISABLED",
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
     requestedRefundIds.some((id) => !/^[a-z0-9]{20,32}$/i.test(id)) ||
     (requestedEventIds.length > 0 && requestedRefundIds.length > 0)
   ) {
-    return NextResponse.json(
+    return privateJson(
       { error: "Invalid targeted provider recovery selection" },
       { status: 400 }
     )
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
       limit: 1,
       refundId: requestedRefundIds[0],
     })
-    return NextResponse.json({
+    return privateJson({
       ok: true,
       targeted: true,
       refundReconciliation,
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest) {
     eventIds: requestedEventIds.length > 0 ? requestedEventIds : undefined,
   })
   if (requestedEventIds.length > 0) {
-    return NextResponse.json({
+    return privateJson({
       ok: true,
       targeted: true,
       webhooks,
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
     processProviderRefundReconciliation({ limit: reconciliationLimit }),
     expireStaleProviderCheckoutOperations({ limit: 50 }),
   ])
-  return NextResponse.json({
+  return privateJson({
     ok: true,
     webhooks,
     reconciliation,

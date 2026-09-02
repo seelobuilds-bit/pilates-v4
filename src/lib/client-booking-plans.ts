@@ -5522,7 +5522,10 @@ export async function processDueClientMembershipRebilling(
             billingPeriodStart: plannedInterval.intervalStart,
             billingPeriodEnd: plannedInterval.intervalEnd,
             attemptNumber: MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS,
-            scheduledFor: membershipRetryScheduledAt(new Date(retryState.firstFailedAt), 4),
+            scheduledFor: membershipRetryScheduledAt(
+              new Date(retryState.firstFailedAt),
+              MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS
+            ),
             completedAt: now,
             status: "SKIPPED",
             failureBucket: "SOFT",
@@ -6461,7 +6464,7 @@ export async function processDueClientMembershipRebilling(
     },
     retryPolicy: {
       retries: MEMBERSHIP_REBILL_MAX_RETRIES,
-      retryOffsetsDays: [3, 5, 7],
+      retryOffsetsDays: [3, 5],
       retryWindowHours: 24,
     },
   }

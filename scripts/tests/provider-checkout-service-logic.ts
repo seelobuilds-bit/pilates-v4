@@ -8,6 +8,7 @@ function harness(options: {
   sessionStatus?: "REQUIRES_ACTION" | "SUCCEEDED" | "FAILED" | "CANCELED"
   settlementFails?: boolean
   embeddedProvider?: "MOLLIE"
+  nativeStripe?: boolean
   embeddedDeclinesOnce?: boolean
   customerActionBusy?: boolean
   hostedHandoffFails?: boolean
@@ -79,13 +80,35 @@ function harness(options: {
         capabilities: new Set(
           provider === "MOLLIE"
             ? ["PAYMENTS", "EMBEDDED_CHECKOUT", "HOSTED_CHECKOUT"]
-            : ["HOSTED_CHECKOUT"]
+            : options.nativeStripe
+              ? ["PAYMENTS", "EMBEDDED_CHECKOUT", "HOSTED_CHECKOUT"]
+              : ["HOSTED_CHECKOUT"]
         ),
         inspectAccount: async () => {
           throw new Error("unused")
         },
         createCheckoutSession: async () => {
           providerCalls += 1
+          if (options.nativeStripe) {
+            return {
+              provider: "STRIPE",
+              accountScopeId: "acct_1",
+              providerPaymentId: "pi_native_1",
+              providerSessionId: "pi_native_1",
+              status: "REQUIRES_ACTION",
+              presentation: {
+                kind: "NATIVE_SDK",
+                sdk: "STRIPE",
+                clientSecret: "pi_native_1_secret_test",
+                publicKey: "pk_test_native",
+                sessionId: "pi_native_1",
+                providerConfig: {
+                  customerSessionClientSecret: "cuss_native_secret_test",
+                },
+              },
+              expiresAt: null,
+            }
+          }
           if (provider === "MOLLIE") {
             return {
               provider,
@@ -271,6 +294,35 @@ async function main() {
   assert.equal(first.records[0]?.status, "REQUIRES_ACTION")
   assert.match(result.checkout.statusUrl, /token=/)
   assert.match(result.checkout.completeUrl, /token=/)
+
+  const native = harness({ nativeStripe: true })
+  const nativeResult = await new ProviderCheckoutService(
+    native.dependencies as never
+  ).start({
+    ...input,
+    presentationPreference: "NATIVE_SDK",
+    merchantDisplayName: "Reformed Pilates",
+    nativeReturnUrl: "reformedpilates://stripe-redirect",
+    providerCustomerId: "cus_native_1",
+  })
+  assert.equal(nativeResult.checkout.presentation?.kind, "NATIVE_STRIPE")
+  if (nativeResult.checkout.presentation?.kind !== "NATIVE_STRIPE") {
+    throw new Error("Expected a native Stripe checkout")
+  }
+  assert.equal(nativeResult.checkout.presentation.customerId, "cus_native_1")
+  assert.equal(
+    nativeResult.checkout.presentation.customerSessionClientSecret,
+    "cuss_native_secret_test"
+  )
+  assert.equal(
+    nativeResult.checkout.presentation.returnUrl,
+    "reformedpilates://stripe-redirect"
+  )
+  assert.equal(
+    nativeResult.checkout.presentation.merchantDisplayName,
+    "Reformed Pilates"
+  )
+  assert.equal(nativeResult.checkout.presentation.fallback, null)
 
   const embedded = harness({ embeddedProvider: "MOLLIE" })
   const embeddedService = new ProviderCheckoutService(embedded.dependencies as never)

@@ -7,6 +7,7 @@ import {
   type PaymentStatus,
 } from "@prisma/client"
 import { db } from "@/lib/db"
+import { membershipArrangementStatusAfterCheckoutAbandonment } from "@/lib/payments/membership-arrangement-checkout-access"
 import { toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import type { ResolvedPaymentRoute } from "./payment-routing"
 import {
@@ -1045,6 +1046,7 @@ export async function abandonProviderCheckoutOperation(input: {
         type: true,
         status: true,
         paymentId: true,
+        lastErrorCode: true,
         responseMetadata: true,
       },
     })
@@ -1062,6 +1064,21 @@ export async function abandonProviderCheckoutOperation(input: {
     const paymentId = operation.paymentId
     if (!paymentId) return { found: false, changed: false }
     if (decision === "PRESERVE") {
+      const arrangementStatus =
+        membershipArrangementStatusAfterCheckoutAbandonment({
+          operationStatus: operation.status,
+          lastErrorCode: operation.lastErrorCode,
+          paymentId,
+        })
+      if (arrangementStatus) {
+        await tx.membershipArrangement.updateMany({
+          where: { paymentId, status: "PROCESSING" },
+          data: {
+            status: arrangementStatus,
+            cancelledAt: arrangementStatus === "CANCELLED" ? now : null,
+          },
+        })
+      }
       return { found: true, changed: false }
     }
     const currentMetadata =
@@ -1115,6 +1132,20 @@ export async function abandonProviderCheckoutOperation(input: {
         failureMessage: errorMessage,
       },
     })
+    const arrangementStatus = membershipArrangementStatusAfterCheckoutAbandonment({
+      operationStatus: "CANCELED",
+      lastErrorCode: errorCode,
+      paymentId,
+    })
+    if (arrangementStatus) {
+      await tx.membershipArrangement.updateMany({
+        where: { paymentId, status: "PROCESSING" },
+        data: {
+          status: arrangementStatus,
+          cancelledAt: arrangementStatus === "CANCELLED" ? now : null,
+        },
+      })
+    }
     return { found: true, changed: true }
   })
 

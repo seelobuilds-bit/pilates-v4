@@ -80,8 +80,7 @@ export async function POST(
 
     // Hash new password
     const hashedPassword = await bcrypt.hash(password, 12)
-    const shouldCreateSession = mode === "setup" || Boolean(returnTo)
-    const sessionToken = shouldCreateSession && isJWTConfigured()
+    const sessionToken = isJWTConfigured()
       ? createClientToken({
           clientId: client.id,
           studioId: studio.id,
@@ -122,7 +121,7 @@ export async function POST(
     return NextResponse.json({
       message: mode === "setup" ? "Password set successfully" : "Password reset successfully",
       redirectTo: returnTo || `/${studio.subdomain}/account`,
-      requiresSignIn: shouldCreateSession && !sessionToken,
+      requiresSignIn: !sessionToken,
       ...(sessionToken ? { token: sessionToken } : {}),
     })
   } catch (error) {

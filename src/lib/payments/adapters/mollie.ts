@@ -304,13 +304,56 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
     }
   }
 
-  private async request(context: ProviderExecutionContext, method: "GET" | "POST" | "DELETE", path: string, body?: unknown, idempotencyKey?: string) {
+  private async request(
+    context: ProviderExecutionContext,
+    method: "GET" | "POST" | "DELETE",
+    path: string,
+    body?: unknown,
+    idempotencyKey?: string
+  ) {
     const response = await this.http(`${this.baseUrl()}${path}`, {
       method,
       headers: this.headers(context, idempotencyKey),
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     return parseProviderJson("Mollie", response, ["x-request-id"])
+  }
+
+  private customerPaymentsPath(
+    context: ProviderExecutionContext,
+    customerId: string
+  ) {
+    const query = new URLSearchParams({ limit: "50", sort: "desc" })
+    if (usesMollieOrganizationCredential(context)) {
+      query.set("profileId", context.account.externalMerchantAccountId)
+      if (context.account.environment === "SANDBOX") query.set("testmode", "true")
+    }
+    return `/customers/${encodeURIComponent(customerId)}/payments?${query.toString()}`
+  }
+
+  private async recoverCustomerPayment(
+    context: ProviderExecutionContext,
+    customerId: string,
+    localPaymentId: string
+  ) {
+    const raw = requireObject(await this.request(
+      context,
+      "GET",
+      this.customerPaymentsPath(context, customerId)
+    ), "Mollie")
+    const embedded = requireObject(raw._embedded, "Mollie")
+    if (!Array.isArray(embedded.payments)) {
+      throw new Error("Mollie customer payments response is invalid")
+    }
+    const matches = embedded.payments.filter((candidate) => {
+      if (!isRecord(candidate)) return false
+      const metadata = isRecord(candidate.metadata) ? candidate.metadata : {}
+      return metadata.localPaymentId === localPaymentId
+    })
+    if (matches.length > 1) {
+      throw new Error("Mollie returned duplicate payments for one checkout")
+    }
+    return matches[0] || null
   }
 
   async inspectAccount(context: ProviderExecutionContext): Promise<ProviderAccountHealth> {
@@ -518,28 +561,80 @@ export class MolliePaymentProviderAdapter implements PaymentProviderAdapter {
       throw new Error("Mollie saved card belongs to a different customer")
     }
     const currency = normalizePaymentCurrency(request.currency)
-    const result = paymentResult(context, await this.request(context, "POST", "/payments", {
-      amount: {
-        currency: currency.toUpperCase(),
-        value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency),
-      },
-      method: "creditcard",
-      description: request.description,
-      redirectUrl: request.returnUrl,
-      cancelUrl: request.cancelUrl || request.returnUrl,
-      webhookUrl: this.webhookUrl(context),
-      customerId: request.customerId,
-      mandateId: stored.mandateId,
-      sequenceType: "oneoff",
-      metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
-      ...molliePaymentScopeBody(context),
-    }, `${request.idempotencyKey}:customer-saved`))
+    // This is Mollie's documented customer-initiated stored-card payload. It may
+    // return a secure SCA URL, which CURRENT sends back to the customer's browser.
+    let payment: unknown
+    try {
+      payment = await this.request(context, "POST", "/payments", {
+        amount: {
+          currency: currency.toUpperCase(),
+          value: minorToValue(assertPositiveMinorAmount(request.amountMinor), currency),
+        },
+        method: "creditcard",
+        description: request.description,
+        redirectUrl: request.returnUrl,
+        cancelUrl: request.cancelUrl || request.returnUrl,
+        webhookUrl: this.webhookUrl(context),
+        customerId: request.customerId,
+        mandateId: stored.mandateId,
+        sequenceType: "oneoff",
+        metadata: { ...request.metadata, localPaymentId: request.localPaymentId },
+        ...molliePaymentScopeBody(context),
+      }, `${request.idempotencyKey}:customer-saved`)
+    } catch (error) {
+      if (isDefinitivePaymentHttpFailure(error)) {
+        throw new DefinitiveProviderPaymentFailure(
+          "MOLLIE",
+          optionalString(error.payload?.field) || "SAVED_CARD_REJECTED",
+          optionalString(error.payload?.detail) ||
+            optionalString(error.payload?.message) ||
+            optionalString(error.payload?.title) ||
+            "Mollie rejected this saved card.",
+          error.requestId
+        )
+      }
+      throw error
+    }
+    const result = paymentResult(context, payment)
     if (
       result.customerId !== request.customerId ||
       result.paymentMethodId !== request.paymentMethodId ||
       result.rawReference?.localPaymentId !== request.localPaymentId
     ) {
       throw new Error("Mollie returned a different saved-card payment")
+    }
+    return result
+  }
+
+  async recoverCustomerInitiatedSavedPayment(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["recoverCustomerInitiatedSavedPayment"]>>[2]
+  ) {
+    assertStudioOwnedAccount(context)
+    if (providerPaymentId !== `mollie-pending:${request.localPaymentId}`) {
+      throw new Error("Mollie saved-card recovery reference does not match")
+    }
+    if (!request.customerId || !request.paymentMethodId || request.storedCredentialUsage) {
+      throw new Error("Mollie saved-card recovery identity is incomplete")
+    }
+    const stored = parseMolliePaymentMethodReference(request.paymentMethodId)
+    if (stored.customerId !== request.customerId) {
+      throw new Error("Mollie saved card belongs to a different customer")
+    }
+    const recovered = await this.recoverCustomerPayment(
+      context,
+      request.customerId,
+      request.localPaymentId
+    )
+    if (!recovered) return null
+    const result = paymentResult(context, recovered)
+    if (
+      result.customerId !== request.customerId ||
+      result.paymentMethodId !== request.paymentMethodId ||
+      result.rawReference?.localPaymentId !== request.localPaymentId
+    ) {
+      throw new Error("Mollie recovered a different saved-card payment")
     }
     return result
   }

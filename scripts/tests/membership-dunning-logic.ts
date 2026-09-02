@@ -48,13 +48,12 @@ assert.equal(blockedOutcome.bucket, "BLOCKED", "blocked outcome must override th
 const soft = classifyMembershipPaymentFailure({ declineCode: "insufficient_funds" })
 assert.equal(soft.bucket, "SOFT")
 assert.deepEqual(
-  ([2, 3, 4] as const).map((attemptNumber) =>
+  ([2, 3] as const).map((attemptNumber) =>
     membershipRetryScheduledAt(t0, attemptNumber).toISOString()
   ),
   [
     "2026-07-04T10:00:00.000Z",
     "2026-07-06T10:00:00.000Z",
-    "2026-07-08T10:00:00.000Z",
   ]
 )
 
@@ -69,7 +68,6 @@ for (const day of [1, 2, 4, 6]) {
 for (const [day, completedAttemptNumbers, attemptNumber] of [
   [3, [1], 2],
   [5, [1, 2], 3],
-  [7, [1, 2, 3], 4],
 ] as const) {
   const sweep = resolveMembershipRetrySweep({
     originalFailureAt: t0,
@@ -106,20 +104,21 @@ const exhausted = resolveMembershipRetrySweep({
   now: new Date("2026-07-10T12:00:00.000Z"),
 })
 assert.equal(exhausted.kind, "EXHAUSTED")
-assert.deepEqual(exhausted.skippedAttemptNumbers, [2, 3, 4])
+assert.deepEqual(exhausted.skippedAttemptNumbers, [2, 3])
 
 const warnings: Array<Record<string, string | null>> = []
 const unknown = classifyMembershipPaymentFailure({
   declineCode: "new_issuer_code",
   warn: (_message, context) => warnings.push(context),
 })
-assert.equal(unknown.bucket, "SOFT")
+assert.equal(unknown.bucket, "BLOCKED")
+assert.equal(unknown.decision, "MANUAL_REVIEW_REQUIRED")
 assert.equal(unknown.unrecognizedCode, true)
 assert.equal(warnings.length, 1)
 
-assert.equal(MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS, 4)
+assert.equal(MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS, 3)
 assert.equal(
-  decideMembershipFailureAction({ classification: soft, attemptNumber: 4, originalFailureAt: t0 }).decision,
+  decideMembershipFailureAction({ classification: soft, attemptNumber: 3, originalFailureAt: t0 }).decision,
   "SUBSCRIPTION_PAUSED"
 )
 
@@ -200,7 +199,7 @@ assert.match(
 )
 assert.match(
   ledgerSql,
-  /CHECK \("attemptNumber" BETWEEN 1 AND 4\)/,
+  /CHECK \("attemptNumber" BETWEEN 1 AND 3\)/,
   "the database must reject attempt numbers outside the global cap"
 )
 assert.match(

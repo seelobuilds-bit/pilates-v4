@@ -48,6 +48,14 @@ import {
   zonedDateTimeToUtc,
 } from "@/lib/timezone"
 
+function formatClassDateTime(value: string | Date, timeZone: string) {
+  return new Intl.DateTimeFormat("en-IE", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone,
+  }).format(new Date(value))
+}
+
 const DAYS_OF_WEEK = [
   { id: 0, name: "Sun", fullName: "Sunday" },
   { id: 1, name: "Mon", fullName: "Monday" },
@@ -60,7 +68,7 @@ const DAYS_OF_WEEK = [
 
 const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 
-type BookingStatus = "CONFIRMED" | "COMPLETED" | "NO_SHOW"
+type BookingStatus = "PENDING" | "CONFIRMED" | "COMPLETED" | "NO_SHOW"
 type OwnerAddBookingMode =
   | "existing_external"
   | "existing_card"
@@ -91,6 +99,8 @@ interface ClassSession {
   bookings: {
     id: string
     status: BookingStatus
+    attendeeName?: string | null
+    priorClassesAttended?: number
     client: {
       id: string
       firstName: string
@@ -101,6 +111,38 @@ interface ClassSession {
       classNotes?: string | null
     }
   }[]
+  cancelledBookings?: {
+    id: string
+    cancelledAt: string
+    cancellationReason?: string | null
+    attendeeName?: string | null
+    client: {
+      id: string
+      firstName: string
+      lastName: string
+      email: string
+    }
+    refund: {
+      status: "REFUNDED" | "PENDING" | "NOT_REFUNDED"
+      label: string
+      details: string[]
+      refundedAt?: string | null
+    }
+  }[]
+  waitlists?: {
+    id: string
+    position: number
+    status: "WAITING" | "NOTIFIED"
+    notifiedAt?: string | null
+    createdAt: string
+    client: {
+      id: string
+      firstName: string
+      lastName: string
+      email: string
+      phone?: string | null
+    }
+  }[]
   _count: { bookings: number }
   healthAlertCount: number
   noteAlertCount: number
@@ -108,12 +150,14 @@ interface ClassSession {
 }
 
 function getBookingStatusLabel(status: BookingStatus) {
+  if (status === "PENDING") return "Payment pending"
   if (status === "COMPLETED") return "Checked in"
   if (status === "NO_SHOW") return "No show"
   return "Confirmed"
 }
 
 function getBookingStatusBadgeClass(status: BookingStatus) {
+  if (status === "PENDING") return "border-amber-200 bg-amber-50 text-amber-700"
   if (status === "COMPLETED") return "border-emerald-200 bg-emerald-50 text-emerald-700"
   if (status === "NO_SHOW") return "border-red-200 bg-red-50 text-red-700"
   return "border-blue-200 bg-blue-50 text-blue-700"
@@ -210,7 +254,7 @@ export default function ClassSessionDetailPage({
   const fetchData = useCallback(async () => {
     try {
       const [classRes, settingsRes] = await Promise.all([
-        fetch(`/api/studio/schedule/${resolvedParams.classId}`),
+        fetch(`/api/studio/schedule/${resolvedParams.classId}`, { cache: "no-store" }),
         fetch("/api/studio/settings"),
       ])
       let nextStudioTimeZone = studioTimeZone
@@ -320,7 +364,7 @@ export default function ClassSessionDetailPage({
   const handleDeleteRecurringSeries = async () => {
     if (!classSession?.recurringGroupId) return
     
-    if (!confirm(`Are you sure you want to delete all future classes in this recurring series? This cannot be undone.`)) return
+    if (!confirm(`Cancel all ${recurringClassCount || ""} future classes in this recurring series? Booked clients will be notified. The current and past occurrences will not be changed.`)) return
     
     setRecurringActionLoading(true)
     try {
@@ -335,7 +379,7 @@ export default function ClassSessionDetailPage({
       
       if (res.ok) {
         const data = await res.json()
-        alert(`Deleted ${data.deleted} classes from the recurring series`)
+        alert(`Cancelled ${data.deleted} future classes from the recurring series`)
         router.push("/studio/schedule")
       } else {
         const data = await res.json()
@@ -507,10 +551,6 @@ export default function ClassSessionDetailPage({
   }
 
   const handleCancel = async () => {
-    if (!confirm("Are you sure you want to cancel this class? All booked clients will be notified.")) {
-      return
-    }
-    
     setSaving(true)
     try {
       const res = await fetch(`/api/studio/schedule/${resolvedParams.classId}`, {
@@ -519,6 +559,7 @@ export default function ClassSessionDetailPage({
       
       if (res.ok) {
         const data = await res.json()
+        setShowCancelDialog(false)
         alert(`Class cancelled. ${data.notifiedClients || 0} client(s) have been notified.`)
         router.push("/studio/schedule")
       } else {
@@ -650,7 +691,7 @@ export default function ClassSessionDetailPage({
 
     setSendingMessage(true)
     try {
-      const clientIds = classSession.bookings.map(b => b.client.id)
+      const clientIds = Array.from(new Set(classSession.bookings.map(b => b.client.id)))
       const res = await fetch('/api/studio/messages/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -790,13 +831,13 @@ export default function ClassSessionDetailPage({
             <CardContent className="p-6">
               <div className="flex items-center gap-3 text-amber-600 mb-4">
                 <AlertTriangle className="h-6 w-6" />
-                <h2 className="font-semibold text-lg">Cancel This Class?</h2>
+                <h2 className="font-semibold text-lg">Cancel this class occurrence?</h2>
               </div>
               <p className="text-gray-600 mb-2">
                 This will cancel the class and notify all {classSession._count.bookings} booked clients.
               </p>
               <p className="text-sm text-gray-500 mb-6">
-                This action cannot be undone.
+                This affects this occurrence only. Other future classes in the recurring series remain scheduled.
               </p>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Button 
@@ -812,7 +853,7 @@ export default function ClassSessionDetailPage({
                   onClick={handleCancel}
                   disabled={saving}
                 >
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cancel Class"}
+                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cancel this class only"}
                 </Button>
               </div>
             </CardContent>
@@ -1309,11 +1350,11 @@ export default function ClassSessionDetailPage({
             <Button 
               variant="outline" 
               className="w-full sm:w-auto text-red-600 border-red-200 hover:bg-red-50"
-              onClick={handleCancel}
+              onClick={() => setShowCancelDialog(true)}
               disabled={saving}
             >
               {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Trash2 className="h-4 w-4 mr-2" />}
-              Delete Class
+              Cancel this class only
             </Button>
             <Button 
               className="w-full sm:w-auto bg-violet-600 hover:bg-violet-700"
@@ -1492,7 +1533,7 @@ export default function ClassSessionDetailPage({
                         <p className="text-blue-600">
                           Every {recurringDays.map(d => DAYS_OF_WEEK.find(day => day.id === d)?.fullName).join(", ")}
                           {" "}at {formatTimeInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession))}
-                          {" "}until {new Date(recurringEndDate + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                          {" "}until {new Date(recurringEndDate + "T00:00:00").toLocaleDateString("en-IE", { month: "short", day: "numeric", year: "numeric" })}
                         </p>
                       </div>
                     </div>
@@ -1625,13 +1666,13 @@ export default function ClassSessionDetailPage({
                         ) : (
                           <>
                             <Trash2 className="h-4 w-4 mr-2" />
-                            Delete All
+                            Cancel all future
                           </>
                         )}
                       </Button>
                     </div>
                     <p className="text-xs text-gray-400">
-                      Note: This only affects future classes. Past classes will remain unchanged.
+                      This cancels future occurrences only. The class you are viewing and all past classes remain unchanged.
                     </p>
                   </div>
                 )}
@@ -1683,16 +1724,31 @@ export default function ClassSessionDetailPage({
                     const healthIssues = booking.client.healthIssues?.trim()
                     const classNotes = booking.client.classNotes?.trim()
                     const hasClientAlerts = Boolean(healthIssues || classNotes)
+                    const attendeeName = booking.attendeeName?.trim()
+                    const accountHolderName = `${booking.client.firstName} ${booking.client.lastName}`
 
                     return (
                     <div key={booking.id} className="flex flex-col gap-3 rounded-lg bg-gray-50 p-3 transition-colors hover:bg-gray-100 sm:flex-row sm:items-center sm:justify-between">
                       <Link href={`/studio/clients/${booking.client.id}`} className="min-w-0 flex-1">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 text-sm font-medium">
-                            {booking.client.firstName[0]}{booking.client.lastName[0]}
+                            {(attendeeName || booking.client.firstName)[0]}{attendeeName ? "" : booking.client.lastName[0]}
                           </div>
                           <div className="min-w-0">
-                            <p className="font-medium text-gray-900 truncate">{booking.client.firstName} {booking.client.lastName}</p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-medium text-gray-900 truncate">{attendeeName || accountHolderName}</p>
+                              <Badge
+                                variant="outline"
+                                className={(booking.priorClassesAttended || 0) === 0 ? "border-violet-200 bg-violet-50 text-violet-700" : "border-gray-200 bg-white text-gray-600"}
+                              >
+                                {(booking.priorClassesAttended || 0) === 0
+                                  ? "First class"
+                                  : `${booking.priorClassesAttended} prior class${booking.priorClassesAttended === 1 ? "" : "es"}`}
+                              </Badge>
+                            </div>
+                            {attendeeName ? (
+                              <p className="text-xs text-gray-500">Booked by {accountHolderName}</p>
+                            ) : null}
                             <p className="text-sm text-gray-500 truncate">{booking.client.email}</p>
                             {hasClientAlerts && (
                               <div className="mt-2 space-y-1">
@@ -1776,6 +1832,88 @@ export default function ClassSessionDetailPage({
                   <Users className="h-12 w-12 mx-auto mb-3 opacity-30" />
                   <p>No bookings yet</p>
                 </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-sm">
+            <CardContent className="p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-semibold text-gray-900">Waiting list</h2>
+                  <p className="text-sm text-gray-500">Clients currently waiting for this class.</p>
+                </div>
+                <Badge variant="secondary">{(classSession.waitlists || []).length} waiting</Badge>
+              </div>
+              {(classSession.waitlists || []).length > 0 ? (
+                <div className="space-y-2">
+                  {(classSession.waitlists || []).map((entry) => (
+                    <div key={entry.id} className="flex flex-col gap-2 rounded-lg border border-gray-100 bg-gray-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <Link href={`/studio/clients/${entry.client.id}`} className="min-w-0">
+                        <p className="font-medium text-gray-900">#{entry.position} {entry.client.firstName} {entry.client.lastName}</p>
+                        <p className="truncate text-sm text-gray-500">{entry.client.email}{entry.client.phone ? ` · ${entry.client.phone}` : ""}</p>
+                        <p className="text-xs text-gray-400">
+                          Joined {formatClassDateTime(entry.createdAt, getClassSessionTimeZone(classSession))}
+                        </p>
+                      </Link>
+                      <Badge variant="outline" className={entry.status === "NOTIFIED" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}>
+                        {entry.status === "NOTIFIED" ? "Spot offered" : "Waiting"}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-5 text-center text-sm text-gray-500">No clients are waiting.</p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-sm">
+            <CardContent className="p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-semibold text-gray-900">Cancelled bookings</h2>
+                  <p className="text-sm text-gray-500">Cancellation time and refund outcome for this class.</p>
+                </div>
+                <Badge variant="secondary">{(classSession.cancelledBookings || []).length} cancelled</Badge>
+              </div>
+              {(classSession.cancelledBookings || []).length > 0 ? (
+                <div className="space-y-2">
+                  {(classSession.cancelledBookings || []).map((booking) => {
+                    const clientName = `${booking.client.firstName} ${booking.client.lastName}`
+                    return (
+                      <div key={booking.id} className="flex flex-col gap-2 rounded-lg border border-red-100 bg-red-50/50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                        <Link href={`/studio/clients/${booking.client.id}`} className="min-w-0">
+                          <p className="font-medium text-gray-900">{booking.attendeeName || clientName}</p>
+                          {booking.attendeeName ? <p className="text-xs text-gray-500">Booked by {clientName}</p> : null}
+                          <p className="text-sm text-gray-600">
+                            Cancelled {formatClassDateTime(booking.cancelledAt, getClassSessionTimeZone(classSession))}
+                          </p>
+                          {booking.cancellationReason ? <p className="mt-1 text-xs text-gray-500">{booking.cancellationReason}</p> : null}
+                        </Link>
+                        <div className="sm:text-right">
+                          <Badge
+                            variant="outline"
+                            className={
+                              booking.refund.status === "REFUNDED"
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : booking.refund.status === "PENDING"
+                                  ? "border-amber-200 bg-amber-50 text-amber-700"
+                                  : "border-red-200 bg-white text-red-700"
+                            }
+                          >
+                            {booking.refund.label}
+                          </Badge>
+                          {booking.refund.details.length > 0 ? (
+                            <p className="mt-1 text-xs text-gray-500">{booking.refund.details.join(" · ")}</p>
+                          ) : null}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-5 text-center text-sm text-gray-500">No cancelled bookings for this class.</p>
               )}
             </CardContent>
           </Card>

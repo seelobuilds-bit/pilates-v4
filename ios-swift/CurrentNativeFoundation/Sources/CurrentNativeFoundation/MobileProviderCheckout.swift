@@ -8,8 +8,16 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
 
     public struct Presentation: Decodable, Sendable {
         public let kind: String
-        public let url: String
+        public let url: String?
         public let expiresAt: String?
+        public let clientSecret: String?
+        public let customerId: String?
+        public let ephemeralKeySecret: String?
+        public let customerSessionClientSecret: String?
+        public let publishableKey: String?
+        public let stripeAccountId: String?
+        public let merchantDisplayName: String?
+        public let returnUrl: String?
     }
 
     public let version: Int
@@ -19,6 +27,7 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
     public let status: String
     public let amount: Amount?
     public let presentation: Presentation?
+    public let presentUrl: String?
     public let statusUrl: String
     public let completeUrl: String
     public let cancelUrl: String?
@@ -26,7 +35,47 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
     public var id: String { checkoutId }
 
     public func validatedHostedURLForBooking() throws -> URL? {
-        guard version == 1, purpose == "BOOKING", Self.isValidCheckoutID(checkoutId) else {
+        try validatedHostedURL(allowedPurpose: "BOOKING")
+    }
+
+    public func validatedHostedURLForCreditPurchase() throws -> URL? {
+        try validatedHostedURL(allowedPurpose: "CREDIT_PURCHASE")
+    }
+
+    public func validatedInAppURLForBooking() throws -> URL? {
+        try validatedInAppURL(allowedPurpose: "BOOKING")
+    }
+
+    public func validatedInAppURLForCreditPurchase() throws -> URL? {
+        try validatedInAppURL(allowedPurpose: "CREDIT_PURCHASE")
+    }
+
+    private func validatedInAppURL(allowedPurpose: String) throws -> URL? {
+        guard version == 1, purpose == allowedPurpose, Self.isValidCheckoutID(checkoutId) else {
+            throw MobileCheckoutValidationError.unsupportedEnvelope
+        }
+        guard let presentation else {
+            if status == "REQUIRES_ACTION" {
+                throw MobileCheckoutValidationError.unsupportedPresentation
+            }
+            return nil
+        }
+        if presentation.kind == "HOSTED_REDIRECT" {
+            return try validatedSecureCheckoutURL(presentation.url)
+        }
+        guard presentation.kind == "EMBEDDED_WEB" else {
+            throw MobileCheckoutValidationError.unsupportedPresentation
+        }
+        let page = try validatedSecureCheckoutURL(presentUrl)
+        let status = try validatedSecureCheckoutURL(statusUrl)
+        guard page.originMatches(status) else {
+            throw MobileCheckoutValidationError.insecureURL
+        }
+        return page
+    }
+
+    private func validatedHostedURL(allowedPurpose: String) throws -> URL? {
+        guard version == 1, purpose == allowedPurpose, Self.isValidCheckoutID(checkoutId) else {
             throw MobileCheckoutValidationError.unsupportedEnvelope
         }
         let supportedStatuses = [
@@ -50,6 +99,55 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
             throw MobileCheckoutValidationError.unsupportedPresentation
         }
         return try validatedSecureCheckoutURL(presentation.url)
+    }
+
+    public func nativeStripePaymentSheetForBooking(paymentId: String?) throws -> MobileBookingPaymentSheet {
+        try nativeStripePaymentSheet(paymentId: paymentId, allowedPurpose: "BOOKING")
+    }
+
+    public func nativeStripePaymentSheetForCreditPurchase(paymentId: String?) throws -> MobileBookingPaymentSheet {
+        try nativeStripePaymentSheet(paymentId: paymentId, allowedPurpose: "CREDIT_PURCHASE")
+    }
+
+    private func nativeStripePaymentSheet(
+        paymentId: String?,
+        allowedPurpose: String
+    ) throws -> MobileBookingPaymentSheet {
+        guard
+            version == 1,
+            provider == "STRIPE",
+            purpose == allowedPurpose,
+            status == "REQUIRES_ACTION",
+            Self.isValidCheckoutID(checkoutId),
+            let presentation,
+            presentation.kind == "NATIVE_STRIPE",
+            let clientSecret = presentation.clientSecret,
+            !clientSecret.isEmpty,
+            let publishableKey = presentation.publishableKey,
+            !publishableKey.isEmpty,
+            let merchantDisplayName = presentation.merchantDisplayName,
+            !merchantDisplayName.isEmpty,
+            let amount,
+            let paymentId,
+            !paymentId.isEmpty
+        else {
+            throw MobileCheckoutValidationError.unsupportedPresentation
+        }
+        return MobileBookingPaymentSheet(
+            paymentIntentClientSecret: clientSecret,
+            paymentIntentId: checkoutId,
+            paymentId: paymentId,
+            customerId: presentation.customerId,
+            customerEphemeralKeySecret: presentation.ephemeralKeySecret,
+            customerSessionClientSecret: presentation.customerSessionClientSecret,
+            publishableKey: publishableKey,
+            merchantDisplayName: merchantDisplayName,
+            connectedAccountId: presentation.stripeAccountId ?? "",
+            amount: amount.minor,
+            currency: amount.currency,
+            returnUrl: presentation.returnUrl,
+            checkoutId: checkoutId
+        )
     }
 
     private static func isValidCheckoutID(_ value: String) -> Bool {
@@ -103,6 +201,14 @@ public func validatedSecureCheckoutURL(_ value: String?) throws -> URL {
         throw MobileCheckoutValidationError.insecureURL
     }
     return url
+}
+
+private extension URL {
+    func originMatches(_ other: URL) -> Bool {
+        scheme?.lowercased() == other.scheme?.lowercased() &&
+        host?.lowercased() == other.host?.lowercased() &&
+        port == other.port
+    }
 }
 
 @MainActor

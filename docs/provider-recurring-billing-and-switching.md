@@ -36,7 +36,7 @@ again.
 
 Client Vault subscriptions use the same verified authority and agreement. Each
 renewal period is stored as an immutable Payment settlement plan. A definitive
-soft decline may create a distinct attempt after 3, 5, and 7 days from the
+recognised soft decline may create a distinct attempt after 3 and 5 days from the
 first failure; a hard decline, lost account, missed window, required customer
 action, or unknown provider outcome pauses the agreement without another
 charge. A successful period advances access exactly once. A full refund only
@@ -56,7 +56,7 @@ period's credits exactly once. A confirmed Vault payment advances that
 subscription's access exactly once.
 
 If the processor gives a definite soft decline, the worker may create separate
-retry attempts on days 3, 5, and 7. A hard decline, required customer action,
+retry attempts on days 3 and 5. A hard decline, unrecognised or missing code, required customer action,
 lost authority, missed billing window or amount above the safety limit stops
 automatic charging and leaves the item paused or ready for review.
 

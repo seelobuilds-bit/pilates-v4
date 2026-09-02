@@ -7,38 +7,85 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0B3A28E92C9E4D7A8F4C1B20 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6C0A3D4F8A5F4F129ACF0981 /* Assets.xcassets */; };
-		2BEF95800DBBB48AC8F8E16E /* CurrentNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */; };
-		3E66FBE38C71CB0CE7FEF427 /* CurrentNativeFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = E523CB1DE56997D4895FF493 /* CurrentNativeFoundation */; };
-		4F436CA54C8A4D9DEF2C320B /* StudioNativeAppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */; };
-		68AD58EDE3554EDCBDB58D2B /* StudioNativeConfig.plist in Resources */ = {isa = PBXBuildFile; fileRef = 46F5343167494E0896E254D6 /* StudioNativeConfig.plist */; };
-		F2855611E3D94A1FA524A824 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 32FB026D15D74DEAB9F52D83 /* PrivacyInfo.xcprivacy */; };
+		0762235A1C357942072C98A5 /* StudioNativeAppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */; };
+		089401054E01AEA35E3E2B8F /* StudioNativeConfig.plist in Resources */ = {isa = PBXBuildFile; fileRef = A4C586D4B92378F1EE9D83D3 /* StudioNativeConfig.plist */; };
+		13DA2F86A27AF4E1B2F3AD76 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 91838A7828CF0696291DFF72 /* Assets.xcassets */; };
+		3121B1A492367A66C6D912B0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1CE181A78E4CC4042C03F043 /* PrivacyInfo.xcprivacy */; };
+		4A2253DB64C15F7286905201 /* StudioNativeConfig.plist in Resources */ = {isa = PBXBuildFile; fileRef = BC6B6DDE84746D7760F79D4B /* StudioNativeConfig.plist */; };
+		5C0F4C36BAA56A8598A5A0D9 /* CurrentNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */; };
+		9DC0A55E33C1D589AA5BEF9B /* CurrentNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */; };
+		AECE9E77B742A2AA3141FAF8 /* StudioNativeAppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */; };
+		B2FAE81FA2C879885A2FD564 /* CurrentNativeFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 0580CEC765F6948BDEB14E7A /* CurrentNativeFoundation */; };
+		D0AE7C928711A68DA115DE28 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E4853469AEBA6C6550BA94A6 /* Assets.xcassets */; };
+		D24522DE13252AE565EA5F29 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1CE181A78E4CC4042C03F043 /* PrivacyInfo.xcprivacy */; };
+		E4FA66D4E7B5FC9988BFB54F /* CurrentNativeFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = C44922B7079EEC6BD1B55969 /* CurrentNativeFoundation */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		1CE181A78E4CC4042C03F043 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioNativeAppConfig.swift; sourceTree = "<group>"; };
-		32FB026D15D74DEAB9F52D83 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentNativeApp.swift; sourceTree = "<group>"; };
-		46F5343167494E0896E254D6 /* StudioNativeConfig.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = StudioNativeConfig.plist; sourceTree = "<group>"; };
-		4B41B2A47E0A485AA0184A0B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		6C0A3D4F8A5F4F129ACF0981 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		A8408BF56441D66EE17D3AD2 /* CurrentNativeApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CurrentNativeApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		89966F2D131AE444409C2DB5 /* RiverflowNativeApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RiverflowNativeApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		91838A7828CF0696291DFF72 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9E0315F578B956D9D8F7FFE1 /* StudioNativeBuild.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = StudioNativeBuild.xcconfig; sourceTree = "<group>"; };
+		A4C586D4B92378F1EE9D83D3 /* StudioNativeConfig.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = StudioNativeConfig.plist; sourceTree = "<group>"; };
+		BC6B6DDE84746D7760F79D4B /* StudioNativeConfig.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = StudioNativeConfig.plist; sourceTree = "<group>"; };
+		E4853469AEBA6C6550BA94A6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = StudioNativeBuild.xcconfig; sourceTree = "<group>"; };
+		E8F9082678442A0D5AB28A00 /* ReformedNativeApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ReformedNativeApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F6B7EE330EEB1DE30DCAF84A /* CurrentNativeFoundation */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CurrentNativeFoundation; path = CurrentNativeFoundation; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		2922A809178C685935276A0A /* Frameworks */ = {
+		3B2FC96321A94379744B49A2 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				3E66FBE38C71CB0CE7FEF427 /* CurrentNativeFoundation in Frameworks */,
+				E4FA66D4E7B5FC9988BFB54F /* CurrentNativeFoundation in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		81A8949918EE138FC40BC0B6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B2FAE81FA2C879885A2FD564 /* CurrentNativeFoundation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		5962FF86F76EBC134A723672 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				91838A7828CF0696291DFF72 /* Assets.xcassets */,
+				1CE181A78E4CC4042C03F043 /* PrivacyInfo.xcprivacy */,
+				A4C586D4B92378F1EE9D83D3 /* StudioNativeConfig.plist */,
+			);
+			name = Resources;
+			path = CurrentNativeApp/Resources;
+			sourceTree = "<group>";
+		};
+		6667F1F98D618ED420B0FC1C /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				E4853469AEBA6C6550BA94A6 /* Assets.xcassets */,
+				BC6B6DDE84746D7760F79D4B /* StudioNativeConfig.plist */,
+			);
+			name = Resources;
+			path = RiverflowNativeApp/Resources;
+			sourceTree = "<group>";
+		};
+		7713AD5231F3F2C609F272A9 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				9E0315F578B956D9D8F7FFE1 /* StudioNativeBuild.xcconfig */,
+			);
+			name = Config;
+			path = RiverflowNativeApp/Config;
+			sourceTree = "<group>";
+		};
 		843B60012B8F5DA73B54DCF8 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
@@ -69,29 +116,20 @@
 		B8096B7697A1EDB62594F3E4 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A8408BF56441D66EE17D3AD2 /* CurrentNativeApp.app */,
+				E8F9082678442A0D5AB28A00 /* ReformedNativeApp.app */,
+				89966F2D131AE444409C2DB5 /* RiverflowNativeApp.app */,
 			);
 			name = Products;
-			sourceTree = "<group>";
-		};
-		D78D55D7F71E4605873F8E5E /* Resources */ = {
-			isa = PBXGroup;
-			children = (
-				6C0A3D4F8A5F4F129ACF0981 /* Assets.xcassets */,
-				4B41B2A47E0A485AA0184A0B /* Info.plist */,
-				32FB026D15D74DEAB9F52D83 /* PrivacyInfo.xcprivacy */,
-				46F5343167494E0896E254D6 /* StudioNativeConfig.plist */,
-			);
-			name = Resources;
-			path = CurrentNativeApp/Resources;
 			sourceTree = "<group>";
 		};
 		FA62CE1B774B2253934C0372 = {
 			isa = PBXGroup;
 			children = (
 				8F764D9A035AA71AEAA8D5F5 /* Config */,
+				7713AD5231F3F2C609F272A9 /* Config */,
 				843B60012B8F5DA73B54DCF8 /* Packages */,
-				D78D55D7F71E4605873F8E5E /* Resources */,
+				5962FF86F76EBC134A723672 /* Resources */,
+				6667F1F98D618ED420B0FC1C /* Resources */,
 				B5E63109BFF02C2BC4ABB466 /* Sources */,
 				B8096B7697A1EDB62594F3E4 /* Products */,
 			);
@@ -100,24 +138,44 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		FE9F3BBBF259DC3B9FC293F8 /* CurrentNativeApp */ = {
+		4F063677DC70C6DAA3E11DAB /* ReformedNativeApp */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = CB287302AA2E5DD440E9D47C /* Build configuration list for PBXNativeTarget "CurrentNativeApp" */;
+			buildConfigurationList = 133EA31EE7969AFA9144B13D /* Build configuration list for PBXNativeTarget "ReformedNativeApp" */;
 			buildPhases = (
-				1ED37833BB26187A6C6BF72B /* Sources */,
-				2922A809178C685935276A0A /* Frameworks */,
-				E366908014354263A0E0E7FD /* Resources */,
+				B24267378C657E99B9823DA3 /* Sources */,
+				84D0897646E831E20C847679 /* Resources */,
+				3B2FC96321A94379744B49A2 /* Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
-			name = CurrentNativeApp;
+			name = ReformedNativeApp;
 			packageProductDependencies = (
-				E523CB1DE56997D4895FF493 /* CurrentNativeFoundation */,
+				C44922B7079EEC6BD1B55969 /* CurrentNativeFoundation */,
 			);
-			productName = CurrentNativeApp;
-			productReference = A8408BF56441D66EE17D3AD2 /* CurrentNativeApp.app */;
+			productName = ReformedNativeApp;
+			productReference = E8F9082678442A0D5AB28A00 /* ReformedNativeApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		FF8AE28D3976E7E27C8D7D55 /* RiverflowNativeApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 394185156EB5D9FCAE20D38F /* Build configuration list for PBXNativeTarget "RiverflowNativeApp" */;
+			buildPhases = (
+				721827AB8432FBD1201494F6 /* Sources */,
+				80835CC9A606B6110B7754B2 /* Resources */,
+				81A8949918EE138FC40BC0B6 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RiverflowNativeApp;
+			packageProductDependencies = (
+				0580CEC765F6948BDEB14E7A /* CurrentNativeFoundation */,
+			);
+			productName = RiverflowNativeApp;
+			productReference = 89966F2D131AE444409C2DB5 /* RiverflowNativeApp.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -129,6 +187,14 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
+					4F063677DC70C6DAA3E11DAB = {
+						DevelopmentTeam = QD4897N7DH;
+						ProvisioningStyle = "$(CURRENT_CODE_SIGN_STYLE)";
+					};
+					FF8AE28D3976E7E27C8D7D55 = {
+						DevelopmentTeam = QD4897N7DH;
+						ProvisioningStyle = "$(CURRENT_CODE_SIGN_STYLE)";
+					};
 				};
 			};
 			buildConfigurationList = 7F6AC33EDAC3461D84B1208D /* Build configuration list for PBXProject "CurrentNativeApp" */;
@@ -148,50 +214,75 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				FE9F3BBBF259DC3B9FC293F8 /* CurrentNativeApp */,
+				4F063677DC70C6DAA3E11DAB /* ReformedNativeApp */,
+				FF8AE28D3976E7E27C8D7D55 /* RiverflowNativeApp */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		E366908014354263A0E0E7FD /* Resources */ = {
+		80835CC9A606B6110B7754B2 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0B3A28E92C9E4D7A8F4C1B20 /* Assets.xcassets in Resources */,
-				F2855611E3D94A1FA524A824 /* PrivacyInfo.xcprivacy in Resources */,
-				68AD58EDE3554EDCBDB58D2B /* StudioNativeConfig.plist in Resources */,
+				D0AE7C928711A68DA115DE28 /* Assets.xcassets in Resources */,
+				D24522DE13252AE565EA5F29 /* PrivacyInfo.xcprivacy in Resources */,
+				4A2253DB64C15F7286905201 /* StudioNativeConfig.plist in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		84D0897646E831E20C847679 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				13DA2F86A27AF4E1B2F3AD76 /* Assets.xcassets in Resources */,
+				3121B1A492367A66C6D912B0 /* PrivacyInfo.xcprivacy in Resources */,
+				089401054E01AEA35E3E2B8F /* StudioNativeConfig.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		1ED37833BB26187A6C6BF72B /* Sources */ = {
+		721827AB8432FBD1201494F6 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				2BEF95800DBBB48AC8F8E16E /* CurrentNativeApp.swift in Sources */,
-				4F436CA54C8A4D9DEF2C320B /* StudioNativeAppConfig.swift in Sources */,
+				5C0F4C36BAA56A8598A5A0D9 /* CurrentNativeApp.swift in Sources */,
+				AECE9E77B742A2AA3141FAF8 /* StudioNativeAppConfig.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B24267378C657E99B9823DA3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9DC0A55E33C1D589AA5BEF9B /* CurrentNativeApp.swift in Sources */,
+				0762235A1C357942072C98A5 /* StudioNativeAppConfig.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		1F99BB7236C49A480DE8F217 /* Release */ = {
+		25617F08427FF02B9BF87EB8 /* Release */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "$(CURRENT_CODE_SIGN_IDENTITY)";
+				CODE_SIGN_STYLE = "$(CURRENT_CODE_SIGN_STYLE)";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = CurrentNativeApp/Resources/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDarkContent;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_NAME = CURRENT;
+				PROVISIONING_PROFILE_SPECIFIER = "$(CURRENT_PROVISIONING_PROFILE_SPECIFIER)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -261,19 +352,48 @@
 			};
 			name = Debug;
 		};
-		77BE96C5BCC838B411C9440E /* Debug */ = {
+		4280DE1986CADE2247458B32 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */;
+			baseConfigurationReference = 9E0315F578B956D9D8F7FFE1 /* StudioNativeBuild.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "$(CURRENT_CODE_SIGN_IDENTITY)";
+				CODE_SIGN_STYLE = "$(CURRENT_CODE_SIGN_STYLE)";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = CurrentNativeApp/Resources/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDarkContent;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_NAME = CURRENT;
+				PROVISIONING_PROFILE_SPECIFIER = "$(CURRENT_PROVISIONING_PROFILE_SPECIFIER)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5202CE434E38CACD41F562DC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "$(CURRENT_CODE_SIGN_IDENTITY)";
+				CODE_SIGN_STYLE = "$(CURRENT_CODE_SIGN_STYLE)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CurrentNativeApp/Resources/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDarkContent;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PROVISIONING_PROFILE_SPECIFIER = "$(CURRENT_PROVISIONING_PROFILE_SPECIFIER)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -336,23 +456,56 @@
 			};
 			name = Release;
 		};
+		9F8B9181841A424D74369D45 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9E0315F578B956D9D8F7FFE1 /* StudioNativeBuild.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "$(CURRENT_CODE_SIGN_IDENTITY)";
+				CODE_SIGN_STYLE = "$(CURRENT_CODE_SIGN_STYLE)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CurrentNativeApp/Resources/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDarkContent;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PROVISIONING_PROFILE_SPECIFIER = "$(CURRENT_PROVISIONING_PROFILE_SPECIFIER)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		133EA31EE7969AFA9144B13D /* Build configuration list for PBXNativeTarget "ReformedNativeApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5202CE434E38CACD41F562DC /* Debug */,
+				25617F08427FF02B9BF87EB8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		394185156EB5D9FCAE20D38F /* Build configuration list for PBXNativeTarget "RiverflowNativeApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4280DE1986CADE2247458B32 /* Debug */,
+				9F8B9181841A424D74369D45 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		7F6AC33EDAC3461D84B1208D /* Build configuration list for PBXProject "CurrentNativeApp" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				37E4626A96BB1A9B1115A193 /* Debug */,
 				7F8800B7D0E4FB454925A712 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
-		};
-		CB287302AA2E5DD440E9D47C /* Build configuration list for PBXNativeTarget "CurrentNativeApp" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				77BE96C5BCC838B411C9440E /* Debug */,
-				1F99BB7236C49A480DE8F217 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -367,7 +520,11 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		E523CB1DE56997D4895FF493 /* CurrentNativeFoundation */ = {
+		0580CEC765F6948BDEB14E7A /* CurrentNativeFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CurrentNativeFoundation;
+		};
+		C44922B7079EEC6BD1B55969 /* CurrentNativeFoundation */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = CurrentNativeFoundation;
 		};

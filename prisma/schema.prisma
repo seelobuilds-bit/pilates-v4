@@ -96,13 +96,14 @@ model User {
   salesAgent SalesAgent?
 
   // Class swap approvals (studio owners)
-  resolvedClassSwapRequests ClassSwapRequest[]           @relation("ClassSwapResolvedBy")
-  approvedTimeOffRequests   TimeOffRequest[]             @relation("TimeOffApprovedBy")
-  initiatedPayments         Payment[]                    @relation("PaymentInitiator")
-  initiatedMerchOrders      MerchOrder[]                 @relation("MerchOrderInitiator")
-  initiatedFormRequests     ClientFormRequest[]          @relation("ClientFormRequestInitiator")
-  studioSupportSessions     StudioSupportAccessSession[] @relation("StudioSupportAccessActor")
-  studioSupportEvents       StudioSupportAccessEvent[]   @relation("StudioSupportAccessEventActor")
+  resolvedClassSwapRequests     ClassSwapRequest[]           @relation("ClassSwapResolvedBy")
+  approvedTimeOffRequests       TimeOffRequest[]             @relation("TimeOffApprovedBy")
+  initiatedPayments             Payment[]                    @relation("PaymentInitiator")
+  initiatedMerchOrders          MerchOrder[]                 @relation("MerchOrderInitiator")
+  initiatedFormRequests         ClientFormRequest[]          @relation("ClientFormRequestInitiator")
+  createdMembershipArrangements MembershipArrangement[]      @relation("MembershipArrangementCreator")
+  studioSupportSessions         StudioSupportAccessSession[] @relation("StudioSupportAccessActor")
+  studioSupportEvents           StudioSupportAccessEvent[]   @relation("StudioSupportAccessEventActor")
 }
 
 model Studio {
@@ -193,18 +194,19 @@ model Studio {
   teacherInvoices TeacherInvoice[]
 
   // Class Flows & Training
-  classFlowCategories   ClassFlowCategory[]
-  classFlowProgress     ClassFlowProgress[]
-  trainingRequests      TrainingRequest[]
-  teacherReviews        TeacherReview[]
-  classSwapRequests     ClassSwapRequest[]
-  timeOffRequests       TimeOffRequest[]
-  timeOffBalances       TimeOffBalance[]
-  timeOffPolicyOverride StudioTimeOffPolicyOverride?
-  serviceRequests       StudioServiceRequest[]
-  clientFormTemplates   ClientFormTemplate[]
-  clientFormSubmissions ClientFormSubmission[]
-  clientFormRequests    ClientFormRequest[]
+  classFlowCategories    ClassFlowCategory[]
+  classFlowProgress      ClassFlowProgress[]
+  trainingRequests       TrainingRequest[]
+  teacherReviews         TeacherReview[]
+  classSwapRequests      ClassSwapRequest[]
+  timeOffRequests        TimeOffRequest[]
+  timeOffBalances        TimeOffBalance[]
+  timeOffPolicyOverride  StudioTimeOffPolicyOverride?
+  serviceRequests        StudioServiceRequest[]
+  clientFormTemplates    ClientFormTemplate[]
+  clientFormSubmissions  ClientFormSubmission[]
+  clientFormRequests     ClientFormRequest[]
+  membershipArrangements MembershipArrangement[]
 
   // Social Media Marketing
   socialAccounts         SocialMediaAccount[]
@@ -1209,6 +1211,7 @@ model Location {
   clientCreditLedger           ClientCreditLedger[]
   clientCreditGrants           ClientCreditGrant[]
   clientBookingPlans           ClientBookingPlan[]
+  membershipArrangements       MembershipArrangement[]
 }
 
 enum StudioStripeAccountStatus {
@@ -1262,7 +1265,8 @@ model ClassType {
   studioId String
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
-  classSessions ClassSession[]
+  classSessions          ClassSession[]
+  membershipArrangements MembershipArrangement[]
 }
 
 model Teacher {
@@ -1470,9 +1474,10 @@ model Client {
   formRequests    ClientFormRequest[]
 
   // Waitlist entries
-  waitlists            Waitlist[]
-  bookingPlans         ClientBookingPlan[]
-  promotionRedemptions PromotionRedemption[]
+  waitlists              Waitlist[]
+  bookingPlans           ClientBookingPlan[]
+  membershipArrangements MembershipArrangement[]
+  promotionRedemptions   PromotionRedemption[]
 
   // Mobile push devices
   mobilePushDevices MobilePushDevice[]
@@ -1691,11 +1696,13 @@ model ClientBookingPlan {
   clientId String
   client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
-  location                  Location?                  @relation(fields: [locationId], references: [id], onDelete: SetNull)
-  creditLedger              ClientCreditLedger[]
-  creditGrants              ClientCreditGrant[]
-  billingAttempts           MembershipBillingAttempt[]
-  providerBillingAgreements ProviderBillingAgreement[]
+  location                     Location?                  @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  creditLedger                 ClientCreditLedger[]
+  creditGrants                 ClientCreditGrant[]
+  billingAttempts              MembershipBillingAttempt[]
+  providerBillingAgreements    ProviderBillingAgreement[]
+  sourceMembershipArrangements MembershipArrangement[]    @relation("MembershipArrangementExistingPlan")
+  resultMembershipArrangements MembershipArrangement[]    @relation("MembershipArrangementResultPlan")
 
   @@index([studioId, status])
   @@index([clientId, status])
@@ -1703,6 +1710,92 @@ model ClientBookingPlan {
   @@index([studioId, locationId])
   @@index([studioId, nextChargeAt])
   @@index([stripeConnectedAccountId])
+}
+
+enum MembershipArrangementStatus {
+  READY
+  OPENED
+  PROCESSING
+  COMPLETED
+  EXPIRED
+  CANCELLED
+  MANUAL_REVIEW
+}
+
+enum MembershipArrangementAction {
+  RESTART_MEMBERSHIP
+  COLLECT_HISTORIC_AND_RESTART
+  COLLECT_HISTORIC_ONLY
+}
+
+enum MembershipArrangementCreditMode {
+  GRANT_ON_PAYMENT
+  ALREADY_APPLIED_NO_GRANT
+}
+
+/// A short-lived, exact proposal prepared by a studio owner. It is immutable
+/// once opened: edits create a replacement and cancel the previous token.
+model MembershipArrangement {
+  id                         String                          @id @default(cuid())
+  status                     MembershipArrangementStatus     @default(READY)
+  action                     MembershipArrangementAction
+  creditMode                 MembershipArrangementCreditMode @default(GRANT_ON_PAYMENT)
+  tokenHash                  String                          @unique
+  tokenLastFour              String
+  version                    Int                             @default(1)
+  offerId                    String
+  offerLabel                 String
+  offerDescription           String?                         @db.Text
+  currency                   String
+  membershipAmountMinor      Int
+  historicAmountMinor        Int                             @default(0)
+  totalAmountMinor           Int
+  historicReason             String?                         @db.Text
+  creditsPerInterval         Int
+  billingInterval            String
+  billingIntervalCount       Int
+  startsAt                   DateTime
+  intervalEndsAt             DateTime
+  nextChargeAt               DateTime
+  offerSnapshot              Json
+  existingPlanSnapshot       Json?
+  oldBillingConfirmedStopped Boolean                         @default(false)
+  openedAt                   DateTime?
+  checkoutStartedAt          DateTime?
+  completedAt                DateTime?
+  cancelledAt                DateTime?
+  expiresAt                  DateTime
+  createdAt                  DateTime                        @default(now())
+  updatedAt                  DateTime                        @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  locationId String
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  classTypeId String
+  classType   ClassType @relation(fields: [classTypeId], references: [id], onDelete: Restrict)
+
+  existingPlanId String?
+  existingPlan   ClientBookingPlan? @relation("MembershipArrangementExistingPlan", fields: [existingPlanId], references: [id], onDelete: Restrict)
+
+  resultPlanId String?            @unique
+  resultPlan   ClientBookingPlan? @relation("MembershipArrangementResultPlan", fields: [resultPlanId], references: [id], onDelete: Restrict)
+
+  paymentId String?  @unique
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  createdByUserId String?
+  createdByUser   User?   @relation("MembershipArrangementCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([studioId, status, createdAt])
+  @@index([clientId, status, createdAt])
+  @@index([expiresAt, status])
+  @@index([existingPlanId])
 }
 
 enum MembershipBillingAttemptStatus {
@@ -2227,11 +2320,11 @@ model Payment {
   backupSettlementPaidAmountMinor Int?
   backupSettlementApprovedBy      String?
 
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
   // First confirmed cash-success boundary. Historical rows remain null and
   // reporting explicitly falls back to createdAt for those rows only.
   settledAt DateTime?
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime  @updatedAt
 
   studioId String
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
@@ -2252,6 +2345,7 @@ model Payment {
   promotionRedemption      PromotionRedemption?
   giftPurchase             GiftPurchase?
   paymentOperations        PaymentOperation[]
+  membershipArrangement    MembershipArrangement?
   initialMandates          StoredPaymentMandate[]    @relation("MandateInitialPayment")
   createdPaymentMethods    ProviderPaymentMethod[]   @relation("PaymentMethodOrigin")
 
@@ -2476,24 +2570,24 @@ model PaymentProviderAccount {
 }
 
 model PaymentProviderCredentialVersion {
-  id              String                          @id @default(cuid())
-  version         Int
-  authScheme      String
-  credentialRef   String                          @unique
-  publicConfig    Json?
-  status          PaymentProviderCredentialStatus @default(ACTIVE)
-  validFrom       DateTime                        @default(now())
-  expiresAt       DateTime?
-  revokedAt       DateTime?
-  lastValidatedAt DateTime?
+  id                         String                          @id @default(cuid())
+  version                    Int
+  authScheme                 String
+  credentialRef              String                          @unique
+  publicConfig               Json?
+  status                     PaymentProviderCredentialStatus @default(ACTIVE)
+  validFrom                  DateTime                        @default(now())
+  expiresAt                  DateTime?
+  revokedAt                  DateTime?
+  lastValidatedAt            DateTime?
   oauthRefreshLeaseOwner     String?
   oauthRefreshLeaseExpiresAt DateTime?
   oauthRefreshedAt           DateTime?
   oauthRefreshFailedAt       DateTime?
   oauthRefreshFailureCode    String?
-  createdByUserId String?
-  createdAt       DateTime                        @default(now())
-  updatedAt       DateTime                        @updatedAt
+  createdByUserId            String?
+  createdAt                  DateTime                        @default(now())
+  updatedAt                  DateTime                        @updatedAt
 
   providerAccountId String
   providerAccount   PaymentProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Restrict)

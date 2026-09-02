@@ -15,9 +15,9 @@ The Stripe account inspected on 2026-07-31 had Stripe Billing Smart Retries conf
 - Each failure is reclassified from the PaymentIntent error and Charge outcome on every attempt.
 - Blocked/risk failures stop immediately for studio manual review and do not automatically email the member.
 - Permanent card/account failures and authentication-required failures stop immediately and send one idempotent payment-action email.
-- Only soft declines can retry, at fixed offsets of days 3, 5, and 7 from the original failure.
+- Only explicitly recognised soft declines can retry, at fixed offsets of days 3 and 5 from the original failure. Missing or unrecognised codes stop for manual review.
 - A retry is valid only inside its 24-hour scheduled window. Missed windows are recorded as skipped and are never replayed in a catch-up burst.
-- The hard maximum is four numbered attempts per membership and billing period: one original attempt plus three retries. PostgreSQL enforces attempt numbers 1-4 and uniqueness of `(membership, billing period, attempt number)`.
+- The hard maximum is three numbered attempts per membership and billing period: one original attempt plus two retries. PostgreSQL enforces attempt numbers 1-3 and uniqueness of `(membership, billing period, attempt number)`.
 - Stripe calls retain a deterministic idempotency key derived from membership ID, billing-period start, and attempt number.
 - Every attempt records its timestamp, Stripe IDs, decline/error code, Charge outcome, classification, and decision in `MembershipBillingAttempt`.
 - Studio owners receive an action-required banner on the Payments page and can export the studio-scoped attempt ledger as CSV.

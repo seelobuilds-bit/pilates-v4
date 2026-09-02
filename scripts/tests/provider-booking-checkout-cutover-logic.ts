@@ -82,8 +82,8 @@ assert.match(
 )
 assert.match(
   recurringCheckout,
-  /presentationPreference === "EMBEDDED_WEB"[\s\S]*embeddedCheckoutCanSavePaymentMethod/,
-  "recurring setup must judge the embedded card field rather than the provider's hosted checkout"
+  /presentationPreference !== "HOSTED_REDIRECT"[\s\S]*embeddedCheckoutCanSavePaymentMethod/,
+  "recurring setup must judge embedded web and native card fields rather than the provider's hosted checkout"
 )
 assert.match(createRoute, /checkoutCanSavePaymentMethod/)
 assert.match(createRoute, /paymentAttemptId/)
@@ -180,7 +180,12 @@ assert.match(
 
 assert.match(completeRoute, /expectedAction: "COMPLETE"/)
 assert.match(completeRoute, /confirmCustomerInitiatedSavedPayment/)
-assert.match(completeRoute, /providerConfirmationToken && savedPaymentMethodId/)
+assert.match(
+  completeRoute,
+  /Number\(Boolean\(providerConfirmationToken\)\)[\s\S]*Number\(Boolean\(savedPaymentMethodId\)\)[\s\S]*Number\(recoverSavedPayment\)[\s\S]*>\s*1/,
+  "new-card confirmation, saved-card confirmation, and read-only recovery must be mutually exclusive"
+)
+assert.match(completeRoute, /Choose one payment confirmation action/)
 assert.match(
   completeRoute,
   /getProviderCheckoutRefreshService\(\)\.refresh\(checkoutId, \{[\s\S]*completeApprovedPayment: true/

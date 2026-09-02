@@ -41,6 +41,156 @@ final class MobileProviderCheckoutTests: XCTestCase {
         }
     }
 
+    func testNativeStripeEnvelopeBuildsAnInAppPaymentSheet() throws {
+        let checkout = try JSONDecoder().decode(
+            MobileProviderCheckoutEnvelope.self,
+            from: Data(
+                """
+                {
+                  "version": 1,
+                  "checkoutId": "checkout_native_123",
+                  "provider": "STRIPE",
+                  "purpose": "BOOKING",
+                  "status": "REQUIRES_ACTION",
+                  "amount": { "minor": 6000, "currency": "GBP" },
+                  "presentation": {
+                    "kind": "NATIVE_STRIPE",
+                    "clientSecret": "pi_native_secret_123",
+                    "customerId": "cus_123",
+                    "ephemeralKeySecret": null,
+                    "customerSessionClientSecret": "cuss_123_secret_456",
+                    "publishableKey": "pk_test_123",
+                    "stripeAccountId": null,
+                    "merchantDisplayName": "Reformed Pilates",
+                    "returnUrl": "reformedpilates://stripe-redirect",
+                    "fallback": null
+                  },
+                  "statusUrl": "https://api.example.test/status",
+                  "completeUrl": "https://api.example.test/complete",
+                  "cancelUrl": null
+                }
+                """.utf8
+            )
+        )
+
+        let sheet = try checkout.nativeStripePaymentSheetForBooking(paymentId: "payment_123")
+        XCTAssertEqual(sheet.checkoutId, "checkout_native_123")
+        XCTAssertEqual(sheet.customerId, "cus_123")
+        XCTAssertEqual(sheet.customerSessionClientSecret, "cuss_123_secret_456")
+        XCTAssertEqual(sheet.returnUrl, "reformedpilates://stripe-redirect")
+        XCTAssertEqual(sheet.amount, 6000)
+        XCTAssertEqual(sheet.currency, "GBP")
+    }
+
+    func testNativeStripeCreditPurchaseEnvelopeBuildsAnInAppPaymentSheet() throws {
+        let checkout = try JSONDecoder().decode(
+            MobileProviderCheckoutEnvelope.self,
+            from: Data(
+                """
+                {
+                  "version": 1,
+                  "checkoutId": "checkout_credit_native_123",
+                  "provider": "STRIPE",
+                  "purpose": "CREDIT_PURCHASE",
+                  "status": "REQUIRES_ACTION",
+                  "amount": { "minor": 7200, "currency": "EUR" },
+                  "presentation": {
+                    "kind": "NATIVE_STRIPE",
+                    "clientSecret": "pi_credit_secret_123",
+                    "customerId": "cus_123",
+                    "ephemeralKeySecret": null,
+                    "customerSessionClientSecret": "cuss_123_secret_456",
+                    "publishableKey": "pk_test_123",
+                    "stripeAccountId": null,
+                    "merchantDisplayName": "Reformed Pilates",
+                    "returnUrl": "reformedpilates://stripe-redirect"
+                  },
+                  "statusUrl": "https://api.example.test/status",
+                  "completeUrl": "https://api.example.test/complete",
+                  "cancelUrl": null
+                }
+                """.utf8
+            )
+        )
+
+        let sheet = try checkout.nativeStripePaymentSheetForCreditPurchase(
+            paymentId: "payment_credit_123"
+        )
+        XCTAssertEqual(sheet.checkoutId, "checkout_credit_native_123")
+        XCTAssertEqual(sheet.paymentId, "payment_credit_123")
+        XCTAssertEqual(sheet.amount, 7200)
+        XCTAssertEqual(sheet.currency, "EUR")
+    }
+
+    func testEmbeddedProviderUsesCurrentOwnedInAppCheckoutPage() throws {
+        let checkout = try JSONDecoder().decode(
+            MobileProviderCheckoutEnvelope.self,
+            from: Data(
+                """
+                {
+                  "version": 1,
+                  "checkoutId": "checkout_embedded_123",
+                  "provider": "MOLLIE",
+                  "purpose": "BOOKING",
+                  "status": "REQUIRES_ACTION",
+                  "amount": { "minor": 2400, "currency": "EUR" },
+                  "presentation": {
+                    "kind": "EMBEDDED_WEB",
+                    "sdk": "MOLLIE",
+                    "clientSecret": "pending_123",
+                    "publicKey": "test_123",
+                    "sessionId": "session_123",
+                    "fallback": null
+                  },
+                  "presentUrl": "https://api.example.test/payments/checkouts/checkout_embedded_123?token=present",
+                  "statusUrl": "https://api.example.test/api/payments/checkouts/checkout_embedded_123/status?token=status",
+                  "completeUrl": "https://api.example.test/api/payments/checkouts/checkout_embedded_123/complete?token=complete",
+                  "cancelUrl": null
+                }
+                """.utf8
+            )
+        )
+
+        XCTAssertEqual(
+            try checkout.validatedInAppURLForBooking()?.host,
+            "api.example.test"
+        )
+    }
+
+    func testEmbeddedProviderRejectsPresentationFromAnotherOrigin() throws {
+        let checkout = try JSONDecoder().decode(
+            MobileProviderCheckoutEnvelope.self,
+            from: Data(
+                """
+                {
+                  "version": 1,
+                  "checkoutId": "checkout_embedded_123",
+                  "provider": "SQUARE",
+                  "purpose": "BOOKING",
+                  "status": "REQUIRES_ACTION",
+                  "amount": { "minor": 2400, "currency": "EUR" },
+                  "presentation": {
+                    "kind": "EMBEDDED_WEB",
+                    "sdk": "SQUARE",
+                    "clientSecret": "order_123",
+                    "publicKey": "test_123",
+                    "sessionId": "session_123",
+                    "fallback": null
+                  },
+                  "presentUrl": "https://evil.example.test/payments/checkouts/checkout_embedded_123?token=present",
+                  "statusUrl": "https://api.example.test/api/payments/checkouts/checkout_embedded_123/status?token=status",
+                  "completeUrl": "https://api.example.test/api/payments/checkouts/checkout_embedded_123/complete?token=complete",
+                  "cancelUrl": null
+                }
+                """.utf8
+            )
+        )
+
+        XCTAssertThrowsError(try checkout.validatedInAppURLForBooking()) { error in
+            XCTAssertEqual(error as? MobileCheckoutValidationError, .insecureURL)
+        }
+    }
+
     @MainActor
     func testAttemptStoreKeepsOneAttemptUntilExplicitlyCleared() {
         let (defaults, suiteName) = isolatedDefaults()
@@ -98,11 +248,33 @@ final class MobileProviderCheckoutTests: XCTestCase {
             useCredit: false,
             futureMembershipPlanId: nil,
             paymentAttemptId: "mobile_stable_attempt_123",
-            requireProviderCheckout: true
+            requireProviderCheckout: true,
+            bookingType: "pack",
+            offerId: "pack-four",
+            packSize: 4,
+            autoRenew: true,
+            recurringConsentAccepted: true,
+            nativeReturnUrl: "riverflowpilates://stripe-redirect"
         )
         XCTAssertEqual(result.checkout?.provider, "MOLLIE")
         XCTAssertEqual(capturedBookingBody?["paymentAttemptId"] as? String, "mobile_stable_attempt_123")
         XCTAssertEqual(capturedBookingBody?["requireProviderCheckout"] as? Bool, true)
+        XCTAssertEqual(capturedBookingBody?["bookingType"] as? String, "pack")
+        XCTAssertEqual(capturedBookingBody?["offerId"] as? String, "pack-four")
+        XCTAssertEqual(capturedBookingBody?["packSize"] as? Int, 4)
+        XCTAssertEqual(capturedBookingBody?["autoRenew"] as? Bool, true)
+        XCTAssertEqual(
+            capturedBookingBody?["checkoutPresentation"] as? String,
+            "EMBEDDED_WEB"
+        )
+        XCTAssertEqual(
+            capturedBookingBody?["nativeReturnUrl"] as? String,
+            "riverflowpilates://stripe-redirect"
+        )
+        let recurringConsent = capturedBookingBody?["recurringConsent"] as? [String: Any]
+        XCTAssertEqual(recurringConsent?["accepted"] as? Bool, true)
+        XCTAssertEqual(recurringConsent?["version"] as? Int, 1)
+        XCTAssertNil(capturedBookingBody?["customerSavedMethodConsent"])
 
         let completion = try await client.confirmProviderCheckout(
             baseURL: URL(string: "https://api.example.test")!,
@@ -111,6 +283,81 @@ final class MobileProviderCheckoutTests: XCTestCase {
         )
         XCTAssertEqual(completion.status, "PROCESSING")
         XCTAssertEqual(capturedConfirmationBody?["checkoutId"] as? String, "checkout_123")
+    }
+
+    func testFeatureClientPurchasesCreditsWithoutSelectingOrBookingAClass() async throws {
+        var capturedBody: [String: Any]?
+        StubURLProtocol.requestHandler = { request in
+            XCTAssertEqual(
+                request.url?.path,
+                "/api/booking/reformed/create-credit-purchase-intent"
+            )
+            capturedBody = try JSONSerialization.jsonObject(
+                with: Self.bodyData(for: request)
+            ) as? [String: Any]
+            return Self.response(
+                for: request,
+                json: """
+                {
+                  "checkout": \(Self.checkoutJSON(
+                    provider: "MOLLIE",
+                    status: "REQUIRES_ACTION",
+                    url: "https://pay.example.test/credits",
+                    purpose: "CREDIT_PURCHASE"
+                  )),
+                  "paymentId": "payment_credits_123",
+                  "amount": 7500,
+                  "currency": "GBP",
+                  "creditsPurchased": 5
+                }
+                """
+            )
+        }
+
+        let response = try await makeClient().purchaseCredits(
+            baseURL: URL(string: "https://api.example.test")!,
+            bearerToken: "token",
+            studioSubdomain: "reformed",
+            locationId: "donegal",
+            classTypeId: "reformer",
+            option: .init(
+                id: "pack:five-pack",
+                bookingType: "pack",
+                offerId: "five-pack",
+                label: "Five class pack",
+                description: "Five flexible credits",
+                price: 75,
+                currency: "GBP",
+                credits: 5,
+                recurring: false,
+                autoRenewAvailable: true,
+                isDefault: false
+            ),
+            purchaseAttemptId: "mobile_credit_attempt_123",
+            autoRenew: true,
+            savePaymentMethod: false,
+            recurringConsentAccepted: true,
+            nativeReturnUrl: "reformedpilates://stripe-redirect"
+        )
+
+        XCTAssertEqual(
+            try response.checkout?.validatedHostedURLForCreditPurchase()?.absoluteString,
+            "https://pay.example.test/credits"
+        )
+        XCTAssertEqual(capturedBody?["locationId"] as? String, "donegal")
+        XCTAssertEqual(capturedBody?["classTypeId"] as? String, "reformer")
+        XCTAssertEqual(capturedBody?["bookingType"] as? String, "pack")
+        XCTAssertEqual(capturedBody?["offerId"] as? String, "five-pack")
+        XCTAssertEqual(capturedBody?["purchaseAttemptId"] as? String, "mobile_credit_attempt_123")
+        XCTAssertNil(capturedBody?["classSessionId"])
+        XCTAssertEqual(capturedBody?["autoRenew"] as? Bool, true)
+        XCTAssertEqual(capturedBody?["checkoutPresentation"] as? String, "EMBEDDED_WEB")
+        XCTAssertEqual(
+            capturedBody?["nativeReturnUrl"] as? String,
+            "reformedpilates://stripe-redirect"
+        )
+        let consent = capturedBody?["recurringConsent"] as? [String: Any]
+        XCTAssertEqual(consent?["accepted"] as? Bool, true)
     }
 
     @MainActor
@@ -312,10 +559,49 @@ final class MobileProviderCheckoutTests: XCTestCase {
         XCTAssertNotEqual(attemptStore.attemptID(for: "class_processing"), originalAttempt)
     }
 
+    @MainActor
+    func testScheduleReusesCatalogAndUpcomingDataWhenChangingDays() async {
+        let requestCountByMode = LockedModeCounter()
+        let requestHandler: @Sendable (URLRequest) throws -> (HTTPURLResponse, Data) = { request in
+            let components = URLComponents(
+                url: request.url!,
+                resolvingAgainstBaseURL: false
+            )
+            let mode = components?.queryItems?
+                .first(where: { $0.name == "mode" })?.value ?? "missing"
+            requestCountByMode.increment(mode)
+            return Self.response(for: request, json: Self.emptyScheduleJSON)
+        }
+        StubURLProtocol.requestHandler = requestHandler
+        let store = ClientBookingsStore(
+            baseURL: URL(string: "https://api.example.test")!,
+            token: "token",
+            client: makeClient()
+        )
+        let firstDay = Date(timeIntervalSince1970: 1_786_118_400)
+        let secondDay = firstDay.addingTimeInterval(24 * 60 * 60)
+
+        await store.load(availableDate: firstDay)
+        await store.load(availableDate: secondDay)
+
+        XCTAssertEqual(requestCountByMode.value(for: "all"), 2)
+        XCTAssertEqual(requestCountByMode.value(for: "booked"), 1)
+        XCTAssertEqual(requestCountByMode.value(for: "catalog"), 1)
+        XCTAssertNil(store.errorMessage)
+    }
+
     private func makeClient() -> NativeFeatureClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]
-        return NativeFeatureClient(session: URLSession(configuration: configuration))
+        let delegateQueue = OperationQueue()
+        delegateQueue.maxConcurrentOperationCount = 1
+        return NativeFeatureClient(
+            session: URLSession(
+                configuration: configuration,
+                delegate: nil,
+                delegateQueue: delegateQueue
+            )
+        )
     }
 
     @MainActor
@@ -370,13 +656,18 @@ final class MobileProviderCheckoutTests: XCTestCase {
         return data
     }
 
-    private static func checkoutJSON(provider: String, status: String, url: String) -> String {
+    private static func checkoutJSON(
+        provider: String,
+        status: String,
+        url: String,
+        purpose: String = "BOOKING"
+    ) -> String {
         """
         {
           "version": 1,
           "checkoutId": "checkout_123",
           "provider": "\(provider)",
-          "purpose": "BOOKING",
+          "purpose": "\(purpose)",
           "status": "\(status)",
           "amount": { "minor": 1800, "currency": "EUR" },
           "presentation": {
@@ -389,6 +680,23 @@ final class MobileProviderCheckoutTests: XCTestCase {
           "cancelUrl": null
         }
         """
+    }
+}
+
+private final class LockedModeCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: Int] = [:]
+
+    func increment(_ mode: String) {
+        lock.lock()
+        values[mode, default: 0] += 1
+        lock.unlock()
+    }
+
+    func value(for mode: String) -> Int? {
+        lock.lock()
+        defer { lock.unlock() }
+        return values[mode]
     }
 }
 

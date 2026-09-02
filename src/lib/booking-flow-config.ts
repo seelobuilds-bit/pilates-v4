@@ -2,6 +2,7 @@ export const BOOKING_FLOW_MODES = ["intro", "single", "recurring", "pack"] as co
 
 export type BookingFlowMode = (typeof BOOKING_FLOW_MODES)[number]
 export type BookingFlowBillingInterval = "week" | "month"
+export type PublicAvailabilityDisplay = "exact" | "low_only" | "hidden"
 
 export type BookingFlowSingleOffer = {
   id: string
@@ -71,6 +72,8 @@ export type StudioNormalBookingFlow = {
   bookingStartDate: string | null
   maxAdvanceBookingDays: number
   memberMaxAdvanceBookingDays: number
+  publicAvailabilityDisplay: PublicAvailabilityDisplay
+  lowAvailabilityThreshold: number
   hideClassTypeNames: boolean
   hideTeacherNames: boolean
   hiddenClassTypeIds: string[]
@@ -133,6 +136,8 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
     bookingStartDate: null,
     maxAdvanceBookingDays: 14,
     memberMaxAdvanceBookingDays: 14,
+    publicAvailabilityDisplay: "exact",
+    lowAvailabilityThreshold: 2,
     hideClassTypeNames: false,
     hideTeacherNames: false,
     hiddenClassTypeIds: [],
@@ -779,6 +784,18 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
       bookingStartDate: normalizeDateOnly(normalSource.bookingStartDate),
       maxAdvanceBookingDays,
       memberMaxAdvanceBookingDays,
+      publicAvailabilityDisplay:
+        normalSource.publicAvailabilityDisplay === "low_only" ||
+        normalSource.publicAvailabilityDisplay === "hidden" ||
+        normalSource.publicAvailabilityDisplay === "exact"
+          ? normalSource.publicAvailabilityDisplay
+          : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.publicAvailabilityDisplay,
+      lowAvailabilityThreshold: normalizePositiveIntInRange(
+        normalSource.lowAvailabilityThreshold,
+        DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.lowAvailabilityThreshold,
+        1,
+        99
+      ),
       hideClassTypeNames:
         typeof normalSource.hideClassTypeNames === "boolean"
           ? normalSource.hideClassTypeNames
@@ -880,6 +897,8 @@ function mergeLocationOverride(
     bookingStartDate: base.bookingStartDate,
     maxAdvanceBookingDays: base.maxAdvanceBookingDays,
     memberMaxAdvanceBookingDays: base.memberMaxAdvanceBookingDays,
+    publicAvailabilityDisplay: base.publicAvailabilityDisplay,
+    lowAvailabilityThreshold: base.lowAvailabilityThreshold,
     hideClassTypeNames: base.hideClassTypeNames,
     hideTeacherNames: base.hideTeacherNames,
     hiddenClassTypeIds: base.hiddenClassTypeIds,
@@ -1018,6 +1037,8 @@ export function resolveClassBookingFlow(args: {
     bookingStartDate: studioConfig.normal.bookingStartDate,
     maxAdvanceBookingDays: studioConfig.normal.maxAdvanceBookingDays,
     memberMaxAdvanceBookingDays: studioConfig.normal.memberMaxAdvanceBookingDays,
+    publicAvailabilityDisplay: studioConfig.normal.publicAvailabilityDisplay,
+    lowAvailabilityThreshold: studioConfig.normal.lowAvailabilityThreshold,
     hideClassTypeNames: studioConfig.normal.hideClassTypeNames,
     hideTeacherNames: studioConfig.normal.hideTeacherNames,
     hiddenClassTypeIds: studioConfig.normal.hiddenClassTypeIds,

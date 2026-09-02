@@ -1,5 +1,5 @@
 -- Additive membership renewal dunning ledger.
--- This table is the durable audit trail and the database-enforced four-attempt cap.
+-- This table is the durable audit trail and the database-enforced three-attempt cap.
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS "MembershipBillingAttempt" (
   "paymentId" TEXT,
   CONSTRAINT "MembershipBillingAttempt_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "MembershipBillingAttempt_attemptNumber_check"
-    CHECK ("attemptNumber" BETWEEN 1 AND 4)
+    CHECK ("attemptNumber" BETWEEN 1 AND 3)
 );
 
 DO $$

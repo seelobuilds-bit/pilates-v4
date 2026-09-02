@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog"
 import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
 import { ClientStorePurchasePanel } from "@/components/clients/client-store-purchase-panel"
+import { ClientMembershipArrangementPanel } from "@/components/clients/client-membership-arrangement-panel"
 import { ClientFormsPanel } from "@/components/clients/client-forms-panel"
 import {
   ClientNotesPanel,
@@ -2101,6 +2102,7 @@ export default function ClientDetailPage({
         </TabsContent>
 
         <TabsContent value="commerce" className="space-y-6">
+            <ClientMembershipArrangementPanel clientId={resolvedParams.clientId} />
             {storeEnabled ? (
               <ClientStorePurchasePanel
                 endpointBase={`/api/studio/clients/${resolvedParams.clientId}/store-purchases`}

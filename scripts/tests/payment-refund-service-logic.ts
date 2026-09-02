@@ -8,6 +8,7 @@ import {
   assertStripeRefundBelongsToPayment,
   isDefinitiveStripeRefundRequestFailure,
   legacyCompatibilityAmountMinor,
+  providerAgreementRefundEffectiveUntil,
 } from "../../src/lib/payment-refund-service"
 import {
   derivePaymentRefundAggregate,
@@ -22,6 +23,27 @@ const root = process.cwd()
 const read = (relativePath: string) => readFileSync(join(root, relativePath), "utf8")
 
 async function run() {
+  const refundTime = new Date("2026-08-13T18:20:00.000Z")
+  assert.equal(
+    providerAgreementRefundEffectiveUntil(
+      new Date("2026-08-20T18:20:00.000Z"),
+      refundTime
+    ),
+    null,
+    "a future recurring agreement must be cancelled without an invalid end-before-start range"
+  )
+  assert.equal(
+    providerAgreementRefundEffectiveUntil(
+      new Date("2026-08-01T18:20:00.000Z"),
+      refundTime
+    )?.toISOString(),
+    refundTime.toISOString()
+  )
+  assert.equal(
+    providerAgreementRefundEffectiveUntil(null, refundTime)?.toISOString(),
+    refundTime.toISOString()
+  )
+
   assert.equal(
     isDefinitiveStripeRefundRequestFailure({
       statusCode: 400,
