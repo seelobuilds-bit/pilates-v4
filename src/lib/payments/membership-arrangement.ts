@@ -52,6 +52,65 @@ export type MembershipCatalogueItem = Readonly<{
   billingIntervalCount: number
 }>
 
+export type MembershipPlanOfferIdentityCandidate = Readonly<{
+  id: string
+  locationId: string | null
+  metadata: Prisma.JsonValue | null
+  pricePerCycle: number | null
+  currency: string
+  creditsPerInterval: number | null
+  billingInterval: string | null
+  billingIntervalCount: number | null
+}>
+
+/**
+ * A client may legitimately hold more than one membership at a location, but
+ * may not accidentally restart the same catalogue offer twice. New plans have
+ * an immutable offerId in metadata. Older plans pre-date that field, so they
+ * fall back to the exact renewal economics rather than being treated as every
+ * membership at that location.
+ */
+export function membershipPlanMatchesArrangementOffer(
+  candidate: MembershipPlanOfferIdentityCandidate,
+  offer: Pick<
+    MembershipCatalogueItem,
+    | "offerId"
+    | "locationId"
+    | "currency"
+    | "amountMinor"
+    | "creditsPerInterval"
+    | "billingInterval"
+    | "billingIntervalCount"
+  >
+) {
+  if (candidate.locationId !== null && candidate.locationId !== offer.locationId) {
+    return false
+  }
+  const metadata =
+    candidate.metadata &&
+    typeof candidate.metadata === "object" &&
+    !Array.isArray(candidate.metadata)
+      ? candidate.metadata
+      : null
+  const storedOfferId =
+    typeof metadata?.offerId === "string" && metadata.offerId.trim()
+      ? metadata.offerId.trim()
+      : null
+  if (storedOfferId) return storedOfferId === offer.offerId
+
+  return (
+    normalizePaymentCurrency(candidate.currency) ===
+      normalizePaymentCurrency(offer.currency) &&
+    typeof candidate.pricePerCycle === "number" &&
+    Number.isFinite(candidate.pricePerCycle) &&
+    toMinorCurrencyAmount(candidate.pricePerCycle, candidate.currency) ===
+      offer.amountMinor &&
+    candidate.creditsPerInterval === offer.creditsPerInterval &&
+    candidate.billingInterval === offer.billingInterval &&
+    candidate.billingIntervalCount === offer.billingIntervalCount
+  )
+}
+
 export type MembershipArrangementSettlementPlan = Readonly<{
   version: typeof ARRANGEMENT_VERSION
   kind: "membership_arrangement"
@@ -543,20 +602,26 @@ export async function createMembershipArrangement(input: {
               { locationId: null },
             ],
           },
-          select: { id: true, title: true },
-          take: 3,
+          select: {
+            id: true,
+            title: true,
+            locationId: true,
+            metadata: true,
+            pricePerCycle: true,
+            currency: true,
+            creditsPerInterval: true,
+            billingInterval: true,
+            billingIntervalCount: true,
+          },
         })
-  if (potentiallyLivePlans.length > 1) {
+  const duplicateOfferPlan = potentiallyLivePlans.find(
+    (candidate) =>
+      candidate.id !== existingPlan?.id &&
+      membershipPlanMatchesArrangementOffer(candidate, selected)
+  )
+  if (duplicateOfferPlan) {
     throw new Error(
-      "More than one existing membership may still be live for this location. Review those memberships before creating a replacement link."
-    )
-  }
-  if (
-    potentiallyLivePlans.length === 1 &&
-    potentiallyLivePlans[0].id !== existingPlan?.id
-  ) {
-    throw new Error(
-      `Select the existing ${potentiallyLivePlans[0].title || "membership"} being replaced before creating this link.`
+      `Select the existing ${duplicateOfferPlan.title || "membership"} being replaced before creating another link for the same membership.`
     )
   }
 
