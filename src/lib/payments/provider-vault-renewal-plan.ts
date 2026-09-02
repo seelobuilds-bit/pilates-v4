@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { normalizePaymentCurrency } from "./provider-types"
 
-const MAX_VAULT_RENEWAL_ATTEMPTS = 4
+const MAX_VAULT_RENEWAL_ATTEMPTS = 3
 const VAULT_RENEWAL_PLAN_KEYS = [
   "version",
   "kind",
@@ -35,7 +35,7 @@ export type ProviderVaultRenewalPlan = Readonly<{
   currency: string
   periodStart: string
   periodEnd: string
-  attemptNumber: 1 | 2 | 3 | 4
+  attemptNumber: 1 | 2 | 3
   scheduledFor: string
   originalFailureAt: string | null
 }>
@@ -171,7 +171,7 @@ export function parseProviderVaultRenewalPlan(
     currency: normalizePaymentCurrency(record.currency),
     periodStart,
     periodEnd,
-    attemptNumber: Number(record.attemptNumber) as 1 | 2 | 3 | 4,
+    attemptNumber: Number(record.attemptNumber) as 1 | 2 | 3,
     scheduledFor,
     originalFailureAt,
   })

@@ -2329,7 +2329,7 @@ async function claimProviderNeutralMembershipBillingAttempt(input: {
         const originalFailureAt = firstFailure?.completedAt
         const nextAttemptNumber =
           input.attemptNumber < MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS
-            ? ((input.attemptNumber + 1) as 2 | 3 | 4)
+            ? ((input.attemptNumber + 1) as 2 | 3)
             : null
         const nextRetryAt =
           originalFailureAt && nextAttemptNumber
@@ -4885,7 +4885,7 @@ export async function processDueProviderNeutralMembershipRebilling(
     },
     retryPolicy: {
       maxTotalAttempts: MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS,
-      retryOffsetsDays: [3, 5, 7],
+      retryOffsetsDays: [3, 5],
       retryWindowHours: MEMBERSHIP_RETRY_WINDOW_HOURS,
     },
   }

@@ -136,7 +136,7 @@ assert.deepEqual(providerRenewalStatus("SUCCEEDED"), {
   retry: false,
 })
 
-const retryOffsets = ([2, 3] as const).map((attemptNumber) => {
+const retryOffsets = ([2] as const).map((attemptNumber) => {
   const failure = planProviderNeutralMembershipFailure({
     attemptNumber,
     originalFailureAt: firstFailureAt,
@@ -154,15 +154,10 @@ assert.deepEqual(retryOffsets, [
     nextAttemptNumber: 3,
     nextRetryAt: "2026-08-06T10:00:00.000Z",
   },
-  {
-    attemptNumber: 3,
-    nextAttemptNumber: 4,
-    nextRetryAt: "2026-08-08T10:00:00.000Z",
-  },
 ])
 
 const exhausted = planProviderNeutralMembershipFailure({
-  attemptNumber: 4,
+  attemptNumber: 3,
   originalFailureAt: firstFailureAt,
   failureCode: "insufficient_funds",
 })

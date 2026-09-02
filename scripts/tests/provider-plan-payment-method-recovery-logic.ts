@@ -231,7 +231,7 @@ const exhaustedMembership = {
     providerBillingAgreementId: "agreement_exhausted",
     billingPeriodStart: exhaustedBoundary,
     billingPeriodEnd: new Date("2026-08-10T12:00:00.000Z"),
-    attemptNumber: 4,
+    attemptNumber: 3,
     status: "FAILED",
     retryDecision: "SUBSCRIPTION_PAUSED",
     completedAt: new Date("2026-08-04T11:00:00.000Z"),

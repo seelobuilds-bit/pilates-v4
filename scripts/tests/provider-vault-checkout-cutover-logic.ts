@@ -109,15 +109,10 @@ assert.equal(
   "PAUSE_AND_COLLECT_NEW_MANDATE",
   "a lost studio account must never fall through to a different processor"
 )
-const finalAttempt = parseProviderVaultRenewalPlan({
-  ...retryThree,
-  attemptNumber: 4,
-  scheduledFor: "2026-08-08T10:05:00.000Z",
-})
 assert.throws(
   () =>
     buildProviderVaultRetryPlan({
-      previous: finalAttempt,
+      previous: retryThree,
       scheduledFor: new Date("2026-08-09T10:05:00.000Z"),
       originalFailureAt: firstFailureAt,
     }),
