@@ -1,0 +1,40 @@
+name: Sync staging with main
+
+# Keeps the `staging` branch (and staging.thecurrent.app) identical to `main`.
+# Runs after every push to main and fast-forwards staging. If staging has
+# diverged and cannot be fast-forwarded, the job fails loudly instead of
+# force-pushing; resolve by merging main into staging by hand.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-staging
+  cancel-in-progress: false
+
+jobs:
+  fast-forward:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fast-forward staging to main
+        run: |
+          git fetch origin staging:refs/remotes/origin/staging
+          if git merge-base --is-ancestor origin/staging "$GITHUB_SHA"; then
+            git push origin "$GITHUB_SHA":refs/heads/staging
+            echo "staging fast-forwarded to $GITHUB_SHA"
+          else
+            echo "::error::staging has commits that are not on main; cannot fast-forward. Merge main into staging manually."
+            exit 1
+          fi
