@@ -24,6 +24,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "mobile/**",
+    "imports/**",
     "scripts/seed-reformed-studio.ts",
   ]),
 ]);

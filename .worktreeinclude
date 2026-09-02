@@ -1,0 +1,4 @@
+# Copy the minimum ignored local configuration needed by Codex-managed worktrees.
+.env
+.env.local
+mobile/.env.local
