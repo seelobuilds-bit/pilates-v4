@@ -179,13 +179,19 @@ public struct CurrentRootScreen: View {
             } else {
                 ClientBookingsRootScreen(
                     snapshot: NativePreviewDataFactory.clientBookings(),
+                    plansSnapshot: NativePreviewDataFactory.clientPlans(),
                     theme: theme,
                     typography: typography,
                     mutatingCardId: nil,
+                    mutatingPlanId: nil,
+                    plansLoading: false,
+                    plansErrorMessage: nil,
                     selectedDate: .now,
                     onSelectDate: nil,
                     onBrowseOffers: { _ in },
-                    onBookingAction: nil
+                    onBookingAction: nil,
+                    onPlanAction: nil,
+                    onReloadPlans: nil
                 )
             }
         case (.client, .vault):

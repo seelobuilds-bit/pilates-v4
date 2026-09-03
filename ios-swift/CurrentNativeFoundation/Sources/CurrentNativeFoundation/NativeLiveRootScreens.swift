@@ -1343,6 +1343,7 @@ struct ClientBookingsLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: ClientBookingsStore
+    @StateObject private var plansStore: ClientPlansStore
     @State private var selectedDate = Date()
     @State private var selectedCreditCatalog: NativeCreditOfferCatalog?
     @State private var pendingCatalogOffer: NativeBookingOffer?
@@ -1361,6 +1362,7 @@ struct ClientBookingsLiveScreen: View {
         self.theme = theme
         self.typography = typography
         _store = StateObject(wrappedValue: ClientBookingsStore(baseURL: context.baseURL, token: context.token))
+        _plansStore = StateObject(wrappedValue: ClientPlansStore(baseURL: context.baseURL, token: context.token))
     }
 
     var body: some View {
@@ -1370,9 +1372,13 @@ struct ClientBookingsLiveScreen: View {
             VStack(spacing: 0) {
                 ClientBookingsRootScreen(
                     snapshot: store.snapshot ?? NativePreviewDataFactory.clientBookings(),
+                    plansSnapshot: plansStore.snapshot,
                     theme: theme,
                     typography: typography,
                     mutatingCardId: store.mutatingCardId,
+                    mutatingPlanId: plansStore.mutatingPlanId,
+                    plansLoading: plansStore.isLoading,
+                    plansErrorMessage: plansStore.errorMessage,
                     selectedDate: selectedDate,
                     onSelectDate: { date in
                         selectedDate = date
@@ -1399,6 +1405,13 @@ struct ClientBookingsLiveScreen: View {
                         case .none:
                             break
                         }
+                    },
+                    onPlanAction: { plan in
+                        guard plan.actionKind == .cancel else { return }
+                        Task { _ = await plansStore.cancel(planId: plan.id) }
+                    },
+                    onReloadPlans: {
+                        Task { await plansStore.load() }
                     }
                 )
             }
@@ -1543,6 +1556,7 @@ struct ClientBookingsLiveScreen: View {
         }
 #endif
         .task { if store.snapshot == nil { await store.load(availableDate: selectedDate) } }
+        .task { if plansStore.snapshot == nil { await plansStore.load() } }
     }
 
     @MainActor
