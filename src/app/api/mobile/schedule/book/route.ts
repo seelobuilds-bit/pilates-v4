@@ -97,6 +97,8 @@ const MOBILE_CREDIT_UNAVAILABLE_ERROR =
   "No class credits available. Please complete checkout to book this class."
 const MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR =
   "The selected next membership credit is no longer available."
+const MOBILE_CURRENT_CREDIT_FIRST_ERROR =
+  "Current credits are available and must be used before next membership credits. Refresh and try again."
 const MOBILE_FUTURE_MEMBERSHIP_PLAN_ID_PATTERN = /^[A-Za-z0-9_-]{1,191}$/
 const MOBILE_PAYMENT_ATTEMPT_ID_PATTERN = /^[A-Za-z0-9_-]{8,100}$/
 const MOBILE_NATIVE_RETURN_URL_PATTERN =
@@ -2210,8 +2212,17 @@ export async function POST(request: NextRequest) {
       clientId: client.id,
       locationId: classSession.locationId,
     })
+    if (futureMembershipPlanId && availableCredits > 0) {
+      return NextResponse.json(
+        { error: MOBILE_CURRENT_CREDIT_FIRST_ERROR },
+        { status: 400 }
+      )
+    }
     const futureMembershipPreview =
-      bookingSelection.bookingType === "single" && useCredit && futureMembershipPlanId
+      bookingSelection.bookingType === "single" &&
+      useCredit &&
+      futureMembershipPlanId &&
+      availableCredits <= 0
         ? await resolveFutureMembershipBookingReservation(db, {
             studio,
             studioId: studio.id,
@@ -2496,7 +2507,16 @@ export async function POST(request: NextRequest) {
       let autoRenewPackPlanId: string | null = null
       let futureMembershipReservation: Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>> = null
       if (bookingSelection.amountMinor > 0) {
-        if (futureMembershipPlanId) {
+        const currentCredits = await getClientCreditBalance(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.locationId,
+        })
+        if (futureMembershipPlanId && currentCredits > 0) {
+          throw new Error(MOBILE_CURRENT_CREDIT_FIRST_ERROR)
+        }
+        if (futureMembershipPlanId && currentCredits <= 0) {
           futureMembershipReservation = await resolveFutureMembershipBookingReservation(tx, {
             studio,
             studioId: studio.id,
@@ -2511,12 +2531,6 @@ export async function POST(request: NextRequest) {
             throw new Error(MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR)
           }
         }
-        const currentCredits = await getClientCreditBalance(tx, {
-          studio,
-          studioId: studio.id,
-          clientId: client.id,
-          locationId: classSession.locationId,
-        })
 
         if (!futureMembershipReservation && currentCredits <= 0) {
           return { kind: "NO_CREDIT" as const }
@@ -2636,6 +2650,7 @@ export async function POST(request: NextRequest) {
       message === "This membership is no longer available for future bookings" ||
       message === "This class is outside the reserved membership period" ||
       message === MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR ||
+      message === MOBILE_CURRENT_CREDIT_FIRST_ERROR ||
       message === MOBILE_CREDIT_UNAVAILABLE_ERROR
     ) {
       return NextResponse.json({ error: message }, { status: 400 })

@@ -50,6 +50,7 @@ import {
 import {
   decrementClientCredits,
   expireClientCreditGrants,
+  findAutoRenewPackPlanForCreditBalance,
   getClientCreditBalance,
   grantClientCredits,
   reverseClientCreditDebitForBooking,
@@ -750,6 +751,22 @@ type FutureMembershipPlanPreview = FutureMembershipReservation & {
   currentIntervalEnd: Date | null
 }
 
+export const FUTURE_MEMBERSHIP_CURRENT_REALLOCATION_REASON =
+  "membership_future_booking_reallocated_current"
+export const FUTURE_MEMBERSHIP_CURRENT_REALLOCATION_SOURCE =
+  "future_membership_current_first_reallocation_v1"
+
+export type FutureMembershipCurrentReallocationResult =
+  | {
+      kind: "REALLOCATED"
+      bookingId: string
+      balanceAfter: number
+    }
+  | {
+      kind: "ALREADY_REALLOCATED"
+      bookingId: string | null
+    }
+
 function futureMembershipOffSessionRouteLockKey(input: {
   studioId: string
   environment: "LIVE" | "SANDBOX"
@@ -1433,6 +1450,248 @@ export async function createFutureMembershipBookingReservation(
   })
 }
 
+/**
+ * Convert one still-live, unpaid future membership reservation into a normal
+ * current-credit debit. The zero-value reservation row is retained with a new
+ * reason so the audit trail remains intact while renewal settlement and
+ * renewal-failure cleanup stop treating it as a future reservation.
+ *
+ * Call this inside a database transaction. Every safety condition is re-read
+ * after locking the booking so a concurrent renewal, cancellation or other
+ * repair cannot cause a double debit.
+ */
+export async function reallocateFutureMembershipReservationToCurrentCredit(
+  tx: MembershipBookingTx,
+  input: {
+    reservationLedgerId: string
+    studioId: string
+    now?: Date
+  }
+): Promise<FutureMembershipCurrentReallocationResult> {
+  const now = input.now || new Date()
+  const initialReservation = await tx.clientCreditLedger.findFirst({
+    where: {
+      id: input.reservationLedgerId,
+      studioId: input.studioId,
+    },
+    select: {
+      reason: true,
+      bookingId: true,
+    },
+  })
+  if (!initialReservation) {
+    throw new Error("Future membership reservation ledger was not found")
+  }
+  if (initialReservation.reason === FUTURE_MEMBERSHIP_CURRENT_REALLOCATION_REASON) {
+    return {
+      kind: "ALREADY_REALLOCATED",
+      bookingId: initialReservation.bookingId,
+    }
+  }
+  if (
+    initialReservation.reason !== "membership_future_booking" ||
+    !initialReservation.bookingId
+  ) {
+    throw new Error("Ledger is not an active future membership reservation")
+  }
+
+  await tx.$queryRaw(
+    Prisma.sql`SELECT id FROM "Booking" WHERE id = ${initialReservation.bookingId} FOR UPDATE`
+  )
+
+  const reservation = await tx.clientCreditLedger.findFirst({
+    where: {
+      id: input.reservationLedgerId,
+      studioId: input.studioId,
+    },
+    select: {
+      id: true,
+      delta: true,
+      balanceAfter: true,
+      reason: true,
+      metadata: true,
+      studioId: true,
+      clientId: true,
+      locationId: true,
+      bookingId: true,
+      clientBookingPlanId: true,
+      studio: {
+        select: {
+          id: true,
+          locationScopedCreditsEnabled: true,
+        },
+      },
+      clientBookingPlan: {
+        select: {
+          id: true,
+          kind: true,
+          status: true,
+          nextChargeAt: true,
+        },
+      },
+      booking: {
+        select: {
+          id: true,
+          studioId: true,
+          clientId: true,
+          status: true,
+          paymentId: true,
+          classSession: {
+            select: {
+              locationId: true,
+              startTime: true,
+            },
+          },
+          creditLedger: {
+            where: { delta: { lt: 0 } },
+            select: { id: true },
+          },
+        },
+      },
+    },
+  })
+  if (reservation?.reason === FUTURE_MEMBERSHIP_CURRENT_REALLOCATION_REASON) {
+    return {
+      kind: "ALREADY_REALLOCATED",
+      bookingId: reservation.bookingId,
+    }
+  }
+  if (
+    !reservation ||
+    reservation.reason !== "membership_future_booking" ||
+    reservation.delta !== 0 ||
+    reservation.balanceAfter <= 0 ||
+    !reservation.booking ||
+    !reservation.bookingId ||
+    !reservation.clientBookingPlan ||
+    !reservation.clientBookingPlanId
+  ) {
+    throw new Error("Future membership reservation is not safe to reallocate")
+  }
+
+  const booking = reservation.booking
+  const plan = reservation.clientBookingPlan
+  const metadata =
+    reservation.metadata &&
+    typeof reservation.metadata === "object" &&
+    !Array.isArray(reservation.metadata)
+      ? reservation.metadata
+      : null
+  const intervalStart =
+    metadata && typeof metadata.intervalStart === "string"
+      ? new Date(metadata.intervalStart)
+      : null
+  const intervalEnd =
+    metadata && typeof metadata.intervalEnd === "string"
+      ? new Date(metadata.intervalEnd)
+      : null
+  const validReservationInterval = Boolean(
+    intervalStart &&
+      intervalEnd &&
+      Number.isFinite(intervalStart.getTime()) &&
+      Number.isFinite(intervalEnd.getTime()) &&
+      booking.classSession.startTime >= intervalStart &&
+      booking.classSession.startTime < intervalEnd
+  )
+  if (
+    booking.studioId !== reservation.studioId ||
+    booking.clientId !== reservation.clientId ||
+    !["PENDING", "CONFIRMED"].includes(booking.status) ||
+    booking.paymentId !== null ||
+    booking.classSession.startTime <= now ||
+    booking.classSession.locationId !== (reservation.locationId || null) ||
+    booking.creditLedger.length > 0 ||
+    plan.kind !== "MEMBERSHIP" ||
+    plan.status !== "active" ||
+    !plan.nextChargeAt ||
+    plan.nextChargeAt <= now ||
+    booking.classSession.startTime < plan.nextChargeAt ||
+    !validReservationInterval
+  ) {
+    throw new Error("Future membership reservation changed or is no longer safe to reallocate")
+  }
+
+  const currentCredits = await getClientCreditBalance(tx, {
+    studio: reservation.studio,
+    studioId: reservation.studioId,
+    clientId: reservation.clientId,
+    locationId: reservation.locationId,
+  })
+  if (currentCredits <= 0) {
+    throw new Error("No usable current credit remains for this reservation")
+  }
+  if (currentCredits === 1) {
+    const autoRenewPack = await findAutoRenewPackPlanForCreditBalance(tx, {
+      studio: reservation.studio,
+      studioId: reservation.studioId,
+      clientId: reservation.clientId,
+      locationId: reservation.locationId,
+    })
+    if (autoRenewPack) {
+      throw new Error(
+        "Current credit would trigger an automatic pack renewal and requires manual review"
+      )
+    }
+  }
+
+  const debit = await decrementClientCredits(tx, {
+    studio: reservation.studio,
+    studioId: reservation.studioId,
+    clientId: reservation.clientId,
+    locationId: reservation.locationId,
+    debits: [
+      {
+        ledger: {
+          reason: "booking",
+          source: FUTURE_MEMBERSHIP_CURRENT_REALLOCATION_SOURCE,
+          bookingId: booking.id,
+          metadata: {
+            reallocatedFromFutureReservationLedgerId: reservation.id,
+            originalFutureMembershipPlanId: plan.id,
+          },
+        },
+      },
+    ],
+  })
+  if (!debit.ok) {
+    throw new Error("Unable to debit the customer's current credit")
+  }
+
+  const originalMetadata = (metadata ? { ...metadata } : {}) as Record<
+    string,
+    Prisma.JsonValue
+  >
+  const updated = await tx.clientCreditLedger.updateMany({
+    where: {
+      id: reservation.id,
+      studioId: reservation.studioId,
+      clientId: reservation.clientId,
+      bookingId: booking.id,
+      clientBookingPlanId: plan.id,
+      delta: 0,
+      reason: "membership_future_booking",
+    },
+    data: {
+      reason: FUTURE_MEMBERSHIP_CURRENT_REALLOCATION_REASON,
+      metadata: {
+        ...originalMetadata,
+        originalReason: "membership_future_booking",
+        reallocatedToCurrentCreditAt: now.toISOString(),
+        reallocationSource: FUTURE_MEMBERSHIP_CURRENT_REALLOCATION_SOURCE,
+      } as Prisma.InputJsonObject,
+    },
+  })
+  if (updated.count !== 1) {
+    throw new Error("Future membership reservation changed before reallocation completed")
+  }
+
+  return {
+    kind: "REALLOCATED",
+    bookingId: booking.id,
+    balanceAfter: debit.balanceAfter,
+  }
+}
+
 async function settleFutureMembershipReservations(
   tx: MembershipBookingTx,
   input: {
@@ -1451,7 +1710,24 @@ async function settleFutureMembershipReservations(
   const activeBookings = await tx.booking.findMany({
     where: {
       id: { in: input.lockedBookingIds },
+      studioId: input.studioId,
+      clientId: input.clientId,
       status: { not: "CANCELLED" },
+      classSession: {
+        startTime: {
+          gte: input.intervalStart,
+          lt: input.intervalEnd,
+        },
+      },
+      creditLedger: {
+        some: {
+          studioId: input.studioId,
+          clientId: input.clientId,
+          clientBookingPlanId: input.planId,
+          reason: "membership_future_booking",
+          delta: 0,
+        },
+      },
     },
     select: { id: true },
   })

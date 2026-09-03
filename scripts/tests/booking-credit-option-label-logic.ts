@@ -47,6 +47,11 @@ const pageCreditProps = pageSources.map(([label, source]) => {
     /const canUseAnyMembershipCredit\s*=\s*allSelectedCreditSlotsRequirePayment\s*&&\s*!futureMembershipCreditSelection\.requiresSeparateBooking\s*&&\s*\(selectedLocationCredits > 0 \|\| Boolean\(selectedFutureMembershipPlan\)\)/,
     `${label} should only advertise selected-location credits or one safe future membership period`,
   )
+  assert.match(
+    source,
+    /currentCredits: number[\s\S]*if \(input\.currentCredits > 0\)[\s\S]*currentCredits: selectedLocationCredits/,
+    `${label} should only offer a future membership credit after current credits are exhausted`,
+  )
 
   const priceFunction = functionBody(
     source,
