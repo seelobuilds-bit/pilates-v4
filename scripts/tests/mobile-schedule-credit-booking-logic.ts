@@ -41,6 +41,10 @@ function run() {
     scheduleRoute,
     /futureMembershipPlanId:[\s\S]*futureMembershipCredit\?\.planId \|\| null/,
   )
+  assert.match(
+    scheduleRoute,
+    /shouldUseFutureMembershipCredit\s*=\s*params\.clientCredits <= 0 && params\.futureMembershipCreditAvailable/,
+  )
 
   const scheduleBookRoute = read("src/app/api/mobile/schedule/book/route.ts")
   assert.match(scheduleBookRoute, /tryBookPaidClassWithSavedCard/)
@@ -63,6 +67,14 @@ function run() {
   assert.match(
     scheduleBookRoute,
     /futureMembershipReservation\.planId !== futureMembershipPlanId[\s\S]*throw new Error\(MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR\)/,
+  )
+  assert.match(
+    scheduleBookRoute,
+    /futureMembershipPlanId && availableCredits > 0[\s\S]*MOBILE_CURRENT_CREDIT_FIRST_ERROR/,
+  )
+  assert.match(
+    scheduleBookRoute,
+    /const currentCredits = await getClientCreditBalance[\s\S]*futureMembershipPlanId && currentCredits > 0[\s\S]*MOBILE_CURRENT_CREDIT_FIRST_ERROR[\s\S]*futureMembershipPlanId && currentCredits <= 0[\s\S]*resolveFutureMembershipBookingReservation/,
   )
   assert.match(
     scheduleBookRoute,
@@ -96,6 +108,10 @@ function run() {
   assert.match(
     scheduleDetailRoute,
     /futureMembershipPlanId:[\s\S]*futureMembershipCredit\?\.planId \|\| null/,
+  )
+  assert.match(
+    scheduleDetailRoute,
+    /shouldUseFutureMembershipCredit\s*=\s*params\.clientCredits <= 0 && params\.futureMembershipCreditAvailable/,
   )
 
   const scheduleListScreen = read("mobile/app/(app)/schedule.tsx")

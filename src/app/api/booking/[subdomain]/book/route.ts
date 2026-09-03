@@ -90,6 +90,7 @@ const BOOKING_RULE_ERRORS = new Set([
   "This membership is no longer available for future bookings",
   "This class is outside the reserved membership period",
   "The selected next membership credit is no longer available. No other credits were used.",
+  "Current credits are available and must be used before next membership credits. Refresh and try again.",
   "Classes from different membership periods must be booked separately",
   "Free and paid classes must be booked separately when using credits",
 ])
@@ -311,46 +312,58 @@ export async function POST(
 
       let futureMembershipReservation: Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>> = null
       if (shouldFundWithCredit) {
-        // A class after the current membership interval belongs to the next
-        // interval even when the client also has goodwill/manual credits.
-        // Reserve the future membership entitlement first so those manually
-        // granted credits remain available for their intended use.
-        const futureReservations: Array<
-          Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>>
-        > = []
-        for (const session of orderedClassSessions) {
-          futureReservations.push(
-            await resolveFutureMembershipBookingReservation(tx, {
-              studio,
-              studioId: studio.id,
-              clientId: decoded.clientId,
-              locationId: session.location.id,
-              classStartTime: session.startTime,
-            })
+        // Current credits are always spent first, regardless of the class date.
+        // A future membership entitlement is only reserved when the usable
+        // current balance at this location has reached zero.
+        const creditBalance = await getClientCreditBalance(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: decoded.clientId,
+          locationId: classSession.location.id,
+        })
+        if (requestedFutureMembershipPlanId && creditBalance > 0) {
+          throw new Error(
+            "Current credits are available and must be used before next membership credits. Refresh and try again."
           )
         }
-        const resolvedFutureReservations = futureReservations.filter(
-          (reservation): reservation is NonNullable<typeof reservation> => Boolean(reservation)
-        )
-        if (resolvedFutureReservations.length > 0) {
-          if (resolvedFutureReservations.length !== orderedClassSessions.length) {
-            throw new Error(
-              "Classes from different membership periods must be booked separately"
+        if (creditBalance === 0) {
+          const futureReservations: Array<
+            Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>>
+          > = []
+          for (const session of orderedClassSessions) {
+            futureReservations.push(
+              await resolveFutureMembershipBookingReservation(tx, {
+                studio,
+                studioId: studio.id,
+                clientId: decoded.clientId,
+                locationId: session.location.id,
+                classStartTime: session.startTime,
+              })
             )
           }
-          const firstReservation = resolvedFutureReservations[0]
-          const sameFutureInterval = resolvedFutureReservations.every(
-            (reservation) =>
-              reservation.planId === firstReservation.planId &&
-              reservation.intervalStart.getTime() === firstReservation.intervalStart.getTime() &&
-              reservation.intervalEnd.getTime() === firstReservation.intervalEnd.getTime()
+          const resolvedFutureReservations = futureReservations.filter(
+            (reservation): reservation is NonNullable<typeof reservation> => Boolean(reservation)
           )
-          if (!sameFutureInterval) {
-            throw new Error(
-              "Classes from different membership periods must be booked separately"
+          if (resolvedFutureReservations.length > 0) {
+            if (resolvedFutureReservations.length !== orderedClassSessions.length) {
+              throw new Error(
+                "Classes from different membership periods must be booked separately"
+              )
+            }
+            const firstReservation = resolvedFutureReservations[0]
+            const sameFutureInterval = resolvedFutureReservations.every(
+              (reservation) =>
+                reservation.planId === firstReservation.planId &&
+                reservation.intervalStart.getTime() === firstReservation.intervalStart.getTime() &&
+                reservation.intervalEnd.getTime() === firstReservation.intervalEnd.getTime()
             )
+            if (!sameFutureInterval) {
+              throw new Error(
+                "Classes from different membership periods must be booked separately"
+              )
+            }
+            futureMembershipReservation = firstReservation
           }
-          futureMembershipReservation = firstReservation
         }
         if (
           requestedFutureMembershipPlanId &&
@@ -360,12 +373,6 @@ export async function POST(
             "The selected next membership credit is no longer available. No other credits were used."
           )
         }
-        const creditBalance = await getClientCreditBalance(tx, {
-          studio,
-          studioId: studio.id,
-          clientId: decoded.clientId,
-          locationId: classSession.location.id,
-        })
         if (futureMembershipReservation) {
           if (futureMembershipReservation.remainingFutureCredits < totalBookedSeats) {
             throw new Error("No future membership credits available")

@@ -31,6 +31,7 @@
     "test:credits:repair-legacy-debit-lineage": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/legacy-credit-debit-lineage-repair-logic.ts",
     "credits:repair-legacy-debit-lineage:dry": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/repair-legacy-credit-debit-lineage.ts --target=staging --studios=riverflow",
     "credits:repair-legacy-debit-lineage:apply": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/repair-legacy-credit-debit-lineage.ts --target=staging --studios=riverflow --apply",
+    "credits:reallocate-future-membership": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/reallocate-premature-future-membership-reservations.ts",
     "test:stripe:subscription-invoice": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-subscription-invoice-logic.ts",
     "test:payments:provider-contract": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/payment-provider-contract-logic.ts",
     "test:payments:capability-parity": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/payment-provider-capability-parity-logic.ts",
