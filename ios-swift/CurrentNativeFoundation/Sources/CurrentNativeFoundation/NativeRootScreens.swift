@@ -139,6 +139,14 @@ private enum ClientBookingsSection: String, CaseIterable {
         case .memberships: "My memberships"
         }
     }
+
+    var systemImage: String {
+        switch self {
+        case .bookClass: "calendar.badge.plus"
+        case .myClasses: "checkmark.circle"
+        case .memberships: "creditcard"
+        }
+    }
 }
 
 struct ClientBookingsRootScreen: View {
@@ -157,7 +165,7 @@ struct ClientBookingsRootScreen: View {
     let onPlanAction: ((NativeBookingCard) -> Void)?
     let onReloadPlans: (() -> Void)?
 
-    @State private var selectedSection: ClientBookingsSection = .bookClass
+    @State private var navigationPath: [ClientBookingsSection] = []
     @State private var bookingView: ClientBookingView = .flow
     @State private var selectedLocationID: String?
 
@@ -194,8 +202,8 @@ struct ClientBookingsRootScreen: View {
         return snapshot.availableOffers.filter { $0.locationId == effectiveLocationID }
     }
 
-    private var heroTitle: String {
-        switch selectedSection {
+    private func heroTitle(for section: ClientBookingsSection) -> String {
+        switch section {
         case .bookClass:
             return "\(snapshot.totalCredits) credit\(snapshot.totalCredits == 1 ? "" : "s") available"
         case .myClasses:
@@ -207,8 +215,8 @@ struct ClientBookingsRootScreen: View {
         }
     }
 
-    private var heroSummary: String {
-        switch selectedSection {
+    private func heroSummary(for section: ClientBookingsSection) -> String {
+        switch section {
         case .bookClass:
             return snapshot.creditSummary
         case .myClasses:
@@ -221,8 +229,8 @@ struct ClientBookingsRootScreen: View {
         }
     }
 
-    private var heroDetail: String? {
-        switch selectedSection {
+    private func heroDetail(for section: ClientBookingsSection) -> String? {
+        switch section {
         case .bookClass:
             return "Choose a location, then book with a credit or select another option."
         case .myClasses:
@@ -233,30 +241,26 @@ struct ClientBookingsRootScreen: View {
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 20) {
-                NativeHeroCard(
-                    eyebrow: "Bookings",
-                    title: heroTitle,
-                    summary: heroSummary,
-                    theme: theme,
-                    typography: typography,
-                    trailingDetail: heroDetail
-                )
+        NavigationStack(path: $navigationPath) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    NativeHeroCard(
+                        eyebrow: "Bookings",
+                        title: "\(snapshot.totalCredits) credit\(snapshot.totalCredits == 1 ? "" : "s") available",
+                        summary: snapshot.creditSummary,
+                        theme: theme,
+                        typography: typography,
+                        trailingDetail: nil
+                    )
 
-                sectionSwitcher
-
-                switch selectedSection {
-                case .bookClass:
-                    bookClassContent
-                case .myClasses:
-                    myClassesContent
-                case .memberships:
-                    membershipsContent
+                    bookingMenu
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 28)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 28)
+            .navigationDestination(for: ClientBookingsSection.self) { section in
+                destination(for: section)
+            }
         }
 #if DEBUG
         .onAppear {
@@ -272,40 +276,77 @@ struct ClientBookingsRootScreen: View {
             if let requestedSection = environment["CURRENT_SCREENSHOT_BOOKINGS_SECTION"],
                let section = ClientBookingsSection(rawValue: requestedSection)
             {
-                selectedSection = section
+                navigationPath = [section]
             }
         }
 #endif
     }
 
-    private var sectionSwitcher: some View {
-        HStack(spacing: 6) {
+    private var bookingMenu: some View {
+        VStack(spacing: 12) {
             ForEach(ClientBookingsSection.allCases, id: \.self) { section in
-                let selected = selectedSection == section
-                Button {
-                    selectedSection = section
-                } label: {
-                    Text(section.label)
-                        .font(.system(size: 12, weight: .semibold))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.82)
-                        .foregroundStyle(selected ? Color.white : Color(studioHex: theme.textPrimaryHex))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.horizontal, 4)
-                        .background(selected
-                            ? Color(studioHex: theme.primaryColorHex)
-                            : Color(studioHex: theme.surfaceColorHex))
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                NavigationLink(value: section) {
+                    HStack(spacing: 14) {
+                        Image(systemName: section.systemImage)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                            .frame(width: 42, height: 42)
+                            .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                        Text(section.label)
+                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+                        Spacer(minLength: 12)
+
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .background(Color(studioHex: theme.surfaceColorHex))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(Color(studioHex: theme.textPrimaryHex).opacity(0.08), lineWidth: 1)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(section.label)
-                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(4)
-        .background(Color(studioHex: theme.textPrimaryHex).opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+    }
+
+    private func destination(for section: ClientBookingsSection) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: section.label,
+                    title: heroTitle(for: section),
+                    summary: heroSummary(for: section),
+                    theme: theme,
+                    typography: typography,
+                    trailingDetail: heroDetail(for: section)
+                )
+
+                switch section {
+                case .bookClass:
+                    bookClassContent
+                case .myClasses:
+                    myClassesContent
+                case .memberships:
+                    membershipsContent
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+        }
+        .navigationTitle(section.label)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
     }
 
     @ViewBuilder
