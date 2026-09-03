@@ -704,7 +704,11 @@ function resolveFutureMembershipCreditSelection(input: {
   slots: TimeSlot[]
   locationId?: string | null
   seatCount: number
+  currentCredits: number
 }) {
+  if (input.currentCredits > 0) {
+    return { plan: null, candidate: null, requiresSeparateBooking: false }
+  }
   const matches = input.slots.map((slot) =>
     resolveFutureMembershipCreditPlan(input.client, slot, input.locationId)
   )
@@ -922,6 +926,7 @@ export default function BookingPage() {
     slots: selectedCreditSlots,
     locationId: selectedCreditLocationId,
     seatCount: selectedCreditSeatCount,
+    currentCredits: selectedLocationCredits,
   })
   const selectedFutureMembershipPlan = futureMembershipCreditSelection.plan
   const allSelectedCreditSlotsRequirePayment =

@@ -6,31 +6,33 @@ function read(relativePath: string) {
   return readFileSync(join(process.cwd(), relativePath), "utf8")
 }
 
-function assertResolutionPrecedesBalance(
+function assertBalancePrecedesResolution(
   source: string,
   startAt: number,
   balanceMarker: string,
   label: string,
+  zeroBalanceMarker: string,
   resolutionMarker = "futureMembershipReservation = await resolveFutureMembershipBookingReservation"
 ) {
-  const futureResolution = source.indexOf(
-    resolutionMarker,
-    startAt
-  )
-  const currentBalance = source.indexOf(balanceMarker, futureResolution)
+  const currentBalance = source.indexOf(balanceMarker, startAt)
+  const zeroBalanceGuard = source.indexOf(zeroBalanceMarker, currentBalance)
+  const futureResolution = source.indexOf(resolutionMarker, zeroBalanceGuard)
   assert.ok(
-    futureResolution >= startAt && currentBalance > futureResolution,
-    `${label} must resolve a future membership before considering current manual credits`
+    currentBalance >= startAt &&
+      zeroBalanceGuard > currentBalance &&
+      futureResolution > zeroBalanceGuard,
+    `${label} must check current credits first and only resolve a future membership at zero`
   )
-  return currentBalance
+  return { currentBalance, futureResolution }
 }
 
 const webRoute = read("src/app/api/booking/[subdomain]/book/route.ts")
-assertResolutionPrecedesBalance(
+assertBalancePrecedesResolution(
   webRoute,
   webRoute.indexOf("let futureMembershipReservation"),
   "const creditBalance = await getClientCreditBalance",
   "web booking",
+  "if (creditBalance === 0)",
   "await resolveFutureMembershipBookingReservation"
 )
 assert.match(
@@ -41,7 +43,7 @@ assert.match(
 assert.match(
   webRoute,
   /if \(shouldFundWithCredit && !futureMembershipReservation\)/,
-  "a future reservation must not consume or auto-renew a current manual-credit pack"
+  "a future reservation must not consume or auto-renew a current-credit pack"
 )
 assert.match(
   webRoute,
@@ -55,8 +57,8 @@ assert.match(
 )
 assert.match(
   webRoute,
-  /requestedFutureMembershipPlanId[\s\S]*futureMembershipReservation\?\.planId !== requestedFutureMembershipPlanId[\s\S]*No other credits were used/,
-  "an explicitly selected future membership must fail closed instead of consuming goodwill credits"
+  /requestedFutureMembershipPlanId && creditBalance > 0[\s\S]*Current credits are available and must be used before next membership credits/,
+  "a stale future-membership selection must fail closed while a current credit remains"
 )
 assert.match(
   webRoute,
@@ -71,6 +73,35 @@ assert.match(
   paymentIntentRoute,
   /futureMembershipPlanId[\s\S]*Next membership credits cannot be combined with card payment/,
   "partial future-credit plus card checkout must fail before a PaymentIntent is created"
+)
+
+const reallocationScript = read(
+  "scripts/reallocate-premature-future-membership-reservations.ts"
+)
+assert.match(
+  reallocationScript,
+  /--target=staging or --target=production/,
+  "the historical correction must require an explicit database target"
+)
+assert.match(
+  reallocationScript,
+  /--studios=<comma-separated allowlist>/,
+  "the historical correction must require an explicit studio allowlist"
+)
+assert.match(
+  reallocationScript,
+  /Refusing to apply without --expected-count[\s\S]*Refusing to apply without --expected-snapshot/,
+  "the historical correction must require exact dry-run confirmations before applying"
+)
+assert.match(
+  reallocationScript,
+  /balanceAfter: \{ gt: 0 \}[\s\S]*reason: "membership_future_booking"[\s\S]*status: \{ in: \["PENDING", "CONFIRMED"\] \}[\s\S]*classSession: \{ startTime: \{ gt: now \} \}[\s\S]*creditLedger: \{ none: \{ delta: \{ lt: 0 \} \} \}/,
+  "the historical correction must only discover active upcoming reservations that have not already spent a credit"
+)
+assert.match(
+  reallocationScript,
+  /blocked\.length > 0[\s\S]*require manual review/,
+  "the historical correction must fail closed when any discovered reservation is ambiguous"
 )
 
 const bookingPlans = read("src/lib/client-booking-plans.ts")
@@ -133,6 +164,16 @@ assert.match(
   bookingPlans,
   /reservedCredits \+ bookingIds\.length > input\.reservation\.creditsPerInterval[\s\S]*clientCreditLedger\.createMany/,
   "future membership batches must reserve all selected classes atomically with one capacity check"
+)
+assert.match(
+  bookingPlans,
+  /reallocateFutureMembershipReservationToCurrentCredit[\s\S]*balanceAfter <= 0[\s\S]*booking\.creditLedger\.length > 0[\s\S]*currentCredits <= 0[\s\S]*decrementClientCredits[\s\S]*FUTURE_MEMBERSHIP_CURRENT_REALLOCATION_REASON/,
+  "existing wrong-rule reservations must only be reallocated after locked safety checks and one current-credit debit"
+)
+assert.match(
+  bookingPlans,
+  /settleFutureMembershipReservations[\s\S]*creditLedger: \{[\s\S]*reason: "membership_future_booking"[\s\S]*delta: 0/,
+  "renewal settlement must ignore reservations already reallocated to current credits"
 )
 assert.match(
   bookingPlans,
@@ -203,6 +244,11 @@ for (const pagePath of [
   )
   assert.match(
     page,
+    /currentCredits: number[\s\S]*if \(input\.currentCredits > 0\) \{[\s\S]*plan: null,[\s\S]*currentCredits: selectedLocationCredits/,
+    `${pagePath} must suppress future membership credits until current credits reach zero`
+  )
+  assert.match(
+    page,
     /effectiveUseCredit[\s\S]*futureMembershipPlanId:[\s\S]*selectedFutureMembershipPlan\?\.id/,
     `${pagePath} must submit the exact future plan and block partial future-credit card checkout`
   )
@@ -218,33 +264,44 @@ assert.match(
 const mobileSessionRoute = read("src/app/api/mobile/schedule/[sessionId]/route.ts")
 assert.match(
   mobileSessionRoute,
-  /const futureMembershipCredit\s*=\s*await resolveFutureMembershipBookingReservation\(db,/,
-  "mobile session details must check the future period even when goodwill credits remain"
+  /futureMembershipCredit[\s\S]*resolveFutureMembershipBookingReservation\(db,/,
+  "mobile session details must calculate future eligibility for zero-credit clients"
+)
+assert.match(
+  mobileSessionRoute,
+  /shouldUseFutureMembershipCredit\s*=\s*params\.clientCredits <= 0 && params\.futureMembershipCreditAvailable[\s\S]*canBook && isPaidClass && shouldUseFutureMembershipCredit/,
+  "mobile session details must never select a future plan while current credits remain"
 )
 
 const mobileRoute = read("src/app/api/mobile/schedule/book/route.ts")
 assert.doesNotMatch(
   mobileRoute,
   /body\?\.useCredit === true && availableCredits <= 0/,
-  "mobile preview must consider the future membership even when goodwill credits exist"
+  "mobile preview must preserve explicit credit selection semantics"
 )
 
 const mobileNewBookingStart = mobileRoute.indexOf(
   "const bookingDecision = await db.$transaction"
 )
-const currentBalance = assertResolutionPrecedesBalance(
+const { currentBalance, futureResolution } = assertBalancePrecedesResolution(
   mobileRoute,
   mobileNewBookingStart,
   "const currentCredits = await getClientCreditBalance",
-  "mobile new booking"
+  "mobile new booking",
+  "if (futureMembershipPlanId && currentCredits <= 0)"
 )
 const nextNoCredit = mobileRoute.indexOf(
   "if (!futureMembershipReservation && currentCredits <= 0)",
   currentBalance
 )
 assert.ok(
-  nextNoCredit > currentBalance,
-  "mobile booking may reject current balance only after the future reservation check"
+  nextNoCredit > futureResolution,
+  "mobile booking may reject a zero balance only after checking an explicitly selected future reservation"
+)
+assert.match(
+  mobileRoute.slice(currentBalance, futureResolution),
+  /futureMembershipPlanId && currentCredits > 0[\s\S]*MOBILE_CURRENT_CREDIT_FIRST_ERROR/,
+  "mobile booking must reject a stale future selection while current credits remain"
 )
 
 assert.doesNotMatch(
@@ -303,4 +360,4 @@ assert.match(
   "a concurrent active booking must return the duplicate decision before a fresh row is created"
 )
 
-console.log("Future membership credit priority logic passed")
+console.log("Current-first membership credit priority logic passed")

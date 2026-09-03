@@ -188,7 +188,9 @@ function resolveClientBookingAction(params: {
   const remainingSpots = Math.max(params.capacity - params.bookedCount, 0)
   const isFreeClass = params.classPrice <= 0
   const isPaidClass = params.classPrice > 0
-  const hasCredits = params.clientCredits > 0 || params.futureMembershipCreditAvailable
+  const shouldUseFutureMembershipCredit =
+    params.clientCredits <= 0 && params.futureMembershipCreditAvailable
+  const hasCredits = params.clientCredits > 0 || shouldUseFutureMembershipCredit
   const canBook = classStartsInFuture && remainingSpots > 0 && !hasActiveBooking && (isFreeClass || hasCredits)
   const canCheckoutOnWeb = classStartsInFuture && isPaidClass && remainingSpots > 0 && !hasActiveBooking && !hasCredits
 
@@ -196,7 +198,7 @@ function resolveClientBookingAction(params: {
     availableCredits: params.clientCredits,
     futureMembershipCreditAvailable: params.futureMembershipCreditAvailable,
     futureMembershipPlanId:
-      canBook && isPaidClass && params.futureMembershipCreditAvailable
+      canBook && isPaidClass && shouldUseFutureMembershipCredit
         ? params.futureMembershipPlanId
         : null,
     canBook,
@@ -212,7 +214,7 @@ function resolveClientBookingAction(params: {
             : null,
     bookingActionDescription:
       canBook && isPaidClass
-        ? params.futureMembershipCreditAvailable
+        ? shouldUseFutureMembershipCredit
           ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
           : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
