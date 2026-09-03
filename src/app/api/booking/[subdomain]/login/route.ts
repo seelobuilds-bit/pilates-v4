@@ -118,6 +118,7 @@ export async function POST(
     const client = await db.client.findFirst({
       where: {
         studioId: studio.id,
+        isActive: true,
         email: {
           equals: parsedEmail,
           mode: "insensitive"

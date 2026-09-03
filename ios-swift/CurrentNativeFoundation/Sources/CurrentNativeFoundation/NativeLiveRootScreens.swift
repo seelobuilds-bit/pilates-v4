@@ -2731,6 +2731,9 @@ struct LiveProfileScreen: View {
     let typography: StudioTypography
     let onSignOut: (() -> Void)?
     @State private var clientSheet: ClientProfileSheet?
+    @State private var showingDeleteConfirmation = false
+    @State private var isDeletingAccount = false
+    @State private var deletionErrorMessage: String?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -2782,6 +2785,42 @@ struct LiveProfileScreen: View {
                     .padding(.horizontal, 20)
                 }
 
+                if role == .client, context != nil {
+                    NativeSection(title: "Account deletion", theme: theme) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Permanently remove your sign-in and personal profile. Active renewals will be stopped. Booking, payment, refund, tax, fraud-prevention, and signed waiver records may be retained where legally required.")
+                                .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                            Button {
+                                showingDeleteConfirmation = true
+                            } label: {
+                                HStack(spacing: 10) {
+                                    if isDeletingAccount {
+                                        ProgressView()
+                                            .tint(.red)
+                                    }
+                                    Text(isDeletingAccount ? "Deleting account…" : "Delete account")
+                                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                                }
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 15)
+                                .background(Color.red.opacity(0.08))
+                                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                        .stroke(Color.red.opacity(0.28), lineWidth: 1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isDeletingAccount)
+                            .accessibilityIdentifier("profile.delete-account")
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+
                 if let onSignOut {
                     Button(action: onSignOut) {
                         Text("Sign out")
@@ -2810,6 +2849,46 @@ struct LiveProfileScreen: View {
                     )
                 }
             }
+        }
+        .alert("Delete account permanently?", isPresented: $showingDeleteConfirmation) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete account", role: .destructive) {
+                Task { await deleteAccount() }
+            }
+        } message: {
+            Text("This cannot be undone. Your sign-in and personal profile will be removed immediately, and active renewals will be stopped.")
+        }
+        .alert(
+            "Account deletion could not be completed",
+            isPresented: Binding(
+                get: { deletionErrorMessage != nil },
+                set: { if !$0 { deletionErrorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { deletionErrorMessage = nil }
+        } message: {
+            Text(deletionErrorMessage ?? "Please try again.")
+        }
+    }
+
+    @MainActor
+    private func deleteAccount() async {
+        guard let context, !isDeletingAccount else { return }
+        isDeletingAccount = true
+        defer { isDeletingAccount = false }
+
+        do {
+            let result = try await NativeFeatureClient().deleteAccount(
+                baseURL: context.baseURL,
+                bearerToken: context.token
+            )
+            guard result.success else {
+                throw NativeBootstrapClientError.message("Account deletion was not confirmed. Please try again.")
+            }
+            onSignOut?()
+        } catch {
+            deletionErrorMessage =
+                (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 
@@ -2888,18 +2967,15 @@ struct LiveProfileScreen: View {
 
     private var webSectionItems: [ProfileLinkItem]? {
         guard let appLinks else { return nil }
-        let accountDeletionUrl = appLinks.accountDeletionUrl ?? "\(appLinks.accountUrl)?source=mobile&intent=deletion-request"
         switch role {
         case .client:
             return [
                 .init(id: "web-account", label: "Account", value: "Open your account on web", url: appLinks.accountUrl),
-                .init(id: "web-account-deletion", label: "Account deletion request", value: "Open account settings", url: accountDeletionUrl),
             ]
         case .owner, .teacher:
             return [
                 .init(id: "web-booking", label: "Booking flow", value: "Open the public booking flow", url: appLinks.bookingUrl),
                 .init(id: "web-account", label: "Client account", value: "Open the account experience", url: appLinks.accountUrl),
-                .init(id: "web-account-deletion", label: "Account deletion request", value: "Open account settings", url: accountDeletionUrl),
             ]
         }
     }

@@ -34,7 +34,7 @@ export default function SupportPage() {
 
           <section>
             <h2 className="text-xl font-semibold tracking-tight text-stone-900">Privacy and account deletion</h2>
-            <p className="mt-3">Use the deletion link in the app&apos;s Profile area or follow our <Link href="/data-deletion" className="font-medium underline underline-offset-4">Account and Data Deletion instructions</Link>. Privacy questions can also be sent to support@thecurrent.app.</p>
+            <p className="mt-3">Delete your account directly from Profile &gt; Delete account in the app. The action completes in-app after confirmation and does not require support. Read our <Link href="/data-deletion" className="font-medium underline underline-offset-4">Account and Data Deletion instructions</Link> for details about legally retained records. Privacy questions can also be sent to support@thecurrent.app.</p>
           </section>
 
           <p className="border-t border-stone-200 pt-6 text-sm text-stone-500">

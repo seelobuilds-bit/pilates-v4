@@ -7,12 +7,19 @@ const bootstrap = readFileSync(join(root, "src/lib/studio-app-bootstrap.ts"), "u
 const mobileTypes = readFileSync(join(root, "mobile/src/types/mobile.ts"), "utf8")
 const mobileProfile = readFileSync(join(root, "mobile/app/(app)/profile.tsx"), "utf8")
 const webAccountPage = readFileSync(join(root, "src/app/(booking)/[subdomain]/account/page.tsx"), "utf8")
+const mobileAccountRoute = readFileSync(join(root, "src/app/api/mobile/account/route.ts"), "utf8")
+const webAccountRoute = readFileSync(join(root, "src/app/api/booking/[subdomain]/account/route.ts"), "utf8")
+const deletionService = readFileSync(join(root, "src/lib/client-account-deletion.ts"), "utf8")
 const swiftBootstrap = readFileSync(
   join(root, "ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/StudioAppBootstrap.swift"),
   "utf8",
 )
 const swiftProfile = readFileSync(
   join(root, "ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift"),
+  "utf8",
+)
+const swiftFeatureClient = readFileSync(
+  join(root, "ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeFeatureClient.swift"),
   "utf8",
 )
 const swiftTests = readFileSync(
@@ -32,11 +39,9 @@ assert.match(
   "React Native bootstrap link type should accept accountDeletionUrl",
 )
 
-assert.match(
-  mobileProfile,
-  /bootstrap\?\.links\?\.accountDeletionUrl/,
-  "React Native profile should prefer the server-provided account deletion URL",
-)
+assert.match(mobileProfile, /mobileApi\.deleteAccount\(token\)/, "React Native should delete the signed-in account directly")
+assert.match(mobileProfile, /Delete account permanently\?/, "React Native should confirm destructive deletion")
+assert.doesNotMatch(mobileProfile, /handleAccountDeletionRequest|openingDeletionRequest/, "React Native must not hand deletion off to email or a website")
 
 for (const field of ["supportEmail", "supportUrl", "privacyPolicyUrl", "termsUrl"]) {
   assert.match(
@@ -66,15 +71,18 @@ assert.match(
 
 assert.match(
   webAccountPage,
-  /Account deletion request[\s\S]*\/data-deletion/,
-  "web account page should expose a clear deletion request panel with the data deletion policy",
+  /fetch\(`\/api\/booking\/\$\{subdomain\}\/account`[\s\S]*method: "DELETE"/,
+  "web account page should delete the signed-in account directly",
 )
 
-assert.match(
-  webAccountPage,
-  /mailto:\$\{ACCOUNT_DELETION_SUPPORT_EMAIL\}/,
-  "web account page should provide a prefilled mailto deletion request handoff",
-)
+assert.doesNotMatch(webAccountPage, /ACCOUNT_DELETION_SUPPORT_EMAIL|accountDeletionMailto/, "web deletion must not require email support")
+assert.match(mobileAccountRoute, /deleteClientAccount/, "mobile deletion route should use the shared deletion service")
+assert.match(webAccountRoute, /deleteClientAccount/, "web deletion route should use the shared deletion service")
+assert.match(deletionService, /isActive: false/, "deletion should revoke account access")
+assert.match(deletionService, /password: null/, "deletion should remove the password credential")
+assert.match(deletionService, /marketingEmailOptIn: false[\s\S]*marketingSmsOptIn: false/, "deletion should withdraw marketing consent")
+assert.match(deletionService, /mobilePushDevice\.deleteMany/, "deletion should remove mobile push devices")
+assert.match(deletionService, /storedPaymentMandate\.updateMany[\s\S]*status: "REVOKED"/, "deletion should revoke stored-payment authority")
 
 assert.match(
   swiftBootstrap,
@@ -84,9 +92,11 @@ assert.match(
 
 assert.match(
   swiftProfile,
-  /web-account-deletion[\s\S]*Account deletion request/,
-  "Swift live profile should expose an explicit account deletion handoff",
+  /profile\.delete-account[\s\S]*Delete account permanently\?/,
+  "Swift live profile should expose direct account deletion with confirmation",
 )
+assert.doesNotMatch(swiftProfile, /web-account-deletion/, "Swift profile must not hand account deletion off to a website")
+assert.match(swiftFeatureClient, /\/api\/mobile\/account[\s\S]*method: "DELETE"/, "Swift client should call the direct mobile deletion endpoint")
 
 assert.match(
   swiftTests,

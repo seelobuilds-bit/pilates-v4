@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server"
 import { cookies } from "next/headers"
 import { verify, sign } from "jsonwebtoken"
+import { db } from "./db"
 
 // SECURITY: JWT_SECRET must be set in production
 const JWT_SECRET = process.env.JWT_SECRET
@@ -27,6 +28,19 @@ function decodeClientToken(token: string): ClientTokenPayload | null {
   }
 }
 
+async function requireActiveClient(payload: ClientTokenPayload | null) {
+  if (!payload) return null
+  const client = await db.client.findFirst({
+    where: {
+      id: payload.clientId,
+      studioId: payload.studioId,
+      isActive: true,
+    },
+    select: { id: true },
+  })
+  return client ? payload : null
+}
+
 /**
  * Verify client JWT token from cookies
  * Returns null if token is invalid or JWT_SECRET is not configured
@@ -40,7 +54,7 @@ export async function verifyClientToken(subdomain: string): Promise<ClientTokenP
       return null
     }
 
-    return decodeClientToken(token)
+    return await requireActiveClient(decodeClientToken(token))
   } catch (error) {
     console.error("Token verification failed:", error)
     return null
@@ -69,7 +83,7 @@ export async function verifyClientTokenFromRequest(
     // An explicit bearer token is the browser's chosen identity. Never fall
     // back to a cookie when that token is expired or invalid: doing so can
     // silently switch accounts in embedded/in-app browser flows.
-    return verifyClientTokenValue(bearerToken)
+    return await requireActiveClient(verifyClientTokenValue(bearerToken))
   }
 
   return verifyClientToken(subdomain)
