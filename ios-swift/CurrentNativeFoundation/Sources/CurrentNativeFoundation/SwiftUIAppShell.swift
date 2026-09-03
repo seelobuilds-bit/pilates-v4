@@ -1,4 +1,5 @@
 #if canImport(SwiftUI)
+import Foundation
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -6,6 +7,65 @@ import UIKit
 #if canImport(Combine)
 import Combine
 #endif
+
+@MainActor
+final class ClientTabStoreRegistry: ObservableObject {
+    let bookings: ClientBookingsStore?
+    let plans: ClientPlansStore?
+    let vault: ClientVaultStore?
+    let inbox: InboxStore?
+
+    private var didStartPrefetch = false
+
+    init(context: NativeAuthenticatedContext?) {
+        guard let context else {
+            bookings = nil
+            plans = nil
+            vault = nil
+            inbox = nil
+            return
+        }
+
+        bookings = ClientBookingsStore(baseURL: context.baseURL, token: context.token)
+        plans = ClientPlansStore(baseURL: context.baseURL, token: context.token)
+        vault = ClientVaultStore(baseURL: context.baseURL, token: context.token)
+        inbox = InboxStore(baseURL: context.baseURL, token: context.token)
+    }
+
+    func prefetch() {
+        guard !didStartPrefetch else { return }
+        didStartPrefetch = true
+
+        if let bookings {
+            Task {
+                if bookings.snapshot == nil, !bookings.isLoading {
+                    await bookings.load()
+                }
+            }
+        }
+        if let plans {
+            Task {
+                if plans.snapshot == nil, !plans.isLoading {
+                    await plans.load()
+                }
+            }
+        }
+        if let vault {
+            Task {
+                if vault.snapshot == nil, !vault.isLoading {
+                    await vault.load()
+                }
+            }
+        }
+        if let inbox {
+            Task {
+                if inbox.snapshot == nil, !inbox.isLoading {
+                    await inbox.load(title: "Inbox", summary: "Chat with your studio.")
+                }
+            }
+        }
+    }
+}
 
 public struct SwiftUIAppShell: View {
     private let role: AppRole
@@ -18,6 +78,7 @@ public struct SwiftUIAppShell: View {
     private let appLinks: AppLinks?
     private let onSignOut: (() -> Void)?
     @State private var selectedTab: RootTab
+    @StateObject private var clientStores: ClientTabStoreRegistry
 #if canImport(UIKit)
     @StateObject private var keyboardObserver = KeyboardObserver()
 #endif
@@ -59,6 +120,9 @@ public struct SwiftUIAppShell: View {
         self.appMetadata = appMetadata
         self.appLinks = appLinks
         self.onSignOut = onSignOut
+        _clientStores = StateObject(
+            wrappedValue: ClientTabStoreRegistry(context: role == .client ? context : nil)
+        )
         let tabs = RoleWorkspaceFactory.make(role: role, features: features).tabs
         _selectedTab = State(initialValue: initialTab.flatMap { tabs.contains($0) ? $0 : nil } ?? tabs.first ?? .workspace)
     }
@@ -75,6 +139,7 @@ public struct SwiftUIAppShell: View {
                     theme: theme,
                     typography: typography,
                     context: context,
+                    clientStores: clientStores,
                     features: features,
                     sessionUser: sessionUser,
                     appMetadata: appMetadata,
@@ -91,6 +156,9 @@ public struct SwiftUIAppShell: View {
         }
         .tint(Color(studioHex: theme.primaryColorHex))
         .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+        .onAppear {
+            clientStores.prefetch()
+        }
     }
 
     private var keyboardVisible: Bool {
@@ -113,6 +181,7 @@ public struct CurrentRootScreen: View {
     public let appMetadata: BrandingFoundation.AppMetadata?
     public let appLinks: AppLinks?
     public let onSignOut: (() -> Void)?
+    private let clientStores: ClientTabStoreRegistry?
 
     public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, appLinks: AppLinks? = nil, onSignOut: (() -> Void)?) {
         self.role = role
@@ -125,6 +194,21 @@ public struct CurrentRootScreen: View {
         self.appMetadata = appMetadata
         self.appLinks = appLinks
         self.onSignOut = onSignOut
+        self.clientStores = nil
+    }
+
+    init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, clientStores: ClientTabStoreRegistry, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, appLinks: AppLinks? = nil, onSignOut: (() -> Void)?) {
+        self.role = role
+        self.tab = tab
+        self.theme = theme
+        self.typography = typography
+        self.context = context
+        self.features = features
+        self.sessionUser = sessionUser
+        self.appMetadata = appMetadata
+        self.appLinks = appLinks
+        self.onSignOut = onSignOut
+        self.clientStores = clientStores
     }
 
     public var body: some View {
@@ -175,7 +259,13 @@ public struct CurrentRootScreen: View {
             LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, context: context, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.client, .bookings):
             if let context {
-                ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
+                ClientBookingsLiveScreen(
+                    context: context,
+                    theme: theme,
+                    typography: typography,
+                    store: clientStores?.bookings,
+                    plansStore: clientStores?.plans
+                )
             } else {
                 ClientBookingsRootScreen(
                     snapshot: NativePreviewDataFactory.clientBookings(),
@@ -196,13 +286,26 @@ public struct CurrentRootScreen: View {
             }
         case (.client, .vault):
             if let context {
-                ClientVaultLiveScreen(context: context, theme: theme, typography: typography)
+                ClientVaultLiveScreen(
+                    context: context,
+                    theme: theme,
+                    typography: typography,
+                    store: clientStores?.vault
+                )
             } else {
                 VaultRootScreen(snapshot: NativePreviewDataFactory.clientVault(), theme: theme, typography: typography, onOpenCourse: nil)
             }
         case (.client, .inbox):
             if let context {
-                InboxLiveScreen(context: context, role: .client, theme: theme, typography: typography, title: "Inbox", summary: "Chat with your studio.")
+                InboxLiveScreen(
+                    context: context,
+                    role: .client,
+                    theme: theme,
+                    typography: typography,
+                    title: "Inbox",
+                    summary: "Chat with your studio.",
+                    store: clientStores?.inbox
+                )
             } else {
                 InboxRootScreen(
                     snapshot: InboxSnapshot(
@@ -219,7 +322,12 @@ public struct CurrentRootScreen: View {
             }
         case (.client, .plans):
             if let context {
-                ClientPlansLiveScreen(context: context, theme: theme, typography: typography)
+                ClientPlansLiveScreen(
+                    context: context,
+                    theme: theme,
+                    typography: typography,
+                    store: clientStores?.plans
+                )
             } else {
                 PlansRootScreen(
                     snapshot: NativePreviewDataFactory.clientPlans(),

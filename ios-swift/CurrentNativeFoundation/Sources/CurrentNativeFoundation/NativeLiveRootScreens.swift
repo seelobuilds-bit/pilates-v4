@@ -1202,19 +1202,29 @@ struct InboxLiveScreen: View {
     @StateObject private var store: InboxStore
     @State private var selectedThread: NativeConversationPreview?
 
-    init(context: NativeAuthenticatedContext, role: AppRole, theme: StudioTheme, typography: StudioTypography, title: String, summary: String) {
+    init(
+        context: NativeAuthenticatedContext,
+        role: AppRole,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        title: String,
+        summary: String,
+        store: InboxStore? = nil
+    ) {
         self.context = context
         self.role = role
         self.theme = theme
         self.typography = typography
         self.title = title
         self.summary = summary
-        _store = StateObject(wrappedValue: InboxStore(baseURL: context.baseURL, token: context.token))
+        _store = StateObject(
+            wrappedValue: store ?? InboxStore(baseURL: context.baseURL, token: context.token)
+        )
     }
 
     var body: some View {
         NavigationStack {
-            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
                 await store.load(title: title, summary: summary)
             }) {
                 InboxThreadListScreen(
@@ -1234,7 +1244,11 @@ struct InboxLiveScreen: View {
                 }
             }
         }
-        .task { if store.snapshot == nil { await store.load(title: title, summary: summary) } }
+        .task {
+            if store.snapshot == nil, !store.isLoading {
+                await store.load(title: title, summary: summary)
+            }
+        }
     }
 }
 
@@ -1357,21 +1371,35 @@ struct ClientBookingsLiveScreen: View {
     @State private var providerCheckoutCreditOfferID: String?
 #endif
 
-    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+    init(
+        context: NativeAuthenticatedContext,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        store: ClientBookingsStore? = nil,
+        plansStore: ClientPlansStore? = nil
+    ) {
         self.context = context
         self.theme = theme
         self.typography = typography
-        _store = StateObject(wrappedValue: ClientBookingsStore(baseURL: context.baseURL, token: context.token))
-        _plansStore = StateObject(wrappedValue: ClientPlansStore(baseURL: context.baseURL, token: context.token))
+        _store = StateObject(
+            wrappedValue: store ?? ClientBookingsStore(baseURL: context.baseURL, token: context.token)
+        )
+        _plansStore = StateObject(
+            wrappedValue: plansStore ?? ClientPlansStore(baseURL: context.baseURL, token: context.token)
+        )
     }
 
     var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+        NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
             await store.load(availableDate: selectedDate)
         }) {
             VStack(spacing: 0) {
                 ClientBookingsRootScreen(
-                    snapshot: store.snapshot ?? NativePreviewDataFactory.clientBookings(),
+                    snapshot: store.snapshot ?? ClientBookingsSnapshot(
+                        creditSummary: "",
+                        upcoming: [],
+                        bookNext: []
+                    ),
                     plansSnapshot: plansStore.snapshot,
                     theme: theme,
                     typography: typography,
@@ -1555,8 +1583,16 @@ struct ClientBookingsLiveScreen: View {
             .ignoresSafeArea()
         }
 #endif
-        .task { if store.snapshot == nil { await store.load(availableDate: selectedDate) } }
-        .task { if plansStore.snapshot == nil { await plansStore.load() } }
+        .task {
+            if store.snapshot == nil, !store.isLoading {
+                await store.load(availableDate: selectedDate)
+            }
+        }
+        .task {
+            if plansStore.snapshot == nil, !plansStore.isLoading {
+                await plansStore.load()
+            }
+        }
     }
 
     @MainActor
@@ -1650,19 +1686,30 @@ struct ClientPlansLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: ClientPlansStore
 
-    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+    init(
+        context: NativeAuthenticatedContext,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        store: ClientPlansStore? = nil
+    ) {
         self.context = context
         self.theme = theme
         self.typography = typography
-        _store = StateObject(wrappedValue: ClientPlansStore(baseURL: context.baseURL, token: context.token))
+        _store = StateObject(
+            wrappedValue: store ?? ClientPlansStore(baseURL: context.baseURL, token: context.token)
+        )
     }
 
     var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+        NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
             await store.load()
         }) {
             PlansRootScreen(
-                snapshot: store.snapshot ?? NativePreviewDataFactory.clientPlans(),
+                snapshot: store.snapshot ?? PlansSnapshot(
+                    creditSummary: "",
+                    statusSummary: "",
+                    plans: []
+                ),
                 theme: theme,
                 typography: typography,
                 mutatingPlanId: store.mutatingPlanId,
@@ -1674,7 +1721,11 @@ struct ClientPlansLiveScreen: View {
                 }
             )
         }
-        .task { if store.snapshot == nil { await store.load() } }
+        .task {
+            if store.snapshot == nil, !store.isLoading {
+                await store.load()
+            }
+        }
     }
 }
 
@@ -1685,20 +1736,32 @@ struct ClientVaultLiveScreen: View {
     @StateObject private var store: ClientVaultStore
     @State private var selectedCourse: NativeLibraryCard?
 
-    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+    init(
+        context: NativeAuthenticatedContext,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        store: ClientVaultStore? = nil
+    ) {
         self.context = context
         self.theme = theme
         self.typography = typography
-        _store = StateObject(wrappedValue: ClientVaultStore(baseURL: context.baseURL, token: context.token))
+        _store = StateObject(
+            wrappedValue: store ?? ClientVaultStore(baseURL: context.baseURL, token: context.token)
+        )
     }
 
     var body: some View {
         NavigationStack {
-            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
                 await store.load()
             }) {
                 VaultRootScreen(
-                    snapshot: store.snapshot ?? NativePreviewDataFactory.clientVault(),
+                    snapshot: store.snapshot ?? VaultSnapshot(
+                        continueTitle: "",
+                        continueSubtitle: "",
+                        featured: [],
+                        library: []
+                    ),
                     theme: theme,
                     typography: typography,
                     onOpenCourse: { selectedCourse = $0 }
@@ -1713,7 +1776,11 @@ struct ClientVaultLiveScreen: View {
                 }
             }
         }
-        .task { if store.snapshot == nil { await store.load() } }
+        .task {
+            if store.snapshot == nil, !store.isLoading {
+                await store.load()
+            }
+        }
     }
 }
 
@@ -3332,6 +3399,68 @@ private struct NativeLoadableContainer<Content: View>: View {
                 .padding(.top, 12)
             }
         }
+    }
+}
+
+private struct NativeStableLoadableContainer<Content: View>: View {
+    let hasLoadedContent: Bool
+    let isLoading: Bool
+    let errorMessage: String?
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let retry: () async -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Group {
+            if hasLoadedContent {
+                NativeLoadableContainer(
+                    isLoading: false,
+                    errorMessage: errorMessage,
+                    theme: theme,
+                    typography: typography,
+                    retry: retry
+                ) {
+                    content
+                }
+            } else if let errorMessage, !errorMessage.isEmpty, !isLoading {
+                VStack(spacing: 14) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                    Text("We couldn't load this screen")
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+                    Text("Check your connection and try again.")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        .multilineTextAlignment(.center)
+
+                    Button("Try again") {
+                        Task { await retry() }
+                    }
+                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(studioHex: theme.primaryColorHex))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(28)
+            } else {
+                VStack(spacing: 14) {
+                    ProgressView()
+                        .tint(Color(studioHex: theme.primaryColorHex))
+                        .controlSize(.large)
+                    Text("Loading your information…")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(28)
+            }
+        }
+        .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
     }
 }
 
