@@ -16,7 +16,7 @@
         "marketingUrl": "https://www.thecurrent.app/reformed",
         "promotionalText": "Book sessions, follow your credits and manage your Reformed Pilates account securely.",
         "supportUrl": "https://www.thecurrent.app/support",
-        "whatsNew": "Booking classes is now clearer and easier. The schedule has an improved location selector, eligible credit bookings use a prominent Book with 1 credit action, and unavailable classes are labelled clearly instead of appearing bookable."
+        "whatsNew": "The Bookings tab now opens to a simple overview of your credits with three clear choices: Book a class, My Classes and My memberships. Each choice opens its own focused screen, making bookings and plans quicker to find and manage."
       },
       "releaseSettings": {
         "copyright": "2026 Reformed Pilates",
@@ -48,9 +48,9 @@
         "marketingUrl": "https://www.thecurrent.app/riverflow",
         "promotionalText": "Book sessions, follow your credits and manage your Riverflow account securely.",
         "supportUrl": "https://www.thecurrent.app/support",
-      "whatsNew": "You can now permanently delete your account directly from Profile after one confirmation. This update also improves booking reliability and account security."
+      "whatsNew": "The Bookings tab now opens to a simple credit overview with separate Book a class, My Classes and My memberships screens. You can also permanently delete your account directly from Profile after one confirmation."
       },
-      "reviewNotes": "Guideline 5.1.1(v) has been addressed in build 14. Sign in with the dedicated Apple review client supplied in App Review Information, then open Profile and scroll to Account deletion > Delete account. A single native confirmation explains that deletion is permanent and which legally required records may be retained. Confirming completes deletion inside the app without email, customer support, another account, another password, or a website. It immediately disables sign-in, removes the personal profile, withdraws marketing consent, removes push devices, revokes saved-payment authority, stops active renewals, and signs the user out. You may create a fresh client account from the sign-in screen if you wish to test the completed deletion without removing the main review account. No purchase is required to inspect the app."
+      "reviewNotes": "Guideline 5.1.1(v) has been addressed in build 15. Sign in with the dedicated Apple review client supplied in App Review Information, then open Profile and scroll to Account deletion > Delete account. A single native confirmation explains that deletion is permanent and which legally required records may be retained. Confirming completes deletion inside the app without email, customer support, another account, another password, or a website. It immediately disables sign-in, removes the personal profile, withdraws marketing consent, removes push devices, revokes saved-payment authority, stops active renewals, and signs the user out. You may create a fresh client account from the sign-in screen if you wish to test the completed deletion without removing the main review account. The Bookings tab now starts with a credit overview and separate Book a class, My Classes and My memberships destinations. No purchase is required to inspect the app."
     }
   }
 }
