@@ -7,15 +7,106 @@ import {
   resolveBookingCancellationRefund,
 } from "../../src/lib/booking-cancellation-summary"
 
-const noRefund = resolveBookingCancellationRefund({ payment: { status: "SUCCEEDED", refundedAmount: 0 } })
-assert.equal(noRefund.status, "NOT_REFUNDED")
-assert.equal(noRefund.label, "Not refunded")
+const returnedAt = new Date("2026-08-01T10:00:00Z")
+const restoredCreditLedger = [{ delta: 1, reason: "booking_cancellation_restore", createdAt: returnedAt }]
+const refundedPayment = { status: "REFUNDED", refundedAmount: 25, currency: "eur", refundedAt: returnedAt }
+const cancellationRefundCases = [
+  {
+    booking: { payment: { status: "SUCCEEDED", refundedAmount: 0 } },
+    expected: { status: "NOT_REFUNDED", label: "Not refunded", details: [], refundedAt: null },
+  },
+  {
+    booking: { creditLedger: restoredCreditLedger },
+    expected: {
+      status: "CREDIT_RESTORED",
+      label: "Credit returned",
+      details: ["1 class credit restored"],
+      refundedAt: returnedAt,
+    },
+  },
+  {
+    booking: { payment: refundedPayment },
+    expected: {
+      status: "CASH_REFUNDED",
+      label: "Money refunded",
+      details: ["Cash refunded: EUR 25.00"],
+      refundedAt: returnedAt,
+    },
+  },
+  {
+    booking: { payment: refundedPayment, creditLedger: restoredCreditLedger },
+    expected: {
+      status: "CREDIT_AND_CASH",
+      label: "Credit returned and money refunded",
+      details: ["Cash refunded: EUR 25.00", "1 class credit restored"],
+      refundedAt: returnedAt,
+    },
+  },
+  {
+    booking: { payment: { refunds: [{ status: "PENDING", amountMinor: 2500 }] } },
+    expected: {
+      status: "PENDING",
+      label: "Refund pending",
+      details: ["Cash refund is awaiting processor confirmation"],
+      refundedAt: null,
+    },
+  },
+]
 
-const restoredCredit = resolveBookingCancellationRefund({
-  creditLedger: [{ delta: 1, reason: "booking_cancellation_restore", createdAt: new Date("2026-08-01T10:00:00Z") }],
-})
-assert.equal(restoredCredit.status, "REFUNDED")
-assert.deepEqual(restoredCredit.details, ["1 class credit restored"])
+for (const { booking, expected } of cancellationRefundCases) {
+  assert.deepEqual(resolveBookingCancellationRefund(booking), expected)
+
+  const timeline = buildClientEntityStats({
+    reportBookings: [{
+      ...booking,
+      status: "CANCELLED",
+      paidAmount: null,
+      createdAt: new Date("2026-08-01T09:00:00Z"),
+      cancelledAt: returnedAt,
+      cancellationReason: "Client cancelled",
+      classSession: {
+        startTime: new Date("2026-08-18T09:00:00Z"),
+        classType: { name: "Reformer", price: 25 },
+        teacher: { user: { firstName: "Test", lastName: "Teacher" } },
+        location: { name: "Reformed" },
+      },
+    }],
+    endDate: new Date("2026-08-17T23:59:59Z"),
+    credits: 0,
+    timeZone: "Europe/Dublin",
+  })
+  assert.equal(
+    timeline.activityTimeline[0].details,
+    `Reformer - 18/08/2026, 10:00. Cancelled by client. ${expected.label}${expected.details.length ? ` (${expected.details.join(", ")})` : ""}. Package/membership: not recorded`
+  )
+}
+
+for (const payment of [
+  { refundedAmount: 25 },
+  { status: "REFUNDED" },
+  { status: "PARTIALLY_REFUNDED" },
+  { refunds: [{ status: "SUCCEEDED", amountMinor: 2500, completedAt: returnedAt }] },
+]) {
+  assert.equal(resolveBookingCancellationRefund({ payment }).status, "CASH_REFUNDED")
+}
+
+for (const status of ["REQUESTING", "PENDING", "REQUIRES_ACTION"]) {
+  const payment = { refunds: [{ status, amountMinor: 2500 }] }
+  assert.equal(resolveBookingCancellationRefund({ payment }).status, "PENDING")
+  // A completed credit return keeps precedence over an in-flight cash refund.
+  assert.equal(
+    resolveBookingCancellationRefund({ payment, creditLedger: restoredCreditLedger }).status,
+    "CREDIT_RESTORED"
+  )
+}
+
+assert.equal(resolveBookingCancellationRefund({
+  payment: { refunds: [{ status: "FAILED", amountMinor: 2500 }, { status: "CANCELED", amountMinor: 2500 }] },
+  creditLedger: [{ delta: 1, reason: "purchase" }, { delta: -1, reason: "booking_cancellation" }],
+}).status, "NOT_REFUNDED")
+assert.deepEqual(resolveBookingCancellationRefund({
+  creditLedger: [{ delta: 2, reason: "booking_cancellation_restore" }],
+}).details, ["2 class credits restored"])
 assert.equal(formatLocalDateTime(new Date("2026-08-01T16:30:00Z"), "Europe/Dublin"), "01/08/2026, 17:30")
 
 const client = (id: string) => ({ id, firstName: `Client ${id}`, lastName: "Test", email: `${id}@example.com` })

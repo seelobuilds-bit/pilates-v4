@@ -1,4 +1,9 @@
-type RefundStatus = "REFUNDED" | "PENDING" | "NOT_REFUNDED"
+export type BookingCancellationRefundStatus =
+  | "CREDIT_RESTORED"
+  | "CASH_REFUNDED"
+  | "CREDIT_AND_CASH"
+  | "PENDING"
+  | "NOT_REFUNDED"
 
 type CancellationCreditLedgerEntry = {
   delta: number
@@ -34,7 +39,7 @@ export type BookingCancellationEvidence = {
 export function resolveBookingCancellationRefund(
   booking: BookingCancellationEvidence
 ): {
-  status: RefundStatus
+  status: BookingCancellationRefundStatus
   label: string
   details: string[]
   refundedAt: Date | null
@@ -78,10 +83,28 @@ export function resolveBookingCancellationRefund(
       : null,
   ].filter((value): value is string => Boolean(value))
 
-  if (cashRefunded || restoredCredits > 0) {
+  if (cashRefunded && restoredCredits > 0) {
     return {
-      status: "REFUNDED",
-      label: "Refunded",
+      status: "CREDIT_AND_CASH",
+      label: "Credit returned and money refunded",
+      details,
+      refundedAt,
+    }
+  }
+
+  if (cashRefunded) {
+    return {
+      status: "CASH_REFUNDED",
+      label: "Money refunded",
+      details,
+      refundedAt,
+    }
+  }
+
+  if (restoredCredits > 0) {
+    return {
+      status: "CREDIT_RESTORED",
+      label: "Credit returned",
       details,
       refundedAt,
     }
