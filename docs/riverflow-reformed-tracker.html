@@ -1,0 +1,1315 @@
+<div id="rrf-friendly-tracker" class="rrf-stack">
+  <style>
+    #rrf-friendly-tracker.rrf-stack { display: grid; gap: 18px; }
+    #rrf-friendly-tracker .rrf-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    #rrf-friendly-tracker .rrf-title-copy { display: grid; gap: 4px; }
+    #rrf-friendly-tracker .rrf-progress-wrap { display: grid; gap: 6px; }
+    #rrf-friendly-tracker .rrf-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    #rrf-friendly-tracker .rrf-detail-block { display: grid; gap: 5px; }
+    #rrf-friendly-tracker .rrf-empty { text-align: center; padding: 24px 0; }
+    #rrf-friendly-tracker .rrf-status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; background: var(--muted-foreground); }
+    #rrf-friendly-tracker .rrf-status-ready { background: var(--green); }
+    #rrf-friendly-tracker .rrf-status-working { background: var(--blue); }
+    #rrf-friendly-tracker .rrf-status-waiting { background: var(--orange); }
+    #rrf-friendly-tracker .rrf-status-planning { background: var(--purple); }
+    #rrf-friendly-tracker .rrf-status-bug { background: var(--red); }
+    #rrf-friendly-tracker .rrf-status-not-started { background: var(--muted-foreground); }
+    #rrf-friendly-tracker .rrf-audit-list { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+    #rrf-friendly-tracker .rrf-card-stack { display: grid; gap: 10px; }
+    #rrf-friendly-tracker .rrf-section-heading { display: grid; gap: 4px; }
+    #rrf-friendly-tracker .rrf-case-date { display: block; margin-top: 3px; }
+    #rrf-friendly-tracker .rrf-guide-steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+    #rrf-friendly-tracker [hidden] { display: none !important; }
+    @media (max-width: 560px) {
+      #rrf-friendly-tracker .rrf-detail-grid { grid-template-columns: 1fr; }
+      #rrf-friendly-tracker .table-responsive { overflow: visible; }
+      #rrf-friendly-tracker .rrf-task-table,
+      #rrf-friendly-tracker .rrf-customer-table { display: block; width: 100%; }
+      #rrf-friendly-tracker .rrf-task-table thead,
+      #rrf-friendly-tracker .rrf-customer-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      #rrf-friendly-tracker .rrf-task-table tbody,
+      #rrf-friendly-tracker .rrf-customer-table tbody { display: grid; gap: 10px; }
+      #rrf-friendly-tracker .rrf-task-table tr,
+      #rrf-friendly-tracker .rrf-customer-table tr { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+      #rrf-friendly-tracker .rrf-task-table tr { grid-template-areas: "item status" "title title" "studio studio"; }
+      #rrf-friendly-tracker .rrf-customer-table tr { grid-template-columns: 1fr; grid-template-areas: "customer" "state" "issue" "work"; }
+      #rrf-friendly-tracker .rrf-task-table td,
+      #rrf-friendly-tracker .rrf-customer-table td { padding: 0; border: 0; }
+      #rrf-friendly-tracker .rrf-task-table td:nth-child(1) { grid-area: item; }
+      #rrf-friendly-tracker .rrf-task-table td:nth-child(2) { grid-area: title; font-weight: 600; }
+      #rrf-friendly-tracker .rrf-task-table td:nth-child(3) { grid-area: studio; color: var(--muted-foreground); }
+      #rrf-friendly-tracker .rrf-task-table td:nth-child(3)::before { content: "Applies to: "; }
+      #rrf-friendly-tracker .rrf-task-table td:nth-child(4) { grid-area: status; justify-self: end; }
+      #rrf-friendly-tracker .rrf-customer-table td:nth-child(1) { grid-area: customer; }
+      #rrf-friendly-tracker .rrf-customer-table td:nth-child(2) { grid-area: issue; }
+      #rrf-friendly-tracker .rrf-customer-table td:nth-child(3) { grid-area: state; justify-self: start; }
+      #rrf-friendly-tracker .rrf-customer-table td:nth-child(4) { grid-area: work; color: var(--muted-foreground); }
+      #rrf-friendly-tracker .rrf-customer-table td:nth-child(4)::before { content: "Linked work: "; }
+    }
+  </style>
+
+  <div class="rrf-title-row">
+    <div class="rrf-title-copy">
+      <h1>Riverflow + Reformed</h1>
+      <p class="text-muted">One simple list for every improvement, issue and customer query.</p>
+    </div>
+    <div class="viz-row">
+      <button type="button" class="btn btn-ghost" id="rrf-jump-customers">Customer cases</button>
+      <button type="button" class="btn btn-primary" id="rrf-add-request">
+        <i data-lucide="plus" aria-hidden="true"></i>
+        Add a new request
+      </button>
+    </div>
+  </div>
+
+  <div class="viz-grid">
+    <div class="card viz-stat">
+      <span class="text-muted">Total jobs</span>
+      <span class="viz-stat-value">29</span>
+      <span class="text-small text-muted">All in one tracker</span>
+    </div>
+    <div class="card viz-stat">
+      <span class="text-muted">Code already there</span>
+      <span class="viz-stat-value">13</span>
+      <span class="text-small text-muted">Ready to test or partly built</span>
+    </div>
+    <div class="card viz-stat">
+      <span class="text-muted">Do first</span>
+      <span class="viz-stat-value">6</span>
+      <span class="text-small text-muted">Money, credits and booking trust</span>
+    </div>
+    <div class="card viz-stat">
+      <span class="text-muted">Customer cases</span>
+      <span class="viz-stat-value">39</span>
+      <span class="text-small text-muted">Includes 22 last-week Reformed reports</span>
+    </div>
+  </div>
+
+  <div class="rrf-progress-wrap">
+    <div class="viz-row">
+      <strong>Work underway</strong>
+      <span class="text-muted">13 of 29 items have code available or are partly built</span>
+    </div>
+    <div class="progress" role="progressbar" aria-label="Items with code available" aria-valuenow="13" aria-valuemin="0" aria-valuemax="29">
+      <div class="progress-bar" style="width:44.8%"></div>
+    </div>
+  </div>
+
+  <div class="card rrf-card-stack">
+    <div>
+      <span class="text-small text-muted">How to use this page</span>
+      <h2>Understand first, then act safely</h2>
+    </div>
+    <ol class="rrf-guide-steps">
+      <li>Find the customer and click their name to open the full explanation.</li>
+      <li>Read <strong>What we know</strong> and <strong>Where to look</strong> before changing anything.</li>
+      <li>Follow <strong>Next safe action</strong>. Payment and membership cases begin with a read-only check.</li>
+      <li>Only mark it sorted when the <strong>Finished when</strong> proof is complete.</li>
+    </ol>
+  </div>
+
+  <div class="card rrf-card-stack">
+    <div>
+      <span class="text-small text-muted">Latest careful review</span>
+      <h2>Last-week Reformed audit added</h2>
+    </div>
+    <p class="text-muted">28 August–4 September 2026 · WhatsApp, email and Telegram checked · production evidence captured read-only.</p>
+    <ul class="rrf-audit-list">
+      <li><strong>Visible now:</strong> 39 cases in total, including 22 separate Reformed inquiries or meaningful reports from the last week.</li>
+      <li><strong>Last-week result:</strong> 14 fixed or verified and 8 open. A reply or a private-branch commit is not counted as a fix.</li>
+      <li><strong>Evidence boundary:</strong> WhatsApp and email were captured through 1 September; later Telegram and relayed Reformed reports were checked through 4 September.</li>
+      <li><strong>Do first:</strong> explain and repair payments or renewals that did not create the right credits.</li>
+      <li><strong>Riverflow:</strong> stop external SumUp appointment sales being mistaken for CURRENT purchases.</li>
+      <li><strong>Reformed:</strong> reconcile every membership affected by the payment-account move.</li>
+      <li><strong>Careful rule:</strong> “I will fix it” is not marked finished unless the code, studio or owner confirms it.</li>
+    </ul>
+  </div>
+
+  <section id="rrf-customer-cases" class="rrf-stack" aria-labelledby="rrf-customer-title">
+    <div class="rrf-section-heading">
+      <span class="text-small text-muted">Customer case register</span>
+      <h2 id="rrf-customer-title">Specific customer inquiries and reports</h2>
+      <p class="text-muted"><span id="rrf-customer-count">39 cases</span> from the reviewed channels. Contact details, passwords and payment identifiers are not copied here.</p>
+    </div>
+    <div class="viz-controls" aria-label="Customer case filters">
+      <label class="form-label" for="rrf-customer-search">
+        Find a customer
+        <input id="rrf-customer-search" class="form-control" type="search" placeholder="Type a name or case number">
+      </label>
+      <label class="form-label" for="rrf-customer-studio">
+        Studio
+        <select id="rrf-customer-studio" class="form-select">
+          <option value="all">Riverflow and Reformed</option>
+          <option value="riverflow">Riverflow</option>
+          <option value="reformed">Reformed</option>
+        </select>
+      </label>
+      <label class="form-label" for="rrf-customer-state">
+        State
+        <select id="rrf-customer-state" class="form-select">
+          <option value="all">Show every case</option>
+          <option value="open">Open</option>
+          <option value="needs-check">Needs confirmation</option>
+          <option value="resolved">Fixed or verified</option>
+        </select>
+      </label>
+    </div>
+    <div id="rrf-selected-customer" class="card" aria-live="polite">
+      <div class="rrf-title-copy">
+        <span class="text-small text-muted">Customer explanation</span>
+        <h3 id="rrf-customer-selected-title">Choose a customer below</h3>
+        <p id="rrf-customer-selected-issue" class="text-muted">Their full context, where to check and exact closure proof will appear here.</p>
+      </div>
+      <div id="rrf-customer-selected-details" class="rrf-detail-grid" hidden>
+        <div class="rrf-detail-block">
+          <strong>Why this matters</strong>
+          <span id="rrf-customer-selected-why"></span>
+        </div>
+        <div class="rrf-detail-block">
+          <strong>What we know</strong>
+          <span id="rrf-customer-selected-known"></span>
+        </div>
+        <div class="rrf-detail-block">
+          <strong>Channel and source</strong>
+          <span id="rrf-customer-selected-source"></span>
+        </div>
+        <div class="rrf-detail-block">
+          <strong>What was replied</strong>
+          <span id="rrf-customer-selected-reply"></span>
+        </div>
+        <div class="rrf-detail-block">
+          <strong>Fix evidence</strong>
+          <span id="rrf-customer-selected-evidence"></span>
+        </div>
+        <div class="rrf-detail-block">
+          <strong>Who needs to act</strong>
+          <span id="rrf-customer-selected-owner"></span>
+        </div>
+        <div class="rrf-detail-block">
+          <strong>Where to look</strong>
+          <span id="rrf-customer-selected-where"></span>
+        </div>
+        <div class="rrf-detail-block">
+          <strong>Next safe action</strong>
+          <span id="rrf-customer-selected-next"></span>
+        </div>
+        <div class="rrf-detail-block">
+          <strong>Finished when</strong>
+          <span id="rrf-customer-selected-done"></span>
+        </div>
+      </div>
+      <div id="rrf-customer-selected-actions" class="viz-row" hidden>
+        <button type="button" class="btn btn-primary" id="rrf-work-customer">Work on this customer case</button>
+        <button type="button" class="btn btn-ghost" id="rrf-note-customer">Add a case note</button>
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm rrf-customer-table">
+        <thead>
+          <tr>
+            <th>Customer</th>
+            <th>What happened</th>
+            <th>State</th>
+            <th>Linked work</th>
+          </tr>
+        </thead>
+        <tbody id="rrf-customer-list"></tbody>
+      </table>
+    </div>
+    <div id="rrf-customer-empty" class="rrf-empty text-muted" hidden>No customer cases match those filters.</div>
+  </section>
+
+  <div class="viz-controls" aria-label="Tracker filters">
+    <label class="form-label" for="rrf-priority-filter">
+      Stage
+      <select id="rrf-priority-filter" class="form-select">
+        <option value="P0">Start here: money and trust</option>
+        <option value="all">Show everything</option>
+        <option value="P1">Bookings and daily operations</option>
+        <option value="P2">Offers, links and tracking</option>
+        <option value="P3">Apps and future growth</option>
+      </select>
+    </label>
+    <label class="form-label" for="rrf-studio-filter">
+      Studio
+      <select id="rrf-studio-filter" class="form-select">
+        <option value="all">Riverflow and Reformed</option>
+        <option value="riverflow">Riverflow</option>
+        <option value="reformed">Reformed</option>
+        <option value="shared">Shared improvements only</option>
+      </select>
+    </label>
+  </div>
+
+    <div id="rrf-selected" class="card" aria-live="polite">
+    <div class="rrf-title-copy">
+      <span class="text-small text-muted">Selected item</span>
+      <h2 id="rrf-selected-title">Choose an item below</h2>
+      <p id="rrf-selected-summary" class="text-muted">You will see the next step and what “finished” means here.</p>
+    </div>
+    <div id="rrf-selected-details" class="rrf-detail-grid" hidden>
+      <div class="rrf-detail-block">
+        <strong>Why this matters</strong>
+        <span id="rrf-selected-why"></span>
+      </div>
+      <div class="rrf-detail-block">
+        <strong>Who needs to act</strong>
+        <span id="rrf-selected-owner"></span>
+      </div>
+      <div class="rrf-detail-block">
+        <strong>Where to go</strong>
+        <span id="rrf-selected-where"></span>
+      </div>
+      <div class="rrf-detail-block">
+        <strong>Next step</strong>
+        <span id="rrf-selected-next"></span>
+      </div>
+      <div class="rrf-detail-block">
+        <strong>Finished when</strong>
+        <span id="rrf-selected-done"></span>
+      </div>
+    </div>
+    <div id="rrf-selected-actions" class="viz-row" hidden>
+      <button type="button" class="btn btn-primary" id="rrf-work-next">
+        <i data-lucide="play" aria-hidden="true"></i>
+        Work on this next
+      </button>
+      <button type="button" class="btn btn-ghost" id="rrf-add-note">
+        <i data-lucide="message-square-plus" aria-hidden="true"></i>
+        Add a note
+      </button>
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-sm rrf-task-table">
+      <thead>
+        <tr>
+          <th>Item</th>
+          <th>What we need to do</th>
+          <th>Applies to</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="rrf-task-list"></tbody>
+    </table>
+  </div>
+
+  <div id="rrf-empty" class="rrf-empty text-muted" hidden>No items match those filters.</div>
+
+  <div class="card rrf-card-stack">
+    <div>
+      <span class="text-small text-muted">Checked and kept for the record</span>
+      <h2>Reports that appear resolved</h2>
+    </div>
+    <ul class="rrf-audit-list">
+      <li>Reformed's one-off dashboard loading error was confirmed sorted after a refresh.</li>
+      <li>Riverflow client editing, drop-in wording and instructor photos were supplied or accepted.</li>
+      <li>Reformed's free-class creation problem was confirmed sorted.</li>
+      <li>Riverflow's public class numbers were hidden and the owner confirmed the result.</li>
+    </ul>
+    <p class="text-small text-muted">These can be reopened if they happen again. They have not been turned into duplicate jobs.</p>
+  </div>
+</div>
+
+<script>
+  (() => {
+    const root = document.getElementById("rrf-friendly-tracker")
+    if (!root) return
+
+    const customerCases = [
+      {
+        id: "RF-CQ-001", studio: "riverflow", customer: "Lorna Mallon + Ruth Martin", date: "12 Aug",
+        issue: "Paid for the intro through public SumUp Appointments, received random appointment times and had no matching CURRENT credits.",
+        state: "open", stateLabel: "Open", dotStatus: "bug", work: "RRF-002 · RRF-018"
+      },
+      {
+        id: "RF-CQ-002", studio: "riverflow", customer: "Fiona Tallon", date: "12 Aug",
+        issue: "CURRENT showed €330 spent for a 20-class pack but zero credits and no active entitlement.",
+        state: "open", stateLabel: "Urgent", dotStatus: "bug", work: "RRF-018"
+      },
+      {
+        id: "RF-CQ-003", studio: "riverflow", customer: "Leona Halligan", date: "Reported 28 Jul",
+        issue: "Paid for an intro offer but did not receive the four credits; staff added credits manually.",
+        state: "needs-check", stateLabel: "Manual fix only", dotStatus: "waiting", work: "RRF-018"
+      },
+      {
+        id: "RF-CQ-004", studio: "riverflow", customer: "Carole O'Neill", date: "28 Jul",
+        issue: "Paid for the intro pack twice but received only one set of four credits; another manual grant was proposed.",
+        state: "needs-check", stateLabel: "Needs reconciliation", dotStatus: "waiting", work: "RRF-018 · RRF-029"
+      },
+      {
+        id: "RF-CQ-005", studio: "riverflow", customer: "Loraine — surname not supplied", date: "28 Jul",
+        issue: "Bought a drop-in first and was then blocked from buying the intro, although Riverflow wanted to allow that journey.",
+        state: "open", stateLabel: "Product gap", dotStatus: "bug", work: "RRF-029"
+      },
+      {
+        id: "RF-CQ-006", studio: "riverflow", customer: "Kate Waldron", date: "29 Jul",
+        issue: "Paid for four classes but received no credits; staff associated it with Revolut and added credits manually.",
+        state: "needs-check", stateLabel: "Manual fix only", dotStatus: "waiting", work: "RRF-018"
+      },
+      {
+        id: "RF-CQ-007", studio: "riverflow", customer: "Two unnamed potential clients", date: "6 Aug",
+        issue: "Only saw the €65 intro price and believed there was no drop-in option.",
+        state: "resolved", stateLabel: "Appears resolved", dotStatus: "ready", work: "RRF-017 · RRF-029"
+      },
+      {
+        id: "RF-CQ-008", studio: "riverflow", customer: "Several unnamed intro buyers", date: "Reported 28 Jul",
+        issue: "The studio said several people from the previous week had paid without credits and asked for a complete search.",
+        state: "needs-check", stateLabel: "Needs full audit", dotStatus: "waiting", work: "RRF-018"
+      },
+      {
+        id: "RE-CQ-001", studio: "reformed", customer: "Lorna Gilmore", date: "20 Aug",
+        issue: "Membership restart showed raw checkout JSON; four credits appeared, but the first £55 charge was not visible.",
+        state: "open", stateLabel: "Open", dotStatus: "bug", work: "RRF-018 · RRF-019"
+      },
+      {
+        id: "RE-CQ-002", studio: "reformed", customer: "Lorna Gilmore", date: "10 Aug",
+        issue: "Existing membership appeared cancelled and blocked future booking, so staff added credits manually.",
+        state: "open", stateLabel: "Open", dotStatus: "bug", work: "RRF-019 · RRF-020"
+      },
+      {
+        id: "RE-CQ-003", studio: "reformed", customer: "Lisa Clarke", date: "11 Aug",
+        issue: "Password reset still led to an invalid-password result; a temporary password was supplied.",
+        state: "needs-check", stateLabel: "Needs confirmation", dotStatus: "waiting", work: "RRF-024"
+      },
+      {
+        id: "RE-CQ-004", studio: "reformed", customer: "Oonagh Campbell", date: "18 Aug",
+        issue: "Membership link expired; she said she had replied but received no response or confirmed replacement.",
+        state: "open", stateLabel: "Open", dotStatus: "bug", work: "RRF-019"
+      },
+      {
+        id: "RE-CQ-005", studio: "reformed", customer: "Gabrielle McGloin", date: "26 Aug",
+        issue: "Said she had not been charged, while the studio did not know what contact or recovery had happened.",
+        state: "open", stateLabel: "Open", dotStatus: "bug", work: "RRF-018 · RRF-019"
+      },
+      {
+        id: "RE-CQ-006", studio: "reformed", customer: "Tanya McCoy", date: "16 + 26 Aug",
+        issue: "Manual credits were added; membership did not renew, a second link did not arrive, and membership versus pack credits were unclear.",
+        state: "open", stateLabel: "Open", dotStatus: "bug", work: "RRF-018 · RRF-019 · RRF-020"
+      },
+      {
+        id: "RE-CQ-007", studio: "reformed", customer: "Name not supplied", date: "24 Aug",
+        issue: "A paused member returned early, but neither the client nor the studio could unpause the membership.",
+        state: "open", stateLabel: "Open", dotStatus: "bug", work: "RRF-022"
+      },
+      {
+        id: "RE-CQ-008", studio: "reformed", customer: "Ruth Hogan", date: "7 Aug",
+        issue: "Needed a receipt for a health-insurance claim; automatic receipts for all clients were requested.",
+        state: "needs-check", stateLabel: "Needs confirmation", dotStatus: "waiting", work: "RRF-026"
+      },
+      {
+        id: "RE-CQ-009", studio: "reformed", customer: "At least four unnamed members", date: "10–17 Aug",
+        issue: "Members were not charged or had no credits after promised recovery dates; staff repeatedly added credits manually.",
+        state: "open", stateLabel: "Open batch", dotStatus: "bug", work: "RRF-018 · RRF-019"
+      },
+      {
+        id: "RE-CQ-010", studio: "reformed", customer: "Florencia Galella", date: "28 Aug",
+        issue: "“Hi there, it says that the link has expired.”",
+        state: "resolved", stateLabel: "Fixed", dotStatus: "ready", work: "RRF-019",
+        source: "WhatsApp screenshot and conversation, captured read-only on 1 September.",
+        reply: "On 31 August CURRENT said the earlier link had expired unused, sent a fresh £55 link for 30 August–27 September, and said four credits would be added after payment.",
+        evidence: "Production snapshot on 1 September: £55 payment succeeded on 31 August; the replacement arrangement is completed; the four-class Enniskillen plan is active with 3 credits remaining and next charge 27 September.",
+        why: "An expired link can leave a willing member unable to pay or book.", owner: "No further account action; CURRENT support should only monitor the scheduled renewal.",
+        where: "Reformed_Channel_Reply_Context_Readonly_2026-09-01.json and the 1 September WhatsApp audit.",
+        next: "No fix remains. Monitor the 27 September renewal without charging early or adding credits.",
+        done: "Completed payment, active plan, usable credits and a scheduled next charge are all verified in production."
+      },
+      {
+        id: "RE-CQ-011", studio: "reformed", customer: "Amanda Kane", date: "31 Aug",
+        issue: "“Hi I didn’t realise I had remaining credit? How much is it please?”",
+        state: "resolved", stateLabel: "Fixed · data verified", dotStatus: "ready", work: "RRF-020",
+        source: "WhatsApp conversation, captured read-only on 1 September.",
+        reply: "Before this question, CURRENT said her remaining credit was untouched. No later reply answering the amount was recorded in the capture.",
+        evidence: "Production credit projection on 1 September shows exactly 1 bookable Enniskillen credit: one cancellation credit remains and three of four membership credits were used.",
+        why: "The raw balance and the spendable balance differ, so the customer needs the verified usable number.", owner: "CURRENT support; no balance change is required.",
+        where: "Reformed_Amanda_Carol_Credit_Readonly_2026-09-01.json.",
+        next: "Use the verified figure if replying; do not add or remove credits.",
+        done: "The underlying balance is reconciled to one spendable credit with grant and ledger evidence."
+      },
+      {
+        id: "RE-CQ-012", studio: "reformed", customer: "Amanda Kane", date: "31 Aug",
+        issue: "“Can you confirm when the membership/charges stopped? I thought it had been cancelled back in June, is that correct?”",
+        state: "resolved", stateLabel: "Fixed · data verified", dotStatus: "ready", work: "RRF-019",
+        source: "WhatsApp conversation, captured read-only on 1 September.",
+        reply: "CURRENT had said the four-class membership was stopped and there would be no further charge, but did not give the date.",
+        evidence: "Production snapshot: last successful membership payment was 7 June; the plan is non-renewing and was cancelled on 1 July; no later membership charge is present.",
+        why: "A precise stop date matters for billing trust.", owner: "CURRENT support; no account change is required.",
+        where: "Reformed_Channel_Reply_Context_Readonly_2026-09-01.json.",
+        next: "If replying, give the exact verified dates. Do not restart or charge the plan.",
+        done: "The cancelled, non-renewing state and last charge boundary are verified in production."
+      },
+      {
+        id: "RE-CQ-013", studio: "reformed", customer: "Carol McCoy", date: "31 Aug",
+        issue: "“I have agreed payment but nothing showing on app for me to book ??”",
+        state: "resolved", stateLabel: "Fixed", dotStatus: "ready", work: "RRF-018 · RRF-019",
+        source: "WhatsApp conversation plus read-only production credit audit on 1 September.",
+        reply: "Before the complaint, CURRENT sent the £55 restart link for 1–29 September. No later WhatsApp reply was recorded.",
+        evidence: "Production snapshot: £55 succeeded; arrangement completed; four-class Enniskillen plan active; 4 projected bookable credits; next charge 29 September.",
+        why: "A completed payment without visible booking value is a money-to-entitlement failure until the data proves otherwise.", owner: "No further account action; mobile visibility should be monitored.",
+        where: "Reformed_Amanda_Carol_Credit_Readonly_2026-09-01.json and Reformed_Channel_Reply_Context_Readonly_2026-09-01.json.",
+        next: "Confirm a refresh shows the four credits; do not duplicate the payment or grant.",
+        done: "Payment, arrangement, plan, four spendable credits and next renewal all agree in production."
+      },
+      {
+        id: "RE-CQ-014", studio: "reformed", customer: "Caroline Gallager", date: "31 Aug",
+        issue: "“Waiting for this message. This may take a while. Learn more”",
+        state: "open", stateLabel: "Open · message unreadable", dotStatus: "bug", work: "Communication follow-up",
+        source: "WhatsApp conversation, captured read-only on 1 September.",
+        reply: "Before the unreadable message, CURRENT said the Donegal membership was stopped and offered a fresh €70 link when she returns. No reply to the unreadable message was recorded.",
+        evidence: "The WhatsApp capture could not decrypt or display the inbound content, so its request and outcome cannot be verified.",
+        why: "The latest customer message may contain a new request that is otherwise invisible.", owner: "CURRENT support.",
+        where: "The same Caroline Gallager WhatsApp thread on a device that can decrypt the message.",
+        next: "Recapture the message or ask Caroline to resend it; then add each actual inquiry separately.",
+        done: "The original message is readable and every request in it has evidence-backed status."
+      },
+      {
+        id: "RE-CQ-015", studio: "reformed", customer: "Ruth Hogan", date: "31 Aug",
+        issue: "“I signed up for the summer discount and it said it wouldnt renew so presumed I would just book again with the normal price once the credits were used!”",
+        state: "resolved", stateLabel: "Fixed · data verified", dotStatus: "ready", work: "RRF-019",
+        source: "WhatsApp conversation and read-only production profile on 1 September.",
+        reply: "CURRENT had asked her to confirm the four-class Donegal membership. No later reply was recorded after her clarification.",
+        evidence: "Production snapshot: the discounted four-class purchase is one-time, auto-renew is off, its four credits are used, and no next charge is scheduled.",
+        why: "The account must match the non-renewing promise shown at purchase.", owner: "No account action required.",
+        where: "Reformed_Channel_Reply_Context_Readonly_2026-09-01.json.",
+        next: "Leave the plan non-renewing; Ruth can choose a new normal-price option when ready.",
+        done: "The one-time plan is ending, all four credits are used and no automatic charge is scheduled."
+      },
+      {
+        id: "RE-CQ-016", studio: "reformed", customer: "Sarah Arnold", date: "31 Aug",
+        issue: "“I’m actually pausing at the minute ... and plan to restart when I come back if that’s ok?”",
+        state: "open", stateLabel: "Open · pause not recorded", dotStatus: "bug", work: "RRF-019 · RRF-022",
+        source: "WhatsApp conversation and read-only production profile on 1 September.",
+        reply: "CURRENT had only asked her to confirm the old four-class membership. No reply to the pause request was recorded.",
+        evidence: "Production snapshot still shows the old Donegal plan in manual review with auto-renew true, no next charge, and 1 remaining cancellation credit; no clean pause/restart record is present.",
+        why: "A verbal pause without a matching account state can create a later surprise charge or wrong credit dates.", owner: "CURRENT operations with Sarah’s return date.",
+        where: "Sarah’s client plan, pause state and provider agreement in production.",
+        next: "Officially stop or pause the stale record without touching the existing credit; create a fresh plan only when Sarah supplies a return date.",
+        done: "The plan cannot charge while she is away and a future restart has an explicit customer-supplied date."
+      },
+      {
+        id: "RE-CQ-017", studio: "reformed", customer: "Sheila Maguire", date: "31 Aug",
+        issue: "“Can you take me off please. I hurt my back a few weeks ago, and its prevented me from returning to classes.”",
+        state: "resolved", stateLabel: "Fixed", dotStatus: "ready", work: "RRF-019",
+        source: "WhatsApp conversation plus official production cancellation post-check on 1 September.",
+        reply: "No post-request WhatsApp reply was recorded; the action audit explicitly says WhatsApp was not sent.",
+        evidence: "Official cancellation completed on 1 September. Read-only post-check shows status ending, auto-renew false, cancelled timestamp present, no provider agreement, and payments, credits and bookings unchanged.",
+        why: "A health-related cancellation must stop future billing without damaging earned value.", owner: "No further account action required.",
+        where: "Reformed_Sheila_Cancellation_Action_2026-09-01.json and Reformed_Sheila_Cancellation_Postcheck_Readonly_2026-09-01.json.",
+        next: "Leave the cancelled plan untouched; any customer reply is a separate communication task.",
+        done: "Official service and independent post-check both prove renewal is off and unrelated records were preserved."
+      },
+      {
+        id: "RE-CQ-018", studio: "reformed", customer: "Stacey Murray", date: "31 Aug",
+        issue: "“I was on the 4 class membership in Enniskillen but ... I had to cancel it.”",
+        state: "resolved", stateLabel: "Fixed · data verified", dotStatus: "ready", work: "RRF-019",
+        source: "WhatsApp conversation and read-only production profile on 1 September.",
+        reply: "CURRENT had asked her to confirm the membership. No later reply was recorded after the cancellation confirmation.",
+        evidence: "Production snapshot: the old four-class plan is ending, auto-renew is false, cancelled 7 July, no next charge is scheduled, and no membership credit remains.",
+        why: "The customer’s cancellation statement must match the billing state.", owner: "No account action required.",
+        where: "Reformed_Channel_Reply_Context_Readonly_2026-09-01.json.",
+        next: "Keep the membership stopped.",
+        done: "Cancelled and non-renewing state is verified in production."
+      },
+      {
+        id: "RE-CQ-019", studio: "reformed", customer: "Wendy Lindsay", date: "31 Aug",
+        issue: "“Yea that should be right as I bought my pass which covered last week.”",
+        state: "resolved", stateLabel: "Fixed · data verified", dotStatus: "ready", work: "RRF-019 · RRF-020",
+        source: "WhatsApp conversation and read-only production profile on 1 September.",
+        reply: "CURRENT had asked her to confirm the four-class membership. No later reply was recorded after her clarification.",
+        evidence: "Production snapshot: £55 one-time four-class purchase succeeded on 6 August, all four credits were used, auto-renew is off, and no next charge is scheduled.",
+        why: "The one-time pass must not be mistaken for a recurring membership.", owner: "No account action required.",
+        where: "Reformed_Channel_Reply_Context_Readonly_2026-09-01.json.",
+        next: "Preserve the completed one-time purchase and do not create a renewal.",
+        done: "Payment, four used credits and non-renewing plan state agree."
+      },
+      {
+        id: "RE-CQ-020", studio: "reformed", customer: "Yvonne Rooney", date: "31 Aug",
+        issue: "“I cancelled the membership and bought 10 classes.”",
+        state: "resolved", stateLabel: "Fixed · data verified", dotStatus: "ready", work: "RRF-019 · RRF-020",
+        source: "WhatsApp conversation and read-only production profile on 1 September.",
+        reply: "CURRENT had asked her to confirm the old four-class membership. No later reply was recorded after her clarification.",
+        evidence: "Production snapshot: the old membership is cancelled and non-renewing; the £150 ten-class pack succeeded on 25 August and has 7 credits remaining.",
+        why: "The new pack and stopped membership must remain separate to avoid an unwanted renewal.", owner: "No account action required.",
+        where: "Reformed_Channel_Reply_Context_Readonly_2026-09-01.json.",
+        next: "Preserve the pack and keep the old membership stopped.",
+        done: "Cancelled plan, successful pack and seven remaining pack credits are verified."
+      },
+      {
+        id: "RE-CQ-021", studio: "reformed", customer: "Tanya McCoy", date: "28 Aug",
+        issue: "“Is that it set up now to renew properly from September or will that require another payment link?”",
+        state: "resolved", stateLabel: "Fixed", dotStatus: "ready", work: "RRF-019",
+        source: "Inbound email on 28 August, quoting Tanya’s unresolved 17 August question; production checked 1 September.",
+        reply: "The 17 August reply covered the first £220 link and promised a second link. No reply to Tanya’s 28 August follow-up was recorded by the audit boundary.",
+        evidence: "Production snapshot: eight-class Enniskillen plan is active and auto-renewing; £220 succeeded on 17 August for two periods; next £110 charge is scheduled for 13 September.",
+        why: "The customer needs proof that the recovered plan will continue rather than another promise.", owner: "No plan change required; communication remains separate.",
+        where: "Resend_Reformed_Deep_Readonly_Audit_2026-09-01.json and Reformed_Channel_Reply_Context_Readonly_2026-09-01.json.",
+        next: "Do not send another payment link or charge early; monitor the 13 September renewal.",
+        done: "Active auto-renew plan, paid periods, saved authority and exact next charge are verified."
+      },
+      {
+        id: "RE-CQ-022", studio: "reformed", customer: "Tanya McCoy", date: "28 Aug",
+        issue: "“I am following up on my email below and a link wasn’t sent.”",
+        state: "resolved", stateLabel: "Fixed", dotStatus: "ready", work: "RRF-019",
+        source: "Inbound email on 28 August plus production payment and plan audit on 1 September.",
+        reply: "No reply to the 28 August follow-up was recorded. The earlier message had promised a second four-class link.",
+        evidence: "Production snapshot: two £55 payments succeeded on 31 August and cover the two four-class periods; the four-class plan is active and auto-renewing with next £55 charge on 28 September.",
+        why: "A missing promised link left a second membership unresolved.", owner: "No payment or plan change required; communication remains separate.",
+        where: "Reformed_Membership_Recovery_Master_2026-09-01_Channel_Replies.xlsx audit and production context JSON.",
+        next: "Do not send another link or collect more money; preserve the verified active plan.",
+        done: "The two paid periods and future four-class renewal are reconciled in production."
+      },
+      {
+        id: "RE-CQ-023", studio: "reformed", customer: "Tanya McCoy", date: "28 Aug",
+        issue: "“Will I be able to differentiate between membership credits and a block of credits that I have bought as the period to use them up is different?”",
+        state: "open", stateLabel: "Open · combined app balance", dotStatus: "bug", work: "RRF-020",
+        source: "Inbound email on 28 August and production entitlement audit on 1 September.",
+        reply: "No reply to the 28 August follow-up was recorded.",
+        evidence: "Production keeps separate membership and £64 five-class-pack grant lineage and expiry dates, but the 1 September reconciliation states that the customer app shows one combined credit balance.",
+        why: "Different expiry rules are not understandable if the app combines the balances.", owner: "CURRENT product.",
+        where: "Customer account credit display and the entitlement labels returned by booking/account APIs.",
+        next: "Show source, remaining amount and expiry separately for membership and pack credits; test Tanya’s mixed account shape.",
+        done: "A customer with both sources can tell which balance expires when and which source a booking uses."
+      },
+      {
+        id: "RE-CQ-024", studio: "reformed", customer: "Tanya McCoy", date: "28 Aug",
+        issue: "“If I could please get a reply. I have emailed twice and received no acknowledgement or response and this issue continues to go on now unresolved.”",
+        state: "open", stateLabel: "Open · reply owed", dotStatus: "bug", work: "Communication follow-up",
+        source: "Inbound email on 28 August; delivery and reply audit captured 1 September.",
+        reply: "No reply after this follow-up was recorded. A verified reply draft existed on 1 September, but a draft is not a sent resolution.",
+        evidence: "Resend audit marks Tanya’s reply as pending on 1 September even though the underlying two memberships had been reconciled.",
+        why: "The account can be technically correct while the customer still has no answer.", owner: "CURRENT support.",
+        where: "Tanya’s existing email thread and the verified 1 September reconciliation.",
+        next: "Send one accurate reconciliation in the existing thread when authorised; do not include another payment link.",
+        done: "The verified explanation is delivered once and the thread records the outcome."
+      },
+      {
+        id: "RE-CQ-025", studio: "reformed", customer: "Andrea Latimer", date: "29 Aug",
+        issue: "“Can you please check is my 4 class monthly membership active? It does not seem to have renewed.”",
+        state: "resolved", stateLabel: "Fixed", dotStatus: "ready", work: "RRF-018 · RRF-019",
+        source: "Inbound email on 29 August; reply and production account checked on 1 September.",
+        reply: "On 31 August CURRENT confirmed the old plan had not renewed, explained the failed £55 attempt and separate £17 payment, and sent a fresh £55 link. Andrea replied twice that she was sorted.",
+        evidence: "Production snapshot: £55 succeeded on 31 August; four credits remain; arrangement completed; active auto-renew plan next charges £55 on 28 September; old plan is cancelled.",
+        why: "Andrea’s acknowledgement is not enough by itself; the successful payment, credits and renewal must agree.", owner: "No further account action required.",
+        where: "Resend_Reformed_Deep_Readonly_Audit_2026-09-01.json and production context JSON.",
+        next: "Monitor the 28 September renewal; do not resend the link.",
+        done: "The live payment, four credits, active plan and next charge independently confirm the fix."
+      },
+      {
+        id: "RE-CQ-026", studio: "reformed", customer: "Rachel Byrne", date: "28 Aug",
+        issue: "“Hi my payment didn’t seem to go through this month for September. I did send an email but got no reply.”",
+        state: "open", stateLabel: "Open · renewal broken", dotStatus: "bug", work: "RRF-019",
+        source: "Instagram DM screenshot dated 28 August, relayed for read-only investigation on 1 September; email thread also audited.",
+        reply: "On 31 August CURRENT said the €140 payment completed once on 14 August, no second payment was taken on 27 August, and future billing was not scheduled. No answer to her later next-date question was recorded.",
+        evidence: "Production snapshot: the €140 payment succeeded, but the new billing arrangement failed into MANUAL_REVIEW; auto-renew is false, no provider billing agreement exists and no next charge is scheduled.",
+        why: "The current period is paid, but there is no safe future renewal, so saying it is fixed would be wrong.", owner: "CURRENT operations after a verified future boundary is agreed.",
+        where: "Rachel’s production plan, membership arrangement, saved authority and provider agreement state.",
+        next: "Create a no-charge future-start recurring arrangement only with the verified boundary; preserve the 3 credits and existing bookings.",
+        done: "One active recurring plan has a verified next date and no duplicate catch-up charge."
+      },
+      {
+        id: "RE-CQ-027", studio: "reformed", customer: "Rachel Byrne", date: "28 Aug",
+        issue: "“It’s just I can’t book my classes for next week until the slots come up.”",
+        state: "resolved", stateLabel: "Fixed · data corrected", dotStatus: "ready", work: "RRF-020",
+        source: "Instagram DM screenshot dated 28 August and read-only production investigation on 1 September.",
+        reply: "The 31 August email said her upcoming bookings were confirmed and asked her not to retry payment.",
+        evidence: "Tommy added 8 Donegal credits on 30 August; production audit shows 3 remaining and upcoming bookings preserved through 17 September. No extra €140 charge was taken.",
+        why: "She needed booking access immediately without a duplicate payment.", owner: "No further credit action; the separate renewal problem remains RE-CQ-026.",
+        where: "Rachel’s credit grant, location balance and upcoming bookings in the 1 September production audit.",
+        next: "Do not add more credits or rebill; preserve the corrected balance and bookings.",
+        done: "Usable credits and future bookings are present without a duplicate charge."
+      },
+      {
+        id: "RE-CQ-028", studio: "reformed", customer: "Tommy McCaffery", date: "2 Sep",
+        issue: "“All locations” — the screenshot circled this selector because it looked like a raw spinner rather than an app control.",
+        state: "open", stateLabel: "Open · unmerged code only", dotStatus: "bug", work: "RRF-013",
+        source: "WhatsApp screenshot relayed on 2 September.",
+        reply: "An internal update said the mobile polish was prepared. No customer-facing reply was recorded.",
+        evidence: "Commit 5aa7ecad contains the native selector fix and cc9c31bc prepares Reformed 1.0.7, but neither commit is an ancestor of main or staging on 4 September.",
+        why: "Prepared code is not a released fix under this tracker’s evidence rule.", owner: "CURRENT mobile release owner.",
+        where: "Branch codex/tommy-mobile-booking-polish, Reformed build 1.0.7, then main/staging ancestry and App Store release status.",
+        next: "Review and merge the mobile fix, run device QA, and verify the shipped Reformed build.",
+        done: "The merged and released build shows a clear, native location selector on a real device."
+      },
+      {
+        id: "RE-CQ-029", studio: "reformed", customer: "Tommy McCaffery", date: "2 Sep",
+        issue: "“Book” — the screenshot circled this grey control on a class with 3 Enniskillen credits because it looked disabled.",
+        state: "open", stateLabel: "Open · unmerged code only", dotStatus: "bug", work: "RRF-003 · RRF-013",
+        source: "WhatsApp screenshot relayed on 2 September.",
+        reply: "An internal update said the booking action styling was fixed. No customer-facing reply was recorded.",
+        evidence: "Commit 5aa7ecad adds the action styling and mobile credit tests, but it is not merged into main or staging as of 4 September.",
+        why: "A usable control that looks disabled prevents bookings and undermines trust.", owner: "CURRENT mobile release owner.",
+        where: "Branch codex/tommy-mobile-booking-polish and the Reformed iOS build.",
+        next: "Merge, run the native booking tests and confirm the action is visibly enabled on a real Reformed account.",
+        done: "The merged and released app clearly distinguishes bookable, ineligible and past classes."
+      },
+      {
+        id: "RE-CQ-030", studio: "reformed", customer: "Tommy McCaffery", date: "3 Sep",
+        issue: "“The class was booked for 19th September, so instead of using future credits, it uses ones on the current membership? Which is a change?”",
+        state: "resolved", stateLabel: "Fixed · merged main", dotStatus: "ready", work: "RRF-020",
+        source: "WhatsApp screenshot and message relayed on 3 September; repository checked on 4 September.",
+        reply: "An internal explanation said current-period credits should be used first and future credits only after the current balance reaches zero. No external reply was recorded.",
+        evidence: "Commit a60df30e, “fix: spend current credits before future membership”, is an ancestor of both main and staging and includes web/mobile enforcement plus regression tests.",
+        why: "Spending future credits while current credits remain can expire paid value and break the agreed membership rules.", owner: "No further code action for the priority rule; production data should be watched for earlier wrong allocations.",
+        where: "Main/staging commit a60df30e and booking credit-priority tests.",
+        next: "Monitor affected accounts and reconcile any bookings created under the former rule without double-spending credits.",
+        done: "Main and staging reject future-credit use while current credits remain, with web and mobile tests."
+      },
+      {
+        id: "RE-CQ-031", studio: "reformed", customer: "Catherine Doe", date: "4 Sep",
+        issue: "“the class list on the app shows Riverflow classes under Reformed, can you fix it”",
+        state: "open", stateLabel: "Open · no fix found", dotStatus: "bug", work: "Tenant-filtering bug",
+        source: "Current Team Telegram group, Reformed topic, received 4 September.",
+        reply: "Jarvis drafted an acknowledgement and a contained bug plan. The task required team-task acceptance; a reply or plan is not a fix.",
+        evidence: "No matching fix commit, merged change, staging change or corrected-data record was found in the repository through 4 September.",
+        why: "Showing another studio’s classes is a serious studio-separation and privacy defect.", owner: "CURRENT engineering.",
+        where: "Native class-list data loading, studio scoping in the mobile schedule API, and Reformed/Riverflow acceptance accounts.",
+        next: "Reproduce read-only, identify the missing studio filter, add cross-studio isolation tests, then merge through the normal review path.",
+        done: "Reformed shows only Reformed classes and Riverflow shows only Riverflow classes in merged, tested code."
+      }
+    ]
+
+    const customerGuidance = {
+      "RF-CQ-001": {
+        why: "Money, appointments and credits are split across SumUp and CURRENT, so neither system contains the full truth by itself.",
+        known: "Both screenshots show external SumUp appointment purchases and CURRENT profiles with no matching credits. No completed reconciliation appears in the chat.",
+        owner: "CURRENT operations, with Riverflow confirming which checkout route should remain public.",
+        where: "SumUp → Sales and Appointments for both purchases; CURRENT → Clients → each customer → Bookings & Commerce and Activity.",
+        next: "Read-only match both SumUp payments to CURRENT orders and grants. Do not add more credits until existing manual or delayed grants are checked.",
+        done: "Both customers have the correct entitlement once, unwanted appointments are handled, and Riverflow has one clearly documented public checkout route."
+      },
+      "RF-CQ-002": {
+        why: "A €330 successful purchase with zero credits is a high-value customer-trust and accounting failure.",
+        known: "The supplied CURRENT screenshot shows €330 spent, zero credits and no active entitlement. The code contains payment and grant machinery, so this is a failed journey or data exception.",
+        owner: "CURRENT engineering and operations; read-only investigation first.",
+        where: "CURRENT → Clients → Fiona Tallon → Bookings & Commerce and Activity; payment reports; matching provider transaction; credit-grant record.",
+        next: "Trace provider payment → CURRENT payment/order → finalisation/webhook → credit grant, including retries and any manual changes.",
+        done: "The correct 20 credits exist exactly once, the €330 is fully explained, and the same paid-without-credit condition would be detected automatically."
+      },
+      "RF-CQ-003": {
+        why: "Manual credits helped Leona book but may hide a delayed automatic grant or a provider failure that can affect others.",
+        known: "Riverflow reported the missing four intro credits and said they were being added manually. No root-cause or later customer confirmation was recorded.",
+        owner: "CURRENT operations.",
+        where: "CURRENT → Clients → Leona Halligan → commerce, activity and credit history; matching provider payment.",
+        next: "Compare the original payment with all automatic and manual credit grants for the account and reported date.",
+        done: "The original payment and balance are reconciled, no duplicate grant exists, and the underlying failure has an evidence-backed outcome."
+      },
+      "RF-CQ-004": {
+        why: "A duplicate intro payment needs both a money decision and an entitlement decision; simply adding credits may be wrong.",
+        known: "Chat says Carole paid twice but initially received one four-credit grant. Another manual grant was proposed, with no recorded refund or policy decision.",
+        owner: "CURRENT operations plus a Riverflow owner decision on refund versus honouring the second purchase.",
+        where: "CURRENT → Carole O'Neill → purchase/credit history; both provider payments; refund history; Riverflow intro-offer rule.",
+        next: "Reconcile both payments and every grant before deciding whether the second payment is refunded or honoured.",
+        done: "Both payments have a clear outcome, Carole's balance is correct once, and future duplicate intro purchases are prevented with a clear message."
+      },
+      "RF-CQ-005": {
+        why: "Riverflow publicly promised that a drop-in customer could still buy the intro, but current eligibility blocks anyone with a previous booking.",
+        known: "Loraine reported the block after a drop-in. Current code prevents a second intro but also treats any prior booking as ineligible, so the studio-specific exception is missing.",
+        owner: "Riverflow confirms the commercial rule; CURRENT builds and tests the configurable behaviour.",
+        where: "Riverflow dashboard → Booking Flow and Intro Offers; public Riverflow checkout; Loraine's purchase/booking history.",
+        next: "Write the exact rule in one sentence, then test no history, prior drop-in, prior intro, cancelled booking and duplicate checkout.",
+        done: "A prior drop-in can still buy the intro when Riverflow allows it, while a previous intro cannot be bought twice."
+      },
+      "RF-CQ-006": {
+        why: "Kate could book after a manual fix, but the reported Revolut-to-credit failure may still affect other customers or later create a duplicate.",
+        known: "Riverflow said Kate paid for four classes and received no credits; manual credits were authorised. No root-cause evidence followed.",
+        owner: "CURRENT operations.",
+        where: "CURRENT → Clients → Kate Waldron → commerce/activity/credits; matching Revolut or provider transaction; credit-grant records.",
+        next: "Trace the original provider payment and every grant, including the manual one and any later automatic retry.",
+        done: "Kate has the correct balance once and any provider-specific failure is either fixed or has a clear owner and reproducible evidence."
+      },
+      "RF-CQ-007": {
+        why: "Potential clients may leave before booking if they think €65 is the only way to try Riverflow.",
+        known: "The site wording was changed to mention the €25 drop-in and Riverflow accepted it. The real purchase eligibility still needs to match the promise.",
+        owner: "Riverflow content owner with CURRENT public-journey QA.",
+        where: "Riverflow public landing/pricing pages on phone and desktop; Booking Flow offer visibility; intro eligibility settings.",
+        next: "Recheck the public wording, drop-in purchase and later intro purchase as one complete journey.",
+        done: "Both options are easy to find and the wording accurately describes what checkout actually allows."
+      },
+      "RF-CQ-008": {
+        why: "Several unnamed buyers means the known customer names may only be a sample of a wider payment-to-credit problem.",
+        known: "Riverflow asked for a complete search. A chat reply said no further cases were seen, but no saved exception report or client list was supplied.",
+        owner: "CURRENT operations.",
+        where: "Provider sales export for the reported dates compared with CURRENT payments, orders and credit grants.",
+        next: "Generate and save a dated paid-without-credit exception report instead of relying on the earlier chat assurance.",
+        done: "Every exception has a customer and outcome, or a saved zero-result proves no unmatched purchases remain for the period."
+      },
+      "RE-CQ-001": {
+        why: "Credits appeared while the first charge was unclear, creating risk of free credits, duplicate collection or a later dispute.",
+        known: "Screenshots show raw checkout JSON, four credits appearing without a visible first payment, then an active membership with a future £55 renewal.",
+        owner: "CURRENT operations.",
+        where: "CURRENT → Lorna Gilmore → membership, commerce, activity and credits; membership-arrangement record; Stripe charge and webhook.",
+        next: "Build one read-only timeline for the arrangement, first charge, four-credit grant and next renewal before collecting or granting anything else.",
+        done: "The charge, credits and renewal schedule form one consistent timeline with no missing or duplicate money or credits."
+      },
+      "RE-CQ-002": {
+        why: "A cancelled-looking plan plus manual credits makes Lorna's real membership state and future balance difficult to trust.",
+        known: "The membership blocked future booking, staff added credits manually, and a later restart journey produced different payment/credit evidence.",
+        owner: "CURRENT operations; handle this together with RE-CQ-001 as one account history.",
+        where: "CURRENT → Lorna Gilmore → plan status, future bookings, manual grants, commerce and activity before and after the restart.",
+        next: "Reconstruct the complete account timeline and choose one final membership state rather than applying another isolated manual fix.",
+        done: "Future booking works, the membership state is correct, and every manual/automatic credit is included in the explained balance."
+      },
+      "RE-CQ-003": {
+        why: "A failed password reset blocks the customer, and staff should never need to keep or share a customer's password.",
+        known: "Lisa still received an invalid-password result after reset. A temporary credential was supplied, but no successful customer confirmation is recorded.",
+        owner: "CURRENT product and QA.",
+        where: "Forgot-password request, reset-link expiry/reuse, password update and next-login journey using a safe test account; then confirm Lisa's access.",
+        next: "Run the full reset matrix without recording credentials and identify whether the failure is link, update, login or account-state related.",
+        done: "Lisa confirms access or equivalent production-like acceptance passes, and no temporary password is retained."
+      },
+      "RE-CQ-004": {
+        why: "An expired link and missed follow-up can leave a willing member unable to pay or book while the studio assumes recovery is underway.",
+        known: "Oonagh said she replied but heard nothing. No refreshed link or completed membership appears later in the export.",
+        owner: "CURRENT operations.",
+        where: "CURRENT → Oonagh Campbell → membership-arrangement status and outbound messages; provider payment state.",
+        next: "Find the exact expired arrangement, confirm no charge succeeded, and assign one owned replacement or alternative outcome.",
+        done: "Oonagh has one completed valid arrangement or a recorded alternative resolution, with the contact and result logged."
+      },
+      "RE-CQ-005": {
+        why: "The studio cannot accurately answer whether Gabrielle should have been charged or contacted.",
+        known: "Gabrielle told an instructor she had not been charged. The chat contains no later charge, credit or communication outcome.",
+        owner: "CURRENT operations.",
+        where: "CURRENT → Gabrielle McGloin → recurring plan, expected renewal, payments, credits and messages; matching provider history.",
+        next: "Compare the expected renewal with provider charge, CURRENT order/grant and all outbound contact before replying.",
+        done: "Her charge, credits and membership state agree, and Gabrielle receives one accurate recorded resolution."
+      },
+      "RE-CQ-006": {
+        why: "Tanya's renewal, manual credits, missing link and separate pack are one combined account dispute, not isolated symptoms.",
+        known: "Screenshot evidence confirms manual credits, a missed renewal, no promised second link and uncertainty over which balance bookings use.",
+        owner: "CURRENT operations, with product support for entitlement-allocation clarity.",
+        where: "CURRENT → Tanya McCoy → recurring plan, payment links, manual grants, bookings and entitlement allocation; provider charges.",
+        next: "Reconcile the full account in date order, then restore or deliberately close the membership and explain each remaining balance.",
+        done: "The membership has a clear state, all credits have a source, missing communication is resolved and Tanya can understand which balance a booking uses."
+      },
+      "RE-CQ-007": {
+        why: "Without unpause, a returning member can stay blocked or receive charges and credits on the wrong dates.",
+        known: "Both client and studio controls lacked an unpause option. Pause scheduling exists, but no reverse action was found.",
+        owner: "CURRENT product plus an authorised Reformed operator for the actual account.",
+        where: "Identify the member privately; customer account membership page; studio client membership controls; provider recurring plan and pause dates.",
+        next: "Confirm the intended return date, then design/test an audited reversal before applying it to the real account.",
+        done: "The pause is reversed once with correct billing and credit dates, and both client and staff can see the result."
+      },
+      "RE-CQ-008": {
+        why: "A missing receipt affects a real reimbursement claim and suggests the general receipt journey may be incomplete.",
+        known: "A receipt and future automatic receipts were promised, but the export contains no delivery confirmation.",
+        owner: "CURRENT operations and product.",
+        where: "CURRENT → Ruth Hogan → last payment and stored receipt; transactional email delivery; staff receipt-resend route.",
+        next: "Confirm whether Ruth received the correct receipt, then test purchase, renewal, refund and resend journeys.",
+        done: "Ruth's delivery is confirmed and both studios pass the provider-neutral receipt checklist."
+      },
+      "RE-CQ-009": {
+        why: "Repeated manual credits across several members can hide arrears, duplicate grants and inconsistent membership states.",
+        known: "Reformed reported at least four complaints after promised dates and repeatedly added credits manually. The affected-account list and outcomes were not recorded.",
+        owner: "CURRENT operations, with Reformed reviewing the affected list.",
+        where: "Recurring-membership exception report across expected renewals, provider charges, orders, credits, arrangements, messages and manual grants.",
+        next: "Build the named client-by-client recovery report before any further bulk charge or manual-credit action.",
+        done: "Every affected member has an explained balance, arrears decision, communication outcome and no unresolved hidden batch state."
+      }
+    }
+
+    const tasks = [
+      {
+        id: "RRF-001", priority: "P0", studio: "riverflow", applies: "Riverflow",
+        title: "Make sure all Riverflow money is accounted for",
+        summary: "Match sales, provider payouts, fees, refunds, held money and bank deposits.",
+        status: "not-started", statusLabel: "Not started",
+        next: "Gather the provider settlement report and matching bank records for the same dates.",
+        done: "Every euro has a clear home: paid, pending, held, refunded, failed or explained."
+      },
+      {
+        id: "RRF-002", priority: "P0", studio: "riverflow", applies: "Riverflow",
+        title: "Finish Riverflow payment setup safely",
+        summary: "Test the chosen Riverflow payment account before making any live switch.",
+        status: "waiting", statusLabel: "Needs input",
+        next: "Confirm the provider and account owner, then approve sandbox onboarding.",
+        done: "Test payments, refunds, saved cards, repeat payments and webhooks all pass."
+      },
+      {
+        id: "RRF-003", priority: "P0", studio: "shared", applies: "Both",
+        title: "Make mobile booking impossible to misunderstand",
+        summary: "Customers must clearly see the difference between selecting and confirming a class.",
+        status: "not-started", statusLabel: "Not started",
+        next: "Test both booking journeys on a narrow phone and record exactly where people get stuck.",
+        done: "No customer can reasonably think a selected class is already booked."
+      },
+      {
+        id: "RRF-004", priority: "P0", studio: "shared", applies: "Both",
+        title: "Hide exact class numbers from customers",
+        summary: "Customers see available or full, while staff still see exact numbers.",
+        status: "ready", statusLabel: "Ready to test",
+        next: "Choose the display style for each studio and check public and staff views in staging.",
+        done: "Quiet classes no longer show exact attendance to the public."
+      },
+      {
+        id: "RRF-005", priority: "P1", studio: "shared", applies: "Both",
+        title: "Make customer groups easy to build",
+        summary: "Choose real class types and locations instead of typing names by hand.",
+        status: "working", statusLabel: "Built locally",
+        next: "Test the new choices with real Riverflow and Reformed class and location data.",
+        done: "Spelling or capital letters can no longer break a customer group."
+      },
+      {
+        id: "RRF-006", priority: "P1", studio: "shared", applies: "Both",
+        title: "Know what each customer has bought",
+        summary: "Separate single-class, intro, class-pack and membership customers.",
+        status: "working", statusLabel: "Partly built",
+        next: "Add used-up and expired intro states, then test old and new payment records.",
+        done: "We can reliably find intro customers who have not moved to a pack or membership."
+      },
+      {
+        id: "RRF-007", priority: "P1", studio: "shared", applies: "Both",
+        title: "Start an email flow when someone joins a group",
+        summary: "Automatically begin the right journey at the right customer moment.",
+        status: "not-started", statusLabel: "Not started",
+        next: "Agree when a customer may enter again and how duplicate emails are prevented.",
+        done: "Each customer starts the flow once, with safe and clear re-entry rules."
+      },
+      {
+        id: "RRF-008", priority: "P1", studio: "riverflow", applies: "Riverflow",
+        title: "Build Riverflow's customer email journeys",
+        summary: "Welcome, no booking, single to intro, intro to pack, win-back and birthday emails.",
+        status: "waiting", statusLabel: "Needs copy",
+        next: "Finish the customer-group logic and agree the timing, offers and wording.",
+        done: "Every flow is previewed, tested and approved before real customers receive it."
+      },
+      {
+        id: "RRF-009", priority: "P1", studio: "shared", applies: "Both",
+        title: "Show which emails actually create sales",
+        summary: "Report bookings, purchases and sensible revenue from each email journey.",
+        status: "not-started", statusLabel: "Not started",
+        next: "Agree how long after an email a booking or purchase should count as a conversion.",
+        done: "Owners can see who converted, what they bought and the value created."
+      },
+      {
+        id: "RRF-010", priority: "P2", studio: "shared", applies: "Both",
+        title: "Run flash offers and track physical vouchers",
+        summary: "Create short offers and voucher campaigns with safe limits and source tracking.",
+        status: "ready", statusLabel: "Ready to test",
+        next: "Create one staging offer and test expiry, limits, refunds and its direct link.",
+        done: "Codes cannot be overused and every voucher source can be measured."
+      },
+      {
+        id: "RRF-011", priority: "P2", studio: "shared", applies: "Both",
+        title: "Give retreats and events a simple booking link",
+        summary: "Occasional visitors should land directly on the event they want.",
+        status: "planning", statusLabel: "Planning",
+        next: "Choose between a filtered normal booking page and a dedicated event type.",
+        done: "One verified link opens the correct event without creating a second payment system."
+      },
+      {
+        id: "RRF-012", priority: "P2", studio: "riverflow", applies: "Riverflow",
+        title: "Add Riverflow's waiver and terms",
+        summary: "Customers accept approved terms and Riverflow can retrieve proof later.",
+        status: "waiting", statusLabel: "Needs legal wording",
+        next: "Get approved wording and decide exactly when customers must sign it.",
+        done: "Signed and missing forms are visible, and the saved proof cannot be changed."
+      },
+      {
+        id: "RRF-013", priority: "P3", studio: "both", applies: "Both separately",
+        title: "Get the Riverflow and Reformed apps ready",
+        summary: "Prepare each studio's app, payment route, devices, privacy and store review.",
+        status: "not-started", statusLabel: "Not started",
+        next: "Run a separate launch checklist for each studio.",
+        done: "Each app passes its own device, payment, push, privacy and store checks."
+      },
+      {
+        id: "RRF-014", priority: "P3", studio: "shared", applies: "Both",
+        title: "Create helpful posts for quiet classes",
+        summary: "Let owners promote classes without showing exact customer numbers.",
+        status: "planning", statusLabel: "Later idea",
+        next: "Return to this after booking and email conversion work is stable.",
+        done: "Owners control timing and approval, and exact attendance stays private."
+      },
+      {
+        id: "RRF-015", priority: "P1", studio: "shared", applies: "Both",
+        title: "Test every important email properly",
+        summary: "Check templates, branding, names, review links, test sends and booking confirmations.",
+        status: "ready", statusLabel: "Ready to test",
+        next: "Run the same safe staging email checklist for Riverflow and Reformed.",
+        done: "Both studios pass the checklist without sending a real customer campaign."
+      },
+      {
+        id: "RRF-016", priority: "P1", studio: "shared", applies: "Both",
+        title: "Ask customers clearly if they want marketing",
+        summary: "Use a genuine choice and keep proof of the answer.",
+        status: "waiting", statusLabel: "Needs wording",
+        next: "Agree who may receive the request and approve the exact wording.",
+        done: "Nothing is pre-ticked, opt-out is immediate and the choice is recorded."
+      },
+      {
+        id: "RRF-017", priority: "P2", studio: "riverflow", applies: "Riverflow",
+        title: "Make Riverflow's links simple and consistent",
+        summary: "Use clear public, booking, offer and retreat addresses.",
+        status: "planning", statusLabel: "Planning",
+        next: "List the current domain setup and agree the final links before changing DNS.",
+        done: "Every link opens the expected page on phone and desktop."
+      },
+      {
+        id: "RRF-018", priority: "P0", studio: "shared", applies: "Both",
+        title: "Make paid credits appear every time",
+        summary: "A successful pack or membership payment must create the right credits once — never zero and never twice.",
+        status: "bug", statusLabel: "Urgent investigation",
+        next: "Trace the known Riverflow pack and Reformed membership examples without changing any records.",
+        done: "Every example is explained and safely repaired, with automatic checks for missing or duplicate credits."
+      },
+      {
+        id: "RRF-019", priority: "P0", studio: "reformed", applies: "Reformed",
+        title: "Finish the Reformed membership recovery",
+        summary: "Find every membership missed or confused during the payment-account move and give it one clear outcome.",
+        status: "not-started", statusLabel: "Not started",
+        next: "Build a read-only list of expected renewals, actual charges, credits, failed links and manual fixes.",
+        done: "Every affected membership has evidence, an owner, a recovery action and a communication record."
+      },
+      {
+        id: "RRF-020", priority: "P1", studio: "shared", applies: "Both",
+        title: "Show exactly where every credit went",
+        summary: "Staff need one clear story for the package used, booking, cancellation, refund and remaining balance.",
+        status: "working", statusLabel: "Partly built",
+        next: "Join the existing cancellation and refund history to the exact membership or pack that funded the booking.",
+        done: "Staff can send one simple screenshot that fully explains a customer's balance."
+      },
+      {
+        id: "RRF-021", priority: "P1", studio: "shared", applies: "Both",
+        title: "Let instructors start with only their classes",
+        summary: "Their own schedule should appear first, with an optional read-only view of the wider studio.",
+        status: "working", statusLabel: "Partly built",
+        next: "Add the missing default or preference while keeping other instructors' classes read-only.",
+        done: "The choice is remembered and instructors cannot change somebody else's class."
+      },
+      {
+        id: "RRF-022", priority: "P1", studio: "shared", applies: "Both",
+        title: "Allow a paused membership to restart early",
+        summary: "Customers and authorised staff need a safe way to cancel an upcoming pause.",
+        status: "working", statusLabel: "Partly built",
+        next: "Add the missing reverse-pause action and make the billing and credit dates clear.",
+        done: "The pause is reversed once, dates remain correct and the action is recorded."
+      },
+      {
+        id: "RRF-023", priority: "P1", studio: "shared", applies: "Both",
+        title: "Fix imported repeating classes and missing dates",
+        summary: "Older imported series must behave like new repeating classes and future timetables must not silently disappear.",
+        status: "working", statusLabel: "Partly built",
+        next: "Audit old classes without a series link and investigate Reformed's missing 8 September timetable.",
+        done: "Old and new series can be managed safely, and unexpected future gaps are flagged."
+      },
+      {
+        id: "RRF-024", priority: "P1", studio: "shared", applies: "Both",
+        title: "Make password recovery dependable",
+        summary: "A reset link and the next login must work, with helpful messages when a link is old or reused.",
+        status: "ready", statusLabel: "Ready to test",
+        next: "Run the full reset and first-login checklist in a production-like environment.",
+        done: "Valid links work once and staff never need to keep a customer's password."
+      },
+      {
+        id: "RRF-025", priority: "P1", studio: "shared", applies: "Both",
+        title: "Allow another spot after the first booking",
+        summary: "A customer who is already booked must be able to return later for another place or its waitlist.",
+        status: "working", statusLabel: "Partly built",
+        next: "Test the later-add journey separately from choosing several places in the first checkout.",
+        done: "Payment, credits, capacity, ownership, cancellation and waitlist promotion are all correct."
+      },
+      {
+        id: "RRF-026", priority: "P1", studio: "shared", applies: "Both",
+        title: "Give every customer proper payment proof",
+        summary: "Send a clear receipt automatically and let staff find or resend it later.",
+        status: "working", statusLabel: "Partly built",
+        next: "Connect the existing receipt links and payment email to purchases, renewals, refunds and staff resend.",
+        done: "Each payment journey has the right receipt and audit record, whatever provider is used."
+      },
+      {
+        id: "RRF-027", priority: "P2", studio: "shared", applies: "Both",
+        title: "Connect Meta and Google advert tracking",
+        summary: "Measure adverts for each studio without mixing accounts or ignoring customer consent.",
+        status: "planning", statusLabel: "Planning",
+        next: "Agree the tags, events, consent rules and studio domains before adding production details.",
+        done: "Test events reach only the correct studio account and respect the customer's choice."
+      },
+      {
+        id: "RRF-028", priority: "P1", studio: "reformed", applies: "Reformed",
+        title: "Turn Reformed's local demo into a real release",
+        summary: "The 17 demonstrated booking improvements need proper staging and live acceptance.",
+        status: "working", statusLabel: "Built locally",
+        next: "Check every handoff item against the current build and record pass, gap or owner decision.",
+        done: "Every item has evidence and any failed item is linked to its exact tracker job."
+      },
+      {
+        id: "RRF-029", priority: "P1", studio: "shared", applies: "Both",
+        title: "Allow an intro after a drop-in when the studio chooses",
+        summary: "Riverflow wants a customer to try one drop-in and still buy the intro, while a second intro purchase must be prevented.",
+        status: "planning", statusLabel: "Rule to confirm",
+        next: "Confirm Riverflow's exact rule, then make eligibility configurable and test previous drop-in and previous intro cases.",
+        done: "The correct customers can buy the intro once, duplicate payments are handled safely and every rejection is clear."
+      }
+    ]
+
+    const taskGuidance = {
+      "RRF-001": { owner: "CURRENT operations and Riverflow finance/owners", why: "Riverflow cannot trust the dashboard or cash position until sales, fees, holds and bank payouts agree.", where: "CURRENT payment reports, provider settlement reports, refund records and Riverflow bank deposits for the same date range." },
+      "RRF-002": { owner: "CURRENT controlled payment operations with Riverflow account owners", why: "An unclear provider route creates failed payments, missing credits and sales outside CURRENT.", where: "Riverflow's studio-owned provider settings, API/webhook configuration, sandbox checkout and refund evidence." },
+      "RRF-003": { owner: "CURRENT product and QA", why: "A customer who mistakes selection for confirmation may arrive without a real booking or pay twice.", where: "Riverflow and Reformed public schedule and guided booking flows on a 320–360px phone, including the confirmation email." },
+      "RRF-004": { owner: "Studio owners choose the setting; CURRENT QA verifies it", why: "Exact low attendance can discourage bookings even though staff still need the real count.", where: "Studio dashboard → Booking Flow → Booking Availability; then compare public and staff class views." },
+      "RRF-005": { owner: "CURRENT product/QA", why: "Free-typed class or location names can silently exclude the customers an owner meant to contact.", where: "Studio dashboard → Marketing → Segments → create/edit rules using real class types and locations." },
+      "RRF-006": { owner: "CURRENT product/QA", why: "Conversion messages depend on accurately knowing what a customer bought and whether an entitlement is still usable.", where: "Marketing segment purchase rules, client purchase history, reports and legacy/provider-neutral payment records." },
+      "RRF-007": { owner: "CURRENT product/engineering", why: "Without a segment-entry trigger, the right email journey starts late, never starts, or sends more than once.", where: "Marketing → Segments and Automations; segment membership history, trigger jobs and deduplication records." },
+      "RRF-008": { owner: "Riverflow approves audience, timing, offers and copy; CURRENT configures/tests", why: "Riverflow is manually chasing conversions that should happen consistently and stop as soon as the client acts.", where: "Riverflow dashboard → Marketing → Automations, after RRF-006 and RRF-007 are accepted." },
+      "RRF-009": { owner: "CURRENT product/data", why: "Opens and clicks do not tell Riverflow whether a campaign actually created a booking or sale.", where: "Campaign/automation recipients, booking and purchase events, attribution rules and reporting views." },
+      "RRF-010": { owner: "Studio owner configures; CURRENT QA verifies", why: "Offers and vouchers can be overused or misattributed if limits live only in the page.", where: "Marketing → Promotions, public `?promo=` checkout link, redemption/refund records and concurrency tests." },
+      "RRF-011": { owner: "CURRENT product with studio owner journey decision", why: "Retreat visitors need a direct path without creating a separate customer, payment or refund ledger.", where: "Public booking routes, class types/events, occasional-client checkout and canonical payment records." },
+      "RRF-012": { owner: "Riverflow supplies approved wording; CURRENT configures and verifies", why: "A waiver is only useful when the correct version, signer, time and retrievable evidence are preserved.", where: "Studio dashboard → Forms/Waivers; client signing status and immutable evidence view." },
+      "RRF-013": { owner: "CURRENT app/release operations with each studio", why: "An app can pass store review but still fail on payments, login, push, privacy or studio-specific configuration.", where: "App configuration, real devices, studio payment route, push service, privacy assets and Apple/Google store dashboards." },
+      "RRF-014": { owner: "CURRENT product with studio owners", why: "Low-fill promotion can help bookings but must not expose exact attendance or post without owner control.", where: "Owner social settings, class-fill thresholds, approval flow and public post output." },
+      "RRF-015": { owner: "CURRENT product/QA", why: "A message feature is not dependable until delivery, branding, variables, links and failures are visible end to end.", where: "Marketing → Templates, Campaigns and Automations; test inboxes; provider delivery/open/click events; booking confirmations." },
+      "RRF-016": { owner: "Studio owner/legal decision with CURRENT product support", why: "Marketing without clear consent risks contacting the wrong people and losing trust.", where: "Client communication preferences, signup/consent journey, stored evidence, unsubscribe and campaign audience filters." },
+      "RRF-017": { owner: "CURRENT operations with Riverflow domain owners", why: "Inconsistent domains and links make marketing harder and can send customers to the wrong or incomplete journey.", where: "GoDaddy/DNS, Riverflow public site, booking/promo/event routes and mobile/desktop link tests." },
+      "RRF-018": { owner: "CURRENT engineering and operations", why: "Successful money without the right entitlement is the most serious recurring trust defect in both studios.", where: "Affected client → Bookings & Commerce and Activity; provider payment; CURRENT order; webhook/finalisation; credit grant and manual changes." },
+      "RRF-019": { owner: "CURRENT operations with Reformed reviewing the account list", why: "The payment transition left unclear renewals, arrears, credits and communications across multiple members.", where: "Client-by-client recurring-membership exception report plus provider charges, CURRENT orders/grants, arrangements and messages." },
+      "RRF-020": { owner: "CURRENT product", why: "Staff cannot resolve balance disputes if they cannot show which pack or membership funded each booking and cancellation.", where: "Client profile → Activity and Bookings & Commerce; booking allocation, cancellation, refund, late-cancel and remaining entitlement data." },
+      "RRF-021": { owner: "CURRENT product with studio owner permission choice", why: "Showing everything by default makes instructors' daily work confusing, while broad edit access would be unsafe.", where: "Instructor schedule login, own/all preference and role checks on other instructors' classes." },
+      "RRF-022": { owner: "CURRENT product plus authorised studio operator", why: "A member returning early needs billing and credits restarted on the correct date, not an improvised workaround.", where: "Customer membership page, studio client controls, scheduled pause record and provider recurring plan." },
+      "RRF-023": { owner: "CURRENT engineering/migration and Reformed schedule owner", why: "Imported series without a usable identity cannot be changed safely and may create silent timetable gaps.", where: "Studio → Schedule/Classes, recurring-series records, imported LegitFit data and future-date gap checks." },
+      "RRF-024": { owner: "CURRENT product/QA", why: "Customers need to recover access without staff creating or retaining passwords for them.", where: "Forgot-password, reset-link expiry/reuse, password update and next-login journeys on web/mobile." },
+      "RRF-025": { owner: "CURRENT product/QA", why: "A returning customer adding another place is different from choosing multiple places during the first checkout.", where: "Existing booking → later add-place public journey, waitlist route, capacity, payment/credits, partial cancellation and notifications." },
+      "RRF-026": { owner: "CURRENT product and operations", why: "Customers need dependable payment proof for reimbursements and disputes, regardless of provider.", where: "Client payment/receipt record, payment-success email, provider receipt URL, refund receipt and staff resend journey." },
+      "RRF-027": { owner: "CURRENT product with each studio's marketing owner", why: "Ad measurement is useful only if events reach the correct account and respect consent.", where: "Website/ad tracking configuration, approved Meta/Google accounts, consent state, domains and test-event tools." },
+      "RRF-028": { owner: "CURRENT release/QA with Reformed acceptance", why: "A local demo marked DONE is not evidence that the same behaviour is safely live for real staff and customers.", where: "The 17-item Reformed checklist across current branch, staging, production, affected roles and rollback evidence." },
+      "RRF-029": { owner: "Riverflow confirms the rule; CURRENT product builds/tests", why: "The website promise and actual intro eligibility currently disagree for a customer who buys a drop-in first.", where: "Riverflow → Booking Flow and Intro Offers; public checkout; purchase history; previous-drop-in and previous-intro test accounts." }
+    }
+
+    const priorityFilter = root.querySelector("#rrf-priority-filter")
+    const studioFilter = root.querySelector("#rrf-studio-filter")
+    const taskList = root.querySelector("#rrf-task-list")
+    const emptyState = root.querySelector("#rrf-empty")
+    const customerSearch = root.querySelector("#rrf-customer-search")
+    const customerStudio = root.querySelector("#rrf-customer-studio")
+    const customerState = root.querySelector("#rrf-customer-state")
+    const customerList = root.querySelector("#rrf-customer-list")
+    const customerEmpty = root.querySelector("#rrf-customer-empty")
+    const customerCount = root.querySelector("#rrf-customer-count")
+    const selectedTitle = root.querySelector("#rrf-selected-title")
+    const selectedSummary = root.querySelector("#rrf-selected-summary")
+    const selectedDetails = root.querySelector("#rrf-selected-details")
+    const selectedWhy = root.querySelector("#rrf-selected-why")
+    const selectedOwner = root.querySelector("#rrf-selected-owner")
+    const selectedWhere = root.querySelector("#rrf-selected-where")
+    const selectedNext = root.querySelector("#rrf-selected-next")
+    const selectedDone = root.querySelector("#rrf-selected-done")
+    const selectedActions = root.querySelector("#rrf-selected-actions")
+    const selectedCustomerTitle = root.querySelector("#rrf-customer-selected-title")
+    const selectedCustomerIssue = root.querySelector("#rrf-customer-selected-issue")
+    const selectedCustomerDetails = root.querySelector("#rrf-customer-selected-details")
+    const selectedCustomerWhy = root.querySelector("#rrf-customer-selected-why")
+    const selectedCustomerKnown = root.querySelector("#rrf-customer-selected-known")
+    const selectedCustomerSource = root.querySelector("#rrf-customer-selected-source")
+    const selectedCustomerReply = root.querySelector("#rrf-customer-selected-reply")
+    const selectedCustomerEvidence = root.querySelector("#rrf-customer-selected-evidence")
+    const selectedCustomerOwner = root.querySelector("#rrf-customer-selected-owner")
+    const selectedCustomerWhere = root.querySelector("#rrf-customer-selected-where")
+    const selectedCustomerNext = root.querySelector("#rrf-customer-selected-next")
+    const selectedCustomerDone = root.querySelector("#rrf-customer-selected-done")
+    const selectedCustomerActions = root.querySelector("#rrf-customer-selected-actions")
+    let selectedTask = null
+    let selectedCustomerCase = null
+
+    function studioMatches(task, value) {
+      if (value === "all") return true
+      if (value === "shared") return task.studio === "shared"
+      if (value === "riverflow") return ["riverflow", "shared", "both"].includes(task.studio)
+      if (value === "reformed") return ["reformed", "shared", "both"].includes(task.studio)
+      return true
+    }
+
+    function guidanceFor(customerCase) {
+      return customerGuidance[customerCase.id] || {
+        why: customerCase.why,
+        known: customerCase.evidence,
+        owner: customerCase.owner,
+        where: customerCase.where,
+        next: customerCase.next,
+        done: customerCase.done
+      }
+    }
+
+    function selectTask(task) {
+      selectedTask = task
+      const guidance = taskGuidance[task.id]
+      selectedTitle.textContent = `${task.id} — ${task.title}`
+      selectedSummary.textContent = task.summary
+      selectedWhy.textContent = guidance.why
+      selectedOwner.textContent = guidance.owner
+      selectedWhere.textContent = guidance.where
+      selectedNext.textContent = task.next
+      selectedDone.textContent = task.done
+      selectedDetails.hidden = false
+      selectedActions.hidden = false
+    }
+
+    function selectCustomerCase(customerCase) {
+      selectedCustomerCase = customerCase
+      const guidance = guidanceFor(customerCase)
+      selectedCustomerTitle.textContent = `${customerCase.id} — ${customerCase.customer}`
+      selectedCustomerIssue.textContent = customerCase.issue
+      selectedCustomerWhy.textContent = guidance.why
+      selectedCustomerKnown.textContent = guidance.known
+      selectedCustomerSource.textContent = customerCase.source || "Historical private-chat review; source detail was not separated in the original tracker entry."
+      selectedCustomerReply.textContent = customerCase.reply || "The original tracker entry did not record the reply separately."
+      selectedCustomerEvidence.textContent = customerCase.evidence || guidance.known
+      selectedCustomerOwner.textContent = guidance.owner
+      selectedCustomerWhere.textContent = guidance.where
+      selectedCustomerNext.textContent = guidance.next
+      selectedCustomerDone.textContent = guidance.done
+      selectedCustomerDetails.hidden = false
+      selectedCustomerActions.hidden = false
+      root.querySelector("#rrf-selected-customer").scrollIntoView({ behavior: "smooth", block: "nearest" })
+    }
+
+    function renderTasks() {
+      const priority = priorityFilter.value
+      const studio = studioFilter.value
+      const visible = tasks.filter((task) =>
+        (priority === "all" || task.priority === priority) && studioMatches(task, studio)
+      )
+
+      taskList.replaceChildren()
+      emptyState.hidden = visible.length > 0
+
+      visible.forEach((task) => {
+        const row = document.createElement("tr")
+        const itemCell = document.createElement("td")
+        itemCell.className = "text-nowrap"
+        const itemButton = document.createElement("button")
+        itemButton.type = "button"
+        itemButton.className = "btn btn-ghost"
+        itemButton.textContent = task.id
+        itemButton.setAttribute("aria-label", `Open ${task.id}: ${task.title}`)
+        itemButton.addEventListener("click", () => selectTask(task))
+        itemCell.appendChild(itemButton)
+
+        const taskCell = document.createElement("td")
+        taskCell.textContent = task.title
+
+        const appliesCell = document.createElement("td")
+        appliesCell.textContent = task.applies
+
+        const statusCell = document.createElement("td")
+        statusCell.className = "text-nowrap"
+        const dot = document.createElement("span")
+        dot.className = `rrf-status-dot rrf-status-${task.status}`
+        dot.setAttribute("aria-hidden", "true")
+        statusCell.append(dot, document.createTextNode(task.statusLabel))
+
+        row.append(itemCell, taskCell, appliesCell, statusCell)
+        taskList.appendChild(row)
+      })
+    }
+
+    function renderCustomerCases() {
+      const search = customerSearch.value.trim().toLowerCase()
+      const studio = customerStudio.value
+      const state = customerState.value
+      const visible = customerCases.filter((customerCase) => {
+        const matchesStudio = studio === "all" || customerCase.studio === studio
+        const matchesState = state === "all" || customerCase.state === state
+        const guidance = guidanceFor(customerCase)
+        const searchable = [customerCase.id, customerCase.customer, customerCase.date, customerCase.issue, customerCase.work, customerCase.source, customerCase.reply, customerCase.evidence, guidance.why, guidance.where]
+          .join(" ")
+          .toLowerCase()
+        return matchesStudio && matchesState && (!search || searchable.includes(search))
+      })
+
+      customerList.replaceChildren()
+      customerEmpty.hidden = visible.length > 0
+      customerCount.textContent = visible.length === customerCases.length
+        ? `${customerCases.length} cases`
+        : `${visible.length} of ${customerCases.length} cases`
+
+      visible.forEach((customerCase) => {
+        const row = document.createElement("tr")
+
+        const customerCell = document.createElement("td")
+        const customerName = document.createElement("button")
+        customerName.type = "button"
+        customerName.className = "btn btn-ghost"
+        customerName.textContent = customerCase.customer
+        customerName.setAttribute("aria-label", `Open ${customerCase.id}: ${customerCase.customer}`)
+        customerName.addEventListener("click", () => selectCustomerCase(customerCase))
+        const customerDate = document.createElement("span")
+        customerDate.className = "rrf-case-date text-small text-muted"
+        customerDate.textContent = `${customerCase.id} · ${customerCase.date} · ${customerCase.studio === "riverflow" ? "Riverflow" : "Reformed"}`
+        customerCell.append(customerName, customerDate)
+
+        const issueCell = document.createElement("td")
+        issueCell.textContent = customerCase.issue
+
+        const stateCell = document.createElement("td")
+        const dot = document.createElement("span")
+        dot.className = `rrf-status-dot rrf-status-${customerCase.dotStatus}`
+        dot.setAttribute("aria-hidden", "true")
+        stateCell.append(dot, document.createTextNode(customerCase.stateLabel))
+
+        const workCell = document.createElement("td")
+        workCell.textContent = customerCase.work
+
+        row.append(customerCell, issueCell, stateCell, workCell)
+        customerList.appendChild(row)
+      })
+    }
+
+    async function sendFollowUp(prompt, title) {
+      if (window.openai && typeof window.openai.sendFollowUpMessage === "function") {
+        await window.openai.sendFollowUpMessage({ prompt, title })
+      }
+    }
+
+    root.querySelector("#rrf-work-next").addEventListener("click", () => {
+      if (!selectedTask) return
+      void sendFollowUp(
+        `Let's work on ${selectedTask.id} next: ${selectedTask.title}. Use the Riverflow/Reformed tracker, update it as you work, and start with this next action: ${selectedTask.next}`,
+        `Start ${selectedTask.id}`
+      )
+    })
+
+    root.querySelector("#rrf-add-note").addEventListener("click", () => {
+      if (!selectedTask) return
+      void sendFollowUp(
+        `I want to add a note or change to ${selectedTask.id} (${selectedTask.title}) in the Riverflow/Reformed tracker. Ask me for the note, then update the tracker.`,
+        `Update ${selectedTask.id}`
+      )
+    })
+
+    root.querySelector("#rrf-work-customer").addEventListener("click", () => {
+      if (!selectedCustomerCase) return
+      const guidance = guidanceFor(selectedCustomerCase)
+      void sendFollowUp(
+        `Let's work on customer case ${selectedCustomerCase.id}: ${selectedCustomerCase.customer}. Start read-only. What happened: ${selectedCustomerCase.issue} Where to look: ${guidance.where} Next safe action: ${guidance.next} Update the Riverflow/Reformed tracker with evidence as you work.`,
+        `Start ${selectedCustomerCase.id}`
+      )
+    })
+
+    root.querySelector("#rrf-note-customer").addEventListener("click", () => {
+      if (!selectedCustomerCase) return
+      void sendFollowUp(
+        `I want to add evidence or a note to customer case ${selectedCustomerCase.id} (${selectedCustomerCase.customer}) in the Riverflow/Reformed tracker. Ask me for the update, check it against the existing case, and keep the customer context clear.`,
+        `Update ${selectedCustomerCase.id}`
+      )
+    })
+
+    root.querySelector("#rrf-add-request").addEventListener("click", () => {
+      void sendFollowUp(
+        "I want to add a new request to the Riverflow/Reformed tracker. Ask whether it is for Riverflow, Reformed, or both, then add it to the tracker in simple English.",
+        "Add a new request"
+      )
+    })
+
+    root.querySelector("#rrf-jump-customers").addEventListener("click", () => {
+      root.querySelector("#rrf-customer-cases").scrollIntoView({ behavior: "smooth", block: "start" })
+    })
+
+    priorityFilter.addEventListener("change", renderTasks)
+    studioFilter.addEventListener("change", renderTasks)
+    customerSearch.addEventListener("input", renderCustomerCases)
+    customerStudio.addEventListener("change", renderCustomerCases)
+    customerState.addEventListener("change", renderCustomerCases)
+    renderCustomerCases()
+    renderTasks()
+  })()
+</script>
