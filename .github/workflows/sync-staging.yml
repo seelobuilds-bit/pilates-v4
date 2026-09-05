@@ -1,49 +1,20 @@
-name: Sync staging with main
+name: Staging sync disabled pending exact-revision approval
 
-# Keeps the `staging` branch (and staging.thecurrent.app) carrying everything
-# on `main`. Runs after every push to main and merges main into staging with a
-# normal merge commit, so it never needs a force push and works even when
-# staging has its own historical merge commits. If the merge conflicts, the job
-# fails loudly instead of guessing; resolve by merging main into staging by hand.
-
+# No automatic main-to-staging writes. This is a fail-closed stop, not an
+# approval system. A separately commissioned integration must verify Charlie's
+# one-use approval for the task, exact candidate revision and staging target.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
-  contents: write
-
-concurrency:
-  group: sync-staging
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  merge-main-into-staging:
+  approval-required:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 1
     steps:
-      - name: Checkout staging
-        uses: actions/checkout@v4
-        with:
-          ref: staging
-          fetch-depth: 0
-
-      - name: Merge main into staging and push
+      - name: Refuse unapproved staging sync
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin main
-          if git merge-base --is-ancestor origin/main HEAD; then
-            echo "staging already contains main; nothing to do"
-            exit 0
-          fi
-          if git merge --no-ff --no-edit origin/main -m "Sync staging with main ($(git rev-parse --short origin/main))"; then
-            git push origin HEAD:staging
-            echo "staging now contains main $(git rev-parse --short origin/main)"
-          else
-            git merge --abort || true
-            echo "::error::Merging main into staging conflicted. Merge main into staging manually and push."
-            exit 1
-          fi
+          echo "::error::Automatic staging sync is disabled. Use the separately commissioned exact-revision staging approval route."
+          exit 1

@@ -4,6 +4,10 @@ on:
   pull_request:
     branches:
       - main
+      - staging
+  push:
+    branches:
+      - staging
   workflow_dispatch:
 
 jobs:
@@ -37,40 +41,16 @@ jobs:
           node-version: 20
           cache: pnpm
 
+      - name: Staging environment guard regression
+        run: node scripts/tests/staging-ci-env-logic.mjs
+
       - name: Select Staging Env For CI
-        shell: bash
-        run: |
-          DB_URL="${{ secrets.SUPABASE_STAGING_DATABASE_URL }}"
-          DIRECT_DB_URL="${{ secrets.SUPABASE_STAGING_DIRECT_URL }}"
-          STORAGE_URL="${{ secrets.SUPABASE_STAGING_URL }}"
-          STORAGE_SERVICE_KEY="${{ secrets.SUPABASE_STAGING_SERVICE_ROLE_KEY }}"
-
-          if [[ -z "${DB_URL}" ]]; then
-            DB_URL="${{ secrets.DATABASE_URL }}"
-          fi
-
-          if [[ -z "${DIRECT_DB_URL}" ]]; then
-            DIRECT_DB_URL="${{ secrets.DIRECT_URL }}"
-          fi
-
-          if [[ -z "${STORAGE_URL}" ]]; then
-            STORAGE_URL="https://example.supabase.co"
-          fi
-
-          if [[ -z "${STORAGE_SERVICE_KEY}" ]]; then
-            STORAGE_SERVICE_KEY="placeholder-service-role-key"
-          fi
-
-          if [[ -z "${DB_URL}" || -z "${DIRECT_DB_URL}" ]]; then
-            echo "::error::Missing DB secrets. Set SUPABASE_STAGING_DATABASE_URL and SUPABASE_STAGING_DIRECT_URL (or DATABASE_URL and DIRECT_URL fallback)."
-            exit 1
-          fi
-
-          echo "DATABASE_URL=${DB_URL}" >> "$GITHUB_ENV"
-          echo "DIRECT_URL=${DIRECT_DB_URL}" >> "$GITHUB_ENV"
-          echo "SUPABASE_URL=${STORAGE_URL}" >> "$GITHUB_ENV"
-          echo "SUPABASE_SERVICE_ROLE_KEY=${STORAGE_SERVICE_KEY}" >> "$GITHUB_ENV"
-          echo "SUPABASE_STORAGE_BUCKET=uploads" >> "$GITHUB_ENV"
+        env:
+          SUPABASE_STAGING_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_DATABASE_URL }}
+          SUPABASE_STAGING_DIRECT_URL: ${{ secrets.SUPABASE_STAGING_DIRECT_URL }}
+          SUPABASE_STAGING_URL: ${{ secrets.SUPABASE_STAGING_URL }}
+          SUPABASE_STAGING_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_STAGING_SERVICE_ROLE_KEY }}
+        run: node scripts/select-staging-ci-env.mjs
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
