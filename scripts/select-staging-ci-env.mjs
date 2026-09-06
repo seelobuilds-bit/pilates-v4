@@ -49,11 +49,13 @@ export function buildStagingEnvironment(env, { allowDisabledStorage = false } = 
     }
     lines.push(`${output}=${value}`)
   }
-  if (!stagingDatabase(env.SUPABASE_STAGING_DATABASE_URL) ||
-      !stagingDatabase(env.SUPABASE_STAGING_DIRECT_URL) ||
-      !stagingService(env.SUPABASE_STAGING_URL, env.SUPABASE_STAGING_SERVICE_ROLE_KEY, allowDisabledStorage)) {
-    throw new Error("Staging credentials must all target the verified Current staging project")
+  const invalid = []
+  if (!stagingDatabase(env.SUPABASE_STAGING_DATABASE_URL)) invalid.push("SUPABASE_STAGING_DATABASE_URL")
+  if (!stagingDatabase(env.SUPABASE_STAGING_DIRECT_URL)) invalid.push("SUPABASE_STAGING_DIRECT_URL")
+  if (!stagingService(env.SUPABASE_STAGING_URL, env.SUPABASE_STAGING_SERVICE_ROLE_KEY, allowDisabledStorage)) {
+    invalid.push("SUPABASE_STAGING_URL/SUPABASE_STAGING_SERVICE_ROLE_KEY")
   }
+  if (invalid.length) throw new Error(`Invalid Current staging scope: ${invalid.join(", ")}`)
   return `${lines.join("\n")}\nSUPABASE_STORAGE_BUCKET=uploads\nCURRENT_QA_READ_ONLY=true\n`
 }
 
@@ -66,7 +68,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.log("Staging-only CI environment selected")
   } catch (error) {
     // Avoid logging filesystem errors or credential values.
-    const message = error instanceof Error && /^(Missing or invalid staging-only credential: |GITHUB_ENV is required$|Staging credentials must all target the verified Current staging project$)/.test(error.message)
+    const message = error instanceof Error && /^(Missing or invalid staging-only credential: |GITHUB_ENV is required$|Invalid Current staging scope: )/.test(error.message)
       ? error.message
       : "Could not write staging CI environment"
     console.error(`::error::${message}`)
