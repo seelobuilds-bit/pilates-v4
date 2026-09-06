@@ -50,8 +50,9 @@ jobs:
         env:
           SUPABASE_STAGING_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_DATABASE_URL }}
           SUPABASE_STAGING_DIRECT_URL: ${{ secrets.SUPABASE_STAGING_DIRECT_URL }}
-          SUPABASE_STAGING_URL: ${{ secrets.SUPABASE_STAGING_URL }}
-          SUPABASE_STAGING_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_STAGING_SERVICE_ROLE_KEY }}
+          SUPABASE_STAGING_URL: https://qedkwzakvnbwqpcnxtah.supabase.co
+          # Reporting and content reads do not need storage write authority.
+          SUPABASE_STAGING_SERVICE_ROLE_KEY: ""
         run: node scripts/select-staging-ci-env.mjs
 
       - name: Install dependencies

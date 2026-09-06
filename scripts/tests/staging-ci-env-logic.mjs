@@ -35,7 +35,7 @@ let cases = 0
 try {
   const output = join(dir, "github-env")
   const script = resolve("scripts/select-staging-ci-env.mjs")
-  function run(env, succeeds, hasOutput = true) {
+  function run(env, succeeds, hasOutput = true, expectedEnvironment = expected) {
     writeFileSync(output, "EXISTING=value\n")
     const result = spawnSync(process.execPath, [script], {
       env: { ...env, ...(hasOutput ? { GITHUB_ENV: output } : {}) },
@@ -44,11 +44,14 @@ try {
     })
     assert.ifError(result.error)
     assert.equal(result.status, succeeds ? 0 : 1, result.stderr)
-    assert.equal(readFileSync(output, "utf8"), "EXISTING=value\n" + (succeeds ? expected : ""))
+    assert.equal(readFileSync(output, "utf8"), "EXISTING=value\n" + (succeeds ? expectedEnvironment : ""))
     assert.doesNotMatch(result.stdout + result.stderr, /not-a-signature|postgresql:\/\/|generic-must-not-be-used|INJECTED=value/)
     cases += 1
   }
   run({ ...fixture, ...generic }, true)
+  const noStorage = { ...fixture, SUPABASE_STAGING_SERVICE_ROLE_KEY: "" }
+  run(noStorage, true, true, buildStagingEnvironment(noStorage, { allowDisabledStorage: true }))
+  run({ ...noStorage, SUPABASE_STAGING_URL: "https://different-project.supabase.co" }, false)
   run(generic, false)
   run(fixture, false, false)
   for (const key of Object.keys(fixture)) {

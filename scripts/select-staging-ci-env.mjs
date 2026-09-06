@@ -62,7 +62,7 @@ export function buildStagingEnvironment(env, { allowDisabledStorage = false } = 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     // Validate every value before any output. Never fall back to generic secrets.
-    const output = buildStagingEnvironment(process.env)
+    const output = buildStagingEnvironment(process.env, { allowDisabledStorage: true })
     if (!process.env.GITHUB_ENV) throw new Error("GITHUB_ENV is required")
     appendFileSync(process.env.GITHUB_ENV, output, { encoding: "utf8", mode: 0o600 })
     console.log("Staging-only CI environment selected")
