@@ -9,7 +9,10 @@ export function verifyCurrentPreview(env) {
     SUPABASE_STAGING_DIRECT_URL: env.DIRECT_URL,
     SUPABASE_STAGING_URL: env.SUPABASE_URL,
     SUPABASE_STAGING_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY,
-  })
+  }, { allowDisabledStorage: true })
+  if (env.CURRENT_QA_READ_ONLY !== "true") {
+    throw new Error("Current QA requires read-only database transactions until separate database approval")
+  }
   const disabled = ["INTERNAL_REBILLING_ENABLED", "INTERNAL_REBILLING_ALLOW_ALL_STUDIOS",
     "PAYMENT_PROVIDER_INFRASTRUCTURE_ENABLED", "PAYMENT_PROVIDER_CREDENTIAL_VAULT_ENABLED"]
   const absent = ["STRIPE_SECRET_KEY", "STRIPE_BACKUP_SECRET_KEY", "RESEND_API_KEY",
@@ -21,7 +24,8 @@ export function verifyCurrentPreview(env) {
       env.SOCIAL_INSTAGRAM_MESSAGES_ENABLED === "1") {
     throw new Error("Current preview external services must be disabled")
   }
-  return { applicable: true, stagingScopeVerified: true, externalServicesDisabled: true }
+  return { applicable: true, stagingScopeVerified: true, externalServicesDisabled: true,
+    databaseReadOnlyRequired: true, storageDisabled: env.SUPABASE_SERVICE_ROLE_KEY === "" }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

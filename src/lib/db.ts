@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client"
+import { withReadOnlyTransactions } from "./read-only-prisma"
 import { PRISMA_TRANSACTION_OPTIONS } from "./db-runtime-config"
 import { createStudioReportInvalidationScheduler } from "./reporting/studio-report-invalidation-scheduler"
 
@@ -61,7 +62,7 @@ function createBasePrismaClient() {
         }
       : {}),
   }
-  return new PrismaClient(options)
+  return withReadOnlyTransactions(new PrismaClient(options), process.env.CURRENT_QA_READ_ONLY === "true")
 }
 
 function createPrismaClient() {

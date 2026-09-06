@@ -25,9 +25,12 @@ function stagingDatabase(value) {
   } catch { return false }
 }
 
-function stagingService(value, token) {
+function stagingService(value, token, allowDisabledStorage) {
   try {
     const url = new URL(value)
+    if (url.origin !== `https://${STAGING_PROJECT_REF}.supabase.co` ||
+        url.username || url.password || url.pathname !== "/" || url.search || url.hash) return false
+    if (allowDisabledStorage && token === "") return true
     const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"))
     // This checks scope before any network use; Supabase verifies the signature.
     return url.origin === `https://${STAGING_PROJECT_REF}.supabase.co` &&
@@ -36,21 +39,22 @@ function stagingService(value, token) {
   } catch { return false }
 }
 
-export function buildStagingEnvironment(env) {
+export function buildStagingEnvironment(env, { allowDisabledStorage = false } = {}) {
   const lines = []
   for (const [output, input] of Object.entries(stagingKeys)) {
     const value = env[input]
-    if (typeof value !== "string" || !value.trim() || /[\r\n\0]/.test(value)) {
+    const disabledStorage = allowDisabledStorage && output === "SUPABASE_SERVICE_ROLE_KEY" && value === ""
+    if (typeof value !== "string" || (!value.trim() && !disabledStorage) || /[\r\n\0]/.test(value)) {
       throw new Error(`Missing or invalid staging-only credential: ${input}`)
     }
     lines.push(`${output}=${value}`)
   }
   if (!stagingDatabase(env.SUPABASE_STAGING_DATABASE_URL) ||
       !stagingDatabase(env.SUPABASE_STAGING_DIRECT_URL) ||
-      !stagingService(env.SUPABASE_STAGING_URL, env.SUPABASE_STAGING_SERVICE_ROLE_KEY)) {
+      !stagingService(env.SUPABASE_STAGING_URL, env.SUPABASE_STAGING_SERVICE_ROLE_KEY, allowDisabledStorage)) {
     throw new Error("Staging credentials must all target the verified Current staging project")
   }
-  return `${lines.join("\n")}\nSUPABASE_STORAGE_BUCKET=uploads\n`
+  return `${lines.join("\n")}\nSUPABASE_STORAGE_BUCKET=uploads\nCURRENT_QA_READ_ONLY=true\n`
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

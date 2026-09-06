@@ -17,6 +17,18 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      readonly-fixture:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fleet_test
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: current_readonly_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fleet_test -d current_readonly_fixture"
+          --health-interval 5s --health-timeout 5s --health-retries 10
 
     steps:
       - name: Checkout
@@ -51,6 +63,11 @@ jobs:
 
       - name: Install mobile dependencies
         run: pnpm --dir mobile install --frozen-lockfile
+
+      - name: Prove QA database writes are rejected
+        env:
+          TEST_READ_ONLY_DATABASE_URL: postgresql://fleet_test:local-fixture-only@127.0.0.1:5432/current_readonly_fixture
+        run: pnpm exec ts-node --compiler-options '{"module":"CommonJS"}' scripts/tests/read-only-prisma-logic.ts
 
       - name: Prisma schema validate
         timeout-minutes: 5

@@ -19,6 +19,7 @@ const expected = [
   `SUPABASE_URL=${fixture.SUPABASE_STAGING_URL}`,
   `SUPABASE_SERVICE_ROLE_KEY=${fixture.SUPABASE_STAGING_SERVICE_ROLE_KEY}`,
   "SUPABASE_STORAGE_BUCKET=uploads",
+  "CURRENT_QA_READ_ONLY=true",
   "",
 ].join("\n")
 assert.equal(buildStagingEnvironment({ ...fixture, ...generic }), expected)

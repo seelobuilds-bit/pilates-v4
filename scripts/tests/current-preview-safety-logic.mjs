@@ -6,6 +6,7 @@ import { STAGING_PROJECT_REF } from "../select-staging-ci-env.mjs"
 const token = `fixture.${Buffer.from(JSON.stringify({ref:STAGING_PROJECT_REF,role:"service_role"})).toString("base64url")}.not-a-signature`
 const safe = {
   VERCEL_ENV: "preview",
+  CURRENT_QA_READ_ONLY: "true",
   DATABASE_URL: `postgresql://postgres:fixture@db.${STAGING_PROJECT_REF}.supabase.co/postgres`,
   DIRECT_URL: `postgresql://postgres:fixture@db.${STAGING_PROJECT_REF}.supabase.co/postgres`,
   SUPABASE_URL: `https://${STAGING_PROJECT_REF}.supabase.co`,
@@ -23,6 +24,10 @@ function check(env, expected) {
   cases += 1
 }
 check(safe, 0)
+check({...safe, SUPABASE_SERVICE_ROLE_KEY:""}, 0)
+check({...safe, SUPABASE_SERVICE_ROLE_KEY:"", SUPABASE_URL:"https://other-project.supabase.co"}, 1)
+check({...safe, CURRENT_QA_READ_ONLY:"false"}, 1)
+check({...safe, CURRENT_QA_READ_ONLY:undefined}, 1)
 check({}, 0)
 check({...safe, SUPABASE_URL:"https://other-project.supabase.co"}, 1)
 check({...safe, SUPABASE_SERVICE_ROLE_KEY:"missing-staging-key"}, 1)
