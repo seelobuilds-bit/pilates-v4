@@ -9,8 +9,33 @@ const stagingKeys = {
   SUPABASE_SERVICE_ROLE_KEY: "SUPABASE_STAGING_SERVICE_ROLE_KEY",
 }
 
-// Names alone cannot prove target isolation. Operators must verify that these
-// credentials belong only to the commissioned staging project, never production.
+// This is the existing Current staging project, verified against the owner's
+// local staging connections. A credential's name alone does not establish scope.
+export const STAGING_PROJECT_REF = "qedkwzakvnbwqpcnxtah"
+
+function stagingDatabase(value) {
+  try {
+    const url = new URL(value)
+    if (!["postgres:", "postgresql:"].includes(url.protocol) || !url.password) return false
+    if (url.hostname === `db.${STAGING_PROJECT_REF}.supabase.co`) {
+      return decodeURIComponent(url.username) === "postgres"
+    }
+    return /^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/.test(url.hostname) &&
+      decodeURIComponent(url.username) === `postgres.${STAGING_PROJECT_REF}`
+  } catch { return false }
+}
+
+function stagingService(value, token) {
+  try {
+    const url = new URL(value)
+    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"))
+    // This checks scope before any network use; Supabase verifies the signature.
+    return url.origin === `https://${STAGING_PROJECT_REF}.supabase.co` &&
+      !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash &&
+      payload.ref === STAGING_PROJECT_REF && payload.role === "service_role"
+  } catch { return false }
+}
+
 export function buildStagingEnvironment(env) {
   const lines = []
   for (const [output, input] of Object.entries(stagingKeys)) {
@@ -19,6 +44,11 @@ export function buildStagingEnvironment(env) {
       throw new Error(`Missing or invalid staging-only credential: ${input}`)
     }
     lines.push(`${output}=${value}`)
+  }
+  if (!stagingDatabase(env.SUPABASE_STAGING_DATABASE_URL) ||
+      !stagingDatabase(env.SUPABASE_STAGING_DIRECT_URL) ||
+      !stagingService(env.SUPABASE_STAGING_URL, env.SUPABASE_STAGING_SERVICE_ROLE_KEY)) {
+    throw new Error("Staging credentials must all target the verified Current staging project")
   }
   return `${lines.join("\n")}\nSUPABASE_STORAGE_BUCKET=uploads\n`
 }
@@ -32,7 +62,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.log("Staging-only CI environment selected")
   } catch (error) {
     // Avoid logging filesystem errors or credential values.
-    const message = error instanceof Error && /^(Missing or invalid staging-only credential: |GITHUB_ENV is required$)/.test(error.message)
+    const message = error instanceof Error && /^(Missing or invalid staging-only credential: |GITHUB_ENV is required$|Staging credentials must all target the verified Current staging project$)/.test(error.message)
       ? error.message
       : "Could not write staging CI environment"
     console.error(`::error::${message}`)

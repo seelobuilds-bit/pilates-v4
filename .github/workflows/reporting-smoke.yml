@@ -42,7 +42,9 @@ jobs:
           cache: pnpm
 
       - name: Staging environment guard regression
-        run: node scripts/tests/staging-ci-env-logic.mjs
+        run: |
+          node scripts/tests/staging-ci-env-logic.mjs
+          node scripts/tests/current-preview-safety-logic.mjs
 
       - name: Select Staging Env For CI
         env:

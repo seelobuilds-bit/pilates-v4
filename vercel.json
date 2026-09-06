@@ -1,4 +1,10 @@
 {
+  "buildCommand": "node scripts/verify-current-preview.mjs && pnpm build",
+  "git": {
+    "deploymentEnabled": {
+      "fleet/pr222-staging-review": false
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/leaderboards",
