@@ -41,6 +41,7 @@ interface Booking {
   id: string
   status: string
   createdAt: string
+  cancellationInfo?: string
   classSession: {
     id: string
     startTime: string
@@ -328,13 +329,14 @@ export default function EmbedAccountPage() {
     }
   }
 
-  async function handleCancelBooking(bookingId: string) {
+  async function handleCancelBooking(booking: Booking) {
     if (
       !confirm(
-        "Cancel this booking? One class credit will be returned to your account instead of a cash refund."
+        `Cancel this booking? ${booking.cancellationInfo || "This booking will be cancelled according to the studio cancellation policy."}`
       )
     ) return
 
+    const bookingId = booking.id
     setCancellingId(bookingId)
     try {
       const res = await fetch(`/api/booking/${subdomain}/my-bookings/${bookingId}`, {
@@ -800,7 +802,7 @@ export default function EmbedAccountPage() {
                       variant="outline"
                       size="sm"
                       className="mt-3 text-red-600 border-red-200 hover:bg-red-50"
-                      onClick={() => handleCancelBooking(booking.id)}
+                      onClick={() => handleCancelBooking(booking)}
                       disabled={cancellingId === booking.id}
                     >
                       {cancellingId === booking.id ? (

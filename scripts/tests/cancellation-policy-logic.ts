@@ -110,10 +110,11 @@ function run() {
     isCreditBooking: true,
   })
   assert.equal(noRefundCredit.cancellationType, "NO_REFUND")
-  assert.equal(noRefundCredit.refundStatus, "CREDIT_RESTORED")
-  assert.equal(noRefundCredit.shouldRestoreCredit, true)
+  assert.equal(noRefundCredit.refundStatus, "CREDIT_FORFEITED")
+  assert.equal(noRefundCredit.shouldRestoreCredit, false)
   assert.equal(noRefundCredit.refundAmount, 0)
-  assert.match(noRefundCredit.message, /class credit has been returned/)
+  assert.equal(noRefundCredit.lateFeePercent, 100)
+  assert.match(noRefundCredit.message, /class credit.*will not be returned/)
 
   const noRefundCard = resolveBookingCancellationOutcome({
     hoursUntilClass: 2,
@@ -123,9 +124,10 @@ function run() {
   })
   assert.equal(noRefundCard.cancellationType, "NO_REFUND")
   assert.equal(noRefundCard.refundAmount, 0)
-  assert.equal(noRefundCard.refundStatus, "CREDIT_RESTORED")
-  assert.equal(noRefundCard.shouldRestoreCredit, true)
-  assert.equal(noRefundCard.lateFeePercent, 0)
+  assert.equal(noRefundCard.refundStatus, "NONE")
+  assert.equal(noRefundCard.shouldRestoreCredit, false)
+  assert.equal(noRefundCard.lateFeePercent, 100)
+  assert.match(noRefundCard.message, /No class credit or cash refund/)
 
   const linkedPaymentWithoutLegacyPaidAmount = resolveBookingCancellationOutcome({
     hoursUntilClass: 2,
@@ -135,8 +137,8 @@ function run() {
     hasDirectPayment: true,
   })
   assert.equal(linkedPaymentWithoutLegacyPaidAmount.refundAmount, 0)
-  assert.equal(linkedPaymentWithoutLegacyPaidAmount.refundStatus, "CREDIT_RESTORED")
-  assert.equal(linkedPaymentWithoutLegacyPaidAmount.shouldRestoreCredit, true)
+  assert.equal(linkedPaymentWithoutLegacyPaidAmount.refundStatus, "NONE")
+  assert.equal(linkedPaymentWithoutLegacyPaidAmount.shouldRestoreCredit, false)
 
   const noRefundCardPreview = resolveBookingCancellationOutcome({
     hoursUntilClass: 2,
@@ -147,8 +149,57 @@ function run() {
   })
   assert.equal(
     noRefundCardPreview.message,
-    "If you cancel this booking, one class credit will be added to your account instead of a cash refund."
+    "If you cancel within 12 hours of class, no class credit or cash refund will be issued."
   )
+
+  // Reformed incident: the class started at 07:00 BST on 9 September.
+  // The 22:56 BST cancellation is inside its 15-hour window; 15:52 is outside.
+  const classStart = Date.parse("2026-09-09T07:00:00+01:00")
+  for (const [cancelledAt, shouldRestoreCredit] of [
+    ["2026-09-08T22:56:10.359+01:00", false],
+    ["2026-09-08T15:52:04.482+01:00", true],
+  ] as const) {
+    const outcome = resolveBookingCancellationOutcome({
+      hoursUntilClass: (classStart - Date.parse(cancelledAt)) / 3_600_000,
+      nonRefundableCancellationHours: 15,
+      paidAmount: 17,
+      isCreditBooking: false,
+      hasDirectPayment: true,
+    })
+    assert.equal(outcome.shouldRestoreCredit, shouldRestoreCredit)
+    assert.equal(outcome.cancellationType, shouldRestoreCredit ? "FREE" : "NO_REFUND")
+    assert.equal(outcome.refundAmount, 0)
+  }
+
+  // Enforce the exact cutoff for credit and cash funding in previews and execution.
+  for (const windowHours of [1, 8, 12, 15, 24, 72]) {
+    for (const offsetSeconds of [-1, 0, 1]) {
+      for (const preview of [false, true]) {
+        for (const funding of [
+          { isCreditBooking: true, paidAmount: 0 },
+          { isCreditBooking: false, paidAmount: 17 },
+          { isCreditBooking: false, paidAmount: 0, hasDirectPayment: true },
+        ]) {
+          const outcome = resolveBookingCancellationOutcome({
+            ...funding,
+            hoursUntilClass: windowHours + offsetSeconds / 3600,
+            nonRefundableCancellationHours: windowHours,
+            preview,
+          })
+          const eligible = offsetSeconds >= 0
+          assert.equal(outcome.shouldRestoreCredit, eligible)
+          assert.equal(outcome.cancellationType, eligible ? "FREE" : "NO_REFUND")
+          assert.equal(outcome.lateFeePercent, eligible ? 0 : 100)
+          assert.equal(outcome.refundAmount, 0, "customer cancellations never issue cash refunds")
+          assert.equal(
+            outcome.refundStatus,
+            eligible ? "CREDIT_RESTORED" : funding.isCreditBooking ? "CREDIT_FORFEITED" : "NONE"
+          )
+          if (!eligible) assert.match(outcome.message, new RegExp(`${windowHours} hours`))
+        }
+      }
+    }
+  }
 
   const myBookingsRoute = readFileSync(
     join(repoRoot, "src/app/api/booking/[subdomain]/my-bookings/route.ts"),
@@ -241,8 +292,13 @@ function run() {
   )
   assert.match(
     embedAccountPage,
-    /One class credit will be returned to your account instead of a cash refund/,
-    "embedded account cancellation should explain the credit-only outcome"
+    /booking\.cancellationInfo/,
+    "embedded cancellation should show the server's policy-specific preview"
+  )
+  assert.doesNotMatch(
+    embedAccountPage,
+    /Cancel this booking\? One class credit will be returned/,
+    "embedded cancellation must not promise credit inside the cancellation window"
   )
 
   console.log("Cancellation policy logic passed")
