@@ -192,6 +192,37 @@ export async function PATCH(
       return NextResponse.json({ error: "Automation not found" }, { status: 404 })
     }
 
+    // The marketing list sends only status when its on/off switch is used.
+    // Keep saved steps and linked forms intact instead of validating an empty edit.
+    if (Object.keys(body).length === 1 && typeof body.status === "string") {
+      if (!["ACTIVE", "PAUSED", "DRAFT"].includes(body.status)) {
+        return NextResponse.json({ error: "Invalid automation status" }, { status: 400 })
+      }
+      if (body.status === "ACTIVE") {
+        const savedSteps = existingAutomation.steps.length
+          ? existingAutomation.steps.map((step) => ({ ...step, id: step.stepId, order: step.stepOrder }))
+          : [fallbackAutomationStep({
+              channel: existingAutomation.channel,
+              subject: existingAutomation.subject,
+              body: stripAutomationBodyMarkers(existingAutomation.body),
+              htmlBody: existingAutomation.htmlBody,
+              delayMinutes: existingAutomation.triggerDelay,
+            })]
+        const stepError = getStepValidationError(savedSteps)
+        if (stepError) return NextResponse.json({ error: stepError }, { status: 400 })
+      }
+      const automation = await db.automation.update({
+        where: { id: existingAutomation.id },
+        data: { status: body.status as "ACTIVE" | "PAUSED" | "DRAFT" },
+      })
+      if (automation.status === "ACTIVE") {
+        await syncAutomationJobsForAutomation(automation.id)
+      } else {
+        await cancelPendingAutomationJobsForAutomation(automation.id, "Automation updated while inactive")
+      }
+      return NextResponse.json({ automation })
+    }
+
     const normalizedSteps = normalizeAutomationSteps(body.steps)
     const fallbackStep =
       normalizedSteps.length === 0 && body.channel && body.body

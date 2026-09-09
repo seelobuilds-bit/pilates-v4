@@ -205,6 +205,11 @@ export default function ClassSessionDetailPage({
   const [locations, setLocations] = useState<Location[]>([])
   const [studioTimeZone, setStudioTimeZone] = useState("Europe/Dublin")
   const [showCancelDialog, setShowCancelDialog] = useState(false)
+  const [classTypes, setClassTypes] = useState<{ id: string; name: string; isActive: boolean }[]>([])
+  const [selectedClassType, setSelectedClassType] = useState("")
+  const [classTypeScope, setClassTypeScope] = useState<"single" | "future">("single")
+  const [changingClassType, setChangingClassType] = useState(false)
+  const [classTypeFeedback, setClassTypeFeedback] = useState<{ error: boolean; message: string } | null>(null)
   
   // Form state
   const [startTime, setStartTime] = useState("")
@@ -266,6 +271,7 @@ export default function ClassSessionDetailPage({
       if (classRes.ok) {
         const data = await classRes.json()
         setClassSession(data)
+        setSelectedClassType(data.classType.id)
         const sessionTimeZone = data.timezone || data.location?.timezone || nextStudioTimeZone
         setStartTime(toDateTimeLocalInputValue(data.startTime, sessionTimeZone))
         setEndTime(toDateTimeLocalInputValue(data.endTime, sessionTimeZone))
@@ -283,6 +289,8 @@ export default function ClassSessionDetailPage({
       if (locationRes.ok) {
         setLocations(await locationRes.json())
       }
+      const classTypesRes = await fetch('/api/studio/class-types')
+      if (classTypesRes.ok) setClassTypes(await classTypesRes.json())
     } catch (error) {
       console.error("Failed to fetch class session:", error)
     }
@@ -512,6 +520,33 @@ export default function ClassSessionDetailPage({
   }
 
   const expectedRecurringCount = calculateRecurringCount()
+
+  const handleClassTypeChange = async () => {
+    if (!selectedClassType || !classSession) return
+    setChangingClassType(true)
+    setClassTypeFeedback(null)
+    try {
+      const res = await fetch(`/api/studio/schedule/${classSession.id}/class-type`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ classTypeId: selectedClassType, scope: classTypeScope }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Could not change the class type")
+      const fresh = await fetch(`/api/studio/schedule/${classSession.id}`, { cache: "no-store" })
+      if (fresh.ok) {
+        const updated = await fresh.json()
+        // Keep unsaved time, teacher and capacity fields intact.
+        setClassSession(updated)
+        setSelectedClassType(updated.classType.id)
+      }
+      setClassTypeFeedback({ error: false, message: `${data.updated} class${data.updated === 1 ? "" : "es"} changed to ${data.classType.name}. Existing bookings have been kept.` })
+    } catch (error) {
+      setClassTypeFeedback({ error: true, message: error instanceof Error ? error.message : "Could not change the class type" })
+    } finally {
+      setChangingClassType(false)
+    }
+  }
 
   const handleSave = async () => {
     setSaving(true)
@@ -1371,6 +1406,57 @@ export default function ClassSessionDetailPage({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Edit Form */}
         <div className="lg:col-span-2 space-y-6">
+          <Card className="border-0 shadow-sm">
+            <CardContent className="space-y-4 p-6">
+              <h2 className="font-semibold text-gray-900">Change class type</h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="scheduled-class-type">Class type</Label>
+                  <Select value={selectedClassType} onValueChange={setSelectedClassType} disabled={changingClassType}>
+                    <SelectTrigger id="scheduled-class-type"><SelectValue placeholder="Choose class type" /></SelectTrigger>
+                    <SelectContent>
+                      {!classTypes.some((type) => type.id === classSession.classType.id && type.isActive) && (
+                        <SelectItem value={classSession.classType.id} disabled>{classSession.classType.name} (current)</SelectItem>
+                      )}
+                      {classTypes.filter((type) => type.isActive).map((type) => (
+                        <SelectItem key={type.id} value={type.id}>{type.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {classSession.recurringGroupId && (
+                  <div className="space-y-2">
+                    <Label htmlFor="class-type-scope">Apply to</Label>
+                    <Select value={classTypeScope} onValueChange={(value) => setClassTypeScope(value as "single" | "future")} disabled={changingClassType}>
+                      <SelectTrigger id="class-type-scope"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="single">This class only</SelectItem>
+                        <SelectItem value="future">All upcoming classes in this series</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+              <p className="text-sm text-gray-500">
+                Existing bookings, times and spaces stay the same. New bookings use the selected class type&apos;s pricing.
+                {classTypeScope === "future" && " This applies to every class in this series that has not started yet. Past and cancelled classes stay unchanged."}
+              </p>
+              {classTypeFeedback && (
+                <p role={classTypeFeedback.error ? "alert" : "status"} className={`text-sm ${classTypeFeedback.error ? "text-red-700" : "text-emerald-700"}`}>
+                  {classTypeFeedback.message}
+                </p>
+              )}
+              <Button
+                type="button"
+                onClick={handleClassTypeChange}
+                disabled={changingClassType || saving || !selectedClassType || (classTypeScope === "single" && selectedClassType === classSession.classType.id)}
+                className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+              >
+                {changingClassType && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {classTypeScope === "future" ? "Update series class type" : "Update class type"}
+              </Button>
+            </CardContent>
+          </Card>
           <Card className="border-0 shadow-sm">
             <CardContent className="p-6">
               <h2 className="font-semibold text-gray-900 mb-4">Class Details</h2>

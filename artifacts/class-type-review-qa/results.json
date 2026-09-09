@@ -1,0 +1,54 @@
+[
+  {
+    "name": "Owner can change a booked single class without changing bookings, capacity, duration or credits",
+    "passed": true
+  },
+  {
+    "name": "Series update covers all upcoming dates and excludes past, cancelled, unlinked and other-studio classes",
+    "passed": true
+  },
+  {
+    "name": "Class changes reject anonymous, teacher, cross-studio, inactive, malformed and invalid series requests",
+    "passed": true
+  },
+  {
+    "name": "The on/off switch activates and pauses a saved review automation without rewriting its email",
+    "passed": true
+  },
+  {
+    "name": "Four completed classes do not request a review",
+    "passed": true
+  },
+  {
+    "name": "Attendance completion generates a unique personal review link at the fifth class",
+    "passed": true
+  },
+  {
+    "name": "Review delivery uses the real email adapter with a local inbox and honours consent",
+    "passed": true
+  },
+  {
+    "name": "Review button, customer name, class and studio render correctly in the delivered email",
+    "passed": true
+  },
+  {
+    "name": "Rerunning attendance/review scheduling and the sender never sends duplicates",
+    "passed": true
+  },
+  {
+    "name": "Personal review link loads the correct studio, instructor and attended class without signing in",
+    "passed": true
+  },
+  {
+    "name": "Invalid ratings are rejected and five-star submission publishes exactly once",
+    "passed": true
+  },
+  {
+    "name": "Lower ratings await moderation; only this studio’s owner can approve or reject",
+    "passed": true
+  },
+  {
+    "name": "Two simultaneous submissions accept exactly one review",
+    "passed": true
+  }
+]

@@ -156,8 +156,14 @@ type DispatchResult =
   | { ok: true; messageId: string | null }
   | { ok: false; reason: string }
 
-function renderTemplate(template: string, vars: TemplateVars) {
-  return template.replace(/\{\{(\w+)\}\}/g, (_full, key: string) => vars[key] ?? "")
+function renderTemplate(template: string, vars: TemplateVars, html = false) {
+  // The email builder inserts single braces; legacy templates use double braces.
+  return template.replace(/\{\{(\w+)\}\}|\{(\w+)\}/g, (_full, doubleKey: string, singleKey: string) => {
+    const value = vars[doubleKey || singleKey] ?? ""
+    return html
+      ? value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
+      : value
+  })
 }
 
 function toDateLabel(date: Date, timeZone?: string | null) {
@@ -362,7 +368,10 @@ function buildBookingTemplateVars(booking: NonNullable<BookingRecord>): Template
   return {
     firstName: booking.client.firstName,
     lastName: booking.client.lastName,
+    studioName: booking.studio.name,
     className: booking.classSession.classType.name,
+    date: toDateLabel(new Date(booking.classSession.startTime), classTimeZone),
+    time: toTimeLabel(new Date(booking.classSession.startTime), classTimeZone),
     classDate: toDateLabel(new Date(booking.classSession.startTime), classTimeZone),
     classTime: toTimeLabel(new Date(booking.classSession.startTime), classTimeZone),
     locationName: booking.classSession.location.name,
@@ -1909,6 +1918,8 @@ async function sendAutomationJob(jobId: string) {
     process.env.AUTOMATION_BASE_URL?.trim() ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
     "https://www.thecurrent.app"
+  vars.studioName ??= job.studio.name
+  vars.bookingLink ??= `${formsBaseUrl.replace(/\/$/, "")}/${job.studio.subdomain}/book`
   const existingMessage = await db.message.findFirst({
     where: {
       studioId: job.studioId,
@@ -2034,7 +2045,7 @@ async function sendAutomationJob(jobId: string) {
 
   const renderedSubject = job.subject ? renderTemplate(job.subject, vars) : null
   let renderedBody = renderTemplate(job.body, vars)
-  let renderedHtmlBody = job.htmlBody ? renderTemplate(job.htmlBody, vars) : null
+  let renderedHtmlBody = job.htmlBody ? renderTemplate(job.htmlBody, vars, true) : null
 
   if (vars.formLink && !job.body.includes("{{formLink}}")) {
     renderedBody = `${renderedBody}\n\nComplete ${vars.formTitle || "your form"}: ${vars.formLink}`.trim()

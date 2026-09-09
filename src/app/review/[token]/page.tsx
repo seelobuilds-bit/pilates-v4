@@ -55,6 +55,13 @@ export default function ReviewRequestPage() {
         setReview(data)
         setRating(data.rating ?? 5)
         setComment(data.comment ?? "")
+        if (data.status !== "REQUESTED") {
+          setSubmittedMessage(data.status === "APPROVED"
+            ? "Thanks. Your review is now live on the teacher profile."
+            : data.status === "SUBMITTED"
+              ? "Thanks. Your review has been submitted and is waiting for studio approval."
+              : "Thanks. Your review has already been submitted.")
+        }
       } catch (loadError) {
         console.error("Failed to load review request", loadError)
         setError("We couldn't load this review request.")
@@ -72,7 +79,7 @@ export default function ReviewRequestPage() {
   }, [review?.classSession.startTime])
 
   async function handleSubmit() {
-    if (!token) return
+    if (!token || saving || review?.status !== "REQUESTED") return
     setSaving(true)
     setError(null)
     try {
@@ -91,6 +98,7 @@ export default function ReviewRequestPage() {
           ? "Thanks. Your review is now live on the teacher profile."
           : "Thanks. Your review has been submitted and is waiting for studio approval."
       )
+      setReview((current) => current ? { ...current, status: data.review.status } : current)
     } catch (submitError) {
       console.error("Failed to submit review", submitError)
       setError("We couldn't save your review.")
@@ -160,6 +168,8 @@ export default function ReviewRequestPage() {
                       key={value}
                       type="button"
                       onClick={() => setRating(value)}
+                      disabled={saving || review.status !== "REQUESTED"}
+                      aria-pressed={value === rating}
                       className="transition-transform hover:scale-105"
                       aria-label={`Rate ${value} stars`}
                     >
@@ -177,8 +187,10 @@ export default function ReviewRequestPage() {
             </div>
 
             <div className="space-y-3">
-              <label className="text-sm font-medium text-gray-900">Optional comment</label>
+              <label htmlFor="review-comment" className="text-sm font-medium text-gray-900">Optional comment</label>
               <Textarea
+                id="review-comment"
+                disabled={saving || review.status !== "REQUESTED"}
                 value={comment}
                 onChange={(event) => setComment(event.target.value)}
                 placeholder="Tell us what stood out, what helped, or what could have been better."
@@ -191,6 +203,7 @@ export default function ReviewRequestPage() {
 
             {submittedMessage ? (
               <div
+                role="status"
                 className="rounded-xl border px-4 py-3 text-sm"
                 style={{
                   borderColor: `${review.studio.primaryColor}33`,
@@ -206,14 +219,14 @@ export default function ReviewRequestPage() {
 
             <Button
               onClick={handleSubmit}
-              disabled={saving}
+              disabled={saving || review.status !== "REQUESTED"}
               className="w-full"
               style={{
                 backgroundColor: review.studio.primaryColor,
               }}
             >
               {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Submit review
+              {review.status === "REQUESTED" ? "Submit review" : "Review submitted"}
             </Button>
           </CardContent>
         </Card>
