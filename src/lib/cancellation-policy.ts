@@ -113,7 +113,17 @@ export function resolveBookingCancellationOutcome(params: {
   let shouldRestoreCredit = false
   let message = ""
 
-  if (params.isCreditBooking || hasCollectedPayment) {
+  // Returning account credit instead of cash does not bypass the studio's cutoff.
+  if ((params.isCreditBooking || hasCollectedPayment) && policy.type !== "FREE") {
+    refundStatus = params.isCreditBooking ? "CREDIT_FORFEITED" : "NONE"
+    message = params.preview
+      ? params.isCreditBooking
+        ? `If you cancel within ${params.nonRefundableCancellationHours} hours of class, the class credit used for this booking will not be returned.`
+        : `If you cancel within ${params.nonRefundableCancellationHours} hours of class, no class credit or cash refund will be issued.`
+      : params.isCreditBooking
+        ? `Booking cancelled within ${params.nonRefundableCancellationHours} hours of class. The class credit used for this booking will not be returned.`
+        : `Booking cancelled within ${params.nonRefundableCancellationHours} hours of class. No class credit or cash refund will be issued.`
+  } else if (params.isCreditBooking || hasCollectedPayment) {
     shouldRestoreCredit = true
     refundStatus = "CREDIT_RESTORED"
     message = params.preview
