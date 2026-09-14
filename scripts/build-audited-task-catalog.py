@@ -7,6 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts/studio-audit-2026-09-14"
 source = json.loads((OUT / "audit-data.json").read_text())
+studio_copy_path = OUT / "studio-task-copy.json"
+studio_copy = json.loads(studio_copy_path.read_text()) if studio_copy_path.exists() else {}
 
 MILESTONES = {
     "RRF-015": ["RRF-026", "RRF-036", "RRF-037"],
@@ -72,6 +74,10 @@ for original in source["tasks"]:
     })
 
 cases=[]
+for task in tasks:
+    if task["reference"] in studio_copy:
+        task["studioOverrides"] = studio_copy[task["reference"]]
+
 for c in source["cases"]:
     if c["id"] == "RE-CQ-002":
         first=next(x for x in cases if x["reference"]=="RE-CQ-001")

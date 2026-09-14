@@ -2,11 +2,22 @@ import { createHash } from "node:crypto"
 import type { PrismaClient, Prisma } from "@prisma/client"
 import { TASK_META_PREFIX, TASK_TRACKER_TAG, type TaskMeta, type TaskPriority, type TaskStatus } from "./task-tracker"
 
-export type TrackerImportItem = TaskMeta & {title:string;studioKeys:string[];priority:TaskPriority;status:TaskStatus}
+type StudioTaskCopy = Partial<Pick<TaskMeta,"summary"|"evidence"|"nextAction"|"doneWhen"|"source"|"auditStatus"|"boundary"> & {title:string}>
+export type TrackerImportItem = TaskMeta & {title:string;studioKeys:string[];priority:TaskPriority;status:TaskStatus;studioOverrides?:Record<string,StudioTaskCopy>}
 export const taskImportId=(studioId:string,reference:string)=>"tracker_"+createHash("sha256").update(`${studioId}:${reference}`).digest("hex").slice(0,32)
+export function projectTrackerItem(item:TrackerImportItem,studioKey:string):TrackerImportItem {
+  if(!item.studioKeys.includes(studioKey))throw new Error("Task does not belong to this studio")
+  const {studioOverrides,...base}=item
+  const copy=studioOverrides?.[studioKey]
+  if(!item.shared && item.studioKeys.length>1 && !copy)throw new Error(`Studio-specific evidence is required for ${item.reference}/${studioKey}`)
+  const allowed=new Set(["title","summary","evidence","nextAction","doneWhen","source","auditStatus","boundary"])
+  if(copy && Object.keys(copy).some(key=>!allowed.has(key)))throw new Error("Unsupported studio-specific field")
+  return {...base,...copy,studioKeys:[studioKey]}
+}
 export function studioTaskMeta(item:TrackerImportItem):TaskMeta {
-  const {title,studioKeys,priority,status,...meta}=item
-  void title;void studioKeys;void priority;void status
+  if(!item.shared && item.studioKeys.length>1)throw new Error("Project private evidence to one studio before serializing")
+  const {title,studioKeys,priority,status,studioOverrides,...meta}=item
+  void title;void studioKeys;void priority;void status;void studioOverrides
   if(meta.shared && meta.reference.startsWith("RRF-")){
     // Cross-studio product records must not carry another studio's customer evidence.
     // The full audit remains in the private catalog; named cases are tenant scoped.
@@ -35,6 +46,7 @@ export async function importTrackerCatalog(client:PrismaClient,items:TrackerImpo
     for(const item of items)for(const key of item.studioKeys){
       const studioId=studioMap[key]
       if(!studioId)throw new Error(`Studio mapping missing: ${key}`)
+      const projected=projectTrackerItem(item,key)
       if(item.aliases?.length){
         const alias=await tx.supportConversation.findFirst({where:{studioId,tags:{hasSome:item.aliases}},select:{id:true}})
         if(alias)throw new Error(`An older merged reference needs review before importing ${key}/${item.reference}`)
@@ -45,8 +57,8 @@ export async function importTrackerCatalog(client:PrismaClient,items:TrackerImpo
       if(existing)report.existing++
       else report.planned++
       if(!apply)continue
-      const {title,priority,status}=item
-      const meta=studioTaskMeta(item)
+      const {title,priority,status}=projected
+      const meta=studioTaskMeta(projected)
       const tags=[...new Set([...(existing?.tags||[]),TASK_TRACKER_TAG,item.reference,...(item.shared?[`shared:${item.reference}`]:[])])]
       if(existing)await tx.supportConversation.update({where:{id},data:{subject:title,tags}})
       else{
