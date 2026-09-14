@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
+import { TASK_TRACKER_TAG } from "@/lib/task-tracker"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 import {
   isGrowthAcademySupportCategory,
@@ -23,8 +24,9 @@ export async function GET() {
     let conversations
     
     if (role === "HQ_ADMIN") {
-      // HQ can see all conversations
+      // HQ can see all support conversations, excluding the separate tracker.
       conversations = await db.supportConversation.findMany({
+        where: { NOT: { tags: { has: TASK_TRACKER_TAG } } },
         orderBy: { lastMessageAt: "desc" },
         include: {
           messages: {
@@ -36,7 +38,7 @@ export async function GET() {
     } else if (role === "TEACHER") {
       // Teacher sees their own conversations
       conversations = await db.supportConversation.findMany({
-        where: { teacherId },
+        where: { teacherId, NOT: { tags: { has: TASK_TRACKER_TAG } } },
         orderBy: { lastMessageAt: "desc" },
         include: {
           messages: {
@@ -48,7 +50,7 @@ export async function GET() {
     } else {
       // Studio owner sees their conversations
       conversations = await db.supportConversation.findMany({
-        where: { userId },
+        where: { userId, NOT: { tags: { has: TASK_TRACKER_TAG } } },
         orderBy: { lastMessageAt: "desc" },
         include: {
           messages: {
@@ -61,6 +63,8 @@ export async function GET() {
 
     const visibleConversations = []
     for (const conversation of conversations) {
+      // Task Tracker has its own board; do not duplicate its records in support chat.
+      if (conversation.tags.includes(TASK_TRACKER_TAG)) continue
       if (!shouldGateGrowthAcademySupportConversation(conversation.category)) {
         visibleConversations.push(conversation)
         continue
@@ -150,7 +154,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to create conversation" }, { status: 500 })
   }
 }
-
 
 
 

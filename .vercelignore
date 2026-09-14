@@ -7,6 +7,7 @@ mobile/.env.local
 ios-swift
 build
 backups
+artifacts
 imports
 output
 outputs
@@ -18,3 +19,4 @@ coverage
 test-results
 playwright-report
 *.log
+src/app/task-tracker-preview

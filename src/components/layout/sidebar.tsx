@@ -15,6 +15,7 @@ import {
 import { prefetchDashboardApi } from "@/components/dashboard-api-cache"
 import {
   LayoutDashboard,
+  ClipboardList,
   Building2,
   Calendar,
   Settings,
@@ -99,6 +100,7 @@ const hqLinks: NavLink[] = [
   { href: "/hq/website-copy", label: "Website Copy", icon: FileText },
   { href: "/hq/training", label: "Training Hub", icon: Video },
   { href: "/hq/support", label: "Support Inbox", icon: Headphones },
+  { href: "/hq/task-tracker", label: "Task Tracker", icon: ClipboardList },
   { href: "/hq/leaderboards", label: "Leaderboards", icon: Trophy },
   { href: "/hq/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/hq/settings", label: "Settings", icon: Settings },
@@ -263,8 +265,9 @@ function scheduleIdleWork(callback: () => void) {
   return () => globalThis.clearTimeout(timeoutId)
 }
 
-export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleAccess }) {
-  const pathname = usePathname()
+export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAccess?: ModuleAccess; previewPath?: string }) {
+  const currentPathname = usePathname()
+  const pathname = previewPath ?? currentPathname
   const router = useRouter()
   const { data: session } = useSession()
   const inferredRole = pathname.startsWith("/studio")
@@ -284,7 +287,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
   const [isMobileOpen, setIsMobileOpen] = useState(false)
   const [moduleAccess, setModuleAccess] = useState<ModuleAccess>(initialModuleAccess ?? DEFAULT_MODULE_ACCESS)
   const [moduleAccessLoaded, setModuleAccessLoaded] = useState(Boolean(initialModuleAccess))
-  const role = moduleAccess.isDemoSession ? "OWNER" : inferredRole
+  const role = previewPath ? "OWNER" : moduleAccess.isDemoSession ? "OWNER" : inferredRole
 
   const filteredStudioGroups = useMemo(
     () => filterStudioLinkGroupsByModules(studioLinkGroups, moduleAccess),
@@ -408,6 +411,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
   }, [initialModuleAccess, role])
 
   useEffect(() => {
+    if (previewPath) return
     try {
       const savedCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY)
       const savedMode = localStorage.getItem(SIDEBAR_MODE_KEY)
@@ -439,6 +443,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
 
   // Keep only the most likely routes warm; broad API warming can compete with the active page.
   useEffect(() => {
+    if (previewPath) return
     const prefetchCandidates = new Set<string>()
     const primaryHref =
       isStudioOwner && sidebarMode === "working" ? workingPrimaryLinks[0]?.href : links[0]?.href
@@ -457,11 +462,11 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
     if (primaryHref) {
       prefetchDashboardApi(apiPrefetchUrlsForHref(primaryHref))
     }
-  }, [isStudioOwner, links, router, sidebarMode, workingPrimaryLinks])
+  }, [isStudioOwner, links, router, sidebarMode, workingPrimaryLinks, previewPath])
 
   // Then warm a small number of route bundles quietly. API data warms on hover/focus/click.
   useEffect(() => {
-    if (!moduleAccessLoaded) return
+    if (!moduleAccessLoaded || previewPath) return
     const hrefs = links
       .map((link) => link.href)
       .filter((href) => href !== pathname)
@@ -484,26 +489,29 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
       cancelIdle()
       timeouts.forEach((timeout) => clearTimeout(timeout))
     }
-  }, [links, moduleAccessLoaded, pathname, router])
+  }, [links, moduleAccessLoaded, pathname, router, previewPath])
 
   useEffect(() => {
+    if (previewPath) return
     localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(isCollapsed))
-  }, [isCollapsed])
+  }, [isCollapsed, previewPath])
 
   useEffect(() => {
+    if (previewPath) return
     localStorage.setItem(SIDEBAR_MODE_KEY, sidebarMode)
-  }, [sidebarMode])
+  }, [sidebarMode, previewPath])
 
   useEffect(() => {
+    if (previewPath) return
     localStorage.setItem(SIDEBAR_WORKING_LINKS_KEY, JSON.stringify(workingLinkHrefs))
-  }, [workingLinkHrefs])
+  }, [workingLinkHrefs, previewPath])
 
   useEffect(() => {
     if (sidebarMode === "full") {
       setShowExtras(false)
       setShowWorkingCustomize(false)
     }
-  }, [sidebarMode])
+  }, [sidebarMode, previewPath])
 
   useEffect(() => {
     setIsMobileOpen(false)
@@ -564,6 +572,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
   const sidebarInitials = `${sidebarFirstName?.[0] ?? ""}${sidebarLastName?.[0] ?? ""}`.trim() || sidebarDisplayName[0] || "A"
 
   const handleSignOut = async () => {
+    if (previewPath) return
     if (session?.user?.supportAccess) {
       await fetch("/api/support-access", {
         method: "DELETE",
@@ -580,17 +589,22 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
     return (
       <Link
         key={link.href}
-        href={link.href}
+        href={previewPath ? "#" : link.href}
+        prefetch={previewPath ? false : undefined}
+        onClick={previewPath ? (event) => { event.preventDefault(); setIsMobileOpen(false) } : undefined}
         title={isCompact ? link.label : undefined}
         onMouseEnter={() => {
+          if (previewPath) return
           router.prefetch(link.href)
           prefetchDashboardApi(apiPrefetchUrlsForHref(link.href))
         }}
         onMouseDown={() => {
+          if (previewPath) return
           router.prefetch(link.href)
           prefetchDashboardApi(apiPrefetchUrlsForHref(link.href))
         }}
         onFocus={() => {
+          if (previewPath) return
           router.prefetch(link.href)
           prefetchDashboardApi(apiPrefetchUrlsForHref(link.href))
         }}

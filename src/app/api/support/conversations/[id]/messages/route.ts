@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
+import { TASK_TRACKER_TAG } from "@/lib/task-tracker"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 import { shouldGateGrowthAcademySupportConversation } from "@/lib/support-conversation-logic"
 
@@ -32,7 +33,7 @@ export async function POST(
       where: { id: conversationId }
     })
 
-    if (!conversation) {
+    if (!conversation || conversation.tags.includes(TASK_TRACKER_TAG)) {
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
     }
 
