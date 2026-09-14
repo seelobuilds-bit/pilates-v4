@@ -15,6 +15,7 @@ import {
 import { prefetchDashboardApi } from "@/components/dashboard-api-cache"
 import {
   LayoutDashboard,
+  ClipboardList,
   Building2,
   Calendar,
   Settings,
@@ -99,6 +100,7 @@ const hqLinks: NavLink[] = [
   { href: "/hq/website-copy", label: "Website Copy", icon: FileText },
   { href: "/hq/training", label: "Training Hub", icon: Video },
   { href: "/hq/support", label: "Support Inbox", icon: Headphones },
+  { href: "/hq/task-tracker", label: "Task Tracker", icon: ClipboardList },
   { href: "/hq/leaderboards", label: "Leaderboards", icon: Trophy },
   { href: "/hq/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/hq/settings", label: "Settings", icon: Settings },

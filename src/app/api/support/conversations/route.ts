@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
+import { TASK_TRACKER_TAG } from "@/lib/task-tracker"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 import {
   isGrowthAcademySupportCategory,
@@ -61,6 +62,8 @@ export async function GET() {
 
     const visibleConversations = []
     for (const conversation of conversations) {
+      // Task Tracker has its own board; do not duplicate its records in support chat.
+      if (conversation.tags.includes(TASK_TRACKER_TAG)) continue
       if (!shouldGateGrowthAcademySupportConversation(conversation.category)) {
         visibleConversations.push(conversation)
         continue
@@ -150,7 +153,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to create conversation" }, { status: 500 })
   }
 }
-
 
 
 

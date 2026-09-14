@@ -1,0 +1,47 @@
+import { createHash } from "node:crypto"
+import type { PrismaClient, Prisma } from "@prisma/client"
+import { TASK_META_PREFIX, TASK_TRACKER_TAG, type TaskMeta, type TaskPriority, type TaskStatus } from "./task-tracker"
+
+export type TrackerImportItem = TaskMeta & {title:string;studioKeys:string[];priority:TaskPriority;status:TaskStatus}
+export const taskImportId=(studioId:string,reference:string)=>"tracker_"+createHash("sha256").update(`${studioId}:${reference}`).digest("hex").slice(0,32)
+export function validateTrackerCatalog(items:TrackerImportItem[]) {
+  const seen=new Set<string>()
+  for(const item of items){
+    if(!item.reference || !item.title || !Array.isArray(item.studioKeys) || !item.studioKeys.length)throw new Error("Invalid tracker item")
+    if(seen.has(item.reference))throw new Error(`Duplicate reference: ${item.reference}`)
+    seen.add(item.reference)
+  }
+  for(const item of items)for(const ref of [...(item.children||[]),...(item.dependencies||[]),...(item.linkedWork||[])])if(!seen.has(ref))throw new Error(`Unresolved link: ${item.reference} -> ${ref}`)
+}
+export async function importTrackerCatalog(client:PrismaClient,items:TrackerImportItem[],studioMap:Record<string,string>,apply=false){
+  validateTrackerCatalog(items)
+  const report={created:0,updatedEvidence:0,existing:0,planned:0}
+  // A transaction and studio lock make imports repeatable across simultaneous runs.
+  await client.$transaction(async(tx:Prisma.TransactionClient)=>{
+    for(const studioId of Object.values(studioMap).sort())await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-tracker:${studioId}`}))::text`
+    for(const item of items)for(const key of item.studioKeys){
+      const studioId=studioMap[key]
+      if(!studioId)throw new Error(`Studio mapping missing: ${key}`)
+      const matches=await tx.supportConversation.findMany({where:{studioId,OR:[{id:taskImportId(studioId,item.reference)},{tags:{has:item.reference}}]},select:{id:true,tags:true}})
+      if(matches.length>1)throw new Error(`Existing duplicate needs review: ${key}/${item.reference}`)
+      const existing=matches[0],id=existing?.id||taskImportId(studioId,item.reference)
+      if(existing)report.existing++
+      else report.planned++
+      if(!apply)continue
+      const {title,studioKeys:_keys,priority,status,...meta}=item
+      void _keys
+      const tags=[...new Set([...(existing?.tags||[]),TASK_TRACKER_TAG,item.reference,...(item.shared?[`shared:${item.reference}`]:[])])]
+      if(existing)await tx.supportConversation.update({where:{id},data:{subject:title,tags}})
+      else{
+        await tx.supportConversation.create({data:{id,studioId,subject:title,tags,priority,status,category:"task_tracker",unreadByHQ:false,unreadByUser:false}})
+        report.created++
+      }
+      // Refresh only the source evidence. Never overwrite studio notes, priority or verification.
+      const metadataId=taskImportId(studioId,item.reference)+"_meta"
+      const content=TASK_META_PREFIX+JSON.stringify(meta)
+      await tx.supportMessage.upsert({where:{id:metadataId},create:{id:metadataId,conversationId:id,content,senderType:"hq",senderId:"task-tracker-import",senderName:"CURRENT audit",isSystemMessage:true,isRead:true,attachments:[]},update:{content}})
+      report.updatedEvidence++
+    }
+  },{timeout:120000,maxWait:10000})
+  return report
+}
