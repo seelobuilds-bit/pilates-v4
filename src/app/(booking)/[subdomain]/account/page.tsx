@@ -3879,7 +3879,7 @@ export default function AccountPage() {
                           <p className="mt-1">
                             {plan.status === "manual_review"
                               ? "Billing remains stopped until the payment account and this plan pass all safety checks. You can retry after the studio has reviewed it."
-                              : "Enter a replacement payment method. No charge will be made when you save it."}
+                              : "Enter a replacement payment method to restore automatic billing."}
                           </p>
                           {plan.status !== "manual_review" || plan.stripeProcessor === "PROVIDER_NEUTRAL" ? (
                             <Button
