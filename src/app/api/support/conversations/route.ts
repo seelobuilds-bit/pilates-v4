@@ -24,8 +24,9 @@ export async function GET() {
     let conversations
     
     if (role === "HQ_ADMIN") {
-      // HQ can see all conversations
+      // HQ can see all support conversations, excluding the separate tracker.
       conversations = await db.supportConversation.findMany({
+        where: { NOT: { tags: { has: TASK_TRACKER_TAG } } },
         orderBy: { lastMessageAt: "desc" },
         include: {
           messages: {
@@ -37,7 +38,7 @@ export async function GET() {
     } else if (role === "TEACHER") {
       // Teacher sees their own conversations
       conversations = await db.supportConversation.findMany({
-        where: { teacherId },
+        where: { teacherId, NOT: { tags: { has: TASK_TRACKER_TAG } } },
         orderBy: { lastMessageAt: "desc" },
         include: {
           messages: {
@@ -49,7 +50,7 @@ export async function GET() {
     } else {
       // Studio owner sees their conversations
       conversations = await db.supportConversation.findMany({
-        where: { userId },
+        where: { userId, NOT: { tags: { has: TASK_TRACKER_TAG } } },
         orderBy: { lastMessageAt: "desc" },
         include: {
           messages: {

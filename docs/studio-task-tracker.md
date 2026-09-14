@@ -8,7 +8,7 @@ The page follows the original Riverflow/Reformed HTML layout: summary cards, pro
 
 The feature reuses `SupportConversation` and `SupportMessage`; no schema migration is needed. The `task-tracker-v1` tag separates tracker records from support chat. A structured system message stores source evidence; subsequent messages store notes and status/priority history. Only the owner of the record's studio and HQ can read it. The API derives the studio from the authenticated session and ignores owner-supplied studio overrides.
 
-Owner actions: add requests and notes, change priority, confirm a ready fix, and reopen an issue. HQ can change delivery status and publish a shared product update to entries with the same shared reference. Shared updates do not copy studio notes, change studio priorities, or close another studio's task. Every save uses the record version to reject stale edits. Mutation routes reject foreign origins. Same-studio request creation uses a transaction lock and a normalised-title duplicate check.
+Owner actions: add requests and notes, change priority directly in the table or item details, confirm a ready fix, and reopen an issue. HQ can change delivery status and publish a shared product update to entries with the same shared reference. Shared updates do not copy studio notes, change studio priorities, or close another studio's task. Every save uses the record version to reject stale edits. Mutation routes reject foreign origins. Same-studio request creation uses a transaction lock and a normalised-title duplicate check.
 
 ## Audited catalog
 
@@ -32,3 +32,11 @@ The import library also supports the prepared private catalog, but the staging s
 - `scripts/tests/task-tracker-staging-api.mjs`: real staging API authentication, cross-tenant reads/writes, duplicate requests, optimistic concurrency, saved notes/priority, HQ readiness, owner confirmation and reopening. Removes only its own temporary QA request.
 - TypeScript and scoped ESLint checks.
 - Browser checks in the actual admin shell at desktop and mobile widths.
+
+## Release safeguards
+
+New requests default to Low priority. Table edits save the selected row's ID and version without changing the open detail item or its unsaved note. Studio notes and priorities remain independent even for shared references. CURRENT has an all-studios board with a studio filter.
+
+Tracker records are excluded from support queries and rejected by the legacy support detail/message endpoints, including HQ requests. This prevents alternate access paths or edits that skip tracker version checks.
+
+The Reformed local preview and private audit inputs are excluded from Git and deployment. Preview edits never call the tracker API. Merging this feature does not automatically import the private catalog or alter bookings, payments, subscriptions or credits. Real studio population is a separate, reviewed tracker-only import.

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { TASK_PRIORITIES, TASK_STATUSES, taskFingerprint, type TrackerTask } from "@/lib/task-tracker"
+import { TASK_PRIORITIES, TASK_STATUSES, taskFingerprint, mayChangeTaskStatus, type TrackerTask, type TaskStatus, type TaskPriority } from "@/lib/task-tracker"
 
 const statusLabels = { OPEN:"Needs review", IN_PROGRESS:"In progress", WAITING_CUSTOMER:"Ready to check", RESOLVED:"Confirmed", CLOSED:"Archived" }
 const priorityLabels = { URGENT:"Urgent", HIGH:"High", MEDIUM:"Normal", LOW:"Low" }
@@ -18,10 +18,11 @@ function Status({task}:{task:TrackerTask}){
   return <span className={`inline-block rounded-md px-2 py-1 text-xs font-medium ${color}`}>{statusLabels[task.status]}</span>
 }
 
-export function TaskTracker(){
-  const [tasks,setTasks]=useState<TrackerTask[]>([])
+export function TaskTracker({previewTasks,defaultPriority="LOW"}:{previewTasks?:TrackerTask[];defaultPriority?:TaskPriority}){
+  const preview=previewTasks!==undefined
+  const [tasks,setTasks]=useState<TrackerTask[]>(previewTasks??[])
   const [hq,setHq]=useState(false)
-  const [loading,setLoading]=useState(true)
+  const [loading,setLoading]=useState(!preview)
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState("")
   const [notice,setNotice]=useState("")
@@ -33,8 +34,9 @@ export function TaskTracker(){
   const [note,setNote]=useState("")
   const [sharedNote,setSharedNote]=useState("")
   const [showNew,setShowNew]=useState(false)
-  const [draft,setDraft]=useState({title:"",description:"",priority:"MEDIUM",studioId:""})
+  const [draft,setDraft]=useState({title:"",description:"",priority:defaultPriority as string,studioId:""})
   const load=useCallback(async()=>{
+    if(preview){setLoading(false);return true}
     try{
       const response=await fetch("/api/task-tracker",{cache:"no-store"})
       const data=await response.json()
@@ -43,7 +45,7 @@ export function TaskTracker(){
       return true
     }catch(e){setError(e instanceof Error?e.message:"Could not load the tracker.");return false}
     finally{setLoading(false)}
-  },[])
+  },[preview])
   useEffect(()=>{void load()},[load])
   useEffect(()=>{if(selectedId)document.getElementById("task-tracker-selected")?.scrollIntoView({block:"start"})},[selectedId])
   const studios=useMemo(()=>Array.from(new Map(tasks.map(t=>[t.studioId,t.studioName])).entries()),[tasks])
@@ -55,16 +57,28 @@ export function TaskTracker(){
   const visible=scoped.filter(t=>t.meta.kind===kind && (stage==="all" || (stage==="active"?!terminal(t):t.status===stage)) && [t.title,t.meta.reference,t.meta.summary,...(t.meta.aliases||[])].join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>TASK_PRIORITIES.indexOf(a.priority)-TASK_PRIORITIES.indexOf(b.priority)||a.meta.reference.localeCompare(b.meta.reference))
   const duplicates=scoped.filter(t=>taskFingerprint(t.title)===taskFingerprint(draft.title))
   function choose(t:TrackerTask){setSelectedId(t.id);setNote("");setSharedNote("");setError("")}
-  async function save(change:Record<string,unknown>){
-    if(!selected || saving)return
+  async function save(change:Record<string,unknown>,target:TrackerTask|undefined=selected){
+    if(!target || saving)return
     setSaving(true);setError("");setNotice("")
     try{
-      const response=await fetch(`/api/task-tracker/${selected.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({...change,updatedAt:selected.updatedAt})})
+      if(preview){
+        const now=new Date().toISOString()
+        const status=change.status as TaskStatus|undefined
+        const priority=change.priority as TaskPriority|undefined
+        if(status&&!mayChangeTaskStatus("OWNER",target.status,status))throw new Error("This task is not ready for studio confirmation.")
+        if(priority&&!TASK_PRIORITIES.includes(priority))throw new Error("Choose a valid priority.")
+        const content=typeof change.note==="string"?change.note.trim():status?`Progress changed to ${statusLabels[status]}.`:priority?`Priority changed to ${priorityLabels[priority]}.`:""
+        setTasks(current=>current.map(t=>t.id===target.id?{...t,status:status??t.status,priority:priority??t.priority,updatedAt:now,notes:content?[...t.notes,{id:crypto.randomUUID(),content,author:"Reformed team · preview",createdAt:now,system:!change.note}]:t.notes}:t))
+        if(change.note)setNote("")
+        setNotice("Saved in this preview only.")
+        return
+      }
+      const response=await fetch(`/api/task-tracker/${target.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({...change,updatedAt:target.updatedAt})})
       const data=await response.json()
       if(!response.ok)throw new Error(data.error||"Could not save.")
       if(change.note)setNote("")
       if(change.sharedUpdate)setSharedNote("")
-      await load();setNotice("Saved to the tracker.")
+      const refreshed=await load();setNotice(refreshed?`${target.meta.reference} saved to the tracker.`:"Saved. Refresh to see the latest list.")
     }catch(e){setError(e instanceof Error?e.message:"Could not save.")}
     finally{setSaving(false)}
   }
@@ -72,10 +86,17 @@ export function TaskTracker(){
     if(saving)return
     setSaving(true);setError("");setNotice("")
     try{
+      if(preview){
+        if(!draft.title.trim()||!draft.description.trim()||duplicates.length)throw new Error("Add a title and description, and check for an existing issue first.")
+        const now=new Date().toISOString(),id=crypto.randomUUID()
+        const item:TrackerTask={id,title:draft.title.trim(),studioId:tasks[0]?.studioId??"reformed-preview",studioName:"Reformed",priority:draft.priority as TaskPriority,status:"OPEN",updatedAt:now,notes:[],meta:{reference:`NEW-${id.slice(0,8).toUpperCase()}`,kind:"task",shared:false,summary:draft.description.trim(),evidence:"New request from your studio.",nextAction:"CURRENT to review and agree the next step.",doneWhen:"Agree the outcome after reviewing this request.",auditStatus:"New request",asOf:now.slice(0,10)}}
+        setTasks(current=>[...current,item]);setSelectedId(id);setKind("task");setStage("all");setQuery("");setShowNew(false);setDraft({title:"",description:"",priority:defaultPriority,studioId:""});setNote("");setNotice("New issue added in this preview only.")
+        return
+      }
       const response=await fetch("/api/task-tracker",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(draft)})
       const data=await response.json()
       if(!response.ok)throw new Error(data.error||"Could not add the issue.")
-      await load();setSelectedId(data.id);setKind("task");setStage("all");setQuery("");setShowNew(false);setDraft({title:"",description:"",priority:"MEDIUM",studioId:""});setNote("");setNotice("New issue added.")
+      await load();setSelectedId(data.id);setKind("task");setStage("all");setQuery("");setShowNew(false);setDraft({title:"",description:"",priority:defaultPriority,studioId:""});setNote("");setNotice("New issue added.")
     }catch(e){setError(e instanceof Error?e.message:"Could not add the issue.")}
     finally{setSaving(false)}
   }
@@ -109,7 +130,7 @@ export function TaskTracker(){
       <div className="border-t pt-5"><h3 className="mb-3 font-semibold">Notes & updates</h3>{selected.notes.length===0?<p className="mb-4 text-sm text-gray-500">No notes yet. Add context for your studio and CURRENT.</p>:<div className="mb-4 grid gap-3">{selected.notes.map(n=><div key={n.id} className="rounded-lg bg-gray-50 p-3"><p className="text-xs text-gray-500">{n.author} · {new Date(n.createdAt).toLocaleString("en-GB")}</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{n.content}</p></div>)}</div>}<label className={labelClass}>Add a note<Textarea value={note} onChange={e=>setNote(e.target.value)} maxLength={5000} placeholder="Add context, a question or the result of your check…"/></label><Button className="mt-3" variant="outline" disabled={saving||!note.trim()} onClick={()=>void save({note})}>Save note</Button></div>
       {hq&&selected.meta.shared&&<div className="space-y-3 border-t pt-5"><label className={labelClass}>Shared delivery update<Textarea value={sharedNote} onChange={e=>setSharedNote(e.target.value)} maxLength={5000} placeholder="Product progress only. This update goes to every studio linked to this task."/></label><p className="text-xs text-gray-500">Studio notes, priorities and confirmations stay separate.</p><Button disabled={saving||!sharedNote.trim()} onClick={()=>void save({sharedUpdate:sharedNote})}>Publish shared update</Button></div>}
     </CardContent></Card>:<div className="flex items-center gap-3 rounded-xl border border-dashed border-gray-300 p-5 text-sm text-gray-500"><ClipboardList className="h-5 w-5"/>Choose an item below to see the next step and what “finished” means.</div>}
-    <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full text-left text-sm"><thead className="border-b bg-gray-50 text-xs text-gray-500"><tr><th className="p-4">Item</th><th className="p-4">What we need to do</th>{hq&&<th className="p-4">Studio</th>}<th className="p-4">Priority</th><th className="p-4">Status</th></tr></thead><tbody>{visible.map(t=><tr key={t.id} className={`border-b last:border-0 ${selectedId===t.id?"bg-violet-50":""}`}><td className="whitespace-nowrap p-4"><button className="font-medium text-violet-700 underline-offset-4 hover:underline" onClick={()=>choose(t)} aria-label={`Open ${t.meta.reference}: ${t.title}`}>{t.meta.reference}</button></td><td className="min-w-48 p-4"><button className="text-left hover:underline" onClick={()=>choose(t)}>{t.title}</button><p className="mt-1 text-xs text-gray-500">{t.meta.shared?"Shared improvement":t.meta.kind==="milestone"?"Linked checklist":t.meta.kind==="case"?"Studio case":"Studio task"}</p></td>{hq&&<td className="p-4">{t.studioName}</td>}<td className="p-4">{priorityLabels[t.priority]}</td><td className="p-4"><Status task={t}/></td></tr>)}</tbody></table>{visible.length===0&&<p className="p-8 text-center text-sm text-gray-500">{tasks.length===0?"Your tracker is ready. Add your first request above.":"No items match these filters."}</p>}</div>
+    <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full text-left text-sm"><thead className="border-b bg-gray-50 text-xs text-gray-500"><tr><th className="p-4">Item</th><th className="p-4">What we need to do</th>{hq&&<th className="p-4">Studio</th>}<th className="p-4">Priority</th><th className="p-4">Status</th></tr></thead><tbody>{visible.map(t=><tr key={t.id} className={`border-b last:border-0 ${selectedId===t.id?"bg-violet-50":""}`}><td className="whitespace-nowrap p-4"><button className="font-medium text-violet-700 underline-offset-4 hover:underline" onClick={()=>choose(t)} aria-label={`Open ${t.meta.reference}: ${t.title}`}>{t.meta.reference}</button></td><td className="min-w-48 p-4"><button className="text-left hover:underline" onClick={()=>choose(t)}>{t.title}</button><p className="mt-1 text-xs text-gray-500">{t.meta.shared?"Shared improvement":t.meta.kind==="milestone"?"Linked checklist":t.meta.kind==="case"?"Studio case":"Studio task"}</p></td>{hq&&<td className="p-4">{t.studioName}</td>}<td className="p-4"><select aria-label={`Priority for ${t.meta.reference}${hq?` · ${t.studioName}`:""}`} className={selectClass} disabled={saving} value={t.priority} onChange={e=>void save({priority:e.target.value},t)}>{TASK_PRIORITIES.map(p=><option key={p} value={p}>{priorityLabels[p]}</option>)}</select></td><td className="p-4"><Status task={t}/></td></tr>)}</tbody></table>{visible.length===0&&<p className="p-8 text-center text-sm text-gray-500">{tasks.length===0?"Your tracker is ready. Add your first request above.":"No items match these filters."}</p>}</div>
     <p className="text-xs text-gray-500">Audited evidence is a dated snapshot. Progress updates and studio checks determine what is finished.</p>
   </div>
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
+import { TASK_TRACKER_TAG } from "@/lib/task-tracker"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 import { shouldGateGrowthAcademySupportConversation } from "@/lib/support-conversation-logic"
 
@@ -27,7 +28,7 @@ export async function GET(
       }
     })
 
-    if (!conversation) {
+    if (!conversation || conversation.tags.includes(TASK_TRACKER_TAG)) {
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
     }
 
@@ -120,10 +121,10 @@ export async function PATCH(
 
     const existingConversation = await db.supportConversation.findUnique({
       where: { id },
-      select: { category: true, studioId: true },
+      select: { category: true, studioId: true, tags: true },
     })
 
-    if (!existingConversation) {
+    if (!existingConversation || existingConversation.tags.includes(TASK_TRACKER_TAG)) {
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
     }
 

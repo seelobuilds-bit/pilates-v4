@@ -29,7 +29,7 @@ export async function createTrackerTask(actor: TrackerActor, body: Record<string
   if (!studioId) throw new TrackerError("Choose a studio.")
   const title=taskText(body.title,160),description=taskText(body.description,5000)
   if (!title || !description) throw new TrackerError("Add a title and description.")
-  const priority=body.priority || "MEDIUM"
+  const priority=body.priority || "LOW"
   if(!TASK_PRIORITIES.includes(priority as TaskPriority)) throw new TrackerError("Invalid priority.")
   if(!await db.studio.findUnique({where:{id:studioId},select:{id:true}})) throw new TrackerError("Studio not found.",404)
   const id=randomUUID()

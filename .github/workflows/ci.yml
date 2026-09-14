@@ -101,6 +101,9 @@ jobs:
         timeout-minutes: 5
         run: pnpm --dir mobile lint
 
+      - name: Task Tracker permissions and import regression
+        run: pnpm test:task-tracker
+
       - name: Feature gate regression
         run: pnpm test:feature-gates
 

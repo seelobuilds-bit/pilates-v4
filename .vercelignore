@@ -19,3 +19,4 @@ coverage
 test-results
 playwright-report
 *.log
+src/app/task-tracker-preview
