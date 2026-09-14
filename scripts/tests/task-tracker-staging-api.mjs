@@ -36,6 +36,12 @@ try{
   const title='Tracker QA '+Date.now()
   const create=await api('','POST',{title,description:'Fictional QA issue; safe to remove after testing.',studioId:other.id,priority:'MEDIUM'})
   assert.equal(create.status,201);created.push(create.data.id)
+  const metadata=await db.supportMessage.findFirst({where:{conversationId:create.data.id,isSystemMessage:true}})
+  assert.ok(metadata?.content.startsWith('CURRENT_TASK_V1\n'))
+  const meta=JSON.parse(metadata.content.slice('CURRENT_TASK_V1\n'.length))
+  const technicalDetails={title:'Original fictional report',summary:'Earlier description',evidence:'Private fictional review notes',nextAction:'Original review step',doneWhen:'Original completion check',auditStatus:'Needs checking',asOf:'2026-09-14'}
+  const studioAction='Tell us whether the fictional example still happens.'
+  await db.supportMessage.update({where:{id:metadata.id},data:{content:'CURRENT_TASK_V1\n'+JSON.stringify({...meta,studioAction,technicalDetails})}})
   let task=(await api()).data.tasks.find(t=>t.id===create.data.id)
   assert.equal(task.studioId,studio.id);checks.push('Create ignores foreign studio ID')
   assert.equal((await api('','POST',{title:title.toUpperCase()+'!',description:'Duplicate check'})).status,409);checks.push('Normalised duplicate title rejected')
@@ -46,6 +52,8 @@ try{
   assert.equal((await api('/'+task.id,'PATCH',{priority:'LOW',updatedAt:version})).status,409);checks.push('Stale edit rejected without overwriting newer work')
   task=(await api()).data.tasks.find(t=>t.id===task.id)
   assert.equal(task.priority,'URGENT');assert.ok(task.notes.some(n=>n.content==='QA note <b>stays plain text</b>'));checks.push('Priority and note persisted after reload')
+  assert.equal(task.meta.studioAction,studioAction);assert.deepEqual(task.meta.technicalDetails,technicalDetails)
+  checks.push('Plain-language guidance and original detailed history survive priority and note updates')
   const hidden=await api('','GET',null,otherCookie);assert.ok(!hidden.data.tasks.some(t=>t.id===task.id));checks.push('Private note/issue absent from other studio response')
   // The HQ actor here is an existing staging HQ admin, never an invented account.
   const hq=await db.user.findFirst({where:{role:'HQ_ADMIN'},select:{id:true}})
