@@ -4,6 +4,7 @@ import path from "node:path"
 import {
   addPlanBillingInterval,
   futureMembershipReauthorizationBoundary,
+  membershipReauthorizationPlaceholderPeriod,
   parseMembershipReauthorizationMarker,
 } from "../../src/lib/payments/provider-membership-reauthorization"
 import {
@@ -155,6 +156,31 @@ assert.equal(
 )
 
 const repoRoot = path.resolve(__dirname, "../..")
+const paidPeriod = {
+  source: "backup_stripe_one_time",
+  currentIntervalStart: new Date("2026-08-07T20:04:00.535Z"),
+  currentIntervalEnd: new Date("2026-09-04T20:04:00.535Z"),
+  billingInterval: "week",
+  billingIntervalCount: 4,
+  now: new Date("2026-09-06T11:14:13.368Z"),
+}
+assert.deepEqual(membershipReauthorizationPlaceholderPeriod(paidPeriod), {
+  currentPeriodStart: paidPeriod.currentIntervalStart,
+  currentPeriodEnd: paidPeriod.currentIntervalEnd,
+}, "Expired backup setup retains the paid grant's dates instead of inventing the next period")
+assert.deepEqual(membershipReauthorizationPlaceholderPeriod({ ...paidPeriod, now: new Date("2026-08-20T12:00:00Z") }), {
+  currentPeriodStart: paidPeriod.currentIntervalStart,
+  currentPeriodEnd: paidPeriod.currentIntervalEnd,
+})
+for (const invalid of [
+  { currentIntervalStart: null },
+  { currentIntervalEnd: null },
+  { currentIntervalStart: new Date("invalid") },
+  { currentIntervalEnd: paidPeriod.currentIntervalStart },
+]) {
+  assert.equal(membershipReauthorizationPlaceholderPeriod({ ...paidPeriod, ...invalid }), null)
+}
+assert.equal(membershipReauthorizationPlaceholderPeriod({ ...paidPeriod, source: "legitfit" })?.currentPeriodEnd.toISOString(), "2026-10-02T20:04:00.535Z")
 const recovery = fs.readFileSync(
   path.join(repoRoot, "src/lib/payments/provider-plan-payment-method-recovery.ts"),
   "utf8"

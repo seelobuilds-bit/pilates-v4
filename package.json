@@ -79,6 +79,7 @@
     "test:payments:plan-method-recovery": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-plan-payment-method-recovery-logic.ts",
     "test:payments:vault-method-recovery": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-vault-payment-method-recovery-logic.ts",
     "test:payments:setup-authority-recovery": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/provider-setup-authority-recovery-logic.ts",
+    "test:payments:targeted-recovery": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/provider-targeted-recovery-route-logic.ts",
     "test:payments:initial-recurring-setup": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-initial-recurring-setup-logic.ts",
     "test:payments:oauth-refresh": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-oauth-refresh-logic.ts",
     "test:payments:recurring-switch": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/provider-recurring-switch-logic.ts",

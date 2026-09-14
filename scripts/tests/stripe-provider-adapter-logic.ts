@@ -132,7 +132,7 @@ const fakeStripe = {
       customer: "cus_test",
       payment_method: "pm_test",
       usage: "off_session",
-      metadata: { purpose: "PLAN_PAYMENT_METHOD_REPLACEMENT" },
+      metadata: { purpose: "PLAN_PAYMENT_METHOD_REPLACEMENT", clientId: "client_test" },
     }),
   },
   paymentMethods: {
@@ -377,6 +377,25 @@ async function main() {
   assert.equal(verifiedSetup.usage, "RECURRING")
   assert.equal(verifiedSetup.paymentMethod?.providerPaymentMethodId, "pm_test")
   assert.equal(verifiedSetup.metadata.purpose, "PLAN_PAYMENT_METHOD_REPLACEMENT")
+  assert.equal(verifiedSetup.metadata.localClientId, "client_test",
+    "Stripe setups created before normalized metadata remain recoverable")
+  assert.equal(verifiedSetup.metadata.usage, "RECURRING",
+    "Stripe's verified off_session usage satisfies the shared setup contract")
+  const conflictingSetupAdapter = new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    setupIntents: {
+      ...fakeStripe.setupIntents,
+      retrieve: async () => ({
+        ...await fakeStripe.setupIntents.retrieve("seti_test"),
+        metadata: { clientId: "client_test", localClientId: "another_client", usage: "ONE_TIME" },
+      }),
+    },
+  } as unknown as Stripe))
+  const conflictingSetup = await conflictingSetupAdapter.retrievePaymentMethodSetup(context, "seti_test")
+  assert.equal(conflictingSetup.metadata.localClientId, "another_client",
+    "normalization must preserve conflicting identity for the verifier to reject")
+  assert.equal(conflictingSetup.metadata.usage, "ONE_TIME",
+    "normalization must not overwrite conflicting provider metadata")
 
   const events = await adapter.verifyAndNormalizeWebhook(context, {
     rawBody: "{}",
