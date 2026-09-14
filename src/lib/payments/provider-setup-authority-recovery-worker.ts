@@ -25,7 +25,7 @@ function boundedCanonicalReadLimit(value: unknown) {
  */
 export async function processDueProviderSetupAuthorityRecovery(
   limit = 50,
-  options: { now?: Date; maxCanonicalReads?: number } = {}
+  options: { now?: Date; maxCanonicalReads?: number; operationId?: string } = {}
 ) {
   const now = options.now || new Date()
   const boundedLimit = Math.min(100, Math.max(1, Math.floor(limit)))
@@ -38,6 +38,7 @@ export async function processDueProviderSetupAuthorityRecovery(
   )
   const operations = await db.paymentOperation.findMany({
     where: {
+      ...(options.operationId ? { id: options.operationId } : {}),
       type: "SETUP_PAYMENT_METHOD",
       paymentId: null,
       providerResourceId: { not: null },
@@ -46,19 +47,21 @@ export async function processDueProviderSetupAuthorityRecovery(
         {
           status: "SUCCEEDED",
           lastErrorCode: LOCAL_AUTHORITY_ACTIVATION_REQUIRED,
-          nextRetryAt: { lte: now },
+          ...(options.operationId ? {} : { nextRetryAt: { lte: now } }),
         },
         {
           status: "REQUIRES_ACTION",
           updatedAt: { lte: agedBefore },
-          OR: [
-            { lastErrorCode: null },
-            {
-              lastErrorCode: {
-                not: LOCAL_AUTHORITY_ACTIVATION_REVIEW_REQUIRED,
+          ...(options.operationId ? {} : {
+            OR: [
+              { lastErrorCode: null },
+              {
+                lastErrorCode: {
+                  not: LOCAL_AUTHORITY_ACTIVATION_REVIEW_REQUIRED,
+                },
               },
-            },
-          ],
+            ],
+          }),
         },
       ],
     },

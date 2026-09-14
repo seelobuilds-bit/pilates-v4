@@ -27,7 +27,39 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => null)
     const limit = Math.min(500, Math.max(1, Number(body?.limit || 100)))
     const ranAt = new Date()
+    const requestedMembershipPlanId =
+      typeof body?.membershipPlanId === "string"
+        ? body.membershipPlanId.trim()
+        : ""
+    const requestedSetupOperationId =
+      typeof body?.setupOperationId === "string"
+        ? body.setupOperationId.trim()
+        : ""
+    if (
+      (body?.setupOperationId !== undefined && !/^[a-z0-9]{10,64}$/.test(requestedSetupOperationId)) ||
+      (requestedSetupOperationId && requestedMembershipPlanId)
+    ) {
+      return NextResponse.json(
+        { error: "Choose one valid setupOperationId or membershipPlanId" },
+        { status: 400 }
+      )
+    }
+    if (
+      body?.membershipPlanId !== undefined &&
+      !/^[a-z0-9]{10,64}$/.test(requestedMembershipPlanId)
+    ) {
+      return NextResponse.json(
+        { error: "membershipPlanId is invalid" },
+        { status: 400 }
+      )
+    }
     if (!providerPaymentInfrastructureEnabled()) {
+      if (body?.setupOperationId || body?.membershipPlanId) {
+        return NextResponse.json(
+          { error: "Payment provider infrastructure is disabled" },
+          { status: 409 }
+        )
+      }
       const result = await processDueAutomationJobs(limit)
       return NextResponse.json({
         ok: true,
@@ -47,18 +79,21 @@ export async function POST(request: NextRequest) {
         ...result,
       })
     }
-    const requestedMembershipPlanId =
-      typeof body?.membershipPlanId === "string"
-        ? body.membershipPlanId.trim()
-        : ""
-    if (
-      requestedMembershipPlanId &&
-      !/^[a-z0-9]{10,64}$/.test(requestedMembershipPlanId)
-    ) {
-      return NextResponse.json(
-        { error: "membershipPlanId is invalid" },
-        { status: 400 }
+    if (requestedSetupOperationId) {
+      const recovery = await withRecurringBillingRunLease(() =>
+        processDueProviderSetupAuthorityRecovery(1, {
+          now: ranAt,
+          maxCanonicalReads: 1,
+          operationId: requestedSetupOperationId,
+        })
       )
+      return NextResponse.json({
+        ok: true,
+        ranAt: ranAt.toISOString(),
+        targetedSetupOperationId: requestedSetupOperationId,
+        providerSetupAuthorityRecovery: recovery.acquired ? recovery.value : null,
+        runLease: recovery.acquired ? { acquired: true } : { acquired: false, reason: recovery.reason },
+      })
     }
     if (requestedMembershipPlanId) {
       const targetedRun = await withRecurringBillingRunLease(() =>
