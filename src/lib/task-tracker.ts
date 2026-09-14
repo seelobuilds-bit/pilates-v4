@@ -20,6 +20,18 @@ export type TaskMeta = {
   dependencies?: string[]
   linkedWork?: string[]
   aliases?: string[]
+  studioAction?: string
+  technicalDetails?: {
+    title: string
+    summary: string
+    evidence: string
+    nextAction: string
+    doneWhen: string
+    auditStatus: string
+    asOf: string
+    source?: string
+    boundary?: string
+  }
 }
 export type TrackerTask = {
   id: string
