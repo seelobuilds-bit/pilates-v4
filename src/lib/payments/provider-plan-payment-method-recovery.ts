@@ -45,7 +45,7 @@ import type {
 import { fingerprintProviderSetupMetadata } from "./provider-types"
 import { assertHostedCheckoutUrl } from "./checkout-contract"
 import { providerHostedOrigins } from "./provider-hosted-origins"
-import { ensureMembershipReauthorizationPlaceholder } from "./provider-membership-reauthorization"
+import { ensureMembershipReauthorizationPlaceholder, parseMembershipReauthorizationMarker } from "./provider-membership-reauthorization"
 
 const RECOVERY_PURPOSE = "PLAN_PAYMENT_METHOD_REPLACEMENT"
 const ACCOUNT_LOSS_RECOVERY_KIND = "ACCOUNT_LOSS" as const
@@ -904,6 +904,10 @@ export function planProviderPaymentRecoveryBoundary(input: {
   replacementAccountId: string
   replacementAccountStatus: string
   finalMembershipBillingAttempt?: FinalMembershipBillingAttemptEvidence | null
+  expiredPaidMembershipSetup?: {
+    agreementId: string
+    paidPeriodEnd: Date
+  } | null
   now: Date
 }): SafeRecoveryBoundary | null {
   if (isExactProviderAccountLossRecoveryLineage(input)) {
@@ -933,6 +937,39 @@ export function planProviderPaymentRecoveryBoundary(input: {
       }
     }
     return null
+  }
+
+  // An initial purchase can be fully settled while reusable-card setup is
+  // unfinished. Once its paid period ends, restart at verification time rather
+  // than requiring a future date that the customer can no longer reach. The
+  // caller revalidates the original payment and entitlement under the same
+  // locks as activation; this does not authorize collecting a missed period.
+  if (
+    input.expiredPaidMembershipSetup?.agreementId === input.oldAgreement.id &&
+    input.planKind === "MEMBERSHIP" &&
+    new Set(["manual_review", "payment_method_required"]).has(input.planStatus) &&
+    input.planAutoRenew === false &&
+    input.planNextChargeAt === null &&
+    input.planCurrentIntervalEnd !== null &&
+    input.planCurrentIntervalEnd.getTime() <= input.now.getTime() &&
+    input.expiredPaidMembershipSetup.paidPeriodEnd.getTime() === input.planCurrentIntervalEnd.getTime() &&
+    input.oldAgreement.currentPeriodEnd?.getTime() === input.planCurrentIntervalEnd.getTime() &&
+    input.oldAgreement.billingMode === "CURRENT_SCHEDULED" &&
+    input.oldAgreement.status === "PAUSED" &&
+    input.oldAgreement.externalSubscriptionId === null &&
+    input.oldAgreement.effectiveUntil === null &&
+    input.oldAgreement.cancelAtPeriodEnd === false &&
+    input.oldAgreement.canceledAt === null &&
+    input.replacementAccountStatus === "ACTIVE"
+  ) {
+    return {
+      recoveryKind: STANDARD_RECOVERY_KIND,
+      oldAgreementAction: "SUPERSEDE_AT_BOUNDARY",
+      newAgreementAction: "ACTIVATE_AT_BOUNDARY",
+      effectiveAt: new Date(input.now),
+      switchBoundary: null,
+      preserveOldAgreement: false,
+    }
   }
 
   const finalMembershipAttempt = input.finalMembershipBillingAttempt
@@ -1037,6 +1074,91 @@ function assertSafeBoundary(
     )
   }
   return boundary
+}
+
+export async function loadExpiredPaidMembershipSetup(
+  client: typeof db | Prisma.TransactionClient,
+  plan: Prisma.ClientBookingPlanGetPayload<Record<string, never>>,
+  agreement: Prisma.ProviderBillingAgreementGetPayload<Record<string, never>>,
+  now: Date
+) {
+  const metadata = jsonRecord(agreement.metadata)
+  const planMetadata = jsonRecord(plan.metadata)
+  if (
+    plan.kind !== "MEMBERSHIP" || plan.cancelledAt !== null ||
+    !plan.currentIntervalStart || !plan.currentIntervalEnd ||
+    plan.currentIntervalEnd > now || agreement.version !== 1 ||
+    agreement.providerPaymentMethodId !== null ||
+    agreement.storedPaymentMandateId !== null ||
+    metadata?.noChargeAuthority !== true || metadata.version !== 1 ||
+    agreement.currentPeriodStart?.getTime() !== plan.currentIntervalStart.getTime()
+  ) return null
+
+  const initialPurchase =
+    metadata.source === "provider_initial_recurring_setup_pending" &&
+    metadata.planKind === "MEMBERSHIP" &&
+    typeof metadata.initialPaymentId === "string" &&
+    typeof metadata.settlementPlanHash === "string" &&
+    planMetadata?.initialPaymentId === metadata.initialPaymentId &&
+    planMetadata.bookingSettlementPlanHash === metadata.settlementPlanHash
+  const marker = parseMembershipReauthorizationMarker(plan.metadata)
+  const rawMarker = jsonRecord(planMetadata?.paymentReauthorization)
+  const original = jsonRecord(rawMarker?.original)
+  const paidBackupReauthorization =
+    metadata.source === "legacy_membership_reauthorization_pending" &&
+    plan.source === "backup_stripe_one_time" && marker !== null &&
+    metadata.reauthorizationBatchId === marker.batchId &&
+    rawMarker?.oldProviderChargingStoppedConfirmed === true &&
+    original?.stripeProcessor === "BACKUP" && original.autoRenew === false &&
+    original.nextChargeAt === null && original.stripeSubscriptionId === null &&
+    typeof original.stripeConnectedAccountId === "string" &&
+    plan.stripeSubscriptionId === null
+  if (!initialPurchase && !paidBackupReauthorization) return null
+
+  const [grants, attempts, charges] = await Promise.all([
+    client.clientCreditGrant.findMany({
+      where: { clientBookingPlanId: plan.id },
+      select: { paymentId: true, totalCredits: true, startsAt: true, expiresAt: true, status: true },
+    }),
+    client.membershipBillingAttempt.count({ where: { clientBookingPlanId: plan.id } }),
+    client.paymentOperation.count({
+      where: {
+        providerBillingAgreement: { clientBookingPlanId: plan.id },
+        type: { in: ["CHARGE_SAVED_METHOD", "CREATE_SUBSCRIPTION", "CANCEL_SUBSCRIPTION"] },
+      },
+    }),
+  ])
+  const grant = grants[0]
+  if (
+    attempts !== 0 || charges !== 0 || grants.length !== 1 || !grant.paymentId ||
+    !new Set(["ACTIVE", "USED", "EXPIRED"]).has(grant.status) ||
+    grant.totalCredits !== plan.creditsPerInterval ||
+    grant.startsAt?.getTime() !== plan.currentIntervalStart.getTime() ||
+    grant.expiresAt?.getTime() !== plan.currentIntervalEnd.getTime() ||
+    (initialPurchase && grant.paymentId !== metadata.initialPaymentId)
+  ) return null
+  const payment = await client.payment.findFirst({
+    where: {
+      id: grant.paymentId,
+      studioId: plan.studioId, clientId: plan.clientId,
+      status: "SUCCEEDED", refundedAt: null,
+      OR: [{ refundedAmount: null }, { refundedAmount: 0 }],
+      refunds: { none: {} }, disputes: { none: {} },
+      ...(initialPurchase ? {
+        providerAccountId: agreement.providerAccountId,
+        providerCustomerRefId: agreement.providerCustomerId,
+        bookingSettlementPlanHash: metadata.settlementPlanHash as string,
+        providerTransactionId: { not: null },
+      } : {
+        stripeProcessor: "BACKUP",
+        stripeConnectedAccountId: original?.stripeConnectedAccountId as string,
+        stripePaymentIntentId: { not: null },
+      }),
+    },
+    select: { id: true },
+  })
+  if (!payment) return null
+  return { agreementId: agreement.id, paidPeriodEnd: plan.currentIntervalEnd }
 }
 
 export function succeededProviderPlanRecoveryOperationIsSettled(input: {
@@ -1425,6 +1547,7 @@ export async function prepareProviderPlanPaymentMethodRecovery(input: {
     replacementAccountId: routedAccount.id,
     replacementAccountStatus: routedAccount.status,
     finalMembershipBillingAttempt: plan.billingAttempts[0] || null,
+    expiredPaidMembershipSetup: await loadExpiredPaidMembershipSetup(db, plan, oldAgreement, now),
     now,
   })
   await assertNoUnsettledOldAgreementPeriod(db, {
@@ -2478,6 +2601,7 @@ async function activateReplacementAtBoundary(input: {
       replacementAccountId: account.id,
       replacementAccountStatus: account.status,
       finalMembershipBillingAttempt: plan.billingAttempts[0] || null,
+      expiredPaidMembershipSetup: await loadExpiredPaidMembershipSetup(tx, plan, oldAgreement, input.now),
       now: input.now,
     })
     if (
@@ -2739,7 +2863,7 @@ export async function confirmProviderPlanPaymentMethodRecovery(input: {
         success: true,
         message: !completed.agreement.effectiveFrom
           ? "Payment method verified. Automatic refill can resume the next time your credits reach zero. No charge was made today."
-          : "Payment method verified. Automatic billing will resume at the next safe billing date. No charge was made today.",
+          : "Payment method verified. Automatic billing can resume. If your paid membership period has ended, the next payment starts a new period; missed periods are not collected.",
       }
     }
   }
@@ -2778,7 +2902,7 @@ export async function confirmProviderPlanPaymentMethodRecovery(input: {
       return {
         success: true,
         message:
-          "Payment method verified. Automatic billing will resume at the next safe billing date. No charge was made today.",
+          "Payment method verified. Automatic billing can resume. If your paid membership period has ended, the next payment starts a new period; missed periods are not collected.",
       }
     }
     throw new ProviderPlanPaymentMethodRecoveryError(
@@ -3029,7 +3153,7 @@ export async function replaySucceededProviderPlanPaymentMethodAuthorityActivatio
       return {
         success: true,
         message:
-          "Payment method verified. The exact local billing authority is already active and no charge was made today.",
+          "Payment method verified. Automatic billing is already active; this confirmation did not create another payment.",
       }
     }
   }
@@ -3105,7 +3229,7 @@ export async function replaySucceededProviderPlanPaymentMethodAuthorityActivatio
     message:
       !replacementAgreement.effectiveFrom
         ? "Payment method verified. Automatic refill can resume the next time your credits reach zero. No charge was made today."
-        : "Payment method verified. Automatic billing will resume at the next safe billing date. No charge was made today.",
+        : "Payment method verified. Automatic billing can resume. If your paid membership period has ended, the next payment starts a new period; missed periods are not collected.",
   }
 }
 

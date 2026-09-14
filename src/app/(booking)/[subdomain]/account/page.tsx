@@ -745,7 +745,7 @@ function SquarePaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
   }
 
   return <div className="space-y-4">
-    <p className="text-sm text-gray-600">Square will securely verify and store this card for future renewals. No charge is made today.</p>
+    <p className="text-sm text-gray-600">Square will securely verify and store this card for renewals. A due membership payment can follow after verification.</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-1">
         <Label htmlFor={`${mountId}-country`}>Billing country code</Label>
@@ -879,7 +879,7 @@ function RevolutPaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
   }, [props.clientSecret, revolutEnvironment])
 
   return <div className="space-y-4">
-    <p className="text-sm text-gray-600">Revolut will create a zero-value authorisation so this card can be used for future renewals. No charge is made today.</p>
+    <p className="text-sm text-gray-600">Revolut will verify this card with a zero-value authorisation. A due membership payment can follow after verification.</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-1 sm:col-span-2">
         <Label htmlFor={`revolut-name-${props.operationId}`}>Name on card</Label>
@@ -1047,7 +1047,7 @@ function PayPalPaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
 
   const fieldClass = "min-h-12 rounded-md border border-gray-300 px-3 py-2"
   return <div className="space-y-4">
-    <p className="text-sm text-gray-600">PayPal will securely vault this card for future renewals. No charge is made today.</p>
+    <p className="text-sm text-gray-600">PayPal will securely save this card for renewals. A due membership payment can follow after verification.</p>
     <div id={`paypal-name-${suffix}`} className={fieldClass} />
     <div id={`paypal-number-${suffix}`} className={fieldClass} />
     <div className="grid grid-cols-2 gap-2">
@@ -1312,7 +1312,7 @@ function MembershipPaymentMethodForm({
     <form onSubmit={handleSubmit} className="space-y-4">
       <p className="text-sm text-gray-600">
         {providerNeutral
-          ? "This verifies new recurring payment details and schedules billing to resume on the next safe billing date. No charge is made today."
+          ? "This verifies your recurring payment details. If your paid membership period has ended, the next payment can be taken after verification and starts a new period. Missed periods are not collected."
           : "This updates the saved card only. It does not charge the card or restart automatic billing."}
       </p>
       <PaymentElement options={{ layout: "tabs" }} />

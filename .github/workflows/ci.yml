@@ -110,6 +110,13 @@ jobs:
       - name: Multi-Stripe routing regression
         run: pnpm test:multi-stripe-routing
 
+      - name: Saved-card membership recovery regression
+        run: |
+          pnpm test:payments:stripe-adapter
+          pnpm test:payments:plan-method-recovery
+          pnpm test:payments:setup-authority-recovery
+          pnpm test:payments:targeted-recovery
+
       - name: Booking credit authentication regression
         run: node scripts/tests/booking-credit-auth-regression-logic.mjs
 

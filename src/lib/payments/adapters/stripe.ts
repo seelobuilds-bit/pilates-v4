@@ -798,7 +798,15 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
       providerMandateId: intent.status === "succeeded" ? intent.id : null,
       usage: intent.usage === "off_session" ? "RECURRING" as const : null,
       paymentMethod,
-      metadata: { ...intent.metadata },
+      // Older Stripe setups stored clientId in metadata and recurring usage
+      // on the SetupIntent itself. Normalize those provider-returned fields
+      // into the shared adapter contract. Preserve explicit conflicting values
+      // so the exact setup verifier continues to reject them.
+      metadata: {
+        ...intent.metadata,
+        localClientId: intent.metadata?.localClientId ?? intent.metadata?.clientId ?? "",
+        usage: intent.metadata?.usage ?? (intent.usage === "off_session" ? "RECURRING" : ""),
+      } as Record<string, string>,
     }
   }
 
