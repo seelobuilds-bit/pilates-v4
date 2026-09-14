@@ -12,9 +12,11 @@ Owner actions: add requests and notes, change priority, confirm a ready fix, and
 
 ## Audited catalog
 
-The private `artifacts/studio-audit-2026-09-14/task-catalog.json` preserves all 50 audited task references as 47 actionable tasks and 3 linked milestones (RRF-015, RRF-028 and RRF-034). The 53 case references become 52 records: RE-CQ-002 is retained as earlier evidence within RE-CQ-001. Unmatched batches remain reports and must not be added to named-customer counts. Scope boundaries distinguish credit settlement, credit history, package selection, cancellation wording and cancellation policy.
+The private `artifacts/studio-audit-2026-09-14/task-catalog.json` preserves all 50 audited task references as 47 actionable tasks and 3 linked milestones (RRF-015, RRF-028 and RRF-034). The 53 case references become 52 records: RE-CQ-002 is retained as earlier evidence within RE-CQ-001. The membership appendix adds 33 further cases, for 85 case records in total. All 38 plan exceptions across 34 clients and all 8 recovery-link exceptions are attached to existing or new customer cases without repeating plan IDs. Unmatched batches remain reports and must not be added to named-customer counts. Scope boundaries distinguish credit settlement, credit history, package selection, cancellation wording and cancellation policy.
 
 The private catalog and exported HTML are excluded from Vercel uploads. They contain the dated audit; they are not a claim that every studio journey has passed or that production issues have been repaired.
+
+Importing shared real-world tasks uses product-level evidence; the detailed cross-studio audit is not copied into another studio's board. Named customer evidence stays in studio-scoped cases. An existing legacy alias stops the import for reconciliation rather than introducing a second record for a merged case.
 
 Rebuild the catalog with `python3 scripts/build-audited-task-catalog.py`. Refresh the original HTML layout with `python3 scripts/export-audited-tracker.py /absolute/path/to/original-tracker.html`. Render its resulting fragment with the visualization skill's standalone renderer. Both operations are local and read-only with respect to studio systems.
 

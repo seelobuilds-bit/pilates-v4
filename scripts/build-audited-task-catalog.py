@@ -1,6 +1,7 @@
 """Prepare private, deduplicated tracker data. Never connects to a database."""
 import json
 import re
+import hashlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,14 +86,65 @@ for c in source["cases"]:
         refs.extend("RRF-"+r for r in match.group(1).split("/"))
     cases.append({"reference":c["id"],"aliases":[],"title":c["customer"],"kind":"case",
         "studioKeys":[c.get("studio") or ("riverflow" if c["id"].startswith("RF-") else "reformed")],"shared":False,"priority":"HIGH","status":"OPEN",
-        "auditStatus":c["status"],"summary":c.get("issue") or c["status"],"evidence":c["evidence"],
+        "auditStatus":c["status"],"summary":c.get("issue") or c["evidence"].split(". ")[0],"evidence":c["evidence"],
         "nextAction":c["next"],"doneWhen":"Record the evidence-backed outcome for this case and obtain studio confirmation where needed.",
         "source":c.get("date", "14 September audit"),"linkedWork":sorted(set(refs)),"asOf":"14 September 2026"})
 
+# Promote the audit appendix into searchable cases, retaining every plan ID once.
+# Exact names and the audit's private, explicitly verified spelling override are
+# used only to attach evidence, never to change customer records.
+def name_key(name):return re.sub(r"[^a-z0-9]", "", name.lower())
+private_text=(OUT/"private-customer-cases.md").read_text()
+overrides_path=OUT/"case-customer-overrides.json"
+overrides=json.loads(overrides_path.read_text()) if overrides_path.exists() else {}
+def find_case(name,client_id=None):
+    override=overrides.get(client_id or "")
+    if override:return next(c for c in cases if c["reference"]==override)
+    matches=[c for c in cases if c["studioKeys"]==["reformed"] and name_key(name) in name_key(c["title"])]
+    if len(matches)>1:raise ValueError("Ambiguous existing case match; review private mapping: "+name)
+    return matches[0] if matches else None
+def new_appendix_case(name,identity,prefix):
+    c={"reference":prefix+hashlib.sha256(identity.encode()).hexdigest()[:8].upper(),"aliases":[],"title":name,"kind":"case",
+       "studioKeys":["reformed"],"shared":False,"priority":"URGENT","status":"OPEN",
+       "auditStatus":"Membership recovery review required","summary":"A membership exception was identified in the live database audit.","evidence":"",
+       "nextAction":"Recheck current payment, renewal, entitlement and recovery-link state before deciding the case-specific action. Do not charge or grant credits automatically.",
+       "doneWhen":"Every linked exception has a verified outcome, correct access and a recorded studio confirmation; no duplicate charge or entitlement is introduced.",
+       "source":"Live membership/arrangement audit, 14 September 2026","linkedWork":["RRF-019"],"asOf":"14 September 2026"}
+    cases.append(c);return c
+membership_section=private_text.split("## Reformed live membership exception register",1)[1].split("## Recovery arrangements",1)[0]
+plans={};clients=set();before_appendix=len(cases)
+for line in membership_section.splitlines():
+    row=[x.strip() for x in line.strip().strip("|").split("|")]
+    if len(row)!=7 or not row[3].startswith(("client_","cm")):continue
+    name,state,product,client_id,plan_id,alternatives,reason=row
+    if plan_id in plans:raise ValueError("Duplicate membership plan in appendix")
+    plans[plan_id]=client_id;clients.add(client_id)
+    case=find_case(name,client_id)
+    if case is None:case=new_appendix_case(name,client_id,"RE-MEM-")
+    case["evidence"] += f"\n\nMembership exception (14 September snapshot): {product}; state {state}; client {client_id}; plan {plan_id}; active recurring alternatives: {alternatives or 'none recorded'}. {reason}"
+    case["auditStatus"]="Membership exception still requires current-state review"
+    case["priority"]="URGENT"
+    if "Also review every linked membership" not in case["nextAction"]:
+        case["nextAction"]+=" Also review every linked membership exception against current payment and renewal state; do not apply a bulk correction."
+        case["doneWhen"]+=" Every linked membership exception must also have a verified outcome."
+    case["linkedWork"]=sorted(set(case["linkedWork"]+["RRF-019"]))
+arrangement_count=0
+for line in private_text.split("## Recovery arrangements needing state/expiry review",1)[1].splitlines():
+    row=[x.strip() for x in line.strip().strip("|").split("|")]
+    if len(row)!=5 or not row[1].startswith("cm"):continue
+    name,arrangement_id,state,expiry,payment=row
+    case=find_case(name)
+    if case is None:case=new_appendix_case(name,arrangement_id,"RE-REC-")
+    case["evidence"]+=f"\n\nRecovery-link exception (14 September snapshot): {arrangement_id}; state {state}; expiry {expiry} UTC; payment result: {payment}."
+    if "Verify the recovery-link state" not in case["nextAction"]:
+        case["nextAction"]+=" Verify the recovery-link state and any existing payment before replacing a link or requesting further payment."
+    case["linkedWork"]=sorted(set(case["linkedWork"]+["RRF-019","RRF-048"]))
+    arrangement_count+=1
+assert len(plans)==38 and len(clients)==34 and arrangement_count==8
 catalog={"asOf":source["asOf"],"commit":source["commit"],"items":tasks+cases,
-    "reconciliation":{"sourceTaskReferences":50,"actionableTasks":47,"milestones":3,"sourceCaseReferences":53,"caseRecords":52,
+    "reconciliation":{"sourceTaskReferences":50,"actionableTasks":47,"milestones":3,"sourceCaseReferences":53,"caseRecords":len(cases),"appendixCasesAdded":len(cases)-before_appendix,"membershipPlans":len(plans),"membershipClients":len(clients),"recoveryArrangements":arrangement_count,
         "mergedCases":{"RE-CQ-002":"RE-CQ-001"},"note":"Unmatched batches are retained as reports, not counted as unique customers. Shared tasks have one reference with separate studio follow-through."}}
-assert len({i["reference"] for i in catalog["items"]})==102
+assert len({i["reference"] for i in catalog["items"]})==50+len(cases)
 known={t["reference"] for t in tasks}
 assert all(set(c["linkedWork"])<=known for c in cases)
 (OUT/"task-catalog.json").write_text(json.dumps(catalog,ensure_ascii=False,indent=2)+"\n")

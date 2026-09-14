@@ -37,6 +37,7 @@ html=html[:start]+'''  <div class="card rrf-card-stack">
 html=html.replace('Show everything</option>','Show all tasks and milestones</option>',1)
 html=html.replace('<option value="P0">Start here: money and trust</option>','<option value="all">Show all tasks and milestones</option><option value="milestone">Linked milestones</option><option value="P0">Start here: money and trust</option>')
 html=html.replace('          <option value="all">Show all tasks and milestones</option>', '', 1)
+html=re.sub(r'(<select id="rrf-priority-filter"[^>]*>)[\s\S]*?(</select>)',r'\1<option value="all">Show all tasks and milestones</option><option value="P0">Urgent tasks</option><option value="P1">High-priority tasks</option><option value="P2">Normal-priority tasks</option><option value="P3">Later ideas</option><option value="milestone">Linked milestones</option>\2',html,count=1)
 html=html.replace('from the private chats. Contact details, passwords and payment identifiers are not copied here.','from the private audit. Includes named cases and unmatched batch reports; these are not a unique-customer count.')
 html=html.replace('selectedWhy.textContent = guidance.why','selectedWhy.textContent = guidance.why')
 # Standalone exports do not have the chat host actions. Keep filtering and details;
@@ -51,5 +52,9 @@ html=re.sub(r'    async function sendFollowUp[\s\S]*?(?=    root.querySelector\(
 html=html.replace("These can be reopened if they happen again. They have not been turned into duplicate jobs.","These are historical confirmations. Current findings above take precedence; new occurrences can be linked to the existing task.")
 html=html.replace("Riverflow's public class numbers were hidden and the owner confirmed the result.","Riverflow uses low-only availability; Reformed uses exact availability. Both settings were verified in the audit.")
 html=html.replace('<span class="text-small text-muted">How to use this page</span>','<span class="text-small text-muted">Private audit copy · notes and new requests are available in the admin Task Tracker</span>')
+html=html.replace('>52</span>',f'>{len(cases)}</span>').replace('52 case records',f'{len(cases)} case records')
+html=html.replace('All 53 case references retained in 52 records. RE-CQ-002 is combined with RE-CQ-001.',f'All 53 original case references retained; RE-CQ-002 is combined with RE-CQ-001. The membership appendix adds 33 new case records, giving {len(cases)} in total. All 38 plan exceptions and 8 recovery-link exceptions are attached once to the appropriate customer case.')
+html=html.replace('<th>What happened</th>','<th>Original report or finding</th>')
+html=html.replace('Named or clearly identified cases','Named cases and unmatched reports')
 (out/"consolidated-tracker-fragment.html").write_text(html)
 print(out/"consolidated-tracker-fragment.html")

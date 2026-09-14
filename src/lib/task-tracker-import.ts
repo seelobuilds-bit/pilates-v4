@@ -4,6 +4,19 @@ import { TASK_META_PREFIX, TASK_TRACKER_TAG, type TaskMeta, type TaskPriority, t
 
 export type TrackerImportItem = TaskMeta & {title:string;studioKeys:string[];priority:TaskPriority;status:TaskStatus}
 export const taskImportId=(studioId:string,reference:string)=>"tracker_"+createHash("sha256").update(`${studioId}:${reference}`).digest("hex").slice(0,32)
+export function studioTaskMeta(item:TrackerImportItem):TaskMeta {
+  const {title,studioKeys,priority,status,...meta}=item
+  void title;void studioKeys;void priority;void status
+  if(meta.shared && meta.reference.startsWith("RRF-")){
+    // Cross-studio product records must not carry another studio's customer evidence.
+    // The full audit remains in the private catalog; named cases are tenant scoped.
+    meta.evidence=`Shared product assessment: ${meta.auditStatus}. Customer-specific evidence and repairs are recorded in each studio's private linked cases.`
+    meta.source="Studio audit, 14 September 2026"
+    if(meta.reference==="RRF-018")meta.nextAction="Verify payment-to-credit settlement and duplicate-event safeguards. Reconcile affected customers through their separate private case records before making any adjustment."
+    if(meta.reference==="RRF-026")meta.nextAction="Verify automatic receipt availability and resend across supported payment journeys; follow up on individual receipt requests through the studio's private cases."
+  }
+  return meta
+}
 export function validateTrackerCatalog(items:TrackerImportItem[]) {
   const seen=new Set<string>()
   for(const item of items){
@@ -22,14 +35,18 @@ export async function importTrackerCatalog(client:PrismaClient,items:TrackerImpo
     for(const item of items)for(const key of item.studioKeys){
       const studioId=studioMap[key]
       if(!studioId)throw new Error(`Studio mapping missing: ${key}`)
+      if(item.aliases?.length){
+        const alias=await tx.supportConversation.findFirst({where:{studioId,tags:{hasSome:item.aliases}},select:{id:true}})
+        if(alias)throw new Error(`An older merged reference needs review before importing ${key}/${item.reference}`)
+      }
       const matches=await tx.supportConversation.findMany({where:{studioId,OR:[{id:taskImportId(studioId,item.reference)},{tags:{has:item.reference}}]},select:{id:true,tags:true}})
       if(matches.length>1)throw new Error(`Existing duplicate needs review: ${key}/${item.reference}`)
       const existing=matches[0],id=existing?.id||taskImportId(studioId,item.reference)
       if(existing)report.existing++
       else report.planned++
       if(!apply)continue
-      const {title,studioKeys:_keys,priority,status,...meta}=item
-      void _keys
+      const {title,priority,status}=item
+      const meta=studioTaskMeta(item)
       const tags=[...new Set([...(existing?.tags||[]),TASK_TRACKER_TAG,item.reference,...(item.shared?[`shared:${item.reference}`]:[])])]
       if(existing)await tx.supportConversation.update({where:{id},data:{subject:title,tags}})
       else{
