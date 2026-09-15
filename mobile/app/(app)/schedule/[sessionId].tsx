@@ -72,6 +72,7 @@ export default function ScheduleSessionDetailScreen() {
   const [actionLoading, setActionLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [quantity, setQuantity] = useState(1)
 
   const resolvedSessionId = useMemo(() => String(sessionId || "").trim(), [sessionId])
   const resolvedSubdomain = useMemo(
@@ -80,6 +81,11 @@ export default function ScheduleSessionDetailScreen() {
   )
   const currency = normalizeCurrencyCode(data?.studio.currency || bootstrap?.studio.currency || user?.studio.currency)
   const isClient = data?.role === "CLIENT"
+  const remainingSpots = data?.remainingSpots ?? data?.session?.remainingSpots ?? 0
+  const maxQuantity = Math.max(1, Math.min(10, remainingSpots))
+  useEffect(() => {
+    setQuantity((value) => Math.max(1, Math.min(value, maxQuantity)))
+  }, [maxQuantity])
   const locationSummary = useMemo(() => {
     if (!data?.session) return null
     return [
@@ -131,18 +137,23 @@ export default function ScheduleSessionDetailScreen() {
           return
         }
         const base = mobileConfig.apiBaseUrl.replace(/\/$/, "")
-        const url = `${base}/${resolvedSubdomain}/book?source=mobile&classSessionId=${encodeURIComponent(data.session.id)}`
+        const url = `${base}/${resolvedSubdomain}/book?source=mobile&classSessionId=${encodeURIComponent(data.session.id)}&quantity=${quantity}`
         await Linking.openURL(url)
       } else {
         const paymentAttemptId =
           await getMobileBookingPaymentAttemptId(data.session.id)
+        const creditsCoverSpaces =
+          (data.availableCredits || 0) >= quantity ||
+          (quantity === 1 && Boolean(data.futureMembershipPlanId))
         const result = await mobileApi.bookClass(token, data.session.id, {
           useCredit:
             data.session.classType.price > 0 &&
             data.canBook === true &&
-            data.canCheckoutOnWeb !== true,
+            data.canCheckoutOnWeb !== true &&
+            creditsCoverSpaces,
           futureMembershipPlanId: data.futureMembershipPlanId || null,
           requireProviderCheckout: data.canCheckoutInApp === true,
+          quantity,
           paymentAttemptId,
         })
         if (result.requiresWebCheckout) {
@@ -177,6 +188,7 @@ export default function ScheduleSessionDetailScreen() {
       setActionLoading(false)
     }
   }, [
+    data?.availableCredits,
     data?.canBook,
     data?.canCheckoutInApp,
     data?.canCheckoutOnWeb,
@@ -184,9 +196,26 @@ export default function ScheduleSessionDetailScreen() {
     data?.session?.classType.price,
     data?.session?.id,
     loadDetail,
+    quantity,
     resolvedSubdomain,
     token,
   ])
+
+  const handleWaitlist = useCallback(async () => {
+    if (!token || !data?.session?.id) return
+    setActionLoading(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await mobileApi.joinWaitlist(token, data.session.id)
+      await loadDetail(true)
+      setNotice("You are on the waitlist.")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not join waitlist")
+    } finally {
+      setActionLoading(false)
+    }
+  }, [data?.session?.id, loadDetail, token])
 
   const handleCancel = useCallback(async () => {
     if (!token || !data?.clientBooking?.id) return
@@ -227,8 +256,10 @@ export default function ScheduleSessionDetailScreen() {
                 <Text style={[styles.summaryValue, { color: primaryColor }]}>{data.session.bookedCount}/{data.session.capacity}</Text>
               </View>
               <View style={styles.summaryChip}>
-                <Text style={styles.summaryLabel}>Open</Text>
-                <Text style={[styles.summaryValue, { color: primaryColor }]}>{data.session.remainingSpots}</Text>
+                <Text style={styles.summaryLabel}>{isClient ? "Availability" : "Open"}</Text>
+                <Text style={[styles.summaryValue, { color: primaryColor }]}>
+                  {isClient ? data.availabilityLabel || String(remainingSpots) : data.session.remainingSpots}
+                </Text>
               </View>
               <View style={styles.summaryChip}>
                 <Text style={styles.summaryLabel}>Price</Text>
@@ -289,6 +320,19 @@ export default function ScheduleSessionDetailScreen() {
                 <Text style={styles.actionHint}>{data.bookingActionDescription}</Text>
               ) : null}
 
+              {(data.canBook || data.canCheckoutOnWeb) && maxQuantity > 1 && !(data.clientBooking && data.clientBooking.status !== "CANCELLED" && data.clientBooking.status !== "NO_SHOW") ? (
+                <View style={styles.quantityRow}>
+                  <Pressable accessibilityLabel="Fewer spaces" style={styles.quantityButton} disabled={quantity <= 1 || actionLoading} onPress={() => setQuantity((value) => Math.max(1, value - 1))}>
+                    <Text style={styles.quantityButtonText}>−</Text>
+                  </Pressable>
+                  <Text style={styles.quantityValue}>{quantity} space{quantity === 1 ? "" : "s"}</Text>
+                  <Pressable accessibilityLabel="More spaces" style={styles.quantityButton} disabled={quantity >= maxQuantity || actionLoading} onPress={() => setQuantity((value) => Math.min(maxQuantity, value + 1))}>
+                    <Text style={styles.quantityButtonText}>+</Text>
+                  </Pressable>
+                  <Text style={styles.metaText}>Up to {maxQuantity} here</Text>
+                </View>
+              ) : null}
+
               <View style={styles.clientActions}>
                 {data.clientBooking && data.clientBooking.status !== "CANCELLED" && data.clientBooking.status !== "NO_SHOW" ? (
                   <Pressable style={[styles.actionButton, styles.cancelButton, actionLoading && styles.actionButtonDisabled]} onPress={() => void handleCancel()} disabled={actionLoading}>
@@ -296,8 +340,18 @@ export default function ScheduleSessionDetailScreen() {
                   </Pressable>
                 ) : data.canBook || data.canCheckoutOnWeb ? (
                   <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }, actionLoading && styles.actionButtonDisabled]} onPress={() => void handleBook()} disabled={actionLoading}>
-                    <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : data.bookingActionLabel || (data.canCheckoutOnWeb ? "Pay on web" : "Book now")}</Text>
+                    <Text style={styles.actionButtonText}>
+                      {actionLoading ? "Working..." : quantity > 1 ? `Book ${quantity} spaces` : data.bookingActionLabel || (data.canCheckoutOnWeb ? "Pay on web" : "Book now")}
+                    </Text>
                   </Pressable>
+                ) : data.canJoinWaitlist ? (
+                  <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }, actionLoading && styles.actionButtonDisabled]} onPress={() => void handleWaitlist()} disabled={actionLoading}>
+                    <Text style={styles.actionButtonText}>{actionLoading ? "Joining..." : "Join waitlist"}</Text>
+                  </Pressable>
+                ) : data.waitlist ? (
+                  <Text style={styles.metaText}>
+                    {data.waitlist.status === "NOTIFIED" ? "A space is ready for you. Refresh to book it." : `On the waitlist (#${data.waitlist.position}).`}
+                  </Text>
                 ) : (
                   <Text style={styles.metaText}>Booking unavailable for this class right now.</Text>
                 )}
@@ -425,6 +479,31 @@ const styles = StyleSheet.create({
   clientActions: {
     marginTop: 8,
     gap: 8,
+  },
+  quantityRow: {
+    marginTop: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  quantityButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: mobileTheme.colors.border,
+    backgroundColor: mobileTheme.colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  quantityButtonText: {
+    color: mobileTheme.colors.text,
+    fontWeight: "700",
+    fontSize: 18,
+  },
+  quantityValue: {
+    color: mobileTheme.colors.text,
+    fontWeight: "700",
   },
   actionButton: {
     borderRadius: mobileTheme.radius.lg,
