@@ -47,8 +47,7 @@ export default function AppLayout() {
         tabBarInactiveTintColor: themeColors.textSubtle,
         tabBarStyle: {
           position: "absolute",
-          left: 14,
-          right: 14,
+          marginHorizontal: 14,
           bottom: Math.max(10, insets.bottom - 2),
           backgroundColor: floatingBackground,
           borderTopColor: withOpacity(themeColors.border, 0.65),
@@ -56,15 +55,15 @@ export default function AppLayout() {
           borderWidth: 1,
           borderColor: withOpacity(themeColors.border, 0.55),
           borderRadius: 26,
-          height: 64 + tabBarBottomPadding,
+          height: 54 + tabBarBottomPadding,
           paddingBottom: tabBarBottomPadding,
-          paddingTop: 10,
+          paddingTop: 5,
           paddingHorizontal: 8,
           shadowColor: "#000000",
-          shadowOpacity: 0.08,
+          shadowOpacity: 0.04,
           shadowRadius: 18,
           shadowOffset: { width: 0, height: 10 },
-          elevation: 12,
+          elevation: 3,
         },
         tabBarItemStyle: {
           paddingVertical: 4,
@@ -90,6 +89,7 @@ export default function AppLayout() {
         name="schedule"
         options={{
           title: isClient(role) ? "Bookings" : "Schedule",
+          headerShown: !isClient(role),
           href: isOwner(role) || isTeacher(role) || isClient(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="calendar" color={color} size={size} />,
         }}
@@ -118,6 +118,14 @@ export default function AppLayout() {
         options={{
           title: "Metric",
           href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="vault"
+        options={{
+          title: "Vault",
+          href: isClient(role) && features?.vaultEnabled !== false ? undefined : null,
+          tabBarIcon: ({ color, size }) => <Ionicons name="folder-open" color={color} size={size} />,
         }}
       />
       <Tabs.Screen
@@ -303,14 +311,6 @@ export default function AppLayout() {
         options={{
           title: "Automation",
           href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="vault"
-        options={{
-          title: "Vault",
-          href: isClient(role) && features?.vaultEnabled !== false ? undefined : null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="folder-open" color={color} size={size} />,
         }}
       />
       <Tabs.Screen

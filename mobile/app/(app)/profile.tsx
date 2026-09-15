@@ -1,3 +1,5 @@
+import { StudioHero } from "@/src/components/studio-hero"
+import { completeAccountDeletion } from "@/src/lib/account-deletion"
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useAuth } from "@/src/context/auth-context"
@@ -5,6 +7,8 @@ import { mobileApi } from "@/src/lib/api"
 import { mobileConfig } from "@/src/lib/config"
 import { getStudioPrimaryColor, mobileTheme, setStudioRuntimePrimaryColor, withOpacity } from "@/src/lib/theme"
 import type { MobileClientPlan, MobilePushCategory } from "@/src/types/mobile"
+import { planCadenceLabel, planCancellationText, planCreditLabel } from "@/src/lib/client-plans"
+import { PaymentMethods } from "@/src/components/payment-methods"
 
 const PUSH_CATEGORY_OPTIONS: {
   key: MobilePushCategory
@@ -37,16 +41,6 @@ function formatPlanPrice(amount?: number | null, currency?: string | null) {
   }).format(amount)
 }
 
-function planCadenceLabel(plan: MobileClientPlan) {
-  if (plan.kind === "WEEKLY") {
-    return "Renews every week"
-  }
-  if (plan.autoRenew) {
-    return "Auto-renews when credits run out"
-  }
-  return "One-off class pack"
-}
-
 export default function ProfileScreen() {
   const {
     user,
@@ -60,7 +54,7 @@ export default function ProfileScreen() {
     signOut,
   } = useAuth()
   const primaryColor = getStudioPrimaryColor()
-  const [deletingAccount, setDeletingAccount] = useState(false)
+  const [openingDeletionRequest, setOpeningDeletionRequest] = useState(false)
   const [openingExternalLink, setOpeningExternalLink] = useState<string | null>(null)
   const [sendingTestPush, setSendingTestPush] = useState(false)
   const [updatingPushPreference, setUpdatingPushPreference] = useState(false)
@@ -78,6 +72,18 @@ export default function ProfileScreen() {
     latestSeenAt: string | null
     notificationCategories: MobilePushCategory[]
   } | null>(null)
+
+  const subdomain = useMemo(
+    () => (bootstrap?.studio?.subdomain || user?.studio?.subdomain || mobileConfig.studioSubdomain || "").trim().toLowerCase(),
+    [bootstrap?.studio?.subdomain, user?.studio?.subdomain]
+  )
+
+  const accountDeletionUrl = useMemo(() => {
+    if (bootstrap?.links?.accountDeletionUrl) return bootstrap.links.accountDeletionUrl
+    if (!subdomain) return null
+    const base = mobileConfig.apiBaseUrl.replace(/\/$/, "")
+    return `${base}/${subdomain}/account?source=mobile&intent=deletion-request`
+  }, [bootstrap?.links?.accountDeletionUrl, subdomain])
 
   const supportLinks = useMemo(() => {
     const app = bootstrap?.brandingFoundation?.app
@@ -139,41 +145,33 @@ export default function ProfileScreen() {
     void loadClientPlans()
   }, [loadClientPlans])
 
-  const handleDeleteAccount = async () => {
-    if (!token || user?.role !== "CLIENT" || deletingAccount) {
+  const handleAccountDeletionRequest = async () => {
+    if (user?.role === "CLIENT") {
+      if (!token || openingDeletionRequest) return
+      Alert.alert("Delete your account?", "This permanently deletes your account and personal profile, stops active renewals and signs you out. Records required for legal or financial obligations may be retained. This cannot be undone.", [
+        { text: "Keep account", style: "cancel" },
+        { text: "Delete account", style: "destructive", onPress: () => {
+          setOpeningDeletionRequest(true)
+          void completeAccountDeletion(() => mobileApi.deleteAccount(token), signOut)
+            .catch(error => Alert.alert("Deletion could not be completed", error instanceof Error ? error.message : "Please try again."))
+            .finally(() => setOpeningDeletionRequest(false))
+        } },
+      ])
+      return
+    }
+    if (!accountDeletionUrl) {
+      Alert.alert("Studio missing", "Studio subdomain is required to open account deletion settings.")
       return
     }
 
-    setDeletingAccount(true)
+    setOpeningDeletionRequest(true)
     try {
-      const result = await mobileApi.deleteAccount(token)
-      if (!result.success) {
-        throw new Error("Account deletion was not confirmed. Please try again.")
-      }
-      await signOut()
-    } catch (error) {
-      Alert.alert(
-        "Account deletion could not be completed",
-        error instanceof Error ? error.message : "Please try again."
-      )
+      await Linking.openURL(accountDeletionUrl)
+    } catch {
+      Alert.alert("Could not open link", "Please try again in a moment.")
     } finally {
-      setDeletingAccount(false)
+      setOpeningDeletionRequest(false)
     }
-  }
-
-  const confirmAccountDeletion = () => {
-    Alert.alert(
-      "Delete account permanently?",
-      "This cannot be undone. Your sign-in and personal profile will be removed immediately, and active renewals will be stopped. Booking, payment, refund, tax, fraud-prevention, and signed waiver records may be retained where legally required.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete account",
-          style: "destructive",
-          onPress: () => void handleDeleteAccount(),
-        },
-      ]
-    )
   }
 
   const handleOpenExternalLink = async (id: string, url: string) => {
@@ -245,7 +243,6 @@ export default function ProfileScreen() {
   const isOwner = user?.role === "OWNER"
   const isClient = user?.role === "CLIENT"
   const storedStudioColor = bootstrap?.studio?.primaryColor || user?.studio?.primaryColor || null
-  const roleLabel = user?.role ? `${user.role.charAt(0)}${user.role.slice(1).toLowerCase()}` : "Account"
 
   useEffect(() => {
     const normalized = normalizeHexColor(storedStudioColor || "")
@@ -289,10 +286,8 @@ export default function ProfileScreen() {
     }
 
     Alert.alert(
-      plan.kind === "WEEKLY" ? "Cancel weekly subscription?" : "Cancel auto-renew pack?",
-      plan.kind === "WEEKLY"
-        ? "This keeps the current billing period active, then stops the weekly renewal."
-        : "This stops future pack renewals. Any credits already on your account stay available.",
+      "Cancel plan?",
+      planCancellationText(plan),
       [
         { text: "Keep plan", style: "cancel" },
         {
@@ -320,22 +315,18 @@ export default function ProfileScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <View style={[styles.heroCard, { borderColor: withOpacity(primaryColor, 0.28), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
-        <Text style={styles.title}>My Account</Text>
-        <Text style={styles.heroText}>{displayName}</Text>
-        <Text style={styles.heroMeta}>{studioName}</Text>
-        <Text style={styles.heroSubMeta}>{roleLabel}</Text>
-      </View>
+      <StudioHero eyebrow="Profile" title={displayName} summary={studioName} />
 
       <View style={styles.sectionCard}>
         <Text style={styles.sectionTitle}>Your details</Text>
         <Text style={styles.row}>Name: {displayName}</Text>
         <Text style={styles.row}>Email: {user?.email || "-"}</Text>
-        <Text style={styles.row}>Role: {user?.role || "-"}</Text>
+        {!isClient && <Text style={styles.row}>Role: {user?.role || "-"}</Text>}
         {isClient ? <Text style={styles.row}>Credits: {bootstrap?.metrics?.availableCredits ?? user?.credits ?? 0}</Text> : null}
         {isClient ? <Text style={styles.row}>Active Class Plans: {bootstrap?.metrics?.activeClassPlans ?? 0}</Text> : null}
       </View>
 
+      {isClient && <PaymentMethods />}
       {isClient ? (
         <View style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>Class plans</Text>
@@ -366,6 +357,9 @@ export default function ProfileScreen() {
                   {priceLabel ? <Text style={styles.planPrice}>{priceLabel}{plan.kind === "WEEKLY" ? "/week" : ""}</Text> : null}
                 </View>
                 <Text style={styles.planMeta}>{planCadenceLabel(plan)}</Text>
+                {planCreditLabel(plan) && <Text style={styles.planMeta}>{planCreditLabel(plan)}</Text>}
+                {plan.currentIntervalEnd && <Text style={styles.planMeta}>Current period ends: {new Date(plan.currentIntervalEnd).toLocaleDateString()}</Text>}
+                {plan.billingFailureMessage && <Text style={{ color: "#b91c1c" }}>{plan.billingFailureMessage}</Text>}
                 {plan.description ? <Text style={styles.planMeta}>{plan.description}</Text> : null}
                 {plan.classTypeName ? <Text style={styles.planMeta}>Class: {plan.classTypeName}</Text> : null}
                 {plan.teacherName ? <Text style={styles.planMeta}>Teacher: {plan.teacherName}</Text> : null}
@@ -442,6 +436,7 @@ export default function ProfileScreen() {
         <Text style={styles.row}>
           Categories: {pushCategories.length > 0 ? pushCategories.join(", ") : "None (all muted)"}
         </Text>
+        {!isClient && <>
         <Text style={styles.row}>
           Registrations: {pushStatusLoading ? "Checking..." : `${pushStatus?.enabledCount || 0} enabled / ${pushStatus?.totalCount || 0} total`}
         </Text>
@@ -449,6 +444,7 @@ export default function ProfileScreen() {
         <Text style={styles.row}>
           Server categories: {pushStatusLoading ? "Checking..." : serverCategories.length > 0 ? serverCategories.join(", ") : "None"}
         </Text>
+        </>}
       </View>
 
       <View style={styles.actionsCard}>
@@ -500,25 +496,17 @@ export default function ProfileScreen() {
           {!pushEnabled ? <Text style={styles.categoryHint}>Turn on device notifications first to change alert types.</Text> : null}
         </View>
 
-        {user?.role === "CLIENT" ? (
-          <View style={styles.categorySection}>
-            <Text style={styles.sectionTitle}>Account deletion</Text>
-            <Text style={styles.categoryHint}>
-              Permanently remove your sign-in and personal profile. Active renewals will be stopped.
-            </Text>
-            <Pressable
-              style={[styles.secondaryButton, deletingAccount && styles.secondaryButtonDisabled]}
-              onPress={confirmAccountDeletion}
-              disabled={deletingAccount}
-              accessibilityLabel="Delete account"
-            >
-              <Text style={[styles.secondaryButtonText, { color: mobileTheme.colors.danger }]}>
-                {deletingAccount ? "Deleting account..." : "Delete account"}
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
+        <Pressable
+          style={[styles.secondaryButton, openingDeletionRequest && styles.secondaryButtonDisabled]}
+          onPress={() => void handleAccountDeletionRequest()}
+          disabled={openingDeletionRequest}
+        >
+          <Text style={styles.secondaryButtonText}>
+            {openingDeletionRequest ? "Deleting..." : "Delete account"}
+          </Text>
+        </Pressable>
 
+        {!isClient && <>
         <Pressable
           style={[styles.secondaryButton, sendingTestPush && styles.secondaryButtonDisabled]}
           onPress={() => void handleTestPush()}
@@ -528,6 +516,7 @@ export default function ProfileScreen() {
             {sendingTestPush ? "Sending test..." : "Send test alert"}
           </Text>
         </Pressable>
+        </>}
 
         <Pressable
           style={[styles.secondaryButton, updatingPushPreference && styles.secondaryButtonDisabled]}
@@ -553,10 +542,10 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    padding: 16,
-    gap: 10,
+    padding: 20,
+    gap: 20,
     backgroundColor: mobileTheme.colors.canvas,
-    paddingBottom: 48,
+    paddingBottom: 130,
   },
   heroCard: {
     borderRadius: mobileTheme.radius.xl,

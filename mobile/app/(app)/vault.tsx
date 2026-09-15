@@ -1,3 +1,4 @@
+import { StudioHero } from "@/src/components/studio-hero"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 import { useRouter } from "expo-router"
@@ -292,9 +293,7 @@ export default function VaultScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
-        <Text style={styles.title}>The Vault</Text>
-        <Text style={styles.subtitle}>{isClient ? "Your courses and subscription content" : "Courses, enrollments, and publishing"}</Text>
+      <StudioHero eyebrow="Vault" title="The Vault" summary={isClient ? "Your courses and subscription content" : "Courses, enrollments, and publishing"}>
         {studioData ? (
           <View style={styles.statsRow}>
             <Text style={styles.statPill}>Courses {studioData.stats.totalCourses}</Text>
@@ -309,7 +308,7 @@ export default function VaultScreen() {
             <Text style={styles.statPill}>Completed {clientData.stats.completedCourses}</Text>
           </View>
         ) : null}
-      </View>
+      </StudioHero>
 
       <TextInput value={search} onChangeText={setSearch} placeholder="Search courses..." style={styles.searchInput} />
 
@@ -413,8 +412,8 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: mobileTheme.colors.canvas,
-    padding: 16,
-    gap: 10,
+    padding: 20,
+    gap: 16,
   },
   headerCard: {
     borderWidth: 1,
