@@ -1,5 +1,16 @@
 import Foundation
 
+private func nativeRequestWasCancelled(_ error: Error) -> Bool {
+    if error is CancellationError {
+        return true
+    }
+    if let urlError = error as? URLError, urlError.code == .cancelled {
+        return true
+    }
+    let nsError = error as NSError
+    return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+}
+
 @MainActor
 public final class OwnerScheduleStore: ObservableObject {
     @Published public private(set) var snapshot: OwnerScheduleSnapshot?
@@ -200,12 +211,14 @@ public final class InboxStore: ObservableObject {
 
     public func load(title: String, summary: String) async {
         isLoading = true
+        errorMessage = nil
         defer { isLoading = false }
         do {
             let response = try await client.fetchInbox(baseURL: baseURL, bearerToken: token)
             snapshot = NativeLiveMapper.inbox(from: response, title: title, summary: summary)
             errorMessage = nil
         } catch {
+            guard !nativeRequestWasCancelled(error) else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -592,6 +605,7 @@ public final class ClientBookingsStore: ObservableObject {
             catalogTask?.cancel()
             guard generation == loadGeneration else { return }
             isLoading = false
+            guard !nativeRequestWasCancelled(error) else { return }
             errorMessage = cachedAvailable == nil
                 ? ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
                 : nil
@@ -1038,12 +1052,14 @@ public final class ClientPlansStore: ObservableObject {
 
     public func load() async {
         isLoading = true
+        errorMessage = nil
         defer { isLoading = false }
         do {
             let response = try await client.fetchClientPlans(baseURL: baseURL, bearerToken: token)
             snapshot = NativeLiveMapper.clientPlans(from: response)
             errorMessage = nil
         } catch {
+            guard !nativeRequestWasCancelled(error) else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -1081,12 +1097,14 @@ public final class ClientVaultStore: ObservableObject {
 
     public func load() async {
         isLoading = true
+        errorMessage = nil
         defer { isLoading = false }
         do {
             let response = try await client.fetchClientVault(baseURL: baseURL, bearerToken: token)
             snapshot = NativeLiveMapper.clientVault(from: response)
             errorMessage = nil
         } catch {
+            guard !nativeRequestWasCancelled(error) else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -1741,6 +1759,10 @@ enum NativeLiveMapper {
         let availableCards = available.items.filter { $0.bookingId == nil }.map {
             let hasCurrentCredit = ($0.availableCredits ?? 0) > 0
             let hasExactFutureMembershipCredit = !($0.futureMembershipPlanId ?? "").isEmpty
+            let canPerformBookingAction =
+                $0.canBook != false ||
+                $0.canCheckoutOnWeb == true ||
+                $0.canCheckoutInApp == true
             let useCredit =
                 $0.classType.price > 0 &&
                 $0.canBook == true &&
@@ -1755,14 +1777,16 @@ enum NativeLiveMapper {
                 locationId: $0.location.id,
                 locationName: $0.location.name,
                 tone: .calm,
-                actionLabel: useCredit ? "Book with 1 credit" : ($0.bookingActionLabel ?? "Book"),
+                actionLabel: useCredit
+                    ? "Book with 1 credit"
+                    : ($0.bookingActionLabel ?? (canPerformBookingAction ? "Book" : "Booking closed")),
                 bookingActionDescription: $0.bookingActionDescription,
                 availableCredits: $0.availableCredits,
                 useCredit: useCredit,
                 futureMembershipPlanId: useCredit ? $0.futureMembershipPlanId : nil,
                 requireProviderCheckout: !useCredit && $0.canCheckoutInApp == true,
                 bookingOptions: $0.bookingOptions ?? [],
-                actionKind: .book
+                actionKind: canPerformBookingAction ? .book : nil
             )
         }
         let availableOffers = (catalog?.bookingCatalog ?? available.bookingCatalog ?? []).map { entry in

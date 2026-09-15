@@ -44,6 +44,15 @@ export async function registerForPushNotificationsAsync(): Promise<MobilePushReg
     return { enabled: false, reason: "not_device" }
   }
 
+  // Android 13+ needs a notification channel before requesting permission.
+  if (Platform.OS === "android") {
+    await Notifications.setNotificationChannelAsync("default", {
+      name: "Studio notifications",
+      importance: Notifications.AndroidImportance.DEFAULT,
+      vibrationPattern: [0, 250, 250, 250],
+    })
+  }
+
   const permissions = await Notifications.getPermissionsAsync()
   let finalStatus = permissions.status
 
@@ -54,15 +63,6 @@ export async function registerForPushNotificationsAsync(): Promise<MobilePushReg
 
   if (finalStatus !== "granted") {
     return { enabled: false, reason: "permission_denied" }
-  }
-
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("default", {
-      name: "Default",
-      importance: Notifications.AndroidImportance.DEFAULT,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: "#2563eb",
-    })
   }
 
   const projectId = getExpoProjectId()

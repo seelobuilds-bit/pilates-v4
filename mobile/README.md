@@ -1,6 +1,8 @@
-# Current Mobile (Private Studio Apps)
+# Current Mobile
 
-This Expo app is the shared mobile codebase used to produce private white-label iOS and Android apps for each studio.
+This Expo app is the shared mobile codebase for studio Android apps and legacy Expo builds. The released iPhone apps use the separate `ios-swift/` codebase.
+
+For Reformed and Riverflow's public Google Play releases, follow the [Android release runbook](../docs/android-google-play-release.md). Those profiles pin the studio identity and ignore local dotenv overrides.
 
 ## Roles
 
@@ -100,7 +102,7 @@ pnpm build:android:production
 
 ## Update Strategy
 
-- JS/UI updates can ship broadly via EAS Update channels.
+- EAS Update is not installed. Channel names alone do not enable over-the-air updates.
 - Native dependency/config changes require a new binary per app.
 
 ## Push Delivery

@@ -16,6 +16,48 @@
     "production": {
       "channel": "production",
       "autoIncrement": true
+    },
+    "reformed-android-preview": {
+      "extends": "preview",
+      "env": {
+        "ANDROID_STUDIO": "reformed",
+        "EXPO_NO_DOTENV": "1"
+      },
+      "android": {
+        "buildType": "apk",
+        "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a"
+      }
+    },
+    "reformed-android": {
+      "extends": "production",
+      "env": {
+        "ANDROID_STUDIO": "reformed",
+        "EXPO_NO_DOTENV": "1"
+      },
+      "android": {
+        "buildType": "app-bundle"
+      }
+    },
+    "riverflow-android-preview": {
+      "extends": "preview",
+      "env": {
+        "ANDROID_STUDIO": "riverflow",
+        "EXPO_NO_DOTENV": "1"
+      },
+      "android": {
+        "buildType": "apk",
+        "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a"
+      }
+    },
+    "riverflow-android": {
+      "extends": "production",
+      "env": {
+        "ANDROID_STUDIO": "riverflow",
+        "EXPO_NO_DOTENV": "1"
+      },
+      "android": {
+        "buildType": "app-bundle"
+      }
     }
   },
   "submit": {
@@ -25,9 +67,21 @@
         "ascAppId": "6776762578"
       }
     },
+    "reformed-android": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "draft"
+      }
+    },
     "riverflow": {
       "ios": {
         "ascAppId": "6802582326"
+      }
+    },
+    "riverflow-android": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "draft"
       }
     }
   }

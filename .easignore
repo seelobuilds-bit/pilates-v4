@@ -1,0 +1,94 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/mobile/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+!.env.example
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+/src/generated/prisma
+prisma/synthetic-batches/
+/mobile/releases/
+/releases/
+/ios-swift/releases/
+/ios-swift/DerivedData/
+/imports/
+/migration-data/
+
+# Uploaded files
+/public/uploads/videos/*
+/public/uploads/pdfs/*
+/public/uploads/thumbnails/*
+!public/uploads/videos/.gitkeep
+!public/uploads/pdfs/.gitkeep
+!public/uploads/thumbnails/.gitkeep
+.codex/
+
+# local backup/build noise
+/.next.qabak*/
+/backups/
+/test-results/
+/scripts/seed-reformed-studio.ts
+/src/content/decks/Current_Style_Preview.html
+/ios-swift/CurrentNativeApp/Config/LocalSigning.xcconfig
+/ios-swift/RiverflowNativeApp/Config/LocalSigning.xcconfig
+/ios-swift/Signing/
+mobile/credentials.json
+mobile/credentials/
+
+# Android/Expo builds only need the shared mobile application.
+/ios-swift/
+/artifacts/
+/docs/
+/prisma/
+/public/
+/src/
+/scripts/
+/.agents/
+/.github/
+/mobile/android/
+/mobile/ios/
+/mobile/.expo/
+/mobile/dist/
+/mobile/credentials/
+/mobile/credentials.json
+/mobile/**/google-services.json
+*.jks
+*.keystore
+/.git

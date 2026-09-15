@@ -590,6 +590,24 @@ final class MobileProviderCheckoutTests: XCTestCase {
         XCTAssertNil(store.errorMessage)
     }
 
+    @MainActor
+    func testCancelledScheduleLoadDoesNotSurfaceRetryError() async {
+        StubURLProtocol.requestHandler = { _ in
+            throw URLError(.cancelled)
+        }
+        let store = ClientBookingsStore(
+            baseURL: URL(string: "https://api.example.test")!,
+            token: "token",
+            client: makeClient()
+        )
+
+        await store.load()
+
+        XCTAssertNil(store.snapshot)
+        XCTAssertNil(store.errorMessage)
+        XCTAssertFalse(store.isLoading)
+    }
+
     private func makeClient() -> NativeFeatureClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]
