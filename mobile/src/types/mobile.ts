@@ -89,6 +89,16 @@ export interface MobileLoginResponse {
   user: MobileSessionUser
 }
 
+export interface MobileRegistrationRequest {
+  firstName: string
+  lastName: string
+  email: string
+  phone: string
+  password: string
+  marketingEmailOptIn: boolean
+  marketingSmsOptIn: boolean
+}
+
 export interface MobileBootstrapResponse {
   role: MobileRole
   studio: StudioSummary
@@ -100,7 +110,7 @@ export interface MobileBootstrapResponse {
 
 export interface MobileClientPlan {
   id: string
-  kind: "PACK" | "WEEKLY"
+  kind: "PACK" | "WEEKLY" | "MEMBERSHIP"
   status: "active" | "cancelled"
   title: string
   description?: string | null
@@ -109,6 +119,15 @@ export interface MobileClientPlan {
   pricePerCycle?: number | null
   currency?: string | null
   nextChargeAt?: string | null
+  billingInterval?: string | null
+  billingIntervalCount?: number | null
+  creditsPerInterval?: number | null
+  remainingCredits?: number | null
+  currentIntervalCreditAllowance?: number | null
+  currentIntervalStart?: string | null
+  currentIntervalEnd?: string | null
+  failedBillingAt?: string | null
+  billingFailureMessage?: string | null
   classTypeName?: string | null
   teacherName?: string | null
   locationName?: string | null
@@ -120,6 +139,7 @@ export interface MobileClientPlansResponse {
   role: "CLIENT"
   studio: StudioSummary
   plans: MobileClientPlan[]
+  creditSnapshot?: MobileClientCreditSnapshot
 }
 
 export interface MobileClientPlanCancelResponse {
@@ -215,6 +235,7 @@ export interface MobileScheduleItem {
   waitlist?: { id: string; status: string; position: number } | null
   seatNumber?: number
   seatCount?: number
+  bookingOptions?: MobileBookingOption[]
   startTime: string
   endTime: string
   capacity: number
@@ -241,6 +262,47 @@ export interface MobileScheduleResponse {
   from: string
   to: string
   items: MobileScheduleItem[]
+  creditSnapshot?: MobileClientCreditSnapshot
+  bookingCatalog?: MobileBookingCatalogEntry[]
+  bookingSettings?: {
+    defaultPublicView?: "guided" | "schedule"
+    publicViewToggleEnabled?: boolean
+    buyCreditsOnlyEnabled?: boolean
+    publicAvailabilityDisplay?: string
+    lowAvailabilityThreshold?: number
+  }
+}
+
+export interface MobileClientCreditSnapshot {
+  status: string
+  totalUsableCredits: number
+  locationScoped: boolean
+  locations: { locationId: string; locationName: string; usableCredits: number }[]
+  calculatedAt: string
+}
+
+export interface MobileBookingOption {
+  id: string
+  bookingType: string
+  offerId: string
+  label: string
+  description: string
+  price: number
+  currency: string
+  credits: number
+  recurring: boolean
+  autoRenewAvailable: boolean
+  isDefault: boolean
+  customerSavedMethodAvailable?: boolean
+  totalPriceByQuantity?: Record<string, number>
+}
+
+export interface MobileBookingCatalogEntry {
+  id: string
+  bookingOption: MobileBookingOption
+  location: { id: string; name: string }
+  classType: { id: string; name: string; price: number }
+  requiresProviderCheckout?: boolean
 }
 
 export interface MobileScheduleDetailResponse {
@@ -441,10 +503,19 @@ export interface MobileProviderCheckoutEnvelope {
     | "MANUAL_REVIEW"
   amount: { minor: number; currency: string } | null
   presentation: {
-    kind: "HOSTED_REDIRECT"
-    url: string
-    expiresAt: string | null
+    kind: "HOSTED_REDIRECT" | "EMBEDDED_WEB" | "NATIVE_STRIPE"
+    url?: string
+    expiresAt?: string | null
+    clientSecret?: string
+    customerId?: string
+    ephemeralKeySecret?: string
+    customerSessionClientSecret?: string
+    publishableKey?: string
+    stripeAccountId?: string
+    merchantDisplayName?: string
+    returnUrl?: string
   } | null
+  presentUrl?: string
   statusUrl: string
   completeUrl: string
   cancelUrl: string | null
@@ -461,6 +532,37 @@ export interface MobileBookClassResponse {
   requiresProviderCheckout?: boolean
   requiresPaymentSheet?: boolean
   checkout?: MobileProviderCheckoutEnvelope
+  paymentSheet?: MobileBookingPaymentSheet
+}
+
+export interface MobileBookingPaymentSheet {
+  paymentIntentClientSecret: string
+  paymentIntentId: string
+  paymentId: string
+  publishableKey: string
+  customerId?: string
+  customerEphemeralKeySecret?: string
+  customerSessionClientSecret?: string
+  merchantDisplayName: string
+  connectedAccountId?: string
+  amount: number
+  currency: string
+  returnUrl?: string
+  checkoutId?: string
+}
+
+export interface MobileCreditPurchaseResponse {
+  checkout?: MobileProviderCheckoutEnvelope
+  paymentId?: string
+  clientSecret?: string
+  paymentIntentId?: string
+  customerId?: string
+  customerEphemeralKeySecret?: string
+  publishableKey?: string
+  merchantDisplayName?: string
+  connectedAccountId?: string
+  amount?: number
+  currency?: string
 }
 
 export interface MobileProviderCheckoutCompletion {

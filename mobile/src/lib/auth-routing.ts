@@ -116,7 +116,7 @@ export function resolveActiveAppRouteRedirect(segments: string[], context?: Rout
   if (segments[0] !== "(app)") return null
 
   const section = segments[1]
-  if (!section || section === "index") return null
+  if (!section || section === "index") return context?.role === "CLIENT" ? "/(app)/schedule" : null
 
   const candidate = `/(app)/${section}`
   if (isAllowedAppRoute(candidate) && isVisibleAppRoute(candidate, context)) {
@@ -135,12 +135,12 @@ export function resolvePostLoginRoute(params: {
   const context = { role: params.role, features: params.features }
 
   if (params.pendingPushRoute && isAllowedAppRoute(params.pendingPushRoute) && isVisibleAppRoute(params.pendingPushRoute, context)) {
-    return params.pendingPushRoute
+    return params.pendingPushRoute === "/(app)" && params.role === "CLIENT" ? "/(app)/schedule" : params.pendingPushRoute
   }
 
   if (params.postLoginRoute && isAllowedAppRoute(params.postLoginRoute) && isVisibleAppRoute(params.postLoginRoute, context)) {
-    return params.postLoginRoute
+    return params.postLoginRoute === "/(app)" && params.role === "CLIENT" ? "/(app)/schedule" : params.postLoginRoute
   }
 
-  return "/(app)"
+  return params.role === "CLIENT" ? "/(app)/schedule" : "/(app)"
 }

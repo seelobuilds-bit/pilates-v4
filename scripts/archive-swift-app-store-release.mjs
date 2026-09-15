@@ -19,6 +19,7 @@ function arg(name) {
 const studioKey = arg("studio")
 const release = catalog.releases?.[studioKey]
 const upload = process.argv.includes("--upload")
+const xcodeUpload = process.argv.includes("--xcode-upload")
 const resume = process.argv.includes("--resume")
 const skipValidation = process.argv.includes("--skip-validation")
 const validate = process.argv.includes("--validate") || (upload && !skipValidation)
@@ -29,6 +30,9 @@ if (!release || !["reformed", "riverflow"].includes(studioKey)) {
 }
 if (!["Signiant", "Aspera", "HTTP"].includes(uploadTransport)) {
   throw new Error("--transport must be Signiant, Aspera, or HTTP")
+}
+if (upload && xcodeUpload) {
+  throw new Error("Choose either --upload for API-key delivery or --xcode-upload for the signed-in Xcode account")
 }
 if (skipValidation && (!upload || !resume)) {
   throw new Error("--skip-validation is only allowed with --upload --resume for a previously validated IPA")
@@ -273,7 +277,7 @@ try {
   }
 
   writePlist(exportOptionsPath, {
-    destination: "export",
+    destination: xcodeUpload ? "upload" : "export",
     manageAppVersionAndBuildNumber: false,
     method: "app-store-connect",
     provisioningProfiles: {
@@ -286,51 +290,65 @@ try {
     uploadSymbols: true,
   })
 
-  if (exportExists) {
-    console.log(`REUSE EXPORT ${studioKey}`)
-  } else {
-    console.log(`EXPORT ${studioKey}`)
+  if (xcodeUpload) {
+    const uploadExportPath = path.join(temporaryDirectory, "upload-output")
+    console.log(`UPLOAD ${studioKey} via signed-in Xcode account`)
     run("xcodebuild", [
       "-exportArchive",
       "-archivePath", archivePath,
-      "-exportPath", exportPath,
+      "-exportPath", uploadExportPath,
       "-exportOptionsPlist", exportOptionsPath,
+      "-allowProvisioningUpdates",
       `OTHER_CODE_SIGN_FLAGS=--keychain ${keychainPath}`,
     ])
-  }
-  const ipaFiles = fs.readdirSync(exportPath).filter((name) => name.endsWith(".ipa"))
-  if (ipaFiles.length !== 1) {
-    throw new Error(`Expected one IPA in ${exportPath}, found ${ipaFiles.length}`)
-  }
-  const ipaPath = path.join(exportPath, ipaFiles[0])
-  console.log(`PASS signed IPA: ${ipaPath}`)
+    console.log(`PASS App Store upload accepted: ${studioKey}`)
+  } else {
+    if (exportExists) {
+      console.log(`REUSE EXPORT ${studioKey}`)
+    } else {
+      console.log(`EXPORT ${studioKey}`)
+      run("xcodebuild", [
+        "-exportArchive",
+        "-archivePath", archivePath,
+        "-exportPath", exportPath,
+        "-exportOptionsPlist", exportOptionsPath,
+        `OTHER_CODE_SIGN_FLAGS=--keychain ${keychainPath}`,
+      ])
+    }
+    const ipaFiles = fs.readdirSync(exportPath).filter((name) => name.endsWith(".ipa"))
+    if (ipaFiles.length !== 1) {
+      throw new Error(`Expected one IPA in ${exportPath}, found ${ipaFiles.length}`)
+    }
+    const ipaPath = path.join(exportPath, ipaFiles[0])
+    console.log(`PASS signed IPA: ${ipaPath}`)
 
-  if (validate) {
-    console.log(`VALIDATE ${studioKey}`)
-    run("xcrun", [
-      "altool", "--validate-app",
-      "-f", ipaPath,
-      "-t", "ios",
-      "--apiKey", apiKeyId,
-      "--apiIssuer", apiIssuerId,
-    ], { cwd: temporaryDirectory })
-    console.log(`PASS App Store validation: ${studioKey}`)
-  }
+    if (validate) {
+      console.log(`VALIDATE ${studioKey}`)
+      run("xcrun", [
+        "altool", "--validate-app",
+        "-f", ipaPath,
+        "-t", "ios",
+        "--apiKey", apiKeyId,
+        "--apiIssuer", apiIssuerId,
+      ], { cwd: temporaryDirectory })
+      console.log(`PASS App Store validation: ${studioKey}`)
+    }
 
-  if (upload) {
-    console.log(`UPLOAD ${studioKey} via ${uploadTransport}`)
-    const uploadArguments = [
-      "iTMSTransporter",
-      "-m", "upload",
-      "-assetFile", ipaPath,
-      "-apiKey", apiKeyId,
-      "-apiIssuer", apiIssuerId,
-      "-t", uploadTransport,
-      "-vp", "text",
-    ]
-    if (uploadTransport !== "HTTP") uploadArguments.push("-k", "100000")
-    run("xcrun", uploadArguments, { cwd: temporaryDirectory })
-    console.log(`PASS upload accepted: ${studioKey}`)
+    if (upload) {
+      console.log(`UPLOAD ${studioKey} via ${uploadTransport}`)
+      const uploadArguments = [
+        "iTMSTransporter",
+        "-m", "upload",
+        "-assetFile", ipaPath,
+        "-apiKey", apiKeyId,
+        "-apiIssuer", apiIssuerId,
+        "-t", uploadTransport,
+        "-vp", "text",
+      ]
+      if (uploadTransport !== "HTTP") uploadArguments.push("-k", "100000")
+      run("xcrun", uploadArguments, { cwd: temporaryDirectory })
+      console.log(`PASS upload accepted: ${studioKey}`)
+    }
   }
 } finally {
   cleanup()

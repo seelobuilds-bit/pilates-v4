@@ -20,6 +20,15 @@ struct CurrentNativeApp: App {
                             card: NativePreviewDataFactory.clientBookings().bookNext[0],
                             theme: screenshotTheme(config: config)
                         ) { _, _, _, _ in }
+                    } else if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "booking-confirmation" {
+                        NativeBookingConfirmationSheet(
+                            card: NativePreviewDataFactory.clientBookings().bookNext[0],
+                            theme: screenshotTheme(config: config)
+                        )
+                    } else if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "calendar" {
+                        NativeCalendarPickerPreviewScreen(
+                            theme: screenshotTheme(config: config)
+                        )
                     } else if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "signup" {
                         NativeRegistrationPreviewScreen(
                             displayName: config.appDisplayName,

@@ -1,8 +1,10 @@
 import { Stack, useRouter, useSegments } from "expo-router"
+import { StatusBar } from "expo-status-bar"
 import * as Notifications from "expo-notifications"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, View } from "react-native"
 import { AuthProvider, useAuth } from "@/src/context/auth-context"
+import { CheckoutProvider } from "@/src/context/checkout-context"
 import { isAllowedAppRoute, parseRequestedAppRoute, resolveActiveAppRouteRedirect, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
 import { configurePushPresentation, routeFromPushPayload } from "@/src/lib/push"
 import { getStudioPrimaryColor, getStudioThemeColors } from "@/src/lib/theme"
@@ -111,7 +113,8 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <RootNavigator />
+      <StatusBar style="dark" />
+      <CheckoutProvider><RootNavigator /></CheckoutProvider>
     </AuthProvider>
   )
 }

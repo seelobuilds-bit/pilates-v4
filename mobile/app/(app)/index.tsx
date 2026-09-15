@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useRouter } from "expo-router"
+import { Redirect, useRouter } from "expo-router"
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker"
 import { Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useAuth } from "@/src/context/auth-context"
@@ -120,6 +120,13 @@ function LoadingMetricCard() {
 }
 
 export default function HomeScreen() {
+  const { user, loading } = useAuth()
+  if (loading || !user) return null
+  if (user.role === "CLIENT") return <Redirect href="/(app)/schedule" />
+  return <StaffHomeScreen />
+}
+
+function StaffHomeScreen() {
   const { user, token, bootstrap, refreshBootstrap, loading } = useAuth()
   const router = useRouter()
   const primaryColor = getStudioPrimaryColor()

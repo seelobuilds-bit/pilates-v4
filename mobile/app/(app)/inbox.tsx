@@ -1,3 +1,4 @@
+import { StudioHero } from "@/src/components/studio-hero"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native"
@@ -427,13 +428,7 @@ export default function InboxScreen() {
       keyboardVerticalOffset={keyboardVerticalOffset}
     >
       <View style={styles.container}>
-        <Text style={styles.title}>Inbox</Text>
-        <Text style={styles.subtitle}>{isClient ? "Chat with the studio" : "Client conversations"}</Text>
-        <Text style={styles.helperText}>
-          {isClient
-            ? "Messages stay in the app. The studio can also send email or SMS in the same thread."
-            : "Chat stays in the app. Email and SMS send out, then still appear in this same thread."}
-        </Text>
+        <StudioHero eyebrow="Inbox" title={isClient ? "Your studio, in touch" : "Conversations"} summary={isClient ? "Chat with the studio" : "Client conversations"} />
         <View style={styles.overviewRow}>
           {inboxSummary.map((item) => (
             <View key={item.label} style={styles.overviewPill}>

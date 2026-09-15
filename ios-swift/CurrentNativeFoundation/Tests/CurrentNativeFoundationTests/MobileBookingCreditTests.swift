@@ -102,7 +102,7 @@ final class MobileBookingCreditTests: XCTestCase {
                 "canBook": false,
                 "canCheckoutOnWeb": true,
                 "canCheckoutInApp": true,
-                "bookingActionLabel": "Choose option",
+                "bookingActionLabel": "Book class",
                 "bookingActionDescription": "0 credits at this location. Pay for this class or choose a membership or class pack.",
                 "bookingOptions": [
                   {
@@ -144,8 +144,9 @@ final class MobileBookingCreditTests: XCTestCase {
             available: response
         )
 
-        XCTAssertEqual(snapshot.bookNext.map(\.actionLabel), ["Book with 1 credit", "Book with 1 credit", "Book free", "Choose option"])
+        XCTAssertEqual(snapshot.bookNext.map(\.actionLabel), ["Book with 1 credit", "Book with 1 credit", "Book free", "Book class"])
         XCTAssertEqual(snapshot.bookNext.map(\.useCredit), [true, true, false, false])
+        XCTAssertEqual(snapshot.bookNext.map(\.actionKind), [.book, .book, .book, .book])
         XCTAssertNil(snapshot.bookNext[0].futureMembershipPlanId)
         XCTAssertEqual(snapshot.bookNext[1].futureMembershipPlanId, "membership-plan-1")
         XCTAssertNil(snapshot.bookNext[2].futureMembershipPlanId)
@@ -169,7 +170,7 @@ final class MobileBookingCreditTests: XCTestCase {
         )
     }
 
-    func testScheduleWithoutBookingPermissionDoesNotOfferBooking() throws {
+    func testLegacySchedulePayloadStillMapsToTheExistingBookAction() throws {
         let response = try decodeSchedule(
             itemsJSON: """
             [
@@ -192,8 +193,8 @@ final class MobileBookingCreditTests: XCTestCase {
             available: response
         )
 
-        XCTAssertEqual(snapshot.bookNext.first?.actionLabel, "Unavailable")
-        XCTAssertNil(snapshot.bookNext.first?.actionKind)
+        XCTAssertEqual(snapshot.bookNext.first?.actionLabel, "Book")
+        XCTAssertEqual(snapshot.bookNext.first?.actionKind, .book)
         XCTAssertEqual(snapshot.bookNext.first?.useCredit, false)
         XCTAssertNil(snapshot.bookNext.first?.futureMembershipPlanId)
     }
@@ -234,6 +235,39 @@ final class MobileBookingCreditTests: XCTestCase {
         XCTAssertEqual(snapshot.upcoming.map(\.actionKind), [.cancel, .cancel])
         let singleSnapshot = NativeLiveMapper.clientBookings(upcoming: single, available: try decodeSchedule(itemsJSON: "[]"))
         XCTAssertFalse(singleSnapshot.upcoming[0].scheduleLabel.contains("Space"))
+    }
+
+    func testExplicitlyIneligibleClassDoesNotRenderAsABookAction() throws {
+        let response = try decodeSchedule(
+            itemsJSON: """
+            [
+              {
+                "id": "started-class",
+                "availableCredits": 3,
+                "canBook": false,
+                "canCheckoutOnWeb": false,
+                "canCheckoutInApp": false,
+                "bookingActionLabel": null,
+                "startTime": "2026-08-01T09:00:00.000Z",
+                "endTime": "2026-08-01T10:00:00.000Z",
+                "capacity": 10,
+                "bookedCount": 2,
+                "classType": { "id": "paid", "name": "Started class", "price": 18 },
+                "teacher": { "id": "teacher", "firstName": "Tess", "lastName": "Trainer" },
+                "location": { "id": "location", "name": "Studio" }
+              }
+            ]
+            """
+        )
+
+        let snapshot = NativeLiveMapper.clientBookings(
+            upcoming: try decodeSchedule(itemsJSON: "[]"),
+            available: response
+        )
+
+        XCTAssertEqual(snapshot.bookNext.first?.actionLabel, "Booking closed")
+        XCTAssertNil(snapshot.bookNext.first?.actionKind)
+        XCTAssertEqual(snapshot.bookNext.first?.availableCredits, 3)
     }
 
     private func decodeSchedule(

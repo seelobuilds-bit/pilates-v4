@@ -62,10 +62,11 @@ export async function GET(request: NextRequest) {
         firstName: true,
         lastName: true,
         studioId: true,
+        isActive: true,
       },
     })
 
-    if (!client || client.studioId !== studio.id) {
+    if (!client || client.studioId !== studio.id || !client.isActive) {
       return NextResponse.json({ error: "Client not found" }, { status: 401 })
     }
 

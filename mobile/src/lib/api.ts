@@ -19,6 +19,7 @@ import type {
   MobileLeaderboardDetailResponse,
   MobileLeaderboardsResponse,
   MobileLoginResponse,
+  MobileRegistrationRequest,
   MobileLocationsResponse,
   MobileLocationDetailResponse,
   MobileMarketingResponse,
@@ -33,6 +34,9 @@ import type {
   MobileMarketingAutomationStatusAction,
   MobileMarketingAutomationStatusActionResponse,
   MobileBookClassResponse,
+  MobileBookingCatalogEntry,
+  MobileBookingOption,
+  MobileCreditPurchaseResponse,
   MobileProviderCheckoutCompletion,
   MobilePaymentsResponse,
   MobileCreatePaymentResponse,
@@ -124,8 +128,18 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
 }
 
 export const mobileApi = {
+  deleteAccount(token: string) {
+    return request<{ success: boolean; deletedAt: string; retainedRecords: string }>("/api/mobile/account", { method: "DELETE", token })
+  },
   login(params: { email: string; password: string; studioSubdomain: string }) {
     return request<MobileLoginResponse>("/api/mobile/auth/login", {
+      method: "POST",
+      body: JSON.stringify(params),
+    })
+  },
+
+  register(params: MobileRegistrationRequest & { studioSubdomain: string }) {
+    return request<MobileLoginResponse>("/api/mobile/auth/register", {
       method: "POST",
       body: JSON.stringify(params),
     })
@@ -137,6 +151,7 @@ export const mobileApi = {
       token,
     })
   },
+
 
   bootstrap(token: string) {
     return request<MobileBootstrapResponse>("/api/mobile/bootstrap", {
@@ -182,7 +197,7 @@ export const mobileApi = {
     })
   },
 
-  schedule(token: string, params?: { from?: string; to?: string; mode?: "booked" | "all" }) {
+  schedule(token: string, params?: { from?: string; to?: string; mode?: "booked" | "all" | "catalog" }) {
     const search = new URLSearchParams()
     if (params?.from) search.set("from", params.from)
     if (params?.to) search.set("to", params.to)
@@ -231,6 +246,10 @@ export const mobileApi = {
       method: "GET",
       token,
     })
+  },
+
+  paymentMethods(token: string) {
+    return request<{ methods: { id: string; type: string; brand: string | null; last4: string | null; expiryMonth: number | null; expiryYear: number | null; isDefault: boolean; provider: string }[] }>("/api/mobile/payment-methods", { method: "GET", token })
   },
 
   cancelClientPlan(token: string, planId: string) {
@@ -618,6 +637,11 @@ export const mobileApi = {
       paymentAttemptId?: string
       requireProviderCheckout?: boolean
       quantity?: number
+      bookingOption?: MobileBookingOption
+      autoRenew?: boolean
+      savePaymentMethod?: boolean
+      recurringConsentAccepted?: boolean
+      nativeCheckout?: boolean
     }
   ) {
     const paymentAttemptId =
@@ -633,6 +657,15 @@ export const mobileApi = {
         futureMembershipPlanId: options.useCredit ? options.futureMembershipPlanId || null : null,
         paymentAttemptId,
         requireProviderCheckout: options.requireProviderCheckout === true,
+        bookingType: options.useCredit ? "single" : options.bookingOption?.bookingType,
+        offerId: options.useCredit ? undefined : options.bookingOption?.offerId,
+        packSize: options.useCredit ? undefined : options.bookingOption?.credits,
+        autoRenew: !options.useCredit && options.autoRenew === true,
+        savePaymentMethod: !options.useCredit && options.savePaymentMethod === true,
+        customerSavedMethodConsent: !options.useCredit && options.savePaymentMethod ? { accepted: true, version: 1 } : undefined,
+        recurringConsent: !options.useCredit && options.recurringConsentAccepted ? { accepted: true, version: 1 } : undefined,
+        checkoutPresentation: options.nativeCheckout ? "EMBEDDED_WEB" : undefined,
+        nativeReturnUrl: options.nativeCheckout ? `${mobileConfig.urlScheme}://stripe-redirect` : undefined,
       }),
     })
   },
@@ -640,6 +673,33 @@ export const mobileApi = {
   joinWaitlist(token: string, classSessionId: string) {
     return request<{ success: boolean }>("/api/mobile/schedule/waitlist", {
       method: "POST", token, body: JSON.stringify({ classSessionId }),
+    })
+  },
+
+  purchaseCredits(token: string, offer: MobileBookingCatalogEntry, options: { purchaseAttemptId: string; autoRenew: boolean; savePaymentMethod: boolean; recurringConsentAccepted: boolean }) {
+    return request<MobileCreditPurchaseResponse>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/create-credit-purchase-intent`, {
+      method: "POST", token,
+      body: JSON.stringify({
+        locationId: offer.location.id, classTypeId: offer.classType.id,
+        bookingType: offer.bookingOption.bookingType, offerId: offer.bookingOption.offerId,
+        packSize: offer.bookingOption.credits, currency: offer.bookingOption.currency,
+        purchaseFor: "self", purchaseAttemptId: options.purchaseAttemptId, autoRenew: options.autoRenew,
+        returnSource: "book", checkoutPresentation: "EMBEDDED_WEB", nativeReturnUrl: `${mobileConfig.urlScheme}://stripe-redirect`,
+        customerSavedMethodConsent: options.savePaymentMethod ? { accepted: true, version: 1 } : undefined,
+        recurringConsent: options.recurringConsentAccepted ? { accepted: true, version: 1 } : undefined,
+      }),
+    })
+  },
+
+  confirmCreditPurchase(token: string, params: { checkoutId?: string; paymentIntentId?: string; paymentId?: string }) {
+    return request<{ success: boolean; creditsPurchased?: number; balanceAfter?: number }>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/confirm-credit-purchase`, {
+      method: "POST", token, body: JSON.stringify(params),
+    })
+  },
+
+  confirmCardBooking(token: string, paymentIntentId: string, paymentId: string) {
+    return request<MobileBookClassResponse>("/api/mobile/schedule/confirm-payment", {
+      method: "POST", token, body: JSON.stringify({ paymentIntentId, paymentId }),
     })
   },
 

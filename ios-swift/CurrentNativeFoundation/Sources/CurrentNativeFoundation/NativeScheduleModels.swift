@@ -347,7 +347,7 @@ public enum NativePreviewDataFactory {
                     locationId: "donegal",
                     locationName: "Donegal Town",
                     tone: .warning,
-                    actionLabel: "Choose option",
+                    actionLabel: "Book class",
                     bookingActionDescription: "0 credits at this location. Pay for this class or choose a membership or class pack.",
                     availableCredits: 0,
                     bookingOptions: [

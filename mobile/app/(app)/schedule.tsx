@@ -13,6 +13,7 @@ import {
 } from "@/src/lib/provider-checkout"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import type { MobileScheduleItem } from "@/src/types/mobile"
+import { ClientBookings } from "@/src/components/client-bookings"
 
 function formatDateRange(startIso: string, endIso: string) {
   const start = new Date(startIso)
@@ -208,6 +209,11 @@ function ScheduleCard({
 }
 
 export default function ScheduleScreen() {
+  const { user } = useAuth()
+  return user?.role === "CLIENT" ? <ClientBookings /> : <WorkspaceScheduleScreen />
+}
+
+function WorkspaceScheduleScreen() {
   const { token, user, bootstrap } = useAuth()
   const router = useRouter()
   const [items, setItems] = useState<MobileScheduleItem[]>([])

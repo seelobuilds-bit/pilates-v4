@@ -1,5 +1,8 @@
 import type { ExpoConfig } from "expo/config"
 
+const { resolveAndroidRelease } = require("./scripts/android-release-config.cjs")
+const androidRelease = resolveAndroidRelease()
+
 function sanitizeSegment(value: string, fallback: string) {
   const normalized = value
     .toLowerCase()
@@ -14,25 +17,26 @@ function nativeIdentifierSegment(value: string, fallback: string) {
   return /^[a-z]/.test(compact) ? compact : `${fallback}${compact}`
 }
 
-const studioSubdomain = sanitizeSegment(process.env.EXPO_PUBLIC_STUDIO_SUBDOMAIN || "template", "template")
+const studioSubdomain = androidRelease?.studio || sanitizeSegment(process.env.EXPO_PUBLIC_STUDIO_SUBDOMAIN || "template", "template")
 const nativeStudioSegment = nativeIdentifierSegment(studioSubdomain, "studio")
-const studioName = process.env.EXPO_PUBLIC_STUDIO_NAME || "Current Studio"
-const primaryColor = process.env.EXPO_PUBLIC_BRAND_PRIMARY || "#7c3aed"
-const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL || "https://www.thecurrent.app"
+const studioName = androidRelease?.runtimeDisplayName || process.env.EXPO_PUBLIC_STUDIO_NAME || "Current Studio"
+const primaryColor = androidRelease?.primaryColor || process.env.EXPO_PUBLIC_BRAND_PRIMARY || "#7c3aed"
+const apiBaseUrl = androidRelease?.baseURL || process.env.EXPO_PUBLIC_API_BASE_URL || "https://www.thecurrent.app"
 
 const iosBundleIdentifier =
   process.env.IOS_BUNDLE_IDENTIFIER || `app.current.studio.${nativeStudioSegment}`
 const androidPackage =
-  process.env.ANDROID_PACKAGE || `app.current.studio.${nativeStudioSegment}`
+  androidRelease?.package || process.env.ANDROID_PACKAGE || `app.current.studio.${nativeStudioSegment}`
 
 const config: ExpoConfig = {
-  name: studioName,
+  name: androidRelease?.displayName || studioName,
+  owner: androidRelease?.expoOwner,
   slug: `current-${studioSubdomain}`,
-  version: "1.1.0",
+  version: androidRelease?.version || "1.1.0",
   orientation: "portrait",
-  icon: "./assets/images/icon.png",
-  scheme: `current-${studioSubdomain}`,
-  userInterfaceStyle: "automatic",
+  icon: androidRelease?.icon || "./assets/images/icon.png",
+  scheme: androidRelease?.scheme || `current-${studioSubdomain}`,
+  userInterfaceStyle: androidRelease ? "light" : "automatic",
   newArchEnabled: true,
   ios: {
     supportsTablet: true,
@@ -43,7 +47,16 @@ const config: ExpoConfig = {
   },
   android: {
     package: androidPackage,
-    adaptiveIcon: {
+    versionCode: 1,
+    googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
+    blockedPermissions: androidRelease ? [
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+      "android.permission.SYSTEM_ALERT_WINDOW",
+      "android.permission.RECORD_AUDIO",
+    ] : undefined,
+    // Branded apps use the approved square artwork. Do not ship Expo's template icon.
+    adaptiveIcon: androidRelease ? undefined : {
       backgroundColor: "#E6F4FE",
       foregroundImage: "./assets/images/android-icon-foreground.png",
       backgroundImage: "./assets/images/android-icon-background.png",
@@ -60,14 +73,18 @@ const config: ExpoConfig = {
     "expo-router",
     "expo-secure-store",
     "expo-notifications",
+    "@react-native-community/datetimepicker",
+    "expo-font",
+    "expo-web-browser",
+    ["@stripe/stripe-react-native", {}],
     [
       "expo-splash-screen",
       {
-        image: "./assets/images/splash-icon.png",
+        image: androidRelease?.icon || "./assets/images/splash-icon.png",
         imageWidth: 200,
         resizeMode: "contain",
-        backgroundColor: "#ffffff",
-        dark: {
+        backgroundColor: androidRelease?.splashBackgroundColor || "#ffffff",
+        dark: androidRelease ? undefined : {
           backgroundColor: "#000000",
         },
       },
@@ -82,8 +99,10 @@ const config: ExpoConfig = {
     studioName,
     primaryColor,
     apiBaseUrl,
+    studioLocked: Boolean(androidRelease),
+    urlScheme: androidRelease?.scheme || `current-${studioSubdomain}`,
     eas: {
-      projectId: process.env.EXPO_PROJECT_ID || "",
+      projectId: androidRelease?.expoProjectId || process.env.EXPO_PROJECT_ID || "",
     },
   },
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { cancelClientBookingPlan } from "@/lib/client-booking-plans"
-import { resolveMobileTokenContext } from "@/lib/mobile-auth-context"
+import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { ProviderBookingPlanSubscriptionCancellationError } from "@/lib/payments/provider-booking-plan-subscription-cancellation"
 
 export async function POST(
@@ -8,7 +8,7 @@ export async function POST(
   { params }: { params: Promise<{ planId: string }> }
 ) {
   try {
-    const auth = resolveMobileTokenContext(request.headers.get("authorization"))
+    const auth = await resolveMobileStudioAuthContext(request.headers.get("authorization"))
     if (!auth.ok || auth.decoded.role !== "CLIENT") {
       return NextResponse.json({ error: "Client session required" }, { status: 401 })
     }
