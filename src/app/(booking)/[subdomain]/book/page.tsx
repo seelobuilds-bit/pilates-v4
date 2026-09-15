@@ -812,10 +812,12 @@ export default function BookingPage() {
   const classSessionIdFromUrl = searchParams.get("classSessionId")
   const mobileBookingTypeFromUrl =
     searchParams.get("source") === "mobile" &&
-    (searchParams.get("bookingType") === "recurring" ||
-      searchParams.get("bookingType") === "pack")
+    (["single", "intro", "recurring", "pack"].includes(searchParams.get("bookingType") || ""))
       ? (searchParams.get("bookingType") as BookingFlowMode)
       : null
+  const mobileQuantityFromUrl = searchParams.get("source") === "mobile"
+    ? Math.min(10, Math.max(1, Math.trunc(Number(searchParams.get("quantity")) || 1)))
+    : 1
   const mobileOfferIdFromUrl =
     searchParams.get("source") === "mobile"
       ? searchParams.get("offerId")
@@ -1429,6 +1431,7 @@ export default function BookingPage() {
         setSelectedTeacher(slot.teacher)
         setSelectedDate(slot.startTime.split("T")[0] || "")
         setSelectedSlot(slot)
+        setSeatQuantity(Math.min(mobileQuantityFromUrl, Math.max(1, slot.spotsLeft)))
         setWaitlistIntent(false)
         setWaitlistClaim(null)
         setWaitlistClaimError(null)
@@ -1445,6 +1448,7 @@ export default function BookingPage() {
   }, [
     classSessionIdFromUrl,
     mobileAutoRenewFromUrl,
+    mobileQuantityFromUrl,
     mobileBookingTypeFromUrl,
     mobileOfferIdFromUrl,
     selectedSlot?.id,
@@ -1478,6 +1482,7 @@ export default function BookingPage() {
         setSelectedTeacher(slot.teacher)
         setSelectedDate(slot.startTime.split("T")[0] || "")
         setSelectedSlot(slot)
+        setSeatQuantity(1)
         setWaitlistIntent(false)
         setWaitlistClaim(data as WaitlistClaim)
         setStep("checkout")

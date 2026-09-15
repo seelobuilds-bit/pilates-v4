@@ -479,7 +479,7 @@ public final class ClientBookingsStore: ObservableObject {
         self.providerPollDelay = providerPollDelay
     }
 
-    public func load(availableDate: Date = Date()) async {
+    public func load(availableDate: Date = Date(), forceRefresh: Bool = false) async {
         loadGeneration += 1
         let generation = loadGeneration
         let bounds = Self.dayBounds(for: availableDate)
@@ -487,10 +487,10 @@ public final class ClientBookingsStore: ObservableObject {
         let cachedAvailable = availableByDay[dayKey]
         let now = Date()
         let shouldRefreshUpcoming =
-            cachedUpcoming == nil ||
+            forceRefresh || cachedUpcoming == nil ||
             now.timeIntervalSince(upcomingLoadedAt ?? .distantPast) > 30
         let shouldRefreshCatalog =
-            cachedCatalog == nil ||
+            forceRefresh || cachedCatalog == nil ||
             now.timeIntervalSince(catalogLoadedAt ?? .distantPast) > 300
 
         if let cachedAvailable {
@@ -538,6 +538,10 @@ public final class ClientBookingsStore: ObservableObject {
                 upcomingTask?.cancel()
                 catalogTask?.cancel()
                 return
+            }
+            if snapshot?.bookingSettings != available.bookingSettings {
+                cachedCatalog = nil
+                catalogLoadedAt = nil
             }
             availableByDay[dayKey] = available
 
@@ -598,6 +602,17 @@ public final class ClientBookingsStore: ObservableObject {
         }
     }
 
+    public func joinWaitlist(classSessionId: String, availableDate: Date) async {
+        mutatingCardId = classSessionId
+        defer { mutatingCardId = nil }
+        do {
+            _ = try await client.joinWaitlist(baseURL: baseURL, bearerToken: token, classSessionId: classSessionId)
+            await load(availableDate: availableDate)
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
     public func book(
         classSessionId: String,
         useCredit: Bool,
@@ -607,6 +622,7 @@ public final class ClientBookingsStore: ObservableObject {
         autoRenew: Bool = false,
         savePaymentMethod: Bool = false,
         recurringConsentAccepted: Bool = false,
+        quantity: Int = 1,
         availableDate: Date = Date()
     ) async -> Bool {
         mutatingCardId = classSessionId
@@ -625,7 +641,11 @@ public final class ClientBookingsStore: ObservableObject {
                 !useCredit &&
                 !recurringPaymentRequested &&
                 (bookingOption?.customerSavedMethodAvailable == true || savePaymentMethod)
-            let response = try await client.bookClass(
+            let response: MobileBookingMutationResponse
+            if quantity > 1 {
+                response = try await client.bookSeats(baseURL: baseURL, bearerToken: token, classSessionId: classSessionId, quantity: quantity, useCredit: useCredit, futureMembershipPlanId: useCredit ? futureMembershipPlanId : nil, paymentAttemptId: paymentAttemptID, option: bookingOption, autoRenew: autoRenew, savePaymentMethod: customerSavedMethodRequested, recurringConsentAccepted: recurringPaymentRequested || recurringConsentAccepted)
+            } else {
+                response = try await client.bookClass(
                 baseURL: baseURL,
                 bearerToken: token,
                 classSessionId: classSessionId,
@@ -643,6 +663,7 @@ public final class ClientBookingsStore: ObservableObject {
                     (!useCredit && recurringConsentAccepted),
                 nativeReturnUrl: Self.nativeStripeReturnURL()
             )
+            }
             if response.requiresWebCheckout == true {
                 let checkoutURL = try validatedSecureCheckoutURL(response.checkoutUrl)
                 // The server returns this before any provider write. The web
@@ -1724,12 +1745,15 @@ enum NativeLiveMapper {
         available: MobileScheduleResponse,
         catalog: MobileScheduleResponse? = nil
     ) -> ClientBookingsSnapshot {
-        let upcomingCards = (upcoming?.items ?? []).prefix(4).map {
-            NativeBookingCard(
+        let upcomingCards = (upcoming?.items ?? []).map {
+            let seatLabel = ($0.seatCount ?? 1) > 1 && ($0.seatNumber ?? 0) > 0
+                ? " • Space \($0.seatNumber ?? 0) of \($0.seatCount ?? 1)"
+                : ""
+            return NativeBookingCard(
                 id: $0.bookingId ?? $0.id,
                 sessionId: $0.id,
                 title: $0.classType.name,
-                scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))",
+                scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))\(seatLabel)",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
                 locationId: $0.location.id,
                 locationName: $0.location.name,
@@ -1738,7 +1762,9 @@ enum NativeLiveMapper {
                 actionKind: .cancel
             )
         }
-        let availableCards = available.items.filter { $0.bookingId == nil }.map {
+        let availableCards = available.items.filter { $0.bookingId == nil || $0.bookingStatus == "CANCELLED" || $0.bookingStatus == "NO_SHOW" }.map {
+            let canBook = $0.canBook == true || $0.canCheckoutOnWeb == true || $0.canCheckoutInApp == true
+            let isWaiting = $0.waitlist != nil && !canBook
             let hasCurrentCredit = ($0.availableCredits ?? 0) > 0
             let hasExactFutureMembershipCredit = !($0.futureMembershipPlanId ?? "").isEmpty
             let useCredit =
@@ -1755,14 +1781,16 @@ enum NativeLiveMapper {
                 locationId: $0.location.id,
                 locationName: $0.location.name,
                 tone: .calm,
-                actionLabel: useCredit ? "Book with 1 credit" : ($0.bookingActionLabel ?? "Book"),
+                actionLabel: isWaiting ? "On waitlist" : ($0.canJoinWaitlist == true ? "Join waitlist" : (useCredit ? "Book with 1 credit" : ($0.bookingActionLabel ?? ($0.canBook == true || $0.canCheckoutOnWeb == true ? "Book" : "Unavailable")))),
                 bookingActionDescription: $0.bookingActionDescription,
                 availableCredits: $0.availableCredits,
                 useCredit: useCredit,
                 futureMembershipPlanId: useCredit ? $0.futureMembershipPlanId : nil,
                 requireProviderCheckout: !useCredit && $0.canCheckoutInApp == true,
                 bookingOptions: $0.bookingOptions ?? [],
-                actionKind: .book
+                actionKind: isWaiting ? nil : ($0.canJoinWaitlist == true ? .waitlist : (canBook ? .book : nil)),
+                availabilityLabel: $0.availabilityLabel ?? "\(max(0, $0.capacity - $0.bookedCount)) spaces available",
+                remainingSpots: $0.remainingSpots ?? max(0, $0.capacity - $0.bookedCount)
             )
         }
         let availableOffers = (catalog?.bookingCatalog ?? available.bookingCatalog ?? []).map { entry in
@@ -1776,7 +1804,7 @@ enum NativeLiveMapper {
                 requiresProviderCheckout: entry.requiresProviderCheckout ?? false
             )
         }
-        let creditSnapshot = upcoming?.creditSnapshot ?? available.creditSnapshot
+        let creditSnapshot = available.creditSnapshot ?? upcoming?.creditSnapshot
         return ClientBookingsSnapshot(
             creditSummary: clientBookingCreditSummary(creditSnapshot),
             totalCredits: creditSnapshot?.totalUsableCredits ?? 0,
@@ -1790,7 +1818,8 @@ enum NativeLiveMapper {
             },
             availableOffers: availableOffers,
             upcoming: Array(upcomingCards),
-            bookNext: Array(availableCards)
+            bookNext: Array(availableCards),
+            bookingSettings: available.bookingSettings
         )
     }
 

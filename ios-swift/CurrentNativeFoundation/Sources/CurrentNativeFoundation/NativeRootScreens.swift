@@ -137,7 +137,13 @@ struct ClientBookingsRootScreen: View {
     let onBrowseOffers: (([NativeBookingOffer]) -> Void)?
     let onBookingAction: ((NativeBookingCard) -> Void)?
 
-    @State private var bookingView: ClientBookingView = .flow
+    @State private var selectedBookingView: ClientBookingView?
+    private var bookingView: ClientBookingView {
+        if snapshot.bookingSettings?.publicViewToggleEnabled == false {
+            return snapshot.bookingSettings?.defaultPublicView == "schedule" ? .schedule : .flow
+        }
+        return selectedBookingView ?? (snapshot.bookingSettings?.defaultPublicView == "schedule" ? .schedule : .flow)
+    }
     @State private var selectedLocationID: String?
 
     private var effectiveLocationID: String? {
@@ -179,12 +185,14 @@ struct ClientBookingsRootScreen: View {
                     trailingDetail: "Choose a location, then book with a credit or select another option."
                 )
 
-                Picker("Booking view", selection: $bookingView) {
+                if snapshot.bookingSettings?.publicViewToggleEnabled != false {
+                Picker("Booking view", selection: Binding(get: { bookingView }, set: { selectedBookingView = $0 })) {
                     ForEach(ClientBookingView.allCases, id: \.self) { view in
                         Text(view.label).tag(view)
                     }
                 }
                 .pickerStyle(.segmented)
+                }
 
                 if requiresFlowLocationChoice {
                     NativeSection(title: "Choose a location", theme: theme) {
@@ -202,7 +210,7 @@ struct ClientBookingsRootScreen: View {
                 } else {
                     locationControls
 
-                    if !visibleOffers.isEmpty {
+                    if snapshot.bookingSettings?.buyCreditsOnlyEnabled != false && !visibleOffers.isEmpty {
                         purchaseOptions
                     }
 
@@ -262,11 +270,12 @@ struct ClientBookingsRootScreen: View {
             .padding(.horizontal, 20)
             .padding(.top, 28)
         }
+        .onChange(of: snapshot.bookingSettings) { _, _ in selectedBookingView = nil }
 #if DEBUG
         .onAppear {
             let environment = ProcessInfo.processInfo.environment
             if environment["CURRENT_SCREENSHOT_BOOKING_VIEW"] == "schedule" {
-                bookingView = .schedule
+                selectedBookingView = .schedule
             }
             if let locationID = environment["CURRENT_SCREENSHOT_LOCATION"],
                snapshot.creditBalances.contains(where: { $0.locationId == locationID })
@@ -1009,6 +1018,12 @@ struct NativeBookingCardView: View {
                 }
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                if let availabilityLabel = card.availabilityLabel {
+                    Label(availabilityLabel, systemImage: "person.2.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                }
 
                 if let availableCredits = card.availableCredits {
                     Label(

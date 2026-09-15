@@ -28,7 +28,7 @@ const androidPackage =
 const config: ExpoConfig = {
   name: studioName,
   slug: `current-${studioSubdomain}`,
-  version: "1.0.0",
+  version: "1.1.0",
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: `current-${studioSubdomain}`,

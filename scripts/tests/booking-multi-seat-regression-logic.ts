@@ -303,8 +303,8 @@ assert.match(
 )
 assert.match(
   bookingSelectionSteps,
-  /\$\{slot\.spotsLeft\}\/\$\{slot\.capacity\} spots left/,
-  "booking flow slot cards should show spots left against total capacity",
+  /formatPublicAvailability\(\{[\s\S]*spotsLeft: slot\.spotsLeft[\s\S]*capacity: slot\.capacity[\s\S]*display: availabilityDisplay/,
+  "booking flow slot cards should use the configured availability formatter with exact seat counts",
 )
 assert.match(
   teacherSchedulePage,
