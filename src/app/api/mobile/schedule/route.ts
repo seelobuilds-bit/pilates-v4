@@ -340,6 +340,18 @@ export async function GET(request: NextRequest) {
       where: { studioId: studio.id }, select: { bookingFlowConfig: true },
     })
     const bookingSettings = parseStudioBookingFlowConfig(settings?.bookingFlowConfig).normal
+    // Only the client-facing presentation settings travel to the app. Offers
+    // and pricing rules stay server-side and are expressed as booking options.
+    const mobileBookingSettings = {
+      defaultPublicView: bookingSettings.defaultPublicView,
+      publicViewToggleEnabled: bookingSettings.publicViewToggleEnabled,
+      buyCreditsOnlyEnabled: bookingSettings.buyCreditsOnlyEnabled,
+      publicAvailabilityDisplay: bookingSettings.publicAvailabilityDisplay,
+      lowAvailabilityThreshold: bookingSettings.lowAvailabilityThreshold,
+      bookingStartDate: bookingSettings.bookingStartDate,
+      maxAdvanceBookingDays: bookingSettings.maxAdvanceBookingDays,
+      memberMaxAdvanceBookingDays: bookingSettings.memberMaxAdvanceBookingDays,
+    }
 
     if (mode === "catalog") {
       const catalogFrom = new Date()
@@ -401,7 +413,7 @@ export async function GET(request: NextRequest) {
       if (!bookingFlowConfig.normal.buyCreditsOnlyEnabled) {
         return privateJson({
           role: "CLIENT",
-          bookingSettings,
+          bookingSettings: mobileBookingSettings,
           studio: studioSummary,
           from: catalogFrom.toISOString(),
           to: catalogTo.toISOString(),
@@ -511,7 +523,7 @@ export async function GET(request: NextRequest) {
 
       return privateJson({
         role: "CLIENT",
-        bookingSettings,
+        bookingSettings: mobileBookingSettings,
         studio: studioSummary,
         from: catalogFrom.toISOString(),
         to: catalogTo.toISOString(),
@@ -708,7 +720,7 @@ export async function GET(request: NextRequest) {
             lowAvailabilityThreshold: bookingSettings.lowAvailabilityThreshold,
           }),
           canJoinWaitlist: !booking && session.startTime > new Date() && remainingSpots === 0 && !waitlistsBySession.has(session.id),
-          waitlist: waitlistsBySession.get(session.id) || null,
+          waitlist: booking ? null : waitlistsBySession.get(session.id) || null,
           bookingId: booking?.id,
           bookingStatus: booking?.status,
           bookingOptions: mobileBookingOptions({
@@ -738,7 +750,7 @@ export async function GET(request: NextRequest) {
 
       return privateJson({
         role: "CLIENT",
-        bookingSettings,
+        bookingSettings: mobileBookingSettings,
         studio: studioSummary,
         from: from.toISOString(),
         to: to.toISOString(),
@@ -808,7 +820,7 @@ export async function GET(request: NextRequest) {
 
     return privateJson({
       role: "CLIENT",
-      bookingSettings,
+      bookingSettings: mobileBookingSettings,
       studio: studioSummary,
       from: from.toISOString(),
       to: to.toISOString(),
