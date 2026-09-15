@@ -213,6 +213,8 @@ export interface MobileScheduleItem {
   availabilityLabel?: string
   canJoinWaitlist?: boolean
   waitlist?: { id: string; status: string; position: number } | null
+  seatNumber?: number
+  seatCount?: number
   startTime: string
   endTime: string
   capacity: number

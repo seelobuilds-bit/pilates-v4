@@ -61,6 +61,8 @@ public struct MobileScheduleItem: Decodable, Sendable, Identifiable {
     public let availabilityLabel: String?
     public let canJoinWaitlist: Bool?
     public let waitlist: MobileWaitlistStatus?
+    public let seatNumber: Int?
+    public let seatCount: Int?
     public let startTime: String
     public let endTime: String
     public let capacity: Int

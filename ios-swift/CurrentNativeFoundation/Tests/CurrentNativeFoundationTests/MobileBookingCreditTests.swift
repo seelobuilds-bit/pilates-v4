@@ -223,6 +223,19 @@ final class MobileBookingCreditTests: XCTestCase {
         XCTAssertEqual(opened.bookNext.first?.actionKind, .book, "A waitlisted client can book when a space opens")
     }
 
+    func testGroupBookingSeatsAreNumberedOnUpcomingCards() throws {
+        let seat = #"{"id":"session","bookingId":"seat-%d","bookingStatus":"CONFIRMED","seatNumber":%d,"seatCount":2,"startTime":"2026-09-16T09:00:00Z","endTime":"2026-09-16T10:00:00Z","capacity":10,"bookedCount":7,"classType":{"id":"class","name":"Reformer","price":20},"teacher":{"id":"teacher","firstName":"Tess","lastName":"Trainer"},"location":{"id":"location","name":"Studio"}}"#
+        let upcoming = try decodeSchedule(itemsJSON: "[\(String(format: seat, 1, 1)),\(String(format: seat, 2, 2))]")
+        let single = try decodeSchedule(itemsJSON: "[\(String(format: seat, 1, 1).replacingOccurrences(of: #""seatCount":2"#, with: #""seatCount":1"#))]")
+        let snapshot = NativeLiveMapper.clientBookings(upcoming: upcoming, available: try decodeSchedule(itemsJSON: "[]"))
+        XCTAssertEqual(snapshot.upcoming.map(\.id), ["seat-1", "seat-2"])
+        XCTAssertTrue(snapshot.upcoming[0].scheduleLabel.hasSuffix("Space 1 of 2"))
+        XCTAssertTrue(snapshot.upcoming[1].scheduleLabel.hasSuffix("Space 2 of 2"))
+        XCTAssertEqual(snapshot.upcoming.map(\.actionKind), [.cancel, .cancel])
+        let singleSnapshot = NativeLiveMapper.clientBookings(upcoming: single, available: try decodeSchedule(itemsJSON: "[]"))
+        XCTAssertFalse(singleSnapshot.upcoming[0].scheduleLabel.contains("Space"))
+    }
+
     private func decodeSchedule(
         creditSnapshotJSON: String = "null",
         bookingCatalogJSON: String = "[]",

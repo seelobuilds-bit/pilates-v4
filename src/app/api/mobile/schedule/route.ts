@@ -829,11 +829,24 @@ export async function GET(request: NextRequest) {
       to: to.toISOString(),
       mode,
       creditSnapshot: createClientCreditSnapshot(clientCredits),
-      items: bookings.map((booking) => ({
-        ...mapSession(booking.classSession),
-        bookingId: booking.id,
-        bookingStatus: booking.status,
-      })),
+      // A group booking is one Booking row per space. Number the spaces so
+      // the apps can tell otherwise identical upcoming cards apart.
+      items: bookings.map((booking) => {
+        const groupSeats = bookings
+          .filter((candidate) => candidate.classSessionId === booking.classSessionId)
+          .sort((left, right) =>
+            (left.seatNumber || 0) - (right.seatNumber || 0) ||
+            left.createdAt.getTime() - right.createdAt.getTime() ||
+            left.id.localeCompare(right.id)
+          )
+        return {
+          ...mapSession(booking.classSession),
+          bookingId: booking.id,
+          bookingStatus: booking.status,
+          seatNumber: groupSeats.findIndex((candidate) => candidate.id === booking.id) + 1,
+          seatCount: groupSeats.length,
+        }
+      }),
     })
   } catch (error) {
     console.error("Mobile schedule error:", error)

@@ -1746,11 +1746,14 @@ enum NativeLiveMapper {
         catalog: MobileScheduleResponse? = nil
     ) -> ClientBookingsSnapshot {
         let upcomingCards = (upcoming?.items ?? []).map {
-            NativeBookingCard(
+            let seatLabel = ($0.seatCount ?? 1) > 1 && ($0.seatNumber ?? 0) > 0
+                ? " • Space \($0.seatNumber ?? 0) of \($0.seatCount ?? 1)"
+                : ""
+            return NativeBookingCard(
                 id: $0.bookingId ?? $0.id,
                 sessionId: $0.id,
                 title: $0.classType.name,
-                scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))",
+                scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))\(seatLabel)",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
                 locationId: $0.location.id,
                 locationName: $0.location.name,
