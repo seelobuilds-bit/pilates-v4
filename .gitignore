@@ -71,3 +71,6 @@ prisma/synthetic-batches/
 /ios-swift/Signing/
 mobile/credentials.json
 mobile/credentials/
+
+# Private local studio tracker previews
+/src/app/task-tracker-preview/

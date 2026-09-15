@@ -617,21 +617,29 @@ export const mobileApi = {
       futureMembershipPlanId?: string | null
       paymentAttemptId?: string
       requireProviderCheckout?: boolean
+      quantity?: number
     }
   ) {
     const paymentAttemptId =
       options.paymentAttemptId ||
       `mobile_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`
-    return request<MobileBookClassResponse>("/api/mobile/schedule/book", {
+    return request<MobileBookClassResponse>((options.quantity || 1) > 1 ? "/api/mobile/schedule/book-seats" : "/api/mobile/schedule/book", {
       method: "POST",
       token,
       body: JSON.stringify({
         classSessionId,
         useCredit: options.useCredit,
-        futureMembershipPlanId: options.futureMembershipPlanId || null,
+        quantity: options.quantity || 1,
+        futureMembershipPlanId: options.useCredit ? options.futureMembershipPlanId || null : null,
         paymentAttemptId,
         requireProviderCheckout: options.requireProviderCheckout === true,
       }),
+    })
+  },
+
+  joinWaitlist(token: string, classSessionId: string) {
+    return request<{ success: boolean }>("/api/mobile/schedule/waitlist", {
+      method: "POST", token, body: JSON.stringify({ classSessionId }),
     })
   },
 

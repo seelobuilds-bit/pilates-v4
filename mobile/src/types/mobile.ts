@@ -209,6 +209,12 @@ export interface MobileScheduleItem {
   canCheckoutInApp?: boolean
   bookingActionLabel?: string | null
   bookingActionDescription?: string | null
+  remainingSpots?: number
+  availabilityLabel?: string
+  canJoinWaitlist?: boolean
+  waitlist?: { id: string; status: string; position: number } | null
+  seatNumber?: number
+  seatCount?: number
   startTime: string
   endTime: string
   capacity: number
@@ -293,6 +299,10 @@ export interface MobileScheduleDetailResponse {
   canCheckoutInApp?: boolean
   bookingActionLabel?: string | null
   bookingActionDescription?: string | null
+  remainingSpots?: number
+  availabilityLabel?: string
+  canJoinWaitlist?: boolean
+  waitlist?: { id: string; status: string; position: number } | null
   recentBookings?: {
     id: string
     status: "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW"

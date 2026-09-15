@@ -111,6 +111,29 @@ export function futureMembershipReauthorizationBoundary(input: {
   return { currentPeriodStart: previous, currentPeriodEnd: boundary }
 }
 
+export function membershipReauthorizationPlaceholderPeriod(input: {
+  source: string | null
+  currentIntervalStart: Date | null
+  currentIntervalEnd: Date | null
+  billingInterval: string | null
+  billingIntervalCount: number | null
+  now: Date
+}) {
+  if (input.source !== "backup_stripe_one_time") {
+    return futureMembershipReauthorizationBoundary(input)
+  }
+  // A backup purchase paid for exactly one period. Advancing this placeholder
+  // invents an unpaid period and prevents the recovery verifier from matching
+  // the original grant. Activation separately proves the payment and consent
+  // before choosing a new charge date; this placeholder has no charge authority.
+  const start = input.currentIntervalStart
+  const end = input.currentIntervalEnd
+  if (!start || !end || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
+    return null
+  }
+  return { currentPeriodStart: new Date(start), currentPeriodEnd: new Date(end) }
+}
+
 function safeReference(value: unknown, label: string) {
   const normalized = typeof value === "string" ? value.trim() : ""
   if (!normalized || normalized.length > 255 || /\p{Cc}/u.test(normalized)) {
@@ -264,7 +287,8 @@ export async function ensureMembershipReauthorizationPlaceholder(input: {
 
   const membershipBoundary =
     plan.kind === "MEMBERSHIP"
-      ? futureMembershipReauthorizationBoundary({
+      ? membershipReauthorizationPlaceholderPeriod({
+          source: plan.source,
           currentIntervalStart: plan.currentIntervalStart,
           currentIntervalEnd: plan.currentIntervalEnd,
           billingInterval: plan.billingInterval,
@@ -274,7 +298,7 @@ export async function ensureMembershipReauthorizationPlaceholder(input: {
       : null
   if (plan.kind === "MEMBERSHIP" && !membershipBoundary) {
     throw new Error(
-      "This membership has no safe future billing date. The studio must correct its billing interval first."
+      "This membership has no verifiable billing period. The studio must review its paid dates and billing interval first."
     )
   }
 

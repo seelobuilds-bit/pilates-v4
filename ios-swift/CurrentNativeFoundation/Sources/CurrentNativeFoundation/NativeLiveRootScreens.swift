@@ -278,6 +278,7 @@ public struct NativeBookingOptionsSheet: View {
     public let card: NativeBookingCard
     public let theme: StudioTheme
     public let onConfirm: (MobileBookingOption, Bool, Bool, Bool) -> Void
+    public let quantity: Int
 
     @Environment(\.dismiss) private var dismiss
     @State private var selectedOptionID: String
@@ -287,9 +288,11 @@ public struct NativeBookingOptionsSheet: View {
     public init(
         card: NativeBookingCard,
         theme: StudioTheme,
+        quantity: Int = 1,
         onConfirm: @escaping (MobileBookingOption, Bool, Bool, Bool) -> Void
     ) {
         self.card = card
+        self.quantity = quantity
         self.theme = theme
         self.onConfirm = onConfirm
 #if DEBUG
@@ -322,7 +325,7 @@ public struct NativeBookingOptionsSheet: View {
     }
 
     private var canConfirm: Bool {
-        selectedOption != nil
+        selectedOption != nil && (quantity == 1 || selectedOption?.totalPriceByQuantity?[String(quantity)] != nil)
     }
 
     public var body: some View {
@@ -344,7 +347,7 @@ public struct NativeBookingOptionsSheet: View {
                         }
                     }
 
-                    Text("Choose how you want to book")
+                    Text("Choose how to book \(quantity) space\(quantity == 1 ? "" : "s")")
                         .font(.headline)
 
                     VStack(spacing: 12) {
@@ -358,7 +361,7 @@ public struct NativeBookingOptionsSheet: View {
 
                     if let selectedOption {
                         Label(
-                            Self.bookingImpactLabel(selectedOption),
+                            quantity == 1 ? Self.bookingImpactLabel(selectedOption) : Self.groupBookingImpactLabel(selectedOption, quantity: quantity),
                             systemImage: "checkmark.circle.fill"
                         )
                         .font(.subheadline.weight(.semibold))
@@ -369,6 +372,15 @@ public struct NativeBookingOptionsSheet: View {
                             RoundedRectangle(cornerRadius: 16)
                                 .fill(accentColor.opacity(0.10))
                         )
+                    }
+
+                    if let selectedOption {
+                        Text("Total today: \(priceLabel(selectedOption))")
+                            .font(.headline)
+                        if recurringPaymentRequested {
+                            Text("Future renewals: \(selectedOption.price.formatted(.currency(code: selectedOption.currency))) per plan period.")
+                                .font(.caption)
+                        }
                     }
 
                     if selectedOption?.autoRenewAvailable == true {
@@ -451,8 +463,8 @@ public struct NativeBookingOptionsSheet: View {
         Color(studioHex: theme.primaryColorHex)
     }
 
-    private static func priceLabel(_ option: MobileBookingOption) -> String {
-        option.price.formatted(
+    private func priceLabel(_ option: MobileBookingOption) -> String {
+        (option.totalPriceByQuantity?[String(quantity)] ?? option.price).formatted(
             .currency(code: option.currency.uppercased())
                 .presentation(.narrow)
         )
@@ -467,6 +479,19 @@ public struct NativeBookingOptionsSheet: View {
             return "1 credit books this class now. \(remainingCredits) credit\(remainingCredits == 1 ? " remains" : "s remain") for this billing period."
         }
         return "1 credit books this class now. \(remainingCredits) credit\(remainingCredits == 1 ? " remains" : "s remain") for future bookings."
+    }
+
+    static func groupBookingImpactLabel(_ option: MobileBookingOption, quantity: Int) -> String {
+        if option.bookingType == "single" {
+            return "This pays for and books \(quantity) spaces now."
+        }
+        let planLabel = option.recurring ? "this billing period" : "future bookings"
+        if option.credits >= quantity {
+            let remainingCredits = option.credits - quantity
+            return "\(quantity) credits book these spaces now. \(remainingCredits) credit\(remainingCredits == 1 ? " remains" : "s remain") for \(planLabel)."
+        }
+        let uncovered = quantity - option.credits
+        return "\(option.credits) credit\(option.credits == 1 ? "" : "s") book\(option.credits == 1 ? "s" : "") \(option.credits) space\(option.credits == 1 ? "" : "s") now. The other \(uncovered) space\(uncovered == 1 ? " uses" : "s use") your existing credits first, then the single-session rate."
     }
 
     private static let categoryOrder = ["intro", "single", "recurring", "pack"]
@@ -514,7 +539,7 @@ public struct NativeBookingOptionsSheet: View {
                     }
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 4) {
-                        Text(options.count > 1 ? "Choose" : Self.priceLabel(representative))
+                        Text(options.count > 1 ? "Choose" : priceLabel(representative))
                             .font(.subheadline.weight(.semibold))
                         if options.count > 1 {
                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
@@ -553,7 +578,7 @@ public struct NativeBookingOptionsSheet: View {
                                         .multilineTextAlignment(.leading)
                                 }
                                 Spacer(minLength: 8)
-                                Text(Self.priceLabel(option))
+                                Text(priceLabel(option))
                                     .font(.subheadline.weight(.semibold))
                             }
                             .padding(12)
@@ -1347,6 +1372,10 @@ struct ClientBookingsLiveScreen: View {
     @State private var selectedCreditCatalog: NativeCreditOfferCatalog?
     @State private var pendingCatalogOffer: NativeBookingOffer?
     @State private var selectedBookingOffer: NativeBookingOffer?
+    @Environment(\.scenePhase) private var bookingScenePhase
+    @State private var selectedSeatCard: NativeBookingCard?
+    @State private var selectedSeatQuantity = 1
+    @State private var pendingSeatBookingCard: NativeBookingCard?
     @State private var selectedBookingCard: NativeBookingCard?
     @State private var paymentSheetPayload: MobileBookingPaymentSheet?
     @State private var checkoutPreparing = false
@@ -1384,11 +1413,14 @@ struct ClientBookingsLiveScreen: View {
                     onBookingAction: { card in
                         switch card.actionKind {
                         case .book:
-                            if !card.useCredit && !card.bookingOptions.isEmpty {
-                                selectedBookingCard = card
+                            selectedSeatQuantity = 1
+                            if (card.remainingSpots ?? 1) > 1 {
+                                selectedSeatCard = card
                             } else {
-                                Task { await startBooking(card: card) }
+                                continueBooking(card: card)
                             }
+                        case .waitlist:
+                            Task { await store.joinWaitlist(classSessionId: card.id, availableDate: selectedDate) }
                         case .cancel:
                             Task {
                                 _ = await store.cancel(
@@ -1448,8 +1480,51 @@ struct ClientBookingsLiveScreen: View {
                 }
             }
         }
+        .sheet(item: $selectedSeatCard, onDismiss: {
+            if let card = pendingSeatBookingCard {
+                pendingSeatBookingCard = nil
+                continueBooking(card: card)
+            }
+        }) { card in
+            NavigationStack {
+                Form {
+                    Section {
+                        Text(card.title)
+                            .font(.headline)
+                        Text("\(card.scheduleLabel) • \(card.locationName)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        if let availabilityLabel = card.availabilityLabel {
+                            Text(availabilityLabel)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Section {
+                        Stepper("\(selectedSeatQuantity) space\(selectedSeatQuantity == 1 ? "" : "s")", value: $selectedSeatQuantity, in: 1...max(1, min(10, card.remainingSpots ?? 1)))
+                        if canUseCredits(card, quantity: selectedSeatQuantity) {
+                            Text("This booking uses \(selectedSeatQuantity) credit\(selectedSeatQuantity == 1 ? "" : "s").")
+                        } else if !card.bookingOptions.isEmpty {
+                            Text("Continue to choose how to pay for these spaces.")
+                        } else {
+                            Text("Continue to confirm these spaces.")
+                        }
+                    } footer: {
+                        Text("Each space is a separate booking on your account. You can book up to \(max(1, min(10, card.remainingSpots ?? 1))) here.")
+                    }
+                }
+                .navigationTitle("Book spaces")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { selectedSeatCard = nil } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Continue") {
+                        pendingSeatBookingCard = card
+                        selectedSeatCard = nil
+                    } }
+                }
+            }
+        }
         .nativeFullScreenCover(item: $selectedBookingCard) { card in
-            NativeBookingOptionsSheet(card: card, theme: theme) { option, autoRenew, savePaymentMethod, recurringConsentAccepted in
+            NativeBookingOptionsSheet(card: card, theme: theme, quantity: selectedSeatQuantity) { option, autoRenew, savePaymentMethod, recurringConsentAccepted in
                 Task {
                     await startBooking(
                         card: card,
@@ -1542,7 +1617,11 @@ struct ClientBookingsLiveScreen: View {
             .ignoresSafeArea()
         }
 #endif
-        .task { if store.snapshot == nil { await store.load(availableDate: selectedDate) } }
+        .task { await store.load(availableDate: selectedDate, forceRefresh: true) }
+        .refreshable { await store.load(availableDate: selectedDate, forceRefresh: true) }
+        .onChange(of: bookingScenePhase) { _, phase in
+            if phase == .active { Task { await store.load(availableDate: selectedDate, forceRefresh: true) } }
+        }
     }
 
     @MainActor
@@ -1585,6 +1664,22 @@ struct ClientBookingsLiveScreen: View {
     }
 
     @MainActor
+    private func canUseCredits(_ card: NativeBookingCard, quantity: Int) -> Bool {
+        card.useCredit && ((card.availableCredits ?? 0) >= quantity || (quantity == 1 && card.futureMembershipPlanId != nil))
+    }
+
+    /// Continues after the space count is known: credit-covered and free
+    /// bookings go straight to the store, everything else chooses a payment option.
+    @MainActor
+    private func continueBooking(card: NativeBookingCard) {
+        if !canUseCredits(card, quantity: selectedSeatQuantity) && !card.bookingOptions.isEmpty {
+            selectedBookingCard = card
+        } else {
+            Task { await startBooking(card: card) }
+        }
+    }
+
+    @MainActor
     private func startBooking(
         card: NativeBookingCard,
         option: MobileBookingOption? = nil,
@@ -1596,13 +1691,14 @@ struct ClientBookingsLiveScreen: View {
         defer { checkoutPreparing = false }
         _ = await store.book(
             classSessionId: card.id,
-            useCredit: card.useCredit,
+            useCredit: canUseCredits(card, quantity: selectedSeatQuantity),
             futureMembershipPlanId: card.futureMembershipPlanId,
             requireProviderCheckout: card.requireProviderCheckout,
             bookingOption: option,
             autoRenew: autoRenew,
             savePaymentMethod: savePaymentMethod,
             recurringConsentAccepted: recurringConsentAccepted,
+            quantity: selectedSeatQuantity,
             availableDate: selectedDate
         )
         if let pendingPaymentSheet = store.pendingPaymentSheet {

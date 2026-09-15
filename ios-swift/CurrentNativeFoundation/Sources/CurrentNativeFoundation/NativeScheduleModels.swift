@@ -67,6 +67,8 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
     public let requireProviderCheckout: Bool
     public let bookingOptions: [MobileBookingOption]
     public let actionKind: NativeBookingActionKind?
+    public let availabilityLabel: String?
+    public let remainingSpots: Int?
 
     public init(
         id: String,
@@ -84,7 +86,9 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         futureMembershipPlanId: String? = nil,
         requireProviderCheckout: Bool = false,
         bookingOptions: [MobileBookingOption] = [],
-        actionKind: NativeBookingActionKind? = nil
+        actionKind: NativeBookingActionKind? = nil,
+        availabilityLabel: String? = nil,
+        remainingSpots: Int? = nil
     ) {
         self.id = id
         self.sessionId = sessionId
@@ -102,11 +106,14 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         self.requireProviderCheckout = requireProviderCheckout
         self.bookingOptions = bookingOptions
         self.actionKind = actionKind
+        self.availabilityLabel = availabilityLabel
+        self.remainingSpots = remainingSpots
     }
 }
 
 public enum NativeBookingActionKind: Equatable, Sendable {
     case book
+    case waitlist
     case cancel
 }
 
@@ -210,6 +217,7 @@ public struct ClientBookingsSnapshot: Equatable, Sendable {
     public let availableOffers: [NativeBookingOffer]
     public let upcoming: [NativeBookingCard]
     public let bookNext: [NativeBookingCard]
+    public let bookingSettings: MobileBookingSettings?
 
     public init(
         creditSummary: String,
@@ -218,7 +226,8 @@ public struct ClientBookingsSnapshot: Equatable, Sendable {
         creditBalances: [NativeCreditBalance] = [],
         availableOffers: [NativeBookingOffer] = [],
         upcoming: [NativeBookingCard],
-        bookNext: [NativeBookingCard]
+        bookNext: [NativeBookingCard],
+        bookingSettings: MobileBookingSettings? = nil
     ) {
         self.creditSummary = creditSummary
         self.totalCredits = totalCredits
@@ -227,6 +236,7 @@ public struct ClientBookingsSnapshot: Equatable, Sendable {
         self.availableOffers = availableOffers
         self.upcoming = upcoming
         self.bookNext = bookNext
+        self.bookingSettings = bookingSettings
     }
 }
 

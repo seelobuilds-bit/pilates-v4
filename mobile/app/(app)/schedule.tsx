@@ -78,6 +78,7 @@ function ScheduleCard({
   actionLoading,
   onBook,
   onCancel,
+  onWaitlist,
   onOpenWebBooking,
   onViewDetails,
   currencyCode,
@@ -93,15 +94,20 @@ function ScheduleCard({
     classSessionId: string,
     useCredit: boolean,
     futureMembershipPlanId: string | null,
-    requireProviderCheckout?: boolean
+    requireProviderCheckout?: boolean,
+    quantity?: number
   ) => void
+  onWaitlist: (sessionId: string) => void
   onCancel: (bookingId: string) => void
-  onOpenWebBooking: (classSessionId: string) => void
+  onOpenWebBooking: (classSessionId: string, quantity?: number) => void
   onViewDetails: (sessionId: string) => void
 }) {
+  const [quantity, setQuantity] = useState(1)
+  const remainingSpots = item.remainingSpots ?? Math.max(0, item.capacity - item.bookedCount)
   const { date, time } = formatDateRange(item.startTime, item.endTime)
   const teacher = `${item.teacher.firstName} ${item.teacher.lastName}`
   const hasBooking = Boolean(item.bookingId) && item.bookingStatus !== "CANCELLED"
+  useEffect(() => { setQuantity((value) => Math.max(1, Math.min(value, remainingSpots))) }, [remainingSpots])
 
   return (
     <View style={styles.card}>
@@ -120,7 +126,7 @@ function ScheduleCard({
       <View style={styles.metaChipRow}>
         <View style={styles.metaChip}>
           <Text style={styles.metaChipText}>
-            {item.bookedCount}/{item.capacity} booked
+            {isClient ? item.availabilityLabel || `${remainingSpots} spaces available` : `${item.bookedCount}/${item.capacity} booked`}
           </Text>
         </View>
         <View style={styles.metaChip}>
@@ -133,6 +139,13 @@ function ScheduleCard({
         <Text style={styles.actionHint}>{item.bookingActionDescription}</Text>
       ) : null}
 
+      {isClient && browsingMode && !hasBooking && remainingSpots > 1 ? (
+        <View style={styles.cardActions}>
+          <Pressable accessibilityLabel="Fewer spaces" disabled={quantity <= 1 || actionLoading} onPress={() => setQuantity((value) => Math.max(1, value - 1))} style={styles.detailsButton}><Text style={styles.detailsButtonText}>−</Text></Pressable>
+          <Text style={styles.metaText}>{quantity} space{quantity === 1 ? "" : "s"}</Text>
+          <Pressable accessibilityLabel="More spaces" disabled={quantity >= Math.min(10, remainingSpots) || actionLoading} onPress={() => setQuantity((value) => Math.min(10, remainingSpots, value + 1))} style={styles.detailsButton}><Text style={styles.detailsButtonText}>+</Text></Pressable>
+        </View>
+      ) : null}
       <View style={styles.cardActions}>
         <Pressable style={styles.detailsButton} onPress={() => onViewDetails(item.id)}>
           <Text style={styles.detailsButtonText}>Open</Text>
@@ -153,22 +166,23 @@ function ScheduleCard({
               onPress={() =>
                 onBook(
                   item.id,
-                  item.classType.price > 0,
+                  item.classType.price > 0 && ((item.availableCredits || 0) >= quantity || (quantity === 1 && Boolean(item.futureMembershipPlanId))),
                   item.futureMembershipPlanId || null,
-                  false
+                  false,
+                  quantity
                 )
               }
               disabled={actionLoading}
             >
-              <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : item.bookingActionLabel || "Book now"}</Text>
+              <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : quantity > 1 ? `Book ${quantity} spaces` : item.bookingActionLabel || "Book now"}</Text>
             </Pressable>
           ) : item.canCheckoutOnWeb ? (
             <Pressable
               style={[styles.actionButton, styles.webButton, actionLoading && styles.actionButtonDisabled]}
               onPress={() =>
                 item.canCheckoutInApp
-                  ? onBook(item.id, false, null, true)
-                  : onOpenWebBooking(item.id)
+                  ? onBook(item.id, false, null, true, quantity)
+                  : onOpenWebBooking(item.id, quantity)
               }
               disabled={actionLoading}
             >
@@ -180,8 +194,12 @@ function ScheduleCard({
                     : item.bookingActionLabel || "Pay on web"}
               </Text>
             </Pressable>
+          ) : item.canJoinWaitlist ? (
+            <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }]} disabled={actionLoading} onPress={() => onWaitlist(item.id)}>
+              <Text style={styles.actionButtonText}>{actionLoading ? "Joining..." : "Join waitlist"}</Text>
+            </Pressable>
           ) : (
-            <Text style={styles.metaText}>Booking unavailable</Text>
+            <Text style={styles.metaText}>{item.waitlist ? "On waitlist" : "Booking unavailable"}</Text>
           )
         ) : null}
       </View>
@@ -271,7 +289,8 @@ export default function ScheduleScreen() {
       classSessionId: string,
       useCredit: boolean,
       futureMembershipPlanId: string | null,
-      requireProviderCheckout = false
+      requireProviderCheckout = false,
+      quantity = 1
     ) => {
       if (!token) return
       setActionLoadingId(classSessionId)
@@ -284,6 +303,7 @@ export default function ScheduleScreen() {
           useCredit,
           futureMembershipPlanId,
           requireProviderCheckout,
+          quantity,
           paymentAttemptId,
         })
         if (result.requiresWebCheckout) {
@@ -323,6 +343,18 @@ export default function ScheduleScreen() {
     [loadSchedule, token]
   )
 
+  const handleWaitlist = useCallback(async (sessionId: string) => {
+    if (!token) return
+    setActionLoadingId(sessionId)
+    setError(null)
+    try {
+      await mobileApi.joinWaitlist(token, sessionId)
+      await loadSchedule(true)
+      setNotice("You are on the waitlist.")
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not join waitlist") }
+    finally { setActionLoadingId(null) }
+  }, [token, loadSchedule])
+
   const handleCancel = useCallback(
     async (bookingId: string) => {
       if (!token) return
@@ -344,7 +376,7 @@ export default function ScheduleScreen() {
   )
 
   const handleOpenWebBooking = useCallback(
-    async (classSessionId: string) => {
+    async (classSessionId: string, quantity = 1) => {
       if (!resolvedSubdomain) {
         setError("Studio subdomain is missing for web checkout")
         return
@@ -354,7 +386,7 @@ export default function ScheduleScreen() {
       setError(null)
       setNotice(null)
       const base = mobileConfig.apiBaseUrl.replace(/\/$/, "")
-      const url = `${base}/${resolvedSubdomain}/book?source=mobile&classSessionId=${encodeURIComponent(classSessionId)}`
+      const url = `${base}/${resolvedSubdomain}/book?source=mobile&classSessionId=${encodeURIComponent(classSessionId)}&quantity=${quantity}`
 
       try {
         await Linking.openURL(url)
@@ -627,6 +659,7 @@ export default function ScheduleScreen() {
             primaryColor={primaryColor}
             onBook={handleBook}
             onCancel={handleCancel}
+            onWaitlist={handleWaitlist}
             onOpenWebBooking={handleOpenWebBooking}
             onViewDetails={handleViewDetails}
           />

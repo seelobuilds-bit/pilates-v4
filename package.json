@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test:task-tracker": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/task-tracker-logic.ts",
     "dev": "pnpm demo:sync && next dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:push": "prisma db push",
@@ -78,6 +79,7 @@
     "test:payments:plan-method-recovery": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-plan-payment-method-recovery-logic.ts",
     "test:payments:vault-method-recovery": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-vault-payment-method-recovery-logic.ts",
     "test:payments:setup-authority-recovery": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/provider-setup-authority-recovery-logic.ts",
+    "test:payments:targeted-recovery": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/provider-targeted-recovery-route-logic.ts",
     "test:payments:initial-recurring-setup": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-initial-recurring-setup-logic.ts",
     "test:payments:oauth-refresh": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-oauth-refresh-logic.ts",
     "test:payments:recurring-switch": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/provider-recurring-switch-logic.ts",
@@ -309,6 +311,7 @@
     "test:automation:review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-review-logic.ts",
     "test:automation:trigger-settings-ui": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-trigger-settings-ui-logic.ts",
     "test:teacher-reviews": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/teacher-review-submission-logic.ts",
+    "test:mobile-booking-parity": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-booking-parity-logic.ts",
     "test:mobile-schedule-credit-booking": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-schedule-credit-booking-logic.ts",
     "test:mobile-marketing:segments": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-marketing-segments-logic.ts",
     "test:mobile-client-store": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-client-store-logic.ts",

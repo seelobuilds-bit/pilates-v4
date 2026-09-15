@@ -8,6 +8,7 @@ import {
   GraduationCap,
   Inbox,
   LayoutDashboard,
+  ClipboardList,
   Lock,
   MapPin,
   Megaphone,
@@ -37,6 +38,7 @@ export const studioLinkGroups: NavGroup[] = [
       { href: "/studio", label: "Dashboard", icon: LayoutDashboard },
       { href: "/studio/inbox", label: "Inbox", icon: Inbox },
       { href: "/studio/reports", label: "Reports", icon: BarChart3 },
+      { href: "/studio/task-tracker", label: "Task Tracker", icon: ClipboardList },
     ],
   },
   {

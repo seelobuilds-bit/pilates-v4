@@ -6,6 +6,7 @@ import {
   PLAN_PAYMENT_METHOD_SETUP_LEASE_MS,
   exactSetupAttemptForCompletion,
   isExactProviderAccountLossRecoveryLineage,
+  loadExpiredPaidMembershipSetup,
   planProviderPaymentRecoveryBoundary,
   planProviderPaymentRecoveryReplay,
   planProviderPaymentRecoverySetupClaimDecision,
@@ -238,6 +239,47 @@ const exhaustedMembership = {
     resolvedAt: null,
   },
 }
+const paidInitialSetup = {
+  ...exhaustedMembership,
+  planStatus: "manual_review",
+  planAutoRenew: false,
+  oldAgreement: { ...exhaustedMembership.oldAgreement, status: "PAUSED" },
+  finalMembershipBillingAttempt: null,
+  expiredPaidMembershipSetup: {
+    agreementId: exhaustedMembership.oldAgreement.id,
+    paidPeriodEnd: exhaustedBoundary,
+  },
+}
+assert.equal(
+  planProviderPaymentRecoveryBoundary(paidInitialSetup)?.effectiveAt?.getTime(),
+  now.getTime(),
+  "a settled initial membership with verified evidence restarts now, never at its missed boundary"
+)
+for (const changed of [
+  { expiredPaidMembershipSetup: null },
+  { expiredPaidMembershipSetup: { agreementId: "another_agreement", paidPeriodEnd: exhaustedBoundary } },
+  { expiredPaidMembershipSetup: { agreementId: exhaustedMembership.oldAgreement.id, paidPeriodEnd: new Date(0) } },
+  { planStatus: "ending" },
+  { planAutoRenew: true },
+  { planNextChargeAt: exhaustedBoundary },
+  { planCurrentIntervalEnd: new Date(0) },
+  { replacementAccountStatus: "DISABLED" },
+  { oldAgreement: { ...paidInitialSetup.oldAgreement, status: "BROKEN" } },
+  { oldAgreement: { ...paidInitialSetup.oldAgreement, cancelAtPeriodEnd: true } },
+  { oldAgreement: { ...paidInitialSetup.oldAgreement, canceledAt: now } },
+  { oldAgreement: { ...paidInitialSetup.oldAgreement, effectiveUntil: now } },
+  { oldAgreement: { ...paidInitialSetup.oldAgreement, externalSubscriptionId: "sub_external" } },
+  { oldAgreement: { ...paidInitialSetup.oldAgreement, billingMode: "PROVIDER_MANAGED" as const } },
+]) {
+  assert.equal(planProviderPaymentRecoveryBoundary({ ...paidInitialSetup, ...changed }), null,
+    "expired recovery must not bypass missing evidence, cancellation, external billing, or changed identity")
+}
+assert.equal(planProviderPaymentRecoveryBoundary({
+  ...paidInitialSetup,
+  planCurrentIntervalEnd: periodEnd,
+  oldAgreement: { ...paidInitialSetup.oldAgreement, currentPeriodEnd: periodEnd },
+  expiredPaidMembershipSetup: null,
+})?.effectiveAt?.getTime(), periodEnd.getTime(), "an unexpired paid period keeps its existing next renewal date")
 assert.deepEqual(planProviderPaymentRecoveryBoundary(exhaustedMembership), {
   recoveryKind: "STANDARD",
   oldAgreementAction: "SUPERSEDE_AT_BOUNDARY",
@@ -703,4 +745,79 @@ assert.match(sql, /StoredPaymentMandate_authority_origin_check/)
 assert.match(sql, /StoredPaymentMandate_setupPaymentOperationId_fkey/)
 assert.match(sql, /StoredPaymentMandate_setupPaymentOperationId_key/)
 
-console.log("provider plan payment-method recovery logic passed")
+async function verifyPaidRestartEvidence() {
+  const start = new Date("2026-07-06T12:00:00.000Z")
+  const plan = {
+    id: "plan_paid", studioId: "studio_1", clientId: "client_1",
+    kind: "MEMBERSHIP", cancelledAt: null, stripeSubscriptionId: null,
+    currentIntervalStart: start, currentIntervalEnd: exhaustedBoundary,
+    creditsPerInterval: 8,
+    metadata: { initialPaymentId: "payment_paid", bookingSettlementPlanHash: "hash_paid" },
+  } as unknown as Parameters<typeof loadExpiredPaidMembershipSetup>[1]
+  const agreement = {
+    id: "agreement_paid", version: 1, providerAccountId: "account_1",
+    providerCustomerId: "customer_1", providerPaymentMethodId: null,
+    storedPaymentMandateId: null, currentPeriodStart: start,
+    metadata: { version: 1, source: "provider_initial_recurring_setup_pending",
+      planKind: "MEMBERSHIP", noChargeAuthority: true,
+      initialPaymentId: "payment_paid", settlementPlanHash: "hash_paid" },
+  } as unknown as Parameters<typeof loadExpiredPaidMembershipSetup>[2]
+  let paymentAvailable = true, attempts = 0, charges = 0
+  const grants = [{ paymentId: "payment_paid", totalCredits: 8,
+    startsAt: start, expiresAt: exhaustedBoundary, status: "USED" }]
+  let paymentWhere: Record<string, unknown> = {}
+  const repository = {
+    payment: { findFirst: async ({ where }: { where: Record<string, unknown> }) => {
+      paymentWhere = where
+      return paymentAvailable ? { id: "payment_paid" } : null
+    } },
+    clientCreditGrant: { findMany: async () => grants },
+    membershipBillingAttempt: { count: async () => attempts },
+    paymentOperation: { count: async () => charges },
+  } as unknown as Parameters<typeof loadExpiredPaidMembershipSetup>[0]
+  const verify = () => loadExpiredPaidMembershipSetup(repository, plan, agreement, now)
+  assert.equal((await verify())?.agreementId, agreement.id)
+  assert.equal(paymentWhere.providerAccountId, "account_1")
+  assert.equal(paymentWhere.providerCustomerRefId, "customer_1")
+  assert.equal(paymentWhere.bookingSettlementPlanHash, "hash_paid")
+  assert.equal(paymentWhere.status, "SUCCEEDED")
+  assert.deepEqual(paymentWhere.refunds, { none: {} })
+  assert.deepEqual(paymentWhere.disputes, { none: {} })
+  paymentAvailable = false
+  assert.equal(await verify(), null, "missing/refunded/disputed original payment cannot authorize restart")
+  paymentAvailable = true
+  attempts = 1
+  assert.equal(await verify(), null, "any existing period attempt requires reconciliation")
+  attempts = 0; charges = 1
+  assert.equal(await verify(), null, "any previous provider charge operation requires reconciliation")
+  charges = 0; grants[0].status = "REFUNDED"
+  assert.equal(await verify(), null, "refunded entitlement cannot authorize restart")
+  grants[0].status = "USED"; grants[0].expiresAt = periodEnd
+  assert.equal(await verify(), null, "a future paid entitlement must not be overlapped")
+  grants[0].expiresAt = exhaustedBoundary
+  assert.equal(await loadExpiredPaidMembershipSetup(repository,
+    { ...plan, cancelledAt: now }, agreement, now), null, "cancellation survives recovery")
+
+  const legacyPlan = { ...plan, source: "backup_stripe_one_time", metadata: {
+    paymentReauthorization: { version: 1, state: "REQUIRED",
+      reason: "SAVED_PAYMENT_AUTHORITY_UNAVAILABLE", batchId: "approved_batch",
+      preparedAt: start.toISOString(), noChargeBeforeCustomerAuthorization: true,
+      oldProviderChargingStoppedConfirmed: true,
+      original: { stripeProcessor: "BACKUP", autoRenew: false, nextChargeAt: null,
+        stripeSubscriptionId: null, stripeConnectedAccountId: "account_backup" } },
+  } }
+  const legacyAgreement = { ...agreement, metadata: { version: 1,
+    source: "legacy_membership_reauthorization_pending", noChargeAuthority: true,
+    reauthorizationBatchId: "approved_batch" } }
+  assert.equal((await loadExpiredPaidMembershipSetup(repository, legacyPlan, legacyAgreement, now))?.agreementId,
+    agreement.id, "a paid backup period with an explicit reauthorization handoff can restart")
+  assert.equal(paymentWhere.stripeProcessor, "BACKUP")
+  assert.equal(paymentWhere.stripeConnectedAccountId, "account_backup")
+  legacyPlan.metadata.paymentReauthorization.oldProviderChargingStoppedConfirmed = false
+  assert.equal(await loadExpiredPaidMembershipSetup(repository, legacyPlan, legacyAgreement, now), null,
+    "backup recovery requires explicit proof the former billing authority stopped")
+}
+
+verifyPaidRestartEvidence().then(() => {
+  console.log("provider plan payment-method recovery logic passed")
+}).catch((error) => { console.error(error); process.exitCode = 1 })

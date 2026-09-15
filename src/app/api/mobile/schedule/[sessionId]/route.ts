@@ -1,4 +1,6 @@
 import { BookingStatus } from "@prisma/client"
+import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
+import { formatPublicAvailability } from "@/lib/public-booking-availability"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
@@ -181,7 +183,7 @@ export async function GET(
           orderBy: {
             createdAt: "desc",
           },
-          take: decoded.role === "CLIENT" ? 1 : 200,
+          take: decoded.role === "CLIENT" ? 20 : 200,
           select: {
             id: true,
             clientId: true,
@@ -267,7 +269,7 @@ export async function GET(
 
     if (decoded.role === "CLIENT") {
       const clientId = decoded.clientId || decoded.sub
-      const [clientCredits, futureMembershipCredit, providerRoutes] =
+      const [clientCredits, futureMembershipCredit, providerRoutes, appConfig, activeWaitlist] =
         await Promise.all([
           getClientCreditBalance(db, {
             studio,
@@ -292,8 +294,27 @@ export async function GET(
             },
             include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
           }),
+          db.studioAppConfig.findUnique({
+            where: { studioId: studio.id },
+            select: { bookingFlowConfig: true },
+          }),
+          db.waitlist.findFirst({
+            where: {
+              studioId: studio.id,
+              clientId,
+              classSessionId: session.id,
+              status: { in: ["WAITING", "NOTIFIED"] },
+            },
+            select: { id: true, status: true, position: true },
+          }),
         ])
-      const clientBooking = session.bookings.find((booking) => booking.clientId === clientId) || null
+      const bookingSettings = parseStudioBookingFlowConfig(appConfig?.bookingFlowConfig).normal
+      // A group booking is several rows; an active space wins over a cancelled one.
+      const clientBookings = session.bookings.filter((booking) => booking.clientId === clientId)
+      const clientBooking =
+        clientBookings.find((booking) => booking.status !== "CANCELLED" && booking.status !== "NO_SHOW") ||
+        clientBookings[0] ||
+        null
       const classStartsInFuture = session.startTime > new Date()
       const hasActiveBooking =
         !!clientBooking && clientBooking.status !== "CANCELLED" && clientBooking.status !== "NO_SHOW"
@@ -316,6 +337,34 @@ export async function GET(
 
       return NextResponse.json({
         ...basePayload,
+        session: {
+          ...basePayload.session,
+          classType: {
+            ...basePayload.session.classType,
+            name: bookingSettings.hideClassTypeNames ? "Class" : basePayload.session.classType.name,
+          },
+          teacher: {
+            ...basePayload.session.teacher,
+            firstName: bookingSettings.hideTeacherNames ? "Instructor" : basePayload.session.teacher.firstName,
+            lastName: bookingSettings.hideTeacherNames ? "" : basePayload.session.teacher.lastName,
+          },
+        },
+        bookingSettings: {
+          defaultPublicView: bookingSettings.defaultPublicView,
+          publicViewToggleEnabled: bookingSettings.publicViewToggleEnabled,
+          buyCreditsOnlyEnabled: bookingSettings.buyCreditsOnlyEnabled,
+          publicAvailabilityDisplay: bookingSettings.publicAvailabilityDisplay,
+          lowAvailabilityThreshold: bookingSettings.lowAvailabilityThreshold,
+        },
+        remainingSpots,
+        availabilityLabel: formatPublicAvailability({
+          spotsLeft: remainingSpots,
+          capacity: session.capacity,
+          display: bookingSettings.publicAvailabilityDisplay,
+          lowAvailabilityThreshold: bookingSettings.lowAvailabilityThreshold,
+        }),
+        canJoinWaitlist: !hasActiveBooking && classStartsInFuture && remainingSpots === 0 && !activeWaitlist,
+        waitlist: hasActiveBooking ? null : activeWaitlist,
         clientBooking: clientBooking
           ? {
               id: clientBooking.id,
