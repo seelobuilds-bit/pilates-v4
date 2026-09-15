@@ -169,7 +169,7 @@ final class MobileBookingCreditTests: XCTestCase {
         )
     }
 
-    func testLegacySchedulePayloadStillMapsToTheExistingBookAction() throws {
+    func testScheduleWithoutBookingPermissionDoesNotOfferBooking() throws {
         let response = try decodeSchedule(
             itemsJSON: """
             [
@@ -192,14 +192,41 @@ final class MobileBookingCreditTests: XCTestCase {
             available: response
         )
 
-        XCTAssertEqual(snapshot.bookNext.first?.actionLabel, "Book")
+        XCTAssertEqual(snapshot.bookNext.first?.actionLabel, "Unavailable")
+        XCTAssertNil(snapshot.bookNext.first?.actionKind)
         XCTAssertEqual(snapshot.bookNext.first?.useCredit, false)
         XCTAssertNil(snapshot.bookNext.first?.futureMembershipPlanId)
+    }
+
+    func testScheduleOnlySettingsAvailabilityAndWaitlistActions() throws {
+        let response = try decodeSchedule(bookingSettingsJSON: #"{"defaultPublicView":"schedule","publicViewToggleEnabled":false,"buyCreditsOnlyEnabled":false}"#, itemsJSON: #"[{"id":"full","canBook":false,"canCheckoutOnWeb":false,"canJoinWaitlist":true,"availabilityLabel":"Class full","remainingSpots":0,"startTime":"2026-09-16T09:00:00Z","endTime":"2026-09-16T10:00:00Z","capacity":10,"bookedCount":10,"classType":{"id":"class","name":"Reformer","price":20},"teacher":{"id":"teacher","firstName":"Tess","lastName":"Trainer"},"location":{"id":"location","name":"Studio"}}]"#)
+        let snapshot = NativeLiveMapper.clientBookings(upcoming: nil, available: response)
+        XCTAssertEqual(snapshot.bookingSettings?.defaultPublicView, "schedule")
+        XCTAssertEqual(snapshot.bookingSettings?.publicViewToggleEnabled, false)
+        XCTAssertEqual(snapshot.bookingSettings?.buyCreditsOnlyEnabled, false)
+        XCTAssertEqual(snapshot.bookNext.first?.actionKind, .waitlist)
+        XCTAssertEqual(snapshot.bookNext.first?.actionLabel, "Join waitlist")
+        XCTAssertEqual(snapshot.bookNext.first?.availabilityLabel, "Class full")
+        XCTAssertEqual(snapshot.bookNext.first?.remainingSpots, 0)
+    }
+
+    func testCancelledBookingCanBeBookedAgainAndWaitingClientCannotRejoin() throws {
+        let item = #"{"id":"session","bookingId":"cancelled","bookingStatus":"CANCELLED","canBook":true,"availabilityLabel":"3/10 spots left","remainingSpots":3,"startTime":"2026-09-16T09:00:00Z","endTime":"2026-09-16T10:00:00Z","capacity":10,"bookedCount":7,"classType":{"id":"class","name":"Reformer","price":0},"teacher":{"id":"teacher","firstName":"Tess","lastName":"Trainer"},"location":{"id":"location","name":"Studio"}}"#
+        let response = try decodeSchedule(itemsJSON: "[\(item)]")
+        XCTAssertEqual(NativeLiveMapper.clientBookings(upcoming: nil, available: response).bookNext.first?.actionKind, .book)
+        let waitingItem = item.replacingOccurrences(of: #""canBook":true"#, with: #""canBook":false,"waitlist":{"id":"waitlist","position":2,"status":"WAITING"}"#)
+        let waiting = NativeLiveMapper.clientBookings(upcoming: nil, available: try decodeSchedule(itemsJSON: "[\(waitingItem)]"))
+        XCTAssertEqual(waiting.bookNext.first?.actionLabel, "On waitlist")
+        XCTAssertNil(waiting.bookNext.first?.actionKind)
+        let openedItem = waitingItem.replacingOccurrences(of: #""canBook":false"#, with: #""canBook":true"#)
+        let opened = NativeLiveMapper.clientBookings(upcoming: nil, available: try decodeSchedule(itemsJSON: "[\(openedItem)]"))
+        XCTAssertEqual(opened.bookNext.first?.actionKind, .book, "A waitlisted client can book when a space opens")
     }
 
     private func decodeSchedule(
         creditSnapshotJSON: String = "null",
         bookingCatalogJSON: String = "[]",
+        bookingSettingsJSON: String = "null",
         itemsJSON: String
     ) throws -> MobileScheduleResponse {
         let data = """
@@ -216,6 +243,7 @@ final class MobileBookingCreditTests: XCTestCase {
           "to": "2026-08-05T00:00:00.000Z",
           "mode": "all",
           "creditSnapshot": \(creditSnapshotJSON),
+          "bookingSettings": \(bookingSettingsJSON),
           "bookingCatalog": \(bookingCatalogJSON),
           "items": \(itemsJSON)
         }

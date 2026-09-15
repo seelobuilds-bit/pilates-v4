@@ -7,8 +7,25 @@ public struct MobileScheduleResponse: Decodable, Sendable {
     public let to: String
     public let mode: String?
     public let creditSnapshot: MobileClientCreditSnapshot?
+    public let bookingSettings: MobileBookingSettings?
     public let bookingCatalog: [MobileBookingCatalogEntry]?
     public let items: [MobileScheduleItem]
+}
+
+public struct MobileBookingSettings: Decodable, Equatable, Sendable {
+    public let defaultPublicView: String?
+    public let publicViewToggleEnabled: Bool?
+    public let buyCreditsOnlyEnabled: Bool?
+}
+
+public struct MobileWaitlistStatus: Decodable, Sendable {
+    public let id: String
+    public let status: String
+    public let position: Int
+}
+
+public struct MobileWaitlistMutationResponse: Decodable, Sendable {
+    public let success: Bool?
 }
 
 public struct MobileClientCreditSnapshot: Decodable, Sendable {
@@ -40,6 +57,10 @@ public struct MobileScheduleItem: Decodable, Sendable, Identifiable {
     public let bookingActionLabel: String?
     public let bookingActionDescription: String?
     public let bookingOptions: [MobileBookingOption]?
+    public let remainingSpots: Int?
+    public let availabilityLabel: String?
+    public let canJoinWaitlist: Bool?
+    public let waitlist: MobileWaitlistStatus?
     public let startTime: String
     public let endTime: String
     public let capacity: Int
@@ -62,6 +83,7 @@ public struct MobileBookingOption: Decodable, Equatable, Sendable, Identifiable 
     public let autoRenewAvailable: Bool
     public let isDefault: Bool
     public let customerSavedMethodAvailable: Bool?
+    public let totalPriceByQuantity: [String: Double]?
 
     public init(
         id: String,
@@ -75,7 +97,8 @@ public struct MobileBookingOption: Decodable, Equatable, Sendable, Identifiable 
         recurring: Bool,
         autoRenewAvailable: Bool,
         isDefault: Bool,
-        customerSavedMethodAvailable: Bool? = nil
+        customerSavedMethodAvailable: Bool? = nil,
+        totalPriceByQuantity: [String: Double]? = nil
     ) {
         self.id = id
         self.bookingType = bookingType
@@ -89,6 +112,7 @@ public struct MobileBookingOption: Decodable, Equatable, Sendable, Identifiable 
         self.autoRenewAvailable = autoRenewAvailable
         self.isDefault = isDefault
         self.customerSavedMethodAvailable = customerSavedMethodAvailable
+        self.totalPriceByQuantity = totalPriceByQuantity
     }
 }
 
@@ -1868,6 +1892,8 @@ public protocol NativeFeatureClientProtocol: Sendable {
         recurringConsentAccepted: Bool,
         nativeReturnUrl: String?
     ) async throws -> MobileBookingMutationResponse
+    func bookSeats(baseURL: URL, bearerToken: String, classSessionId: String, quantity: Int, useCredit: Bool, futureMembershipPlanId: String?, paymentAttemptId: String, option: MobileBookingOption?, autoRenew: Bool, savePaymentMethod: Bool, recurringConsentAccepted: Bool) async throws -> MobileBookingMutationResponse
+    func joinWaitlist(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileWaitlistMutationResponse
     func confirmProviderCheckout(baseURL: URL, bearerToken: String, checkoutId: String) async throws -> MobileProviderCheckoutCompletion
     func confirmPaymentSheetBooking(baseURL: URL, bearerToken: String, paymentIntentId: String, paymentId: String) async throws -> MobileBookingMutationResponse
     func purchaseCredits(
@@ -2069,6 +2095,21 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
             )
         )
         return try await send(url: url, method: "PATCH", bearerToken: bearerToken, body: body)
+    }
+
+    public func joinWaitlist(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileWaitlistMutationResponse {
+        let body = try JSONEncoder().encode(["classSessionId": classSessionId])
+        return try await send(url: baseURL.appending(path: "/api/mobile/schedule/waitlist"), method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func bookSeats(baseURL: URL, bearerToken: String, classSessionId: String, quantity: Int, useCredit: Bool, futureMembershipPlanId: String?, paymentAttemptId: String, option: MobileBookingOption?, autoRenew: Bool, savePaymentMethod: Bool, recurringConsentAccepted: Bool) async throws -> MobileBookingMutationResponse {
+        var payload: [String: Any] = ["classSessionId": classSessionId, "quantity": quantity, "useCredit": useCredit, "paymentAttemptId": paymentAttemptId, "bookingType": useCredit ? "single" : (option?.bookingType ?? "single"), "autoRenew": autoRenew]
+        if let futureMembershipPlanId { payload["futureMembershipPlanId"] = futureMembershipPlanId }
+        if let option, !useCredit { payload["offerId"] = option.offerId; payload["packSize"] = option.credits }
+        if savePaymentMethod { payload["customerSavedMethodConsent"] = ["accepted": true, "version": 1] }
+        if recurringConsentAccepted { payload["recurringConsent"] = ["accepted": true, "version": 1] }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        return try await send(url: baseURL.appending(path: "/api/mobile/schedule/book-seats"), method: "POST", bearerToken: bearerToken, body: body)
     }
 
     public func bookClass(
@@ -2438,5 +2479,14 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         let checkoutId: String?
         let paymentIntentId: String?
         let paymentId: String?
+    }
+}
+
+public extension NativeFeatureClientProtocol {
+    func bookSeats(baseURL: URL, bearerToken: String, classSessionId: String, quantity: Int, useCredit: Bool, futureMembershipPlanId: String?, paymentAttemptId: String, option: MobileBookingOption?, autoRenew: Bool, savePaymentMethod: Bool, recurringConsentAccepted: Bool) async throws -> MobileBookingMutationResponse {
+        throw URLError(.unsupportedURL)
+    }
+    func joinWaitlist(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileWaitlistMutationResponse {
+        throw URLError(.unsupportedURL)
     }
 }

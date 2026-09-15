@@ -587,7 +587,39 @@ final class MobileProviderCheckoutTests: XCTestCase {
         XCTAssertEqual(requestCountByMode.value(for: "all"), 2)
         XCTAssertEqual(requestCountByMode.value(for: "booked"), 1)
         XCTAssertEqual(requestCountByMode.value(for: "catalog"), 1)
+        await store.load(availableDate: secondDay, forceRefresh: true)
+        XCTAssertEqual(requestCountByMode.value(for: "all"), 3)
+        XCTAssertEqual(requestCountByMode.value(for: "booked"), 2)
+        XCTAssertEqual(requestCountByMode.value(for: "catalog"), 2)
         XCTAssertNil(store.errorMessage)
+    }
+
+    func testMultiSeatRequestPreservesQuantityAndCreditSelection() async throws {
+        StubURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/mobile/schedule/book-seats")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer client-token")
+            let body = try JSONSerialization.jsonObject(with: Self.bodyData(for: request)) as! [String: Any]
+            XCTAssertEqual(body["quantity"] as? Int, 3)
+            XCTAssertEqual(body["classSessionId"] as? String, "class_group")
+            XCTAssertEqual(body["useCredit"] as? Bool, true)
+            XCTAssertEqual(body["paymentAttemptId"] as? String, "group-attempt")
+            return Self.response(for: request, json: #"{"success":true,"bookingId":"booking_group"}"#)
+        }
+        let response = try await makeClient().bookSeats(baseURL: URL(string: "https://api.example.test")!, bearerToken: "client-token", classSessionId: "class_group", quantity: 3, useCredit: true, futureMembershipPlanId: nil, paymentAttemptId: "group-attempt", option: nil, autoRenew: false, savePaymentMethod: false, recurringConsentAccepted: false)
+        XCTAssertTrue(response.success)
+    }
+
+    func testWaitlistRequestUsesAuthenticatedSession() async throws {
+        StubURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/mobile/schedule/waitlist")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer client-token")
+            let body = try JSONSerialization.jsonObject(with: Self.bodyData(for: request)) as! [String: Any]
+            XCTAssertEqual(body["classSessionId"] as? String, "full_class")
+            XCTAssertNil(body["clientId"])
+            return Self.response(for: request, json: #"{"success":true}"#)
+        }
+        let response = try await makeClient().joinWaitlist(baseURL: URL(string: "https://api.example.test")!, bearerToken: "client-token", classSessionId: "full_class")
+        XCTAssertEqual(response.success, true)
     }
 
     private func makeClient() -> NativeFeatureClient {

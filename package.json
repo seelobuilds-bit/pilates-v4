@@ -311,6 +311,7 @@
     "test:automation:review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-review-logic.ts",
     "test:automation:trigger-settings-ui": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-trigger-settings-ui-logic.ts",
     "test:teacher-reviews": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/teacher-review-submission-logic.ts",
+    "test:mobile-booking-parity": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-booking-parity-logic.ts",
     "test:mobile-schedule-credit-booking": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-schedule-credit-booking-logic.ts",
     "test:mobile-marketing:segments": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-marketing-segments-logic.ts",
     "test:mobile-client-store": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-client-store-logic.ts",
