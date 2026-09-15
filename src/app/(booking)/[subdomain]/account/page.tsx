@@ -73,8 +73,6 @@ import {
   RefreshCw
 } from "lucide-react"
 
-const ACCOUNT_DELETION_SUPPORT_EMAIL = "support@thecurrent.app"
-
 type RevolutCardSubmit = NonNullable<
   Parameters<RevolutCheckoutCardField["submit"]>[0]
 >
@@ -1993,6 +1991,9 @@ export default function AccountPage() {
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null)
   const [bookingFontFamily, setBookingFontFamily] = useState(resolveEmbedFontFamily("inter"))
   const [bookingFontHref, setBookingFontHref] = useState<string | null>(null)
+  const [showDeleteAccountDialog, setShowDeleteAccountDialog] = useState(false)
+  const [deletingAccount, setDeletingAccount] = useState(false)
+  const [deleteAccountError, setDeleteAccountError] = useState<string | null>(null)
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -2192,28 +2193,6 @@ export default function AccountPage() {
     }
   }, [client, showDeletionRequestPanel])
 
-  const accountDeletionMailto = useMemo(() => {
-    if (!client || !studio) {
-      return `mailto:${ACCOUNT_DELETION_SUPPORT_EMAIL}`
-    }
-
-    const subject = `Account deletion request for ${studio.name}`
-    const body = [
-      "Hi Current support,",
-      "",
-      "I would like to request account deletion for this studio account.",
-      "",
-      `Studio: ${studio.name} (${subdomain})`,
-      `Client: ${client.firstName} ${client.lastName}`,
-      `Email: ${client.email}`,
-      client.phone ? `Phone: ${client.phone}` : null,
-      "",
-      "Please verify this request and tell me if any legal, payment, waiver, or booking records must be retained.",
-    ].filter(Boolean).join("\n")
-
-    return `mailto:${ACCOUNT_DELETION_SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
-  }, [client, studio, subdomain])
-
   function getClientAuthHeaders(): Record<string, string> {
     return getStoredClientAuthHeaders(subdomain)
   }
@@ -2394,6 +2373,42 @@ export default function AccountPage() {
     setEnrolledCourses([])
     setOrders([])
     setWaitlistEntries([])
+  }
+
+  async function handleDeleteAccount() {
+    if (!client || deletingAccount) return
+    setDeletingAccount(true)
+    setDeleteAccountError(null)
+
+    try {
+      const res = await fetch(`/api/booking/${subdomain}/account`, {
+        method: "DELETE",
+        headers: getClientAuthHeaders(),
+      })
+      const payload = await res.json().catch(() => null)
+      if (!res.ok || !payload?.success) {
+        throw new Error(payload?.error || "Account deletion could not be completed. Please try again.")
+      }
+
+      clearStoredClientToken(subdomain)
+      authRequestVersionRef.current += 1
+      setShowDeleteAccountDialog(false)
+      setClient(null)
+      setBookings([])
+      setSubscriptions([])
+      setBundleSubscriptions([])
+      setBookingPlans([])
+      setEnrolledCourses([])
+      setOrders([])
+      setWaitlistEntries([])
+      router.replace(`/${subdomain}/account?deleted=1`)
+    } catch (error) {
+      setDeleteAccountError(
+        error instanceof Error ? error.message : "Account deletion could not be completed. Please try again."
+      )
+    } finally {
+      setDeletingAccount(false)
+    }
   }
 
   async function handleSaveProfile() {
@@ -3032,9 +3047,9 @@ export default function AccountPage() {
                   <div className="flex items-start gap-3">
                     <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
                     <div className="space-y-1">
-                      <p className="font-medium text-amber-950">Account deletion request</p>
+                      <p className="font-medium text-amber-950">Delete your account</p>
                       <p className="text-sm text-amber-900">
-                        Sign in first so we can match the request to the right client profile. Deletion is reviewed before any studio, booking, payment, or legal evidence records are changed.
+                        Sign in first, then you can permanently delete your account immediately from your Profile tab.
                       </p>
                     </div>
                   </div>
@@ -4315,32 +4330,6 @@ export default function AccountPage() {
 
           {/* Profile Tab */}
           <TabsContent value="profile">
-            {showDeletionRequestPanel && (
-              <Card className="mb-6 border-amber-200 bg-amber-50 shadow-sm">
-                <CardContent className="p-5">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex items-start gap-3">
-                      <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-                      <div className="space-y-1">
-                        <h3 className="font-semibold text-amber-950">Account deletion request</h3>
-                        <p className="text-sm text-amber-900">
-                          This starts a non-destructive review request for {studio.name}. Current support verifies the requester and retention requirements before any profile, booking, payment, waiver, or legal evidence records are changed.
-                        </p>
-                        <Link href="/data-deletion" className="inline-flex text-sm font-medium text-amber-950 underline">
-                          Review the data deletion policy
-                        </Link>
-                      </div>
-                    </div>
-                    <Button asChild variant="outline" className="w-full border-amber-300 bg-white text-amber-950 hover:bg-amber-100 sm:w-auto">
-                      <a href={accountDeletionMailto} className="shrink-0">
-                        <Mail className="mr-2 h-4 w-4" />
-                        Email request
-                      </a>
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
             <Card className="border-0 shadow-sm">
               <CardHeader className="pb-3">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -4460,9 +4449,77 @@ export default function AccountPage() {
               </CardContent>
             </Card>
             <ClientPasswordSettings subdomain={subdomain} primaryColor={primaryColor} />
+            <Card className="mt-6 border-red-200 bg-red-50 shadow-sm">
+              <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between">
+                <div className="space-y-1">
+                  <h3 className="font-semibold text-red-950">Delete account</h3>
+                  <p className="text-sm text-red-900">
+                    Permanently remove your sign-in and personal profile. Active renewals will be stopped. Booking, payment, refund, tax, fraud-prevention, and signed waiver records may be retained where legally required.
+                  </p>
+                </div>
+                <Button
+                  variant="destructive"
+                  className="w-full shrink-0 sm:w-auto"
+                  onClick={() => {
+                    setDeleteAccountError(null)
+                    setShowDeleteAccountDialog(true)
+                  }}
+                >
+                  Delete account
+                </Button>
+              </CardContent>
+            </Card>
           </TabsContent>
         </Tabs>
       </div>
+
+      <Dialog
+        open={showDeleteAccountDialog}
+        onOpenChange={(open) => {
+          if (!deletingAccount) {
+            setShowDeleteAccountDialog(open)
+            if (!open) setDeleteAccountError(null)
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-700">
+              <AlertCircle className="h-5 w-5" />
+              Delete account permanently?
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <p className="text-sm text-gray-700">
+              This cannot be undone. Your sign-in and personal profile will be removed immediately, and active renewals will be stopped.
+            </p>
+            {deleteAccountError ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {deleteAccountError}
+              </div>
+            ) : null}
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={() => setShowDeleteAccountDialog(false)}
+                disabled={deletingAccount}
+              >
+                Keep account
+              </Button>
+              <Button
+                variant="destructive"
+                className="flex-1"
+                onClick={() => void handleDeleteAccount()}
+                disabled={deletingAccount}
+              >
+                {deletingAccount ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {deletingAccount ? "Deleting…" : "Delete account"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Booking Details Modal */}
       <Dialog open={Boolean(selectedBooking)} onOpenChange={(open) => { if (!open) setSelectedBooking(null) }}>

@@ -4,7 +4,7 @@ import { mobileApi, setMobileApiUnauthorizedHandler } from "@/src/lib/api"
 import { mobileConfig } from "@/src/lib/config"
 import { registerForPushNotificationsAsync } from "@/src/lib/push"
 import { setStudioRuntimeBrandingFoundation, setStudioRuntimePrimaryColor } from "@/src/lib/theme"
-import type { MobileBootstrapResponse, MobilePushCategory, MobileSessionUser } from "@/src/types/mobile"
+import type { MobileBootstrapResponse, MobileLoginResponse, MobileRegistrationRequest, MobilePushCategory, MobileSessionUser } from "@/src/types/mobile"
 
 const SESSION_TOKEN_KEY = "current_mobile_session_token"
 const PUSH_ENABLED_KEY = "current_mobile_push_enabled"
@@ -19,6 +19,7 @@ interface AuthContextValue {
   pushEnabled: boolean
   pushCategories: MobilePushCategory[]
   signIn: (email: string, password: string, studioSubdomainOverride?: string) => Promise<void>
+  register: (request: MobileRegistrationRequest, studioSubdomainOverride?: string) => Promise<void>
   signOut: () => Promise<void>
   refreshBootstrap: () => Promise<MobileBootstrapResponse | null>
   updatePushEnabled: (next: boolean) => Promise<void>
@@ -206,6 +207,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const hydrateFromToken = useCallback(async (sessionToken: string) => {
     const profile = await mobileApi.me(sessionToken)
+    if (!mobileConfig.allowSubdomainOverride && mobileConfig.studioSubdomain && profile.studio.subdomain !== mobileConfig.studioSubdomain) {
+      throw new Error("This account belongs to a different studio.")
+    }
     setToken(sessionToken)
     setUser(profile)
     setStudioRuntimePrimaryColor(profile.studio.primaryColor || null)
@@ -219,24 +223,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  const signIn = useCallback(async (email: string, password: string, studioSubdomainOverride?: string) => {
-    const studioSubdomain = String(studioSubdomainOverride || mobileConfig.studioSubdomain)
-      .trim()
-      .toLowerCase()
-    if (!studioSubdomain) {
-      throw new Error("Studio subdomain is not configured for this app")
+  const acceptSession = useCallback(async (response: MobileLoginResponse) => {
+    if (!mobileConfig.allowSubdomainOverride && mobileConfig.studioSubdomain && response.user.studio.subdomain !== mobileConfig.studioSubdomain) {
+      throw new Error("This account belongs to a different studio.")
     }
-
-    const response = await mobileApi.login({
-      email,
-      password,
-      studioSubdomain,
-    })
-
+    await persistToken(response.token)
     setToken(response.token)
     setUser(response.user)
     setStudioRuntimePrimaryColor(response.user.studio.primaryColor || null)
-    await persistToken(response.token)
 
     try {
       const nextBootstrap = await mobileApi.bootstrap(response.token)
@@ -247,6 +241,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setBootstrap(null)
     }
   }, [])
+
+  const signIn = useCallback(async (email: string, password: string, studioSubdomainOverride?: string) => {
+    const studioSubdomain = resolveStudioSubdomain(studioSubdomainOverride)
+    await acceptSession(await mobileApi.login({ email, password, studioSubdomain }))
+  }, [acceptSession])
+
+  const register = useCallback(async (request: MobileRegistrationRequest, studioSubdomainOverride?: string) => {
+    const studioSubdomain = resolveStudioSubdomain(studioSubdomainOverride)
+    await acceptSession(await mobileApi.register({ ...request, studioSubdomain }))
+  }, [acceptSession])
 
   useEffect(() => {
     setStudioRuntimeBrandingFoundation(bootstrap?.brandingFoundation || null)
@@ -319,6 +323,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       pushEnabled,
       pushCategories,
       signIn,
+      register,
       signOut,
       refreshBootstrap,
       updatePushEnabled,
@@ -331,6 +336,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       pushEnabled,
       refreshBootstrap,
       signIn,
+      register,
       signOut,
       token,
       updatePushCategoryPreference,
@@ -340,6 +346,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+function resolveStudioSubdomain(override?: string) {
+  const configured = mobileConfig.studioSubdomain
+  const studio = String(mobileConfig.allowSubdomainOverride || !configured ? override || configured : configured).trim().toLowerCase()
+  if (!studio) throw new Error("Studio subdomain is not configured for this app")
+  return studio
 }
 
 export function useAuth() {

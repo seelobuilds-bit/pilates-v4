@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "status": "draft-pending-android-device-validation",
+  "releases": {
+    "reformed": {
+      "packageName": "com.reformedpilates.app",
+      "title": "Reformed Pilates Studio",
+      "defaultLanguage": "en-GB",
+      "category": "HEALTH_AND_FITNESS",
+      "freeToDownload": true,
+      "shortDescription": "Book Pilates classes and manage your Reformed memberships.",
+      "fullDescription": "Book and manage your Reformed Pilates sessions in one secure app.\n\n• View upcoming classes and live availability\n• Book with eligible current or future membership credits\n• Complete supported one-off payments securely inside the app\n• Review memberships, packs, billing periods, remaining credits and payment status\n• Access receipts and documents in your vault\n• Contact the Reformed team through your inbox\n• Manage your account and request deletion\n\nCard details are handled directly by the studio’s selected payment processor. Availability and features depend on your Reformed account.",
+      "privacyPolicyUrl": "https://www.thecurrent.app/privacy-policy",
+      "accountDeletionUrl": "https://www.thecurrent.app/data-deletion",
+      "supportEmail": "support@thecurrent.app",
+      "website": "https://www.thecurrent.app",
+      "releaseNotes": "First Android release. Book classes, manage credits and memberships, and stay in touch with your studio.",
+      "reviewInstructions": "Use a dedicated review client supplied privately in Play Console. No purchase is needed to inspect the app. Do not copy Apple-specific wallet or reviewer instructions. Android checkout, notifications and screenshots must be verified before submission.",
+      "reviewCredentialsConfigured": false,
+      "androidScreenshotsVerified": false,
+      "dataSafetySubmitted": false,
+      "playAppId": "4974433509790443438",
+      "privacyPolicySaved": true,
+      "categoryAndContactSaved": true
+    },
+    "riverflow": {
+      "packageName": "com.riverflowpilates.app",
+      "title": "Riverflow",
+      "defaultLanguage": "en-GB",
+      "category": "HEALTH_AND_FITNESS",
+      "freeToDownload": true,
+      "shortDescription": "Book Pilates classes and manage your Riverflow memberships.",
+      "fullDescription": "Book and manage your Riverflow Pilates sessions in one secure app.\n\n• View upcoming classes and live availability\n• Book with eligible current or future membership credits\n• Complete supported one-off payments securely inside the app\n• Review memberships, packs, billing periods, remaining credits and payment status\n• Contact the Riverflow team through your inbox\n• Manage your account and request deletion\n\nCard details are handled directly by the studio’s selected payment processor. Availability and features depend on your Riverflow account.",
+      "privacyPolicyUrl": "https://www.thecurrent.app/privacy-policy",
+      "accountDeletionUrl": "https://www.thecurrent.app/data-deletion",
+      "supportEmail": "support@thecurrent.app",
+      "website": "https://www.thecurrent.app",
+      "releaseNotes": "First Android release. Book classes, manage credits and memberships, and stay in touch with your studio.",
+      "reviewInstructions": "Use a dedicated review client supplied privately in Play Console. No purchase is needed to inspect the app. Do not copy Apple-specific wallet or reviewer instructions. Android checkout, notifications and screenshots must be verified before submission.",
+      "reviewCredentialsConfigured": false,
+      "androidScreenshotsVerified": false,
+      "dataSafetySubmitted": false,
+      "playAppId": "4976227169372034133",
+      "privacyPolicySaved": true,
+      "categoryAndContactSaved": true
+    }
+  }
+}

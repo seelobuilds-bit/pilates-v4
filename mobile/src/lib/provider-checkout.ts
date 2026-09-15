@@ -85,7 +85,7 @@ export async function completeMobileBookingCheckout(input: {
   }
 
   if (checkout.status === "REQUIRES_ACTION" && checkout.presentation) {
-    await WebBrowser.openBrowserAsync(checkout.presentation.url, {
+    await WebBrowser.openBrowserAsync(requireSecureMobileCheckoutUrl(checkout.presentation.url).toString(), {
       presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
       controlsColor: "#111827",
     })

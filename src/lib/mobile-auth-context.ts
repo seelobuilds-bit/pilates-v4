@@ -1,5 +1,6 @@
 import { extractBearerToken, verifyMobileToken, type MobileTokenPayload } from "./mobile-auth"
 import { fetchStudioBrandingSummary, type StudioBrandingSummary } from "./studio-read-models"
+import { db } from "./db"
 
 export type MobileTokenContext =
   | {
@@ -52,6 +53,21 @@ export async function resolveMobileStudioAuthContext(
   const studio = await fetchStudioBrandingSummary(auth.decoded.studioId)
   if (!studio || studio.subdomain !== auth.decoded.studioSubdomain) {
     return { ok: false, reason: "studio_not_found" }
+  }
+
+  if (auth.decoded.actorType === "CLIENT") {
+    const clientId = auth.decoded.clientId || auth.decoded.sub
+    const client = await db.client.findFirst({
+      where: {
+        id: clientId,
+        studioId: studio.id,
+        isActive: true,
+      },
+      select: { id: true },
+    })
+    if (!client) {
+      return { ok: false, reason: "invalid_token" }
+    }
   }
 
   return {

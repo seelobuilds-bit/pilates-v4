@@ -643,6 +643,80 @@ public struct NativeBookingOptionsSheet: View {
     }
 }
 
+public struct NativeBookingConfirmationSheet: View {
+    public let card: NativeBookingCard
+    public let theme: StudioTheme
+
+    @Environment(\.dismiss) private var dismiss
+
+    public init(card: NativeBookingCard, theme: StudioTheme) {
+        self.card = card
+        self.theme = theme
+    }
+
+    public var body: some View {
+        VStack(spacing: 22) {
+            Spacer(minLength: 24)
+
+            Image(systemName: "checkmark")
+                .font(.system(size: 36, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 76, height: 76)
+                .background(Color(studioHex: theme.primaryColorHex))
+                .clipShape(Circle())
+                .accessibilityHidden(true)
+
+            VStack(spacing: 8) {
+                Text("You’re booked!")
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    .multilineTextAlignment(.center)
+
+                Text(card.title)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    .multilineTextAlignment(.center)
+            }
+
+            VStack(alignment: .leading, spacing: 14) {
+                Label(card.scheduleLabel, systemImage: "calendar")
+                Label(card.teacherName, systemImage: "person.fill")
+                Label(card.locationName, systemImage: "mappin.and.ellipse")
+            }
+            .font(.body.weight(.medium))
+            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(Color(studioHex: theme.surfaceColorHex))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+            Text("This class is now in My Classes.")
+                .font(.subheadline)
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .multilineTextAlignment(.center)
+
+            Spacer()
+
+            Button("Done") {
+                dismiss()
+            }
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Color(studioHex: theme.primaryColorHex))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .padding(24)
+        .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("You’re booked. \(card.title), \(card.scheduleLabel), \(card.locationName).")
+    }
+}
+
 private struct NativeCreditPurchaseSheet: View {
     let offer: NativeBookingOffer
     let theme: StudioTheme
@@ -1227,19 +1301,29 @@ struct InboxLiveScreen: View {
     @StateObject private var store: InboxStore
     @State private var selectedThread: NativeConversationPreview?
 
-    init(context: NativeAuthenticatedContext, role: AppRole, theme: StudioTheme, typography: StudioTypography, title: String, summary: String) {
+    init(
+        context: NativeAuthenticatedContext,
+        role: AppRole,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        title: String,
+        summary: String,
+        store: InboxStore? = nil
+    ) {
         self.context = context
         self.role = role
         self.theme = theme
         self.typography = typography
         self.title = title
         self.summary = summary
-        _store = StateObject(wrappedValue: InboxStore(baseURL: context.baseURL, token: context.token))
+        _store = StateObject(
+            wrappedValue: store ?? InboxStore(baseURL: context.baseURL, token: context.token)
+        )
     }
 
     var body: some View {
         NavigationStack {
-            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
                 await store.load(title: title, summary: summary)
             }) {
                 InboxThreadListScreen(
@@ -1259,7 +1343,11 @@ struct InboxLiveScreen: View {
                 }
             }
         }
-        .task { if store.snapshot == nil { await store.load(title: title, summary: summary) } }
+        .task {
+            if store.snapshot == nil, !store.isLoading {
+                await store.load(title: title, summary: summary)
+            }
+        }
     }
 }
 
@@ -1368,6 +1456,7 @@ struct ClientBookingsLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: ClientBookingsStore
+    @StateObject private var plansStore: ClientPlansStore
     @State private var selectedDate = Date()
     @State private var selectedCreditCatalog: NativeCreditOfferCatalog?
     @State private var pendingCatalogOffer: NativeBookingOffer?
@@ -1377,6 +1466,9 @@ struct ClientBookingsLiveScreen: View {
     @State private var selectedSeatQuantity = 1
     @State private var pendingSeatBookingCard: NativeBookingCard?
     @State private var selectedBookingCard: NativeBookingCard?
+    @State private var pendingBookingConfirmationCard: NativeBookingCard?
+    @State private var queuedBookingConfirmationCard: NativeBookingCard?
+    @State private var bookingConfirmationCard: NativeBookingCard?
     @State private var paymentSheetPayload: MobileBookingPaymentSheet?
     @State private var checkoutPreparing = false
 #if os(iOS)
@@ -1385,23 +1477,42 @@ struct ClientBookingsLiveScreen: View {
     @State private var providerCheckoutCreditOfferID: String?
 #endif
 
-    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+    init(
+        context: NativeAuthenticatedContext,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        store: ClientBookingsStore? = nil,
+        plansStore: ClientPlansStore? = nil
+    ) {
         self.context = context
         self.theme = theme
         self.typography = typography
-        _store = StateObject(wrappedValue: ClientBookingsStore(baseURL: context.baseURL, token: context.token))
+        _store = StateObject(
+            wrappedValue: store ?? ClientBookingsStore(baseURL: context.baseURL, token: context.token)
+        )
+        _plansStore = StateObject(
+            wrappedValue: plansStore ?? ClientPlansStore(baseURL: context.baseURL, token: context.token)
+        )
     }
 
     var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+        NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
             await store.load(availableDate: selectedDate)
         }) {
             VStack(spacing: 0) {
                 ClientBookingsRootScreen(
-                    snapshot: store.snapshot ?? NativePreviewDataFactory.clientBookings(),
+                    snapshot: store.snapshot ?? ClientBookingsSnapshot(
+                        creditSummary: "",
+                        upcoming: [],
+                        bookNext: []
+                    ),
+                    plansSnapshot: plansStore.snapshot,
                     theme: theme,
                     typography: typography,
                     mutatingCardId: store.mutatingCardId,
+                    mutatingPlanId: plansStore.mutatingPlanId,
+                    plansLoading: plansStore.isLoading,
+                    plansErrorMessage: plansStore.errorMessage,
                     selectedDate: selectedDate,
                     onSelectDate: { date in
                         selectedDate = date
@@ -1431,6 +1542,13 @@ struct ClientBookingsLiveScreen: View {
                         case .none:
                             break
                         }
+                    },
+                    onPlanAction: { plan in
+                        guard plan.actionKind == .cancel else { return }
+                        Task { _ = await plansStore.cancel(planId: plan.id) }
+                    },
+                    onReloadPlans: {
+                        Task { await plansStore.load() }
                     }
                 )
             }
@@ -1523,7 +1641,9 @@ struct ClientBookingsLiveScreen: View {
                 }
             }
         }
-        .nativeFullScreenCover(item: $selectedBookingCard) { card in
+        .nativeFullScreenCover(item: $selectedBookingCard, onDismiss: {
+            revealQueuedBookingConfirmation()
+        }) { card in
             NativeBookingOptionsSheet(card: card, theme: theme, quantity: selectedSeatQuantity) { option, autoRenew, savePaymentMethod, recurringConsentAccepted in
                 Task {
                     await startBooking(
@@ -1540,6 +1660,7 @@ struct ClientBookingsLiveScreen: View {
         .fullScreenCover(item: $secureCheckoutSheet, onDismiss: {
             if let offerID = providerCheckoutCreditOfferID {
                 providerCheckoutCreditOfferID = nil
+                pendingBookingConfirmationCard = nil
                 Task {
                     _ = await store.confirmCreditProviderCheckout(
                         offerID: offerID,
@@ -1550,14 +1671,30 @@ struct ClientBookingsLiveScreen: View {
             } else if let classSessionID = providerCheckoutClassSessionID {
                 providerCheckoutClassSessionID = nil
                 Task {
-                    _ = await store.confirmProviderCheckout(
+                    let succeeded = await store.confirmProviderCheckout(
                         classSessionId: classSessionID,
                         availableDate: selectedDate
                     )
+                    if succeeded, let card = pendingBookingConfirmationCard {
+                        finishBookingConfirmation(for: card)
+                    } else {
+                        pendingBookingConfirmationCard = nil
+                    }
                 }
             } else {
                 store.clearPendingWebCheckout()
-                Task { await store.load(availableDate: selectedDate) }
+                Task {
+                    let card = pendingBookingConfirmationCard
+                    await store.load(availableDate: selectedDate)
+                    if
+                        let card,
+                        store.snapshot?.upcoming.contains(where: { $0.sessionId == card.id }) == true
+                    {
+                        finishBookingConfirmation(for: card)
+                    } else {
+                        pendingBookingConfirmationCard = nil
+                    }
+                }
             }
         }) { presentation in
             NativeSecureCheckoutContainer(
@@ -1571,6 +1708,7 @@ struct ClientBookingsLiveScreen: View {
 #if os(iOS) && canImport(StripePaymentSheet)
         .fullScreenCover(item: $paymentSheetPayload, onDismiss: {
             store.clearPendingPaymentSheet()
+            revealQueuedBookingConfirmation()
             Task { await store.load(availableDate: selectedDate) }
         }) { payload in
             NativeStripePaymentSheetView(
@@ -1580,6 +1718,7 @@ struct ClientBookingsLiveScreen: View {
                 Task { @MainActor in
                     switch result {
                     case .completed:
+                        var bookingSucceeded = false
                         if store.pendingCreditPurchaseOfferID != nil {
                             _ = await store.confirmCreditPaymentSheet(
                                 studioSubdomain: context.studioSubdomain,
@@ -1589,7 +1728,7 @@ struct ClientBookingsLiveScreen: View {
                             )
                         } else if payload.checkoutId != nil {
                             if let classSessionID = store.pendingPaymentSheetClassSessionID {
-                                _ = await store.confirmProviderCheckout(
+                                bookingSucceeded = await store.confirmProviderCheckout(
                                     classSessionId: classSessionID,
                                     availableDate: selectedDate
                                 )
@@ -1599,16 +1738,23 @@ struct ClientBookingsLiveScreen: View {
                                 )
                             }
                         } else {
-                            _ = await store.confirmPaymentSheet(
+                            bookingSucceeded = await store.confirmPaymentSheet(
                                 paymentIntentId: payload.paymentIntentId,
                                 paymentId: payload.paymentId,
                                 availableDate: selectedDate
                             )
                         }
+                        if bookingSucceeded, let card = pendingBookingConfirmationCard {
+                            finishBookingConfirmation(for: card, deferUntilCoverDismisses: true)
+                        } else if store.pendingCreditPurchaseOfferID == nil {
+                            pendingBookingConfirmationCard = nil
+                        }
                     case .canceled:
                         store.clearPendingPaymentSheet()
+                        pendingBookingConfirmationCard = nil
                     case .failed(let error):
                         store.clearPendingPaymentSheet()
+                        pendingBookingConfirmationCard = nil
                         store.setPaymentError(error.localizedDescription)
                     }
                     paymentSheetPayload = nil
@@ -1617,7 +1763,22 @@ struct ClientBookingsLiveScreen: View {
             .ignoresSafeArea()
         }
 #endif
-        .task { await store.load(availableDate: selectedDate, forceRefresh: true) }
+        .sheet(item: $bookingConfirmationCard) { card in
+            NativeBookingConfirmationSheet(card: card, theme: theme)
+        }
+        .task {
+            if store.snapshot == nil {
+                if !store.isLoading { await store.load(availableDate: selectedDate) }
+            } else {
+                // Reopening the tab re-reads the studio booking settings and availability.
+                await store.load(availableDate: selectedDate, forceRefresh: true)
+            }
+        }
+        .task {
+            if plansStore.snapshot == nil, !plansStore.isLoading {
+                await plansStore.load()
+            }
+        }
         .refreshable { await store.load(availableDate: selectedDate, forceRefresh: true) }
         .onChange(of: bookingScenePhase) { _, phase in
             if phase == .active { Task { await store.load(availableDate: selectedDate, forceRefresh: true) } }
@@ -1689,7 +1850,8 @@ struct ClientBookingsLiveScreen: View {
     ) async {
         checkoutPreparing = true
         defer { checkoutPreparing = false }
-        _ = await store.book(
+        pendingBookingConfirmationCard = card
+        let succeeded = await store.book(
             classSessionId: card.id,
             useCredit: canUseCredits(card, quantity: selectedSeatQuantity),
             futureMembershipPlanId: card.futureMembershipPlanId,
@@ -1701,6 +1863,9 @@ struct ClientBookingsLiveScreen: View {
             quantity: selectedSeatQuantity,
             availableDate: selectedDate
         )
+        if succeeded {
+            finishBookingConfirmation(for: card)
+        }
         if let pendingPaymentSheet = store.pendingPaymentSheet {
             paymentSheetPayload = pendingPaymentSheet
         }
@@ -1723,6 +1888,46 @@ struct ClientBookingsLiveScreen: View {
             )
         }
 #endif
+        if
+            !succeeded,
+            store.pendingPaymentSheet == nil,
+            store.pendingProviderCheckout == nil,
+            store.pendingWebCheckoutURL == nil
+        {
+            pendingBookingConfirmationCard = nil
+        }
+    }
+
+    @MainActor
+    private func finishBookingConfirmation(
+        for card: NativeBookingCard,
+        deferUntilCoverDismisses: Bool = false
+    ) {
+        pendingBookingConfirmationCard = nil
+        var hasActiveCover = selectedBookingCard != nil || paymentSheetPayload != nil
+#if os(iOS)
+        hasActiveCover = hasActiveCover || secureCheckoutSheet != nil
+#endif
+        if deferUntilCoverDismisses || hasActiveCover {
+            queuedBookingConfirmationCard = card
+        } else {
+            presentBookingConfirmation(card)
+        }
+    }
+
+    @MainActor
+    private func revealQueuedBookingConfirmation() {
+        guard let card = queuedBookingConfirmationCard else { return }
+        queuedBookingConfirmationCard = nil
+        presentBookingConfirmation(card)
+    }
+
+    @MainActor
+    private func presentBookingConfirmation(_ card: NativeBookingCard) {
+        bookingConfirmationCard = card
+#if os(iOS)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+#endif
     }
 }
 
@@ -1732,19 +1937,30 @@ struct ClientPlansLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: ClientPlansStore
 
-    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+    init(
+        context: NativeAuthenticatedContext,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        store: ClientPlansStore? = nil
+    ) {
         self.context = context
         self.theme = theme
         self.typography = typography
-        _store = StateObject(wrappedValue: ClientPlansStore(baseURL: context.baseURL, token: context.token))
+        _store = StateObject(
+            wrappedValue: store ?? ClientPlansStore(baseURL: context.baseURL, token: context.token)
+        )
     }
 
     var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+        NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
             await store.load()
         }) {
             PlansRootScreen(
-                snapshot: store.snapshot ?? NativePreviewDataFactory.clientPlans(),
+                snapshot: store.snapshot ?? PlansSnapshot(
+                    creditSummary: "",
+                    statusSummary: "",
+                    plans: []
+                ),
                 theme: theme,
                 typography: typography,
                 mutatingPlanId: store.mutatingPlanId,
@@ -1756,7 +1972,11 @@ struct ClientPlansLiveScreen: View {
                 }
             )
         }
-        .task { if store.snapshot == nil { await store.load() } }
+        .task {
+            if store.snapshot == nil, !store.isLoading {
+                await store.load()
+            }
+        }
     }
 }
 
@@ -1767,20 +1987,32 @@ struct ClientVaultLiveScreen: View {
     @StateObject private var store: ClientVaultStore
     @State private var selectedCourse: NativeLibraryCard?
 
-    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+    init(
+        context: NativeAuthenticatedContext,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        store: ClientVaultStore? = nil
+    ) {
         self.context = context
         self.theme = theme
         self.typography = typography
-        _store = StateObject(wrappedValue: ClientVaultStore(baseURL: context.baseURL, token: context.token))
+        _store = StateObject(
+            wrappedValue: store ?? ClientVaultStore(baseURL: context.baseURL, token: context.token)
+        )
     }
 
     var body: some View {
         NavigationStack {
-            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
                 await store.load()
             }) {
                 VaultRootScreen(
-                    snapshot: store.snapshot ?? NativePreviewDataFactory.clientVault(),
+                    snapshot: store.snapshot ?? VaultSnapshot(
+                        continueTitle: "",
+                        continueSubtitle: "",
+                        featured: [],
+                        library: []
+                    ),
                     theme: theme,
                     typography: typography,
                     onOpenCourse: { selectedCourse = $0 }
@@ -1795,7 +2027,11 @@ struct ClientVaultLiveScreen: View {
                 }
             }
         }
-        .task { if store.snapshot == nil { await store.load() } }
+        .task {
+            if store.snapshot == nil, !store.isLoading {
+                await store.load()
+            }
+        }
     }
 }
 
@@ -2827,6 +3063,9 @@ struct LiveProfileScreen: View {
     let typography: StudioTypography
     let onSignOut: (() -> Void)?
     @State private var clientSheet: ClientProfileSheet?
+    @State private var showingDeleteConfirmation = false
+    @State private var isDeletingAccount = false
+    @State private var deletionErrorMessage: String?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -2878,6 +3117,42 @@ struct LiveProfileScreen: View {
                     .padding(.horizontal, 20)
                 }
 
+                if role == .client, context != nil {
+                    NativeSection(title: "Account deletion", theme: theme) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Permanently remove your sign-in and personal profile. Active renewals will be stopped. Booking, payment, refund, tax, fraud-prevention, and signed waiver records may be retained where legally required.")
+                                .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                            Button {
+                                showingDeleteConfirmation = true
+                            } label: {
+                                HStack(spacing: 10) {
+                                    if isDeletingAccount {
+                                        ProgressView()
+                                            .tint(.red)
+                                    }
+                                    Text(isDeletingAccount ? "Deleting account…" : "Delete account")
+                                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                                }
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 15)
+                                .background(Color.red.opacity(0.08))
+                                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                        .stroke(Color.red.opacity(0.28), lineWidth: 1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isDeletingAccount)
+                            .accessibilityIdentifier("profile.delete-account")
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+
                 if let onSignOut {
                     Button(action: onSignOut) {
                         Text("Sign out")
@@ -2906,6 +3181,46 @@ struct LiveProfileScreen: View {
                     )
                 }
             }
+        }
+        .alert("Delete account permanently?", isPresented: $showingDeleteConfirmation) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete account", role: .destructive) {
+                Task { await deleteAccount() }
+            }
+        } message: {
+            Text("This cannot be undone. Your sign-in and personal profile will be removed immediately, and active renewals will be stopped.")
+        }
+        .alert(
+            "Account deletion could not be completed",
+            isPresented: Binding(
+                get: { deletionErrorMessage != nil },
+                set: { if !$0 { deletionErrorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { deletionErrorMessage = nil }
+        } message: {
+            Text(deletionErrorMessage ?? "Please try again.")
+        }
+    }
+
+    @MainActor
+    private func deleteAccount() async {
+        guard let context, !isDeletingAccount else { return }
+        isDeletingAccount = true
+        defer { isDeletingAccount = false }
+
+        do {
+            let result = try await NativeFeatureClient().deleteAccount(
+                baseURL: context.baseURL,
+                bearerToken: context.token
+            )
+            guard result.success else {
+                throw NativeBootstrapClientError.message("Account deletion was not confirmed. Please try again.")
+            }
+            onSignOut?()
+        } catch {
+            deletionErrorMessage =
+                (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 
@@ -2984,18 +3299,15 @@ struct LiveProfileScreen: View {
 
     private var webSectionItems: [ProfileLinkItem]? {
         guard let appLinks else { return nil }
-        let accountDeletionUrl = appLinks.accountDeletionUrl ?? "\(appLinks.accountUrl)?source=mobile&intent=deletion-request"
         switch role {
         case .client:
             return [
                 .init(id: "web-account", label: "Account", value: "Open your account on web", url: appLinks.accountUrl),
-                .init(id: "web-account-deletion", label: "Account deletion request", value: "Open account settings", url: accountDeletionUrl),
             ]
         case .owner, .teacher:
             return [
                 .init(id: "web-booking", label: "Booking flow", value: "Open the public booking flow", url: appLinks.bookingUrl),
                 .init(id: "web-account", label: "Client account", value: "Open the account experience", url: appLinks.accountUrl),
-                .init(id: "web-account-deletion", label: "Account deletion request", value: "Open account settings", url: accountDeletionUrl),
             ]
         }
     }
@@ -3341,6 +3653,68 @@ private struct NativeLoadableContainer<Content: View>: View {
     }
 }
 
+private struct NativeStableLoadableContainer<Content: View>: View {
+    let hasLoadedContent: Bool
+    let isLoading: Bool
+    let errorMessage: String?
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let retry: () async -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Group {
+            if hasLoadedContent {
+                NativeLoadableContainer(
+                    isLoading: false,
+                    errorMessage: errorMessage,
+                    theme: theme,
+                    typography: typography,
+                    retry: retry
+                ) {
+                    content
+                }
+            } else if let errorMessage, !errorMessage.isEmpty, !isLoading {
+                VStack(spacing: 14) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                    Text("We couldn't load this screen")
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+                    Text("Check your connection and try again.")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        .multilineTextAlignment(.center)
+
+                    Button("Try again") {
+                        Task { await retry() }
+                    }
+                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(studioHex: theme.primaryColorHex))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(28)
+            } else {
+                VStack(spacing: 14) {
+                    ProgressView()
+                        .tint(Color(studioHex: theme.primaryColorHex))
+                        .controlSize(.large)
+                    Text("Loading your information…")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(28)
+            }
+        }
+        .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+    }
+}
+
 private struct InboxThreadListScreen: View {
     let snapshot: InboxSnapshot
     let theme: StudioTheme
@@ -3408,11 +3782,73 @@ private struct NativeThreadMessageBubble: View {
     }
 }
 
+public struct NativeCalendarPickerPreviewScreen: View {
+    public let theme: StudioTheme
+    @State private var selection = Date()
+
+    public init(theme: StudioTheme) {
+        self.theme = theme
+    }
+
+    public var body: some View {
+        NativeCalendarPickerContent(
+            selection: $selection,
+            theme: theme,
+            onCancel: {},
+            onConfirm: {}
+        )
+    }
+}
+
+private struct NativeCalendarPickerContent: View {
+    @Binding var selection: Date
+    let theme: StudioTheme
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Jump straight to the date you want.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                DatePicker(
+                    "Class date",
+                    selection: $selection,
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.graphical)
+                .tint(Color(studioHex: theme.primaryColorHex))
+                .labelsHidden()
+
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+            .navigationTitle("Choose a date")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onCancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Show classes", action: onConfirm)
+                }
+            }
+        }
+    }
+}
+
 struct NativeDayNavigator: View {
     @Binding var selectedDate: Date
     let theme: StudioTheme
     let typography: StudioTypography
     let onSelectDate: (Date) async -> Void
+    @State private var showingCalendar = false
+    @State private var calendarSelection = Date()
 
     private var calendar: Calendar { .current }
 
@@ -3456,14 +3892,25 @@ struct NativeDayNavigator: View {
 
                 Spacer()
 
-                VStack(spacing: 2) {
-                    Text(monthLabel(for: selectedDate))
-                        .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+                Button {
+                    calendarSelection = selectedDate
+                    showingCalendar = true
+                } label: {
+                    VStack(spacing: 3) {
+                        HStack(spacing: 7) {
+                            Text(monthLabel(for: selectedDate))
+                                .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+                            Image(systemName: "calendar")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
                         .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                    Text(daySummaryLabel(for: selectedDate))
-                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        Text(daySummaryLabel(for: selectedDate))
+                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    }
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Choose a date. Currently \(accessibleDateLabel(for: selectedDate))")
 
                 Spacer()
 
@@ -3532,6 +3979,30 @@ struct NativeDayNavigator: View {
         .padding(.horizontal, 20)
         .padding(.top, 20)
         .padding(.bottom, 12)
+        .sheet(isPresented: $showingCalendar) {
+            NativeCalendarPickerContent(
+                selection: $calendarSelection,
+                theme: theme,
+                onCancel: { showingCalendar = false },
+                onConfirm: {
+                    showingCalendar = false
+                    select(calendarSelection)
+                }
+            )
+        }
+        .onChange(of: selectedDate) { _, newValue in
+            if !showingCalendar {
+                calendarSelection = newValue
+            }
+        }
+#if DEBUG
+        .onAppear {
+            if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_CALENDAR"] == "1" {
+                calendarSelection = selectedDate
+                showingCalendar = true
+            }
+        }
+#endif
     }
 
     private func shift(by days: Int) {
@@ -3575,6 +4046,12 @@ struct NativeDayNavigator: View {
     private func shortMonthLabel(for date: Date) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM"
+        return formatter.string(from: date)
+    }
+
+    private func accessibleDateLabel(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .full
         return formatter.string(from: date)
     }
 
