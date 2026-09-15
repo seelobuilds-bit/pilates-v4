@@ -1693,7 +1693,7 @@ struct ClientBookingsLiveScreen: View {
             classSessionId: card.id,
             useCredit: canUseCredits(card, quantity: selectedSeatQuantity),
             futureMembershipPlanId: card.futureMembershipPlanId,
-            requireProviderCheckout: card.requireProviderCheckout || !canUseCredits(card, quantity: selectedSeatQuantity),
+            requireProviderCheckout: card.requireProviderCheckout,
             bookingOption: option,
             autoRenew: autoRenew,
             savePaymentMethod: savePaymentMethod,

@@ -723,15 +723,18 @@ export async function GET(request: NextRequest) {
           waitlist: booking ? null : waitlistsBySession.get(session.id) || null,
           bookingId: booking?.id,
           bookingStatus: booking?.status,
-          bookingOptions: mobileBookingOptions({
-            studioConfig: settings?.bookingFlowConfig,
-            classSession: session,
-            currency: bookingCurrency,
-            availableCredits: clientCredits,
-            introEligible: !previousBooking,
-            customerSavedMethodAvailable:
-              customerSavedMethodAvailableForSession(session),
-          }),
+          // Free classes book directly; they never need a payment option.
+          bookingOptions: session.classType.price > 0
+            ? mobileBookingOptions({
+                studioConfig: settings?.bookingFlowConfig,
+                classSession: session,
+                currency: bookingCurrency,
+                availableCredits: clientCredits,
+                introEligible: !previousBooking,
+                customerSavedMethodAvailable:
+                  customerSavedMethodAvailableForSession(session),
+              })
+            : [],
           ...resolveClientBookingAction({
             startTime: session.startTime,
             capacity: session.capacity,
