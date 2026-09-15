@@ -75,7 +75,7 @@ assert.equal(stats.locationBreakdown.length, 2)
 assert.equal(stats.monthlyBookings.length, 6)
 assert.equal(stats.activityTimeline.length, 3)
 assert.match(stats.activityTimeline[0].details, /Cancelled by client/)
-assert.match(stats.activityTimeline[0].details, /Refunded \(Cash refunded: GBP 30\.00, 1 class credit restored\)/)
+assert.match(stats.activityTimeline[0].details, /Credit returned and money refunded \(Cash refunded: GBP 30\.00, 1 class credit restored\)/)
 assert.match(stats.activityTimeline[0].details, /Package: Ten Class Pack/)
 assert.match(stats.activityTimeline[0].date, /^05\/03\/2026, 12:30$/)
 assert.deepEqual(

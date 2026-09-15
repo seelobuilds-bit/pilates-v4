@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import type { BookingCancellationRefundStatus } from "@/lib/booking-cancellation-summary"
 import { 
   ArrowLeft, 
   Calendar, 
@@ -123,7 +124,7 @@ interface ClassSession {
       email: string
     }
     refund: {
-      status: "REFUNDED" | "PENDING" | "NOT_REFUNDED"
+      status: BookingCancellationRefundStatus
       label: string
       details: string[]
       refundedAt?: string | null
@@ -1895,11 +1896,13 @@ export default function ClassSessionDetailPage({
                           <Badge
                             variant="outline"
                             className={
-                              booking.refund.status === "REFUNDED"
+                              booking.refund.status === "CASH_REFUNDED" || booking.refund.status === "CREDIT_AND_CASH"
                                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                : booking.refund.status === "PENDING"
-                                  ? "border-amber-200 bg-amber-50 text-amber-700"
-                                  : "border-red-200 bg-white text-red-700"
+                                : booking.refund.status === "CREDIT_RESTORED"
+                                  ? "border-blue-200 bg-blue-50 text-blue-700"
+                                  : booking.refund.status === "PENDING"
+                                    ? "border-amber-200 bg-amber-50 text-amber-700"
+                                    : "border-red-200 bg-white text-red-700"
                             }
                           >
                             {booking.refund.label}
