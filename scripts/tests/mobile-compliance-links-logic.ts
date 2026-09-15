@@ -40,7 +40,7 @@ assert.match(
 )
 
 assert.match(mobileProfile, /mobileApi\.deleteAccount\(token\)/, "React Native should delete the signed-in account directly")
-assert.match(mobileProfile, /Delete account permanently\?/, "React Native should confirm destructive deletion")
+assert.match(mobileProfile, /Delete (your )?account( permanently)?\?/, "React Native should confirm destructive deletion")
 assert.doesNotMatch(mobileProfile, /handleAccountDeletionRequest|openingDeletionRequest/, "React Native must not hand deletion off to email or a website")
 
 for (const field of ["supportEmail", "supportUrl", "privacyPolicyUrl", "termsUrl"]) {

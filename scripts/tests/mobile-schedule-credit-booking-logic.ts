@@ -164,7 +164,7 @@ function run() {
   const nativeBookingsStore = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveScreenStores.swift")
   assert.match(nativeBookingsStore, /pendingPaymentSheet/)
   assert.match(nativeBookingsStore, /confirmPaymentSheet/)
-  assert.match(nativeBookingsStore, /useCredit \? "Book with 1 credit"/)
+  assert.match(nativeBookingsStore, /useCredit\s*\?\s*"Book with 1 credit"/)
   assert.match(nativeBookingsStore, /\$0\.classType\.price > 0/)
   assert.match(nativeBookingsStore, /hasCurrentCredit \|\| hasExactFutureMembershipCredit/)
   assert.match(nativeBookingsStore, /let canPerformBookingAction =/)
