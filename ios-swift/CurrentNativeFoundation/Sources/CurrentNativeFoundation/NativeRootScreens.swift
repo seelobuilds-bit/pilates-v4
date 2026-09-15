@@ -127,16 +127,45 @@ private enum ClientBookingView: String, CaseIterable {
     }
 }
 
+private enum ClientBookingsSection: String, CaseIterable {
+    case bookClass
+    case myClasses
+    case memberships
+
+    var label: String {
+        switch self {
+        case .bookClass: "Book a class"
+        case .myClasses: "My Classes"
+        case .memberships: "My memberships"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .bookClass: "calendar.badge.plus"
+        case .myClasses: "checkmark.circle"
+        case .memberships: "creditcard"
+        }
+    }
+}
+
 struct ClientBookingsRootScreen: View {
     let snapshot: ClientBookingsSnapshot
+    let plansSnapshot: PlansSnapshot?
     let theme: StudioTheme
     let typography: StudioTypography
     let mutatingCardId: String?
+    let mutatingPlanId: String?
+    let plansLoading: Bool
+    let plansErrorMessage: String?
     let selectedDate: Date
     let onSelectDate: ((Date) async -> Void)?
     let onBrowseOffers: (([NativeBookingOffer]) -> Void)?
     let onBookingAction: ((NativeBookingCard) -> Void)?
+    let onPlanAction: ((NativeBookingCard) -> Void)?
+    let onReloadPlans: (() -> Void)?
 
+    @State private var navigationPath: [ClientBookingsSection] = []
     @State private var selectedBookingView: ClientBookingView?
     private var bookingView: ClientBookingView {
         if snapshot.bookingSettings?.publicViewToggleEnabled == false {
@@ -157,6 +186,12 @@ struct ClientBookingsRootScreen: View {
         return snapshot.creditBalances.first(where: { $0.locationId == effectiveLocationID })
     }
 
+    private var locationFilterLabel: String {
+        guard let selectedLocationID else { return "All locations" }
+        return snapshot.creditBalances.first(where: { $0.locationId == selectedLocationID })?.locationName
+            ?? "All locations"
+    }
+
     private var requiresFlowLocationChoice: Bool {
         bookingView == .flow &&
         selectedLocationID == nil &&
@@ -173,102 +208,65 @@ struct ClientBookingsRootScreen: View {
         return snapshot.availableOffers.filter { $0.locationId == effectiveLocationID }
     }
 
+    private func heroTitle(for section: ClientBookingsSection) -> String {
+        switch section {
+        case .bookClass:
+            return "\(snapshot.totalCredits) credit\(snapshot.totalCredits == 1 ? "" : "s") available"
+        case .myClasses:
+            guard !snapshot.upcoming.isEmpty else { return "No upcoming classes" }
+            return "\(snapshot.upcoming.count) upcoming class\(snapshot.upcoming.count == 1 ? "" : "es")"
+        case .memberships:
+            return plansSnapshot?.creditSummary
+                ?? "\(snapshot.totalCredits) credit\(snapshot.totalCredits == 1 ? "" : "s") available"
+        }
+    }
+
+    private func heroSummary(for section: ClientBookingsSection) -> String {
+        switch section {
+        case .bookClass:
+            return snapshot.creditSummary
+        case .myClasses:
+            return snapshot.upcoming.isEmpty
+                ? "Classes you book will appear here."
+                : "View and manage the classes you have booked."
+        case .memberships:
+            return plansSnapshot?.statusSummary
+                ?? (plansLoading ? "Loading your memberships…" : "Manage your active memberships and renewals.")
+        }
+    }
+
+    private func heroDetail(for section: ClientBookingsSection) -> String? {
+        switch section {
+        case .bookClass:
+            return "Choose a location, then book with a credit or select another option."
+        case .myClasses:
+            return "Cancel a booking here if your studio's cancellation policy allows it."
+        case .memberships:
+            return nil
+        }
+    }
+
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 20) {
-                NativeHeroCard(
-                    eyebrow: "Bookings",
-                    title: "\(snapshot.totalCredits) credit\(snapshot.totalCredits == 1 ? "" : "s") available",
-                    summary: snapshot.creditSummary,
-                    theme: theme,
-                    typography: typography,
-                    trailingDetail: "Choose a location, then book with a credit or select another option."
-                )
-
-                if snapshot.bookingSettings?.publicViewToggleEnabled != false {
-                Picker("Booking view", selection: Binding(get: { bookingView }, set: { selectedBookingView = $0 })) {
-                    ForEach(ClientBookingView.allCases, id: \.self) { view in
-                        Text(view.label).tag(view)
-                    }
-                }
-                .pickerStyle(.segmented)
-                }
-
-                if requiresFlowLocationChoice {
-                    NativeSection(title: "Choose a location", theme: theme) {
-                        VStack(spacing: 10) {
-                            ForEach(snapshot.creditBalances) { balance in
-                                Button {
-                                    selectedLocationID = balance.locationId
-                                } label: {
-                                    locationBalanceRow(balance, showsChevron: true)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                } else {
-                    locationControls
-
-                    if snapshot.bookingSettings?.buyCreditsOnlyEnabled != false && !visibleOffers.isEmpty {
-                        purchaseOptions
-                    }
-
-                    NativeDayNavigator(
-                        selectedDate: .constant(selectedDate),
+        NavigationStack(path: $navigationPath) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    NativeHeroCard(
+                        eyebrow: "Bookings",
+                        title: "\(snapshot.totalCredits) credit\(snapshot.totalCredits == 1 ? "" : "s") available",
+                        summary: snapshot.creditSummary,
                         theme: theme,
                         typography: typography,
-                        onSelectDate: { date in
-                            await onSelectDate?(date)
-                        }
+                        trailingDetail: nil
                     )
 
-                    NativeSection(
-                        title: selectedBalance.map { "Classes at \($0.locationName)" } ?? "Book a class",
-                        theme: theme
-                    ) {
-                        if visibleBookings.isEmpty {
-                            Text("No classes match this location and date. Try another date or location.")
-                                .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(16)
-                                .background(Color(studioHex: theme.surfaceColorHex))
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        } else {
-                            VStack(spacing: 12) {
-                                ForEach(visibleBookings) { booking in
-                                    NativeBookingCardView(
-                                        card: booking,
-                                        theme: theme,
-                                        isBusy: mutatingCardId == booking.id,
-                                        onAction: onBookingAction == nil ? nil : { onBookingAction?(booking) }
-                                    )
-                                    .environment(\.nativeTypography, typography)
-                                }
-                            }
-                        }
-                    }
-
-                    if !snapshot.upcoming.isEmpty {
-                        NativeSection(title: "Your upcoming bookings", theme: theme) {
-                            VStack(spacing: 12) {
-                                ForEach(snapshot.upcoming) { booking in
-                                    NativeBookingCardView(
-                                        card: booking,
-                                        theme: theme,
-                                        isBusy: mutatingCardId == booking.id,
-                                        onAction: onBookingAction == nil ? nil : { onBookingAction?(booking) }
-                                    )
-                                    .environment(\.nativeTypography, typography)
-                                }
-                            }
-                        }
-                    }
+                    bookingMenu
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 28)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 28)
+            .navigationDestination(for: ClientBookingsSection.self) { section in
+                destination(for: section)
+            }
         }
         .onChange(of: snapshot.bookingSettings) { _, _ in selectedBookingView = nil }
 #if DEBUG
@@ -282,8 +280,220 @@ struct ClientBookingsRootScreen: View {
             {
                 selectedLocationID = locationID
             }
+            if let requestedSection = environment["CURRENT_SCREENSHOT_BOOKINGS_SECTION"],
+               let section = ClientBookingsSection(rawValue: requestedSection)
+            {
+                navigationPath = [section]
+            }
         }
 #endif
+    }
+
+    private var bookingMenu: some View {
+        VStack(spacing: 12) {
+            ForEach(ClientBookingsSection.allCases, id: \.self) { section in
+                NavigationLink(value: section) {
+                    HStack(spacing: 14) {
+                        Image(systemName: section.systemImage)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                            .frame(width: 42, height: 42)
+                            .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                        Text(section.label)
+                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+                        Spacer(minLength: 12)
+
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .background(Color(studioHex: theme.surfaceColorHex))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(Color(studioHex: theme.textPrimaryHex).opacity(0.08), lineWidth: 1)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(section.label)
+            }
+        }
+    }
+
+    private func destination(for section: ClientBookingsSection) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: section.label,
+                    title: heroTitle(for: section),
+                    summary: heroSummary(for: section),
+                    theme: theme,
+                    typography: typography,
+                    trailingDetail: heroDetail(for: section)
+                )
+
+                switch section {
+                case .bookClass:
+                    bookClassContent
+                case .myClasses:
+                    myClassesContent
+                case .memberships:
+                    membershipsContent
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+        }
+        .navigationTitle(section.label)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
+    }
+
+    @ViewBuilder
+    private var bookClassContent: some View {
+        if snapshot.bookingSettings?.publicViewToggleEnabled != false {
+            Picker("Booking view", selection: Binding(get: { bookingView }, set: { selectedBookingView = $0 })) {
+                ForEach(ClientBookingView.allCases, id: \.self) { view in
+                    Text(view.label).tag(view)
+                }
+            }
+            .pickerStyle(.segmented)
+        }
+
+        if requiresFlowLocationChoice {
+            NativeSection(title: "Choose a location", theme: theme) {
+                VStack(spacing: 10) {
+                    ForEach(snapshot.creditBalances) { balance in
+                        Button {
+                            selectedLocationID = balance.locationId
+                        } label: {
+                            locationBalanceRow(balance, showsChevron: true)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        } else {
+            locationControls
+
+            if !visibleOffers.isEmpty {
+                purchaseOptions
+            }
+
+            NativeDayNavigator(
+                selectedDate: .constant(selectedDate),
+                theme: theme,
+                typography: typography,
+                onSelectDate: { date in
+                    await onSelectDate?(date)
+                }
+            )
+
+            NativeSection(
+                title: selectedBalance.map { "Classes at \($0.locationName)" } ?? "Book a class",
+                theme: theme
+            ) {
+                if visibleBookings.isEmpty {
+                    emptyCard("No classes match this location and date. Try another date or location.")
+                } else {
+                    VStack(spacing: 12) {
+                        ForEach(visibleBookings) { booking in
+                            bookingCard(booking)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var myClassesContent: some View {
+        NativeSection(title: "My Classes", theme: theme) {
+            if snapshot.upcoming.isEmpty {
+                emptyCard("You have no upcoming classes. Choose Book a class to find your next session.")
+            } else {
+                VStack(spacing: 12) {
+                    ForEach(snapshot.upcoming) { booking in
+                        bookingCard(booking)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var membershipsContent: some View {
+        NativeSection(title: "My memberships", theme: theme) {
+            if plansLoading, plansSnapshot == nil {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Loading your memberships…")
+                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Color(studioHex: theme.surfaceColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else if let plansErrorMessage, plansSnapshot == nil {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(plansErrorMessage)
+                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    if let onReloadPlans {
+                        Button("Try again", action: onReloadPlans)
+                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Color(studioHex: theme.surfaceColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else if let plansSnapshot, plansSnapshot.plans.isEmpty {
+                emptyCard("You have no active memberships yet. Memberships selected while booking will appear here.")
+            } else if let plansSnapshot {
+                VStack(spacing: 12) {
+                    ForEach(plansSnapshot.plans) { plan in
+                        NativeBookingCardView(
+                            card: plan,
+                            theme: theme,
+                            isBusy: mutatingPlanId == plan.id,
+                            onAction: onPlanAction == nil ? nil : { onPlanAction?(plan) }
+                        )
+                        .environment(\.nativeTypography, typography)
+                    }
+                }
+            } else {
+                emptyCard("Membership details are unavailable right now.")
+            }
+        }
+    }
+
+    private func bookingCard(_ booking: NativeBookingCard) -> some View {
+        NativeBookingCardView(
+            card: booking,
+            theme: theme,
+            isBusy: mutatingCardId == booking.id,
+            onAction: onBookingAction == nil ? nil : { onBookingAction?(booking) }
+        )
+        .environment(\.nativeTypography, typography)
+    }
+
+    private func emptyCard(_ message: String) -> some View {
+        Text(message)
+            .font(NativeTypographyResolver.font(for: .body, typography: typography))
+            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color(studioHex: theme.surfaceColorHex))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder
@@ -291,21 +501,50 @@ struct ClientBookingsRootScreen: View {
         if bookingView == .schedule && !snapshot.creditBalances.isEmpty {
             NativeSection(title: "Location", theme: theme) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Picker(
-                        "Show classes at",
-                        selection: Binding(
-                            get: { selectedLocationID ?? "all" },
-                            set: { value in
-                                selectedLocationID = value == "all" ? nil : value
+                    Menu {
+                        Button {
+                            selectedLocationID = nil
+                        } label: {
+                            if selectedLocationID == nil {
+                                Label("All locations", systemImage: "checkmark")
+                            } else {
+                                Text("All locations")
                             }
-                        )
-                    ) {
-                        Text("All locations").tag("all")
-                        ForEach(snapshot.creditBalances) { balance in
-                            Text(balance.locationName).tag(balance.locationId)
                         }
+                        ForEach(snapshot.creditBalances) { balance in
+                            Button {
+                                selectedLocationID = balance.locationId
+                            } label: {
+                                if selectedLocationID == balance.locationId {
+                                    Label(balance.locationName, systemImage: "checkmark")
+                                } else {
+                                    Text(balance.locationName)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "mappin.and.ellipse")
+                                .font(.system(size: 15, weight: .semibold))
+                            Text(locationFilterLabel)
+                                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        .padding(.horizontal, 14)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .background(Color(studioHex: theme.surfaceColorHex))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color(studioHex: theme.textPrimaryHex).opacity(0.12), lineWidth: 1)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .pickerStyle(.menu)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Filter classes by location")
+                    .accessibilityValue(locationFilterLabel)
 
                     if let selectedBalance {
                         locationBalanceRow(selectedBalance, showsChevron: false)
@@ -991,92 +1230,104 @@ struct NativeBookingCardView: View {
     let onAction: (() -> Void)?
     @Environment(\.nativeTypography) private var typography
 
-    var actionColor: Color {
-        switch card.tone {
-        case .active:
-            return Color(studioHex: theme.primaryColorHex)
-        case .warning:
-            return Color.orange
-        case .calm:
-            return Color(studioHex: theme.textMutedHex)
-        }
+    private var isPrimaryAction: Bool {
+        card.actionKind == .book || card.actionKind == .waitlist
+    }
+
+    private var actionColor: Color {
+        isPrimaryAction
+            ? Color(studioHex: theme.primaryColorHex)
+            : Color(studioHex: theme.textMutedHex)
+    }
+
+    private var actionForegroundColor: Color {
+        isPrimaryAction ? .white : actionColor
+    }
+
+    private var actionBackgroundColor: Color {
+        isPrimaryAction ? actionColor : actionColor.opacity(0.12)
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 14) {
                 Text(card.title)
                     .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                Text(card.scheduleLabel)
-                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-
-                HStack(spacing: 10) {
-                    Label(card.teacherName, systemImage: "person.fill")
-                    Label(card.locationName, systemImage: "mappin.and.ellipse")
-                }
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(studioHex: theme.textMutedHex))
-
-                if let availabilityLabel = card.availabilityLabel {
-                    Label(availabilityLabel, systemImage: "person.2.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                }
-
-                if let availableCredits = card.availableCredits {
-                    Label(
-                        "\(availableCredits) credit\(availableCredits == 1 ? "" : "s") at \(card.locationName)",
-                        systemImage: "ticket.fill"
-                    )
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                }
-
-                if let bookingActionDescription = card.bookingActionDescription,
-                   !bookingActionDescription.isEmpty {
-                    Text(bookingActionDescription)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                }
+                Spacer(minLength: 0)
+                actionPill
             }
 
-            Spacer(minLength: 0)
+            Text(card.scheduleLabel)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
 
-            if let onAction, card.actionKind != nil {
-                Button(action: onAction) {
-                    HStack(spacing: 6) {
-                        if isBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(actionColor)
-                        }
-                        Text(isBusy ? "Working..." : card.actionLabel)
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .foregroundStyle(actionColor)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(actionColor.opacity(0.12))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(isBusy)
-            } else {
-                Text(card.actionLabel)
+            HStack(spacing: 10) {
+                Label(card.teacherName, systemImage: "person.fill")
+                Label(card.locationName, systemImage: "mappin.and.ellipse")
+            }
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            if let availabilityLabel = card.availabilityLabel {
+                Label(availabilityLabel, systemImage: "person.2.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(actionColor)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(actionColor.opacity(0.12))
-                    .clipShape(Capsule())
+                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+            }
+
+            if let availableCredits = card.availableCredits {
+                Label(
+                    "\(availableCredits) credit\(availableCredits == 1 ? "" : "s") at \(card.locationName)",
+                    systemImage: "ticket.fill"
+                )
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+            }
+
+            if let bookingActionDescription = card.bookingActionDescription,
+               !bookingActionDescription.isEmpty {
+                Text(bookingActionDescription)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
             }
         }
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+    }
+
+    @ViewBuilder
+    private var actionPill: some View {
+        if let onAction, card.actionKind != nil {
+            Button(action: onAction) {
+                HStack(spacing: 6) {
+                    if isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(actionForegroundColor)
+                    }
+                    Text(isBusy ? "Working..." : card.actionLabel)
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(actionForegroundColor)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 40)
+                .background(actionBackgroundColor)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(isBusy)
+            .opacity(isBusy ? 0.72 : 1)
+        } else {
+            Text(card.actionLabel)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(actionColor)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(actionColor.opacity(0.12))
+                .clipShape(Capsule())
+        }
     }
 }
 

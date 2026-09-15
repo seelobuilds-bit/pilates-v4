@@ -2,12 +2,12 @@ import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
-import { resolveMobileTokenContext } from "@/lib/mobile-auth-context"
-import { fetchStudioBrandingSummary, toMobileStudioSummary } from "@/lib/studio-read-models"
+import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
+import { toMobileStudioSummary } from "@/lib/studio-read-models"
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = resolveMobileTokenContext(request.headers.get("authorization"))
+    const auth = await resolveMobileStudioAuthContext(request.headers.get("authorization"))
     if (!auth.ok) {
       if (auth.reason === "missing_token") {
         return NextResponse.json({ error: "Missing bearer token" }, { status: 401 })
@@ -22,10 +22,7 @@ export async function GET(request: NextRequest) {
     }
     const isClient = decoded.role === "CLIENT"
 
-    const studio = await fetchStudioBrandingSummary(decoded.studioId)
-    if (!studio || studio.subdomain !== decoded.studioSubdomain) {
-      return NextResponse.json({ error: "Studio not found" }, { status: 401 })
-    }
+    const studio = auth.studio
 
     const disabledResponse = await requireStudioFeatureGate(studio.id, "storeEnabled", "Store")
     if (disabledResponse) return disabledResponse

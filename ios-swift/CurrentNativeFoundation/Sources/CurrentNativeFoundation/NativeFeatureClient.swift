@@ -411,6 +411,12 @@ public struct MobileClientPlanCancelMutationResponse: Decodable, Sendable {
     public let accessUntil: String?
 }
 
+public struct MobileAccountDeletionResponse: Decodable, Sendable {
+    public let success: Bool
+    public let deletedAt: String
+    public let retainedRecords: String
+}
+
 public struct MobileInboxClient: Decodable, Sendable {
     public let id: String
     public let firstName: String
@@ -1923,6 +1929,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
     func fetchPaymentMethods(baseURL: URL, bearerToken: String) async throws -> MobilePaymentMethodsResponse
     func cancelClientPlan(baseURL: URL, bearerToken: String, planId: String) async throws -> MobileClientPlanCancelMutationResponse
+    func deleteAccount(baseURL: URL, bearerToken: String) async throws -> MobileAccountDeletionResponse
     func fetchClientVault(baseURL: URL, bearerToken: String) async throws -> MobileClientVaultResponse
     func fetchClientVaultCourseDetail(baseURL: URL, bearerToken: String, courseId: String) async throws -> MobileClientVaultCourseDetailResponse
     func completeClientVaultLesson(baseURL: URL, bearerToken: String, courseId: String, lessonId: String) async throws -> MobileVaultProgressMutationResponse
@@ -1951,6 +1958,10 @@ public protocol NativeFeatureClientProtocol: Sendable {
 }
 
 public extension NativeFeatureClientProtocol {
+    func deleteAccount(baseURL: URL, bearerToken: String) async throws -> MobileAccountDeletionResponse {
+        throw NativeBootstrapClientError.message("Account deletion is not available in this client.")
+    }
+
     func fetchPaymentMethods(baseURL: URL, bearerToken: String) async throws -> MobilePaymentMethodsResponse {
         throw NativeBootstrapClientError.message("Payment methods are not available in this client.")
     }
@@ -2251,6 +2262,14 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         try await send(
             url: baseURL.appending(path: "/api/mobile/client-plans/\(planId)/cancel"),
             method: "POST",
+            bearerToken: bearerToken
+        )
+    }
+
+    public func deleteAccount(baseURL: URL, bearerToken: String) async throws -> MobileAccountDeletionResponse {
+        try await send(
+            url: baseURL.appending(path: "/api/mobile/account"),
+            method: "DELETE",
             bearerToken: bearerToken
         )
     }

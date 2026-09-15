@@ -138,6 +138,17 @@ export const mobileApi = {
     })
   },
 
+  deleteAccount(token: string) {
+    return request<{
+      success: boolean
+      deletedAt: string
+      retainedRecords: string
+    }>("/api/mobile/account", {
+      method: "DELETE",
+      token,
+    })
+  },
+
   bootstrap(token: string) {
     return request<MobileBootstrapResponse>("/api/mobile/bootstrap", {
       method: "GET",

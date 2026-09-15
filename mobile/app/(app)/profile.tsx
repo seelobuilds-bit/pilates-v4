@@ -60,7 +60,7 @@ export default function ProfileScreen() {
     signOut,
   } = useAuth()
   const primaryColor = getStudioPrimaryColor()
-  const [openingDeletionRequest, setOpeningDeletionRequest] = useState(false)
+  const [deletingAccount, setDeletingAccount] = useState(false)
   const [openingExternalLink, setOpeningExternalLink] = useState<string | null>(null)
   const [sendingTestPush, setSendingTestPush] = useState(false)
   const [updatingPushPreference, setUpdatingPushPreference] = useState(false)
@@ -78,18 +78,6 @@ export default function ProfileScreen() {
     latestSeenAt: string | null
     notificationCategories: MobilePushCategory[]
   } | null>(null)
-
-  const subdomain = useMemo(
-    () => (bootstrap?.studio?.subdomain || user?.studio?.subdomain || mobileConfig.studioSubdomain || "").trim().toLowerCase(),
-    [bootstrap?.studio?.subdomain, user?.studio?.subdomain]
-  )
-
-  const accountDeletionUrl = useMemo(() => {
-    if (bootstrap?.links?.accountDeletionUrl) return bootstrap.links.accountDeletionUrl
-    if (!subdomain) return null
-    const base = mobileConfig.apiBaseUrl.replace(/\/$/, "")
-    return `${base}/${subdomain}/account?source=mobile&intent=deletion-request`
-  }, [bootstrap?.links?.accountDeletionUrl, subdomain])
 
   const supportLinks = useMemo(() => {
     const app = bootstrap?.brandingFoundation?.app
@@ -151,20 +139,41 @@ export default function ProfileScreen() {
     void loadClientPlans()
   }, [loadClientPlans])
 
-  const handleAccountDeletionRequest = async () => {
-    if (!accountDeletionUrl) {
-      Alert.alert("Studio missing", "Studio subdomain is required to open account deletion settings.")
+  const handleDeleteAccount = async () => {
+    if (!token || user?.role !== "CLIENT" || deletingAccount) {
       return
     }
 
-    setOpeningDeletionRequest(true)
+    setDeletingAccount(true)
     try {
-      await Linking.openURL(accountDeletionUrl)
-    } catch {
-      Alert.alert("Could not open link", "Please try again in a moment.")
+      const result = await mobileApi.deleteAccount(token)
+      if (!result.success) {
+        throw new Error("Account deletion was not confirmed. Please try again.")
+      }
+      await signOut()
+    } catch (error) {
+      Alert.alert(
+        "Account deletion could not be completed",
+        error instanceof Error ? error.message : "Please try again."
+      )
     } finally {
-      setOpeningDeletionRequest(false)
+      setDeletingAccount(false)
     }
+  }
+
+  const confirmAccountDeletion = () => {
+    Alert.alert(
+      "Delete account permanently?",
+      "This cannot be undone. Your sign-in and personal profile will be removed immediately, and active renewals will be stopped. Booking, payment, refund, tax, fraud-prevention, and signed waiver records may be retained where legally required.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete account",
+          style: "destructive",
+          onPress: () => void handleDeleteAccount(),
+        },
+      ]
+    )
   }
 
   const handleOpenExternalLink = async (id: string, url: string) => {
@@ -491,15 +500,24 @@ export default function ProfileScreen() {
           {!pushEnabled ? <Text style={styles.categoryHint}>Turn on device notifications first to change alert types.</Text> : null}
         </View>
 
-        <Pressable
-          style={[styles.secondaryButton, openingDeletionRequest && styles.secondaryButtonDisabled]}
-          onPress={() => void handleAccountDeletionRequest()}
-          disabled={openingDeletionRequest}
-        >
-          <Text style={styles.secondaryButtonText}>
-            {openingDeletionRequest ? "Opening..." : "Delete account"}
-          </Text>
-        </Pressable>
+        {user?.role === "CLIENT" ? (
+          <View style={styles.categorySection}>
+            <Text style={styles.sectionTitle}>Account deletion</Text>
+            <Text style={styles.categoryHint}>
+              Permanently remove your sign-in and personal profile. Active renewals will be stopped.
+            </Text>
+            <Pressable
+              style={[styles.secondaryButton, deletingAccount && styles.secondaryButtonDisabled]}
+              onPress={confirmAccountDeletion}
+              disabled={deletingAccount}
+              accessibilityLabel="Delete account"
+            >
+              <Text style={[styles.secondaryButtonText, { color: mobileTheme.colors.danger }]}>
+                {deletingAccount ? "Deleting account..." : "Delete account"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         <Pressable
           style={[styles.secondaryButton, sendingTestPush && styles.secondaryButtonDisabled]}

@@ -111,6 +111,7 @@ export async function POST(request: NextRequest) {
       where: {
         email,
         studioId: studio.id,
+        isActive: true,
       },
       select: {
         id: true,

@@ -3,7 +3,7 @@ import Link from "next/link"
 
 export const metadata: Metadata = {
   title: "Account and Data Deletion | The Current App",
-  description: "How to request deletion of a CURRENT account and associated personal data.",
+  description: "How to delete a CURRENT account and associated personal data.",
 }
 
 export default function DataDeletionPage() {
@@ -13,24 +13,24 @@ export default function DataDeletionPage() {
         <header className="mb-10 border-b border-stone-200 pb-8">
           <Link href="/" className="text-sm font-medium text-stone-500 transition hover:text-stone-900">The Current App</Link>
           <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Account and Data Deletion</h1>
-          <p className="mt-3 text-base leading-7 text-stone-600">Request closure of your CURRENT account and deletion of associated personal data.</p>
-          <p className="mt-2 text-sm text-stone-500">Last updated: 17 August 2026</p>
+          <p className="mt-3 text-base leading-7 text-stone-600">Permanently close your CURRENT account and delete associated personal data.</p>
+          <p className="mt-2 text-sm text-stone-500">Last updated: 3 September 2026</p>
         </header>
 
         <div className="space-y-8 text-base leading-7 text-stone-700">
           <section>
-            <h2 className="text-xl font-semibold tracking-tight text-stone-900">Request from the app</h2>
-            <p className="mt-3">Open Profile in the Reformed or Riverflow app and use its account-deletion link. After signing in on the secure studio account page, submit the deletion request for that studio account.</p>
+            <h2 className="text-xl font-semibold tracking-tight text-stone-900">Delete from the app</h2>
+            <p className="mt-3">Sign in, open Profile, choose Delete account, and confirm. The app completes the deletion directly; you do not need to email support, visit another website, create another account, or add another password.</p>
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold tracking-tight text-stone-900">Request by email</h2>
-            <p className="mt-3">Email <a className="font-medium underline underline-offset-4" href="mailto:support@thecurrent.app">support@thecurrent.app</a> from the address used for your account. Include your name and studio. Do not send a password, full card number, card security code or identity document unless our support team specifically requests a secure verification step.</p>
+            <h2 className="text-xl font-semibold tracking-tight text-stone-900">Privacy help</h2>
+            <p className="mt-3">The in-app option is the fastest way to delete an account. For a separate privacy question or data-access request, email <a className="font-medium underline underline-offset-4" href="mailto:support@thecurrent.app">support@thecurrent.app</a>. Support is not required to complete in-app account deletion.</p>
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold tracking-tight text-stone-900">What happens next</h2>
-            <p className="mt-3">We verify that the requester controls the account, identify records held by CURRENT and, where needed, coordinate with the studio that controls its own client records. We then close or anonymise the account and delete eligible personal data. We normally complete a verified request within 30 days, subject to applicable law and any permitted extension.</p>
+            <h2 className="text-xl font-semibold tracking-tight text-stone-900">What happens when you confirm</h2>
+            <p className="mt-3">Your sign-in is disabled immediately, your profile identity and contact details are removed, marketing consent is withdrawn, push devices and saved-payment authority are revoked, and active renewals are stopped. You are then signed out. The action cannot be undone.</p>
           </section>
 
           <section>
@@ -40,7 +40,7 @@ export default function DataDeletionPage() {
 
           <section>
             <h2 className="text-xl font-semibold tracking-tight text-stone-900">Before deleting</h2>
-            <p className="mt-3">Account deletion may remove access to bookings, unused credits, membership information, receipts, messages and digital content. Cancelling or deleting an account does not by itself reverse a completed payment or settle an outstanding amount. Contact the studio first if you need a refund, membership cancellation or copy of a receipt.</p>
+            <p className="mt-3">Account deletion removes access to bookings, unused credits, membership information, receipts, messages and digital content. It stops active renewals but does not reverse a completed payment or settle an outstanding amount. Download anything you need and contact the studio about any refund before deleting.</p>
           </section>
 
           <p className="border-t border-stone-200 pt-6 text-sm text-stone-500">

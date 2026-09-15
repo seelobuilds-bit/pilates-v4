@@ -48,7 +48,7 @@ const sections = [
     title: "6. Retention and deletion",
     paragraphs: [
       "We keep personal data only for as long as needed for the service and the purposes above. Retention depends on the record and may continue after account closure where necessary for legal, security, payment, tax, dispute, safety, booking or audit obligations. Backups are protected and expire through controlled rotation.",
-      "You can request account deletion through the account page linked from the app or by following our Data Deletion instructions. Deletion from CURRENT does not automatically delete records independently controlled by a studio or payment provider, so you may also need to contact them.",
+      "You can delete your account directly in the app from Profile > Delete account. Confirmation immediately disables sign-in, removes the personal profile, withdraws marketing consent, revokes saved-payment authority and stops active renewals. No email or support request is required. Some transaction, refund, tax, fraud-prevention and signed-waiver records may be retained where legally required.",
     ],
   },
   {
@@ -84,7 +84,7 @@ export default function PrivacyPolicyPage() {
           </Link>
           <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Privacy Policy</h1>
           <p className="mt-3 text-base leading-7 text-stone-600">PV SUNSOLUTIONS LIMITED, trading as The Current App</p>
-          <p className="mt-2 text-sm text-stone-500">Effective and last updated: 17 August 2026</p>
+          <p className="mt-2 text-sm text-stone-500">Effective and last updated: 3 September 2026</p>
         </header>
 
         <div className="space-y-8">

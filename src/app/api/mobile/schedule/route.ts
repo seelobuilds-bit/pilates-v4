@@ -235,7 +235,7 @@ function resolveClientBookingAction(params: {
       canBook && isPaidClass
         ? "Book with 1 credit"
         : canCheckoutOnWeb
-          ? "Choose option"
+          ? "Book class"
           : canBook
             ? "Book free"
             : null,
