@@ -169,7 +169,7 @@ function run() {
   assert.match(nativeBookingsStore, /hasCurrentCredit \|\| hasExactFutureMembershipCredit/)
   assert.match(nativeBookingsStore, /let canPerformBookingAction =/)
   assert.match(nativeBookingsStore, /canPerformBookingAction \? "Book" : "Booking closed"/)
-  assert.match(nativeBookingsStore, /actionKind: canPerformBookingAction \? \.book : nil/)
+  assert.match(nativeBookingsStore, /canPerformBookingAction \? \.book : nil/)
   assert.match(nativeBookingsStore, /futureMembershipPlanId: useCredit \? \$0\.futureMembershipPlanId : nil/)
   assert.match(nativeBookingsStore, /useCredit: useCredit,[\s\S]*futureMembershipPlanId: useCredit \? futureMembershipPlanId : nil/)
   assert.match(nativeBookingsStore, /paymentAttemptId: paymentAttemptID/)

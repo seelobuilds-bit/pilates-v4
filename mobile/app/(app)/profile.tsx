@@ -54,7 +54,7 @@ export default function ProfileScreen() {
     signOut,
   } = useAuth()
   const primaryColor = getStudioPrimaryColor()
-  const [openingDeletionRequest, setOpeningDeletionRequest] = useState(false)
+  const [deletingAccount, setDeletingAccount] = useState(false)
   const [openingExternalLink, setOpeningExternalLink] = useState<string | null>(null)
   const [sendingTestPush, setSendingTestPush] = useState(false)
   const [updatingPushPreference, setUpdatingPushPreference] = useState(false)
@@ -145,16 +145,16 @@ export default function ProfileScreen() {
     void loadClientPlans()
   }, [loadClientPlans])
 
-  const handleAccountDeletionRequest = async () => {
+  const handleAccountDeletion = async () => {
     if (user?.role === "CLIENT") {
-      if (!token || openingDeletionRequest) return
+      if (!token || deletingAccount) return
       Alert.alert("Delete your account?", "This permanently deletes your account and personal profile, stops active renewals and signs you out. Records required for legal or financial obligations may be retained. This cannot be undone.", [
         { text: "Keep account", style: "cancel" },
         { text: "Delete account", style: "destructive", onPress: () => {
-          setOpeningDeletionRequest(true)
+          setDeletingAccount(true)
           void completeAccountDeletion(() => mobileApi.deleteAccount(token), signOut)
             .catch(error => Alert.alert("Deletion could not be completed", error instanceof Error ? error.message : "Please try again."))
-            .finally(() => setOpeningDeletionRequest(false))
+            .finally(() => setDeletingAccount(false))
         } },
       ])
       return
@@ -164,13 +164,13 @@ export default function ProfileScreen() {
       return
     }
 
-    setOpeningDeletionRequest(true)
+    setDeletingAccount(true)
     try {
       await Linking.openURL(accountDeletionUrl)
     } catch {
       Alert.alert("Could not open link", "Please try again in a moment.")
     } finally {
-      setOpeningDeletionRequest(false)
+      setDeletingAccount(false)
     }
   }
 
@@ -497,12 +497,12 @@ export default function ProfileScreen() {
         </View>
 
         <Pressable
-          style={[styles.secondaryButton, openingDeletionRequest && styles.secondaryButtonDisabled]}
-          onPress={() => void handleAccountDeletionRequest()}
-          disabled={openingDeletionRequest}
+          style={[styles.secondaryButton, deletingAccount && styles.secondaryButtonDisabled]}
+          onPress={() => void handleAccountDeletion()}
+          disabled={deletingAccount}
         >
           <Text style={styles.secondaryButtonText}>
-            {openingDeletionRequest ? "Deleting..." : "Delete account"}
+            {deletingAccount ? "Deleting..." : "Delete account"}
           </Text>
         </Pressable>
 
