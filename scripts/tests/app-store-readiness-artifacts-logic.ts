@@ -197,4 +197,9 @@ for (const pagePath of [supportPagePath, privacyPolicyPagePath, termsPagePath, d
 }
 assert.match(readFileSync(privacyPolicyPagePath, "utf8"), /Stripe/)
 
+// Google Play rejects the Data safety deletion link unless the page names the listed apps and developer.
+for (const listedEntity of [/Reformed Pilates Studio/, /Riverflow/, /Pv Sunsolutions Limited/]) {
+  assert.match(readFileSync(dataDeletionPagePath, "utf8"), listedEntity)
+}
+
 console.log("Dual Swift App Store readiness artifact checks passed")
