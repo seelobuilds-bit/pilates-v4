@@ -1,6 +1,8 @@
 import twilio from "twilio"
 import { Resend } from "resend"
 import { db } from "@/lib/db"
+import { emailTextBlock, ensureBrandedEmailHtml, resolveEmailTheme } from "@/lib/email-layout"
+import { loadStudioEmailBranding } from "@/lib/studio-email-branding"
 import {
   FALLBACK_EMAIL_DOMAIN,
   formatFromAddress,
@@ -213,7 +215,14 @@ export async function sendEmail(
       replyTo = emailParams.replyTo || PLATFORM_FROM_EMAIL
     }
 
-    const htmlContent = emailParams.htmlBody || `<p>${emailParams.body.replace(/\n/g, "<br>")}</p>`
+    // Same look as every other email: a typed message or a bare fragment gets
+    // the sender's branded card; a complete HTML document is sent as written.
+    const emailBranding = await loadStudioEmailBranding(studioId)
+    const htmlContent = ensureBrandedEmailHtml(
+      emailParams.htmlBody || emailTextBlock(emailParams.body, resolveEmailTheme(emailBranding)),
+      emailBranding,
+      { title: emailParams.subject }
+    )
 
     const { data, error } = await resend.emails.send({
       from: fromAddress,

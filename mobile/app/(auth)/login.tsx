@@ -65,7 +65,7 @@ export default function LoginScreen() {
 
   async function handleLogin() {
     if (!canSubmit) return
-    const request = { firstName: firstName.trim(), lastName: lastName.trim(), phone: phone.trim(), email: email.trim(), password, marketingEmailOptIn, marketingSmsOptIn: !!phone.trim() && marketingSmsOptIn }
+    const request = { firstName: firstName.trim(), lastName: lastName.trim(), phone: phone.trim(), email: email.trim(), password, marketingEmailOptIn, marketingSmsOptIn }
     if (registration) {
       const validationError = validateRegistration(request, confirmation)
       if (validationError) { setError(validationError); return }
@@ -168,7 +168,7 @@ export default function LoginScreen() {
               {registration && <>
                 <View style={styles.fieldGroup}><Text style={[styles.fieldLabel, { color: themeColors.textMuted }]}>Confirm password</Text><TextInput accessibilityLabel="Confirm password" autoComplete="new-password" secureTextEntry value={confirmation} onChangeText={setConfirmation} editable={!submitting} placeholder="Repeat password" placeholderTextColor={themeColors.textSubtle} style={[styles.input, { color: themeColors.text, borderColor: themeColors.border }]} /></View>
                 <View style={styles.nameRow}><Text style={[styles.consentLabel, { color: themeColors.text }]}>Email me studio news and offers</Text><Switch accessibilityLabel="Email me studio news and offers" value={marketingEmailOptIn} onValueChange={setMarketingEmailOptIn} disabled={submitting} trackColor={{ true: primaryColor }} /></View>
-                <View style={styles.nameRow}><Text style={[styles.consentLabel, { color: themeColors.text }]}>Text me studio news and offers</Text><Switch accessibilityLabel="Text me studio news and offers" value={!!phone.trim() && marketingSmsOptIn} onValueChange={setMarketingSmsOptIn} disabled={submitting || !phone.trim()} trackColor={{ true: primaryColor }} /></View>
+                <View style={styles.nameRow}><Text style={[styles.consentLabel, { color: themeColors.text }]}>Text me studio news and offers</Text><Switch accessibilityLabel="Text me studio news and offers" value={marketingSmsOptIn} onValueChange={setMarketingSmsOptIn} disabled={submitting} trackColor={{ true: primaryColor }} /></View>
                 <Text style={[styles.legalText, { color: themeColors.textMuted, textAlign: "left" }]}>You can switch these off now, or unsubscribe any time.</Text>
               </>}
 

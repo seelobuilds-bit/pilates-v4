@@ -106,7 +106,8 @@ export function appendMarketingOptOut(params: {
   }
 
   const textFooter = `\n\nYou can opt out of marketing messages here: ${params.optOutUrl}`
-  const htmlFooter = `<p style="margin-top:24px;color:#6b7280;font-size:12px;line-height:1.5">You can <a href="${escapeHtml(params.optOutUrl)}">opt out of marketing messages</a> at any time.</p>`
+  // Centred under the email card, in the same quiet grey as the rest of the footer.
+  const htmlFooter = `<p style="margin:16px auto 24px;max-width:600px;padding:0 16px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#6b7280;font-size:12px;line-height:1.5">You can <a href="${escapeHtml(params.optOutUrl)}" style="color:#6b7280;text-decoration:underline;">opt out of marketing messages</a> at any time.</p>`
 
   return {
     body: `${params.body}${textFooter}`,

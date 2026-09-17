@@ -171,10 +171,14 @@ export function MarketingMessageComposer({
       builder,
       renderMode: "template",
     })
+    // The builder's starter content counts as written. Without this, a page
+    // never learnt the plain-text body until a block was edited, so its
+    // Create / Save button stayed greyed out for no visible reason.
+    if (nextBody !== body) onBodyChange(nextBody)
     if (nextHtml === htmlBody) return
     lastGeneratedHtmlRef.current = nextHtml
     onHtmlBodyChange?.(nextHtml)
-  }, [branding, builder, emailMode, htmlBody, isEmail, onHtmlBodyChange, preheader, subject])
+  }, [body, branding, builder, emailMode, htmlBody, isEmail, onBodyChange, onHtmlBodyChange, preheader, subject])
 
   const previewHtml =
     emailMode === "builder"
@@ -260,6 +264,9 @@ export function MarketingMessageComposer({
             onChange={(event) => onPreheaderChange?.(event.target.value)}
             placeholder="Inbox preview text after the subject"
           />
+          <p className="text-xs text-gray-500">
+            The grey line people see next to the subject in their inbox, before they open the email.
+          </p>
         </div>
       </div>
 

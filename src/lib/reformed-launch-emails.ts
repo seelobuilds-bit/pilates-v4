@@ -156,7 +156,11 @@ export function buildSetupUrl(args: {
   return `${baseUrl}/${args.subdomain}/reset-password?token=${args.token}&mode=setup&launch=reformed`
 }
 
-export function renderLaunchMessage(message: LaunchMessage, variables: Record<string, string>) {
+export function renderLaunchMessage(
+  message: LaunchMessage,
+  variables: Record<string, string>,
+  options: { buttonColor?: string | null } = {}
+) {
   const replace = (value: string) =>
     Object.entries(variables).reduce(
       (next, [key, replacement]) => next.replace(new RegExp(`{{${key}}}`, "g"), replacement),
@@ -172,21 +176,25 @@ export function renderLaunchMessage(message: LaunchMessage, variables: Record<st
       const trimmed = line.trim()
       if (!trimmed) return "<div style=\"height:12px;line-height:12px;\">&nbsp;</div>"
       if (setupUrl && (trimmed === setupUrl || trimmed === "[ Set My Password ]")) {
-        return renderSetupButton(setupUrl)
+        return renderSetupButton(setupUrl, options.buttonColor)
       }
       if (setupUrl && trimmed.toLowerCase().includes("[password link]")) {
         return `<p style="margin:0 0 14px;font-size:13px;line-height:1.6;color:#4b5563;">or copy this link into your browser:<br><a href="${escapeAttribute(setupUrl)}" style="color:#111827;text-decoration:underline;word-break:break-all;">${escapeHtml(setupUrl)}</a></p>`
       }
-      return `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#111827;">${escapeHtml(trimmed)}</p>`
+      return `<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#111827;">${escapeHtml(trimmed)}</p>`
     })
     .join("")
-  const html = `<div style="margin:0;background:#ffffff;padding:0;"><div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111827;max-width:640px;margin:0 auto;padding:32px 24px;">${htmlLines}</div></div>`
+  // Content only. The sender puts it inside the studio's branded card (logo,
+  // colours, footer), the same as every other email.
+  const html = `<div style="color:#111827;">${htmlLines}</div>`
 
   return { subject, text, html }
 }
 
-function renderSetupButton(setupUrl: string) {
-  return `<div style="margin:22px 0 10px;"><a href="${escapeAttribute(setupUrl)}" style="display:inline-block;background:#111111;color:#ffffff;text-decoration:none;border-radius:8px;padding:13px 22px;font-size:15px;font-weight:700;line-height:1.2;">Set My Password</a></div>`
+function renderSetupButton(setupUrl: string, buttonColor?: string | null) {
+  const color = /^#[0-9a-fA-F]{6}$/.test(buttonColor || "") ? buttonColor : null
+  const background = color ? `background:${color}` : "background:#111111"
+  return `<div style="margin:22px 0 10px;"><a href="${escapeAttribute(setupUrl)}" style="display:inline-block;${background};color:#ffffff;text-decoration:none;border-radius:999px;padding:14px 26px;font-size:15px;font-weight:700;line-height:1.2;">Set My Password</a></div>`
 }
 
 function escapeHtml(value: string) {

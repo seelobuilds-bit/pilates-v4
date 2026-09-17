@@ -3,7 +3,6 @@ import { db } from "@/lib/db"
 import { SystemEmailType } from "@prisma/client"
 import { sendSMS } from "@/lib/communications"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
-import { resolveEmbedFontFamily } from "@/lib/embed-fonts"
 import { formatDateInTimeZone, formatTimeInTimeZone } from "@/lib/timezone"
 import {
   REPLY_EMAIL_DOMAIN,
@@ -16,6 +15,29 @@ import {
   isLockedStudioEmailRecipientAllowed,
 } from "@/lib/studio-outbound-communications"
 import { formatCurrency } from "@/lib/utils"
+import {
+  PLATFORM_EMAIL_BRANDING,
+  emailButton,
+  emailDetails,
+  emailEyebrow,
+  emailHeading,
+  emailHtmlToText,
+  emailLinkFallback,
+  emailMuted,
+  emailNotice,
+  emailParagraph,
+  emailParagraphHtml,
+  emailTextBlock,
+  ensureBrandedEmailHtml,
+  escapeEmailHtml,
+  isFullHtmlDocument,
+  renderEmailShell,
+  resolveEmailTheme,
+  type EmailBranding,
+  type EmailNoticeTone,
+} from "@/lib/email-layout"
+import { loadStudioEmailBranding, studioEmailBrandingSelect, toEmailBranding } from "@/lib/studio-email-branding"
+import { getDefaultSystemEmailTemplate, upgradeLegacySystemEmailTemplate } from "@/lib/system-email-templates"
 
 // Initialize Resend client
 const resend = process.env.RESEND_API_KEY
@@ -213,13 +235,20 @@ export async function sendEmail(params: SendEmailParams): Promise<SendEmailResul
       return { success: true, messageId: `sim_${Date.now()}` }
     }
 
+    // Every email leaves in the sender's look. A complete HTML document (a
+    // builder campaign, a studio's own custom template) is sent as written;
+    // anything else (a typed message, a bare fragment) gets the branded card.
+    const brandedHtml = isFullHtmlDocument(html)
+      ? html
+      : ensureBrandedEmailHtml(html, await loadStudioEmailBranding(studioId), { title: subject })
+
     const { data, error } = await resend.emails.send(
       {
         from: fromAddress,
         to: Array.isArray(to) ? to : [to],
         subject,
-        html,
-        text: text || html.replace(/<[^>]*>/g, ""), // Strip HTML for text version
+        html: brandedHtml,
+        text: text || emailHtmlToText(brandedHtml),
         replyTo: finalReplyTo,
         headers,
         tags,
@@ -302,7 +331,7 @@ export async function sendStudioEmailToClient(params: {
     studioId,
     to: clientEmail,
     subject,
-    html: htmlBody || `<p>${body.replace(/\n/g, "<br>")}</p>`,
+    html: htmlBody || emailTextBlock(body, resolveEmailTheme(await loadStudioEmailBranding(studioId))),
     text: body,
     replyTo,
     bypassOutboundCommunicationLock
@@ -373,7 +402,7 @@ export async function sendHQEmailToStudio(params: {
   const result = await sendPlatformEmail({
     to: studio.owner.email,
     subject,
-    html: htmlBody || `<p>${body.replace(/\n/g, "<br>")}</p>`,
+    html: htmlBody || emailTextBlock(body, resolveEmailTheme(PLATFORM_EMAIL_BRANDING)),
     text: body,
     replyTo
   })
@@ -570,10 +599,6 @@ export async function deleteDomain(domainId: string): Promise<{ success: boolean
 // Email Templates
 // ======================
 
-interface TemplateVariables {
-  [key: string]: string | number | undefined
-}
-
 function buildStudioEmailBranding(primaryColor: string | null | undefined) {
   const resolvedPrimary = resolveStudioPrimaryColor(primaryColor)
   const shades = buildShades(resolvedPrimary)
@@ -583,30 +608,32 @@ function buildStudioEmailBranding(primaryColor: string | null | undefined) {
   }
 }
 
-async function getStudioEmailBranding(studioId: string) {
-  const studio = await db.studio.findUnique({
-    where: { id: studioId },
-    select: { primaryColor: true },
-  })
-
-  return buildStudioEmailBranding(studio?.primaryColor)
-}
-
+// A studio's own customised template may still carry the original red; it has
+// always been swapped for the studio colour, and still is.
 function applyStudioEmailBranding(html: string, branding: ReturnType<typeof buildStudioEmailBranding>) {
   return html
     .replace(/#e3120b/gi, branding.primaryColor)
     .replace(/#b10e08/gi, branding.primaryColorStrong)
 }
 
-/**
- * Replace template variables in a string
- */
-export function replaceVariables(template: string, variables: TemplateVariables): string {
-  let result = template
-  for (const [key, value] of Object.entries(variables)) {
-    result = result.replace(new RegExp(`{{${key}}}`, "g"), String(value ?? ""))
+function emailBaseUrl() {
+  return (process.env.NEXTAUTH_URL?.trim() || "https://www.thecurrent.app").replace(/\/$/, "")
+}
+
+/** Branding + theme + links for one studio, loaded once per email. */
+async function loadStudioEmailContext(studioId: string) {
+  const studio = await db.studio.findUnique({
+    where: { id: studioId },
+    select: { ...studioEmailBrandingSelect, subdomain: true },
+  })
+  const branding: EmailBranding = studio ? toEmailBranding(studio) : { studioName: "" }
+  return {
+    branding,
+    theme: resolveEmailTheme(branding),
+    studioName: studio?.name || "",
+    bookingUrl: studio?.subdomain ? `${emailBaseUrl()}/${studio.subdomain}/book` : emailBaseUrl(),
+    primaryColor: buildStudioEmailBranding(branding.primaryColor),
   }
-  return result
 }
 
 /**
@@ -619,35 +646,25 @@ export async function sendClientPasswordResetEmail(
   clientName: string,
   studioName: string
 ): Promise<SendEmailResult> {
-  const branding = await getStudioEmailBranding(studioId)
-  const html = applyStudioEmailBranding(`
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); padding: 30px; border-radius: 12px 12px 0 0;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">Reset Your Password</h1>
-  </div>
-  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px;">
-    <p style="color: #374151; font-size: 16px;">Hi ${clientName},</p>
-    <p style="color: #374151; font-size: 16px;">We received a request to reset your password for your account at ${studioName}.</p>
-    <div style="text-align: center; margin: 30px 0;">
-      <a href="${resetUrl}" style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">Reset Password</a>
-    </div>
-    <p style="color: #6b7280; font-size: 14px;">This link will expire in 1 hour.</p>
-    <p style="color: #6b7280; font-size: 14px;">If you didn't request this, you can safely ignore this email.</p>
-    <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 30px 0;">
-    <p style="color: #9ca3af; font-size: 12px;">Can't click the button? Copy and paste this link into your browser:</p>
-    <p style="color: #e3120b; font-size: 12px; word-break: break-all;">${resetUrl}</p>
-  </div>
-</body>
-</html>
-`, branding)
+  const { branding, theme } = await loadStudioEmailContext(studioId)
+  const html = renderEmailShell({
+    branding,
+    title: `Reset your password - ${studioName}`,
+    preheader: "This link works for 1 hour.",
+    contentHtml: [
+      emailHeading("Reset your password", theme),
+      emailParagraph(`Hi ${clientName},`, theme),
+      emailParagraph(`We got a request to reset the password for your ${studioName} account.`, theme),
+      emailButton("Reset password", resetUrl, theme),
+      emailMuted("This link works for 1 hour. If you didn't ask for this, you can ignore this email.", theme),
+      emailLinkFallback(resetUrl, theme),
+    ].join(""),
+  })
 
   return sendStudioEmail(studioId, {
     to: clientEmail,
     subject: `Reset your password - ${studioName}`,
-    html
+    html,
   })
 }
 
@@ -659,85 +676,30 @@ export async function sendPlatformPasswordResetEmail(
   resetUrl: string,
   userName: string
 ): Promise<SendEmailResult> {
-  const html = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); padding: 30px; border-radius: 12px 12px 0 0;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">Reset Your Password</h1>
-  </div>
-  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px;">
-    <p style="color: #374151; font-size: 16px;">Hi ${userName},</p>
-    <p style="color: #374151; font-size: 16px;">We received a request to reset your Current platform password.</p>
-    <div style="text-align: center; margin: 30px 0;">
-      <a href="${resetUrl}" style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">Reset Password</a>
-    </div>
-    <p style="color: #6b7280; font-size: 14px;">This link will expire in 1 hour.</p>
-    <p style="color: #6b7280; font-size: 14px;">If you didn't request this, you can safely ignore this email.</p>
-    <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 30px 0;">
-    <p style="color: #9ca3af; font-size: 12px;">Can't click the button? Copy and paste this link into your browser:</p>
-    <p style="color: #e3120b; font-size: 12px; word-break: break-all;">${resetUrl}</p>
-  </div>
-</body>
-</html>
-`
+  const theme = resolveEmailTheme(PLATFORM_EMAIL_BRANDING)
+  const html = renderEmailShell({
+    branding: PLATFORM_EMAIL_BRANDING,
+    title: "Reset your password - Current",
+    preheader: "This link works for 1 hour.",
+    contentHtml: [
+      emailHeading("Reset your password", theme),
+      emailParagraph(`Hi ${userName},`, theme),
+      emailParagraph("We got a request to reset your Current password.", theme),
+      emailButton("Reset password", resetUrl, theme),
+      emailMuted("This link works for 1 hour. If you didn't ask for this, you can ignore this email.", theme),
+      emailLinkFallback(resetUrl, theme),
+    ].join(""),
+  })
 
   return sendPlatformEmail({
     to: userEmail,
     subject: "Reset your password - Current",
-    html
+    html,
   })
 }
 
 /**
- * Send a welcome email to new client
- */
-export async function sendClientWelcomeEmail(
-  studioId: string,
-  clientEmail: string,
-  clientName: string,
-  studioName: string,
-  bookingUrl: string
-): Promise<SendEmailResult> {
-  const branding = await getStudioEmailBranding(studioId)
-  const html = applyStudioEmailBranding(`
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); padding: 30px; border-radius: 12px 12px 0 0;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">Welcome to ${studioName}! 🎉</h1>
-  </div>
-  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px;">
-    <p style="color: #374151; font-size: 16px;">Hi ${clientName},</p>
-    <p style="color: #374151; font-size: 16px;">Thanks for creating an account with us! We're excited to have you.</p>
-    <p style="color: #374151; font-size: 16px;">You can now:</p>
-    <ul style="color: #374151; font-size: 16px;">
-      <li>Book classes easily</li>
-      <li>Manage your memberships</li>
-      <li>View your class history</li>
-    </ul>
-    <div style="text-align: center; margin: 30px 0;">
-      <a href="${bookingUrl}" style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">Book Your First Class</a>
-    </div>
-    <p style="color: #374151; font-size: 16px;">See you in the studio!</p>
-    <p style="color: #374151; font-size: 16px; margin-top: 30px;">${studioName}</p>
-  </div>
-</body>
-</html>
-`, branding)
-
-  return sendStudioEmail(studioId, {
-    to: clientEmail,
-    subject: `Welcome to ${studioName}!`,
-    html
-  })
-}
-
-/**
- * Send welcome email to new studio owner (from HQ)
- * Includes link to set up their account/password
+ * Send welcome email to new studio owner with password setup link
  */
 export async function sendStudioWelcomeEmail(params: {
   ownerEmail: string
@@ -746,42 +708,27 @@ export async function sendStudioWelcomeEmail(params: {
   setupUrl: string
 }): Promise<SendEmailResult> {
   const { ownerEmail, ownerName, studioName, setupUrl } = params
-
-  const html = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); padding: 30px; border-radius: 12px 12px 0 0;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">Welcome to Current! 🎉</h1>
-  </div>
-  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px;">
-    <p style="color: #374151; font-size: 16px;">Hi ${ownerName},</p>
-    <p style="color: #374151; font-size: 16px;">Great news! Your studio <strong>${studioName}</strong> has been set up on Current.</p>
-    <p style="color: #374151; font-size: 16px;">To get started, click the button below to set up your password and access your dashboard:</p>
-    <div style="text-align: center; margin: 30px 0;">
-      <a href="${setupUrl}" style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">Set Up My Account</a>
-    </div>
-    <p style="color: #374151; font-size: 16px;">Once you're in, you can:</p>
-    <ul style="color: #374151; font-size: 16px;">
-      <li>Set up your class schedule</li>
-      <li>Add your teachers</li>
-      <li>Configure your booking page</li>
-      <li>Start accepting clients!</li>
-    </ul>
-    <p style="color: #6b7280; font-size: 14px; margin-top: 30px;">This link will expire in 7 days. If you need a new link, please contact support.</p>
-    <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 30px 0;">
-    <p style="color: #9ca3af; font-size: 12px;">Can't click the button? Copy and paste this link into your browser:</p>
-    <p style="color: #e3120b; font-size: 12px; word-break: break-all;">${setupUrl}</p>
-  </div>
-</body>
-</html>
-`
+  const theme = resolveEmailTheme(PLATFORM_EMAIL_BRANDING)
+  const html = renderEmailShell({
+    branding: PLATFORM_EMAIL_BRANDING,
+    title: `Welcome to Current - Set up your ${studioName} account`,
+    preheader: `${studioName} is ready. Set your password to get started.`,
+    contentHtml: [
+      emailHeading("Welcome to Current", theme),
+      emailParagraph(`Hi ${ownerName},`, theme),
+      emailParagraphHtml(`Your studio <strong>${escapeEmailHtml(studioName)}</strong> is set up and ready for you.`, theme),
+      emailParagraph("Set your password to open your dashboard.", theme),
+      emailButton("Set up my account", setupUrl, theme),
+      emailParagraph("Once you're in you can build your class schedule, add your teachers, set up your booking page and start taking bookings.", theme),
+      emailMuted("This link works for 7 days. If you need a new one, just reply to this email.", theme),
+      emailLinkFallback(setupUrl, theme),
+    ].join(""),
+  })
 
   return sendPlatformEmail({
     to: ownerEmail,
     subject: `Welcome to Current - Set up your ${studioName} account`,
-    html
+    html,
   })
 }
 
@@ -804,7 +751,8 @@ interface BookingDetails {
 
 /**
  * Send booking confirmation email to client
- * Uses system template if enabled, falls back to hardcoded HTML
+ * Uses the studio's Booking Confirmation template; falls back to a built-in
+ * version in the same look if that template is switched off or missing.
  */
 export async function sendBookingConfirmationEmail(params: {
   studioId: string
@@ -825,7 +773,6 @@ export async function sendBookingConfirmationEmail(params: {
   const timeStr = formatTimeInTimeZone(booking.startTime, timeZone, { hour12: true })
   const endTimeStr = formatTimeInTimeZone(booking.endTime, timeZone, { hour12: true })
 
-  // Try using system template first
   const templateResult = await sendSystemTemplateEmail({
     studioId,
     templateType: "BOOKING_CONFIRMATION",
@@ -844,163 +791,48 @@ export async function sendBookingConfirmationEmail(params: {
     }
   })
 
-  // If template was sent successfully, return
   if (templateResult.success) {
     console.log("[EMAIL] Booking confirmation sent via system template")
     return templateResult
   }
 
-  // Fall back to hardcoded HTML if template not available
-  console.log("[EMAIL] Falling back to hardcoded booking confirmation email")
-  const branding = await getStudioEmailBranding(studioId)
-  const html = applyStudioEmailBranding(`
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); padding: 30px; border-radius: 12px 12px 0 0;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">Booking Confirmed! ✓</h1>
-  </div>
-  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px;">
-    <p style="color: #374151; font-size: 16px;">Hi ${clientName},</p>
-    <p style="color: #374151; font-size: 16px;">Your class has been booked at <strong>${studioName}</strong>!</p>
-    
-    <div style="background: white; border-radius: 8px; padding: 20px; margin: 20px 0; border-left: 4px solid #e3120b;">
-      <h2 style="color: #e3120b; margin: 0 0 15px 0; font-size: 20px;">${booking.className}</h2>
-      <table style="width: 100%; border-collapse: collapse;">
-        <tr>
-          <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">📅 Date</td>
-          <td style="padding: 8px 0; color: #374151; font-size: 14px; font-weight: 600;">${dateStr}</td>
-        </tr>
-        <tr>
-          <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">⏰ Time</td>
-          <td style="padding: 8px 0; color: #374151; font-size: 14px; font-weight: 600;">${timeStr} - ${endTimeStr}</td>
-        </tr>
-        <tr>
-          <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">👤 Teacher</td>
-          <td style="padding: 8px 0; color: #374151; font-size: 14px; font-weight: 600;">${booking.teacherName}</td>
-        </tr>
-        <tr>
-          <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">📍 Location</td>
-          <td style="padding: 8px 0; color: #374151; font-size: 14px; font-weight: 600;">${booking.locationName}</td>
-        </tr>
-        ${booking.locationAddress ? `<tr>
-          <td style="padding: 8px 0;"></td>
-          <td style="padding: 0 0 8px 0; color: #6b7280; font-size: 12px;">${booking.locationAddress}</td>
-        </tr>` : ''}
-        ${booking.amount ? `<tr>
-          <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">💳 Amount</td>
-          <td style="padding: 8px 0; color: #374151; font-size: 14px; font-weight: 600;">$${booking.amount.toFixed(2)}</td>
-        </tr>` : ''}
-      </table>
-    </div>
-
-    <div style="text-align: center; margin: 30px 0;">
-      <a href="${manageBookingUrl}" style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">View or Manage Booking</a>
-    </div>
-
-    <div style="background: #fef3c7; border-radius: 8px; padding: 15px; margin-top: 20px;">
-      <p style="color: #92400e; font-size: 14px; margin: 0;">
-        <strong>Cancellation Policy:</strong> If you cancel, the class value is returned to your account as a class credit rather than a cash refund.
-      </p>
-    </div>
-
-    <p style="color: #374151; font-size: 16px; margin-top: 30px;">See you in class! 🧘</p>
-    <p style="color: #374151; font-size: 16px;">${studioName}</p>
-  </div>
-</body>
-</html>
-`, branding)
+  console.log("[EMAIL] Falling back to built-in booking confirmation email")
+  const { branding, theme } = await loadStudioEmailContext(studioId)
+  const html = renderEmailShell({
+    branding,
+    title: `You're booked: ${booking.className}`,
+    preheader: `${dateStr}, ${timeStr}`,
+    contentHtml: [
+      emailHeading("You're booked in", theme),
+      emailParagraph(`Hi ${clientName},`, theme),
+      emailParagraph("Your spot is confirmed. Here are the details.", theme),
+      emailDetails(
+        [
+          { label: "Date", value: dateStr },
+          { label: "Time", value: `${timeStr} - ${endTimeStr}` },
+          { label: "Teacher", value: booking.teacherName },
+          { label: "Location", value: booking.locationName },
+          { label: "Address", value: booking.locationAddress || "" },
+        ],
+        theme,
+        { title: booking.className }
+      ),
+      emailButton("View or manage booking", manageBookingUrl, theme),
+      emailMuted("Can't make it? Cancel from your account so someone else can take the spot.", theme),
+      emailParagraph("See you in class,", theme),
+      emailParagraph(studioName, theme),
+    ].join(""),
+  })
 
   return sendStudioEmail(studioId, {
     to: clientEmail,
-    subject: `Booking Confirmed: ${booking.className} - ${dateStr}`,
+    subject: `You're booked: ${booking.className} on ${dateStr}`,
     html
   })
 }
 
 /**
- * Send class reminder email (typically 24hr or 1hr before)
- */
-export async function sendClassReminderEmail(params: {
-  studioId: string
-  studioName: string
-  clientEmail: string
-  clientName: string
-  booking: BookingDetails
-  reminderType: '24hr' | '1hr'
-  manageBookingUrl: string
-}): Promise<SendEmailResult> {
-  const { studioId, studioName, clientEmail, clientName, booking, reminderType, manageBookingUrl } = params
-
-  const timeZone = booking.timeZone || "UTC"
-  const dateStr = formatDateInTimeZone(booking.startTime, timeZone, {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric'
-  })
-  const timeStr = formatTimeInTimeZone(booking.startTime, timeZone, { hour12: true })
-
-  const reminderText = reminderType === '24hr' 
-    ? "Your class is coming up tomorrow!"
-    : "Your class starts in 1 hour!"
-
-  const emoji = reminderType === '24hr' ? '📅' : '⏰'
-
-  const branding = await getStudioEmailBranding(studioId)
-  const html = applyStudioEmailBranding(`
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); padding: 30px; border-radius: 12px 12px 0 0;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">${emoji} Class Reminder</h1>
-  </div>
-  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px;">
-    <p style="color: #374151; font-size: 16px;">Hi ${clientName},</p>
-    <p style="color: #374151; font-size: 18px; font-weight: 600;">${reminderText}</p>
-    
-    <div style="background: white; border-radius: 8px; padding: 20px; margin: 20px 0; border-left: 4px solid #e3120b;">
-      <h2 style="color: #e3120b; margin: 0 0 15px 0; font-size: 20px;">${booking.className}</h2>
-      <p style="color: #374151; font-size: 16px; margin: 5px 0;"><strong>${dateStr}</strong></p>
-      <p style="color: #374151; font-size: 16px; margin: 5px 0;">${timeStr} with ${booking.teacherName}</p>
-      <p style="color: #6b7280; font-size: 14px; margin: 5px 0;">📍 ${booking.locationName}</p>
-    </div>
-
-    <div style="background: #ecfdf5; border-radius: 8px; padding: 15px; margin: 20px 0;">
-      <p style="color: #065f46; font-size: 14px; margin: 0;">
-        <strong>What to bring:</strong> Water bottle, towel, comfortable clothing. Please arrive 5-10 minutes early.
-      </p>
-    </div>
-
-    <div style="text-align: center; margin: 30px 0;">
-      <a href="${manageBookingUrl}" style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">View Booking Details</a>
-    </div>
-
-    ${reminderType === '24hr' ? `
-    <p style="color: #6b7280; font-size: 14px;">
-      Need to cancel? You can still cancel for free until ${formatTimeInTimeZone(new Date(booking.startTime.getTime() - 24*60*60*1000), timeZone, { hour12: true })} today.
-    </p>
-    ` : ''}
-
-    <p style="color: #374151; font-size: 16px; margin-top: 30px;">See you soon! 🧘</p>
-    <p style="color: #374151; font-size: 16px;">${studioName}</p>
-  </div>
-</body>
-</html>
-`, branding)
-
-  const subjectPrefix = reminderType === '24hr' ? 'Tomorrow' : 'Starting Soon'
-
-  return sendStudioEmail(studioId, {
-    to: clientEmail,
-    subject: `${subjectPrefix}: ${booking.className} at ${timeStr}`,
-    html
-  })
-}
-
-/**
- * Send waitlist notification email when a spot opens up
+ * Send waitlist notification when a spot opens up
  */
 export async function sendWaitlistNotificationEmail(params: {
   studioId: string
@@ -1036,14 +868,7 @@ export async function sendWaitlistNotificationEmail(params: {
   const studio = await db.studio.findUnique({
     where: { id: studioId },
     select: {
-      name: true,
-      subdomain: true,
-      primaryColor: true,
-      typographyConfig: {
-        select: {
-          bodyFontKey: true,
-        },
-      },
+      ...studioEmailBrandingSelect,
       appConfig: {
         select: {
           waitlistEmailEnabled: true,
@@ -1067,8 +892,8 @@ export async function sendWaitlistNotificationEmail(params: {
   const shouldSendEmail = waitlistEmailEnabled && normalizedClientEmail.length > 0
   const shouldSendSms = waitlistSmsEnabled && Boolean(normalizedClientPhone)
   const shouldSendChat = waitlistChatEnabled && Boolean(clientId)
-  const { primaryColor: studioPrimaryColor } = buildStudioEmailBranding(studio?.primaryColor)
-  const bodyFontFamily = resolveEmbedFontFamily(studio?.typographyConfig?.bodyFontKey)
+  const branding: EmailBranding = studio ? toEmailBranding(studio) : { studioName }
+  const theme = resolveEmailTheme(branding)
   const effectiveStudioName = studio?.name || studioName
 
   const timeZone = params.timeZone || "UTC"
@@ -1080,45 +905,35 @@ export async function sendWaitlistNotificationEmail(params: {
   const timeStr = formatTimeInTimeZone(startTime, timeZone, { hour12: true })
   const claimMessage = `A spot opened for ${className} on ${dateStr} at ${timeStr} with ${teacherName} in ${locationName}. Spots are first come, first served: ${claimUrl}`
 
-  const html = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: ${bodyFontFamily}; background: #f9f9f9; color: #0d0d0d; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: ${studioPrimaryColor}; padding: 30px; border-radius: 16px 16px 0 0;">
-    <p style="color: rgba(255,255,255,0.82); letter-spacing: 0.22em; text-transform: uppercase; font-size: 11px; margin: 0 0 10px 0;">Waitlist Spot Opened</p>
-    <h1 style="color: white; margin: 0; font-size: 28px; line-height: 1.1;">A class spot just opened.</h1>
-  </div>
-  <div style="background: #ffffff; padding: 30px; border-radius: 0 0 16px 16px; border: 1px solid #ebebeb; border-top: 0;">
-    <p style="color: #374151; font-size: 16px;">Hi ${clientName},</p>
-    <p style="color: #374151; font-size: 18px; font-weight: 600;">A spot is now available in the class you were waiting for.</p>
-    
-    <div style="background: #ffffff; border-radius: 12px; padding: 20px; margin: 20px 0; border: 1px solid #ebebeb;">
-      <div style="width: 28px; height: 2px; background: ${studioPrimaryColor}; margin-bottom: 14px;"></div>
-      <h2 style="color: #0d0d0d; margin: 0 0 15px 0; font-size: 22px;">${className}</h2>
-      <p style="color: #374151; font-size: 16px; margin: 5px 0;"><strong>${dateStr}</strong></p>
-      <p style="color: #374151; font-size: 16px; margin: 5px 0;">${timeStr} with ${teacherName}</p>
-      <p style="color: #6b7280; font-size: 14px; margin: 5px 0;">📍 ${locationName}</p>
-    </div>
-
-    <div style="background: #f2f2f2; border-radius: 12px; padding: 15px; margin: 20px 0;">
-      <p style="color: #92400e; font-size: 14px; margin: 0;">
-        <strong>Act fast.</strong> You were #${position} on the waitlist. Everyone on the waitlist has been notified, and the open spot is first come, first served.
-      </p>
-    </div>
-
-    <div style="text-align: center; margin: 30px 0;">
-      <a href="${claimUrl}" style="background: ${studioPrimaryColor}; color: white; padding: 16px 40px; border-radius: 999px; text-decoration: none; font-weight: 600; display: inline-block; font-size: 18px;">Claim My Spot</a>
-    </div>
-
-    <p style="color: #6b7280; font-size: 14px;">If the class is full by the time you open this link, you will stay on the waitlist for the next opening.</p>
-
-    <p style="color: #374151; font-size: 16px; margin-top: 30px;">Hope to see you there! 🧘</p>
-    <p style="color: #374151; font-size: 16px;">${effectiveStudioName}</p>
-  </div>
-</body>
-</html>
-`
+  const html = renderEmailShell({
+    branding,
+    title: `Spot available: ${className}`,
+    preheader: `${className}, ${dateStr} at ${timeStr}. First come, first served.`,
+    contentHtml: [
+      emailEyebrow("Waitlist", theme),
+      emailHeading("A spot just opened", theme),
+      emailParagraph(`Hi ${clientName},`, theme),
+      emailParagraph("A spot is now free in the class you were waiting for.", theme),
+      emailDetails(
+        [
+          { label: "Date", value: dateStr },
+          { label: "Time", value: timeStr },
+          { label: "Teacher", value: teacherName },
+          { label: "Location", value: locationName },
+        ],
+        theme,
+        { title: className }
+      ),
+      emailButton("Claim my spot", claimUrl, theme),
+      emailNotice(
+        `You were number ${position} on the waitlist. Everyone on it has been told, and the spot goes to whoever claims it first.`,
+        theme,
+        "warning"
+      ),
+      emailMuted("If the class is full by the time you open the link, you stay on the waitlist for the next opening.", theme),
+      emailParagraph(effectiveStudioName, theme),
+    ].join(""),
+  })
 
   if (!shouldSendEmail && !shouldSendSms && !shouldSendChat) {
     return { success: false, error: "No enabled waitlist notification channel is reachable" }
@@ -1177,7 +992,8 @@ export async function sendWaitlistNotificationEmail(params: {
 
 /**
  * Send booking cancellation confirmation email
- * Uses system template if enabled, falls back to hardcoded HTML
+ * Uses the studio's template when it can say what happened to the money or
+ * credit; otherwise a built-in version in the same look.
  */
 export async function sendBookingCancellationEmail(params: {
   studioId: string
@@ -1202,75 +1018,77 @@ export async function sendBookingCancellationEmail(params: {
     hour12: true
   })
 
-  // Historical studio templates predate account-credit cancellations and may
-  // still promise a cash refund. Use the explicit credit-aware fallback until
-  // studios have migrated their customized cancellation templates.
-  if (!creditReturned) {
-    const templateResult = await sendSystemTemplateEmail({
-      studioId,
-      templateType: "CLASS_CANCELLED_BY_CLIENT",
-      to: clientEmail,
-      variables: {
-        firstName: clientName,
-        lastName: "",
-        className: booking.className,
-        date: dateStr,
-        time: timeStr,
-        locationName: booking.locationName,
-        teacherName: booking.teacherName,
-        studioName,
-        refundAmount: refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : "N/A",
-        cancellationType,
-      }
-    })
-
-    if (templateResult.success) {
-      console.log("[EMAIL] Cancellation email sent via system template")
-      return templateResult
-    }
-  }
-
-  // Fall back to hardcoded HTML if template not available
-  console.log("[EMAIL] Falling back to hardcoded cancellation email")
-  let refundMessage = ''
   const formattedRefundAmount = refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : null
+  let refundMessage = ""
+  let refundTone: EmailNoticeTone = "info"
   if (creditReturned) {
-    refundMessage = `<p style="color: #059669; font-size: 16px; font-weight: 600;">One class credit has been added to your account for a future booking. No cash refund has been issued.</p>`
+    refundMessage = "One class credit has been added back to your account for a future booking. No cash refund has been issued."
+    refundTone = "success"
   } else if (cancellationType === 'FREE' && refundAmount && refundAmount > 0) {
-    refundMessage = `<p style="color: #059669; font-size: 16px; font-weight: 600;">A full refund of ${formattedRefundAmount} will be processed within 5-10 business days.</p>`
+    refundMessage = `A full refund of ${formattedRefundAmount} will reach you within 5 to 10 working days.`
+    refundTone = "success"
   } else if (cancellationType === 'LATE' && refundAmount && refundAmount > 0) {
-    refundMessage = `<p style="color: #d97706; font-size: 16px;">Due to late cancellation, a partial refund of ${formattedRefundAmount} will be processed.</p>`
+    refundMessage = `Because this was a late cancellation, a partial refund of ${formattedRefundAmount} will be processed.`
+    refundTone = "warning"
   } else if (cancellationType === 'NO_REFUND') {
-    refundMessage = `<p style="color: #dc2626; font-size: 16px;">This cancellation is inside the studio cancellation window, so no refund is available per policy.</p>`
+    refundMessage = "This cancellation is inside the studio's cancellation window, so no refund is available."
+    refundTone = "warning"
   }
 
-  const html = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: #f3f4f6; padding: 30px; border-radius: 12px 12px 0 0;">
-    <h1 style="color: #374151; margin: 0; font-size: 24px;">Booking Cancelled</h1>
-  </div>
-  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px;">
-    <p style="color: #374151; font-size: 16px;">Hi ${clientName},</p>
-    <p style="color: #374151; font-size: 16px;">Your booking has been cancelled:</p>
-    
-    <div style="background: white; border-radius: 8px; padding: 20px; margin: 20px 0; border-left: 4px solid #9ca3af; opacity: 0.8;">
-      <h2 style="color: #6b7280; margin: 0 0 15px 0; font-size: 20px; text-decoration: line-through;">${booking.className}</h2>
-      <p style="color: #6b7280; font-size: 16px; margin: 5px 0;">${dateStr}</p>
-      <p style="color: #6b7280; font-size: 16px; margin: 5px 0;">${timeStr} with ${booking.teacherName}</p>
-      <p style="color: #9ca3af; font-size: 14px; margin: 5px 0;">📍 ${booking.locationName}</p>
-    </div>
+  // Templates written before class credits existed can promise a cash refund.
+  // Only a template that prints {{refundMessage}} is trusted to describe a
+  // returned credit; any other one is skipped when a credit was returned.
+  const templateResult = await sendSystemTemplateEmail({
+    studioId,
+    templateType: "CLASS_CANCELLED_BY_CLIENT",
+    to: clientEmail,
+    requiredVariables: creditReturned ? ["refundMessage"] : [],
+    variables: {
+      firstName: clientName,
+      lastName: "",
+      className: booking.className,
+      date: dateStr,
+      time: timeStr,
+      locationName: booking.locationName,
+      teacherName: booking.teacherName,
+      studioName,
+      refundAmount: refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : "N/A",
+      refundMessage,
+      cancellationType,
+    }
+  })
 
-    ${refundMessage}
+  if (templateResult.success) {
+    console.log("[EMAIL] Cancellation email sent via system template")
+    return templateResult
+  }
 
-    <p style="color: #374151; font-size: 16px; margin-top: 20px;">We hope to see you in another class soon!</p>
-    <p style="color: #374151; font-size: 16px;">${studioName}</p>
-  </div>
-</body>
-</html>
-`
+  console.log("[EMAIL] Falling back to built-in cancellation email")
+  const { branding, theme, bookingUrl } = await loadStudioEmailContext(studioId)
+  const html = renderEmailShell({
+    branding,
+    title: `Booking cancelled: ${booking.className}`,
+    preheader: refundMessage || `${booking.className}, ${dateStr}`,
+    contentHtml: [
+      emailHeading("Your booking is cancelled", theme),
+      emailParagraph(`Hi ${clientName},`, theme),
+      emailParagraph("We've cancelled this booking for you.", theme),
+      emailDetails(
+        [
+          { label: "Date", value: dateStr },
+          { label: "Time", value: timeStr },
+          { label: "Teacher", value: booking.teacherName },
+          { label: "Location", value: booking.locationName },
+        ],
+        theme,
+        { title: booking.className, struck: true }
+      ),
+      refundMessage ? emailNotice(refundMessage, theme, refundTone) : "",
+      emailButton("Book another class", bookingUrl, theme),
+      emailParagraph("We hope to see you again soon,", theme),
+      emailParagraph(studioName, theme),
+    ].join(""),
+  })
 
   return sendStudioEmail(studioId, {
     to: clientEmail,
@@ -1280,113 +1098,23 @@ export async function sendBookingCancellationEmail(params: {
 }
 
 /**
- * Send a system email using a template
- * Fetches the template from the database, substitutes variables, and sends
+ * Send one of the studio's everyday emails (Settings, Email Templates).
+ * Fetches the template, fills in the variables, puts it in the studio's look
+ * and sends it. An untouched original design is upgraded to the new look.
  */
-// Default templates for auto-creation
-const DEFAULT_EMAIL_TEMPLATES: Record<string, {
-  name: string
-  subject: string
-  body: string
-  htmlBody: string
-}> = {
-  TEACHER_INVITE: {
-    name: "Teacher Invitation",
-    subject: "You're invited to teach at {{studioName}}!",
-    body: `Hi {{firstName}},
-
-You've been invited to join {{studioName}} as a teacher!
-
-To get started, please set up your account by clicking the link below:
-
-{{inviteLink}}
-
-Once you've set your password, you'll be able to:
-- View your class schedule
-- Track your bookings
-- Access teaching resources
-
-We're excited to have you on the team!
-
-{{studioName}}`,
-    htmlBody: `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); padding: 30px; border-radius: 12px 12px 0 0;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">Welcome to the Team! 🎉</h1>
-  </div>
-  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px;">
-    <p style="color: #374151; font-size: 16px;">Hi {{firstName}},</p>
-    <p style="color: #374151; font-size: 16px;">You've been invited to join <strong>{{studioName}}</strong> as a teacher!</p>
-    <p style="color: #374151; font-size: 16px;">To get started, please set up your account:</p>
-    <a href="{{inviteLink}}" style="display: inline-block; background: #e3120b; color: white; padding: 14px 28px; border-radius: 8px; text-decoration: none; margin: 20px 0; font-weight: 600;">Set Up Your Account</a>
-    <div style="background: white; border-radius: 8px; padding: 20px; margin: 20px 0; border-left: 4px solid #e3120b;">
-      <p style="margin: 0 0 10px 0; color: #374151; font-weight: 600;">Once you're set up, you'll be able to:</p>
-      <p style="margin: 5px 0; color: #6b7280;">✓ View your class schedule</p>
-      <p style="margin: 5px 0; color: #6b7280;">✓ Track your bookings</p>
-      <p style="margin: 5px 0; color: #6b7280;">✓ Access teaching resources</p>
-    </div>
-    <p style="color: #6b7280; font-size: 14px;">We're excited to have you on the team!</p>
-    <p style="color: #374151; font-size: 16px; margin-top: 30px;">{{studioName}}</p>
-  </div>
-</body>
-</html>`
-  },
-  CLIENT_WELCOME: {
-    name: "Client Welcome",
-    subject: "Welcome to {{studioName}}!",
-    body: `Hi {{firstName}},
-
-Welcome to {{studioName}}! We're thrilled to have you join us.
-
-Your account is all set up and ready to go. You can now:
-- Browse and book classes
-- View your booking history
-- Manage your profile
-
-Ready to book your first class? Visit: {{bookingUrl}}
-
-We can't wait to see you in the studio!
-
-{{studioName}}`,
-    htmlBody: `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: linear-gradient(135deg, #e3120b 0%, #b10e08 100%); padding: 30px; border-radius: 12px 12px 0 0;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">Welcome! 🎉</h1>
-  </div>
-  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px;">
-    <p style="color: #374151; font-size: 16px;">Hi {{firstName}},</p>
-    <p style="color: #374151; font-size: 16px;">Welcome to <strong>{{studioName}}</strong>! We're thrilled to have you join us.</p>
-    <div style="background: white; border-radius: 8px; padding: 20px; margin: 20px 0; border-left: 4px solid #e3120b;">
-      <p style="margin: 0 0 10px 0; color: #374151; font-weight: 600;">Your account is ready! You can now:</p>
-      <p style="margin: 5px 0; color: #6b7280;">✓ Browse and book classes</p>
-      <p style="margin: 5px 0; color: #6b7280;">✓ View your booking history</p>
-      <p style="margin: 5px 0; color: #6b7280;">✓ Manage your profile</p>
-    </div>
-    <a href="{{bookingUrl}}" style="display: inline-block; background: #e3120b; color: white; padding: 14px 28px; border-radius: 8px; text-decoration: none; margin: 10px 0; font-weight: 600;">Book Your First Class</a>
-    <p style="color: #6b7280; font-size: 14px; margin-top: 20px;">We can't wait to see you in the studio!</p>
-    <p style="color: #374151; font-size: 16px; margin-top: 30px;">{{studioName}}</p>
-  </div>
-</body>
-</html>`
-  }
-}
-
 export async function sendSystemTemplateEmail(params: {
   studioId: string
   templateType: string
   to: string
   variables: Record<string, string>
   idempotencyKey?: string
+  /** Skip the template (so the caller's built-in version is used) unless it prints all of these. */
+  requiredVariables?: string[]
 }): Promise<SendEmailResult> {
-  const { studioId, templateType, to, variables, idempotencyKey } = params
+  const { studioId, templateType, to, variables, idempotencyKey, requiredVariables = [] } = params
   const systemTemplateType = templateType as SystemEmailType
 
   try {
-    // Fetch the template for this studio
     let template = await db.systemEmailTemplate.findFirst({
       where: {
         studioId,
@@ -1395,33 +1123,38 @@ export async function sendSystemTemplateEmail(params: {
       }
     })
 
-    // If template doesn't exist, try to create it from defaults
-    if (!template && DEFAULT_EMAIL_TEMPLATES[templateType]) {
-      const defaultTemplate = DEFAULT_EMAIL_TEMPLATES[templateType]
-      console.log(`[EMAIL] Template ${templateType} not found, creating from defaults`)
-      
-      try {
-        template = await db.systemEmailTemplate.create({
-          data: {
-            studioId,
-            type: systemTemplateType,
-            name: defaultTemplate.name,
-            subject: defaultTemplate.subject,
-            body: defaultTemplate.body,
-            htmlBody: defaultTemplate.htmlBody,
-            isEnabled: true
-          }
-        })
-      } catch (createError) {
-        // If creation fails (e.g., race condition), try to fetch again
-        console.log(`[EMAIL] Failed to create template, trying to fetch again:`, createError)
-        template = await db.systemEmailTemplate.findFirst({
-          where: {
-            studioId,
-            type: systemTemplateType,
-            isEnabled: true
-          }
-        })
+    // No row yet for this studio: create it from the shared defaults.
+    const defaultTemplate = getDefaultSystemEmailTemplate(templateType)
+    if (!template && defaultTemplate) {
+      const disabled = await db.systemEmailTemplate.findFirst({
+        where: { studioId, type: systemTemplateType },
+        select: { id: true },
+      })
+      if (!disabled) {
+        console.log(`[EMAIL] Template ${templateType} not found, creating from defaults`)
+        try {
+          template = await db.systemEmailTemplate.create({
+            data: {
+              studioId,
+              type: systemTemplateType,
+              name: defaultTemplate.name,
+              subject: defaultTemplate.subject,
+              body: defaultTemplate.body,
+              htmlBody: defaultTemplate.htmlBody,
+              isEnabled: true
+            }
+          })
+        } catch (createError) {
+          // If creation fails (e.g., race condition), try to fetch again
+          console.log(`[EMAIL] Failed to create template, trying to fetch again:`, createError)
+          template = await db.systemEmailTemplate.findFirst({
+            where: {
+              studioId,
+              type: systemTemplateType,
+              isEnabled: true
+            }
+          })
+        }
       }
     }
 
@@ -1430,32 +1163,47 @@ export async function sendSystemTemplateEmail(params: {
       return { success: false, error: "Template not found or disabled" }
     }
 
-    // Substitute variables in subject and body
-    let subject = template.subject
-    let htmlBody = template.htmlBody
-    let textBody = template.body
-    const branding = await getStudioEmailBranding(studioId)
+    const { template: effective } = upgradeLegacySystemEmailTemplate(template)
 
-    htmlBody = applyStudioEmailBranding(htmlBody, branding)
+    const printsAll = requiredVariables.every(
+      (key) => effective.htmlBody.includes(`{{${key}}}`) && effective.body.includes(`{{${key}}}`)
+    )
+    if (!printsAll) {
+      return { success: false, error: "Template cannot describe this event" }
+    }
+
+    const context = await loadStudioEmailContext(studioId)
+    let subject = effective.subject
+    let htmlBody = applyStudioEmailBranding(effective.htmlBody, context.primaryColor)
+    let textBody = effective.body
 
     const brandedVariables: Record<string, string> = {
-      primaryColor: branding.primaryColor,
-      primaryColorStrong: branding.primaryColorStrong,
+      primaryColor: context.primaryColor.primaryColor,
+      primaryColorStrong: context.primaryColor.primaryColorStrong,
+      studioName: context.studioName,
+      bookingUrl: context.bookingUrl,
       ...variables,
     }
 
     for (const [key, value] of Object.entries(brandedVariables)) {
       const placeholder = new RegExp(`\\{\\{${key}\\}\\}`, 'g')
       subject = subject.replace(placeholder, value)
-      htmlBody = htmlBody.replace(placeholder, value)
+      htmlBody = htmlBody.replace(placeholder, escapeEmailHtml(value))
       textBody = textBody.replace(placeholder, value)
     }
 
-    // Send the email
+    // A variable this event has no value for must never reach the person as raw braces.
+    const leftover = /\{\{[a-zA-Z][a-zA-Z0-9]*\}\}/g
+    subject = subject.replace(leftover, "").trim()
+    htmlBody = htmlBody.replace(leftover, "")
+    textBody = textBody.replace(leftover, "")
+
     return sendStudioEmail(studioId, {
       to,
       subject,
-      html: htmlBody,
+      // Content-only templates get the studio's card, logo and footer here. A
+      // complete document of the studio's own is sent exactly as written.
+      html: ensureBrandedEmailHtml(htmlBody, context.branding, { title: subject }),
       text: textBody,
       idempotencyKey,
     })

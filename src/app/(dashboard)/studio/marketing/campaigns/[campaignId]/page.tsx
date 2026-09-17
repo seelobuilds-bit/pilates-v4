@@ -34,6 +34,7 @@ import {
   buildMarketingEmailHtml,
   parseMarketingEmailBuilderDocument,
   marketingPreviewOverridesForBranding,
+  parseMarketingEmailGeneratedMetadata,
   renderMarketingPreviewVariables,
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
@@ -92,6 +93,8 @@ type CampaignFormState = {
   scheduleType: "now" | "scheduled"
   scheduledAt: string
   subject: string
+  // The grey line shown next to the subject in the inbox. Saved inside the email design.
+  preheader: string
   body: string
   htmlBody: string
   emailMode: "builder" | "plain" | "html"
@@ -180,6 +183,7 @@ function buildFormState(campaign: CampaignDetail): CampaignFormState {
     scheduleType: campaign.scheduledAt ? "scheduled" : "now",
     scheduledAt: toDateTimeLocalValue(campaign.scheduledAt),
     subject: campaign.subject ?? "",
+    preheader: parseMarketingEmailGeneratedMetadata(campaign.htmlBody)?.preheader || "",
     body: campaign.body,
     htmlBody: campaign.htmlBody ?? "",
     emailMode: campaign.htmlBody ? (parseMarketingEmailBuilderDocument(campaign.htmlBody) ? "builder" : "html") : "plain",
@@ -438,6 +442,7 @@ export default function CampaignDetailPage({
                   ? form.htmlBody
                   : buildMarketingEmailHtml({
                     subject: form.subject,
+                    preheader: form.preheader,
                     body: form.body,
                     branding: studioBranding,
                     renderMode: "template",
@@ -655,7 +660,7 @@ export default function CampaignDetailPage({
         ? editing
           ? form.emailMode === "html"
             ? form.htmlBody
-            : form.htmlBody || buildMarketingEmailHtml({ subject: form.subject, body: form.body, branding: studioBranding })
+            : form.htmlBody || buildMarketingEmailHtml({ subject: form.subject, preheader: form.preheader, body: form.body, branding: studioBranding })
           : campaign.htmlBody || buildMarketingEmailHtml({ subject: campaign.subject, body: campaign.body, branding: studioBranding })
         : null
 
@@ -869,6 +874,8 @@ export default function CampaignDetailPage({
                     availableUrlVariables={campaignComposerUrlVariables}
                     availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     subject={form.subject}
+                    preheader={form.preheader}
+                    onPreheaderChange={(value) => setForm((current) => current ? { ...current, preheader: value } : current)}
                     body={form.body}
                     htmlBody={form.htmlBody}
                     emailMode={form.emailMode}

@@ -48,6 +48,7 @@ export default function NewTemplatePage() {
     name: "",
     type: "EMAIL" as TemplateType,
     subject: "",
+    preheader: "",
     body: "",
     htmlBody: "",
     emailMode: "builder" as "builder" | "plain" | "html",
@@ -92,7 +93,7 @@ export default function NewTemplatePage() {
           body: template.body,
           htmlBody:
             template.type === "EMAIL" && template.emailMode !== "plain"
-              ? template.htmlBody || buildMarketingEmailHtml({ subject: template.subject, body: template.body, branding })
+              ? template.htmlBody || buildMarketingEmailHtml({ subject: template.subject, preheader: template.preheader, body: template.body, branding })
               : null,
         }),
       })
@@ -182,6 +183,8 @@ export default function NewTemplatePage() {
             <MarketingMessageComposer
               channel={template.type}
               subject={template.subject}
+              preheader={template.preheader}
+              onPreheaderChange={(value) => setTemplate((current) => ({ ...current, preheader: value }))}
               body={template.body}
               htmlBody={template.htmlBody}
               emailMode={template.emailMode}

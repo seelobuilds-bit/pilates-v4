@@ -23,6 +23,7 @@ import {
 import {
   buildMarketingEmailHtml,
   parseMarketingEmailBuilderDocument,
+  parseMarketingEmailGeneratedMetadata,
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
 import {
@@ -39,6 +40,8 @@ type StepForm = {
   delayValue: number
   delayUnit: DelayUnit
   subject: string
+  // The grey line shown next to the subject in the inbox. Saved inside the email design.
+  preheader: string
   body: string
   htmlBody: string
   emailMode: "builder" | "plain" | "html"
@@ -155,6 +158,7 @@ function getDefaultStep(index = 0): StepForm {
     delayUnit: "minutes",
     subject: "",
     body: "",
+    preheader: "",
     htmlBody: "",
     emailMode: "builder",
   }
@@ -246,6 +250,7 @@ export default function AutomationConfigPage({
                     delayValue: Math.max(1, splitDelay.value),
                     delayUnit: splitDelay.unit,
                     subject: loadedStep.subject || "",
+                    preheader: parseMarketingEmailGeneratedMetadata(loadedStep.htmlBody)?.preheader || "",
                     body: loadedStep.body || "",
                     htmlBody: loadedStep.htmlBody || "",
                     emailMode: loadedStep.htmlBody
@@ -264,6 +269,7 @@ export default function AutomationConfigPage({
                     delayValue: Math.max(1, splitDelay.value),
                     delayUnit: splitDelay.unit,
                     subject: automation.subject || "",
+                    preheader: "",
                     body: automation.body || "",
                     htmlBody: "",
                     emailMode: "builder",
@@ -401,7 +407,7 @@ export default function AutomationConfigPage({
           step.channel === "EMAIL"
             ? step.emailMode === "html"
               ? step.htmlBody
-              : step.htmlBody || buildMarketingEmailHtml({ subject: step.subject, body: step.body, branding })
+              : step.htmlBody || buildMarketingEmailHtml({ subject: step.subject, preheader: step.preheader, body: step.body, branding })
             : null,
         delayMinutes: toDelayMinutes(step.delayValue, step.delayUnit),
       })),
@@ -821,6 +827,8 @@ export default function AutomationConfigPage({
                     <MarketingMessageComposer
                       channel={step.channel}
                       subject={step.subject}
+                      preheader={step.preheader}
+                      onPreheaderChange={(value) => updateStep(step.id, { preheader: value })}
                       body={step.body}
                       htmlBody={step.htmlBody}
                       emailMode={step.emailMode}

@@ -14,6 +14,7 @@ import {
   buildMarketingEmailHtml,
   buildPlainTextFromMarketingEmailBuilder,
   parseMarketingEmailBuilderDocument,
+  parseMarketingEmailGeneratedMetadata,
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
 import { ArrowLeft, FileText, Loader2, Save, Send, Trash2 } from "lucide-react"
@@ -71,6 +72,8 @@ export default function TemplateDetailPage({
   const [branding, setBranding] = useState<MarketingPreviewBranding | null>(null)
   const [template, setTemplate] = useState<MessageTemplate | null>(null)
   const [emailMode, setEmailMode] = useState<"builder" | "plain" | "html">("plain")
+  // The inbox preview line lives inside the saved email design, so read it back from there.
+  const [preheader, setPreheader] = useState("")
 
   useEffect(() => {
     async function fetchTemplate() {
@@ -88,6 +91,7 @@ export default function TemplateDetailPage({
         }
         const loaded = payload.template as MessageTemplate
         setTemplate(loaded)
+        setPreheader(parseMarketingEmailGeneratedMetadata(loaded.htmlBody)?.preheader || "")
         setEmailMode(loaded.htmlBody ? (parseMarketingEmailBuilderDocument(loaded.htmlBody) ? "builder" : "html") : "plain")
 
         if (settingsRes.ok) {
@@ -129,7 +133,7 @@ export default function TemplateDetailPage({
           body: template.body,
           htmlBody:
             template.type === "EMAIL" && emailMode !== "plain"
-              ? template.htmlBody || buildMarketingEmailHtml({ subject: template.subject, body: template.body, branding })
+              ? template.htmlBody || buildMarketingEmailHtml({ subject: template.subject, preheader, body: template.body, branding })
               : null,
         }),
       })
@@ -276,6 +280,8 @@ export default function TemplateDetailPage({
             <MarketingMessageComposer
               channel={template.type}
               subject={template.subject || ""}
+              preheader={preheader}
+              onPreheaderChange={setPreheader}
               body={template.body}
               htmlBody={template.htmlBody || ""}
               emailMode={emailMode}

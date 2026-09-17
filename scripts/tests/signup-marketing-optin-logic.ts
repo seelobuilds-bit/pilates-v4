@@ -19,7 +19,7 @@ for (const file of webSignupForms) {
   assert.match(source, /marketingEmailOptIn: true,\s*\n\s*marketingSmsOptIn: true,/, `${file} should start both marketing opt-ins switched on`)
   assert.match(source, /Studio updates/, `${file} should show the Studio updates box on its sign-up form`)
   assert.match(source, /You can switch these off now, or unsubscribe any time\./, `${file} should tell people they can switch the opt-ins off`)
-  assert.match(source, /For SMS updates/, `${file} should offer a phone field, because SMS consent is void without one`)
+  assert.match(source, /For SMS updates/, `${file} should offer a phone field, because a text can only be sent once there is a number`)
 }
 
 // A form that resets itself after sign-up must reset to the same defaults.
@@ -28,7 +28,7 @@ assert.equal((embedAccount.match(/marketingEmailOptIn: true,/g) || []).length, 2
 
 const reactNative = readSource("mobile/app/(auth)/login.tsx")
 assert.match(reactNative, /useState\(true\)/, "the React Native sign-up starts the opt-ins on")
-assert.match(reactNative, /marketingSmsOptIn: !!phone\.trim\(\) && marketingSmsOptIn/, "the React Native app never sends SMS consent without a phone")
+assert.doesNotMatch(reactNative, /marketingSmsOptIn: !!phone\.trim\(\) && marketingSmsOptIn/, "the React Native app sends SMS consent as chosen, with or without a phone")
 
 // The server stays strict: consent is only ever saved from an explicit true.
 for (const file of ["src/app/api/booking/[subdomain]/register/route.ts", "src/app/api/booking/[subdomain]/gifts/register/route.ts", "src/app/api/mobile/auth/register/route.ts"]) {
@@ -40,7 +40,7 @@ const on = marketingConsentCreateData({ emailOptIn: true, smsOptIn: true, phone:
 assert.equal(on.marketingEmailOptIn, true)
 assert.equal(on.marketingSmsOptIn, true)
 const noPhone = marketingConsentCreateData({ emailOptIn: true, smsOptIn: true, phone: "", source: "CLIENT_SIGNUP" })
-assert.equal(noPhone.marketingSmsOptIn, false, "SMS consent is never saved without a phone number")
+assert.equal(noPhone.marketingSmsOptIn, true, "SMS consent is saved as given, even before a phone number is on file")
 const switchedOff = marketingConsentCreateData({ emailOptIn: false, smsOptIn: false, phone: "+353 85 000 0000", source: "CLIENT_SIGNUP" })
 assert.equal(switchedOff.marketingEmailOptIn, false, "switching the opt-in off is respected")
 assert.equal(switchedOff.marketingConsentSource, null)

@@ -703,10 +703,6 @@ struct NativeLoginView: View {
 
     private var isRegistering: Bool { mode == .registration }
 
-    private var hasPhoneNumber: Bool {
-        !phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
     private var isMissingRequiredFields: Bool {
         email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
             password.isEmpty ||
@@ -770,14 +766,7 @@ struct NativeLoginView: View {
 
                         VStack(alignment: .leading, spacing: 10) {
                             Toggle("Email me studio news and offers", isOn: $marketingEmailOptIn)
-                            Toggle(
-                                "Text me studio news and offers",
-                                isOn: Binding(
-                                    get: { hasPhoneNumber && marketingSmsOptIn },
-                                    set: { marketingSmsOptIn = $0 }
-                                )
-                            )
-                            .disabled(!hasPhoneNumber)
+                            Toggle("Text me studio news and offers", isOn: $marketingSmsOptIn)
                             Text("You can switch these off now, or unsubscribe any time.")
                                 .font(NativeTypographyResolver.font(for: .caption, typography: typography))
                                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
@@ -873,7 +862,7 @@ struct NativeLoginView: View {
                             phone: phone.trimmingCharacters(in: .whitespacesAndNewlines),
                             password: password,
                             marketingEmailOptIn: marketingEmailOptIn,
-                            marketingSmsOptIn: marketingSmsOptIn && hasPhoneNumber
+                            marketingSmsOptIn: marketingSmsOptIn
                         )
                     )
                 } else {

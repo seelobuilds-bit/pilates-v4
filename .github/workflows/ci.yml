@@ -337,6 +337,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:marketing:signup-optin
 
+      - name: Branded email layout regression
+        timeout-minutes: 5
+        run: pnpm test:email:branded-layout
+
       - name: Mobile invoice gate regression
         timeout-minutes: 5
         run: pnpm test:mobile-invoice-gates

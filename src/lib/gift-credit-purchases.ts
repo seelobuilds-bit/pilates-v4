@@ -1,19 +1,22 @@
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendStudioEmail } from "@/lib/email"
+import { loadStudioEmailBranding } from "@/lib/studio-email-branding"
+import {
+  emailButton,
+  emailDetails,
+  emailEyebrow,
+  emailHeading,
+  emailLinkFallback,
+  emailMuted,
+  emailParagraph,
+  emailQuote,
+  resolveEmailTheme,
+} from "@/lib/email-layout"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { grantClientCredits } from "@/lib/location-scoped-credits"
 import { addGiftDays, createGiftClaimToken, hashGiftClaimToken, normalizeGiftEmail } from "@/lib/gift-credit-input"
 export { addGiftDays, createGiftClaimToken, hashGiftClaimToken, normalizeGiftEmail, normalizeGiftMessage, normalizeGiftName } from "@/lib/gift-credit-input"
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;")
-}
 
 export async function settlePaidGiftPurchase(args: {
   paymentId: string
@@ -109,15 +112,27 @@ export async function deliverGiftPurchase(giftPurchaseId: string, options: { for
   const expiryText = reserved.claimExpiresAt
     ? `Claim by ${reserved.claimExpiresAt.toLocaleDateString("en-GB")}.`
     : "There is no claim deadline."
-  const messageBlock = reserved.personalMessage
-    ? `<div style="margin:20px 0;padding:16px;border-radius:12px;background:#f7f5ff"><strong>A message from ${escapeHtml(purchaserName)}</strong><p style="white-space:pre-wrap">${escapeHtml(reserved.personalMessage)}</p></div>`
-    : ""
+  // The studio's own colour and fonts, so the button and accents match every other email.
+  const theme = resolveEmailTheme(await loadStudioEmailBranding(reserved.studio.id))
+  const creditsLabel = `${reserved.credits} class credit${reserved.credits === 1 ? "" : "s"}`
 
   const email = await sendStudioEmail(reserved.studio.id, {
     to: reserved.recipientEmail,
     subject: `${purchaserName} sent you ${reserved.offerLabel}`,
     text: `${purchaserName} sent you ${reserved.credits} class credit${reserved.credits === 1 ? "" : "s"} at ${reserved.studio.name}. ${expiryText} Claim your gift: ${claimUrl}`,
-    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#18181b"><h1>You have a gift from ${escapeHtml(purchaserName)}</h1><p>${escapeHtml(reserved.offerLabel)} · ${reserved.credits} class credit${reserved.credits === 1 ? "" : "s"}</p>${messageBlock}<p>${escapeHtml(expiryText)}</p><p><a href="${claimUrl}" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#18181b;color:#fff;text-decoration:none">Claim your gift</a></p><p style="font-size:12px;color:#71717a">This gift was purchased through ${escapeHtml(reserved.studio.name)} for ${escapeHtml(reserved.recipientEmail)}.</p></div>`,
+    // Content only; the studio's branded card is added when it is sent.
+    html: [
+      emailEyebrow("A gift for you", theme),
+      emailHeading(`${purchaserName} sent you a gift`, theme),
+      emailParagraph(`Hi ${reserved.recipientFirstName},`, theme),
+      emailParagraph(`${purchaserName} has sent you ${creditsLabel} at ${reserved.studio.name}.`, theme),
+      emailDetails([{ label: "Gift", value: reserved.offerLabel }, { label: "Credits", value: creditsLabel }], theme),
+      reserved.personalMessage ? emailQuote(`A message from ${purchaserName}`, reserved.personalMessage, theme) : "",
+      emailButton("Claim your gift", claimUrl, theme),
+      emailMuted(expiryText, theme),
+      emailLinkFallback(claimUrl, theme),
+      emailMuted(`This gift was bought through ${reserved.studio.name} for ${reserved.recipientEmail}.`, theme),
+    ].join(""),
   })
 
   if (!email.success) {
@@ -152,7 +167,13 @@ export async function deliverGiftPurchase(giftPurchaseId: string, options: { for
       to: reserved.purchaser.email,
       subject: `Your gift for ${reserved.recipientFirstName} is on its way`,
       text: `Your gift of ${reserved.offerLabel} has been sent to ${reserved.recipientEmail}. We will let you know when it is claimed.`,
-      html: `<p>Hi ${escapeHtml(reserved.purchaser.firstName)},</p><p>Your gift of <strong>${escapeHtml(reserved.offerLabel)}</strong> has been sent to ${escapeHtml(reserved.recipientEmail)}.</p><p>We will let you know when ${escapeHtml(reserved.recipientFirstName)} claims it.</p>`,
+      html: [
+        emailHeading("Your gift is on its way", theme),
+        emailParagraph(`Hi ${reserved.purchaser.firstName},`, theme),
+        emailParagraph(`Your gift of ${reserved.offerLabel} has been sent to ${reserved.recipientEmail}.`, theme),
+        emailParagraph(`We'll let you know when ${reserved.recipientFirstName} claims it.`, theme),
+        emailParagraph(reserved.studio.name, theme),
+      ].join(""),
     }).catch((error) => console.error("[GIFT] Purchaser receipt email failed:", error))
   }
   return { delivered: true, skipped: false }

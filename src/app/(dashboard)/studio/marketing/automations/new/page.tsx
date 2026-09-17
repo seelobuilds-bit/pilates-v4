@@ -133,6 +133,8 @@ type StepForm = {
   delayValue: number
   delayUnit: DelayUnit
   subject: string
+  // The grey line shown next to the subject in the inbox. Saved inside the email design.
+  preheader: string
   body: string
   htmlBody: string
   emailMode: "builder" | "plain" | "html"
@@ -185,6 +187,7 @@ function makeStep(index: number): StepForm {
     delayValue: initialDelay.value,
     delayUnit: initialDelay.unit,
     subject: index === 0 ? "Welcome to {studioName}" : "",
+    preheader: "",
     body: "",
     htmlBody: "",
     emailMode: "builder",
@@ -335,12 +338,26 @@ export default function NewAutomationPage() {
       return true
     })
 
+  // Say exactly what is still needed, instead of a greyed-out button with no reason.
+  const missingItems: string[] = []
+  if (!name.trim()) missingItems.push("Give the automation a name")
+  if (needsSegment) missingItems.push("Choose at least one segment to watch")
+  steps.forEach((step, index) => {
+    const label = `Step ${index + 1}`
+    if (step.channel === "EMAIL" && !step.subject.trim()) missingItems.push(`${label}: add a subject line`)
+    if (!step.body.trim()) missingItems.push(`${label}: add some message content`)
+    if (step.delayValue <= 0) missingItems.push(`${label}: set when it sends`)
+    if ((unsupportedVariablesByStep.get(step.id) || []).length > 0) {
+      missingItems.push(`${label}: remove the variables this trigger can't fill in`)
+    }
+  })
+
   const stopRules: string[] = []
   if (stopOnBooking) stopRules.push("books")
   if (stopOnReply) stopRules.push("replies")
   const stopRuleSummary = stopRules.length > 0 ? `Stops when client ${stopRules.join(" or ")}` : "No stop rules"
 
-  const handleSave = async () => {
+  const handleSave = async (options: { switchOn: boolean } = { switchOn: false }) => {
     if (!canSave) {
       setError("Complete all required fields before saving")
       return
@@ -376,7 +393,7 @@ export default function NewAutomationPage() {
             step.channel === "EMAIL"
               ? step.emailMode === "html"
                 ? step.htmlBody
-                : step.htmlBody || buildMarketingEmailHtml({ subject: step.subject, body: step.body, branding })
+                : step.htmlBody || buildMarketingEmailHtml({ subject: step.subject, preheader: step.preheader, body: step.body, branding })
               : null,
           delayMinutes: toDelayMinutes(step.delayValue, step.delayUnit),
         })),
@@ -388,10 +405,23 @@ export default function NewAutomationPage() {
         body: JSON.stringify(payload),
       })
 
+      const data = await res.json().catch(() => null)
       if (!res.ok) {
-        const data = await res.json().catch(() => null)
         setError(data?.error || "Failed to create automation")
         return
+      }
+
+      // New automations are saved as a draft. "Create and switch on" makes it live in one go.
+      if (options.switchOn && data?.automation?.id) {
+        const activateRes = await fetch(`/api/studio/automations/${data.automation.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "activate" }),
+        })
+        if (!activateRes.ok) {
+          setError("The automation was saved as a draft, but could not be switched on. Switch it on from the Automations list.")
+          return
+        }
       }
 
       router.push("/studio/marketing?tab=automations")
@@ -761,6 +791,8 @@ export default function NewAutomationPage() {
                     <MarketingMessageComposer
                       channel={step.channel}
                       subject={step.subject}
+                      preheader={step.preheader}
+                      onPreheaderChange={(value) => updateStep(step.id, { preheader: value })}
                       body={step.body}
                       htmlBody={step.htmlBody}
                       emailMode={step.emailMode}
@@ -787,13 +819,36 @@ export default function NewAutomationPage() {
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
+        {missingItems.length > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p className="font-semibold">Still needed before you can create this:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {missingItems.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <div className="flex flex-col items-stretch justify-end gap-3 sm:flex-row sm:items-center">
           <Link href="/studio/marketing?tab=automations">
             <Button variant="outline" className="w-full sm:w-auto">Cancel</Button>
           </Link>
-          <Button onClick={handleSave} disabled={saving || !canSave} className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+          <Button
+            variant="outline"
+            onClick={() => handleSave({ switchOn: false })}
+            disabled={saving || !canSave}
+            className="w-full sm:w-auto"
+          >
+            Save as draft
+          </Button>
+          <Button
+            onClick={() => handleSave({ switchOn: true })}
+            disabled={saving || !canSave}
+            className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+          >
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            Create Automation
+            Create Automation and switch on
           </Button>
         </div>
       </div>
