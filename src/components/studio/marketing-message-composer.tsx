@@ -34,6 +34,8 @@ import {
   createMarketingEmailBuilderBlock,
   createMarketingEmailBuilderDocument,
   getMarketingEmailBuilderPreset,
+  isUsableMarketingButtonUrl,
+  marketingPreviewOverridesForBranding,
   parseMarketingEmailBuilderDocument,
   renderMarketingPreviewVariables,
   type MarketingEmailBlockType,
@@ -64,8 +66,8 @@ export type MarketingMessageComposerProps = {
   availablePresets?: readonly MarketingEmailPresetKey[]
 }
 
-const VARIABLES = ["{firstName}", "{lastName}", "{studioName}", "{bookingLink}", "{{reviewLink}}", "{className}", "{date}", "{time}"]
-const URL_VARIABLES = ["{bookingLink}", "{{reviewLink}}"]
+const VARIABLES = ["{firstName}", "{lastName}", "{studioName}", "{bookingLink}", "{reviewLink}", "{className}", "{date}", "{time}"]
+const URL_VARIABLES = ["{bookingLink}", "{reviewLink}"]
 const PRESETS: Array<{ key: MarketingEmailPresetKey; label: string }> = [
   { key: "announcement", label: "Announcement" },
   { key: "winBack", label: "Win-back" },
@@ -185,9 +187,12 @@ export function MarketingMessageComposer({
           renderMode: "preview",
         })
       : emailMode === "html" && htmlBody?.trim()
-      ? renderMarketingPreviewVariables(htmlBody)
+      ? renderMarketingPreviewVariables(htmlBody, marketingPreviewOverridesForBranding(branding))
       : buildMarketingEmailHtml({ subject, preheader, body, branding, renderMode: "preview" })
-  const smsPreview = renderMarketingPreviewVariables(body || "Your SMS preview will appear here.")
+  const smsPreview = renderMarketingPreviewVariables(
+    body || "Your SMS preview will appear here.",
+    marketingPreviewOverridesForBranding(branding)
+  )
 
   if (!isEmail) {
     return (
@@ -606,6 +611,11 @@ function BuilderBlockEditor({
           <div className="space-y-2">
             <Label>Button URL</Label>
             <Input value={block.url || ""} onChange={(event) => onChange({ url: event.target.value })} placeholder="{bookingLink}" />
+            {!isUsableMarketingButtonUrl(block.url) && (
+              <p className="text-xs text-red-600">
+                This link won&apos;t work. Use one link variable on its own, or a full web address starting with https://
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -723,7 +733,7 @@ function BuilderBlockEditor({
                   variant="outline"
                   size="sm"
                   className="h-7 px-2 font-mono text-xs"
-                  onClick={() => onChange({ url: `${block.url || ""}${variable}` })}
+                  onClick={() => onChange({ url: variable })}
                 >
                   <MousePointerClick className="mr-1 h-3 w-3" />
                   {variable}

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { generateMessageReplyAddress, getStudioFromAddress } from "@/lib/email"
+import { extractCampaignTemplateVariableKeys } from "@/lib/marketing/campaign-template"
 import { buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
 import {
   canReachMarketingClient,
@@ -358,6 +359,22 @@ export async function queueCampaignDeliveries({
     throw new CampaignDeliveryError(
       "The scheduled send time has passed. Edit the draft and choose a future time or Send now.",
       409
+    )
+  }
+
+  // Catch variables that can never fill in BEFORE anything is queued. Otherwise
+  // every single delivery fails later with "Unresolved campaign variable".
+  const usedVariables = new Set(
+    extractCampaignTemplateVariableKeys(campaign.subject, campaign.body, campaign.htmlBody)
+  )
+  if (!campaign.promotion?.active && (usedVariables.has("promoCode") || usedVariables.has("promoBookingLink"))) {
+    throw new CampaignDeliveryError(
+      "This campaign uses the promo code or promo booking link, but no active discount code is attached. Edit the campaign and choose a code, or remove those variables."
+    )
+  }
+  if (!campaign.locationId && (usedVariables.has("locationName") || usedVariables.has("locationAddress"))) {
+    throw new CampaignDeliveryError(
+      "This campaign uses a location variable but is set to all locations. Edit the campaign and pick one location, or remove those variables."
     )
   }
 

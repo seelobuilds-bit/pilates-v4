@@ -4,7 +4,7 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { renderMarketingPreviewVariables } from "@/lib/marketing-message-preview"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
-import { buildCampaignPromotionBookingLink } from "@/lib/marketing/campaign-template"
+import { buildCampaignBookingLink, buildCampaignPromotionBookingLink } from "@/lib/marketing/campaign-template"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -51,23 +51,32 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Subject and message content are required before sending a test" }, { status: 400 })
     }
 
-    let promotionVariables: Record<string, string> = {}
+    // A test must read like the real thing: this studio's own name and booking
+    // link, never the editor's sample values ("Current Studio", studio.example).
+    const studio = await db.studio.findUnique({
+      where: { id: studioId },
+      select: { name: true, subdomain: true },
+    })
+    if (!studio) {
+      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+    const baseUrl = process.env.NEXTAUTH_URL?.trim() || "https://www.thecurrent.app"
+    let promotionVariables: Record<string, string> = {
+      studioName: studio.name,
+      bookingLink: buildCampaignBookingLink({ baseUrl, subdomain: studio.subdomain }),
+      ...(session.user.firstName ? { firstName: session.user.firstName } : {}),
+      ...(session.user.lastName ? { lastName: session.user.lastName } : {}),
+    }
     if (promotionId) {
-      const [promotion, studio] = await Promise.all([
-        db.promotion.findFirst({
-          where: { id: promotionId, studioId, active: true },
-          select: { code: true },
-        }),
-        db.studio.findUnique({
-          where: { id: studioId },
-          select: { subdomain: true },
-        }),
-      ])
-      if (!promotion || !studio) {
+      const promotion = await db.promotion.findFirst({
+        where: { id: promotionId, studioId, active: true },
+        select: { code: true },
+      })
+      if (!promotion) {
         return NextResponse.json({ error: "Active discount code was not found" }, { status: 404 })
       }
-      const baseUrl = process.env.NEXTAUTH_URL?.trim() || "https://www.thecurrent.app"
       promotionVariables = {
+        ...promotionVariables,
         promoCode: promotion.code,
         promoBookingLink: buildCampaignPromotionBookingLink({
           baseUrl,

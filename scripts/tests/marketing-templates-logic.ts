@@ -40,7 +40,7 @@ assert.match(automationDetailRoute, /resolveMessageTemplateForStudio/, "automati
 assert.match(automationDetailRoute, /hasMessageTemplateField[\s\S]*templateId: resolvedMessageTemplate\?\.id \|\| null/, "automation edit should persist only validated template ids when provided")
 
 const marketingPage = readSource("src/app/(dashboard)/studio/marketing/page.tsx")
-assert.match(marketingPage, /fetch\('\/api\/studio\/message-templates'\)/, "marketing page should load saved templates")
+assert.match(marketingPage, /fetch\('\/api\/studio\/message-templates', \{ cache: "no-store" \}\)/, "marketing page should load saved templates fresh, so a template just created is listed")
 assert.match(marketingPage, /setTemplates\(data\.templates \|\| \[\]\)/, "marketing page should render API templates")
 
 const newTemplatePage = readSource("src/app/(dashboard)/studio/marketing/templates/new/page.tsx")

@@ -13,6 +13,8 @@ import { generateAutomationJobReplyAddress, getStudioFromAddress, sendEmail } fr
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
 import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { buildPublicFormUrl, createClientFormRequest } from "@/lib/client-forms"
+import { renderAutomationTemplate } from "@/lib/marketing/automation-variables"
+import { buildCampaignBookingLink } from "@/lib/marketing/campaign-template"
 import { appendMarketingOptOut, buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
 import { canReachMarketingClient } from "@/lib/marketing/reachability"
 import { evaluateStoredSegment } from "@/lib/segments"
@@ -50,6 +52,24 @@ const SUPPORTED_EVENT_TRIGGERS: AutomationTrigger[] = [
   "CLIENT_INACTIVE",
   "BIRTHDAY",
   "MEMBERSHIP_EXPIRING",
+  "SIGNUP_NO_BOOKING",
+  "SEGMENT_JOINED",
+]
+const SIGNUP_NO_BOOKING_DEFAULT_DAYS = 3
+// A sign-up whose wait ended longer ago than this is never emailed, so switching
+// the automation on cannot blast everyone who ever signed up without booking.
+const SIGNUP_NO_BOOKING_PAST_DUE_GRACE_MS = 60 * 60 * 1000
+const SEGMENT_JOINED_SWEEP_INTERVAL_MS = 10 * 60 * 1000
+// Jobs cancelled only because the automation was re-saved or paused come back
+// when the same trigger moment is queued again (see createJobs).
+const REVIVABLE_CANCEL_REASONS = [
+  "Automation resynced",
+  "Automation paused",
+  "Automation updated while inactive",
+  "Inactive jobs resynced",
+  "Birthday jobs resynced",
+  "Membership jobs resynced",
+  "Sign-up jobs resynced",
 ]
 
 type AutomationWithSteps = Automation & {
@@ -156,8 +176,8 @@ type DispatchResult =
   | { ok: true; messageId: string | null }
   | { ok: false; reason: string }
 
-function renderTemplate(template: string, vars: TemplateVars) {
-  return template.replace(/\{\{(\w+)\}\}/g, (_full, key: string) => vars[key] ?? "")
+function renderTemplate(template: string, vars: TemplateVars, options: { escapeHtml?: boolean } = {}) {
+  return renderAutomationTemplate(template, vars, options)
 }
 
 function toDateLabel(date: Date, timeZone?: string | null) {
@@ -179,7 +199,8 @@ function supportsStopOnBooking(trigger: AutomationTrigger) {
     trigger === "CLIENT_INACTIVE" ||
     trigger === "BIRTHDAY" ||
     trigger === "MEMBERSHIP_EXPIRING" ||
-    trigger === "BOOKING_CANCELLED"
+    trigger === "BOOKING_CANCELLED" ||
+    trigger === "SEGMENT_JOINED"
   )
 }
 
@@ -461,6 +482,42 @@ async function createJobs(seeds: JobSeed[]) {
     skipDuplicates: true,
   })
 
+  // createMany skips a seed whose idempotency key already exists. When that row
+  // was cancelled purely by a resync or a pause, the trigger moment is still
+  // valid, so put it back in the queue instead of silently losing it.
+  const revivable = await db.automationJob.findMany({
+    where: {
+      idempotencyKey: { in: seeds.map((seed) => seed.idempotencyKey) },
+      status: "CANCELLED",
+      sentAt: null,
+      skippedReason: { in: REVIVABLE_CANCEL_REASONS },
+    },
+    select: { id: true, idempotencyKey: true },
+  })
+  if (revivable.length > 0) {
+    const seedByKey = new Map(seeds.map((seed) => [seed.idempotencyKey, seed]))
+    for (const row of revivable) {
+      const seed = seedByKey.get(row.idempotencyKey)
+      if (!seed) continue
+      await db.automationJob.updateMany({
+        where: { id: row.id, status: "CANCELLED" },
+        data: {
+          status: "PENDING",
+          cancelledAt: null,
+          processedAt: null,
+          skippedReason: null,
+          subject: seed.step.subject,
+          body: seed.step.body,
+          htmlBody: seed.step.htmlBody,
+          templateVars: JSON.stringify(seed.templateVars),
+          triggeredAt: seed.triggeredAt,
+          runAt: seed.runAt,
+          stopOnBooking: hasStopOnBookingMarker(seed.automation.body),
+        },
+      })
+    }
+  }
+
   await scheduleExternalDispatchForSeeds(seeds)
 
   return seeds.length
@@ -640,6 +697,290 @@ async function queueWelcomeJobsForClient(clientId: string) {
   }
 
   return createJobs(seeds)
+}
+
+const lifecycleAutomationInclude = {
+  studio: {
+    select: { id: true, name: true, timezone: true, country: true },
+  },
+  targetSegments: {
+    include: {
+      segment: {
+        select: { id: true, studioId: true, rules: true },
+      },
+    },
+  },
+  segment: {
+    select: { id: true, studioId: true, rules: true },
+  },
+  steps: {
+    orderBy: { stepOrder: "asc" as const },
+  },
+}
+
+async function clientHasAnyBooking(studioId: string, clientId: string) {
+  const booking = await db.booking.findFirst({
+    where: { studioId, clientId, status: { not: "CANCELLED" } },
+    select: { id: true },
+  })
+  return Boolean(booking)
+}
+
+/**
+ * SIGNUP_NO_BOOKING: "signed up X days ago and still has not booked".
+ * One job chain per client per automation, anchored at sign-up + X days.
+ * It is cancelled the moment the client books (see the booking-created hook)
+ * and re-checked right before sending.
+ */
+async function queueSignupNoBookingJobsForClient(
+  studioId: string,
+  clientId: string,
+  options: { automationId?: string } = {}
+) {
+  const automations = await db.automation.findMany({
+    where: {
+      studioId,
+      status: "ACTIVE",
+      trigger: "SIGNUP_NO_BOOKING",
+      ...(options.automationId ? { id: options.automationId } : {}),
+    },
+    include: lifecycleAutomationInclude,
+  })
+  if (automations.length === 0) return 0
+
+  const client = await loadClientForLifecycleAutomation(clientId)
+  if (!client || client.studioId !== studioId) return 0
+  if (await clientHasAnyBooking(studioId, clientId)) return 0
+
+  const now = Date.now()
+  const seeds: JobSeed[] = []
+  for (const automation of automations) {
+    if (!(await automationMatchesClientSegment(automation, client.id))) continue
+
+    const waitDays = Math.max(0, automation.triggerDays ?? SIGNUP_NO_BOOKING_DEFAULT_DAYS)
+    const triggeredAt = new Date(client.createdAt.getTime() + waitDays * DAY_IN_MS)
+    if (triggeredAt.getTime() < now - SIGNUP_NO_BOOKING_PAST_DUE_GRACE_MS) continue
+
+    seeds.push(
+      ...buildJobSeeds({
+        automation,
+        client,
+        templateVars: buildLifecycleTemplateVars(client, { daysSinceSignup: String(waitDays) }),
+        triggeredAt,
+        idempotencyPrefix: `automation:${automation.id}:signup_no_booking:${client.id}`,
+      })
+    )
+  }
+
+  return createJobs(seeds)
+}
+
+/**
+ * The two newer triggers need a database update (new enum values and a table).
+ * If code reaches an environment before that update does, their queries fail;
+ * that must never take the long-standing triggers down with it.
+ */
+async function runNewTriggerSafely(label: string, work: () => Promise<number>) {
+  try {
+    return await work()
+  } catch (error) {
+    console.error(`[automation] ${label} failed; other triggers continue`, error)
+    return 0
+  }
+}
+
+type SegmentJoinedAutomation = AutomationWithSteps
+
+async function loadSegmentJoinedAutomations(where: Prisma.AutomationWhereInput) {
+  return db.automation.findMany({
+    where: { ...where, status: "ACTIVE", trigger: "SEGMENT_JOINED" },
+    include: lifecycleAutomationInclude,
+  }) as Promise<SegmentJoinedAutomation[]>
+}
+
+async function loadSegmentNames(automation: SegmentJoinedAutomation) {
+  const ids = getAutomationSegmentTargets(automation).map((segment) => segment.id)
+  if (ids.length === 0) return new Map<string, string>()
+  const rows = await db.segment.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+  return new Map(rows.map((row) => [row.id, row.name]))
+}
+
+/**
+ * Record a join and report whether THIS call recorded it. The unique
+ * (automationId, clientId) row is what makes a join happen once: if two worker
+ * runs overlap, only the one that wins the insert may queue the emails.
+ */
+async function recordSegmentJoin(params: { automationId: string; studioId: string; clientId: string; joinedAt: Date }) {
+  try {
+    await db.automationSegmentMember.create({
+      data: {
+        automationId: params.automationId,
+        clientId: params.clientId,
+        studioId: params.studioId,
+        baseline: false,
+        joinedAt: params.joinedAt,
+      },
+    })
+    return true
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return false
+    throw error
+  }
+}
+
+/** First target segment (in picker order) that each client currently matches. */
+async function evaluateSegmentJoinedMembers(automation: SegmentJoinedAutomation, clientIds?: string[]) {
+  const members = new Map<string, string>()
+  for (const segment of getAutomationSegmentTargets(automation)) {
+    const result = await evaluateStoredSegment(segment, clientIds ? { clientIds } : undefined)
+    for (const client of result.clients) {
+      if (!members.has(client.id)) members.set(client.id, segment.id)
+    }
+  }
+  return members
+}
+
+async function buildSegmentJoinedSeeds(
+  automation: SegmentJoinedAutomation,
+  joined: Array<{ clientId: string; segmentId: string; joinedAt: Date }>
+) {
+  if (joined.length === 0) return []
+  const [segmentNames, clients] = await Promise.all([
+    loadSegmentNames(automation),
+    db.client.findMany({
+      where: { id: { in: joined.map((entry) => entry.clientId) }, studioId: automation.studioId },
+      include: { studio: { select: { id: true, name: true, timezone: true, country: true } } },
+    }),
+  ])
+  const clientById = new Map(clients.map((client) => [client.id, client]))
+
+  const seeds: JobSeed[] = []
+  for (const entry of joined) {
+    const client = clientById.get(entry.clientId)
+    if (!client) continue
+    seeds.push(
+      ...buildJobSeeds({
+        automation,
+        client,
+        templateVars: buildLifecycleTemplateVars(client, {
+          segmentName: segmentNames.get(entry.segmentId) || "",
+        }),
+        triggeredAt: entry.joinedAt,
+        // joinedAt keeps a later re-join (after leaving the segment) distinct.
+        idempotencyPrefix: `automation:${automation.id}:segment_joined:${client.id}:${entry.joinedAt.getTime()}`,
+      })
+    )
+  }
+  return seeds
+}
+
+/**
+ * SEGMENT_JOINED, whole-segment pass. With `baseline`, everyone already in the
+ * segment is recorded without being emailed: only people who join after the
+ * automation is switched on get the sequence.
+ */
+async function sweepSegmentJoinedAutomation(automation: SegmentJoinedAutomation, options: { baseline: boolean }) {
+  if (getAutomationSegmentTargets(automation).length === 0) return 0
+
+  const [current, existingRows] = await Promise.all([
+    evaluateSegmentJoinedMembers(automation),
+    db.automationSegmentMember.findMany({ where: { automationId: automation.id }, select: { clientId: true } }),
+  ])
+  const existing = new Set(existingRows.map((row) => row.clientId))
+  const joinedAt = new Date()
+  const joined = [...current.entries()]
+    .filter(([clientId]) => !existing.has(clientId))
+    .map(([clientId, segmentId]) => ({ clientId, segmentId, joinedAt }))
+  const left = [...existing].filter((clientId) => !current.has(clientId))
+
+  if (left.length > 0) {
+    await db.automationSegmentMember.deleteMany({ where: { automationId: automation.id, clientId: { in: left } } })
+    await db.automationJob.updateMany({
+      where: {
+        automationId: automation.id,
+        clientId: { in: left },
+        status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
+      },
+      data: { status: "CANCELLED", cancelledAt: joinedAt, skippedReason: "Client left the segment" },
+    })
+  }
+  let recorded = joined
+  if (options.baseline) {
+    if (joined.length > 0) {
+      await db.automationSegmentMember.createMany({
+        data: joined.map((entry) => ({
+          automationId: automation.id,
+          clientId: entry.clientId,
+          studioId: automation.studioId,
+          baseline: true,
+          joinedAt,
+        })),
+        skipDuplicates: true,
+      })
+    }
+  } else {
+    recorded = []
+    for (const entry of joined) {
+      const won = await recordSegmentJoin({ automationId: automation.id, studioId: automation.studioId, ...entry })
+      if (won) recorded.push(entry)
+    }
+  }
+  await db.automation.update({ where: { id: automation.id }, data: { segmentSyncedAt: joinedAt } })
+
+  if (options.baseline) return 0
+  return createJobs(await buildSegmentJoinedSeeds(automation, recorded))
+}
+
+/** SEGMENT_JOINED, single-client pass: cheap enough to run on every sign-up and booking. */
+async function syncSegmentJoinedForClient(studioId: string, clientId: string) {
+  const automations = await loadSegmentJoinedAutomations({ studioId })
+  let total = 0
+  for (const automation of automations) {
+    // Until the first whole-segment pass has recorded the baseline, a lone
+    // client cannot be told apart from an existing member.
+    if (!automation.segmentSyncedAt) continue
+
+    const [current, existing] = await Promise.all([
+      evaluateSegmentJoinedMembers(automation, [clientId]),
+      db.automationSegmentMember.findUnique({
+        where: { automationId_clientId: { automationId: automation.id, clientId } },
+        select: { clientId: true },
+      }),
+    ])
+    const segmentId = current.get(clientId)
+    if (segmentId && !existing) {
+      const joinedAt = new Date()
+      if (await recordSegmentJoin({ automationId: automation.id, studioId, clientId, joinedAt })) {
+        total += await createJobs(await buildSegmentJoinedSeeds(automation, [{ clientId, segmentId, joinedAt }]))
+      }
+    } else if (!segmentId && existing) {
+      await db.automationSegmentMember.deleteMany({ where: { automationId: automation.id, clientId } })
+    }
+  }
+  return total
+}
+
+/**
+ * Periodic driver for SEGMENT_JOINED. Segment rules are time-based as well as
+ * event-based ("no booking in 30 days"), so membership has to be re-checked on
+ * a clock. Called from the automation worker run; throttled per automation.
+ */
+export async function syncSegmentJoinedAutomations(options: { studioId?: string; force?: boolean } = {}) {
+  const threshold = new Date(Date.now() - SEGMENT_JOINED_SWEEP_INTERVAL_MS)
+  const automations = await loadSegmentJoinedAutomations({
+    ...(options.studioId ? { studioId: options.studioId } : {}),
+    ...(options.force ? {} : { OR: [{ segmentSyncedAt: null }, { segmentSyncedAt: { lt: threshold } }] }),
+  })
+
+  let queuedJobs = 0
+  for (const automation of automations) {
+    try {
+      queuedJobs += await sweepSegmentJoinedAutomation(automation, { baseline: !automation.segmentSyncedAt })
+    } catch (error) {
+      console.error(`[automation] segment-joined sweep failed for ${automation.id}`, error)
+    }
+  }
+  return { automationCount: automations.length, queuedJobs }
 }
 
 async function queueInactiveJobsForClient(studioId: string, clientId: string) {
@@ -1203,13 +1544,15 @@ export async function scheduleAutomationJobsForClientSignup(clientId: string) {
   })
   if (!client) return 0
 
-  const [welcome, inactive, birthday] = await Promise.all([
+  const [welcome, inactive, birthday, signupNoBooking, segmentJoined] = await Promise.all([
     queueWelcomeJobsForClient(clientId),
     queueInactiveJobsForClient(client.studioId, clientId),
     queueBirthdayJobsForClient(client.studioId, clientId, { resetExisting: true }),
+    runNewTriggerSafely("signup-no-booking queue", () => queueSignupNoBookingJobsForClient(client.studioId, clientId)),
+    runNewTriggerSafely("segment-joined sync", () => syncSegmentJoinedForClient(client.studioId, clientId)),
   ])
 
-  return welcome + inactive + birthday
+  return welcome + inactive + birthday + signupNoBooking + segmentJoined
 }
 
 const BOOKING_CREATED_AUTOMATION_TRIGGERS: BookingEventTrigger[] = [
@@ -1243,6 +1586,15 @@ async function scheduleAutomationJobsForBookingsCreatedNow(bookingIds: string[])
       bookingCreatedAt: booking.createdAt,
       reason: "Stopped because client booked",
     })
+    // "Signed up, no booking" is over the moment they book, whatever the stop switches say.
+    await runNewTriggerSafely("signup-no-booking cancel", () =>
+      cancelPendingJobsForTrigger({
+        studioId: booking.studioId,
+        clientId: booking.clientId,
+        trigger: "SIGNUP_NO_BOOKING",
+        reason: "Client booked",
+      })
+    )
   }
 
   const activeEventAutomations = await db.automation.findMany({
@@ -1284,6 +1636,9 @@ async function scheduleAutomationJobsForBookingsCreatedNow(bookingIds: string[])
   for (const booking of latestBookingByClient.values()) {
     scheduled += await resyncReviewJobsForClient(booking.studioId, booking.clientId)
     scheduled += await queueInactiveJobsForClient(booking.studioId, booking.clientId)
+    scheduled += await runNewTriggerSafely("segment-joined sync", () =>
+      syncSegmentJoinedForClient(booking.studioId, booking.clientId)
+    )
   }
 
   return scheduled
@@ -1314,12 +1669,13 @@ export async function scheduleAutomationJobsForBookingCancelled(bookingId: strin
   if (!booking) return 0
 
   await cancelPendingAutomationJobsForBooking(bookingId, "Booking cancelled")
-  const [cancelled, reviews, inactive] = await Promise.all([
+  const [cancelled, reviews, inactive, segmentJoined] = await Promise.all([
     queueBookingEventJobs(bookingId, "BOOKING_CANCELLED"),
     resyncReviewJobsForClient(booking.studioId, booking.clientId),
     queueInactiveJobsForClient(booking.studioId, booking.clientId),
+    runNewTriggerSafely("segment-joined sync", () => syncSegmentJoinedForClient(booking.studioId, booking.clientId)),
   ])
-  return cancelled + reviews + inactive
+  return cancelled + reviews + inactive + segmentJoined
 }
 
 export async function resyncClientLifecycleAutomationJobs(studioId: string, clientId: string) {
@@ -1369,6 +1725,19 @@ export async function cancelPendingAutomationJobsForAutomation(automationId: str
       skippedReason: reason,
     },
   })
+
+  if (reason !== "Automation resynced") {
+    // Paused, archived or edited while off: drop the SEGMENT_JOINED baseline so
+    // switching it back on re-records who is already in the segment.
+    await runNewTriggerSafely("segment-joined reset", async () => {
+      await db.automationSegmentMember.deleteMany({ where: { automationId } })
+      await db.automation.updateMany({
+        where: { id: automationId, segmentSyncedAt: { not: null } },
+        data: { segmentSyncedAt: null },
+      })
+      return 0
+    })
+  }
 
   return result.count
 }
@@ -1523,6 +1892,14 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
     return 0
   }
 
+  if (automation.trigger === "SEGMENT_JOINED") {
+    // First switch-on records who is already in the segment (no emails). A later
+    // save of a live automation just runs a normal pass.
+    return sweepSegmentJoinedAutomation(automation as SegmentJoinedAutomation, {
+      baseline: !automation.segmentSyncedAt,
+    })
+  }
+
   if (automation.trigger === "REVIEW_REQUEST") {
     const [completedClientRows, pendingClientRows] = await Promise.all([
       db.booking.findMany({
@@ -1561,6 +1938,26 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
   }
 
   await cancelPendingAutomationJobsForAutomation(automationId, "Automation resynced")
+
+  if (automation.trigger === "SIGNUP_NO_BOOKING") {
+    // Only sign-ups still inside their waiting period: switching this on never
+    // emails everyone who signed up long ago and never booked.
+    const waitDays = Math.max(0, automation.triggerDays ?? SIGNUP_NO_BOOKING_DEFAULT_DAYS)
+    const clientRows = await db.client.findMany({
+      where: {
+        studioId: automation.studioId,
+        createdAt: { gte: new Date(Date.now() - waitDays * DAY_IN_MS - SIGNUP_NO_BOOKING_PAST_DUE_GRACE_MS) },
+        bookings: { none: { status: { not: "CANCELLED" } } },
+      },
+      select: { id: true },
+    })
+
+    let total = 0
+    for (const row of clientRows) {
+      total += await queueSignupNoBookingJobsForClient(automation.studioId, row.id, { automationId })
+    }
+    return total
+  }
 
   if (automation.trigger === "CLIENT_INACTIVE") {
     const clientRows = await db.client.findMany({
@@ -1885,6 +2282,15 @@ async function sendAutomationJob(jobId: string) {
     }
   }
 
+  if (job.trigger === "SIGNUP_NO_BOOKING" && (await clientHasAnyBooking(job.studioId, job.clientId))) {
+    await markJob(job.id, {
+      status: "SKIPPED",
+      skippedReason: "Client has booked",
+      processedAt: new Date(),
+    })
+    return { handled: true, status: "skipped" as const }
+  }
+
   if (await shouldSkipForBooking(job)) {
     await markJob(job.id, {
       status: "SKIPPED",
@@ -2032,9 +2438,37 @@ async function sendAutomationJob(jobId: string) {
     vars.formTitle = job.automation.formTemplate.title
   }
 
+  // Filled in for every automation, whatever was stored when the job was queued.
+  vars.firstName = vars.firstName || job.client.firstName
+  vars.lastName = vars.lastName || job.client.lastName
+  vars.studioName = vars.studioName || job.studio.name
+  if (!vars.bookingLink && job.studio.subdomain) {
+    try {
+      vars.bookingLink = buildCampaignBookingLink({ baseUrl: formsBaseUrl, subdomain: job.studio.subdomain })
+    } catch (error) {
+      console.error(`[automation] could not build booking link for job ${job.id}`, error)
+    }
+  }
+  // The builder offers {date} and {time}; older copy used {{classDate}} / {{classTime}}.
+  if (vars.classDate && !vars.date) vars.date = vars.classDate
+  if (vars.classTime && !vars.time) vars.time = vars.classTime
+
+  // A follow-up can carry a review link too. The review row is only created
+  // here, once the class is over and only when the copy actually uses the link.
+  const usesReviewLink = [job.subject, job.body, job.htmlBody].some((text) => text?.includes("reviewLink"))
+  if (job.trigger === "CLASS_FOLLOWUP" && usesReviewLink && !vars.reviewLink && job.bookingId) {
+    const followUpBooking = await loadBookingForAutomation(job.bookingId)
+    if (followUpBooking) {
+      const review = await createTeacherReviewForBooking(followUpBooking)
+      if (review?.reviewToken && review.status === "REQUESTED") {
+        vars.reviewLink = buildTeacherReviewLink(review.reviewToken)
+      }
+    }
+  }
+
   const renderedSubject = job.subject ? renderTemplate(job.subject, vars) : null
   let renderedBody = renderTemplate(job.body, vars)
-  let renderedHtmlBody = job.htmlBody ? renderTemplate(job.htmlBody, vars) : null
+  let renderedHtmlBody = job.htmlBody ? renderTemplate(job.htmlBody, vars, { escapeHtml: true }) : null
 
   if (vars.formLink && !job.body.includes("{{formLink}}")) {
     renderedBody = `${renderedBody}\n\nComplete ${vars.formTitle || "your form"}: ${vars.formLink}`.trim()
@@ -2205,6 +2639,11 @@ export async function recoverStaleProcessingAutomationJobs(now = new Date()) {
 
 export async function processDueAutomationJobs(limit = 100) {
   const recovered = await recoverStaleProcessingAutomationJobs()
+  // "Joins a segment" has no event to hook, so segment membership is re-checked
+  // here on the worker's clock (throttled per automation) before sending.
+  await syncSegmentJoinedAutomations().catch((error) => {
+    console.error("[automation] segment-joined sync failed", error)
+  })
   const dueJobs = await db.automationJob.findMany({
     where: {
       status: "PENDING",

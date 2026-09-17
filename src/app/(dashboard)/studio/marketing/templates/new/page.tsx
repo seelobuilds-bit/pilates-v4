@@ -9,7 +9,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
-import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
+import {
+  buildMarketingEmailHtml,
+  buildPlainTextFromMarketingEmailBuilder,
+  parseMarketingEmailBuilderDocument,
+  type MarketingPreviewBranding,
+} from "@/lib/marketing-message-preview"
 import { ArrowLeft, FileText, Loader2, Save } from "lucide-react"
 
 type TemplateType = "EMAIL" | "SMS"
@@ -138,7 +143,7 @@ export default function NewTemplatePage() {
                 <Label>Template Name</Label>
                 <Input
                   value={template.name}
-                  onChange={(event) => setTemplate({ ...template, name: event.target.value })}
+                  onChange={(event) => setTemplate((current) => ({ ...current, name: event.target.value }))}
                   placeholder="e.g., Welcome Email, Class Reminder SMS"
                 />
               </div>
@@ -148,13 +153,13 @@ export default function NewTemplatePage() {
                 <Select
                   value={template.type}
                   onValueChange={(value: TemplateType) =>
-                    setTemplate({
-                      ...template,
+                    setTemplate((current) => ({
+                      ...current,
                       type: value,
-                      subject: value === "SMS" ? "" : template.subject,
-                      htmlBody: value === "SMS" ? "" : template.htmlBody,
-                      emailMode: value === "SMS" ? "plain" : template.emailMode,
-                    })
+                      subject: value === "SMS" ? "" : current.subject,
+                      htmlBody: value === "SMS" ? "" : current.htmlBody,
+                      emailMode: value === "SMS" ? "plain" : current.emailMode,
+                    }))
                   }
                 >
                   <SelectTrigger>
@@ -172,6 +177,8 @@ export default function NewTemplatePage() {
 
         <Card className="border-0 shadow-sm">
           <CardContent className="p-5 sm:p-6">
+            {/* The composer reports body and htmlBody back-to-back, so every handler must
+                update from the latest state or the second call wipes the first. */}
             <MarketingMessageComposer
               channel={template.type}
               subject={template.subject}
@@ -179,10 +186,19 @@ export default function NewTemplatePage() {
               htmlBody={template.htmlBody}
               emailMode={template.emailMode}
               branding={branding}
-              onSubjectChange={(value) => setTemplate({ ...template, subject: value })}
-              onBodyChange={(value) => setTemplate({ ...template, body: value })}
-              onHtmlBodyChange={(value) => setTemplate({ ...template, htmlBody: value })}
-              onEmailModeChange={(value) => setTemplate({ ...template, emailMode: value })}
+              onSubjectChange={(value) => setTemplate((current) => ({ ...current, subject: value }))}
+              onBodyChange={(value) => setTemplate((current) => ({ ...current, body: value }))}
+              onHtmlBodyChange={(value) => {
+                // Keep the plain-text version in step with the builder, so the text part
+                // of the email never lags behind the designed part.
+                const builderDocument = parseMarketingEmailBuilderDocument(value)
+                setTemplate((current) => ({
+                  ...current,
+                  body: builderDocument ? buildPlainTextFromMarketingEmailBuilder(builderDocument) : current.body,
+                  htmlBody: value,
+                }))
+              }}
+              onEmailModeChange={(value) => setTemplate((current) => ({ ...current, emailMode: value }))}
             />
           </CardContent>
         </Card>

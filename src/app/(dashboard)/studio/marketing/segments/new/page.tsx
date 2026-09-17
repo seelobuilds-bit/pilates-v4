@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Filter, Loader2, Plus, Save, Trash2, Users } from "lucide-react"
@@ -15,7 +15,18 @@ type SegmentCondition = {
   field: string
   operator: string
   value: string
+  valueLabel?: string
 }
+
+type ClassTypeOption = {
+  id: string
+  name: string
+  isActive: boolean
+}
+
+// Keep in sync with SEGMENT_ANY_CLASS_TYPE_VALUE in src/lib/segments.ts (server-only module, not importable here).
+const ANY_CLASS_TYPE_VALUE = "__any__"
+const ANY_CLASS_TYPE_LABEL = "any class"
 
 type PreviewClient = {
   id: string
@@ -68,6 +79,7 @@ const operatorOptions: Record<string, { value: string; label: string }[]> = {
   class_type: [
     { value: "attended", label: "Has attended" },
     { value: "not_attended", label: "Has not attended" },
+    { value: "only_attended", label: "Has only attended (nothing else)" },
   ],
   location: [
     { value: "eq", label: "Is" },
@@ -120,8 +132,6 @@ function getValuePlaceholder(condition: SegmentCondition) {
     case "credits":
     case "email_opened":
       return condition.operator === "between" ? "e.g. 5-10" : "e.g. 5"
-    case "class_type":
-      return "e.g. Reformer"
     case "location":
       return "e.g. Fitzrovia"
     default:
@@ -140,15 +150,54 @@ export default function NewSegmentPage() {
   const [previewing, setPreviewing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [classTypes, setClassTypes] = useState<ClassTypeOption[]>([])
+  const [classTypesStatus, setClassTypesStatus] = useState<"loading" | "ready" | "error">("loading")
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadClassTypes = async () => {
+      try {
+        const res = await fetch("/api/studio/class-types?includeInactive=true")
+        if (!res.ok) throw new Error(`Class types request failed with ${res.status}`)
+        const data: unknown = await res.json()
+        if (cancelled) return
+        const rows = Array.isArray(data) ? data : []
+        const options = rows
+          .flatMap((row): ClassTypeOption[] => {
+            if (!row || typeof row !== "object") return []
+            const { id, name, isActive } = row as { id?: unknown; name?: unknown; isActive?: unknown }
+            if (typeof id !== "string" || !id || typeof name !== "string") return []
+            return [{ id, name: name.trim() || "Untitled class type", isActive: isActive !== false }]
+          })
+          .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" }))
+        setClassTypes(options)
+        setClassTypesStatus("ready")
+      } catch (err) {
+        if (cancelled) return
+        console.error("Failed to load class types for segment rules", err)
+        setClassTypesStatus("error")
+      }
+    }
+
+    void loadClassTypes()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const normalizedRules = useMemo(
     () => ({
       operator: matchType === "all" ? "AND" : "OR",
-      conditions: conditions.map(({ field, operator, value }) => ({
-        field,
-        operator,
-        value: shouldHideValue({ id: "", field, operator, value }) ? null : value,
-      })),
+      conditions: conditions.map(({ field, operator, value, valueLabel }) => {
+        const hideValue = shouldHideValue({ id: "", field, operator, value })
+        return {
+          field,
+          operator,
+          value: hideValue ? null : value,
+          ...(!hideValue && field === "class_type" && valueLabel ? { valueLabel } : {}),
+        }
+      }),
     }),
     [conditions, matchType]
   )
@@ -170,13 +219,24 @@ export default function NewSegmentPage() {
         if (patch.field) {
           next.operator = ""
           next.value = ""
+          next.valueLabel = undefined
         }
         if (patch.operator && shouldHideValue(next)) {
           next.value = ""
+          next.valueLabel = undefined
         }
         return next
       })
     )
+  }
+
+  const updateClassTypeValue = (conditionId: string, value: string) => {
+    const valueLabel =
+      value === ANY_CLASS_TYPE_VALUE
+        ? ANY_CLASS_TYPE_LABEL
+        : // A value that is not a known id is a legacy class type name typed by hand; it is its own label.
+          classTypes.find((classType) => classType.id === value)?.name ?? value
+    updateCondition(conditionId, { value, valueLabel })
   }
 
   const addCondition = () => {
@@ -407,6 +467,44 @@ export default function NewSegmentPage() {
                             <SelectItem value="inactive">Inactive</SelectItem>
                           </SelectContent>
                         </Select>
+                      ) : condition.field === "class_type" ? (
+                        classTypesStatus !== "ready" || classTypes.length === 0 ? (
+                          <Select disabled>
+                            <SelectTrigger>
+                              <SelectValue
+                                placeholder={
+                                  classTypesStatus === "loading"
+                                    ? "Loading class types…"
+                                    : classTypesStatus === "error"
+                                      ? "Couldn't load class types"
+                                      : "No class types yet"
+                                }
+                              />
+                            </SelectTrigger>
+                            <SelectContent />
+                          </Select>
+                        ) : (
+                          <Select value={condition.value} onValueChange={(value) => updateClassTypeValue(condition.id, value)}>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select class type" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={ANY_CLASS_TYPE_VALUE}>Any class</SelectItem>
+                              {classTypes.map((classType) => (
+                                <SelectItem key={classType.id} value={classType.id}>
+                                  {classType.isActive ? classType.name : `${classType.name} (inactive)`}
+                                </SelectItem>
+                              ))}
+                              {condition.value &&
+                              condition.value !== ANY_CLASS_TYPE_VALUE &&
+                              !classTypes.some((classType) => classType.id === condition.value) ? (
+                                <SelectItem value={condition.value}>
+                                  {`"${condition.value}" (typed by hand)`}
+                                </SelectItem>
+                              ) : null}
+                            </SelectContent>
+                          </Select>
+                        )
                       ) : shouldHideValue(condition) ? (
                         <div className="flex h-10 items-center rounded-md border border-dashed border-gray-200 px-3 text-sm text-gray-500">
                           No extra value needed

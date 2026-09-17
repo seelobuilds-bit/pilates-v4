@@ -1,3 +1,4 @@
+import { getAutomationTriggerValidationError } from "@/lib/marketing/automation-variables"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
@@ -200,6 +201,15 @@ export async function POST(request: NextRequest) {
     const stepError = getStepValidationError(steps)
     if (stepError) {
       return NextResponse.json({ error: stepError }, { status: 400 })
+    }
+
+    const triggerError = getAutomationTriggerValidationError({
+      trigger: String(trigger),
+      segmentCount: segments.length,
+      steps,
+    })
+    if (triggerError) {
+      return NextResponse.json({ error: triggerError }, { status: 400 })
     }
 
     const resolvedFormTemplate = await resolveFormTemplateForStudio(studioId, formTemplateId)

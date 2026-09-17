@@ -196,6 +196,9 @@ jobs:
       - name: Campaign delivery rendering regression
         run: pnpm test:marketing:campaign-delivery-rendering
 
+      - name: Campaign conversion regression
+        run: pnpm test:marketing:campaign-conversions
+
       - name: Marketing templates regression
         run: pnpm test:marketing:templates
 
@@ -321,6 +324,14 @@ jobs:
       - name: Mobile marketing segment regression
         timeout-minutes: 5
         run: pnpm test:mobile-marketing:segments
+
+      - name: Segment class type rule regression
+        timeout-minutes: 5
+        run: pnpm test:marketing:segment-class-type
+
+      - name: Automation variables and triggers regression
+        timeout-minutes: 5
+        run: pnpm test:marketing:automation-variables
 
       - name: Mobile invoice gate regression
         timeout-minutes: 5

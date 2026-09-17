@@ -1,3 +1,4 @@
+import { getAutomationTriggerValidationError } from "@/lib/marketing/automation-variables"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
@@ -257,6 +258,14 @@ export async function PATCH(
     const segments = await resolveSegmentsForStudio(studioId, normalizedSegmentIds)
     if (normalizedSegmentIds.length !== segments.length) {
       return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
+    }
+    const triggerError = getAutomationTriggerValidationError({
+      trigger: String(body.trigger || existingAutomation.trigger),
+      segmentCount: segments.length,
+      steps,
+    })
+    if (triggerError) {
+      return NextResponse.json({ error: triggerError }, { status: 400 })
     }
     const resolvedFormTemplate = await resolveFormTemplateForStudio(studioId, body.formTemplateId)
     if (typeof body.formTemplateId === "string" && body.formTemplateId.trim() && !resolvedFormTemplate) {

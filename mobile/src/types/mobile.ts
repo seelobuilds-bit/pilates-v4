@@ -1047,6 +1047,9 @@ export type MobileMarketingTrigger =
   | "CLIENT_INACTIVE"
   | "BIRTHDAY"
   | "MEMBERSHIP_EXPIRING"
+  | "REVIEW_REQUEST"
+  | "SIGNUP_NO_BOOKING"
+  | "SEGMENT_JOINED"
 export type MobileMarketingCampaignStatusAction = "cancel"
 export type MobileMarketingAutomationStatusAction = "activate" | "pause"
 

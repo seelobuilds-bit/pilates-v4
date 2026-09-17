@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import {
   buildMarketingEmailHtml,
+  buildPlainTextFromMarketingEmailBuilder,
   parseMarketingEmailBuilderDocument,
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
@@ -236,7 +237,7 @@ export default function TemplateDetailPage({
                 <Label>Template Name</Label>
                 <Input
                   value={template.name}
-                  onChange={(event) => setTemplate({ ...template, name: event.target.value })}
+                  onChange={(event) => setTemplate((current) => (current ? { ...current, name: event.target.value } : current))}
                 />
               </div>
 
@@ -245,12 +246,16 @@ export default function TemplateDetailPage({
                 <Select
                   value={template.type}
                   onValueChange={(value: TemplateType) =>
-                    setTemplate({
-                      ...template,
-                      type: value,
-                      subject: value === "SMS" ? null : template.subject,
-                      htmlBody: value === "SMS" ? null : template.htmlBody,
-                    })
+                    setTemplate((current) =>
+                      current
+                        ? {
+                            ...current,
+                            type: value,
+                            subject: value === "SMS" ? null : current.subject,
+                            htmlBody: value === "SMS" ? null : current.htmlBody,
+                          }
+                        : current
+                    )
                   }
                 >
                   <SelectTrigger>
@@ -275,9 +280,22 @@ export default function TemplateDetailPage({
               htmlBody={template.htmlBody || ""}
               emailMode={emailMode}
               branding={branding}
-              onSubjectChange={(value) => setTemplate({ ...template, subject: value })}
-              onBodyChange={(value) => setTemplate({ ...template, body: value })}
-              onHtmlBodyChange={(value) => setTemplate({ ...template, htmlBody: value })}
+              onSubjectChange={(value) => setTemplate((current) => (current ? { ...current, subject: value } : current))}
+              onBodyChange={(value) => setTemplate((current) => (current ? { ...current, body: value } : current))}
+              onHtmlBodyChange={(value) => {
+                // Keep the plain-text version in step with the builder, so the text part
+                // of the email never lags behind the designed part.
+                const builderDocument = parseMarketingEmailBuilderDocument(value)
+                setTemplate((current) =>
+                  current
+                    ? {
+                        ...current,
+                        body: builderDocument ? buildPlainTextFromMarketingEmailBuilder(builderDocument) : current.body,
+                        htmlBody: value,
+                      }
+                    : current
+                )
+              }}
               onEmailModeChange={setEmailMode}
             />
           </CardContent>

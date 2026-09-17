@@ -33,6 +33,7 @@ import { MarketingMessageComposer } from "@/components/studio/marketing-message-
 import {
   buildMarketingEmailHtml,
   parseMarketingEmailBuilderDocument,
+  marketingPreviewOverridesForBranding,
   renderMarketingPreviewVariables,
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
@@ -60,6 +61,7 @@ type CampaignDetail = {
   clickedCount: number
   failedCount: number
   skippedCount: number
+  conversion?: { recipients: number; booked: number; windowDays: number } | null
   subject: string | null
   body: string
   htmlBody: string | null
@@ -69,6 +71,7 @@ type CampaignDetail = {
   targetAll?: boolean
   location?: { id: string; name: string } | null
   segments?: Array<{ id: string; name: string }>
+  promotion?: { id: string; name: string; code: string; active: boolean } | null
   excludedCampaigns?: CampaignExclusionOption[]
 }
 
@@ -78,9 +81,12 @@ type LocationOption = {
   clientCount?: number
 }
 
+type PromotionOption = { id: string; name: string; code: string; active: boolean }
+
 type CampaignFormState = {
   name: string
   locationId: string
+  promotionId: string
   segmentIds: string[]
   excludedCampaignIds: string[]
   scheduleType: "now" | "scheduled"
@@ -168,6 +174,7 @@ function buildFormState(campaign: CampaignDetail): CampaignFormState {
   return {
     name: campaign.name,
     locationId: campaign.location?.id ?? "all",
+    promotionId: campaign.promotion?.id ?? "",
     segmentIds: campaign.segments?.map((segment) => segment.id) ?? [],
     excludedCampaignIds: campaign.excludedCampaigns?.map((excludedCampaign) => excludedCampaign.id) ?? [],
     scheduleType: campaign.scheduledAt ? "scheduled" : "now",
@@ -198,6 +205,7 @@ export default function CampaignDetailPage({
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null)
   const [locations, setLocations] = useState<LocationOption[]>([])
   const [segments, setSegments] = useState<SegmentTargetOption[]>([])
+  const [promotions, setPromotions] = useState<PromotionOption[]>([])
   const [campaignOptions, setCampaignOptions] = useState<CampaignExclusionOption[]>([])
   const [form, setForm] = useState<CampaignFormState | null>(null)
   const [loading, setLoading] = useState(true)
@@ -219,12 +227,18 @@ export default function CampaignDetailPage({
 
   const canEdit = campaign?.status === "DRAFT"
   const canStopRemaining = campaign?.status === "SCHEDULED" || campaign?.status === "SENDING"
-  const campaignComposerVariables =
-    form?.locationId === "all"
-      ? CAMPAIGN_COMPOSER_VARIABLES.filter(
-          (variable) => variable !== "{locationName}" && variable !== "{locationAddress}"
-        )
-      : CAMPAIGN_COMPOSER_VARIABLES
+  // Promo variables only resolve when a discount code is attached, and location
+  // variables only when one location is targeted. Offering them otherwise lets a
+  // campaign be built that fails for every recipient at send time.
+  const activePromotionId = (editing ? form?.promotionId : campaign?.promotion?.id) || ""
+  const campaignComposerVariables = CAMPAIGN_COMPOSER_VARIABLES.filter((variable) => {
+    if (form?.locationId === "all" && (variable === "{locationName}" || variable === "{locationAddress}")) return false
+    if (!activePromotionId && (variable === "{promoCode}" || variable === "{promoBookingLink}")) return false
+    return true
+  })
+  const campaignComposerUrlVariables = CAMPAIGN_COMPOSER_URL_VARIABLES.filter(
+    (variable) => activePromotionId || variable !== "{promoBookingLink}"
+  )
 
   const refreshAudience = useCallback(async (draft: CampaignDetail) => {
     if (draft.status !== "DRAFT") return
@@ -286,12 +300,13 @@ export default function CampaignDetailPage({
     async function loadCampaign() {
       setLoading(true)
       try {
-        const [campaignRes, locationsRes, segmentsRes, settingsRes, campaignsRes] = await Promise.all([
+        const [campaignRes, locationsRes, segmentsRes, settingsRes, campaignsRes, promotionsRes] = await Promise.all([
           fetch(`/api/studio/campaigns/${campaignId}`),
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
           fetch("/api/studio/settings"),
           fetch("/api/studio/campaigns"),
+          fetch("/api/studio/promotions", { cache: "no-store" }),
         ])
 
         const campaignData = await campaignRes.json().catch(() => null)
@@ -325,6 +340,11 @@ export default function CampaignDetailPage({
         if (campaignsRes.ok) {
           const campaignsData = await campaignsRes.json()
           setCampaignOptions(campaignsData.campaigns || [])
+        }
+
+        if (promotionsRes.ok) {
+          const promotionsData = await promotionsRes.json()
+          setPromotions((promotionsData.promotions || []).filter((promotion: PromotionOption) => promotion.active))
         }
 
         if (settingsRes.ok) {
@@ -427,6 +447,7 @@ export default function CampaignDetailPage({
           segmentIds: form.segmentIds,
           excludedCampaignIds: form.excludedCampaignIds,
           locationId: form.locationId === "all" ? null : form.locationId,
+          promotionId: form.promotionId || null,
           scheduledAt:
             form.scheduleType === "scheduled" && form.scheduledAt
               ? new Date(form.scheduledAt).toISOString()
@@ -650,6 +671,7 @@ export default function CampaignDetailPage({
           subject,
           body,
           htmlBody,
+          promotionId: activePromotionId || null,
         }),
       })
       const data = await res.json().catch(() => null)
@@ -795,7 +817,7 @@ export default function CampaignDetailPage({
         </div>
       </div>
 
-      <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className={`mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 ${campaign.conversion ? "lg:grid-cols-3 xl:grid-cols-5" : "lg:grid-cols-4"}`}>
         <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Users className="h-5 w-5 text-gray-400" /><div>{campaign.status === "DRAFT" ? <><p className="text-2xl font-bold text-gray-900" aria-live="polite">0 / {audiencePreview ? audiencePreview.eligibleRecipients : audiencePreviewing ? "…" : "—"}</p><p className="text-xs text-gray-500">Sent / currently eligible</p></> : <><p className="text-2xl font-bold text-gray-900">{campaign.sentCount} / {campaign.totalRecipients}</p><p className="text-xs text-gray-500">Sent / queued</p></>}</div></div></CardContent></Card>
         {campaign.channel === "EMAIL" ? (
           <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Eye className="h-5 w-5 text-violet-500" /><div><p className="text-2xl font-bold text-gray-900">{stats.openRate}%</p><p className="text-xs text-gray-500">Open rate · {campaign.deliveredCount} delivered</p></div></div></CardContent></Card>
@@ -808,6 +830,9 @@ export default function CampaignDetailPage({
           <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><X className="h-5 w-5 text-gray-400" /><div><p className="text-2xl font-bold text-gray-900">{campaign.skippedCount}</p><p className="text-xs text-gray-500">Skipped</p></div></div></CardContent></Card>
         )}
         <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Send className="h-5 w-5 text-amber-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.failedCount}</p><p className="text-xs text-gray-500">Failed{campaign.channel === "EMAIL" && campaign.skippedCount > 0 ? ` · ${campaign.skippedCount} skipped` : ""}</p></div></div></CardContent></Card>
+        {campaign.conversion ? (
+          <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Calendar className="h-5 w-5 text-emerald-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.conversion.booked} of {campaign.conversion.recipients}</p><p className="text-xs text-gray-500">Booked · within {campaign.conversion.windowDays} days of this {campaign.channel === "EMAIL" ? "email" : "text"}</p></div></div></CardContent></Card>
+        ) : null}
       </div>
 
       {cancelFeedback ? (
@@ -841,7 +866,7 @@ export default function CampaignDetailPage({
                   <MarketingMessageComposer
                     channel="EMAIL"
                     availableVariables={campaignComposerVariables}
-                    availableUrlVariables={CAMPAIGN_COMPOSER_URL_VARIABLES}
+                    availableUrlVariables={campaignComposerUrlVariables}
                     availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     subject={form.subject}
                     body={form.body}
@@ -869,7 +894,8 @@ export default function CampaignDetailPage({
                             subject: campaign.subject,
                             body: campaign.body,
                             branding: studioBranding,
-                          })
+                          }),
+                          marketingPreviewOverridesForBranding(studioBranding)
                         )}
                         className="h-[430px] w-full rounded-xl border border-gray-100 bg-white"
                       />
@@ -928,6 +954,24 @@ export default function CampaignDetailPage({
                       </SelectContent>
                     </Select>
                   </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="campaign-promotion">Campaign promotion</Label>
+                  <select
+                    id="campaign-promotion"
+                    value={form.promotionId}
+                    onChange={(event) => setForm((current) => current ? { ...current, promotionId: event.target.value } : current)}
+                    className="h-10 w-full rounded-md border border-gray-200 bg-white px-3 text-sm"
+                  >
+                    <option value="">No discount code</option>
+                    {promotions.map((promotion) => (
+                      <option key={promotion.id} value={promotion.id}>{promotion.code} — {promotion.name}</option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-gray-500">
+                    Optional. Choosing a code turns on the {"{promoCode}"} and {"{promoBookingLink}"} variables.
+                  </p>
                 </div>
 
                 <SegmentTargetPicker
