@@ -333,6 +333,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:marketing:automation-variables
 
+      - name: Sign-up marketing opt-in regression
+        timeout-minutes: 5
+        run: pnpm test:marketing:signup-optin
+
       - name: Mobile invoice gate regression
         timeout-minutes: 5
         run: pnpm test:mobile-invoice-gates
