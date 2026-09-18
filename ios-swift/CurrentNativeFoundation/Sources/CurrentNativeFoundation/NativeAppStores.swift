@@ -663,8 +663,10 @@ struct NativeLoginView: View {
     @State private var phone = ""
     @State private var password = ""
     @State private var passwordConfirmation = ""
-    @State private var marketingEmailOptIn = false
-    @State private var marketingSmsOptIn = false
+    // Marketing opt-ins start switched on at sign-up; the member can switch either off before creating the account.
+    // SMS only counts (and only shows as on) once a phone number is entered.
+    @State private var marketingEmailOptIn = true
+    @State private var marketingSmsOptIn = true
     @State private var validationError: String?
 
     init(
@@ -765,7 +767,9 @@ struct NativeLoginView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Toggle("Email me studio news and offers", isOn: $marketingEmailOptIn)
                             Toggle("Text me studio news and offers", isOn: $marketingSmsOptIn)
-                                .disabled(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            Text("You can switch these off now, or unsubscribe any time.")
+                                .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
                         }
                         .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                         .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
@@ -809,11 +813,6 @@ struct NativeLoginView: View {
             }
         }
         .ignoresSafeArea(.container, edges: .top)
-        .onChange(of: phone) { _, updatedPhone in
-            if updatedPhone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                marketingSmsOptIn = false
-            }
-        }
     }
 
     private var header: some View {

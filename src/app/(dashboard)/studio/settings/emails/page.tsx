@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ensureBrandedEmailHtml, type EmailBranding } from "@/lib/email-layout"
 import {
   ArrowLeft,
   Mail,
@@ -105,9 +106,29 @@ export default function EmailTemplatesPage() {
   // Edit state - SMS
   const [editSmsBody, setEditSmsBody] = useState("")
 
+  // The studio's own look, so previews match what is really sent
+  const [branding, setBranding] = useState<EmailBranding | null>(null)
+
   useEffect(() => {
     fetchTemplates()
     fetchSmsTemplates()
+    fetch("/api/studio/settings")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((settings) => {
+        if (!settings) return
+        setBranding({
+          studioName: settings.name,
+          primaryColor: settings.brandingFoundation?.branding?.primaryColor || settings.primaryColor,
+          canvasColor: settings.brandingFoundation?.branding?.canvasColor,
+          surfaceColor: settings.brandingFoundation?.branding?.surfaceColor,
+          textColor: settings.brandingFoundation?.branding?.textPrimary,
+          mutedColor: settings.brandingFoundation?.branding?.textMuted,
+          bodyFontFamily: settings.brandingFoundation?.typography?.bodyFontFamily,
+          displayFontFamily: settings.brandingFoundation?.typography?.displayFontFamily,
+          logoUrl: settings.brandingFoundation?.branding?.logoUrl || settings.logoUrl,
+        })
+      })
+      .catch(() => {})
   }, [])
 
   async function fetchTemplates() {
@@ -246,24 +267,36 @@ export default function EmailTemplatesPage() {
   }
 
   // Replace variables with example values for preview
+  // Sample values for the preview. The studio's own name and colour are real.
+  function fillPreviewVariables(value: string) {
+    const samples: Record<string, string> = {
+      firstName: "Sarah",
+      lastName: "Johnson",
+      className: "Reformer Flow",
+      date: "Monday, December 18",
+      time: "9:00 AM - 9:50 AM",
+      locationName: "Main Studio",
+      locationAddress: "1 Studio Street",
+      teacherName: "Emily Davis",
+      studioName: branding?.studioName || "Your studio",
+      primaryColor: branding?.primaryColor || "#111827",
+      amount: "\u20ac45.00",
+      description: "Reformer class",
+      originalDescription: "Drop-in class",
+      refundReason: "Class cancelled by the studio",
+      refundMessage: "One class credit has been added back to your account for a future booking.",
+      failureReason: "Your card was declined",
+      cancellationReason: "Your teacher is unwell.",
+    }
+    return value.replace(/\{\{([a-zA-Z][a-zA-Z0-9]*)\}\}/g, (_token, key: string) =>
+      key in samples ? samples[key] : /url|link/i.test(key) ? "#" : ""
+    )
+  }
+
+  // What the person will actually receive: content-only templates are shown
+  // inside the studio's branded card, exactly as they are sent.
   function getPreviewHtml(html: string) {
-    return html
-      .replace(/\{\{firstName\}\}/g, "Sarah")
-      .replace(/\{\{lastName\}\}/g, "Johnson")
-      .replace(/\{\{className\}\}/g, "Reformer Pilates")
-      .replace(/\{\{date\}\}/g, "Monday, December 18, 2025")
-      .replace(/\{\{time\}\}/g, "9:00 AM")
-      .replace(/\{\{locationName\}\}/g, "Downtown Studio")
-      .replace(/\{\{teacherName\}\}/g, "Emily Davis")
-      .replace(/\{\{studioName\}\}/g, "Zenith Pilates")
-      .replace(/\{\{amount\}\}/g, "$45.00")
-      .replace(/\{\{description\}\}/g, "Reformer Class")
-      .replace(/\{\{receiptUrl\}\}/g, "#")
-      .replace(/\{\{failureReason\}\}/g, "Card declined")
-      .replace(/\{\{updatePaymentUrl\}\}/g, "#")
-      .replace(/\{\{resetLink\}\}/g, "#")
-      .replace(/\{\{bookingLink\}\}/g, "#")
-      .replace(/\{\{cancellationReason\}\}/g, "Due to instructor illness")
+    return ensureBrandedEmailHtml(fillPreviewVariables(html), branding)
   }
 
   const hasChanges = selectedTemplate && (
@@ -417,7 +450,7 @@ export default function EmailTemplatesPage() {
                     <div>
                       <div className="mb-4 p-3 bg-gray-100 rounded-lg">
                         <p className="text-sm text-gray-600">
-                          <strong>Subject:</strong> {getPreviewHtml(editSubject)}
+                          <strong>Subject:</strong> {fillPreviewVariables(editSubject)}
                         </p>
                       </div>
                       <div className="border rounded-lg overflow-hidden">

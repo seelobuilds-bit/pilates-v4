@@ -12,16 +12,17 @@ import {
   removeCachedCampaignAudiencePreview,
   writeCachedCampaignAudiencePreview,
 } from "@/lib/marketing/campaign-audience-cache"
-import { 
-  Mail, 
-  MessageSquare, 
-  Zap, 
-  FileText, 
-  Settings, 
-  TrendingUp, 
-  Gift, 
-  Bell, 
-  Sparkles, 
+import { summarizeDeliveryMetrics } from "@/lib/marketing/analytics"
+import {
+  Mail,
+  MessageSquare,
+  Zap,
+  FileText,
+  Settings,
+  TrendingUp,
+  Gift,
+  Bell,
+  Sparkles,
   Plus,
   Clock,
   Send,
@@ -32,7 +33,8 @@ import {
   Loader2,
   AlertCircle,
   Instagram,
-  Tag
+  Tag,
+  Users,
 } from "lucide-react"
 
 interface Automation {
@@ -67,11 +69,58 @@ interface Campaign {
   status: "DRAFT" | "SCHEDULED" | "SENDING" | "SENT" | "PAUSED" | "CANCELLED"
   totalRecipients: number
   sentCount: number
+  deliveredCount: number
   openedCount: number
   clickedCount: number
+  failedCount: number
+  skippedCount: number
+  conversion?: { recipients: number; booked: number; windowDays: number } | null
   updatedAt: string
   scheduledAt?: string | null
   sentAt?: string | null
+}
+
+// Sent / opened / clicked / failed / booked for a campaign row. Rates use the delivered
+// denominator (summarizeDeliveryMetrics) so this list agrees with the campaign page.
+function CampaignRowStats({ campaign }: { campaign: Campaign }) {
+  const isEmail = campaign.channel === "EMAIL"
+  const failedCount = campaign.failedCount ?? 0
+  const rates = summarizeDeliveryMetrics(
+    campaign.sentCount,
+    campaign.deliveredCount ?? 0,
+    campaign.openedCount,
+    campaign.clickedCount,
+    failedCount
+  )
+
+  return (
+    <>
+      <span className="text-xs text-gray-500">
+        {campaign.sentCount} sent
+      </span>
+      {isEmail ? (
+        <>
+          <span className="text-xs text-gray-500">
+            {Math.round(rates.openRate)}% opened
+          </span>
+          <span className="text-xs text-gray-500">
+            {Math.round(rates.clickRate)}% clicked
+          </span>
+        </>
+      ) : null}
+      <span className={`text-xs ${failedCount > 0 ? "text-red-600" : "text-gray-500"}`}>
+        {failedCount} failed
+      </span>
+      {campaign.conversion ? (
+        <span
+          className="text-xs text-gray-500"
+          title={`Booked a class within ${campaign.conversion.windowDays} days of getting this ${isEmail ? "email" : "text"}`}
+        >
+          {campaign.conversion.booked} of {campaign.conversion.recipients} booked
+        </span>
+      ) : null}
+    </>
+  )
 }
 
 type DraftAudienceCount = number | "checking" | "unavailable"
@@ -119,6 +168,8 @@ interface SegmentSummary {
 }
 
 // Default automation templates (for new studio)
+const MARKETING_TABS = ["automations", "campaigns", "segments", "templates", "social", "promotions"]
+
 const defaultAutomationTemplates = [
   {
     icon: TrendingUp,
@@ -195,6 +246,15 @@ export default function MarketingPage() {
 
   useEffect(() => {
     fetchData()
+  }, [])
+
+  // "Back to Templates", "Back to Campaigns" and the redirect after creating an
+  // automation all link here with ?tab=. Honour it so people land where they were.
+  useEffect(() => {
+    const requestedTab = new URLSearchParams(window.location.search).get("tab")
+    if (requestedTab && MARKETING_TABS.includes(requestedTab)) {
+      setActiveTab(requestedTab)
+    }
   }, [])
 
   const refreshDraftAudienceCounts = useCallback(async (drafts: Campaign[]) => {
@@ -297,11 +357,13 @@ export default function MarketingPage() {
     setLoading(true)
     try {
       const [automationsRes, campaignsRes, clientsRes, segmentsRes, templatesRes] = await Promise.all([
-        fetch('/api/studio/automations'),
-        fetch('/api/studio/campaigns'),
+        // These lists change the moment something is created or sent elsewhere, so
+        // they always come fresh from the server, never from the dashboard cache.
+        fetch('/api/studio/automations', { cache: "no-store" }),
+        fetch('/api/studio/campaigns', { cache: "no-store" }),
         fetch('/api/studio/clients'),
-        fetch('/api/studio/segments'),
-        fetch('/api/studio/message-templates'),
+        fetch('/api/studio/segments', { cache: "no-store" }),
+        fetch('/api/studio/message-templates', { cache: "no-store" }),
       ])
 
       if (automationsRes.ok) {
@@ -371,6 +433,8 @@ export default function MarketingPage() {
       case "BIRTHDAY": return Gift
       case "CLASS_REMINDER": return Bell
       case "WELCOME": return Sparkles
+      case "SIGNUP_NO_BOOKING": return Clock
+      case "SEGMENT_JOINED": return Users
       case "CLASS_FOLLOWUP": return MessageSquare
       case "BOOKING_CONFIRMED": return Clock
       default: return Zap
@@ -384,6 +448,8 @@ export default function MarketingPage() {
       case "BIRTHDAY": return "Birthday"
       case "CLASS_REMINDER": return "Class Reminder"
       case "WELCOME": return "Welcome"
+      case "SIGNUP_NO_BOOKING": return "Signed Up, No Booking"
+      case "SEGMENT_JOINED": return "Joins a Segment"
       case "CLASS_FOLLOWUP": return "Post-Class"
       case "BOOKING_CONFIRMED": return "Booking Confirmed"
       case "BOOKING_CANCELLED": return "Booking Cancelled"
@@ -692,7 +758,7 @@ export default function MarketingPage() {
                         </div>
                         <div>
                           <p className="font-medium text-gray-900">{campaign.name}</p>
-                          <div className="flex items-center gap-3 mt-1">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
                             {campaign.status === "DRAFT" ? (
                               <span className="text-xs text-gray-500" aria-live="polite">
                                 {typeof draftAudienceCounts[campaign.id] === "number"
@@ -706,18 +772,8 @@ export default function MarketingPage() {
                                 <Clock className="h-3 w-3" />
                                 {new Date(campaign.scheduledAt).toLocaleString()}
                               </span>
-                            ) : campaign.status === "SENT" ? (
-                              <>
-                                <span className="text-xs text-gray-500">
-                                  {campaign.sentCount} sent
-                                </span>
-                                <span className="text-xs text-gray-500">
-                                  {campaign.sentCount > 0 ? Math.round((campaign.openedCount / campaign.sentCount) * 100) : 0}% opened
-                                </span>
-                                <span className="text-xs text-gray-500">
-                                  {campaign.sentCount > 0 ? Math.round((campaign.clickedCount / campaign.sentCount) * 100) : 0}% clicked
-                                </span>
-                              </>
+                            ) : campaign.status === "SENT" || (campaign.status === "SENDING" && campaign.sentCount > 0) ? (
+                              <CampaignRowStats campaign={campaign} />
                             ) : (
                               <span className="text-xs text-gray-500">
                                 {campaign.totalRecipients} recipients

@@ -32,6 +32,8 @@ const VALID_AUTOMATION_TRIGGERS = new Set<AutomationTrigger>([
   "CLIENT_INACTIVE",
   "BIRTHDAY",
   "MEMBERSHIP_EXPIRING",
+  "SIGNUP_NO_BOOKING",
+  "SEGMENT_JOINED",
 ])
 
 type OwnerStudio = {

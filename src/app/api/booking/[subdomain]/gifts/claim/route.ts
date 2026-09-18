@@ -4,15 +4,8 @@ import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { claimGiftPurchase, hashGiftClaimToken } from "@/lib/gift-credit-purchases"
 import { parseGiftCreditConfig } from "@/lib/gift-credit-config"
 import { sendStudioEmail } from "@/lib/email"
-
-function escapeEmailHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-}
+import { loadStudioEmailBranding } from "@/lib/studio-email-branding"
+import { emailHeading, emailParagraph, resolveEmailTheme } from "@/lib/email-layout"
 
 export async function GET(
   request: NextRequest,
@@ -100,11 +93,17 @@ export async function POST(
         },
       })
       if (notification && parseGiftCreditConfig(notification.studio.appConfig?.giftCreditConfig).notifyPurchaserOnClaim) {
+        const giftTheme = resolveEmailTheme(await loadStudioEmailBranding(notification.studio.id))
         await sendStudioEmail(notification.studio.id, {
           to: notification.purchaser.email,
           subject: `${notification.recipientFirstName} claimed your gift`,
           text: `${notification.recipientFirstName} has claimed ${notification.offerLabel} at ${notification.studio.name}.`,
-          html: `<p>${escapeEmailHtml(notification.recipientFirstName)} has claimed <strong>${escapeEmailHtml(notification.offerLabel)}</strong> at ${escapeEmailHtml(notification.studio.name)}.</p>`,
+          html: [
+            emailHeading(`${notification.recipientFirstName} claimed your gift`, giftTheme),
+            emailParagraph(`Hi ${notification.purchaser.firstName},`, giftTheme),
+            emailParagraph(`Good news. ${notification.recipientFirstName} has claimed ${notification.offerLabel} at ${notification.studio.name}.`, giftTheme),
+            emailParagraph(notification.studio.name, giftTheme),
+          ].join(""),
         }).catch((error) => console.error("[GIFT] Purchaser claim notification failed:", error))
       }
     }

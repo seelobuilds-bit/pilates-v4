@@ -5,6 +5,11 @@ import {
   normalizeCampaignExclusionIds,
   resolveCampaignExclusionsForStudio,
 } from "@/lib/marketing/campaign-exclusion-targets"
+import {
+  loadCampaignConversions,
+  shouldListCampaignConversion,
+  type CampaignConversionSummary,
+} from "@/lib/marketing/campaign-conversions"
 import { getSession } from "@/lib/session"
 
 async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
@@ -114,6 +119,16 @@ export async function GET() {
       },
     })
 
+    // "X of Y booked from this email": one deliveries query plus one bookings query for the
+    // whole list. A failure here must not take the campaign list down with it.
+    const conversions = await loadCampaignConversions(
+      studioId,
+      campaigns.filter(shouldListCampaignConversion).map((campaign) => campaign.id)
+    ).catch((error) => {
+      console.error("Error loading campaign conversions:", error)
+      return new Map<string, CampaignConversionSummary>()
+    })
+
     return NextResponse.json({
       campaigns: campaigns.map((campaign) => ({
         ...campaign,
@@ -124,6 +139,7 @@ export async function GET() {
               ? [campaign.segment]
               : [],
         excludedCampaigns: campaign.exclusionTargets.map((target) => target.excludedCampaign),
+        conversion: conversions.get(campaign.id) ?? null,
       })),
     })
   } catch (error) {

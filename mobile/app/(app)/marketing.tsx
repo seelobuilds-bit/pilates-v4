@@ -24,6 +24,7 @@ const TRIGGER_OPTIONS: { value: MobileMarketingTrigger; label: string }[] = [
   { value: "CLIENT_INACTIVE", label: "Client Inactive" },
   { value: "BIRTHDAY", label: "Birthday" },
   { value: "MEMBERSHIP_EXPIRING", label: "Membership Expiring" },
+  { value: "SIGNUP_NO_BOOKING", label: "Signed Up, No Booking" },
 ]
 
 function formatDate(value: string | null) {

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import {
   clearExpiredClientSession,
   readStoredClientToken,
@@ -40,7 +41,16 @@ export default function GiftClaimPage() {
   const [error, setError] = useState<string | null>(null)
   const [claimed, setClaimed] = useState(false)
   const [hasStoredSession, setHasStoredSession] = useState(false)
-  const [form, setForm] = useState({ email: "", password: "", firstName: "", lastName: "" })
+  // Marketing opt-ins start on at every sign-up; the member can switch either off.
+  const [form, setForm] = useState({
+    email: "",
+    password: "",
+    firstName: "",
+    lastName: "",
+    phone: "",
+    marketingEmailOptIn: true,
+    marketingSmsOptIn: true,
+  })
 
   useEffect(() => {
     setHasStoredSession(Boolean(readStoredClientToken(subdomain)))
@@ -207,6 +217,26 @@ export default function GiftClaimPage() {
                     </div>
                     <Input type="password" required minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
                   </div>
+                  {mode === "register" && (
+                    <>
+                      <div>
+                        <Label>Phone (Optional)</Label>
+                        <Input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="For SMS updates" />
+                      </div>
+                      <div className="space-y-3 rounded-lg border border-gray-200 p-3">
+                        <p className="text-sm font-medium text-gray-900">Studio updates</p>
+                        <label className="flex items-center justify-between gap-4">
+                          <span className="text-sm text-gray-700">Email marketing</span>
+                          <Switch checked={form.marketingEmailOptIn} onCheckedChange={(checked) => setForm({ ...form, marketingEmailOptIn: checked })} />
+                        </label>
+                        <label className="flex items-center justify-between gap-4">
+                          <span className="text-sm text-gray-700">SMS marketing</span>
+                          <Switch checked={form.marketingSmsOptIn} onCheckedChange={(checked) => setForm({ ...form, marketingSmsOptIn: checked })} />
+                        </label>
+                        <p className="text-xs text-gray-500">You can switch these off now, or unsubscribe any time.</p>
+                      </div>
+                    </>
+                  )}
                   <Button className="w-full" style={{ backgroundColor: primary }} disabled={working}>{working ? "Please wait…" : mode === "login" ? "Sign in and claim" : "Create account and claim"}</Button>
                   <button type="button" className="w-full text-sm underline" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null) }}>{mode === "login" ? "New here? Create an account" : "Already have an account? Sign in"}</button>
                 </form>

@@ -1,5 +1,6 @@
 import { sendStudioEmailToClient } from "@/lib/email"
 import { renderLaunchMessage } from "@/lib/reformed-launch-emails"
+import { loadStudioEmailBranding } from "@/lib/studio-email-branding"
 
 export const CLIENT_ACCOUNT_SETUP_LINK_TTL_HOURS = 30 * 24
 
@@ -54,7 +55,7 @@ export async function sendClientAccountSetupEmail(args: {
     setupUrl,
     studioName: args.studioName,
     dashboardUrl: `${args.baseUrl.replace(/\/$/, "")}/${args.studioSubdomain}/account`,
-  })
+  }, { buttonColor: (await loadStudioEmailBranding(args.studioId)).primaryColor })
 
   return sendStudioEmailToClient({
     studioId: args.studioId,

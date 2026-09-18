@@ -894,6 +894,8 @@ enum AutomationTrigger {
   CLIENT_INACTIVE // Client hasn't booked in X days
   BIRTHDAY // Client birthday
   MEMBERSHIP_EXPIRING // Membership about to expire
+  SIGNUP_NO_BOOKING // Signed up X days ago and still has no booking
+  SEGMENT_JOINED // Client newly matches one of the automation's target segments
 }
 
 model Automation {
@@ -913,6 +915,7 @@ model Automation {
   triggerDays            Int? // for CLIENT_INACTIVE - days of inactivity
   reminderHours          Int? // for CLASS_REMINDER - hours before class
   reviewRequestFrequency Int? // for REVIEW_REQUEST - send after every X completed classes
+  segmentSyncedAt        DateTime? // for SEGMENT_JOINED - last full membership sweep
 
   // Stats
   totalSent      Int @default(0)
@@ -943,11 +946,28 @@ model Automation {
   formTemplateId String?
   formTemplate   ClientFormTemplate? @relation("AutomationFormTemplate", fields: [formTemplateId], references: [id])
 
-  steps    AutomationStep[]
-  messages Message[]
-  jobs     AutomationJob[]
+  steps          AutomationStep[]
+  messages       Message[]
+  jobs           AutomationJob[]
+  segmentMembers AutomationSegmentMember[]
 
   @@index([studioId, status, trigger])
+}
+
+// Who currently counts as "in the segment" for a SEGMENT_JOINED automation.
+// Rows written when the automation is switched on are a baseline (nobody is
+// emailed for already being in the segment); later rows are real joins.
+model AutomationSegmentMember {
+  automationId String
+  clientId     String
+  studioId     String
+  baseline     Boolean  @default(false)
+  joinedAt     DateTime @default(now())
+
+  automation Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  @@id([automationId, clientId])
+  @@index([studioId, clientId])
 }
 
 model AutomationJob {

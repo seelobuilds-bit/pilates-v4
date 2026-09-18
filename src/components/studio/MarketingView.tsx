@@ -97,6 +97,8 @@ export function MarketingView({
       case "BIRTHDAY": return "Birthday"
       case "CLASS_REMINDER": return "Class Reminder"
       case "WELCOME": return "Welcome"
+      case "SIGNUP_NO_BOOKING": return "Signed Up, No Booking"
+      case "SEGMENT_JOINED": return "Joins a Segment"
       case "CLASS_FOLLOWUP": return "Post-Class"
       case "BOOKING_CONFIRMED": return "Booking Confirmed"
       case "BOOKING_CANCELLED": return "Booking Cancelled"

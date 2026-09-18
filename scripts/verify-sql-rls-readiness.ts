@@ -203,6 +203,16 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_automation_signup_and_segment_triggers.sql",
+    probes: [
+      { kind: "enumValue", name: "AutomationTrigger", value: "SIGNUP_NO_BOOKING" },
+      { kind: "enumValue", name: "AutomationTrigger", value: "SEGMENT_JOINED" },
+      { kind: "column", table: "Automation", column: "segmentSyncedAt" },
+      { kind: "table", table: "AutomationSegmentMember" },
+      { kind: "index", name: "AutomationSegmentMember_studioId_clientId_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_campaign_exclusion_targets.sql",
     probes: [
       { kind: "table", table: "CampaignExclusionTarget" },
