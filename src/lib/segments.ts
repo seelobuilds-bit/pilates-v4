@@ -4,10 +4,16 @@ import { getClientCreditSummaries } from "@/lib/location-scoped-credits"
 
 const ACTIVE_SEGMENT_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 
+/** Special class_type rule value meaning "any class type at all". */
+export const SEGMENT_ANY_CLASS_TYPE_VALUE = "__any__"
+const SEGMENT_VALUE_LABEL_MAX_LENGTH = 120
+
 export type SegmentCondition = {
   field: string
   operator: string
   value?: string | number | null
+  /** Human readable form of `value` (e.g. the class type name when `value` is an id). Display only. */
+  valueLabel?: string | null
 }
 
 export type SegmentRules = {
@@ -61,7 +67,7 @@ export type SegmentSummary = {
   conditions: string[]
 }
 
-function coerceSegmentRules(input: unknown): SegmentRules {
+export function coerceSegmentRules(input: unknown): SegmentRules {
   if (typeof input === "string") {
     try {
       return coerceSegmentRules(JSON.parse(input))
@@ -79,10 +85,12 @@ function coerceSegmentRules(input: unknown): SegmentRules {
   const conditions: SegmentCondition[] = Array.isArray(value.conditions)
     ? value.conditions.flatMap((condition) => {
         if (!condition || typeof condition !== "object") return []
-        const row = condition as { field?: unknown; operator?: unknown; value?: unknown }
+        const row = condition as { field?: unknown; operator?: unknown; value?: unknown; valueLabel?: unknown }
         const field = typeof row.field === "string" ? row.field.trim() : ""
         const condOperator = typeof row.operator === "string" ? row.operator.trim() : ""
         if (!field || !condOperator) return []
+        const valueLabel =
+          typeof row.valueLabel === "string" ? row.valueLabel.trim().slice(0, SEGMENT_VALUE_LABEL_MAX_LENGTH) : ""
         return [
           {
             field,
@@ -93,6 +101,7 @@ function coerceSegmentRules(input: unknown): SegmentRules {
                 : row.value == null
                   ? null
                   : String(row.value),
+            ...(valueLabel ? { valueLabel } : {}),
           },
         ]
       })
@@ -193,6 +202,69 @@ function matchesDateRecency(actual: Date | null, operator: string, value: string
   return false
 }
 
+export type SegmentAttendanceBooking = {
+  classTypeId: string | null | undefined
+  classTypeName: string | null | undefined
+  startTime: Date | null | undefined
+}
+
+export type SegmentAttendedClassTypes = {
+  /** Raw class type ids (case-sensitive). */
+  attendedClassTypeIds: ReadonlySet<string>
+  /** Lowercased class type names, kept for legacy free-text rules. */
+  attendedClassTypeNames: ReadonlySet<string>
+}
+
+/**
+ * Builds the "has attended" class type sets from a client's active bookings.
+ * A booking only counts once its class has actually started (startTime <= now),
+ * so merely being booked into a future class is not attendance.
+ */
+export function buildAttendedClassTypeSets(bookings: ReadonlyArray<SegmentAttendanceBooking>, now: Date) {
+  const attendedClassTypeIds = new Set<string>()
+  const attendedClassTypeNames = new Set<string>()
+
+  for (const booking of bookings) {
+    if (!booking.startTime || booking.startTime.getTime() > now.getTime()) continue
+    if (booking.classTypeId) {
+      attendedClassTypeIds.add(booking.classTypeId)
+    }
+    const name = booking.classTypeName?.trim().toLowerCase()
+    if (name) {
+      attendedClassTypeNames.add(name)
+    }
+  }
+
+  return { attendedClassTypeIds, attendedClassTypeNames }
+}
+
+/**
+ * Pure decision for a `class_type` rule.
+ * `rawValue` is a class type id (exact, case-sensitive), a legacy free-text class type
+ * name (exact, case-insensitive), or SEGMENT_ANY_CLASS_TYPE_VALUE.
+ * An empty value never matches, for every operator, so a half-built rule cannot widen an audience.
+ */
+export function matchesClassTypeCondition(input: SegmentAttendedClassTypes, operator: string, rawValue: unknown): boolean {
+  if (operator !== "attended" && operator !== "not_attended" && operator !== "only_attended") return false
+  const value = rawValue == null ? "" : String(rawValue).trim()
+  if (!value) return false
+
+  if (value === SEGMENT_ANY_CLASS_TYPE_VALUE) {
+    const hasAttendedAnything = input.attendedClassTypeIds.size > 0 || input.attendedClassTypeNames.size > 0
+    return operator === "not_attended" ? !hasAttendedAnything : hasAttendedAnything
+  }
+
+  const matchedById = input.attendedClassTypeIds.has(value)
+  const matchedByName = input.attendedClassTypeNames.has(value.toLowerCase())
+  const hasAttended = matchedById || matchedByName
+
+  if (operator === "attended") return hasAttended
+  if (operator === "not_attended") return !hasAttended
+  if (!hasAttended) return false
+  // only_attended: nothing else in the attendance history besides this class type.
+  return matchedById ? input.attendedClassTypeIds.size === 1 : input.attendedClassTypeNames.size === 1
+}
+
 function loadSegmentClientRecords(studioId: string, clientIds?: string[]) {
   return db.client.findMany({
     where: {
@@ -253,8 +325,14 @@ function buildSegmentSnapshot(client: SegmentClientRecord, now: Date): SegmentSn
   }).length
 
   const locationCounts = new Map<string, { id: string; name: string; count: number }>()
-  const attendedClassTypeIds = new Set<string>()
-  const attendedClassTypeNames = new Set<string>()
+  const { attendedClassTypeIds, attendedClassTypeNames } = buildAttendedClassTypeSets(
+    client.bookings.map((booking) => ({
+      classTypeId: booking.classSession.classTypeId,
+      classTypeName: booking.classSession.classType.name,
+      startTime: booking.classSession.startTime,
+    })),
+    now
+  )
 
   for (const booking of client.bookings) {
     if (booking.classSession.locationId) {
@@ -265,12 +343,6 @@ function buildSegmentSnapshot(client: SegmentClientRecord, now: Date): SegmentSn
       }
       current.count += 1
       locationCounts.set(booking.classSession.locationId, current)
-    }
-    if (booking.classSession.classTypeId) {
-      attendedClassTypeIds.add(booking.classSession.classTypeId)
-    }
-    if (booking.classSession.classType.name) {
-      attendedClassTypeNames.add(booking.classSession.classType.name.toLowerCase())
     }
   }
 
@@ -331,14 +403,8 @@ function matchesCondition(snapshot: SegmentSnapshot, condition: SegmentCondition
       }
       return false
     }
-    case "class_type": {
-      const normalizedValue = String(rawValue || "").trim().toLowerCase()
-      if (!normalizedValue) return false
-      const hasAttended = snapshot.attendedClassTypeIds.has(normalizedValue) || snapshot.attendedClassTypeNames.has(normalizedValue)
-      if (condition.operator === "attended") return hasAttended
-      if (condition.operator === "not_attended") return !hasAttended
-      return false
-    }
+    case "class_type":
+      return matchesClassTypeCondition(snapshot, condition.operator, rawValue)
     case "location": {
       const normalizedValue = String(rawValue || "").trim().toLowerCase()
       if (!normalizedValue) return false
@@ -371,7 +437,11 @@ function matchesCondition(snapshot: SegmentSnapshot, condition: SegmentCondition
 }
 
 export function describeSegmentCondition(condition: SegmentCondition) {
-  const valueLabel = condition.value == null || condition.value === "" ? "" : ` ${condition.value}`
+  const storedValueLabel = typeof condition.valueLabel === "string" ? condition.valueLabel.trim() : ""
+  const displayValue =
+    storedValueLabel ||
+    (condition.field === "class_type" && condition.value === SEGMENT_ANY_CLASS_TYPE_VALUE ? "any class" : condition.value)
+  const valueLabel = displayValue == null || displayValue === "" ? "" : ` ${displayValue}`
   const fieldLabels: Record<string, string> = {
     bookingsLast30Days: "Bookings in last 30 days",
     daysSinceLastBooking: "Days since last booking",
@@ -397,6 +467,7 @@ export function describeSegmentCondition(condition: SegmentCondition) {
     after: "is after",
     attended: "has attended",
     not_attended: "has not attended",
+    only_attended: "has only attended",
     neq: "is not",
     opened_recent: "opened within",
     not_opened_recent: "not opened within",

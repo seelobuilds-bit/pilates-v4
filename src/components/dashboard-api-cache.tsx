@@ -130,6 +130,22 @@ function invalidateApiCache(input: RequestInfo | URL) {
   if (url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) return
   cache.clear()
   pending.clear()
+  clearPersistedCache()
+}
+
+// A create/update/delete makes every saved list potentially wrong. Clearing only
+// the in-memory map let the next GET fall back to the copy in localStorage, so a
+// newly created automation or template was missing from its list for up to an hour.
+function clearPersistedCache() {
+  try {
+    const prefix = `${STORAGE_PREFIX}:`
+    for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
+      const storageKey = window.localStorage.key(index)
+      if (storageKey?.startsWith(prefix)) window.localStorage.removeItem(storageKey)
+    }
+  } catch {
+    // Browser storage is opportunistic; the memory cache is already cleared.
+  }
 }
 
 async function cacheNetworkResponse(key: string, response: Response) {
@@ -177,7 +193,13 @@ export function DashboardApiCache({ namespace = "anonymous" }: { namespace?: str
       const method = requestMethod(input, init)
       if (method !== "GET") {
         invalidateApiCache(input)
-        return originalFetch!(input, init)
+        try {
+          return await originalFetch!(input, init)
+        } finally {
+          // A GET that was already in flight when the change started may have
+          // re-cached the old list in the meantime; drop it once the change lands.
+          invalidateApiCache(input)
+        }
       }
 
       const key = cacheKeyFor(input, init)

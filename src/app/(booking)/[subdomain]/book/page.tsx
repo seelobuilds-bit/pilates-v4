@@ -958,8 +958,9 @@ export default function BookingPage() {
     phone: "",
     healthIssues: "",
     classNotes: "",
-    marketingEmailOptIn: false,
-    marketingSmsOptIn: false,
+    // Marketing opt-ins start switched on at sign-up; the member can switch either off before creating the account.
+    marketingEmailOptIn: true,
+    marketingSmsOptIn: true,
   })
   const [authError, setAuthError] = useState<string | null>(null)
   const [authLoading, setAuthLoading] = useState(false)
@@ -2880,6 +2881,7 @@ export default function BookingPage() {
                             onCheckedChange={(checked) => setAuthForm({ ...authForm, marketingSmsOptIn: checked })}
                           />
                         </label>
+                        <p className="text-xs text-gray-500">You can switch these off now, or unsubscribe any time.</p>
                       </div>
 	                    </div>
 	                  )}
@@ -3646,6 +3648,7 @@ export default function BookingPage() {
                               onCheckedChange={(checked) => setAuthForm({ ...authForm, marketingSmsOptIn: checked })}
                             />
                           </label>
+                          <p className="text-xs text-gray-500">You can switch these off now, or unsubscribe any time.</p>
                         </div>
 	                      </div>
 	                    )}

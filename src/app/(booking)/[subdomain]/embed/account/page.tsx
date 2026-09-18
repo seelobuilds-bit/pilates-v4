@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
 import { startEmbedAutoResize } from "@/lib/embed-resize"
@@ -126,8 +127,12 @@ export default function EmbedAccountPage() {
     password: "",
     firstName: "",
     lastName: "",
+    phone: "",
     healthIssues: "",
     classNotes: "",
+    // Marketing opt-ins start on at every sign-up; the member can switch either off.
+    marketingEmailOptIn: true,
+    marketingSmsOptIn: true,
   })
   const [authLoading, setAuthLoading] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
@@ -318,8 +323,11 @@ export default function EmbedAccountPage() {
         password: "",
         firstName: "",
         lastName: "",
+        phone: "",
         healthIssues: "",
         classNotes: "",
+        marketingEmailOptIn: true,
+        marketingSmsOptIn: true,
       })
       await fetchClientAndBookings(data.token)
     } catch (error) {
@@ -503,6 +511,34 @@ export default function EmbedAccountPage() {
                     <p className="text-[11px] text-gray-500">
                       These notes are visible to teachers before class.
                     </p>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Phone (Optional)</Label>
+                      <Input
+                        className="h-10"
+                        type="tel"
+                        value={authForm.phone}
+                        onChange={(e) => setAuthForm((prev) => ({ ...prev, phone: e.target.value }))}
+                        placeholder="For SMS updates"
+                      />
+                    </div>
+                    <div className="space-y-3 rounded-lg border border-gray-200 p-3">
+                      <p className="text-sm font-medium text-gray-900">Studio updates</p>
+                      <label className="flex items-center justify-between gap-4">
+                        <span className="text-sm text-gray-700">Email marketing</span>
+                        <Switch
+                          checked={authForm.marketingEmailOptIn}
+                          onCheckedChange={(checked) => setAuthForm((prev) => ({ ...prev, marketingEmailOptIn: checked }))}
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-4">
+                        <span className="text-sm text-gray-700">SMS marketing</span>
+                        <Switch
+                          checked={authForm.marketingSmsOptIn}
+                          onCheckedChange={(checked) => setAuthForm((prev) => ({ ...prev, marketingSmsOptIn: checked }))}
+                        />
+                      </label>
+                      <p className="text-xs text-gray-500">You can switch these off now, or unsubscribe any time.</p>
+                    </div>
                   </div>
                 )}
                 <div className="space-y-1.5">

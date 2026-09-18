@@ -8,12 +8,14 @@ import {
   Bell,
   CalendarClock,
   Gift,
+  Hourglass,
   Mail,
   MessageSquare,
   Plus,
   Star,
   Trash2,
   UserPlus,
+  Users,
   UserX,
   Zap,
 } from "lucide-react"
@@ -46,6 +48,20 @@ const TRIGGERS = [
     description: "Start onboarding when a new client joins",
     icon: UserPlus,
     badgeClass: "bg-red-100 text-red-700",
+  },
+  {
+    value: "SIGNUP_NO_BOOKING",
+    label: "Signed Up, No Booking",
+    description: "Nudge new clients who still haven't booked after a few days",
+    icon: Hourglass,
+    badgeClass: "bg-teal-100 text-teal-700",
+  },
+  {
+    value: "SEGMENT_JOINED",
+    label: "Joins a Segment",
+    description: "Start when a client newly matches a segment you choose",
+    icon: Users,
+    badgeClass: "bg-sky-100 text-sky-700",
   },
   {
     value: "BOOKING_CONFIRMED",
@@ -197,21 +213,6 @@ export default function DemoNewAutomationPage() {
       </div>
 
       <div className="max-w-5xl space-y-6">
-        <div className="grid gap-3 md:grid-cols-3">
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-red-600">Step 1</p>
-            <p className="text-sm font-medium text-red-900">Choose Trigger</p>
-          </div>
-          <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">Step 2</p>
-            <p className="text-sm font-medium text-blue-900">Build Sequence</p>
-          </div>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600">Step 3</p>
-            <p className="text-sm font-medium text-emerald-900">Activate</p>
-          </div>
-        </div>
-
         <Card className="border-0 shadow-sm">
           <CardContent className="space-y-5 p-6">
             <div className="flex items-center gap-2">

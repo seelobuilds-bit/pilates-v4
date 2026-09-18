@@ -114,6 +114,13 @@ function makeBlockId(type: MarketingEmailBlockType) {
   return `${type}-${Math.random().toString(36).slice(2, 9)}`
 }
 
+/** True when a Button block's URL will survive rendering (otherwise the button links nowhere). */
+export function isUsableMarketingButtonUrl(value: string | null | undefined) {
+  const template = (value || "").trim()
+  if (!template) return true
+  return safeUrl(template, "") !== ""
+}
+
 function safeUrl(value: string | null | undefined, fallback = "#") {
   const template = (value || "").trim()
   if (!template) return fallback
@@ -182,6 +189,14 @@ function sanitizeBuilderBlock(input: unknown, fallbackIndex: number): MarketingE
     height: normalizeNumber(record.height, 24, 8, 96),
     width: normalizeNumber(record.width, 520, 96, 640),
   }
+}
+
+/** Previews show the studio's own name, not the sample "Current Studio". */
+export function marketingPreviewOverridesForBranding(
+  branding: MarketingPreviewBranding | null | undefined
+): Record<string, string> {
+  const studioName = branding?.studioName?.trim()
+  return studioName ? { studioName } : {}
 }
 
 export function renderMarketingPreviewVariables(
@@ -324,7 +339,7 @@ export function getMarketingEmailBuilderPreset(key: MarketingEmailPresetKey): Ma
       {
         ...createMarketingEmailBuilderBlock("text"),
         id: "winback-text",
-        content: "It has been a little while since we saw you in the studio. Come back for {className} and ease back in.",
+        content: "It has been a little while since we saw you in the studio. Come back for a class and ease back in.",
       },
       { ...createMarketingEmailBuilderBlock("button"), id: "winback-button", label: "Find a class", url: "{bookingLink}" },
     ],
@@ -505,6 +520,6 @@ export function buildMarketingEmailHtml(params: {
   })}${builder ? serializeBuilderDocument(builder) : ""}`
 
   return params.renderMode === "preview"
-    ? renderMarketingPreviewVariables(templateHtml)
+    ? renderMarketingPreviewVariables(templateHtml, marketingPreviewOverridesForBranding(branding))
     : templateHtml
 }

@@ -3,6 +3,16 @@ import { sendSMS } from "@/lib/communications"
 import { getStudioFromAddress, sendPlatformEmail, sendStudioEmail } from "@/lib/email"
 import { db } from "@/lib/db"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
+import {
+  emailButton,
+  emailHeading,
+  emailLinkFallback,
+  emailParagraph,
+  emailParagraphHtml,
+  emailTextBlock,
+  escapeEmailHtml,
+  resolveEmailTheme,
+} from "@/lib/email-layout"
 import { recordClientFormAuditEvent } from "@/lib/client-form-audit"
 export { buildSignedFormEvidenceHash } from "@/lib/form-evidence"
 
@@ -66,15 +76,6 @@ function buildFormRequestSubject(template: FormTemplateDeliveryRecord) {
   return `Complete ${template.title}${template.type === "WAIVER" ? " waiver" : ""}`
 }
 
-function escapeHtml(value: string | null | undefined) {
-  return (value || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-}
-
 function buildFormRequestBody(params: {
   client: FormClientDeliveryRecord
   template: FormTemplateDeliveryRecord
@@ -87,6 +88,12 @@ function buildFormRequestBody(params: {
   return `${opener}\n\nOpen and sign here: ${publicUrl}\n\n${studio.name}`
 }
 
+// Content only: the studio's branded card (logo, colours, footer) is added when
+// the email is sent, the same as every other email.
+function formEmailTheme(studio: FormStudioDeliveryRecord) {
+  return resolveEmailTheme({ studioName: studio.name, primaryColor: resolveStudioPrimaryColor(studio.primaryColor) })
+}
+
 function buildFormRequestHtml(params: {
   client: FormClientDeliveryRecord
   template: FormTemplateDeliveryRecord
@@ -94,22 +101,17 @@ function buildFormRequestHtml(params: {
   studio: FormStudioDeliveryRecord
   customMessage?: string | null
 }) {
-  const { template, publicUrl, studio, customMessage } = params
-  const opener = customMessage?.trim() || `Please complete ${template.title}.`
-  const safeTitle = escapeHtml(template.title)
-  const safeOpener = escapeHtml(opener)
-  const safeStudioName = escapeHtml(studio.name)
-  const brandColor = resolveStudioPrimaryColor(studio.primaryColor)
-  return `
-    <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a">
-      <h2 style="margin:0 0 12px">${safeTitle}</h2>
-      <p style="margin:0 0 16px">${safeOpener}</p>
-      <p style="margin:0 0 20px">
-        <a href="${publicUrl}" style="display:inline-block;padding:12px 18px;border-radius:999px;background:${brandColor};color:#fff;text-decoration:none;font-weight:600">Open and sign form</a>
-      </p>
-      <p style="margin:0;color:#475569">${safeStudioName}</p>
-    </div>
-  `
+  const { client, template, publicUrl, studio, customMessage } = params
+  const theme = formEmailTheme(studio)
+  const opener = customMessage?.trim() || `Please take a minute to complete ${template.title}. It attaches to your profile so you only need to do it once.`
+  return [
+    emailHeading(template.title, theme),
+    emailParagraph(`Hi ${client.firstName},`, theme),
+    emailTextBlock(opener, theme),
+    emailButton("Open and sign form", publicUrl, theme),
+    emailLinkFallback(publicUrl, theme),
+    emailParagraph(studio.name, theme),
+  ].join("")
 }
 
 function buildSignedCopySubject(template: FormTemplateDeliveryRecord) {
@@ -134,23 +136,15 @@ function buildSignedCopyHtml(params: {
   pdfUrl: string
   studio: FormStudioDeliveryRecord
 }) {
-  const { template, copyUrl, pdfUrl, studio } = params
-  const safeTitle = escapeHtml(template.title)
-  const safeStudioName = escapeHtml(studio.name)
-  const brandColor = resolveStudioPrimaryColor(studio.primaryColor)
-  return `
-    <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a">
-      <h2 style="margin:0 0 12px">Signed copy ready</h2>
-      <p style="margin:0 0 16px">A signed copy of ${safeTitle} is now available.</p>
-      <p style="margin:0 0 20px">
-        <a href="${copyUrl}" style="display:inline-block;padding:12px 18px;border-radius:999px;background:${brandColor};color:#fff;text-decoration:none;font-weight:600">Open signed copy</a>
-      </p>
-      <p style="margin:0 0 20px">
-        <a href="${pdfUrl}" style="color:${brandColor};font-weight:600">Download evidence PDF</a>
-      </p>
-      <p style="margin:0;color:#475569">${safeStudioName}</p>
-    </div>
-  `
+  const { client, template, copyUrl, pdfUrl, studio } = params
+  const theme = formEmailTheme(studio)
+  return [
+    emailHeading("Your signed copy is ready", theme),
+    emailParagraph(`A signed copy of ${template.title} for ${client.firstName} ${client.lastName} is now available.`, theme),
+    emailButton("Open signed copy", copyUrl, theme),
+    emailParagraphHtml(`<a href="${escapeEmailHtml(pdfUrl)}" style="color:${theme.primary};font-weight:600;">Download the evidence PDF</a>`, theme),
+    emailParagraph(studio.name, theme),
+  ].join("")
 }
 
 export async function createClientFormRequest(params: {

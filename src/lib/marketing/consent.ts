@@ -4,6 +4,9 @@ export function coerceMarketingConsent(value: unknown) {
   return value === true || value === "true"
 }
 
+// SMS consent is recorded as the person gave it, whether or not they have given
+// a phone number yet. Nothing can be texted without a number (reachability
+// checks for one), and if they add one later their yes is already on file.
 export function marketingConsentCreateData(input: {
   emailOptIn: unknown
   smsOptIn: unknown
@@ -11,7 +14,7 @@ export function marketingConsentCreateData(input: {
   source: MarketingConsentSource
 }) {
   const marketingEmailOptIn = coerceMarketingConsent(input.emailOptIn)
-  const marketingSmsOptIn = coerceMarketingConsent(input.smsOptIn) && Boolean(input.phone?.trim())
+  const marketingSmsOptIn = coerceMarketingConsent(input.smsOptIn)
   const consentGranted = marketingEmailOptIn || marketingSmsOptIn
 
   return {
@@ -40,10 +43,9 @@ export function marketingConsentUpdateData(input: {
   const marketingEmailOptIn = hasEmail
     ? coerceMarketingConsent(input.body.marketingEmailOptIn)
     : input.current.marketingEmailOptIn
-  const requestedSmsOptIn = hasSms
-    ? coerceMarketingConsent(input.body.marketingSmsOptIn) && Boolean(input.phone?.trim())
+  const marketingSmsOptIn = hasSms
+    ? coerceMarketingConsent(input.body.marketingSmsOptIn)
     : input.current.marketingSmsOptIn
-  const marketingSmsOptIn = requestedSmsOptIn && Boolean(input.phone?.trim())
 
   return {
     marketingEmailOptIn,

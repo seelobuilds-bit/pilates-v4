@@ -8,6 +8,7 @@ import {
   Bell,
   CalendarClock,
   Gift,
+  Hourglass,
   Loader2,
   Mail,
   MessageSquare,
@@ -15,6 +16,7 @@ import {
   Star,
   Trash2,
   UserPlus,
+  Users,
   UserX,
   Zap,
 } from "lucide-react"
@@ -35,6 +37,13 @@ import {
   toDelayMinutes,
 } from "@/lib/automation-delay"
 import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
+import {
+  describeUnsupportedAutomationVariables,
+  findUnsupportedAutomationVariables,
+  getAutomationPresetKeys,
+  getAutomationUrlVariableTokens,
+  getAutomationVariableTokens,
+} from "@/lib/marketing/automation-variables"
 
 const TRIGGERS = [
   {
@@ -50,6 +59,20 @@ const TRIGGERS = [
     description: "Start onboarding when a new client joins",
     icon: UserPlus,
     badgeClass: "bg-violet-100 text-violet-700",
+  },
+  {
+    value: "SIGNUP_NO_BOOKING",
+    label: "Signed Up, No Booking",
+    description: "Nudge new clients who still haven't booked after a few days",
+    icon: Hourglass,
+    badgeClass: "bg-teal-100 text-teal-700",
+  },
+  {
+    value: "SEGMENT_JOINED",
+    label: "Joins a Segment",
+    description: "Start when a client newly matches a segment you choose",
+    icon: Users,
+    badgeClass: "bg-sky-100 text-sky-700",
   },
   {
     value: "BOOKING_CONFIRMED",
@@ -110,6 +133,8 @@ type StepForm = {
   delayValue: number
   delayUnit: DelayUnit
   subject: string
+  // The grey line shown next to the subject in the inbox. Saved inside the email design.
+  preheader: string
   body: string
   htmlBody: string
   emailMode: "builder" | "plain" | "html"
@@ -161,7 +186,8 @@ function makeStep(index: number): StepForm {
     channel: index % 2 === 0 ? "EMAIL" : "SMS",
     delayValue: initialDelay.value,
     delayUnit: initialDelay.unit,
-    subject: index === 0 ? "Welcome to {{studioName}}" : "",
+    subject: index === 0 ? "Welcome to {studioName}" : "",
+    preheader: "",
     body: "",
     htmlBody: "",
     emailMode: "builder",
@@ -175,6 +201,7 @@ export default function NewAutomationPage() {
   const [name, setName] = useState("")
   const [trigger, setTrigger] = useState<TriggerValue>("WELCOME")
   const [triggerDays, setTriggerDays] = useState(30)
+  const [signupWaitDays, setSignupWaitDays] = useState(3)
   const [reminderHours, setReminderHours] = useState(24)
   const [reviewRequestFrequency, setReviewRequestFrequency] = useState(5)
   const [stopOnBooking, setStopOnBooking] = useState(true)
@@ -281,9 +308,29 @@ export default function NewAutomationPage() {
     })
   }
 
+  // Variables depend on the trigger: class details only exist when the automation
+  // is tied to a booking, and a review link only after a class.
+  const availableVariables = useMemo(() => getAutomationVariableTokens(trigger), [trigger])
+  const availableUrlVariables = useMemo(() => getAutomationUrlVariableTokens(trigger), [trigger])
+  const availablePresets = useMemo(() => getAutomationPresetKeys(trigger), [trigger])
+  const unsupportedVariablesByStep = useMemo(
+    () =>
+      new Map(
+        steps.map((step) => [
+          step.id,
+          findUnsupportedAutomationVariables(trigger, [step.subject, step.body, step.htmlBody]),
+        ])
+      ),
+    [steps, trigger]
+  )
+  const hasUnsupportedVariables = [...unsupportedVariablesByStep.values()].some((keys) => keys.length > 0)
+  const needsSegment = trigger === "SEGMENT_JOINED" && segmentIds.length === 0
+
   const canSave =
     name.trim().length > 0 &&
     steps.length > 0 &&
+    !hasUnsupportedVariables &&
+    !needsSegment &&
     steps.every((step) => {
       if (!step.body.trim()) return false
       if (step.channel === "EMAIL" && !step.subject.trim()) return false
@@ -291,12 +338,26 @@ export default function NewAutomationPage() {
       return true
     })
 
+  // Say exactly what is still needed, instead of a greyed-out button with no reason.
+  const missingItems: string[] = []
+  if (!name.trim()) missingItems.push("Give the automation a name")
+  if (needsSegment) missingItems.push("Choose at least one segment to watch")
+  steps.forEach((step, index) => {
+    const label = `Step ${index + 1}`
+    if (step.channel === "EMAIL" && !step.subject.trim()) missingItems.push(`${label}: add a subject line`)
+    if (!step.body.trim()) missingItems.push(`${label}: add some message content`)
+    if (step.delayValue <= 0) missingItems.push(`${label}: set when it sends`)
+    if ((unsupportedVariablesByStep.get(step.id) || []).length > 0) {
+      missingItems.push(`${label}: remove the variables this trigger can't fill in`)
+    }
+  })
+
   const stopRules: string[] = []
   if (stopOnBooking) stopRules.push("books")
   if (stopOnReply) stopRules.push("replies")
   const stopRuleSummary = stopRules.length > 0 ? `Stops when client ${stopRules.join(" or ")}` : "No stop rules"
 
-  const handleSave = async () => {
+  const handleSave = async (options: { switchOn: boolean } = { switchOn: false }) => {
     if (!canSave) {
       setError("Complete all required fields before saving")
       return
@@ -309,7 +370,12 @@ export default function NewAutomationPage() {
       const payload = {
         name: name.trim(),
         trigger,
-        triggerDays: trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING" ? triggerDays : undefined,
+        triggerDays:
+          trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING"
+            ? triggerDays
+            : trigger === "SIGNUP_NO_BOOKING"
+              ? signupWaitDays
+              : undefined,
         reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
         reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
         locationId: locationId === "all" ? null : locationId,
@@ -327,7 +393,7 @@ export default function NewAutomationPage() {
             step.channel === "EMAIL"
               ? step.emailMode === "html"
                 ? step.htmlBody
-                : step.htmlBody || buildMarketingEmailHtml({ subject: step.subject, body: step.body, branding })
+                : step.htmlBody || buildMarketingEmailHtml({ subject: step.subject, preheader: step.preheader, body: step.body, branding })
               : null,
           delayMinutes: toDelayMinutes(step.delayValue, step.delayUnit),
         })),
@@ -339,13 +405,26 @@ export default function NewAutomationPage() {
         body: JSON.stringify(payload),
       })
 
+      const data = await res.json().catch(() => null)
       if (!res.ok) {
-        const data = await res.json().catch(() => null)
         setError(data?.error || "Failed to create automation")
         return
       }
 
-      router.push("/studio/marketing")
+      // New automations are saved as a draft. "Create and switch on" makes it live in one go.
+      if (options.switchOn && data?.automation?.id) {
+        const activateRes = await fetch(`/api/studio/automations/${data.automation.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "activate" }),
+        })
+        if (!activateRes.ok) {
+          setError("The automation was saved as a draft, but could not be switched on. Switch it on from the Automations list.")
+          return
+        }
+      }
+
+      router.push("/studio/marketing?tab=automations")
     } catch (err) {
       console.error("Failed to create automation", err)
       setError("Failed to create automation")
@@ -357,7 +436,7 @@ export default function NewAutomationPage() {
   return (
     <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
       <div className="mb-8">
-        <Link href="/studio/marketing" className="mb-4 inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900">
+        <Link href="/studio/marketing?tab=automations" className="mb-4 inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900">
           <ArrowLeft className="h-4 w-4" />
           Back to Marketing
         </Link>
@@ -366,21 +445,6 @@ export default function NewAutomationPage() {
       </div>
 
       <div className="max-w-[1600px] space-y-6">
-        <div className="grid gap-3 md:grid-cols-3">
-          <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-violet-600">Step 1</p>
-            <p className="text-sm font-medium text-violet-900">Choose Trigger</p>
-          </div>
-          <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">Step 2</p>
-            <p className="text-sm font-medium text-blue-900">Build Sequence</p>
-          </div>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600">Step 3</p>
-            <p className="text-sm font-medium text-emerald-900">Activate</p>
-          </div>
-        </div>
-
         <Card className="border-0 shadow-sm">
           <CardContent className="space-y-5 p-6">
             <div className="flex items-center gap-2">
@@ -429,6 +493,56 @@ export default function NewAutomationPage() {
                 })}
               </div>
             </div>
+
+            {trigger === "SIGNUP_NO_BOOKING" && (
+              <div className="space-y-3 rounded-lg border border-teal-200 bg-teal-50 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-teal-900">Trigger setting</p>
+                  <p className="text-xs text-teal-700">
+                    Starts this many days after someone signs up, but only if they still have no booking. It stops by
+                    itself the moment they book.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label>Days after sign-up</Label>
+                  <Input
+                    type="number"
+                    value={signupWaitDays}
+                    onChange={(e) => setSignupWaitDays(Math.min(90, Math.max(0, Number(e.target.value || 0))))}
+                    min={0}
+                    max={90}
+                    className="w-full max-w-[220px] bg-white"
+                  />
+                  <p className="text-xs text-teal-700">
+                    Applies to new sign-ups, plus anyone who signed up in the last {signupWaitDays}{" "}
+                    {signupWaitDays === 1 ? "day" : "days"} and hasn&apos;t booked. Older sign-ups are never emailed.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {trigger === "SEGMENT_JOINED" && (
+              <div className="space-y-3 rounded-lg border border-sky-200 bg-sky-50 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-sky-900">Trigger setting</p>
+                  <p className="text-xs text-sky-700">
+                    Choose the segment to watch. The sequence starts when a client newly matches it. People already in
+                    the segment when you switch this on are not emailed. Segments are re-checked every 10 minutes.
+                  </p>
+                </div>
+                <SegmentTargetPicker
+                  options={segments}
+                  selectedIds={segmentIds}
+                  onChange={setSegmentIds}
+                  description="Pick one or more saved segments. Joining any of them starts the sequence."
+                  emptyStateLabel="No segment chosen yet"
+                  emptyStateDescription="This trigger needs at least one segment."
+                  helperText="Create segments under Marketing, Segments."
+                  variant="compact"
+                />
+                {needsSegment && <p className="text-xs font-medium text-red-600">Choose at least one segment to save.</p>}
+              </div>
+            )}
 
             {(trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING") && (
               <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
@@ -517,6 +631,7 @@ export default function NewAutomationPage() {
               </div>
             </div>
 
+            {trigger !== "SEGMENT_JOINED" && (
             <SegmentTargetPicker
               options={segments}
               selectedIds={segmentIds}
@@ -527,6 +642,7 @@ export default function NewAutomationPage() {
               helperText="Pick multiple saved segments to target the combined audience, or leave them all off to target everyone who matches the trigger."
               variant="compact"
             />
+            )}
 
             <div className="space-y-2">
               <Label>Linked Form / Waiver</Label>
@@ -675,15 +791,25 @@ export default function NewAutomationPage() {
                     <MarketingMessageComposer
                       channel={step.channel}
                       subject={step.subject}
+                      preheader={step.preheader}
+                      onPreheaderChange={(value) => updateStep(step.id, { preheader: value })}
                       body={step.body}
                       htmlBody={step.htmlBody}
                       emailMode={step.emailMode}
                       branding={branding}
+                      availableVariables={availableVariables}
+                      availableUrlVariables={availableUrlVariables}
+                      availablePresets={availablePresets}
                       onSubjectChange={(value) => updateStep(step.id, { subject: value })}
                       onBodyChange={(value) => updateStep(step.id, { body: value })}
                       onHtmlBodyChange={(value) => updateStep(step.id, { htmlBody: value })}
                       onEmailModeChange={(value) => updateStep(step.id, { emailMode: value })}
                     />
+                    {(unsupportedVariablesByStep.get(step.id) || []).length > 0 && (
+                      <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                        {describeUnsupportedAutomationVariables(unsupportedVariablesByStep.get(step.id) || [])}
+                      </p>
+                    )}
                   </div>
                 </div>
               ))}
@@ -693,13 +819,36 @@ export default function NewAutomationPage() {
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
+        {missingItems.length > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p className="font-semibold">Still needed before you can create this:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {missingItems.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <div className="flex flex-col items-stretch justify-end gap-3 sm:flex-row sm:items-center">
-          <Link href="/studio/marketing">
+          <Link href="/studio/marketing?tab=automations">
             <Button variant="outline" className="w-full sm:w-auto">Cancel</Button>
           </Link>
-          <Button onClick={handleSave} disabled={saving || !canSave} className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+          <Button
+            variant="outline"
+            onClick={() => handleSave({ switchOn: false })}
+            disabled={saving || !canSave}
+            className="w-full sm:w-auto"
+          >
+            Save as draft
+          </Button>
+          <Button
+            onClick={() => handleSave({ switchOn: true })}
+            disabled={saving || !canSave}
+            className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+          >
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            Create Automation
+            Create Automation and switch on
           </Button>
         </div>
       </div>

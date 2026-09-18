@@ -5,6 +5,10 @@ import {
   normalizeCampaignExclusionIds,
   resolveCampaignExclusionsForStudio,
 } from "@/lib/marketing/campaign-exclusion-targets"
+import {
+  loadCampaignConversions,
+  type CampaignConversionSummary,
+} from "@/lib/marketing/campaign-conversions"
 import { getSession } from "@/lib/session"
 import {
   CampaignDeliveryError,
@@ -123,6 +127,16 @@ export async function GET(
       return NextResponse.json({ error: "Campaign not found" }, { status: 404 })
     }
 
+    // "X of Y booked from this email". Anything actually sent qualifies (including a campaign
+    // stopped part-way); a failure here must not take the campaign page down with it.
+    const conversions =
+      campaign.sentCount > 0
+        ? await loadCampaignConversions(studioId, [campaign.id]).catch((error) => {
+            console.error("Error loading campaign conversions:", error)
+            return new Map<string, CampaignConversionSummary>()
+          })
+        : new Map<string, CampaignConversionSummary>()
+
     return NextResponse.json({
       campaign: {
         ...campaign,
@@ -133,6 +147,7 @@ export async function GET(
               ? [campaign.segment]
               : [],
         excludedCampaigns: campaign.exclusionTargets.map((target) => target.excludedCampaign),
+        conversion: conversions.get(campaign.id) ?? null,
       },
     })
   } catch (error) {

@@ -28,8 +28,10 @@ export default function LoginScreen() {
   const [lastName, setLastName] = useState("")
   const [phone, setPhone] = useState("")
   const [confirmation, setConfirmation] = useState("")
-  const [marketingEmailOptIn, setMarketingEmailOptIn] = useState(false)
-  const [marketingSmsOptIn, setMarketingSmsOptIn] = useState(false)
+  // Marketing opt-ins start switched on at sign-up; the member can switch either off before creating the account.
+  // SMS only counts (and only shows as on) once a phone number is entered.
+  const [marketingEmailOptIn, setMarketingEmailOptIn] = useState(true)
+  const [marketingSmsOptIn, setMarketingSmsOptIn] = useState(true)
   const [publicConfig, setPublicConfig] = useState<PublicStudioAppConfigResponse | null>(null)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -63,7 +65,7 @@ export default function LoginScreen() {
 
   async function handleLogin() {
     if (!canSubmit) return
-    const request = { firstName: firstName.trim(), lastName: lastName.trim(), phone: phone.trim(), email: email.trim(), password, marketingEmailOptIn, marketingSmsOptIn: !!phone.trim() && marketingSmsOptIn }
+    const request = { firstName: firstName.trim(), lastName: lastName.trim(), phone: phone.trim(), email: email.trim(), password, marketingEmailOptIn, marketingSmsOptIn }
     if (registration) {
       const validationError = validateRegistration(request, confirmation)
       if (validationError) { setError(validationError); return }
@@ -145,7 +147,7 @@ export default function LoginScreen() {
 
               {registration && <View style={styles.fieldGroup}>
                 <Text style={[styles.fieldLabel, { color: themeColors.textMuted }]}>Phone (optional)</Text>
-                <TextInput accessibilityLabel="Phone (optional)" autoComplete="tel" keyboardType="phone-pad" value={phone} onChangeText={(value) => { setPhone(value); if (!value.trim()) setMarketingSmsOptIn(false) }} editable={!submitting} placeholder="+353 ..." placeholderTextColor={themeColors.textSubtle} style={[styles.input, { color: themeColors.text, borderColor: themeColors.border }]} />
+                <TextInput accessibilityLabel="Phone (optional)" autoComplete="tel" keyboardType="phone-pad" value={phone} onChangeText={setPhone} editable={!submitting} placeholder="+353 ..." placeholderTextColor={themeColors.textSubtle} style={[styles.input, { color: themeColors.text, borderColor: themeColors.border }]} />
               </View>}
 
               <View style={styles.fieldGroup}>
@@ -166,7 +168,8 @@ export default function LoginScreen() {
               {registration && <>
                 <View style={styles.fieldGroup}><Text style={[styles.fieldLabel, { color: themeColors.textMuted }]}>Confirm password</Text><TextInput accessibilityLabel="Confirm password" autoComplete="new-password" secureTextEntry value={confirmation} onChangeText={setConfirmation} editable={!submitting} placeholder="Repeat password" placeholderTextColor={themeColors.textSubtle} style={[styles.input, { color: themeColors.text, borderColor: themeColors.border }]} /></View>
                 <View style={styles.nameRow}><Text style={[styles.consentLabel, { color: themeColors.text }]}>Email me studio news and offers</Text><Switch accessibilityLabel="Email me studio news and offers" value={marketingEmailOptIn} onValueChange={setMarketingEmailOptIn} disabled={submitting} trackColor={{ true: primaryColor }} /></View>
-                <View style={styles.nameRow}><Text style={[styles.consentLabel, { color: themeColors.text }]}>Text me studio news and offers</Text><Switch accessibilityLabel="Text me studio news and offers" value={marketingSmsOptIn} onValueChange={setMarketingSmsOptIn} disabled={submitting || !phone.trim()} trackColor={{ true: primaryColor }} /></View>
+                <View style={styles.nameRow}><Text style={[styles.consentLabel, { color: themeColors.text }]}>Text me studio news and offers</Text><Switch accessibilityLabel="Text me studio news and offers" value={marketingSmsOptIn} onValueChange={setMarketingSmsOptIn} disabled={submitting} trackColor={{ true: primaryColor }} /></View>
+                <Text style={[styles.legalText, { color: themeColors.textMuted, textAlign: "left" }]}>You can switch these off now, or unsubscribe any time.</Text>
               </>}
 
               {error ? <Text style={styles.error}>{error}</Text> : null}

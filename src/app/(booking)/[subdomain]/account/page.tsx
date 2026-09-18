@@ -1915,6 +1915,9 @@ export default function AccountPage() {
     phone: "",
     healthIssues: "",
     classNotes: "",
+    // Marketing opt-ins start on at every sign-up; the member can switch either off.
+    marketingEmailOptIn: true,
+    marketingSmsOptIn: true,
   })
   const [authError, setAuthError] = useState<string | null>(null)
   const [authLoading, setAuthLoading] = useState(false)
@@ -3108,6 +3111,35 @@ export default function AccountPage() {
                     <p className="text-xs text-gray-500">
                       These notes are visible to teachers before class.
                     </p>
+                    <div className="space-y-2">
+                      <Label htmlFor="signupPhone">Phone (Optional)</Label>
+                      <Input
+                        id="signupPhone"
+                        type="tel"
+                        value={authForm.phone}
+                        onChange={(e) => setAuthForm({ ...authForm, phone: e.target.value })}
+                        placeholder="For SMS updates"
+                        className="h-11"
+                      />
+                    </div>
+                    <div className="space-y-3 rounded-lg border border-gray-200 p-3">
+                      <p className="text-sm font-medium text-gray-900">Studio updates</p>
+                      <label className="flex items-center justify-between gap-4">
+                        <span className="text-sm text-gray-700">Email marketing</span>
+                        <Switch
+                          checked={authForm.marketingEmailOptIn}
+                          onCheckedChange={(checked) => setAuthForm({ ...authForm, marketingEmailOptIn: checked })}
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-4">
+                        <span className="text-sm text-gray-700">SMS marketing</span>
+                        <Switch
+                          checked={authForm.marketingSmsOptIn}
+                          onCheckedChange={(checked) => setAuthForm({ ...authForm, marketingSmsOptIn: checked })}
+                        />
+                      </label>
+                      <p className="text-xs text-gray-500">You can switch these off now, or unsubscribe any time.</p>
+                    </div>
                   </div>
                 )}
                 <div className="space-y-2">

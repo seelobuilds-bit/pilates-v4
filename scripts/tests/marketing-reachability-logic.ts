@@ -100,7 +100,10 @@ assert.equal(normalizeMarketingRecipientAddress("SMS", "202 555 012", "US"), "")
 assert.equal(normalizeMarketingRecipientAddress("SMS", "202 555 01234", "US"), "")
 assert.equal(normalizeMarketingRecipientAddress("SMS", "call-me", "UK"), "")
 assert.equal(normalizeMarketingRecipientAddress("SMS", "07700 900123"), "")
-assert.equal(marketingConsentCreateData({ emailOptIn: true, smsOptIn: true, phone: "", source: "CLIENT_SIGNUP" }).marketingSmsOptIn, false)
+// SMS consent is saved as given even without a phone number; it simply cannot be
+// used until there is one (canReachMarketingClient still requires a phone).
+assert.equal(marketingConsentCreateData({ emailOptIn: true, smsOptIn: true, phone: "", source: "CLIENT_SIGNUP" }).marketingSmsOptIn, true)
+assert.equal(canReachMarketingClient("SMS", { isActive: true, marketingSmsOptIn: true, phone: "" }), false)
 assert.equal(marketingConsentUpdateData({
   body: { marketingSmsOptIn: true },
   current: {
@@ -111,7 +114,7 @@ assert.equal(marketingConsentUpdateData({
   },
   phone: "",
   source: "CLIENT_PROFILE",
-}).marketingSmsOptIn, false)
+}).marketingSmsOptIn, true)
 
 const optOutUrl = buildMarketingOptOutUrl({
   baseUrl: "https://studio.example.com",
