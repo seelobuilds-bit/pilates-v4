@@ -232,6 +232,9 @@ jobs:
       - name: Automation review regression
         run: pnpm test:automation:review
 
+      - name: Automation bulk sync regression
+        run: pnpm test:automation:bulk-sync
+
       - name: Reporting social regression
         run: pnpm test:reporting:social
 

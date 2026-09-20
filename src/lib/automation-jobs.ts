@@ -24,8 +24,12 @@ import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import {
   AUTOMATION_MESSAGE_SUCCESS_STATUSES,
   CANCELLABLE_AUTOMATION_JOB_STATUSES,
+  canDispatchAutomationJobExternally,
   getAutomationSegmentTargets,
   getReviewRequestMilestoneCount,
+  pickDueAutomationJobIds,
+  planBulkAutomationJobReconcile,
+  resolveClientInactivity,
   shouldCancelPendingAutomationJobForBooking,
   shouldCancelPendingAutomationJobForReply,
 } from "./automation-job-logic"
@@ -60,6 +64,18 @@ const SIGNUP_NO_BOOKING_DEFAULT_DAYS = 3
 // the automation on cannot blast everyone who ever signed up without booking.
 const SIGNUP_NO_BOOKING_PAST_DUE_GRACE_MS = 60 * 60 * 1000
 const SEGMENT_JOINED_SWEEP_INTERVAL_MS = 10 * 60 * 1000
+// Whole-client-list scans (switching an automation on, or re-saving a live one).
+// The click that starts a scan waits this long at most; anything left is handed
+// to the background worker, which gets a longer run per hand-off. Both sit well
+// inside the platform's 300 second limit so a scan is never killed mid-write.
+const AUTOMATION_SYNC_REQUEST_BUDGET_MS = 40 * 1000
+export const AUTOMATION_SYNC_WORKER_BUDGET_MS = 240 * 1000
+const INACTIVE_SYNC_PAGE_SIZE = 500
+const BULK_JOB_WRITE_CHUNK = 250
+// Triggers that can queue a job for every client at once. The worker keeps them
+// from crowding out time-sensitive sends (see pickDueAutomationJobIds).
+const BULK_BACKLOG_TRIGGERS: AutomationTrigger[] = ["CLIENT_INACTIVE"]
+const DUE_JOBS_RUN_BUDGET_MS = 200 * 1000
 // Jobs cancelled only because the automation was re-saved or paused come back
 // when the same trigger moment is queued again (see createJobs).
 const REVIVABLE_CANCEL_REASONS = [
@@ -155,7 +171,6 @@ type BookingRecord = Prisma.BookingGetPayload<{
   include: typeof bookingAutomationInclude
 }>
 type WelcomeClientRecord = Awaited<ReturnType<typeof loadClientForWelcomeAutomation>>
-type LifecycleClientRecord = Awaited<ReturnType<typeof loadClientForLifecycleAutomation>>
 
 type TemplateVars = Record<string, string>
 
@@ -400,7 +415,7 @@ function buildWelcomeTemplateVars(client: NonNullable<WelcomeClientRecord>): Tem
 }
 
 function buildLifecycleTemplateVars(
-  client: NonNullable<LifecycleClientRecord>,
+  client: Pick<Client, "firstName" | "lastName"> & { studio: { name: string } },
   extra: TemplateVars = {}
 ): TemplateVars {
   return {
@@ -582,9 +597,15 @@ async function scheduleExternalDispatchForSeeds(seeds: JobSeed[]) {
   const config = getQstashConfig()
   if (!config || seeds.length === 0) return
 
+  // Too far ahead for QStash to accept: the 5-minute worker sends these when due.
+  const dispatchableKeys = seeds
+    .filter((seed) => canDispatchAutomationJobExternally(seed.runAt))
+    .map((seed) => seed.idempotencyKey)
+  if (dispatchableKeys.length === 0) return
+
   const jobs = await db.automationJob.findMany({
     where: {
-      idempotencyKey: { in: seeds.map((seed) => seed.idempotencyKey) },
+      idempotencyKey: { in: dispatchableKeys },
       dispatchScheduledAt: null,
     },
     select: {
@@ -594,6 +615,7 @@ async function scheduleExternalDispatchForSeeds(seeds: JobSeed[]) {
   })
 
   for (const job of jobs) {
+    if (!canDispatchAutomationJobExternally(job.runAt)) continue
     const result = await dispatchAutomationJob(job.id, job.runAt)
     if (!result.ok) {
       console.error("Failed to schedule automation job dispatch:", result.reason, job.id)
@@ -1022,7 +1044,7 @@ async function queueInactiveJobsForClient(studioId: string, clientId: string) {
 
   if (automations.length === 0) return 0
 
-  const now = Date.now()
+  const now = new Date()
   const seeds: JobSeed[] = []
 
   for (const automation of automations) {
@@ -1030,47 +1052,254 @@ async function queueInactiveJobsForClient(studioId: string, clientId: string) {
       continue
     }
 
-    const lastBooking = await db.booking.findFirst({
-      where: {
-        studioId,
-        clientId,
-        ...(automation.locationId
-          ? {
-              classSession: {
-                locationId: automation.locationId,
-              },
-            }
-          : {}),
-      },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
+    const activity = await loadClientBookingActivity({
+      studioId,
+      clientIds: [clientId],
+      locationId: automation.locationId,
     })
-
-    if (automation.locationId && !lastBooking) {
-      continue
-    }
-
-    const inactivityDays = Math.max(1, automation.triggerDays ?? 30)
-    const lastActivity = lastBooking?.createdAt ?? client.createdAt
-    const targetRunAt = new Date(lastActivity.getTime() + inactivityDays * DAY_IN_MS)
-    const triggeredAt = targetRunAt.getTime() > now ? targetRunAt : new Date(now)
-
-    seeds.push(
-      ...buildJobSeeds({
-        automation,
-        client,
-        templateVars: buildLifecycleTemplateVars(client, {
-          inactiveDays: String(inactivityDays),
-          lastActivityDate: toDateLabel(lastActivity, client.studio.timezone),
-          lastBookingDate: toDateLabel(lastActivity, client.studio.timezone),
-        }),
-        triggeredAt,
-        idempotencyPrefix: `automation:${automation.id}:client_inactive:${client.id}:${automation.locationId || "all"}:${lastActivity.toISOString()}:${inactivityDays}`,
-      })
-    )
+    seeds.push(...buildInactiveJobSeeds(automation, client, activity.get(clientId), now))
   }
 
   return createJobs(seeds)
+}
+
+type ClientBookingActivity = { lastBookedAt: Date | null; lastClassAt: Date | null }
+
+/**
+ * For each client: when they last made a booking, and the latest class they are
+ * booked into and have not cancelled. One query for the whole list.
+ */
+async function loadClientBookingActivity(params: {
+  studioId: string
+  clientIds: string[]
+  locationId?: string | null
+}) {
+  const activity = new Map<string, ClientBookingActivity>()
+  if (params.clientIds.length === 0) return activity
+
+  const rows = await db.$queryRaw<
+    Array<{ clientId: string; lastBookedAt: Date | string | null; lastClassAt: Date | string | null }>
+  >(Prisma.sql`
+    SELECT b."clientId",
+      MAX(b."createdAt") AS "lastBookedAt",
+      MAX(cs."startTime") FILTER (WHERE b.status::text IN ('CONFIRMED', 'COMPLETED')) AS "lastClassAt"
+    FROM "Booking" b
+    INNER JOIN "ClassSession" cs ON cs.id = b."classSessionId"
+    WHERE b."studioId" = ${params.studioId}
+      AND b."clientId" IN (${Prisma.join(params.clientIds)})
+      ${params.locationId ? Prisma.sql`AND cs."locationId" = ${params.locationId}` : Prisma.empty}
+    GROUP BY b."clientId"
+  `)
+
+  for (const row of rows) {
+    activity.set(row.clientId, {
+      lastBookedAt: row.lastBookedAt ? new Date(row.lastBookedAt) : null,
+      lastClassAt: row.lastClassAt ? new Date(row.lastClassAt) : null,
+    })
+  }
+  return activity
+}
+
+/** Shared by the single-client path and the whole-list scan so both queue the same job. */
+function buildInactiveJobSeeds(
+  automation: AutomationWithSteps,
+  client: Client & { studio: { name: string; timezone?: string | null } },
+  activity: ClientBookingActivity | undefined,
+  now: Date
+) {
+  // A location automation only follows people who have booked at that location.
+  if (automation.locationId && !activity?.lastBookedAt) return []
+
+  const inactivity = resolveClientInactivity({
+    clientCreatedAt: client.createdAt,
+    lastBookedAt: activity?.lastBookedAt ?? null,
+    lastClassAt: activity?.lastClassAt ?? null,
+    inactivityDays: automation.triggerDays ?? 30,
+    now,
+  })
+
+  return buildJobSeeds({
+    automation,
+    client,
+    templateVars: buildLifecycleTemplateVars(client, {
+      inactiveDays: String(inactivity.inactivityDays),
+      lastActivityDate: toDateLabel(inactivity.lastActivity, client.studio.timezone),
+      lastBookingDate: toDateLabel(inactivity.lastActivity, client.studio.timezone),
+    }),
+    triggeredAt: inactivity.triggeredAt,
+    idempotencyPrefix: `automation:${automation.id}:client_inactive:${client.id}:${automation.locationId || "all"}:${inactivity.periodAnchor.toISOString()}:${inactivity.inactivityDays}`,
+  })
+}
+
+/** Clients on this page that the automation targets (everyone, when it has no segments). */
+async function filterClientIdsByAutomationSegments(automation: AutomationWithSteps, clientIds: string[]) {
+  const segments = getAutomationSegmentTargets(automation)
+  if (segments.length === 0 || clientIds.length === 0) return new Set(clientIds)
+
+  const matched = new Set<string>()
+  for (const segment of segments) {
+    const evaluated = await evaluateStoredSegment(segment, { clientIds })
+    for (const client of evaluated.clients) matched.add(client.id)
+  }
+  return matched
+}
+
+function chunkList<T>(items: T[], size: number) {
+  const chunks: T[][] = []
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size))
+  }
+  return chunks
+}
+
+/**
+ * CLIENT_INACTIVE, whole-list scan, one page of clients. Everything is done in
+ * sets: a handful of queries per page however many clients are on it. No
+ * external dispatch either: thousands of jobs can fall due together, and the
+ * worker drains those at its own pace instead of spending the QStash quota.
+ */
+async function syncInactiveAutomationPage(automation: AutomationWithSteps, cursor: string | null) {
+  const clients = await db.client.findMany({
+    where: { studioId: automation.studioId, ...(cursor ? { id: { gt: cursor } } : {}) },
+    orderBy: { id: "asc" },
+    take: INACTIVE_SYNC_PAGE_SIZE,
+  })
+  if (clients.length === 0) return { scheduled: 0, nextCursor: null }
+
+  const clientIds = clients.map((client) => client.id)
+  const now = new Date()
+  const targeted = await filterClientIdsByAutomationSegments(automation, clientIds)
+  const activity = await loadClientBookingActivity({
+    studioId: automation.studioId,
+    clientIds,
+    locationId: automation.locationId,
+  })
+  const existing = await db.automationJob.findMany({
+    where: { automationId: automation.id, clientId: { in: clientIds } },
+    select: {
+      id: true,
+      idempotencyKey: true,
+      status: true,
+      skippedReason: true,
+      sentAt: true,
+      triggeredAt: true,
+      runAt: true,
+      templateVars: true,
+    },
+  })
+
+  const seeds: JobSeed[] = []
+  for (const client of clients) {
+    if (!targeted.has(client.id)) continue
+    seeds.push(
+      ...buildInactiveJobSeeds(automation, { ...client, studio: automation.studio }, activity.get(client.id), now)
+    )
+  }
+  const seedByKey = new Map(seeds.map((seed) => [seed.idempotencyKey, seed]))
+
+  const plan = planBulkAutomationJobReconcile({
+    desired: seeds.map((seed) => ({
+      idempotencyKey: seed.idempotencyKey,
+      stepId: seed.step.id,
+      triggeredAt: seed.triggeredAt,
+      runAt: seed.runAt,
+      templateVars: JSON.stringify(seed.templateVars),
+    })),
+    existing,
+    revivableCancelReasons: REVIVABLE_CANCEL_REASONS,
+    now,
+  })
+  const stopOnBooking = hasStopOnBookingMarker(automation.body)
+
+  for (const ids of chunkList(plan.cancel, BULK_JOB_WRITE_CHUNK)) {
+    await db.automationJob.updateMany({
+      where: { id: { in: ids }, status: "PENDING" },
+      data: { status: "CANCELLED", cancelledAt: now, skippedReason: "Automation resynced" },
+    })
+  }
+
+  for (const chunk of chunkList(plan.create, BULK_JOB_WRITE_CHUNK)) {
+    await db.automationJob.createMany({
+      data: chunk.map((desired) => {
+        const seed = seedByKey.get(desired.idempotencyKey)!
+        return {
+          studioId: automation.studioId,
+          automationId: automation.id,
+          clientId: seed.client.id,
+          trigger: automation.trigger,
+          channel: seed.step.channel,
+          stepId: seed.step.id,
+          stepOrder: seed.step.order,
+          subject: seed.step.subject,
+          body: seed.step.body,
+          htmlBody: seed.step.htmlBody,
+          templateVars: desired.templateVars,
+          idempotencyKey: seed.idempotencyKey,
+          triggeredAt: seed.triggeredAt,
+          runAt: seed.runAt,
+          stopOnBooking,
+        }
+      }),
+      skipDuplicates: true,
+    })
+  }
+
+  // The current copy for every job still waiting, one statement per step. The
+  // status guard is what keeps a job sent a moment ago from being re-queued.
+  const refreshIdsByStep = new Map<string, string[]>()
+  for (const entry of plan.refresh) {
+    refreshIdsByStep.set(entry.stepId, [...(refreshIdsByStep.get(entry.stepId) || []), entry.id])
+  }
+  const steps = getAutomationSteps(automation)
+  for (const [stepId, stepJobIds] of refreshIdsByStep) {
+    const step = steps.find((candidate) => candidate.id === stepId)
+    if (!step) continue
+    for (const ids of chunkList(stepJobIds, BULK_JOB_WRITE_CHUNK)) {
+      await db.automationJob.updateMany({
+        where: {
+          id: { in: ids },
+          OR: [
+            { status: "PENDING" },
+            { status: "CANCELLED", sentAt: null, skippedReason: { in: REVIVABLE_CANCEL_REASONS } },
+          ],
+        },
+        data: {
+          status: "PENDING",
+          cancelledAt: null,
+          processedAt: null,
+          skippedReason: null,
+          channel: step.channel,
+          stepOrder: step.order,
+          subject: step.subject,
+          body: step.body,
+          htmlBody: step.htmlBody,
+          stopOnBooking,
+        },
+      })
+    }
+  }
+
+  for (const rows of chunkList(plan.retime, BULK_JOB_WRITE_CHUNK)) {
+    await db.$executeRaw(Prisma.sql`
+      UPDATE "AutomationJob" AS job
+      SET "triggeredAt" = moved.triggered_at,
+        "runAt" = moved.run_at,
+        "templateVars" = moved.template_vars,
+        "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+      FROM (VALUES ${Prisma.join(
+        rows.map(
+          (row) =>
+            Prisma.sql`(${row.id}, ${row.triggeredAt.toISOString()}::timestamptz AT TIME ZONE 'UTC', ${row.runAt.toISOString()}::timestamptz AT TIME ZONE 'UTC', ${row.templateVars})`
+        )
+      )}) AS moved(id, triggered_at, run_at, template_vars)
+      WHERE job.id = moved.id AND job.status::text = 'PENDING'
+    `)
+  }
+
+  return {
+    scheduled: plan.create.length + plan.refresh.length,
+    nextCursor: clients.length === INACTIVE_SYNC_PAGE_SIZE ? clientIds[clientIds.length - 1] : null,
+  }
 }
 
 async function queueBirthdayJobsForClient(
@@ -1880,24 +2109,65 @@ export async function cancelPendingAutomationJobsForReply(params: {
   return result.count
 }
 
-export async function syncAutomationJobsForAutomation(automationId: string) {
+type AutomationSyncChunk = { scheduled: number; nextCursor: string | null }
+
+/**
+ * Work through a sorted id list until the deadline, then report where to pick
+ * up. At least one id is always handled so every hand-off makes progress.
+ */
+async function forEachIdWithinBudget(
+  ids: string[],
+  options: { cursor: string | null; deadline: number },
+  handle: (id: string) => Promise<number>
+): Promise<AutomationSyncChunk> {
+  const remaining = [...new Set(ids)].sort().filter((id) => !options.cursor || id > options.cursor)
+  let scheduled = 0
+  for (let index = 0; index < remaining.length; index += 1) {
+    if (index > 0 && Date.now() >= options.deadline) {
+      return { scheduled, nextCursor: remaining[index - 1] }
+    }
+    scheduled += await handle(remaining[index])
+  }
+  return { scheduled, nextCursor: null }
+}
+
+async function runAutomationSyncChunk(
+  automationId: string,
+  options: { cursor: string | null; deadline: number }
+): Promise<AutomationSyncChunk> {
+  const done: AutomationSyncChunk = { scheduled: 0, nextCursor: null }
   const automation = await loadActiveAutomation(automationId)
-  if (!automation || automation.status !== "ACTIVE") return 0
+  if (!automation || automation.status !== "ACTIVE") return done
 
   if (!SUPPORTED_EVENT_TRIGGERS.includes(automation.trigger)) {
-    return 0
+    return done
   }
 
   if (automation.trigger === "WELCOME" || automation.trigger === "BOOKING_CONFIRMED" || automation.trigger === "BOOKING_CANCELLED") {
-    return 0
+    return done
   }
 
   if (automation.trigger === "SEGMENT_JOINED") {
     // First switch-on records who is already in the segment (no emails). A later
     // save of a live automation just runs a normal pass.
-    return sweepSegmentJoinedAutomation(automation as SegmentJoinedAutomation, {
+    const scheduled = await sweepSegmentJoinedAutomation(automation as SegmentJoinedAutomation, {
       baseline: !automation.segmentSyncedAt,
     })
+    return { scheduled, nextCursor: null }
+  }
+
+  if (automation.trigger === "CLIENT_INACTIVE") {
+    // Page by page, each page reconciled on its own (see syncInactiveAutomationPage),
+    // so there is no cancel-everything step to leave half undone.
+    let cursor = options.cursor
+    let scheduled = 0
+    for (;;) {
+      const page = await syncInactiveAutomationPage(automation, cursor)
+      scheduled += page.scheduled
+      if (!page.nextCursor) return { scheduled, nextCursor: null }
+      cursor = page.nextCursor
+      if (Date.now() >= options.deadline) return { scheduled, nextCursor: cursor }
+    }
   }
 
   if (automation.trigger === "REVIEW_REQUEST") {
@@ -1927,17 +2197,17 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
       }),
     ])
 
-    let total = 0
-    const clientIds = new Set<string>()
-    for (const row of completedClientRows) clientIds.add(row.clientId)
-    for (const row of pendingClientRows) clientIds.add(row.clientId)
-    for (const clientId of clientIds) {
-      total += await resyncReviewJobsForClient(automation.studioId, clientId)
-    }
-    return total
+    const clientIds = [...completedClientRows, ...pendingClientRows].map((row) => row.clientId)
+    return forEachIdWithinBudget(clientIds, options, (clientId) =>
+      resyncReviewJobsForClient(automation.studioId, clientId)
+    )
   }
 
-  await cancelPendingAutomationJobsForAutomation(automationId, "Automation resynced")
+  // Only the first pass clears the queue; a hand-off carries on from its cursor
+  // and must not cancel what the earlier passes just queued.
+  if (!options.cursor) {
+    await cancelPendingAutomationJobsForAutomation(automationId, "Automation resynced")
+  }
 
   if (automation.trigger === "SIGNUP_NO_BOOKING") {
     // Only sign-ups still inside their waiting period: switching this on never
@@ -1952,26 +2222,11 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
       select: { id: true },
     })
 
-    let total = 0
-    for (const row of clientRows) {
-      total += await queueSignupNoBookingJobsForClient(automation.studioId, row.id, { automationId })
-    }
-    return total
-  }
-
-  if (automation.trigger === "CLIENT_INACTIVE") {
-    const clientRows = await db.client.findMany({
-      where: {
-        studioId: automation.studioId,
-      },
-      select: { id: true },
-    })
-
-    let total = 0
-    for (const row of clientRows) {
-      total += await queueInactiveJobsForClient(automation.studioId, row.id)
-    }
-    return total
+    return forEachIdWithinBudget(
+      clientRows.map((row) => row.id),
+      options,
+      (clientId) => queueSignupNoBookingJobsForClient(automation.studioId, clientId, { automationId })
+    )
   }
 
   if (automation.trigger === "BIRTHDAY") {
@@ -1983,11 +2238,11 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
       select: { id: true },
     })
 
-    let total = 0
-    for (const row of clientRows) {
-      total += await queueBirthdayJobsForClient(automation.studioId, row.id, { resetExisting: true })
-    }
-    return total
+    return forEachIdWithinBudget(
+      clientRows.map((row) => row.id),
+      options,
+      (clientId) => queueBirthdayJobsForClient(automation.studioId, clientId, { resetExisting: true })
+    )
   }
 
   if (automation.trigger === "MEMBERSHIP_EXPIRING") {
@@ -2016,17 +2271,15 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
       }),
     ])
 
-    const clientIds = new Set<string>()
-    for (const row of planClients) clientIds.add(row.clientId)
+    const clientIds: string[] = []
+    for (const row of planClients) clientIds.push(row.clientId)
     for (const row of vaultClients) {
-      if (row.clientId) clientIds.add(row.clientId)
+      if (row.clientId) clientIds.push(row.clientId)
     }
 
-    let total = 0
-    for (const clientId of clientIds) {
-      total += await queueMembershipExpiringJobsForClient(automation.studioId, clientId)
-    }
-    return total
+    return forEachIdWithinBudget(clientIds, options, (clientId) =>
+      queueMembershipExpiringJobsForClient(automation.studioId, clientId)
+    )
   }
 
   const bookings = await db.booking.findMany({
@@ -2047,16 +2300,74 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
     select: { id: true },
   })
 
-  let total = 0
-  for (const booking of bookings) {
-    if (automation.trigger === "CLASS_REMINDER") {
-      total += await queueBookingEventJobs(booking.id, "CLASS_REMINDER")
+  const bookingTrigger = automation.trigger
+  if (bookingTrigger !== "CLASS_REMINDER" && bookingTrigger !== "CLASS_FOLLOWUP") return done
+  return forEachIdWithinBudget(
+    bookings.map((booking) => booking.id),
+    options,
+    (bookingId) => queueBookingEventJobs(bookingId, bookingTrigger)
+  )
+}
+
+/**
+ * Hand the rest of a scan to the background: QStash calls the internal sync
+ * route with the cursor, and that run hands on again if it also runs out of
+ * time. Returns false when there is no queue to hand to.
+ */
+async function scheduleAutomationSyncContinuation(automationId: string, cursor: string) {
+  const config = getQstashConfig()
+  if (!config) return false
+
+  try {
+    const destination = `${config.baseUrl}/api/internal/automations/sync`
+    const response = await fetch(`${config.qstashUrl}/v2/publish/${destination}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.token}`,
+        "Content-Type": "application/json",
+        "Upstash-Method": "POST",
+        "Upstash-Retries": "5",
+        "Upstash-Retry-Delay": "pow(2, retried) * 1000",
+        "Upstash-Forward-x-automation-secret": config.workerSecret,
+        "Upstash-Label": "automation-sync",
+      },
+      body: JSON.stringify({ automationId, cursor }),
+    })
+    if (!response.ok) {
+      const text = await response.text().catch(() => "")
+      console.error("Failed to hand off automation sync:", text || response.status, automationId)
+      return false
     }
-    if (automation.trigger === "CLASS_FOLLOWUP") {
-      total += await queueBookingEventJobs(booking.id, "CLASS_FOLLOWUP")
-    }
+    return true
+  } catch (error) {
+    console.error("Failed to hand off automation sync:", error, automationId)
+    return false
   }
-  return total
+}
+
+/**
+ * Queue (or re-queue) jobs for everyone an automation applies to. Runs when an
+ * automation is switched on or a live one is saved. It works for a bounded time
+ * and hands the remainder to the background, so a large client list can never
+ * be cut off half-scanned by the request time limit.
+ */
+export async function syncAutomationJobsForAutomation(
+  automationId: string,
+  options: { cursor?: string | null; budgetMs?: number } = {}
+) {
+  const budgetMs = options.budgetMs ?? AUTOMATION_SYNC_REQUEST_BUDGET_MS
+  let cursor = options.cursor ?? null
+  let scheduled = 0
+
+  for (;;) {
+    const chunk = await runAutomationSyncChunk(automationId, { cursor, deadline: Date.now() + budgetMs })
+    scheduled += chunk.scheduled
+    if (!chunk.nextCursor) return scheduled
+
+    cursor = chunk.nextCursor
+    if (await scheduleAutomationSyncContinuation(automationId, cursor)) return scheduled
+    // Nowhere to hand off to (local run, or the queue is unavailable): carry on here.
+  }
 }
 
 export async function resyncReviewRequestAutomationJobs(options: {
@@ -2638,28 +2949,43 @@ export async function recoverStaleProcessingAutomationJobs(now = new Date()) {
 }
 
 export async function processDueAutomationJobs(limit = 100) {
+  const startedAt = Date.now()
   const recovered = await recoverStaleProcessingAutomationJobs()
   // "Joins a segment" has no event to hook, so segment membership is re-checked
   // here on the worker's clock (throttled per automation) before sending.
   await syncSegmentJoinedAutomations().catch((error) => {
     console.error("[automation] segment-joined sync failed", error)
   })
-  const dueJobs = await db.automationJob.findMany({
-    where: {
-      status: "PENDING",
-      runAt: { lte: new Date() },
-    },
+  const dueNow = { status: "PENDING" as const, runAt: { lte: new Date() } }
+  const urgentJobs = await db.automationJob.findMany({
+    where: { ...dueNow, trigger: { notIn: BULK_BACKLOG_TRIGGERS } },
     orderBy: { runAt: "asc" },
     take: limit,
     select: { id: true },
   })
+  const backlogJobs = await db.automationJob.findMany({
+    where: { ...dueNow, trigger: { in: BULK_BACKLOG_TRIGGERS } },
+    orderBy: { runAt: "asc" },
+    take: limit,
+    select: { id: true },
+  })
+  const dueJobIds = pickDueAutomationJobIds({
+    urgent: urgentJobs.map((job) => job.id),
+    backlog: backlogJobs.map((job) => job.id),
+    limit,
+  })
 
+  let processed = 0
   let sent = 0
   let skipped = 0
   let failed = 0
 
-  for (const job of dueJobs) {
-    const result = await sendAutomationJob(job.id)
+  for (const jobId of dueJobIds) {
+    // Stop with time to spare rather than be cut off mid-send; the rest is
+    // still due and goes out on the next run.
+    if (Date.now() - startedAt >= DUE_JOBS_RUN_BUDGET_MS) break
+    processed += 1
+    const result = await sendAutomationJob(jobId)
     if (!result.handled) continue
     if (result.status === "sent") sent += 1
     else if (result.status === "failed") failed += 1
@@ -2668,7 +2994,7 @@ export async function processDueAutomationJobs(limit = 100) {
 
   return {
     recovered,
-    processed: dueJobs.length,
+    processed,
     sent,
     skipped,
     failed,

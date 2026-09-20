@@ -4,9 +4,11 @@ This project includes internal automation worker endpoints:
 
 - `POST /api/internal/automations/run`
 - `POST /api/internal/automations/jobs/:jobId/run`
+- `POST /api/internal/automations/sync`
 
-The batch route is for manual/backfill processing.
+The batch route runs every 5 minutes from `/api/cron/automations` and sends anything that is due.
 The per-job route is the exact dispatcher target used for scheduled automation delivery.
+The sync route continues a whole-client-list scan in the background (see below).
 
 ## Required Environment Variables
 
@@ -39,6 +41,18 @@ When an automation event happens, the app:
 Retries are handled through QStash plus the app's own job attempt tracking.
 
 You can still use `POST /api/internal/automations/run` manually for backfills or operational recovery, but it is no longer the primary timing mechanism.
+
+QStash rejects a delay above 7 days, so a job due further out than that is not dispatched at all. The 5-minute batch route sends it when it falls due (up to 5 minutes late). This covers 30-day inactivity jobs, birthdays, and reminders for classes booked more than a week ahead.
+
+## Whole-Client-List Scans
+
+Switching an automation on, or saving a live one, queues jobs for everyone it applies to (`syncAutomationJobsForAutomation`).
+
+- The request works for at most 40 seconds. Anything left is handed to `POST /api/internal/automations/sync` through QStash with a cursor (`{ automationId, cursor }`); that run works for up to 240 seconds and hands on again if needed. With no QStash configured the scan simply carries on in the same call.
+- `CLIENT_INACTIVE` scans in pages of 500 clients using set-based queries (one activity query, one read of existing jobs, chunked writes), so a studio with thousands of clients takes seconds. Each page is reconciled on its own and nothing is cancelled up front, so a scan that stops part-way leaves unreached clients untouched. A re-scan never re-queues a job that was sent, skipped, failed or is mid-send.
+- Whole-list scans never publish a QStash message per client. A switch-on can leave thousands of jobs due at once; the batch route drains them at 100 per run, and gives time-sensitive triggers first call on each run while always keeping a quarter of it for the backlog.
+- Inactivity is measured from the later of "last made a booking" and "latest class they are booked into and have not cancelled". The idempotency key stays anchored on when the booking was made, so one inactivity period is emailed once.
+- Every write in a scan is safe to repeat, so QStash retrying a hand-off is harmless.
 
 ## Safety Notes
 
