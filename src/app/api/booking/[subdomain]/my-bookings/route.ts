@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server"
+import { EXPIRED_CREDIT_REPLACEMENT_DAYS } from "@/lib/expired-credit-replacement"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import {
@@ -330,6 +331,12 @@ export async function GET(
           funding.hasSpentCreditLedger &&
           Boolean(originalCreditDebit) &&
           creditNotRestoredReason === null
+        // An expired pack or membership period does not cost the client their credit:
+        // an on-time cancel gives a time-limited replacement credit instead.
+        const expiredCreditWillBeReplaced =
+          funding.hasSpentCreditLedger &&
+          Boolean(originalCreditDebit) &&
+          creditNotRestoredReason === "GRANT_EXPIRED"
         const refundCurrency =
           payment?.currency ||
           resolveStripeCurrencyFromStudio(studio, {
@@ -346,7 +353,7 @@ export async function GET(
         })
         const originalCreditCannotBeRestored =
           outcome.shouldRestoreCredit &&
-          ((funding.hasSpentCreditLedger && !spentCreditCanBeRestored) ||
+          ((funding.hasSpentCreditLedger && !spentCreditCanBeRestored && !expiredCreditWillBeReplaced) ||
             funding.kind === "LEGACY_IMPORTED_CREDIT" ||
             hasRestorableUntrackedCreditBooking)
 
@@ -355,7 +362,9 @@ export async function GET(
           ? "You can cancel this reserved next-period membership booking. No credit has been used yet."
           : originalCreditCannotBeRestored
             ? "If you cancel this booking, no credit will be restored because the original credit entitlement cannot be safely verified."
-            : outcome.message
+            : outcome.shouldRestoreCredit && expiredCreditWillBeReplaced
+              ? `The pack or membership you booked with has expired. If you cancel now, a replacement class credit valid for ${EXPIRED_CREDIT_REPLACEMENT_DAYS} days will be added to your account.`
+              : outcome.message
         cancellationPolicy = {
           type: outcome.cancellationType,
           lateFeePercent: outcome.lateFeePercent,

@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { lockClassSession } from "@/lib/db-locks"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
 import { classifyBookingFunding } from "@/lib/cancellation-policy"
+import { grantExpiredCreditReplacement } from "@/lib/expired-credit-replacement"
 import {
   type CreditNotRestoredReason,
   reverseClientCreditDebitForBooking,
@@ -173,6 +174,7 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
       funding.hasSpentCreditLedger
     const cancelledAt = new Date()
     let restoredCredit = false
+    let expiredCreditReplaced = false
     let creditNotRestoredReason: CreditNotRestoredReason | null = null
 
     if (funding.hasSpentCreditLedger && shouldRestoreCredit) {
@@ -192,7 +194,22 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
       }
       restoredCredit =
         reversal.kind === "REVERSED" || reversal.kind === "ALREADY_REVERSED"
-      if (reversal.kind === "NOT_RESTORED") {
+      if (reversal.kind === "NOT_RESTORED" && reversal.reason === "GRANT_EXPIRED") {
+        // Staff removals always give the credit back. If the pack or membership period
+        // has run out since they booked, that means a time-limited replacement credit.
+        await grantExpiredCreditReplacement(tx, {
+          studio,
+          studioId: input.studioId,
+          clientId: booking.clientId,
+          locationId: booking.classSession.location.id,
+          bookingId: booking.id,
+          originalGrantId: reversal.grantId,
+          source: input.source,
+          now: cancelledAt,
+        })
+        restoredCredit = true
+        expiredCreditReplaced = true
+      } else if (reversal.kind === "NOT_RESTORED") {
         creditNotRestoredReason = reversal.reason
       }
     }
@@ -202,6 +219,7 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
       `source=${input.source}`,
       `actorUserId=${input.actorUserId}`,
       shouldRestoreCredit ? `creditRestored=${restoredCredit}` : null,
+      expiredCreditReplaced ? "expiredCreditReplaced=true" : null,
       creditNotRestoredReason
         ? `creditNotRestoredReason=${creditNotRestoredReason}`
         : null,

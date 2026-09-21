@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import type { BookingCancellationRefundStatus } from "@/lib/booking-cancellation-summary"
+import { useScheduleReturnHref } from "@/lib/use-schedule-return-href"
 import { 
   ArrowLeft, 
   Calendar, 
@@ -199,6 +200,7 @@ export default function ClassSessionDetailPage({
 }) {
   const resolvedParams = use(params)
   const router = useRouter()
+  const scheduleHref = useScheduleReturnHref("/studio/schedule")
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [classSession, setClassSession] = useState<ClassSession | null>(null)
@@ -381,7 +383,7 @@ export default function ClassSessionDetailPage({
       if (res.ok) {
         const data = await res.json()
         alert(`Cancelled ${data.deleted} future classes from the recurring series`)
-        router.push("/studio/schedule")
+        router.push(scheduleHref)
       } else {
         const data = await res.json()
         alert(data.message || data.error || 'Failed to delete classes')
@@ -413,7 +415,7 @@ export default function ClassSessionDetailPage({
       if (res.ok) {
         const data = await res.json()
         alert(`Reassigned ${data.updated} classes in the recurring series`)
-        router.push("/studio/schedule")
+        router.push(scheduleHref)
       } else {
         const data = await res.json()
         alert(data.message || data.error || 'Failed to reassign classes')
@@ -498,7 +500,7 @@ export default function ClassSessionDetailPage({
         const data = await res.json()
         setRecurringCreatedCount(data.count || 0)
         setTimeout(() => {
-          router.push("/studio/schedule")
+          router.push(scheduleHref)
         }, 2000)
       } else {
         const data = await res.json()
@@ -543,7 +545,7 @@ export default function ClassSessionDetailPage({
         })
       })
       if (res.ok) {
-        router.push("/studio/schedule")
+        router.push(scheduleHref)
       }
     } catch (error) {
       console.error("Failed to save:", error)
@@ -561,8 +563,14 @@ export default function ClassSessionDetailPage({
       if (res.ok) {
         const data = await res.json()
         setShowCancelDialog(false)
-        alert(`Class cancelled. ${data.notifiedClients || 0} client(s) have been notified.`)
-        router.push("/studio/schedule")
+        alert(
+          `Class cancelled. ${data.notifiedClients || 0} client(s) have been notified.${
+            data.creditsNotRestored > 0
+              ? `\n\n${data.creditsNotRestored} credit(s) could not be returned automatically. Open those customers' activity to check and add a credit by hand if needed.`
+              : ""
+          }`
+        )
+        router.push(scheduleHref)
       } else {
         const errorData = await res.json()
         alert(errorData.error || "Failed to cancel class. Please try again.")
@@ -815,7 +823,7 @@ export default function ClassSessionDetailPage({
       <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
         <div className="text-center py-12">
           <p className="text-gray-500 mb-4">Class not found</p>
-          <Link href="/studio/schedule">
+          <Link href={scheduleHref}>
             <Button variant="outline">Back to Schedule</Button>
           </Link>
         </div>
@@ -1305,7 +1313,7 @@ export default function ClassSessionDetailPage({
 
       {/* Header */}
       <div className="mb-8">
-        <Link href="/studio/schedule" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
+        <Link href={scheduleHref} className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
           <ArrowLeft className="h-4 w-4" />
           Back to Schedule
         </Link>
@@ -1348,6 +1356,12 @@ export default function ClassSessionDetailPage({
               </SelectContent>
             </Select>
             
+            <Link href={`/studio/schedule/new?copyFrom=${classSession.id}`} className="w-full sm:w-auto">
+              <Button variant="outline" className="w-full sm:w-auto" title="Make another class like this one on a different date">
+                <Copy className="h-4 w-4 mr-2" />
+                Duplicate
+              </Button>
+            </Link>
             <Button 
               variant="outline" 
               className="w-full sm:w-auto text-red-600 border-red-200 hover:bg-red-50"

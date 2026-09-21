@@ -43,6 +43,7 @@ interface Booking {
   status: string
   createdAt: string
   cancellationInfo?: string
+  cancellationPolicy?: { type: "FREE" | "LATE" | "NO_REFUND" } | null
   classSession: {
     id: string
     startTime: string
@@ -347,16 +348,28 @@ export default function EmbedAccountPage() {
     const bookingId = booking.id
     setCancellingId(bookingId)
     try {
-      const res = await fetch(`/api/booking/${subdomain}/my-bookings/${bookingId}`, {
-        method: "DELETE",
-        headers: embedAuthHeaders,
-      })
+      const shownCancellationType = booking.cancellationPolicy?.type
+      const res = await fetch(
+        `/api/booking/${subdomain}/my-bookings/${bookingId}${
+          shownCancellationType ? `?expected=${shownCancellationType}` : ""
+        }`,
+        {
+          method: "DELETE",
+          headers: embedAuthHeaders,
+        }
+      )
 
       if (res.ok) {
         await fetchClientAndBookings()
       } else {
         const data = await res.json()
-        alert(data.error || "Failed to cancel booking")
+        if (data?.code === "CANCELLATION_OUTCOME_CHANGED") {
+          // Nothing was cancelled. Reload so the next confirm shows the real outcome.
+          await fetchClientAndBookings()
+          alert(`${data.error} Your booking has NOT been cancelled. Press cancel again if you still want to.`)
+        } else {
+          alert(data.error || "Failed to cancel booking")
+        }
       }
     } catch {
       alert("Failed to cancel booking")

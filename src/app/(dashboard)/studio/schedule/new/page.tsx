@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -19,7 +19,9 @@ import {
   DialogTrigger
 } from "@/components/ui/dialog"
 import { ArrowLeft, Calendar, Clock, Repeat, Info } from "lucide-react"
-import { formatTimeZoneAbbreviation, zonedDateTimeToUtc } from "@/lib/timezone"
+import { formatTimeZoneAbbreviation, getDatePartsInTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
+import { parseDateKey } from "@/lib/schedule-view-memory"
+import { useScheduleReturnHref } from "@/lib/use-schedule-return-href"
 
 interface ClassType {
   id: string
@@ -63,6 +65,12 @@ function toTimeInputValue(date: Date) {
 
 export default function NewSchedulePage() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const scheduleHref = useScheduleReturnHref("/studio/schedule")
+  // ?date= comes from the "Add" shortcut under a day on the schedule; ?copyFrom= from "Duplicate" on a class.
+  const prefillDate = parseDateKey(searchParams.get("date")) ? searchParams.get("date") || "" : ""
+  const copyFromClassId = searchParams.get("copyFrom")
+  const [copiedFromLabel, setCopiedFromLabel] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [classTypes, setClassTypes] = useState<ClassType[]>([])
   const [teachers, setTeachers] = useState<Teacher[]>([])
@@ -73,7 +81,7 @@ export default function NewSchedulePage() {
     classTypeId: "",
     teacherId: "",
     locationId: "",
-    date: "",
+    date: prefillDate,
     time: "",
     capacity: ""
   })
@@ -111,6 +119,35 @@ export default function NewSchedulePage() {
     }
     fetchData()
   }, [])
+
+  // Duplicate: start from an existing class's details, leaving the date to choose.
+  useEffect(() => {
+    if (!copyFromClassId) return
+    let cancelled = false
+    async function loadSourceClass() {
+      try {
+        const res = await fetch(`/api/studio/schedule/${copyFromClassId}`)
+        if (!res.ok || cancelled) return
+        const source = await res.json()
+        const timeZone = source.timezone || source.location?.timezone || "Europe/Dublin"
+        setFormData((prev) => ({
+          ...prev,
+          classTypeId: source.classType?.id || source.classTypeId || "",
+          teacherId: source.teacher?.id || source.teacherId || "",
+          locationId: source.location?.id || source.locationId || "",
+          time: getDatePartsInTimeZone(source.startTime, timeZone).time,
+          capacity: source.capacity ? String(source.capacity) : "",
+        }))
+        setCopiedFromLabel(source.classType?.name || "class")
+      } catch (error) {
+        console.error("Failed to load class to duplicate:", error)
+      }
+    }
+    loadSourceClass()
+    return () => {
+      cancelled = true
+    }
+  }, [copyFromClassId])
 
   // When start date is selected, auto-select that day of week for recurring
   useEffect(() => {
@@ -258,14 +295,14 @@ export default function NewSchedulePage() {
           setCreatedCount(data.count)
           // Show success briefly then redirect
           setTimeout(() => {
-            router.push("/studio/schedule")
+            router.push(scheduleHref)
           }, 2000)
         } else {
-          router.push("/studio/schedule")
+          router.push(scheduleHref)
         }
       } else {
         const data = await res.json()
-        alert(data.error || "Failed to create class")
+        alert(data.message || data.error || "Failed to create class")
       }
     } catch (error) {
       console.error("Error:", error)
@@ -281,12 +318,16 @@ export default function NewSchedulePage() {
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
       {/* Header */}
       <div className="mb-8">
-        <Link href="/studio/schedule" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
+        <Link href={scheduleHref} className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
           <ArrowLeft className="h-4 w-4" />
           Back to Schedule
         </Link>
-        <h1 className="text-2xl font-bold text-gray-900">Add Class to Schedule</h1>
-        <p className="text-gray-500 mt-1">Schedule a new class session</p>
+        <h1 className="text-2xl font-bold text-gray-900">{copiedFromLabel ? `Duplicate ${copiedFromLabel}` : "Add Class to Schedule"}</h1>
+        <p className="text-gray-500 mt-1">
+          {copiedFromLabel
+            ? "Same class, teacher, location, time and capacity. Just pick the new date."
+            : "Schedule a new class session"}
+        </p>
       </div>
 
       {/* Success Message */}
@@ -603,7 +644,7 @@ export default function NewSchedulePage() {
 
             {/* Actions */}
             <div className="flex justify-end gap-3 pt-4">
-              <Link href="/studio/schedule">
+              <Link href={scheduleHref}>
                 <Button type="button" variant="outline">Cancel</Button>
               </Link>
                 <Button 

@@ -22,6 +22,10 @@ import {
   reverseClientCreditDebitForBooking,
 } from "@/lib/location-scoped-credits"
 import { isLegacyBenefitPaymentAllocationAmbiguous } from "@/lib/booking-cash-allocation"
+import {
+  EXPIRED_CREDIT_REPLACEMENT_DAYS,
+  grantExpiredCreditReplacement,
+} from "@/lib/expired-credit-replacement"
 import { buildBookingCancellationRefundOperationKey } from "@/lib/stripe-refunds"
 import {
   PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
@@ -766,6 +770,7 @@ export async function POST(request: NextRequest) {
           booking: currentBooking,
           newlyCancelled: false,
           creditRestored: false,
+          expiredCreditReplaced: false,
           directPaymentCreditGranted: false,
           creditNotRestoredReason: null,
         }
@@ -834,6 +839,7 @@ export async function POST(request: NextRequest) {
       })
 
       let creditRestored = false
+      let expiredCreditReplaced = false
       let directPaymentCreditGranted = false
       let creditNotRestoredReason: CreditNotRestoredReason | null = null
       if (currentShouldRestoreCredit) {
@@ -851,7 +857,20 @@ export async function POST(request: NextRequest) {
           }
           creditRestored =
             reversal.kind === "REVERSED" || reversal.kind === "ALREADY_REVERSED"
-          if (reversal.kind === "NOT_RESTORED") {
+          if (reversal.kind === "NOT_RESTORED" && reversal.reason === "GRANT_EXPIRED") {
+            // Cancelled on time, but the pack or membership period has run out since
+            // they booked: give a replacement credit instead of losing it.
+            await grantExpiredCreditReplacement(tx, {
+              studio,
+              studioId: studio.id,
+              clientId,
+              locationId: booking.classSession.location.id,
+              bookingId: booking.id,
+              originalGrantId: reversal.grantId,
+              source: "mobile_client_cancellation",
+            })
+            expiredCreditReplaced = true
+          } else if (reversal.kind === "NOT_RESTORED") {
             creditNotRestoredReason = reversal.reason
           }
         } else if (
@@ -882,6 +901,7 @@ export async function POST(request: NextRequest) {
         booking: updatedBooking,
         newlyCancelled: true,
         creditRestored,
+        expiredCreditReplaced,
         directPaymentCreditGranted,
         creditNotRestoredReason,
       }
@@ -914,6 +934,8 @@ export async function POST(request: NextRequest) {
         "Booking cancelled successfully. One class credit has been added to your account instead of a cash refund."
     } else if (cancellationResult.creditRestored) {
       message = "Booking cancelled successfully. Your class credit has been returned to your account."
+    } else if (cancellationResult.expiredCreditReplaced) {
+      message = `Booking cancelled successfully. The pack or membership you booked with has expired, so a replacement class credit valid for ${EXPIRED_CREDIT_REPLACEMENT_DAYS} days has been added to your account.`
     } else if (cancellationResult.creditNotRestoredReason) {
       refundStatus = "CREDIT_FORFEITED"
       message =
@@ -941,6 +963,7 @@ export async function POST(request: NextRequest) {
         cancellationType,
         creditReturned:
           cancellationResult.creditRestored ||
+          cancellationResult.expiredCreditReplaced ||
           cancellationResult.directPaymentCreditGranted,
       }).catch((emailError) => {
         console.error("Failed to send mobile cancellation email:", emailError)
@@ -1027,6 +1050,7 @@ export async function POST(request: NextRequest) {
       bookingCancelled: true,
       creditRestored:
         cancellationResult.creditRestored ||
+        cancellationResult.expiredCreditReplaced ||
         cancellationResult.directPaymentCreditGranted,
       cancellationType,
       hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,

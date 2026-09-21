@@ -383,7 +383,11 @@ export async function POST(
         amount = 0
       }
 
-      if (amount > 0) {
+      // `amount` prices the first class only, so every selected class is checked:
+      // a free class listed first must not let a paid class through unpaid.
+      const anySelectedClassNeedsPayment =
+        !shouldFundWithCredit && selectedSingleBookingPrices.some((price) => price > 0)
+      if (amount > 0 || anySelectedClassNeedsPayment) {
         throw new Error("Payment required")
       }
 
