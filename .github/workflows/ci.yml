@@ -235,6 +235,9 @@ jobs:
       - name: Automation bulk sync regression
         run: pnpm test:automation:bulk-sync
 
+      - name: Email link click tracking regression
+        run: pnpm test:marketing:email-link-clicks
+
       - name: Reporting social regression
         run: pnpm test:reporting:social
 

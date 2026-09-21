@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { loadEmailLinkClickSummary } from "@/lib/marketing/email-link-clicks"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import {
@@ -148,6 +149,7 @@ export async function GET(
               : [],
         excludedCampaigns: campaign.exclusionTargets.map((target) => target.excludedCampaign),
         conversion: conversions.get(campaign.id) ?? null,
+        linkClicks: campaign.clickedCount > 0 ? await loadEmailLinkClickSummary({ campaignId: campaign.id }) : [],
       },
     })
   } catch (error) {

@@ -511,6 +511,8 @@ model Message {
   automationId String?
   automation   Automation? @relation(fields: [automationId], references: [id])
 
+  linkClicks EmailLinkClick[]
+
   @@index([studioId, clientId])
   @@index([studioId, clientId, createdAt])
   @@index([studioId, clientId, direction, openedAt])
@@ -911,7 +913,7 @@ model Automation {
   htmlBody String? @db.Text
 
   // Trigger settings
-  triggerDelay           Int  @default(0) // minutes before/after trigger
+  triggerDelay           Int       @default(0) // minutes before/after trigger
   triggerDays            Int? // for CLIENT_INACTIVE - days of inactivity
   reminderHours          Int? // for CLASS_REMINDER - hours before class
   reviewRequestFrequency Int? // for REVIEW_REQUEST - send after every X completed classes
@@ -957,6 +959,31 @@ model Automation {
 // Who currently counts as "in the segment" for a SEGMENT_JOINED automation.
 // Rows written when the automation is switched on are a baseline (nobody is
 // emailed for already being in the segment); later rows are real joins.
+// One row per tracked link click reported by the email provider. The link is
+// stored without its query string, so per-recipient tokens (unsubscribe, magic
+// links) are never kept and the same link groups together across recipients.
+model EmailLinkClick {
+  id        String   @id @default(cuid())
+  link      String   @db.Text
+  clickedAt DateTime
+  // Provider email id + link + click time, hashed: a repeated webhook stores once.
+  eventKey  String   @unique
+  createdAt DateTime @default(now())
+
+  studioId     String
+  clientId     String?
+  campaignId   String?
+  automationId String?
+
+  messageId String
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId])
+  @@index([automationId])
+  @@index([messageId])
+  @@index([studioId, clickedAt])
+}
+
 model AutomationSegmentMember {
   automationId String
   clientId     String

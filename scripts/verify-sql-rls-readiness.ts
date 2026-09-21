@@ -213,6 +213,16 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_email_link_clicks.sql",
+    probes: [
+      { kind: "table", table: "EmailLinkClick" },
+      { kind: "index", name: "EmailLinkClick_eventKey_key" },
+      { kind: "index", name: "EmailLinkClick_campaignId_idx" },
+      { kind: "index", name: "EmailLinkClick_automationId_idx" },
+      { kind: "constraint", name: "EmailLinkClick_messageId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_campaign_exclusion_targets.sql",
     probes: [
       { kind: "table", table: "CampaignExclusionTarget" },
