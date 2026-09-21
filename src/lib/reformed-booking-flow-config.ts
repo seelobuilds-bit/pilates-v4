@@ -58,6 +58,7 @@ export function buildReformedBookingFlowConfig(): StudioBookingFlowConfig {
       bookingStartDate: null,
       maxAdvanceBookingDays: 14,
       memberMaxAdvanceBookingDays: 14,
+      nextPeriodMembershipCredits: { enabled: true, failedPaymentGraceDays: 0 },
       publicAvailabilityDisplay: "exact",
       lowAvailabilityThreshold: 2,
       hideClassTypeNames: false,

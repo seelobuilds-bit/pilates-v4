@@ -752,6 +752,65 @@ export function StudioBookingFlowEditor(props: {
               </div>
             </div>
           </div>
+          <div className="space-y-2">
+            <Label>Next-period membership credits</Label>
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold text-gray-900">Let members book against next month&apos;s credits</p>
+                  <p className="mt-1 text-xs text-gray-500">
+                    When a member has used all of this period&apos;s credits, they can still book classes that fall in
+                    their next billing period. The place is held and paid for from the new credits when the renewal
+                    payment goes through. If the payment fails for good, the held bookings are released.
+                  </p>
+                </div>
+                <Switch
+                  checked={value.normal.nextPeriodMembershipCredits.enabled}
+                  disabled={disabled}
+                  onCheckedChange={(enabled) => {
+                    setNormal((normal) => ({
+                      ...normal,
+                      nextPeriodMembershipCredits: { ...normal.nextPeriodMembershipCredits, enabled },
+                    }))
+                  }}
+                />
+              </div>
+              {value.normal.nextPeriodMembershipCredits.enabled ? (
+                <div className="mt-4 border-t border-gray-100 pt-4">
+                  <Label htmlFor="failedPaymentGraceDays" className="text-sm font-semibold text-gray-900">
+                    If the renewal payment fails, keep held classes for
+                  </Label>
+                  <div className="mt-2 flex items-center gap-3">
+                    <Input
+                      id="failedPaymentGraceDays"
+                      type="number"
+                      min={0}
+                      max={30}
+                      className="w-24"
+                      value={value.normal.nextPeriodMembershipCredits.failedPaymentGraceDays}
+                      disabled={disabled}
+                      onChange={(event) => {
+                        const parsed = Number.parseInt(event.target.value, 10)
+                        setNormal((normal) => ({
+                          ...normal,
+                          nextPeriodMembershipCredits: {
+                            ...normal.nextPeriodMembershipCredits,
+                            failedPaymentGraceDays: Number.isFinite(parsed) ? Math.max(0, Math.min(30, parsed)) : 0,
+                          },
+                        }))
+                      }}
+                    />
+                    <span className="text-sm text-gray-600">days after the first failed payment</span>
+                  </div>
+                  <p className="mt-2 text-xs text-gray-500">
+                    0 releases every held booking as soon as the payment has failed for good (after the automatic
+                    retries). With 7, the member keeps any held classes that start within 7 days of the first failed
+                    payment and attends them without paying; only classes after that are released.
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          </div>
         </CardContent>
       </Card>
 

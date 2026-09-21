@@ -142,6 +142,9 @@ jobs:
       - name: Client activity stream regression
         run: pnpm test:clients:activity-stream
 
+      - name: Next-period membership credit settings regression
+        run: pnpm test:membership:next-period-settings
+
       - name: Waitlist notification regression
         run: pnpm test:waitlist:notifications
 
