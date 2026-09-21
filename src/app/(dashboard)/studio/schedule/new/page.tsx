@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
@@ -121,8 +121,12 @@ export default function NewSchedulePage() {
   }, [])
 
   // Duplicate: start from an existing class's details, leaving the date to choose.
+  // Runs once the dropdown options are loaded, otherwise the selects can show blank.
+  const copyApplied = useRef(false)
   useEffect(() => {
-    if (!copyFromClassId) return
+    if (!copyFromClassId || copyApplied.current) return
+    if (classTypes.length === 0 || teachers.length === 0 || locations.length === 0) return
+    copyApplied.current = true
     let cancelled = false
     async function loadSourceClass() {
       try {
@@ -147,7 +151,7 @@ export default function NewSchedulePage() {
     return () => {
       cancelled = true
     }
-  }, [copyFromClassId])
+  }, [copyFromClassId, classTypes.length, teachers.length, locations.length])
 
   // When start date is selected, auto-select that day of week for recurring
   useEffect(() => {
