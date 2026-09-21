@@ -1037,7 +1037,9 @@ export default function SettingsPage() {
                 }
               />
               <p className="text-xs text-gray-500">
-                Customer cancellations return a class credit rather than cash. Cancellations inside this window still count toward late-cancellation reporting.
+                A customer who cancels at least this many hours before class gets their class credit back (card payments
+                come back as a class credit, not cash). Cancelling later than that is a late cancellation: the credit is
+                not returned. If the studio cancels the class, the customer always gets their credit back.
               </p>
             </div>
 

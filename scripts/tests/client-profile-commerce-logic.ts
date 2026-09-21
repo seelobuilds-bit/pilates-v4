@@ -23,10 +23,18 @@ const publicOrdersSource = readFileSync(publicOrdersPath, "utf8")
 const loaderPath = join(process.cwd(), "src/lib/reporting/entity-loaders.ts")
 const loaderSource = readFileSync(loaderPath, "utf8")
 
+// "Recent Bookings" and the separate Activity tab were replaced by one customer
+// activity stream at the top of Bookings & Commerce (bookings, how they were paid
+// for, where credits came from, cancellations and purchases, with exact times).
 assert.match(
   pageSource,
-  /const visibleBookings = showAllBookings \? bookings : bookings\.slice\(0, 4\)/,
-  "client profile should collapse recent bookings to four rows before show-more expansion",
+  /<TabsContent value="commerce"[^>]*>\s*<ClientActivityStream\s+endpoint=\{`\/api\/studio\/clients\/\$\{resolvedParams\.clientId\}\/activity`\}/,
+  "the customer activity stream should be the first thing on the Bookings & Commerce tab",
+)
+assert.doesNotMatch(
+  pageSource,
+  /Recent Bookings|<TabsTrigger value="activity"/,
+  "the old Recent Bookings card and Activity tab should stay removed now the activity stream covers them",
 )
 
 assert.match(
@@ -39,12 +47,6 @@ assert.match(
   pageSource,
   /const visiblePaymentItems = showAllPayments \? paymentItems : paymentItems\.slice\(0, 4\)/,
   "client profile should collapse purchases and payment history rows to four items",
-)
-
-assert.match(
-  pageSource,
-  /bookings\.length > 4[\s\S]*setShowAllBookings\(\(current\) => !current\)[\s\S]*Show \$\{bookings\.length - 4\} more/,
-  "recent bookings should expose a show-more/less control only when there are more than four rows",
 )
 
 assert.match(

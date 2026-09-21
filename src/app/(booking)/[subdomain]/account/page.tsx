@@ -2439,15 +2439,30 @@ export default function AccountPage() {
     setCancelBookingError(null)
 
     try {
-      const res = await fetch(`/api/booking/${subdomain}/my-bookings/${bookingId}`, {
-        method: "DELETE",
-        headers: getClientAuthHeaders(),
-      })
+      const shownCancellationType = bookings.find((b) => b.id === bookingId)?.cancellationPolicy?.type
+      const res = await fetch(
+        `/api/booking/${subdomain}/my-bookings/${bookingId}${
+          shownCancellationType ? `?expected=${shownCancellationType}` : ""
+        }`,
+        {
+          method: "DELETE",
+          headers: getClientAuthHeaders(),
+        }
+      )
       const data = await res.json().catch(() => ({}))
 
       if (!res.ok) {
         if (data?.finalizationPending) {
           await fetchBookings()
+        }
+        if (data?.code === "CANCELLATION_OUTCOME_CHANGED") {
+          // Nothing was cancelled. Show the up-to-date outcome so they can decide again.
+          const refreshOutcome = (b: Booking): Booking =>
+            b.id === bookingId
+              ? { ...b, cancellationInfo: data.cancellationInfo, cancellationPolicy: data.cancellationPolicy }
+              : b
+          setBookings((current) => current.map(refreshOutcome))
+          setBookingToCancel((current) => (current ? refreshOutcome(current) : current))
         }
         throw new Error(data?.error || "Failed to cancel booking")
       }

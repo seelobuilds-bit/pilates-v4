@@ -49,5 +49,10 @@ assert.match(
   /const shouldFundWithCredit = shouldUseCredit && allSelectedClassesArePaid/,
   "the direct booking endpoint must not consume a credit for a free class",
 )
+assert.match(
+  bookingRoute,
+  /const anySelectedClassNeedsPayment =\s*!shouldFundWithCredit && selectedSingleBookingPrices\.some\(\(price\) => price > 0\)\s*if \(amount > 0 \|\| anySelectedClassNeedsPayment\) \{\s*throw new Error\("Payment required"\)/,
+  "a free class listed first must not let a paid class in the same request be booked without payment",
+)
 
 console.log("Free class booking regression checks passed")
