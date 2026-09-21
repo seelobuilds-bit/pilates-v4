@@ -72,6 +72,9 @@ export type StudioNormalBookingFlow = {
   bookingStartDate: string | null
   maxAdvanceBookingDays: number
   memberMaxAdvanceBookingDays: number
+  // Booking against next period's membership credits, and how long held bookings
+  // survive a failed renewal payment (0 = released as soon as the payment fails for good).
+  nextPeriodMembershipCredits: { enabled: boolean; failedPaymentGraceDays: number }
   publicAvailabilityDisplay: PublicAvailabilityDisplay
   lowAvailabilityThreshold: number
   hideClassTypeNames: boolean
@@ -136,6 +139,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
     bookingStartDate: null,
     maxAdvanceBookingDays: 14,
     memberMaxAdvanceBookingDays: 14,
+    nextPeriodMembershipCredits: { enabled: true, failedPaymentGraceDays: 0 },
     publicAvailabilityDisplay: "exact",
     lowAvailabilityThreshold: 2,
     hideClassTypeNames: false,
@@ -763,6 +767,21 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
     1,
     365
   )
+  const nextPeriodSource = isRecord(normalSource.nextPeriodMembershipCredits)
+    ? normalSource.nextPeriodMembershipCredits
+    : null
+  const nextPeriodMembershipCredits = {
+    enabled:
+      typeof nextPeriodSource?.enabled === "boolean"
+        ? nextPeriodSource.enabled
+        : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.nextPeriodMembershipCredits.enabled,
+    failedPaymentGraceDays: normalizePositiveIntInRange(
+      nextPeriodSource?.failedPaymentGraceDays,
+      DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.nextPeriodMembershipCredits.failedPaymentGraceDays,
+      0,
+      30
+    ),
+  }
 
   return {
     normal: {
@@ -784,6 +803,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
       bookingStartDate: normalizeDateOnly(normalSource.bookingStartDate),
       maxAdvanceBookingDays,
       memberMaxAdvanceBookingDays,
+      nextPeriodMembershipCredits,
       publicAvailabilityDisplay:
         normalSource.publicAvailabilityDisplay === "low_only" ||
         normalSource.publicAvailabilityDisplay === "hidden" ||
@@ -897,6 +917,7 @@ function mergeLocationOverride(
     bookingStartDate: base.bookingStartDate,
     maxAdvanceBookingDays: base.maxAdvanceBookingDays,
     memberMaxAdvanceBookingDays: base.memberMaxAdvanceBookingDays,
+    nextPeriodMembershipCredits: base.nextPeriodMembershipCredits,
     publicAvailabilityDisplay: base.publicAvailabilityDisplay,
     lowAvailabilityThreshold: base.lowAvailabilityThreshold,
     hideClassTypeNames: base.hideClassTypeNames,
@@ -1037,6 +1058,7 @@ export function resolveClassBookingFlow(args: {
     bookingStartDate: studioConfig.normal.bookingStartDate,
     maxAdvanceBookingDays: studioConfig.normal.maxAdvanceBookingDays,
     memberMaxAdvanceBookingDays: studioConfig.normal.memberMaxAdvanceBookingDays,
+    nextPeriodMembershipCredits: studioConfig.normal.nextPeriodMembershipCredits,
     publicAvailabilityDisplay: studioConfig.normal.publicAvailabilityDisplay,
     lowAvailabilityThreshold: studioConfig.normal.lowAvailabilityThreshold,
     hideClassTypeNames: studioConfig.normal.hideClassTypeNames,
