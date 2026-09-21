@@ -1,4 +1,8 @@
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
+import {
+  loadNextPeriodMembershipCreditSettings,
+  resolveFailedPaymentGraceCutoff,
+} from "@/lib/next-period-membership-credits"
 import type Stripe from "stripe"
 import { db } from "@/lib/db"
 import { resyncMembershipExpiringAutomationJobsForClient, scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
@@ -74,7 +78,7 @@ import { providerMembershipRenewalBlocksCancellation } from "@/lib/payments/prov
 
 export type MembershipBookingTx = Pick<
   Prisma.TransactionClient,
-  "$queryRaw" | "booking" | "clientBookingPlan" | "clientCreditGrant" | "clientCreditLedger" | "clientLocationCreditBalance" | "client" | "payment" | "paymentRefund" | "studio"
+  "$queryRaw" | "booking" | "clientBookingPlan" | "clientCreditGrant" | "clientCreditLedger" | "clientLocationCreditBalance" | "client" | "payment" | "paymentRefund" | "studio" | "studioAppConfig"
 >
 
 type BookingPlanWriteTx = Pick<
@@ -1056,7 +1060,7 @@ async function countFutureMembershipReservations(
 }
 
 export async function listAvailableFutureMembershipCreditPlans(
-  tx: Pick<Prisma.TransactionClient, "clientBookingPlan" | "clientCreditLedger">,
+  tx: Pick<Prisma.TransactionClient, "clientBookingPlan" | "clientCreditLedger" | "studioAppConfig">,
   input: {
     studio: FutureMembershipReservationStudio
     studioId: string
@@ -1067,6 +1071,8 @@ export async function listAvailableFutureMembershipCreditPlans(
 ): Promise<FutureMembershipPlanPreview[]> {
   const now = input.now || new Date()
   if (!canOfferFutureMembershipReservations(input.studio)) return []
+  const settings = await loadNextPeriodMembershipCreditSettings(tx, input.studioId)
+  if (!settings.enabled) return []
 
   const locationScoped = usesLocationScopedCredits(input.studio)
 
@@ -1185,7 +1191,7 @@ export async function listAvailableFutureMembershipCreditPlans(
 }
 
 export async function resolveFutureMembershipBookingReservation(
-  tx: Pick<Prisma.TransactionClient, "clientBookingPlan" | "clientCreditLedger">,
+  tx: Pick<Prisma.TransactionClient, "clientBookingPlan" | "clientCreditLedger" | "studioAppConfig">,
   input: {
     studio: FutureMembershipReservationStudio
     studioId: string
@@ -1857,8 +1863,19 @@ export async function cancelFutureMembershipReservationBookings(
     intervalEnd?: Date | null
     reason: string
     source: string
+    // Set when the renewal payment failed: the studio's grace setting keeps held
+    // bookings that start within N days of the failure, releasing only later ones.
+    failedPaymentAt?: Date | null
   }
 ) {
+  const graceCutoff = input.failedPaymentAt
+    ? resolveFailedPaymentGraceCutoff({
+        failedAt: input.failedPaymentAt,
+        graceDays: (await loadNextPeriodMembershipCreditSettings(tx, input.studioId)).failedPaymentGraceDays,
+      })
+    : null
+  const releaseFrom =
+    graceCutoff && graceCutoff > input.intervalStart ? graceCutoff : input.intervalStart
   const reservationRows = await tx.clientCreditLedger.findMany({
     where: {
       studioId: input.studioId,
@@ -1870,7 +1887,7 @@ export async function cancelFutureMembershipReservationBookings(
         status: { in: ["PENDING", "CONFIRMED"] },
         classSession: {
           startTime: {
-            gte: input.intervalStart,
+            gte: releaseFrom,
             ...(input.intervalEnd ? { lt: input.intervalEnd } : {}),
           },
         },
@@ -1908,7 +1925,7 @@ export async function cancelFutureMembershipReservationBookings(
         status: { in: ["PENDING", "CONFIRMED"] },
         classSession: {
           startTime: {
-            gte: input.intervalStart,
+            gte: releaseFrom,
             ...(input.intervalEnd ? { lt: input.intervalEnd } : {}),
           },
         },
@@ -5833,6 +5850,7 @@ export async function processDueClientMembershipRebilling(
             intervalEnd: plannedInterval.intervalEnd,
             reason: "All permitted membership retry windows passed without a successful payment.",
             source: "membership_rebill_retry_windows_exhausted",
+            failedPaymentAt: new Date(retryState.firstFailedAt),
           })
         })
         scheduleCancelledReservationJobs(cancelledBookingIds)
@@ -6048,6 +6066,7 @@ export async function processDueClientMembershipRebilling(
           intervalEnd,
           reason: input.message,
           source: "membership_rebill_terminal_failure",
+          failedPaymentAt: plan.failedBillingAt || now,
         })
         return { cancelledBookingIds, updated: true }
       })
@@ -6932,6 +6951,7 @@ export async function recoverFailedClientBookingPlanRenewalPayment(input: {
       intervalEnd: billingAttempt.billingPeriodEnd,
       reason: paymentFailure.message,
       source: "membership_rebill_webhook_terminal_failure",
+      failedPaymentAt: plan.failedBillingAt || eventTime,
     })
     return { kind: "RECORDED" as const, cancelledBookingIds }
   })
