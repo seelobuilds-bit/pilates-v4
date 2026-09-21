@@ -21,6 +21,10 @@ import {
   reverseClientCreditDebitForBooking,
 } from "@/lib/location-scoped-credits"
 import { isLegacyBenefitPaymentAllocationAmbiguous } from "@/lib/booking-cash-allocation"
+import {
+  EXPIRED_CREDIT_REPLACEMENT_DAYS,
+  grantExpiredCreditReplacement,
+} from "@/lib/expired-credit-replacement"
 import { buildBookingCancellationRefundOperationKey } from "@/lib/stripe-refunds"
 import {
   PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
@@ -238,6 +242,42 @@ export async function DELETE(
     if (isUnsettledFutureReservation) {
       message = "Booking cancelled successfully. Your next membership credit was not used."
       refundStatus = "NONE"
+    }
+
+    // The portal sends the outcome it showed the client. If that was "credit returned"
+    // but the free-cancellation time has since passed (a tab left open, a slow
+    // confirm), stop and show the real outcome instead of silently keeping the credit.
+    const expectedCancellationType = request.nextUrl.searchParams.get("expected")
+    if (
+      expectedCancellationType === "FREE" &&
+      cancellationType !== "FREE" &&
+      !isUnsettledFutureReservation &&
+      !existingRefundAttempt
+    ) {
+      const previewOutcome = resolveBookingCancellationOutcome({
+        hoursUntilClass,
+        nonRefundableCancellationHours,
+        paidAmount: policyPaidAmount,
+        isCreditBooking,
+        hasDirectPayment: funding.kind === "DIRECT_PAYMENT",
+        preview: true,
+      })
+      return NextResponse.json(
+        {
+          error: `The free cancellation time for this class has passed. ${previewOutcome.message}`,
+          code: "CANCELLATION_OUTCOME_CHANGED",
+          cancellationInfo: previewOutcome.message,
+          cancellationPolicy: {
+            type: previewOutcome.cancellationType,
+            lateFeePercent: previewOutcome.lateFeePercent,
+            refundAmount: previewOutcome.refundAmount,
+            refundCurrency: bookingCurrency,
+            refundStatus: previewOutcome.refundStatus,
+            creditRestored: previewOutcome.shouldRestoreCredit,
+          },
+        },
+        { status: 409 }
+      )
     }
 
     const persistedCancellationType = existingRefundAttempt?.reason?.match(
@@ -700,6 +740,7 @@ export async function DELETE(
           booking: currentBooking,
           newlyCancelled: false,
           creditRestored: false,
+          expiredCreditReplaced: false,
           directPaymentCreditGranted: false,
           creditNotRestoredReason: null,
         }
@@ -774,6 +815,7 @@ export async function DELETE(
       })
 
       let creditRestored = false
+      let expiredCreditReplaced = false
       let directPaymentCreditGranted = false
       let creditNotRestoredReason: CreditNotRestoredReason | null = null
       if (currentShouldRestoreCredit) {
@@ -791,7 +833,20 @@ export async function DELETE(
           }
           creditRestored =
             reversal.kind === "REVERSED" || reversal.kind === "ALREADY_REVERSED"
-          if (reversal.kind === "NOT_RESTORED") {
+          if (reversal.kind === "NOT_RESTORED" && reversal.reason === "GRANT_EXPIRED") {
+            // Cancelled on time, but the pack or membership period has run out since
+            // they booked: give a replacement credit instead of losing it.
+            await grantExpiredCreditReplacement(tx, {
+              studio,
+              studioId: studio.id,
+              clientId: booking.clientId,
+              locationId: currentBooking.classSession.location.id,
+              bookingId: nextBooking.id,
+              originalGrantId: reversal.grantId,
+              source: "client_cancellation",
+            })
+            expiredCreditReplaced = true
+          } else if (reversal.kind === "NOT_RESTORED") {
             creditNotRestoredReason = reversal.reason
           }
         } else if (
@@ -822,6 +877,7 @@ export async function DELETE(
         booking: nextBooking,
         newlyCancelled: true,
         creditRestored,
+        expiredCreditReplaced,
         directPaymentCreditGranted,
         creditNotRestoredReason,
       }
@@ -854,6 +910,8 @@ export async function DELETE(
         "Booking cancelled successfully. One class credit has been added to your account instead of a cash refund."
     } else if (cancellationResult.creditRestored) {
       message = "Booking cancelled successfully. Your class credit has been returned to your account."
+    } else if (cancellationResult.expiredCreditReplaced) {
+      message = `Booking cancelled successfully. The pack or membership you booked with has expired, so a replacement class credit valid for ${EXPIRED_CREDIT_REPLACEMENT_DAYS} days has been added to your account.`
     } else if (cancellationResult.creditNotRestoredReason) {
       refundStatus = "CREDIT_FORFEITED"
       message =
@@ -882,6 +940,7 @@ export async function DELETE(
         cancellationType,
         creditReturned:
           cancellationResult.creditRestored ||
+          cancellationResult.expiredCreditReplaced ||
           cancellationResult.directPaymentCreditGranted,
       }).catch((error) => console.error("Failed to send cancellation email:", error))
     }
@@ -943,6 +1002,7 @@ export async function DELETE(
       refundStatus,
       creditRestored:
         cancellationResult.creditRestored ||
+        cancellationResult.expiredCreditReplaced ||
         cancellationResult.directPaymentCreditGranted,
       refundReference,
       lateFeePercent,

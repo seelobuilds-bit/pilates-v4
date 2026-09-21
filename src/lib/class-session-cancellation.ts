@@ -3,6 +3,7 @@ import { classifyBookingFunding } from "@/lib/cancellation-policy"
 import { lockClassSession } from "@/lib/db-locks"
 import { PRISMA_TRANSACTION_OPTIONS } from "@/lib/db-runtime-config"
 import { sendSystemTemplateEmail } from "@/lib/email"
+import { grantExpiredCreditReplacement } from "@/lib/expired-credit-replacement"
 import {
   grantClientCredits,
   isCreditPaymentSnapshotEligible,
@@ -43,6 +44,7 @@ export async function cancelClassSessionsForStudio(
       deletedEmptyClasses: 0,
       cancelledBookings: 0,
       replacementCreditsGranted: 0,
+      creditsNotRestored: 0,
       notifiedClients: 0,
       notifiedWaitlist: 0,
       notifiableBookings: [],
@@ -197,6 +199,8 @@ export async function cancelClassSessionsForStudio(
       studioName: string
     }> = []
     let replacementCreditsGranted = 0
+    // Credits the studio should look at by hand, e.g. the purchase behind them was refunded.
+    let creditsNotRestored = 0
     let deletedEmptyClasses = 0
     let preservedCancelledClasses = 0
     let cancelledClasses = 0
@@ -269,6 +273,27 @@ export async function cancelClassSessionsForStudio(
           }
           if (reversal.kind === "REVERSED") {
             replacementCreditsGranted += 1
+          } else if (
+            reversal.kind === "NOT_RESTORED" &&
+            reversal.reason === "GRANT_EXPIRED" &&
+            !reversal.alreadyRecorded
+          ) {
+            // The pack or membership period ran out between booking and class day, so
+            // the credit cannot go back where it came from. The client still gets a
+            // usable credit, valid for a limited time.
+            await grantExpiredCreditReplacement(tx, {
+              studio: session.studio,
+              studioId: args.studioId,
+              clientId: booking.clientId,
+              locationId: session.location.id,
+              bookingId: booking.id,
+              originalGrantId: reversal.grantId,
+              source: "owner_class_cancellation",
+              now,
+            })
+            replacementCreditsGranted += 1
+          } else if (reversal.kind === "NOT_RESTORED") {
+            creditsNotRestored += 1
           }
         } else if (
           !clientRefundClaim &&
@@ -364,6 +389,7 @@ export async function cancelClassSessionsForStudio(
       deletedEmptyClasses,
       preservedCancelledClasses,
       replacementCreditsGranted,
+      creditsNotRestored,
       missingClassSessionIds,
       notifiableBookings,
       notifiableWaitlists,
@@ -374,6 +400,7 @@ export async function cancelClassSessionsForStudio(
     deletedEmptyClasses,
     preservedCancelledClasses,
     replacementCreditsGranted,
+    creditsNotRestored,
     missingClassSessionIds,
     notifiableBookings,
     notifiableWaitlists,
@@ -451,6 +478,7 @@ export async function cancelClassSessionsForStudio(
     preservedCancelledClasses,
     cancelledBookings: notifiableBookings.length,
     replacementCreditsGranted,
+    creditsNotRestored,
     notifiedClients: notifiableBookings.length,
     notifiedWaitlist: notifiableWaitlists.length,
     missingClassSessionIds,

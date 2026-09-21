@@ -136,6 +136,12 @@ jobs:
       - name: Schedule timezone regression
         run: pnpm test:schedule:timezone
 
+      - name: Schedule copy and week memory regression
+        run: pnpm test:schedule:copy-and-week-memory
+
+      - name: Client activity stream regression
+        run: pnpm test:clients:activity-stream
+
       - name: Waitlist notification regression
         run: pnpm test:waitlist:notifications
 

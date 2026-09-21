@@ -36,6 +36,17 @@ export type BookingCancellationEvidence = {
   creditLedger?: CancellationCreditLedgerEntry[]
 }
 
+// A returned credit is written as "booking_credit_debit_reversal" today and as one of
+// the "..._cancellation_restore" / "..._cancellation_credit" reasons on older rows.
+export function isCancellationCreditReturnReason(reason: string) {
+  const normalized = reason.toLowerCase()
+  return (
+    normalized.includes("cancellation") ||
+    normalized.includes("reversal") ||
+    normalized.includes("restore")
+  )
+}
+
 export function resolveBookingCancellationRefund(
   booking: BookingCancellationEvidence
 ): {
@@ -55,7 +66,7 @@ export function resolveBookingCancellationRefund(
     booking.payment?.status === "PARTIALLY_REFUNDED" ||
     succeededRefunds.some((refund) => (refund.amountMinor || 0) > 0)
   const restoredEntries = (booking.creditLedger || []).filter(
-    (entry) => entry.delta > 0 && entry.reason.toLowerCase().includes("cancellation")
+    (entry) => entry.delta > 0 && isCancellationCreditReturnReason(entry.reason)
   )
   const restoredCredits = restoredEntries.reduce((sum, entry) => sum + entry.delta, 0)
   const refundedAt =

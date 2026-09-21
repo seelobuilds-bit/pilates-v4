@@ -4,6 +4,7 @@ import { resyncReviewRequestAutomationJobsForClient } from "@/lib/automation-job
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { cancelStaffClassBooking, staffCancelBookingErrorResponse } from "@/lib/staff-booking-cancellation"
+import { announceOpenSpotToWaitlist } from "@/lib/waitlist-open-spot-announcement"
 
 const ATTENDANCE_STATUSES = new Set<BookingStatus>(["CONFIRMED", "COMPLETED", "NO_SHOW"])
 
@@ -40,9 +41,21 @@ export async function PATCH(
       return NextResponse.json({ error: "Booking not found" }, { status: 404 })
     }
 
-    const updatedBooking = await db.booking.update({
-      where: { id: booking.id },
+    // Guarded write: if the client cancelled a moment ago (and already has their credit
+    // back), marking attendance must not bring the cancelled booking back to life.
+    const attendanceUpdate = await db.booking.updateMany({
+      where: { id: booking.id, status: { in: ["CONFIRMED", "COMPLETED", "NO_SHOW"] } },
       data: { status },
+    })
+    if (attendanceUpdate.count !== 1) {
+      return NextResponse.json(
+        { error: "This booking was just cancelled, so attendance was not changed. Refresh to see the latest list." },
+        { status: 409 }
+      )
+    }
+
+    const updatedBooking = await db.booking.findUniqueOrThrow({
+      where: { id: booking.id },
       include: {
         client: {
           select: {
@@ -98,10 +111,17 @@ export async function DELETE(
       return NextResponse.json({ error: response.error }, { status: response.status })
     }
 
+    const waitlistNotifiedCount = await announceOpenSpotToWaitlist({
+      studioId: session.user.studioId,
+      classSessionId: classId,
+      requestOrigin: request.nextUrl.origin,
+    })
+
     return NextResponse.json({
       success: true,
       bookingId: result.bookingId,
       restoredCredit: result.restoredCredit,
+      waitlistNotifiedCount,
     })
   } catch (error) {
     console.error("Failed to cancel studio booking:", error)

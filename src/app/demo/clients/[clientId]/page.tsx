@@ -24,6 +24,7 @@ import {
 import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
 import { ClientStorePurchasePanel } from "@/components/clients/client-store-purchase-panel"
 import { ClientMembershipArrangementPanel } from "@/components/clients/client-membership-arrangement-panel"
+import { ClientActivityStream } from "@/components/clients/client-activity-stream"
 import { ClientFormsPanel } from "@/components/clients/client-forms-panel"
 import {
   ClientNotesPanel,
@@ -36,7 +37,6 @@ import {
   Phone, 
   Calendar, 
   CreditCard, 
-  Clock, 
   Loader2,
   DollarSign,
   TrendingUp,
@@ -80,20 +80,6 @@ interface Client {
   marketingConsentSource: string | null
   marketingConsentUpdatedAt: string | null
   createdAt: string
-}
-
-interface Booking {
-  id: string
-  status: string
-  createdAt: string
-  notes: string | null
-  paidAmount: number | null
-  classSession: {
-    startTime: string
-    classType: { name: string }
-    teacher: { user: { firstName: string; lastName: string } }
-    location: { name: string }
-  }
 }
 
 interface ClientStats {
@@ -351,12 +337,6 @@ function stripePaymentDashboardUrl(payment: PaymentSummary) {
   return `https://dashboard.stripe.com/payments/${paymentId}`
 }
 
-function importedBookingSource(notes: string | null | undefined) {
-  const match = notes?.match(/LegitFit service used:\s*(.+)$/i)
-  const value = match?.[1]?.trim()
-  return value && value.toLowerCase() !== "n/a" ? value : null
-}
-
 const emptyClientStats: ClientStats = {
   totalSpent: 0,
   totalBookings: 0,
@@ -384,7 +364,7 @@ export default function ClientDetailPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [client, setClient] = useState<Client | null>(null)
-  const [bookings, setBookings] = useState<Booking[]>([])
+  const [activityRefreshKey, setActivityRefreshKey] = useState(0)
   const [stats, setStats] = useState<ClientStats | null>(null)
   const [messages, setMessages] = useState<MessageThreadItem[]>([])
   const [notes, setNotes] = useState<ClientNoteRecord[]>([])
@@ -395,7 +375,6 @@ export default function ClientDetailPage({
   const [studioColor, setStudioColor] = useState("#e3120b")
   const [formsEnabled, setFormsEnabled] = useState(true)
   const [storeEnabled, setStoreEnabled] = useState(true)
-  const [showAllBookings, setShowAllBookings] = useState(false)
   const [showAllSubscriptions, setShowAllSubscriptions] = useState(false)
   const [showAllPayments, setShowAllPayments] = useState(false)
   const [paymentProviderStates, setPaymentProviderStates] = useState<Record<string, PaymentProviderState>>({})
@@ -471,7 +450,7 @@ export default function ClientDetailPage({
 
       const data = await res.json()
       setClient(data.client)
-      setBookings(data.bookings || [])
+      setActivityRefreshKey((current) => current + 1)
       setStats(data.stats || emptyClientStats)
       setNotes(data.notes || [])
       setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
@@ -1168,7 +1147,6 @@ export default function ClientDetailPage({
     })
   }
 
-  const visibleBookings = showAllBookings ? bookings : bookings.slice(0, 4)
   const subscriptionItems = [
     ...(commerce?.bookingPlans.map((plan) => ({ kind: "bookingPlan" as const, id: `booking-plan-${plan.id}`, plan })) || []),
     ...(commerce?.vaultSubscriptions.map((subscription) => ({
@@ -1752,10 +1730,6 @@ export default function ClientDetailPage({
             <CreditCard className="h-4 w-4 mr-2" />
             Bookings & Commerce
           </TabsTrigger>
-          <TabsTrigger value="activity" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
-            <Activity className="h-4 w-4 mr-2" />
-            Activity
-          </TabsTrigger>
           <TabsTrigger value="profile" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
             <Users className="h-4 w-4 mr-2" />
             Profile
@@ -2104,6 +2078,11 @@ export default function ClientDetailPage({
         </TabsContent>
 
         <TabsContent value="commerce" className="space-y-6">
+            <ClientActivityStream
+              endpoint={`/api/demo/clients/${resolvedParams.clientId}/activity`}
+              classLinkBase="/demo/schedule"
+              refreshKey={activityRefreshKey}
+            />
             <ClientMembershipArrangementPanel clientId={resolvedParams.clientId} />
             {storeEnabled ? (
               <ClientStorePurchasePanel
@@ -2510,127 +2489,13 @@ export default function ClientDetailPage({
 
                   {paymentItems.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500">
-                      No standalone purchase history recorded yet. If the LegitFit booking export included a package name but no matching purchase/payment export row, that package usage is shown under Recent Bookings instead.
+                      No standalone purchase history recorded yet. If the LegitFit booking export included a package name but no matching purchase/payment export row, that package usage is shown on each booking in Customer activity above.
                     </div>
                   ) : null}
                 </div>
               </CardContent>
             </Card>
           </div>
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h3 className="font-semibold text-gray-900">Recent Bookings</h3>
-                {bookings.length > 4 ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setShowAllBookings((current) => !current)}
-                  >
-                    {showAllBookings ? "Show less" : `Show ${bookings.length - 4} more`}
-                  </Button>
-                ) : null}
-              </div>
-              {bookings.length > 0 ? (
-                <div className="space-y-3">
-                  {visibleBookings.map((booking) => (
-                    <div key={booking.id} className="rounded-lg border border-gray-100 bg-white p-4 shadow-sm">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-semibold text-gray-900">{booking.classSession.classType.name}</p>
-                            <Badge
-                              variant={
-                                booking.status === "CONFIRMED"
-                                  ? "success"
-                                  : booking.status === "CANCELLED"
-                                    ? "destructive"
-                                    : booking.status === "COMPLETED"
-                                      ? "outline"
-                                      : "secondary"
-                              }
-                            >
-                              {booking.status}
-                            </Badge>
-                          </div>
-                        {importedBookingSource(booking.notes) ? (
-                          <p className="mt-2 rounded-md bg-violet-50 px-2 py-1 text-sm text-violet-700">
-                            Booked using {importedBookingSource(booking.notes)}
-                          </p>
-                        ) : null}
-                          <div className="mt-3 grid gap-2 text-sm text-gray-500 sm:grid-cols-3">
-                            <span className="flex items-center gap-1">
-                              <Clock className="h-3 w-3" />
-                              {new Date(booking.classSession.startTime).toLocaleDateString()}{" "}
-                              {new Date(booking.classSession.startTime).toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                            <span>
-                              {booking.classSession.teacher.user.firstName} {booking.classSession.teacher.user.lastName}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <MapPin className="h-3 w-3" />
-                              {booking.classSession.location.name}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="py-12 text-center">
-                  <Calendar className="mx-auto mb-4 h-12 w-12 text-gray-200" />
-                  <p className="text-gray-500">No bookings yet</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Activity Tab */}
-        <TabsContent value="activity">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <h3 className="font-semibold text-gray-900 mb-4">Activity Timeline</h3>
-              {stats && safeStats.activityTimeline.length > 0 && (
-                <div className="space-y-4">
-                  {safeStats.activityTimeline.map((activity, i) => (
-                    <div key={i} className="flex gap-4">
-                      <div className="flex flex-col items-center">
-                        <div className={`w-3 h-3 rounded-full ${
-                          activity.action === "Booked" ? "bg-violet-500" :
-                          activity.action === "Completed" ? "bg-emerald-500" :
-                          activity.action === "Purchased" ? "bg-blue-500" :
-                          activity.action === "Cancelled" ? "bg-red-500" :
-                          "bg-gray-300"
-                        }`} />
-                        {i < safeStats.activityTimeline.length - 1 && (
-                          <div className="w-0.5 h-full bg-gray-200 my-1" />
-                        )}
-                      </div>
-                      <div className="flex-1 pb-4">
-                        <div className="flex items-center justify-between">
-                          <p className="font-medium text-gray-900">{activity.action}</p>
-                          <span className="text-sm text-gray-500">{activity.date}</span>
-                        </div>
-                        <p className="text-sm text-gray-600 mt-1">{activity.details}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {(!stats || safeStats.activityTimeline.length === 0) && (
-                <div className="text-center py-10">
-                  <Activity className="h-10 w-10 text-gray-200 mx-auto mb-3" />
-                  <p className="text-gray-500">No activity tracked yet</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
         </TabsContent>
 
         {/* Profile Tab */}

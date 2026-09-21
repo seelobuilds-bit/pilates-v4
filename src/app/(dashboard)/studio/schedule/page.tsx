@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
-import { useSearchParams } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -14,8 +14,33 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { formatDateInTimeZone, formatTimeRangeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
-import { ChevronLeft, ChevronRight, Calendar, Clock, Plus, MapPin, Filter, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import {
+  formatDateInTimeZone,
+  formatTimeRangeInTimeZone,
+  getDatePartsInTimeZone,
+  resolveClassSessionTimeZone,
+  zonedDateTimeToUtc,
+} from "@/lib/timezone"
+import {
+  SCHEDULE_WEEK_PARAM,
+  readCopiedScheduleClass,
+  rememberScheduleWeek,
+  storeCopiedScheduleClass,
+  toDateKey,
+  weekOffsetFromDateKey,
+  weekStartKeyFromOffset,
+  type CopiedScheduleClass,
+} from "@/lib/schedule-view-memory"
+import { ChevronLeft, ChevronRight, Calendar, Clock, Plus, MapPin, Filter, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle, Copy, ClipboardPaste, CopyPlus } from "lucide-react"
 
 interface Location {
   id: string
@@ -250,11 +275,23 @@ function RosterPreview({ cls, compact = false }: { cls: ClassSession; compact?: 
   )
 }
 
+interface WeekCopyPreview {
+  sourceClasses: number
+  weeks: number
+  willCreate: number
+  skipped: number
+  skippedByReason: { teacher_busy: number; location_busy: number; teacher_blocked: number; in_past: number }
+}
+
 export default function SchedulePage() {
+  const router = useRouter()
+  const pathname = usePathname()
   const searchParams = useSearchParams()
   const initialTeacher = searchParams.get("teacher") || ""
   
-  const [weekOffset, setWeekOffset] = useState(0)
+  // The week being viewed lives in the URL (?week=), so saving or opening a class
+  // and coming back lands on the same week instead of jumping to today.
+  const [weekOffset, setWeekOffset] = useState(() => weekOffsetFromDateKey(searchParams.get(SCHEDULE_WEEK_PARAM)) ?? 0)
   const [loading, setLoading] = useState(true)
   const [locations, setLocations] = useState<Location[]>([])
   const [teachers, setTeachers] = useState<Teacher[]>([])
@@ -280,7 +317,183 @@ export default function SchedulePage() {
   const [reassignTeacherId, setReassignTeacherId] = useState<string>("")
   const [updatingSwapRequestId, setUpdatingSwapRequestId] = useState<string | null>(null)
 
+  // Copy & paste
+  const [copiedClass, setCopiedClass] = useState<CopiedScheduleClass | null>(null)
+  const [pastingDateKey, setPastingDateKey] = useState<string | null>(null)
+  const [pasteNotice, setPasteNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null)
+  const [showCopyWeekDialog, setShowCopyWeekDialog] = useState(false)
+  const [copyWeekFirstDate, setCopyWeekFirstDate] = useState("")
+  const [copyWeekUntil, setCopyWeekUntil] = useState("")
+  const [copyWeekPreview, setCopyWeekPreview] = useState<WeekCopyPreview | null>(null)
+  const [copyWeekError, setCopyWeekError] = useState<string | null>(null)
+  const [copyWeekLoading, setCopyWeekLoading] = useState(false)
+
   const weekDates = getWeekDates(weekOffset)
+  const weekStartKey = weekStartKeyFromOffset(weekOffset)
+
+  useEffect(() => {
+    setCopiedClass(readCopiedScheduleClass())
+  }, [])
+
+  useEffect(() => {
+    rememberScheduleWeek(weekOffset === 0 ? null : weekStartKey)
+
+    const params = new URLSearchParams(window.location.search)
+    const currentWeekParam = params.get(SCHEDULE_WEEK_PARAM)
+    if (weekOffset === 0) {
+      if (currentWeekParam === null) return
+      params.delete(SCHEDULE_WEEK_PARAM)
+    } else {
+      if (currentWeekParam === weekStartKey) return
+      params.set(SCHEDULE_WEEK_PARAM, weekStartKey)
+    }
+    const query = params.toString()
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+  }, [weekOffset, weekStartKey, pathname, router])
+
+  const jumpToDate = (value: string) => {
+    const offset = weekOffsetFromDateKey(value)
+    if (offset !== null) setWeekOffset(offset)
+  }
+
+  const handleCopyClass = (cls: ClassSession, e?: React.MouseEvent) => {
+    e?.preventDefault()
+    e?.stopPropagation()
+    const timeZone = getSessionTimeZone(cls)
+    const copied: CopiedScheduleClass = {
+      sourceClassId: cls.id,
+      classTypeId: cls.classType.id,
+      classTypeName: cls.classType.name,
+      teacherId: cls.teacher.id,
+      teacherName: `${cls.teacher.user.firstName} ${cls.teacher.user.lastName}`.trim(),
+      locationId: cls.locationId,
+      locationName: cls.location.name,
+      capacity: cls.capacity,
+      time: getDatePartsInTimeZone(cls.startTime, timeZone).time,
+      durationMinutes: Math.max(1, Math.round((new Date(cls.endTime).getTime() - new Date(cls.startTime).getTime()) / 60000)),
+      timeZone,
+    }
+    storeCopiedScheduleClass(copied)
+    setCopiedClass(copied)
+    setPasteNotice(null)
+    setViewMode("calendar")
+  }
+
+  const clearCopiedClass = () => {
+    storeCopiedScheduleClass(null)
+    setCopiedClass(null)
+    setPasteNotice(null)
+  }
+
+  const handlePasteClass = async (date: Date) => {
+    if (!copiedClass || pastingDateKey) return
+    const dateKey = toDateKey(date)
+    const dayLabel = date.toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long" })
+    setPastingDateKey(dateKey)
+    setPasteNotice(null)
+    try {
+      const startTime = zonedDateTimeToUtc({ date: dateKey, time: copiedClass.time, timeZone: copiedClass.timeZone })
+      const endTime = new Date(startTime.getTime() + copiedClass.durationMinutes * 60000)
+      const res = await fetch("/api/studio/schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          classTypeId: copiedClass.classTypeId,
+          teacherId: copiedClass.teacherId,
+          locationId: copiedClass.locationId,
+          startTime: startTime.toISOString(),
+          endTime: endTime.toISOString(),
+          timeZone: copiedClass.timeZone,
+          capacity: copiedClass.capacity,
+        }),
+      })
+      if (res.ok) {
+        setPasteNotice({ tone: "success", text: `Added ${copiedClass.classTypeName} at ${copiedClass.time} on ${dayLabel}.` })
+        await fetchSchedule()
+      } else {
+        const data = await res.json().catch(() => null)
+        setPasteNotice({
+          tone: "error",
+          text: `Not added on ${dayLabel}: ${data?.message || data?.error || "something went wrong"}.`,
+        })
+      }
+    } catch (error) {
+      console.error("Failed to paste class:", error)
+      setPasteNotice({ tone: "error", text: `Not added on ${dayLabel}. Please try again.` })
+    } finally {
+      setPastingDateKey(null)
+    }
+  }
+
+  const openCopyWeekDialog = () => {
+    const nextWeekStart = weekStartKeyFromOffset(weekOffset + 1)
+    setCopyWeekFirstDate(nextWeekStart)
+    setCopyWeekUntil(toDateKey(getWeekDates(weekOffset + 1)[6]))
+    setCopyWeekPreview(null)
+    setCopyWeekError(null)
+    setShowCopyWeekDialog(true)
+  }
+
+  const requestWeekCopy = async (preview: boolean) => {
+    const res = await fetch("/api/studio/schedule/copy-week", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sourceWeekStart: weekStartKey,
+        firstTargetDate: copyWeekFirstDate,
+        repeatUntil: copyWeekUntil,
+        locationId: filterLocation !== "all" ? filterLocation : undefined,
+        teacherId: filterTeacher !== "all" ? filterTeacher : undefined,
+        classTypeId: filterClassType !== "all" ? filterClassType : undefined,
+        preview,
+      }),
+    })
+    const data = await res.json().catch(() => null)
+    return { ok: res.ok, data }
+  }
+
+  // Live preview of what the copy will do, refreshed as the dates change.
+  useEffect(() => {
+    if (!showCopyWeekDialog || !copyWeekFirstDate || !copyWeekUntil) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const { ok, data } = await requestWeekCopy(true)
+        if (cancelled) return
+        setCopyWeekPreview(ok ? data : null)
+        setCopyWeekError(ok ? null : data?.error || "Could not check those dates.")
+      } catch {
+        if (!cancelled) setCopyWeekError("Could not check those dates.")
+      }
+    }, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [showCopyWeekDialog, copyWeekFirstDate, copyWeekUntil])
+
+  const handleCopyWeek = async () => {
+    setCopyWeekLoading(true)
+    setCopyWeekError(null)
+    try {
+      const { ok, data } = await requestWeekCopy(false)
+      if (ok) {
+        setShowCopyWeekDialog(false)
+        setPasteNotice({
+          tone: "success",
+          text: `Copied this week into ${data.weeks} week${data.weeks === 1 ? "" : "s"}: ${data.created} classes added${data.skipped ? `, ${data.skipped} skipped because the slot was already taken` : ""}.`,
+        })
+        await fetchSchedule()
+      } else {
+        setCopyWeekError(data?.error || "Failed to copy the week.")
+      }
+    } catch (error) {
+      console.error("Failed to copy week:", error)
+      setCopyWeekError("Failed to copy the week.")
+    } finally {
+      setCopyWeekLoading(false)
+    }
+  }
   
   // Toggle selection for a class
   const toggleSelectClass = (classId: string, e: React.MouseEvent) => {
@@ -557,6 +770,55 @@ export default function SchedulePage() {
     setViewMode(nextView)
   }
 
+  const renderCopyButton = (cls: ClassSession, alwaysVisible = false) => (
+    <button
+      type="button"
+      onClick={(e) => handleCopyClass(cls, e)}
+      title="Copy this class so you can paste it onto another day"
+      aria-label={`Copy ${cls.classType.name}`}
+      className={`shrink-0 rounded-md p-1 text-gray-400 transition hover:bg-violet-100 hover:text-violet-700 focus:opacity-100 ${
+        alwaysVisible || copiedClass?.sourceClassId === cls.id ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+      }`}
+    >
+      <Copy className="h-3.5 w-3.5" />
+    </button>
+  )
+
+  // Under each day: "Paste" while a class is copied, otherwise a shortcut to add a class on that date.
+  const renderDayAction = (date: Date) => {
+    const dateKey = toDateKey(date)
+    if (copiedClass) {
+      return (
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => void handlePasteClass(date)}
+          disabled={pastingDateKey !== null}
+          className="h-7 bg-violet-600 px-2.5 text-xs hover:bg-violet-700"
+        >
+          {pastingDateKey === dateKey ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <>
+              <ClipboardPaste className="mr-1 h-3.5 w-3.5" />
+              Paste
+            </>
+          )}
+        </Button>
+      )
+    }
+    return (
+      <Link
+        href={`/studio/schedule/new?date=${dateKey}`}
+        title="Add a class on this day"
+        className="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-gray-500 transition hover:bg-white hover:text-violet-700"
+      >
+        <Plus className="mr-0.5 h-3.5 w-3.5" />
+        Add
+      </Link>
+    )
+  }
+
   const renderAlertBadges = (cls: ClassSession, compact = false) => (
     <>
       {cls.healthAlertCount > 0 && (
@@ -606,7 +868,13 @@ export default function SchedulePage() {
 
       const data = await response.json()
       if (typeof data.notifiedClients === "number") {
-        alert(`Class cancelled. ${data.notifiedClients} client(s) notified.`)
+        alert(
+          `Class cancelled. ${data.notifiedClients} client(s) notified.${
+            data.creditsNotRestored > 0
+              ? `\n\n${data.creditsNotRestored} credit(s) could not be returned automatically. Open those customers' activity to check and add a credit by hand if needed.`
+              : ""
+          }`
+        )
       }
       setClasses((prev) => prev.filter((cls) => cls.id !== classId))
     } catch (error) {
@@ -647,6 +915,87 @@ export default function SchedulePage() {
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
+      <Dialog open={showCopyWeekDialog} onOpenChange={setShowCopyWeekDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Copy this week</DialogTitle>
+            <DialogDescription>
+              Copies the {filteredClasses.length} class{filteredClasses.length === 1 ? "" : "es"} showing for {formatDateRange()} into later
+              weeks, with the same times, teachers and locations.{hasActiveFilters ? " Only the classes matching your filters are copied." : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="copyWeekFirstDate">First week to fill</Label>
+              <Input
+                id="copyWeekFirstDate"
+                type="date"
+                value={copyWeekFirstDate}
+                onChange={(e) => {
+                  setCopyWeekFirstDate(e.target.value)
+                  if (e.target.value && copyWeekUntil < e.target.value) setCopyWeekUntil(e.target.value)
+                }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="copyWeekUntil">Keep repeating every week until</Label>
+              <Input
+                id="copyWeekUntil"
+                type="date"
+                value={copyWeekUntil}
+                min={copyWeekFirstDate}
+                onChange={(e) => setCopyWeekUntil(e.target.value)}
+              />
+              <p className="text-xs text-gray-500">Leave it in the same week to copy into just that one week.</p>
+            </div>
+            {copyWeekError ? (
+              <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{copyWeekError}</p>
+            ) : copyWeekPreview ? (
+              <div className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">
+                <p className="font-medium">
+                  This will add {copyWeekPreview.willCreate} class{copyWeekPreview.willCreate === 1 ? "" : "es"} across {copyWeekPreview.weeks} week
+                  {copyWeekPreview.weeks === 1 ? "" : "s"}.
+                </p>
+                {copyWeekPreview.skipped > 0 && (
+                  <p className="mt-1 text-blue-700">
+                    {copyWeekPreview.skipped} will be skipped so nothing is doubled up
+                    {copyWeekPreview.skippedByReason.teacher_busy + copyWeekPreview.skippedByReason.location_busy > 0
+                      ? ` (${copyWeekPreview.skippedByReason.teacher_busy + copyWeekPreview.skippedByReason.location_busy} already have a class at that time`
+                      : " ("}
+                    {copyWeekPreview.skippedByReason.teacher_blocked > 0
+                      ? `${copyWeekPreview.skippedByReason.teacher_busy + copyWeekPreview.skippedByReason.location_busy > 0 ? ", " : ""}${copyWeekPreview.skippedByReason.teacher_blocked} teacher time off`
+                      : ""}
+                    {copyWeekPreview.skippedByReason.in_past > 0
+                      ? `${copyWeekPreview.skipped - copyWeekPreview.skippedByReason.in_past > 0 ? ", " : ""}${copyWeekPreview.skippedByReason.in_past} in the past`
+                      : ""}
+                    ).
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500">Checking those dates…</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setShowCopyWeekDialog(false)} disabled={copyWeekLoading}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="bg-violet-600 hover:bg-violet-700"
+              onClick={() => void handleCopyWeek()}
+              disabled={copyWeekLoading || !copyWeekPreview || copyWeekPreview.willCreate === 0 || Boolean(copyWeekError)}
+            >
+              {copyWeekLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                `Add ${copyWeekPreview?.willCreate ?? ""} classes`
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Reassign Modal */}
       {showReassignModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
@@ -755,6 +1104,16 @@ export default function SchedulePage() {
             <RefreshCw className="h-4 w-4 mr-2" />
             Refresh
           </Button>
+          <Button
+            variant="outline"
+            onClick={openCopyWeekDialog}
+            disabled={loading || filteredClasses.length === 0}
+            className="w-full text-gray-600 sm:w-auto"
+            title="Copy every class in this week into later weeks"
+          >
+            <CopyPlus className="h-4 w-4 mr-2" />
+            Copy week
+          </Button>
           <Link href="/studio/schedule/new" className="w-full sm:w-auto">
             <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
               <Plus className="h-4 w-4 mr-2" />
@@ -763,6 +1122,37 @@ export default function SchedulePage() {
           </Link>
         </div>
       </div>
+
+      {(copiedClass || pasteNotice) && (
+        <Card className="sticky top-2 z-20 mb-4 border-0 border-l-4 border-l-violet-500 bg-violet-50 shadow-md">
+          <CardContent className="p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                {copiedClass && (
+                  <>
+                    <p className="flex items-center gap-2 text-sm font-semibold text-violet-900">
+                      <Copy className="h-4 w-4 shrink-0" />
+                      Copied: {copiedClass.classTypeName} · {copiedClass.time} · {copiedClass.teacherName} · {copiedClass.locationName}
+                    </p>
+                    <p className="mt-0.5 text-xs text-violet-700">
+                      Press &ldquo;Paste&rdquo; on any day to add it there. Change week and keep pasting as many times as you need.
+                    </p>
+                  </>
+                )}
+                {pasteNotice && (
+                  <p className={`text-sm font-medium ${copiedClass ? "mt-2" : ""} ${pasteNotice.tone === "success" ? "text-emerald-700" : "text-red-700"}`}>
+                    {pasteNotice.text}
+                  </p>
+                )}
+              </div>
+              <Button variant="outline" size="sm" onClick={clearCopiedClass} className="w-full shrink-0 sm:w-auto">
+                <X className="h-4 w-4 mr-1" />
+                {copiedClass ? "Done pasting" : "Dismiss"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {swapRequests.length > 0 && (
         <Card className="mb-4 border-0 shadow-sm">
@@ -1015,6 +1405,14 @@ export default function SchedulePage() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <Input
+                type="date"
+                aria-label="Jump to date"
+                title="Jump to a date"
+                value={weekOffset === 0 ? "" : weekStartKey}
+                onChange={(e) => jumpToDate(e.target.value)}
+                className="h-9 w-full sm:w-[150px]"
+              />
               {weekOffset !== 0 && (
                 <Button variant="outline" size="sm" onClick={() => setWeekOffset(0)} className="w-full sm:w-auto">
                   Today
@@ -1103,6 +1501,7 @@ export default function SchedulePage() {
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
+                              {renderDayAction(date)}
                               <Badge variant="secondary" className="bg-gray-100 text-gray-700">
                                 {dayClasses.length} class{dayClasses.length !== 1 ? "es" : ""}
                               </Badge>
@@ -1157,12 +1556,15 @@ export default function SchedulePage() {
                                           {formatSessionTimeRange(cls)}
                                         </p>
                                       </div>
-                                      {selectMode &&
-                                        (isSelected ? (
+                                      {selectMode ? (
+                                        isSelected ? (
                                           <CheckSquare className="h-4 w-4 shrink-0 text-violet-600" />
                                         ) : (
                                           <Square className="h-4 w-4 shrink-0 text-gray-300" />
-                                        ))}
+                                        )
+                                      ) : (
+                                        renderCopyButton(cls, true)
+                                      )}
                                     </div>
                                     <p className="mt-1 text-xs text-gray-500">
                                       {cls.teacher.user.firstName} {cls.teacher.user.lastName}
@@ -1236,6 +1638,7 @@ export default function SchedulePage() {
                                 {dayBlocked.length} blocked
                               </Badge>
                             )}
+                            <div className="mt-2 flex justify-center">{renderDayAction(date)}</div>
                           </div>
                         )
                       })}
@@ -1321,9 +1724,14 @@ export default function SchedulePage() {
                               return (
                                 <Link key={cls.id} href={`/studio/schedule/${cls.id}`}>
                                   <div
-                                    className={`cursor-pointer rounded-lg border-l-4 bg-white p-3 shadow-sm transition-all hover:bg-violet-50 hover:shadow-md ${getClassFillBorder(cls)}`}
+                                    className={`group cursor-pointer rounded-lg border-l-4 p-3 shadow-sm transition-all hover:bg-violet-50 hover:shadow-md ${getClassFillBorder(cls)} ${
+                                      copiedClass?.sourceClassId === cls.id ? "bg-violet-50 ring-2 ring-violet-400" : "bg-white"
+                                    }`}
                                   >
-                                    <p className="truncate text-sm font-medium text-gray-900">{cls.classType.name}</p>
+                                    <div className="flex items-start justify-between gap-1">
+                                      <p className="truncate text-sm font-medium text-gray-900">{cls.classType.name}</p>
+                                      {renderCopyButton(cls)}
+                                    </div>
                                     <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
                                       <Clock className="h-3 w-3" />
                                       {formatSessionTimeRange(cls)}
@@ -1504,6 +1912,10 @@ export default function SchedulePage() {
                                         <Pencil className="h-4 w-4" />
                                         Edit
                                       </Link>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => handleCopyClass(cls)}>
+                                      <Copy className="h-4 w-4 mr-2" />
+                                      Copy
                                     </DropdownMenuItem>
                                     <DropdownMenuItem
                                       className="text-red-600 focus:text-red-600"

@@ -124,11 +124,38 @@ export async function promoteNextWaitlistEntry(
     return null
   }
 
+  // Everyone waiting is told when a spot opens. People told about an earlier opening
+  // are told again only when another booking has been cancelled since, so a second
+  // freed-up spot is announced but reloading the waitlist never re-sends anything.
+  const latestCancellation = await dbClient.booking.findFirst({
+    where: { classSessionId: args.classSessionId, status: "CANCELLED", cancelledAt: { not: null } },
+    orderBy: { cancelledAt: "desc" },
+    select: { cancelledAt: true },
+  })
+
   const waitingEntries = await dbClient.waitlist.findMany({
     where: {
       classSessionId: args.classSessionId,
       studioId: args.studioId,
-      status: "WAITING",
+      OR: [
+        { status: "WAITING" },
+        ...(latestCancellation?.cancelledAt
+          ? [
+              {
+                status: "NOTIFIED" as const,
+                notifiedAt: { lt: latestCancellation.cancelledAt },
+                client: {
+                  bookings: {
+                    none: {
+                      classSessionId: args.classSessionId,
+                      status: { in: ["CONFIRMED" as const, "PENDING" as const] },
+                    },
+                  },
+                },
+              },
+            ]
+          : []),
+      ],
     },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     include: {
