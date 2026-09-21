@@ -19,6 +19,8 @@ import {
   X,
 } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
+import { EmailLinkClicksCard } from "@/components/studio/email-performance"
+import type { EmailLinkClickSummaryRow } from "@/lib/marketing/email-link-clicks-logic"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -63,6 +65,7 @@ type CampaignDetail = {
   failedCount: number
   skippedCount: number
   conversion?: { recipients: number; booked: number; windowDays: number } | null
+  linkClicks?: EmailLinkClickSummaryRow[]
   subject: string | null
   body: string
   htmlBody: string | null
@@ -839,6 +842,12 @@ export default function CampaignDetailPage({
           <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Calendar className="h-5 w-5 text-emerald-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.conversion.booked} of {campaign.conversion.recipients}</p><p className="text-xs text-gray-500">Booked · within {campaign.conversion.windowDays} days of this {campaign.channel === "EMAIL" ? "email" : "text"}</p></div></div></CardContent></Card>
         ) : null}
       </div>
+
+      {campaign.channel === "EMAIL" && campaign.linkClicks && campaign.linkClicks.length > 0 ? (
+        <div className="mb-8">
+          <EmailLinkClicksCard rows={campaign.linkClicks} />
+        </div>
+      ) : null}
 
       {cancelFeedback ? (
         <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">

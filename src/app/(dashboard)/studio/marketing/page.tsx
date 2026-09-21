@@ -45,6 +45,7 @@ interface Automation {
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED"
   totalSent: number
   totalOpened: number
+  totalClicked?: number
   stopOnBooking?: boolean
   stopOnReply?: boolean
   location?: {
@@ -636,6 +637,9 @@ export default function MarketingPage() {
                             </div>
                             <p className="text-sm text-gray-500">
                               Trigger: {getTriggerLabel(automation.trigger)} • {automation.totalSent} sent
+                              {automation.channel === "EMAIL" && automation.totalSent > 0 && (
+                                <> • {automation.totalOpened} opened • {automation.totalClicked ?? 0} clicked</>
+                              )}
                             </p>
                             <p className={`mt-1 text-xs ${automation.stopOnBooking || automation.stopOnReply ? "text-emerald-600" : "text-gray-500"}`}>
                               Stop behavior: {getStopBehaviorLabel(automation.stopOnBooking, automation.stopOnReply)}

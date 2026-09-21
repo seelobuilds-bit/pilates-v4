@@ -263,6 +263,9 @@ export function MarketingView({
                             </div>
                             <p className="text-sm text-gray-500">
                               Trigger: {getTriggerLabel(automation.trigger)} • {automation.totalSent} sent
+                              {automation.channel === "EMAIL" && automation.totalSent > 0 && (
+                                <> • {automation.totalOpened} opened • {automation.totalClicked ?? 0} clicked</>
+                              )}
                             </p>
                           </div>
                         </div>

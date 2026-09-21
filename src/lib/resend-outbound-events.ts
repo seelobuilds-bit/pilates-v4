@@ -4,6 +4,7 @@ import {
   Prisma,
 } from "@prisma/client"
 import { db } from "@/lib/db"
+import { recordEmailLinkClick, type EmailLinkClickTarget } from "@/lib/marketing/email-link-clicks"
 
 const RESEND_OUTBOUND_EMAIL_EVENTS = new Set([
   "email.scheduled",
@@ -37,6 +38,8 @@ interface ParsedResendOutboundEmailEvent {
   recipients: string[]
   tags: Record<string, string>
   failureReason: string | null
+  // Only on email.clicked: which link, and when the provider saw the click.
+  click: { link: string; clickedAt: Date } | null
 }
 
 interface CampaignDeliveryLookup {
@@ -150,7 +153,17 @@ function parseEvent(payload: unknown): ParsedResendOutboundEmailEvent | null {
     recipients,
     tags: readTags(data.tags),
     failureReason: eventFailureReason(eventType, data),
+    click: eventType === "email.clicked" ? readClick(data, occurredAt) : null,
   }
+}
+
+function readClick(data: Record<string, unknown>, occurredAt: Date) {
+  const click = asRecord(data.click)
+  const link = readString(click?.link)
+  if (!link) return null
+  const clickTimestamp = readString(click?.timestamp)
+  const parsed = clickTimestamp ? new Date(clickTimestamp) : occurredAt
+  return { link, clickedAt: Number.isNaN(parsed.getTime()) ? occurredAt : parsed }
 }
 
 export function isResendOutboundEmailEvent(payload: unknown): boolean {
@@ -415,13 +428,35 @@ async function recomputeCampaignCounts(tx: Prisma.TransactionClient, campaignId:
   })
 }
 
+/**
+ * Automation emails have no delivery row, so their opens and clicks live on the
+ * Message. Recount from there (rather than increment) so a repeated or
+ * out-of-order event can never double count, and lock the row like campaigns do.
+ */
+async function recomputeAutomationEngagementCounts(tx: Prisma.TransactionClient, automationId: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Automation" WHERE id = ${automationId} FOR UPDATE`)
+  const sentByAutomation = { automationId, channel: "EMAIL" as const, direction: "OUTBOUND" as const }
+  const [totalOpened, totalClicked] = await Promise.all([
+    tx.message.count({ where: { ...sentByAutomation, openedAt: { not: null } } }),
+    tx.message.count({ where: { ...sentByAutomation, clickedAt: { not: null } } }),
+  ])
+  await tx.automation.updateMany({
+    where: { id: automationId },
+    data: { totalOpened, totalClicked },
+  })
+}
+
 export async function handleResendOutboundEmailEvent(
   payload: unknown
 ): Promise<ResendOutboundEventResult> {
   const event = parseEvent(payload)
   if (!event) return { handled: false, reason: "invalid_event" }
 
-  return db.$transaction(async (tx) => {
+  // Filled in by the transaction when the event was matched to one of our
+  // emails; the click itself is stored afterwards, outside the transaction.
+  const clicked: { target: EmailLinkClickTarget | null } = { target: null }
+
+  const result = await db.$transaction(async (tx): Promise<ResendOutboundEventResult> => {
     let lockedCampaignId: string | null = null
     const lockCampaign = async (campaignId: string) => {
       if (lockedCampaignId === campaignId) return
@@ -527,11 +562,21 @@ export async function handleResendOutboundEmailEvent(
     if (!delivery) {
       const message = await tx.message.findFirst({
         where: { externalId: event.emailId, channel: "EMAIL", direction: "OUTBOUND" },
-        select: { id: true, studioId: true, clientId: true, campaignId: true },
+        select: { id: true, studioId: true, clientId: true, campaignId: true, automationId: true },
       })
       if (message) {
         if (message.campaignId) await lockCampaign(message.campaignId)
         await updateMessageLifecycle(tx, { id: message.id }, event)
+        if (message.automationId && (event.type === "email.opened" || event.type === "email.clicked")) {
+          await recomputeAutomationEngagementCounts(tx, message.automationId)
+        }
+        clicked.target = {
+          studioId: message.studioId,
+          messageId: message.id,
+          clientId: message.clientId,
+          campaignId: message.campaignId,
+          automationId: message.automationId,
+        }
         if (event.type === "email.complained" && message.clientId) {
           await tx.client.updateMany({
             where: {
@@ -695,6 +740,28 @@ export async function handleResendOutboundEmailEvent(
     }
 
     await recomputeCampaignCounts(tx, delivery.campaignId)
+    if (event.click) {
+      const clickedMessage = await tx.message.findFirst({ where: messageWhere, select: { id: true } })
+      if (clickedMessage) {
+        clicked.target = {
+          studioId: delivery.studioId,
+          messageId: clickedMessage.id,
+          clientId: delivery.clientId,
+          campaignId: delivery.campaignId,
+          automationId: null,
+        }
+      }
+    }
     return { handled: true, campaignId: delivery.campaignId }
   })
+
+  if (result.handled && event.click && clicked.target) {
+    await recordEmailLinkClick({
+      emailId: event.emailId,
+      link: event.click.link,
+      clickedAt: event.click.clickedAt,
+      target: clicked.target,
+    })
+  }
+  return result
 }

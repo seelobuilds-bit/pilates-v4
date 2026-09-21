@@ -313,6 +313,7 @@
     "test:marketing:automation-variables": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-variables-logic.ts",
     "test:marketing:signup-optin": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/signup-marketing-optin-logic.ts",
     "test:email:branded-layout": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/email-branded-layout-logic.ts",
+    "test:marketing:email-link-clicks": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/email-link-clicks-logic.ts",
     "test:automation:bulk-sync": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-bulk-sync-logic.ts",
     "test:automation:review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-review-logic.ts",
     "test:automation:trigger-settings-ui": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-trigger-settings-ui-logic.ts",
