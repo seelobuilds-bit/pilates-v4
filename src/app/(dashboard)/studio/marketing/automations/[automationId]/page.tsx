@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation"
 import { use, useEffect, useMemo, useState } from "react"
 import { ArrowLeft, Loader2, Mail, MessageSquare, Plus, Settings2, Trash2 } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
+import { AutomationPerformanceCards, EmailLinkClicksCard } from "@/components/studio/email-performance"
+import type { EmailLinkClickSummaryRow } from "@/lib/marketing/email-link-clicks-logic"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -194,6 +196,14 @@ export default function AutomationConfigPage({
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [performance, setPerformance] = useState<{
+    channel: "EMAIL" | "SMS"
+    totalSent: number
+    totalDelivered: number
+    totalOpened: number
+    totalClicked: number
+    linkClicks: EmailLinkClickSummaryRow[]
+  } | null>(null)
 
   const locationOptions = useMemo(
     () => [{ id: "all", name: "All locations" }, ...locations.filter((loc) => loc.isActive !== false)],
@@ -237,6 +247,22 @@ export default function AutomationConfigPage({
               : []
         )
         setFormTemplateId(automation.formTemplate?.id || "none")
+        const sentSoFar = automation as AutomationResponse & {
+          channel?: "EMAIL" | "SMS"
+          totalSent?: number
+          totalDelivered?: number
+          totalOpened?: number
+          totalClicked?: number
+          linkClicks?: EmailLinkClickSummaryRow[]
+        }
+        setPerformance({
+          channel: sentSoFar.channel === "SMS" ? "SMS" : "EMAIL",
+          totalSent: sentSoFar.totalSent ?? 0,
+          totalDelivered: sentSoFar.totalDelivered ?? 0,
+          totalOpened: sentSoFar.totalOpened ?? 0,
+          totalClicked: sentSoFar.totalClicked ?? 0,
+          linkClicks: sentSoFar.linkClicks ?? [],
+        })
 
         const normalizedSteps =
           Array.isArray(automation.steps) && automation.steps.length > 0
@@ -487,6 +513,17 @@ export default function AutomationConfigPage({
       </div>
 
       <div className="max-w-[1600px] space-y-6">
+        {performance && performance.channel === "EMAIL" && performance.totalSent > 0 ? (
+          <>
+            <AutomationPerformanceCards
+              totalSent={performance.totalSent}
+              totalDelivered={performance.totalDelivered}
+              totalOpened={performance.totalOpened}
+              totalClicked={performance.totalClicked}
+            />
+            <EmailLinkClicksCard rows={performance.linkClicks} />
+          </>
+        ) : null}
         <Card className="border-0 shadow-sm">
           <CardContent className="space-y-5 p-6">
             <div className="flex items-center gap-2">

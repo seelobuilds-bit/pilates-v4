@@ -147,6 +147,7 @@ export interface Automation {
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED"
   totalSent: number
   totalOpened: number
+  totalClicked?: number
   location?: {
     id: string
     name: string
