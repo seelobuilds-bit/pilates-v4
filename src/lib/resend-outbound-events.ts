@@ -415,6 +415,24 @@ async function recomputeCampaignCounts(tx: Prisma.TransactionClient, campaignId:
   })
 }
 
+/**
+ * Automation emails have no delivery row, so their opens and clicks live on the
+ * Message. Recount from there (rather than increment) so a repeated or
+ * out-of-order event can never double count, and lock the row like campaigns do.
+ */
+async function recomputeAutomationEngagementCounts(tx: Prisma.TransactionClient, automationId: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Automation" WHERE id = ${automationId} FOR UPDATE`)
+  const sentByAutomation = { automationId, channel: "EMAIL" as const, direction: "OUTBOUND" as const }
+  const [totalOpened, totalClicked] = await Promise.all([
+    tx.message.count({ where: { ...sentByAutomation, openedAt: { not: null } } }),
+    tx.message.count({ where: { ...sentByAutomation, clickedAt: { not: null } } }),
+  ])
+  await tx.automation.updateMany({
+    where: { id: automationId },
+    data: { totalOpened, totalClicked },
+  })
+}
+
 export async function handleResendOutboundEmailEvent(
   payload: unknown
 ): Promise<ResendOutboundEventResult> {
@@ -527,11 +545,14 @@ export async function handleResendOutboundEmailEvent(
     if (!delivery) {
       const message = await tx.message.findFirst({
         where: { externalId: event.emailId, channel: "EMAIL", direction: "OUTBOUND" },
-        select: { id: true, studioId: true, clientId: true, campaignId: true },
+        select: { id: true, studioId: true, clientId: true, campaignId: true, automationId: true },
       })
       if (message) {
         if (message.campaignId) await lockCampaign(message.campaignId)
         await updateMessageLifecycle(tx, { id: message.id }, event)
+        if (message.automationId && (event.type === "email.opened" || event.type === "email.clicked")) {
+          await recomputeAutomationEngagementCounts(tx, message.automationId)
+        }
         if (event.type === "email.complained" && message.clientId) {
           await tx.client.updateMany({
             where: {
