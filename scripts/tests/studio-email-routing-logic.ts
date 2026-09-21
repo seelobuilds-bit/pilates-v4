@@ -634,6 +634,16 @@ assert.match(
   /const successEvent = nextStatus !== null && isSuccessfulDeliveryStatus\(nextStatus\)[\s\S]*const deliveryIsSuccessful = isSuccessfulDeliveryStatus\(currentDeliveryStatus\)[\s\S]*if \(!successEvent \|\| deliveryIsSuccessful\)[\s\S]*status: MessageStatus\.FAILED[\s\S]*status: repairedStatus,[\s\S]*failedReason: null/,
   "a success webhook should repair a failed linked Message only when its locked Delivery is successful",
 )
+assert.match(
+  outboundEventsSource,
+  /select: \{ id: true, studioId: true, clientId: true, campaignId: true, automationId: true \}[\s\S]*message\.automationId && \(event\.type === "email\.opened" \|\| event\.type === "email\.clicked"\)[\s\S]*recomputeAutomationEngagementCounts\(tx, message\.automationId\)/,
+  "an open or click on an automation email should update that automation's opened and clicked totals",
+)
+assert.match(
+  outboundEventsSource,
+  /async function recomputeAutomationEngagementCounts[\s\S]*FROM "Automation" WHERE id = \$\{automationId\} FOR UPDATE[\s\S]*openedAt: \{ not: null \}[\s\S]*clickedAt: \{ not: null \}[\s\S]*data: \{ totalOpened, totalClicked \}/,
+  "automation engagement totals should be recounted under a row lock, never incremented, so repeated provider events cannot double count",
+)
 const campaignLifecycleLockIndex = outboundEventsSource.indexOf("if (lockedCampaignId !== delivery.campaignId)")
 const deliveryLifecycleLockIndex = outboundEventsSource.indexOf(
   'SELECT status, "messageId", "providerMessageId"',

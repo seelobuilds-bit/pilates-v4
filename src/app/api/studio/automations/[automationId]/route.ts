@@ -1,4 +1,5 @@
 import { getAutomationTriggerValidationError } from "@/lib/marketing/automation-variables"
+import { loadEmailLinkClickSummary } from "@/lib/marketing/email-link-clicks"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
@@ -144,6 +145,7 @@ export async function GET(
         stopOnBooking: hasStopOnBookingMarker(automation.body),
         stopOnReply: hasStopOnReplyMarker(automation.body),
         formTemplate: automation.formTemplate,
+        linkClicks: automation.totalClicked > 0 ? await loadEmailLinkClickSummary({ automationId: automation.id }) : [],
       },
     })
   } catch (error) {
