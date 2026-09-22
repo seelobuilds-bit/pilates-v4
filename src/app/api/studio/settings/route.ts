@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache"
 import { sanitizeStudioBookingFlowConfigInput } from "@/lib/booking-flow-config"
 import {
   DEFAULT_STUDIO_FEATURE_VISIBILITY,
+  preserveHqOnlyFeatureVisibility,
   resolveStudioFeatureVisibilityConfig,
   sanitizeStudioFeatureVisibilityInput,
 } from "@/lib/studio-feature-visibility"
@@ -238,7 +239,7 @@ export async function PATCH(request: NextRequest) {
         select: {
           id: true,
           country: true,
-          appConfig: { select: { bookingFlowConfig: true, giftCreditConfig: true } },
+          appConfig: { select: { bookingFlowConfig: true, giftCreditConfig: true, featureVisibilityConfig: true } },
         },
       }),
       isDemoStudioId(auth.studioId),
@@ -356,10 +357,18 @@ export async function PATCH(request: NextRequest) {
       appConfig?.teacherClassFlowContributionEnabled === undefined
         ? undefined
         : Boolean(appConfig.teacherClassFlowContributionEnabled)
-    const nextFeatureVisibilityConfig =
+    const requestedFeatureVisibilityConfig =
       appConfig?.featureVisibilityConfig === undefined
         ? undefined
         : sanitizeStudioFeatureVisibilityInput(appConfig.featureVisibilityConfig)
+    // Studio owners cannot change HQ-only visibility (for example the Task Tracker); CURRENT's stored decision is kept.
+    const nextFeatureVisibilityConfig =
+      requestedFeatureVisibilityConfig === undefined
+        ? undefined
+        : preserveHqOnlyFeatureVisibility(
+            requestedFeatureVisibilityConfig,
+            currentStudio.appConfig?.featureVisibilityConfig
+          )
     let nextBookingFlowConfig: ReturnType<typeof sanitizeStudioBookingFlowConfigInput> | undefined
     const nextGiftCreditConfig =
       appConfig?.giftCreditConfig === undefined

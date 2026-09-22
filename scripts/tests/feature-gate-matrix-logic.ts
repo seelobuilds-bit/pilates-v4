@@ -16,6 +16,7 @@ type FeatureKey =
   | "vaultEnabled"
   | "socialEnabled"
   | "formsEnabled"
+  | "taskTrackerEnabled"
 
 type DashboardGuardExpectation = {
   feature: FeatureKey
@@ -93,6 +94,7 @@ const studioFeatureGateKeys: FeatureKey[] = [
   "vaultEnabled",
   "socialEnabled",
   "formsEnabled",
+  "taskTrackerEnabled",
 ]
 
 const dashboardGuards: DashboardGuardExpectation[] = [
@@ -104,6 +106,7 @@ const dashboardGuards: DashboardGuardExpectation[] = [
   { route: "src/app/(dashboard)/studio/reports/layout.tsx", feature: "reportsEnabled" },
   { route: "src/app/(dashboard)/studio/settings/forms/layout.tsx", feature: "formsEnabled" },
   { route: "src/app/(dashboard)/studio/store/layout.tsx", feature: "storeEnabled" },
+  { route: "src/app/(dashboard)/studio/task-tracker/layout.tsx", feature: "taskTrackerEnabled" },
   { route: "src/app/(dashboard)/studio/vault/layout.tsx", feature: "vaultEnabled" },
   { route: "src/app/(dashboard)/teacher/class-flows/layout.tsx", feature: "classFlowsEnabled" },
   { route: "src/app/(dashboard)/teacher/community/layout.tsx", feature: "communityEnabled" },
@@ -244,6 +247,9 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/clients/[clientId]/forms/[templateId]/resend-copy/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/clients/[clientId]/forms/[templateId]/submission/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/teacher/clients/[clientId]/forms/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
+
+  { mode: "requireStudioFeatureGate", file: "src/app/api/task-tracker/route.ts", feature: "taskTrackerEnabled", label: "Task Tracker" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/task-tracker/[id]/route.ts", feature: "taskTrackerEnabled", label: "Task Tracker" },
 ]
 
 function readSource(file: string) {
@@ -354,6 +360,15 @@ function assertTeacherInboxSocialGate() {
   assertIncludes(file, "inboxTab === \"social\" && socialEnabled", "teacher inbox avoids fetching social conversations when social is disabled")
 }
 
+function assertHqOnlyTaskTrackerVisibility() {
+  assertIncludes("src/lib/studio-feature-visibility.ts", 'HQ_ONLY_STUDIO_FEATURE_VISIBILITY_FIELDS = ["taskTrackerEnabled"]', "task tracker visibility is HQ-only")
+  assertIncludes("src/app/api/studio/settings/route.ts", "preserveHqOnlyFeatureVisibility(", "studio settings keep CURRENT's task tracker decision")
+  assertIncludes("src/modules/employees/module-access.ts", "taskTrackerEnabled: boolean", "taskTrackerEnabled is declared in StudioModuleAccess")
+  assertIncludes("src/components/layout/sidebar.tsx", 'if (link.href === "/studio/task-tracker") return moduleAccess.taskTrackerEnabled', "sidebar hides the task tracker link when disabled")
+  assertIncludes("src/app/(dashboard)/hq/studios/[studioId]/page.tsx", '"taskTrackerEnabled"', "HQ studio page can switch the task tracker per studio")
+  assertIncludes("src/app/(dashboard)/hq/settings/page.tsx", '"taskTrackerEnabled"', "HQ settings can switch the task tracker globally")
+}
+
 function assertTeacherStatsDashboardFallback() {
   const file = "src/app/api/teacher/stats/route.ts"
   const source = readSource(file)
@@ -382,3 +397,6 @@ console.log("PASS teacher inbox hides social surfaces when social is disabled")
 
 assertTeacherStatsDashboardFallback()
 console.log("PASS teacher stats keeps dashboard schedule data available when reports are disabled")
+
+assertHqOnlyTaskTrackerVisibility()
+console.log("PASS task tracker visibility is switched by CURRENT only and hides the studio page, link and API")

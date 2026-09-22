@@ -1786,6 +1786,7 @@ export default function StudioDetailPage({
                       socialEnabled: checked,
                       leaderboardsEnabled: checked,
                       vaultEnabled: checked,
+                      taskTrackerEnabled: checked,
                     })
                   }
                 />
@@ -1841,6 +1842,11 @@ export default function StudioDetailPage({
                   key: "vaultEnabled",
                   title: "Vault",
                   description: "Vault navigation and client-facing vault access.",
+                },
+                {
+                  key: "taskTrackerEnabled",
+                  title: "Task Tracker",
+                  description: "The studio's private Task Tracker page and sidebar link. Only CURRENT can change this; CURRENT keeps its own HQ view either way.",
                 },
               ].map((feature) => {
                 const key = feature.key as StudioFeatureVisibilityField

@@ -9,6 +9,7 @@ export type StudioFeatureVisibilityConfig = {
   vaultEnabled: boolean
   socialEnabled: boolean
   formsEnabled: boolean
+  taskTrackerEnabled: boolean
 }
 
 export const DEFAULT_STUDIO_FEATURE_VISIBILITY: StudioFeatureVisibilityConfig = {
@@ -22,6 +23,7 @@ export const DEFAULT_STUDIO_FEATURE_VISIBILITY: StudioFeatureVisibilityConfig = 
   vaultEnabled: true,
   socialEnabled: true,
   formsEnabled: true,
+  taskTrackerEnabled: true,
 }
 
 export const STUDIO_FEATURE_VISIBILITY_FIELDS = [
@@ -35,12 +37,28 @@ export const STUDIO_FEATURE_VISIBILITY_FIELDS = [
   "vaultEnabled",
   "socialEnabled",
   "formsEnabled",
+  "taskTrackerEnabled",
 ] as const
 
 export type StudioFeatureVisibilityField =
   (typeof STUDIO_FEATURE_VISIBILITY_FIELDS)[number]
 
 export type GlobalFeatureVisibilityConfig = StudioFeatureVisibilityConfig
+
+// Only CURRENT (HQ) may change these. Studio owners cannot switch them on or off themselves.
+export const HQ_ONLY_STUDIO_FEATURE_VISIBILITY_FIELDS = ["taskTrackerEnabled"] as const satisfies readonly StudioFeatureVisibilityField[]
+
+export function preserveHqOnlyFeatureVisibility(
+  next: StudioFeatureVisibilityConfig,
+  currentStoredValue: unknown
+): StudioFeatureVisibilityConfig {
+  const stored = resolveStudioFeatureVisibilityConfig(currentStoredValue)
+  const result = { ...next }
+  for (const key of HQ_ONLY_STUDIO_FEATURE_VISIBILITY_FIELDS) {
+    result[key] = stored[key]
+  }
+  return result
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)

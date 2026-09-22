@@ -13,6 +13,7 @@ export type StudioFeatureGate = Extract<
   | "vaultEnabled"
   | "socialEnabled"
   | "formsEnabled"
+  | "taskTrackerEnabled"
 >
 
 export async function requireStudioFeatureGate(
