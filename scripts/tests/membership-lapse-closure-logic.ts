@@ -65,6 +65,7 @@ function run() {
 
   // Anything that can still charge or settle blocks closing.
   const clear = {
+    openPaymentLinks: 0,
     agreementStatuses: [] as string[],
     stripeSubscriptionId: null,
     openBillingAttempts: 0,
@@ -85,6 +86,8 @@ function run() {
   assert.deepEqual(membershipLapseBlockers({ ...clear, heldFutureBookings: 2 }), ["HELD_FUTURE_BOOKING"])
   assert.deepEqual(membershipLapseBlockers({ ...clear, pauseEndsAt: daysAhead(5) }), ["PAUSE_IN_PROGRESS"])
   assert.deepEqual(membershipLapseBlockers({ ...clear, pauseEndsAt: daysAgo(5) }), [])
+  // A payment link that is replacing the plan must find it unchanged.
+  assert.deepEqual(membershipLapseBlockers({ ...clear, openPaymentLinks: 1 }), ["OPEN_PAYMENT_LINK"])
 
   // Client page: plans that need action first, then current, ending, finished.
   const sorted = sortBookingPlansForDisplay([

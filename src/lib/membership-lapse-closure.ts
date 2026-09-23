@@ -35,6 +35,7 @@ const UNSETTLED_OPERATION_STATUSES = [
 export type MembershipLapseRule = "ENDED" | "RENEWAL_LAPSED" | "OVERDUE_WITHOUT_BILLING"
 
 export type MembershipLapseBlocker =
+  | "OPEN_PAYMENT_LINK"
   | "LIVE_BILLING_AGREEMENT"
   | "STRIPE_SUBSCRIPTION"
   | "OPEN_BILLING_ATTEMPT"
@@ -86,6 +87,7 @@ export function membershipLapseRule(
 }
 
 export function membershipLapseBlockers(input: {
+  openPaymentLinks: number
   agreementStatuses: string[]
   stripeSubscriptionId: string | null
   openBillingAttempts: number
@@ -95,6 +97,9 @@ export function membershipLapseBlockers(input: {
   now: Date
 }): MembershipLapseBlocker[] {
   const blockers: MembershipLapseBlocker[] = []
+  // A payment link replacing this plan checks it has not changed since the link
+  // was made, so closing it would send that payment to manual review.
+  if (input.openPaymentLinks > 0) blockers.push("OPEN_PAYMENT_LINK")
   if (input.agreementStatuses.some((status) => (LIVE_AGREEMENT_STATUSES as readonly string[]).includes(status))) {
     blockers.push("LIVE_BILLING_AGREEMENT")
   }
@@ -118,6 +123,17 @@ function readPauseEndsAt(metadata: Prisma.JsonValue | null) {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
+// Payment links that will still check the plan they replace: unused ones that
+// have not expired, and ones whose payment is being taken or confirmed.
+function openPaymentLinkWhere(now: Date): Prisma.MembershipArrangementWhereInput {
+  return {
+    OR: [
+      { status: "PROCESSING" },
+      { status: { in: ["READY", "OPENED"] }, expiresAt: { gt: now } },
+    ],
+  }
+}
+
 // "Latest of the two dates is on or before X", excluding plans with neither.
 function accessEndedBy(cutoff: Date): Prisma.ClientBookingPlanWhereInput[] {
   return [
@@ -134,6 +150,7 @@ export function lapsedMembershipCandidateWhere(now: Date): Prisma.ClientBookingP
     OR: [{ stripeSubscriptionId: null }, { stripeSubscriptionId: "" }],
     providerBillingAgreements: { none: { status: { in: [...LIVE_AGREEMENT_STATUSES] } } },
     billingAttempts: { none: { status: { in: [...OPEN_BILLING_ATTEMPT_STATUSES] } } },
+    sourceMembershipArrangements: { none: openPaymentLinkWhere(now) },
     AND: [
       {
         OR: [
@@ -178,7 +195,10 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
     if (!rule) return { planId, outcome: "not_lapsed" }
 
     const agreementIds = plan.providerBillingAgreements.map((agreement) => agreement.id)
-    const [openBillingAttempts, unsettledPaymentOperations, heldFutureBookings] = await Promise.all([
+    const [openPaymentLinks, openBillingAttempts, unsettledPaymentOperations, heldFutureBookings] = await Promise.all([
+      tx.membershipArrangement.count({
+        where: { existingPlanId: plan.id, ...openPaymentLinkWhere(now) },
+      }),
       tx.membershipBillingAttempt.count({
         where: { clientBookingPlanId: plan.id, status: { in: [...OPEN_BILLING_ATTEMPT_STATUSES] } },
       }),
@@ -202,6 +222,7 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
       }),
     ])
     const blockers = membershipLapseBlockers({
+      openPaymentLinks,
       agreementStatuses: plan.providerBillingAgreements.map((agreement) => agreement.status),
       stripeSubscriptionId: plan.stripeSubscriptionId,
       openBillingAttempts,

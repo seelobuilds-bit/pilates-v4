@@ -61,6 +61,28 @@ async function main() {
   await mk(id("p_ending_live_agr"), { status: "ending", autoRenew: false, currentIntervalEnd: ago(3), nextChargeAt: ago(3) })
   await agreement(id("p_ending_live_agr"), "ACTIVE")
 
+  // Payment links replacing a stuck plan: an unused unexpired one and one whose
+  // payment is being confirmed protect the plan; an expired one does not.
+  const location = await db.location.create({ data: { studioId: studio.id, name: "Donegal Town", address: "x", city: "x", state: "x", zipCode: "x" } })
+  const classType = await db.classType.create({ data: { studioId: studio.id, name: "Reformer", price: 20 } })
+  const link = (planId: string, status: string, expiresAt: Date) =>
+    db.membershipArrangement.create({
+      data: {
+        studioId: studio.id, clientId: client.id, locationId: location.id, classTypeId: classType.id,
+        existingPlanId: planId, status, action: "RESTART_MEMBERSHIP", creditMode: "GRANT_ON_PAYMENT",
+        tokenHash: `hash_${planId}_${status}`, tokenLastFour: "abcd", offerId: "offer_4", offerLabel: "4 Class Membership",
+        currency: "eur", membershipAmountMinor: 7000, totalAmountMinor: 7000, creditsPerInterval: 4,
+        billingInterval: "week", billingIntervalCount: 4, startsAt: now, intervalEndsAt: ahead(28), nextChargeAt: ahead(28),
+        offerSnapshot: {}, expiresAt,
+      } as never,
+    })
+  await mk(id("p_review_link_ready"), { status: "manual_review", autoRenew: true, currentIntervalEnd: ago(40) })
+  await link(id("p_review_link_ready"), "READY", ahead(6))
+  await mk(id("p_review_link_processing"), { status: "manual_review", autoRenew: true, currentIntervalEnd: ago(40) })
+  await link(id("p_review_link_processing"), "PROCESSING", ago(10))
+  await mk(id("p_review_link_expired"), { status: "manual_review", autoRenew: true, currentIntervalEnd: ago(40) })
+  await link(id("p_review_link_expired"), "OPENED", ago(10))
+
   // Before: two stuck copies of the same offer block a payment link.
   const offer = { offerId: "offer_4", locationId: "loc_1", currency: "eur", amountMinor: 7000, creditsPerInterval: 4, billingInterval: "week" as const, billingIntervalCount: 4 }
   const blockerBefore = await findCompetingMembershipPlanForOffer(db, { studioId: studio.id, clientId: gab.id, replacingPlanId: id("p_review_old_b"), offer })
@@ -80,13 +102,13 @@ async function main() {
   console.log("run 1", JSON.stringify(run1))
   const after = await snapshot()
 
-  const closed = ["p_ending_over", "p_review_old_a", "p_review_old_b", "p_active_zombie", "p_card_paused_agr"].map(id)
+  const closed = ["p_ending_over", "p_review_old_a", "p_review_old_b", "p_active_zombie", "p_card_paused_agr", "p_review_link_expired"].map(id)
   for (const id of closed) {
     assert.equal(after[id].status, "expired", id)
     assert.equal(after[id].autoRenew, false, id)
     assert.equal(after[id].nextChargeAt, null, id)
   }
-  const untouched = ["p_ending_current", "p_review_recent", "p_card_attempt", "p_active_stripe", "p_active_ok", "p_billing", "p_paused_holiday", "p_no_dates", "p_pack_review", "p_ending_live_agr"].map(id)
+  const untouched = ["p_ending_current", "p_review_recent", "p_card_attempt", "p_active_stripe", "p_active_ok", "p_billing", "p_paused_holiday", "p_no_dates", "p_pack_review", "p_ending_live_agr", "p_review_link_ready", "p_review_link_processing"].map(id)
   for (const id of untouched) assert.deepEqual(after[id], before[id], id)
   // Counts cover the whole database; only this run's rows are asserted on.
   assert.ok(run1.closed >= closed.length)
