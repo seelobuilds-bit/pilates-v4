@@ -678,7 +678,7 @@ export async function sendMembershipDunningMemberNotification(billingAttemptId: 
         ? "The permitted renewal attempts were unsuccessful, so automatic billing has been paused."
         : attempt.retryDecision === "MANUAL_REVIEW_REQUIRED"
           ? membershipRenewalFailureIsMemberSide(attempt)
-            ? "Your bank did not accept the saved card for this renewal. Please add a different card to keep your membership."
+            ? "Your saved payment method was declined for this renewal. Please add a new payment method to keep your membership."
             : "Automatic renewal could not continue safely, so the studio needs to review this membership."
         : "The saved payment method can no longer be used for this membership."
   const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")

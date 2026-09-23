@@ -119,6 +119,69 @@ function assertDirectStudioAccount(context: ProviderExecutionContext) {
   }
 }
 
+// Payment methods a renewal can charge off-session and get an answer straight
+// away. Apple Pay and Google Pay are cards. Bank debits (SEPA, Bacs, iDEAL and
+// Bancontact, which become SEPA) settle days later, and a renewal that has to
+// wait would end the membership, so they are not offered for renewing
+// purchases yet.
+export const STRIPE_RENEWABLE_PAYMENT_METHOD_TYPES = new Set<string>([
+  "card",
+  "link",
+  "revolut_pay",
+  "paypal",
+  "amazon_pay",
+])
+
+// Every other method Stripe can show. Excluding, rather than listing what to
+// allow, keeps a renewing checkout working whichever of the renewable methods
+// a studio has switched on in Stripe (listing one it hasn't is an error).
+const STRIPE_NON_RENEWABLE_PAYMENT_METHOD_TYPES = [
+  "acss_debit",
+  "affirm",
+  "afterpay_clearpay",
+  "alipay",
+  "alma",
+  "au_becs_debit",
+  "bacs_debit",
+  "bancontact",
+  "billie",
+  "blik",
+  "boleto",
+  "cashapp",
+  "crypto",
+  "customer_balance",
+  "eps",
+  "fpx",
+  "giropay",
+  "grabpay",
+  "ideal",
+  "kakao_pay",
+  "klarna",
+  "konbini",
+  "kr_card",
+  "mb_way",
+  "mobilepay",
+  "multibanco",
+  "naver_pay",
+  "nz_bank_account",
+  "oxxo",
+  "pay_by_bank",
+  "payco",
+  "paynow",
+  "payto",
+  "pix",
+  "promptpay",
+  "samsung_pay",
+  "satispay",
+  "sepa_debit",
+  "sofort",
+  "swish",
+  "twint",
+  "us_bank_account",
+  "wechat_pay",
+  "zip",
+] as const
+
 // Stamped on every PaymentIntent created by chargeSavedPaymentMethod.
 export const OFF_SESSION_CHARGE_METADATA_KEY = "currentOffSessionCharge"
 
@@ -431,13 +494,14 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
     const currency = normalizePaymentCurrency(request.currency)
     const preference = request.presentationPreference || "AUTO"
     const useHosted = preference === "HOSTED_REDIRECT" || preference === "AUTO"
-    // Renewals are charged to a saved card, and only a card can be verified as
-    // the renewal method (listPaymentMethods lists cards). Offering wallets
-    // such as Link or Revolut Pay here let the first payment succeed with a
-    // method no renewal could use. Apple Pay and Google Pay are cards and stay.
+    // A renewing purchase offers every method a renewal can charge (cards,
+    // Apple Pay, Google Pay, Link, Revolut Pay, PayPal, Amazon Pay), and none
+    // that the renewal set-up would then reject.
     const savesForRenewals =
       request.savePaymentMethod === true && request.savePaymentMethodFor !== "CUSTOMER"
-    const paymentMethodTypes = savesForRenewals ? { payment_method_types: ["card" as const] } : {}
+    const paymentMethodTypes = savesForRenewals
+      ? { excluded_payment_method_types: [...STRIPE_NON_RENEWABLE_PAYMENT_METHOD_TYPES] }
+      : {}
 
     if (useHosted) {
       const session = await client.checkout.sessions.create(
@@ -828,9 +892,11 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
     context: ProviderExecutionContext,
     providerCustomerId: string
   ): Promise<ProviderPaymentMethod[]> {
+    // Every saved type, not only cards: a member who paid with Link, Revolut
+    // Pay, PayPal or Amazon Pay must still be verifiable as their renewal
+    // method. Only cards are offered back to the member as one-tap options.
     const methods = await stripeClient(context, this.factory).paymentMethods.list({
       customer: providerCustomerId,
-      type: "card",
       limit: 100,
     })
     return methods.data.map((method) => ({
@@ -841,8 +907,8 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
       last4: method.card?.last4 || null,
       expiryMonth: method.card?.exp_month || null,
       expiryYear: method.card?.exp_year || null,
-      reusable: true,
-      customerInitiatedReusable: true,
+      reusable: STRIPE_RENEWABLE_PAYMENT_METHOD_TYPES.has(method.type),
+      customerInitiatedReusable: method.type === "card",
       status: "ACTIVE" as const,
     }))
   }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { processDueAutomationJobs } from "@/lib/automation-jobs"
 import { hasAutomationWorkerAccess } from "@/lib/automation-worker-auth"
 import { closeLapsedMembershipPlans } from "@/lib/membership-lapse-closure"
+import { processPendingRenewalSetupRepairs } from "@/lib/payments/provider-renewal-setup-repair"
 import {
   internalRebillingSafetyConfig,
   processDueClientMembershipRebilling,
@@ -180,6 +181,14 @@ export async function POST(request: NextRequest) {
                 .PROVIDER_NEUTRAL_VAULT,
           }),
         ])
+        // Retry renewal set-up for purchases whose set-up failed at checkout.
+        // Reads the payment provider; never charges.
+        const renewalSetupRepair = await processPendingRenewalSetupRepairs(5, {
+          now: ranAt,
+        }).catch((error) => {
+          console.error("Renewal set-up repair failed:", error)
+          return null
+        })
         // After the renewal lanes have had their turn, close memberships whose
         // access has ended and that nothing can charge any more. Local only.
         const lapsedMembershipClosure = await closeLapsedMembershipPlans(
@@ -197,6 +206,7 @@ export async function POST(request: NextRequest) {
           providerNeutralVaultRebilling,
           providerSetupAuthorityRecovery,
           providerSetupAuthorityRecoveryBacklog,
+          renewalSetupRepair,
           lapsedMembershipClosure,
         }
       }),
@@ -221,6 +231,9 @@ export async function POST(request: NextRequest) {
       : null
     const lapsedMembershipClosure = recurringBillingRun.acquired
       ? recurringBillingRun.value.lapsedMembershipClosure
+      : null
+    const renewalSetupRepair = recurringBillingRun.acquired
+      ? recurringBillingRun.value.renewalSetupRepair
       : null
     const providerCallsStarted =
       (membershipRebilling?.providerCallsStarted || 0) +
@@ -252,6 +265,7 @@ export async function POST(request: NextRequest) {
       providerNeutralVaultRebilling,
       providerSetupAuthorityRecovery,
       providerSetupAuthorityRecoveryBacklog,
+      renewalSetupRepair,
       lapsedMembershipClosure,
       ...result,
     })

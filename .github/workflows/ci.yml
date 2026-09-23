@@ -148,6 +148,9 @@ jobs:
       - name: Lapsed membership closure regression
         run: pnpm test:membership:lapse-closure
 
+      - name: Renewal set-up repair regression
+        run: pnpm test:payments:renewal-setup-repair
+
       - name: Credit purchase cutover regression
         run: pnpm test:payments:credit-checkout
 
