@@ -148,6 +148,9 @@ jobs:
       - name: Lapsed membership closure regression
         run: pnpm test:membership:lapse-closure
 
+      - name: Dashboard freshness regression
+        run: pnpm test:dashboard:freshness
+
       - name: Renewal set-up repair regression
         run: pnpm test:payments:renewal-setup-repair
 

@@ -191,8 +191,15 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
     currentDayEndISO: string,
     dashboardTimeZone: string,
     selectedCurrency: string | undefined,
-    selectedLocationId: string | undefined
+    selectedLocationId: string | undefined,
+    // Part of the cache key only. A time-based cache serves its last saved
+    // value first and refreshes in the background, so without this an owner
+    // opening a view nobody had looked at for hours saw hours-old figures
+    // (Reformed "Today" showed 300 while a custom range for today showed 429).
+    // Keying by the minute means a figure is never reused past its minute.
+    _freshnessMinute: number
   ): Promise<CachedDashboardSnapshot> => {
+    void _freshnessMinute
     const now = new Date()
     const selectedRangeStart = new Date(selectedRangeStartISO)
     const selectedRangeEnd = new Date(selectedRangeEndISO)
@@ -665,7 +672,8 @@ export default async function StudioDashboardPage({
       selectedRange.currentDayEnd.toISOString(),
       dashboardTimeZone,
       selectedCurrency,
-      selectedLocationId
+      selectedLocationId,
+      Math.floor(now.getTime() / 60_000)
     ),
     getStudioModuleAccess(studioId),
   ])
