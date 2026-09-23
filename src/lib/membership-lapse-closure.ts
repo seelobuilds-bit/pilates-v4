@@ -27,9 +27,13 @@ export const MEMBERSHIP_LAPSE_STUCK_STATUSES = [
 
 // Card set-ups the member was asked to finish and never did.
 const MEMBER_SETUP_AGREEMENT_SOURCES = new Set([
-  "provider_initial_recurring_setup_pending",
   "legacy_membership_reauthorization_pending",
 ])
+// A purchase whose payment worked but whose renewal set-up failed at checkout.
+// Until 23 Sep 2026 that happened to members who paid with a wallet such as
+// Link or Revolut Pay, which is our fault, not theirs, so these memberships
+// are held open for renewal to be set up instead of being closed.
+const PURCHASE_RENEWAL_SETUP_SOURCE = "provider_initial_recurring_setup_pending"
 const MEMBER_CARD_STATUSES = new Set(["payment_method_required", "authentication_required"])
 const OPEN_BILLING_ATTEMPT_STATUSES = ["SCHEDULED", "PROCESSING"] as const
 const UNSETTLED_OPERATION_STATUSES = [
@@ -46,6 +50,7 @@ export type MembershipLapseBlocker =
   | "OPEN_PAYMENT_LINK"
   | "LIVE_BILLING_AGREEMENT"
   | "STUDIO_SIDE_PAYMENT_PROBLEM"
+  | "RENEWAL_SETUP_UNFINISHED"
   | "STRIPE_SUBSCRIPTION"
   | "OPEN_BILLING_ATTEMPT"
   | "UNSETTLED_PAYMENT_OPERATION"
@@ -145,7 +150,17 @@ export function membershipLapseBlockers(input: {
       agreement.billingMode === "CURRENT_SCHEDULED" &&
       (agreement.status === "ACTIVE" || agreement.status === "PAUSED")
   )
-  if (input.rule === "RENEWAL_LAPSED" && onCurrentBilling) {
+  const renewalNeverSetUp =
+    input.latestBillingAttempt === null &&
+    input.agreements.some(
+      (agreement) =>
+        agreement.billingMode === "CURRENT_SCHEDULED" &&
+        agreement.status === "PAUSED" &&
+        agreement.source === PURCHASE_RENEWAL_SETUP_SOURCE
+    )
+  if (input.rule === "RENEWAL_LAPSED" && renewalNeverSetUp) {
+    blockers.push("RENEWAL_SETUP_UNFINISHED")
+  } else if (input.rule === "RENEWAL_LAPSED" && onCurrentBilling) {
     const memberSide =
       MEMBER_CARD_STATUSES.has(input.planStatus) ||
       membershipRenewalFailureIsMemberSide(input.latestBillingAttempt) ||

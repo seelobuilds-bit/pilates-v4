@@ -120,9 +120,14 @@ function run() {
     membershipLapseBlockers({ ...lapsed, planStatus: "manual_review", latestBillingAttempt: { status: "SUCCEEDED", retryDecision: "PAID", errorCode: null } }),
     ["STUDIO_SIDE_PAYMENT_PROBLEM"]
   )
-  // A card set-up the member never finished closes too.
+  // A purchase whose renewal set-up failed at checkout is held open, not closed.
   assert.deepEqual(
     membershipLapseBlockers({ ...clear, rule: "RENEWAL_LAPSED", planStatus: "payment_method_required", agreements: [scheduled("PAUSED", "provider_initial_recurring_setup_pending")] }),
+    ["RENEWAL_SETUP_UNFINISHED"]
+  )
+  // Once a renewal has actually been attempted and failed on the member's card, it can close.
+  assert.deepEqual(
+    membershipLapseBlockers({ ...clear, rule: "RENEWAL_LAPSED", planStatus: "payment_method_required", agreements: [scheduled("PAUSED", "provider_initial_recurring_setup_pending")], latestBillingAttempt: failed("PAYMENT_METHOD_REQUIRED", "expired_card") }),
     []
   )
   assert.deepEqual(
