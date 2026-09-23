@@ -119,6 +119,9 @@ function assertDirectStudioAccount(context: ProviderExecutionContext) {
   }
 }
 
+// Stamped on every PaymentIntent created by chargeSavedPaymentMethod.
+export const OFF_SESSION_CHARGE_METADATA_KEY = "currentOffSessionCharge"
+
 function mapStripePaymentStatus(intent: Stripe.PaymentIntent) {
   switch (intent.status) {
     case "succeeded":
@@ -126,16 +129,18 @@ function mapStripePaymentStatus(intent: Stripe.PaymentIntent) {
     case "processing":
       return "PROCESSING" as const
     case "requires_payment_method":
-      // Stripe has no separate terminal `failed` PaymentIntent status. A
-      // Current-scheduled off-session attempt returns to
-      // `requires_payment_method` with `last_payment_error` after a definitive
-      // decline. Preserve the local recurring marker so an ordinary
-      // customer-facing intent remains action-required while this exact
-      // automated attempt enters the controlled dunning decision.
+      // Stripe has no separate terminal `failed` PaymentIntent status. An
+      // off-session charge of a saved card returns to `requires_payment_method`
+      // with `last_payment_error` after a definitive decline, and no customer
+      // is there to act on it. Recognise those by the recurring agreement id or
+      // by the marker chargeSavedPaymentMethod stamps on every off-session
+      // intent, so an ordinary customer-facing intent stays action-required
+      // while a declined renewal, staff charge or store charge reads as failed.
       if (
         intent.last_payment_error &&
-        typeof intent.metadata?.providerBillingAgreementId === "string" &&
-        intent.metadata.providerBillingAgreementId
+        ((typeof intent.metadata?.providerBillingAgreementId === "string" &&
+          intent.metadata.providerBillingAgreementId) ||
+          intent.metadata?.[OFF_SESSION_CHARGE_METADATA_KEY] === "true")
       ) {
         return "FAILED" as const
       }
@@ -426,6 +431,13 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
     const currency = normalizePaymentCurrency(request.currency)
     const preference = request.presentationPreference || "AUTO"
     const useHosted = preference === "HOSTED_REDIRECT" || preference === "AUTO"
+    // Renewals are charged to a saved card, and only a card can be verified as
+    // the renewal method (listPaymentMethods lists cards). Offering wallets
+    // such as Link or Revolut Pay here let the first payment succeed with a
+    // method no renewal could use. Apple Pay and Google Pay are cards and stay.
+    const savesForRenewals =
+      request.savePaymentMethod === true && request.savePaymentMethodFor !== "CUSTOMER"
+    const paymentMethodTypes = savesForRenewals ? { payment_method_types: ["card" as const] } : {}
 
     if (useHosted) {
       const session = await client.checkout.sessions.create(
@@ -446,6 +458,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
             },
           ],
           metadata: request.metadata,
+          ...paymentMethodTypes,
           payment_intent_data: {
             metadata: request.metadata,
             capture_method: request.captureMode === "MANUAL" ? "manual" : "automatic_async",
@@ -479,6 +492,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
         payment_method: request.paymentMethodId || undefined,
         description: request.description,
         metadata: request.metadata,
+        ...paymentMethodTypes,
         capture_method: request.captureMode === "MANUAL" ? "manual" : "automatic_async",
         setup_future_usage: request.savePaymentMethod
           ? request.savePaymentMethodFor === "CUSTOMER"
@@ -628,7 +642,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
           confirm: true,
           off_session: true,
           description: request.description,
-          metadata: request.metadata,
+          metadata: { ...request.metadata, [OFF_SESSION_CHARGE_METADATA_KEY]: "true" },
         },
         { idempotencyKey: request.idempotencyKey }
       )

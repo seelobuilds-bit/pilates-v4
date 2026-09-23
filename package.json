@@ -23,7 +23,7 @@
     "test:stripe:refund-service": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/payment-refund-service-logic.ts",
     "test:stripe:owner-unsettled-refund": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/owner-unsettled-payment-refund-logic.ts",
     "test:stripe:refund-booking-finalizer": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/refunded-booking-cancellation-logic.ts",
-    "test:stripe:refunded-credit-safety": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/refunded-payment-credit-safety-logic.ts",
+    "test:stripe:refunded-credit-safety": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/refunded-payment-credit-safety-logic.ts",
     "test:stripe:credit-confirmation-race": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/credit-purchase-confirmation-race-logic.ts",
     "test:vault:subscription-safety": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-subscription-payment-safety-logic.ts",
     "test:vault:access-security": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-access-security-logic.ts",

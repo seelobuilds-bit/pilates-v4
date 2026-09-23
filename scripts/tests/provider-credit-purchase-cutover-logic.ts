@@ -191,7 +191,7 @@ assert.doesNotMatch(
 )
 assert.match(
   createRoute,
-  /providerRouteCandidates\.length > 0 &&[\s\S]*!providerRouteMatchesCurrency &&[\s\S]*!emergencyBackupRequested[\s\S]*PAYMENT_ROUTE_CURRENCY_MISMATCH/,
+  /providerRouteCandidates\.length > 0 &&[\s\S]*!configuredRouteMatchesCurrency &&[\s\S]*!emergencyBackupRequested[\s\S]*PAYMENT_ROUTE_CURRENCY_MISMATCH/,
   "configured provider routing must fail closed when no route matches the product currency"
 )
 assert.match(

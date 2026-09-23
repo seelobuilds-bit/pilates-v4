@@ -148,6 +148,15 @@ jobs:
       - name: Lapsed membership closure regression
         run: pnpm test:membership:lapse-closure
 
+      - name: Credit purchase cutover regression
+        run: pnpm test:payments:credit-checkout
+
+      - name: Gift claim password recovery regression
+        run: pnpm test:gifts:forgot-password
+
+      - name: Refunded payment credit safety regression
+        run: pnpm test:stripe:refunded-credit-safety
+
       - name: Waitlist notification regression
         run: pnpm test:waitlist:notifications
 
