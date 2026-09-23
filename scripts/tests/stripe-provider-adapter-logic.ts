@@ -277,6 +277,50 @@ async function main() {
     "Stripe's actionable decline_code must win over its generic card_declined code"
   )
 
+  // A staff, phone or store charge of a saved card has no recurring agreement.
+  // chargeSavedPaymentMethod stamps its own off-session marker, so a decline
+  // still reads as failed instead of "customer action needed".
+  let staffCreate: { metadata?: Record<string, string> } | null = null
+  const staffDeclinedIntent = {
+    ...declinedIntent,
+    id: "pi_staff_declined",
+    metadata: { source: "provider_dashboard_manual_charge", paymentOperationId: "operation_2", currentOffSessionCharge: "true" },
+  } as unknown as Stripe.PaymentIntent
+  const staffAdapter = new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    paymentIntents: {
+      ...fakeStripe.paymentIntents,
+      create: async (value: { metadata?: Record<string, string> }) => {
+        staffCreate = value
+        throw { payment_intent: { id: "pi_staff_declined" } }
+      },
+      retrieve: async () => staffDeclinedIntent,
+    },
+  } as unknown as Stripe))
+  const staffDeclined = await staffAdapter.chargeSavedPaymentMethod(context, {
+    ...baseRequest,
+    customerId: "cus_test",
+    paymentMethodId: "pm_test",
+    mandateId: "mandate_current_1",
+    metadata: { source: "provider_dashboard_manual_charge", paymentOperationId: "operation_2" },
+  })
+  assert.equal(
+    (staffCreate as { metadata?: Record<string, string> } | null)?.metadata?.currentOffSessionCharge,
+    "true",
+    "every off-session charge carries the marker"
+  )
+  assert.equal(staffDeclined.status, "FAILED", "a declined staff charge is a failure, not a customer action")
+
+  // A customer at checkout whose card was declined can still try another card.
+  const checkoutDeclined = await new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    paymentIntents: {
+      ...fakeStripe.paymentIntents,
+      retrieve: async () => ({ ...declinedIntent, id: "pi_checkout_declined", metadata: { localPaymentId: "payment_9" } }),
+    },
+  } as unknown as Stripe)).retrievePayment(context, "pi_checkout_declined")
+  assert.equal(checkoutDeclined.status, "REQUIRES_ACTION")
+
   const refund = await adapter.createRefund(context, {
     localPaymentId: "payment_1",
     providerPaymentId: "pi_test",

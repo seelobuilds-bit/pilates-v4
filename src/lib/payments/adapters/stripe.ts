@@ -119,6 +119,9 @@ function assertDirectStudioAccount(context: ProviderExecutionContext) {
   }
 }
 
+// Stamped on every PaymentIntent created by chargeSavedPaymentMethod.
+export const OFF_SESSION_CHARGE_METADATA_KEY = "currentOffSessionCharge"
+
 function mapStripePaymentStatus(intent: Stripe.PaymentIntent) {
   switch (intent.status) {
     case "succeeded":
@@ -126,16 +129,18 @@ function mapStripePaymentStatus(intent: Stripe.PaymentIntent) {
     case "processing":
       return "PROCESSING" as const
     case "requires_payment_method":
-      // Stripe has no separate terminal `failed` PaymentIntent status. A
-      // Current-scheduled off-session attempt returns to
-      // `requires_payment_method` with `last_payment_error` after a definitive
-      // decline. Preserve the local recurring marker so an ordinary
-      // customer-facing intent remains action-required while this exact
-      // automated attempt enters the controlled dunning decision.
+      // Stripe has no separate terminal `failed` PaymentIntent status. An
+      // off-session charge of a saved card returns to `requires_payment_method`
+      // with `last_payment_error` after a definitive decline, and no customer
+      // is there to act on it. Recognise those by the recurring agreement id or
+      // by the marker chargeSavedPaymentMethod stamps on every off-session
+      // intent, so an ordinary customer-facing intent stays action-required
+      // while a declined renewal, staff charge or store charge reads as failed.
       if (
         intent.last_payment_error &&
-        typeof intent.metadata?.providerBillingAgreementId === "string" &&
-        intent.metadata.providerBillingAgreementId
+        ((typeof intent.metadata?.providerBillingAgreementId === "string" &&
+          intent.metadata.providerBillingAgreementId) ||
+          intent.metadata?.[OFF_SESSION_CHARGE_METADATA_KEY] === "true")
       ) {
         return "FAILED" as const
       }
@@ -628,7 +633,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
           confirm: true,
           off_session: true,
           description: request.description,
-          metadata: request.metadata,
+          metadata: { ...request.metadata, [OFF_SESSION_CHARGE_METADATA_KEY]: "true" },
         },
         { idempotencyKey: request.idempotencyKey }
       )
