@@ -36,6 +36,15 @@ async function main() {
   await purchase("lapsed", "MEMBERSHIP", ago(40), ago(13), "payment_method_required")
   const pack = await purchase("pack", "PACK", null, null, "manual_review")
   await purchase("unverifiable", "MEMBERSHIP", ago(5), ahead(23), "payment_method_required")
+  // Studio decisions for members whose month already ended.
+  await purchase("approved", "MEMBERSHIP", ago(40), ago(13), "payment_method_required")
+  await purchase("declined", "MEMBERSHIP", ago(40), ago(13), "payment_method_required")
+  const decide = async (name: string, studioDecision: string) => {
+    const plan = await db.clientBookingPlan.findUnique({ where: { id: id(name) }, select: { metadata: true } })
+    await db.clientBookingPlan.update({ where: { id: id(name) }, data: { metadata: { ...(plan?.metadata as object), renewalSetupRepair: { studioDecision, decidedAt: now.toISOString() } } } })
+  }
+  await decide("approved", "RESTART_NOW")
+  await decide("declined", "DO_NOT_RESTART")
 
   // Stand-in for the provider check: a wallet such as Link verifies; the
   // "unverifiable" purchase's method (a bank debit) does not.
@@ -91,6 +100,15 @@ async function main() {
   assert.equal(failedPlan?.status, "payment_method_required")
   assert.equal((failedPlan?.metadata as { renewalSetupRepair?: { attempts?: number } }).renewalSetupRepair?.attempts, 1)
 
+  // "Restart now" is honoured without any code switch, and keeps the decision on record.
+  const approved = await repairRenewalSetupFromOriginalPurchase(id("approved"), { now, verify })
+  assert.deepEqual(approved, { planId: id("approved"), outcome: "activated", nextChargeAt: now.toISOString() })
+  const approvedPlan = await db.clientBookingPlan.findUnique({ where: { id: id("approved") } })
+  assert.equal((approvedPlan?.metadata as { renewalSetupRepair?: { studioDecision?: string } }).renewalSetupRepair?.studioDecision, "RESTART_NOW")
+  // "Do not restart" is never repaired.
+  const declined = await repairRenewalSetupFromOriginalPurchase(id("declined"), { now, verify, restartLapsedMemberships: true })
+  assert.deepEqual(declined, { planId: id("declined"), outcome: "not_eligible", reason: "STUDIO_DECIDED_NOT_TO_RESTART" })
+
   // Running a repair again changes nothing.
   const again = await repairRenewalSetupFromOriginalPurchase(id("running"), { now, verify })
   assert.equal(again.outcome, "not_eligible")
@@ -98,7 +116,7 @@ async function main() {
   // The worker entry point finds nothing left to do for this studio right now:
   // the lapsed one waits, the unverifiable one is inside its six-hour pause.
   const sweep = await processPendingRenewalSetupRepairs(5, { now })
-  assert.ok(!sweep.results.some((r) => [id("running"), id("pack"), id("lapsed"), id("unverifiable")].includes(r.planId)))
+  assert.ok(!sweep.results.some((r) => [id("running"), id("pack"), id("lapsed"), id("unverifiable"), id("approved"), id("declined")].includes(r.planId)))
 
   console.log("renewal set-up repair e2e: ok")
 }
