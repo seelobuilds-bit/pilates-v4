@@ -96,7 +96,9 @@ const DASHBOARD_RANGE_LABELS: Record<string, string> = {
   "365": "Last 365 days",
 }
 const DASHBOARD_STATE_CACHE_PREFIX = "current-studio-dashboard-state-cache"
-const DASHBOARD_STATE_CACHE_MAX_AGE_MS = 6 * 60 * 60_000
+// Only an instant preview while the live figures load; never show one that
+// could be hours out of date.
+const DASHBOARD_STATE_CACHE_MAX_AGE_MS = 5 * 60_000
 
 type CachedDashboardState = {
   data: DashboardData
