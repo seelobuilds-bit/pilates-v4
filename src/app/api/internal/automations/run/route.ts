@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { processDueAutomationJobs } from "@/lib/automation-jobs"
 import { hasAutomationWorkerAccess } from "@/lib/automation-worker-auth"
+import { closeLapsedMembershipPlans } from "@/lib/membership-lapse-closure"
 import {
   internalRebillingSafetyConfig,
   processDueClientMembershipRebilling,
@@ -179,6 +180,15 @@ export async function POST(request: NextRequest) {
                 .PROVIDER_NEUTRAL_VAULT,
           }),
         ])
+        // After the renewal lanes have had their turn, close memberships whose
+        // access has ended and that nothing can charge any more. Local only.
+        const lapsedMembershipClosure = await closeLapsedMembershipPlans(
+          workerLimit,
+          { now: ranAt }
+        ).catch((error) => {
+          console.error("Lapsed membership closure failed:", error)
+          return null
+        })
 
         return {
           membershipRebilling,
@@ -187,6 +197,7 @@ export async function POST(request: NextRequest) {
           providerNeutralVaultRebilling,
           providerSetupAuthorityRecovery,
           providerSetupAuthorityRecoveryBacklog,
+          lapsedMembershipClosure,
         }
       }),
     ])
@@ -207,6 +218,9 @@ export async function POST(request: NextRequest) {
       : null
     const providerSetupAuthorityRecoveryBacklog = recurringBillingRun.acquired
       ? recurringBillingRun.value.providerSetupAuthorityRecoveryBacklog
+      : null
+    const lapsedMembershipClosure = recurringBillingRun.acquired
+      ? recurringBillingRun.value.lapsedMembershipClosure
       : null
     const providerCallsStarted =
       (membershipRebilling?.providerCallsStarted || 0) +
@@ -238,6 +252,7 @@ export async function POST(request: NextRequest) {
       providerNeutralVaultRebilling,
       providerSetupAuthorityRecovery,
       providerSetupAuthorityRecoveryBacklog,
+      lapsedMembershipClosure,
       ...result,
     })
   } catch (error) {

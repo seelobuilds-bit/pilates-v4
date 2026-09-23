@@ -168,6 +168,8 @@
     "test:mobile:provider-checkout": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-provider-checkout-cutover-logic.ts",
     "test:mobile:attendance": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-attendance-logic.ts",
     "test:schedule:timezone": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/schedule-timezone-logic.ts",
+    "test:membership:lapse-closure:postgres": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/membership-lapse-closure-postgres-e2e.ts",
+    "test:membership:lapse-closure": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/membership-lapse-closure-logic.ts",
     "test:membership:next-period-settings": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/next-period-membership-credits-logic.ts",
     "test:clients:activity-stream": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-activity-stream-logic.ts",
     "test:schedule:copy-and-week-memory": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/schedule-copy-and-week-memory-logic.ts",

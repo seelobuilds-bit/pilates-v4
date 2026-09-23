@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { bookingPlanStatusLabel } from "@/lib/booking-plan-status-display"
 import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { membershipArrangementHistoricAmountForAction } from "@/lib/payments/membership-arrangement-checkout-access"
 import {
@@ -344,7 +345,7 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">No existing membership</SelectItem>
-                {data.plans.map((plan) => <SelectItem key={plan.id} value={plan.id}>{plan.title} — {plan.locationName || "All locations"} — {plan.status}</SelectItem>)}
+                {data.plans.map((plan) => <SelectItem key={plan.id} value={plan.id}>{plan.title} — {plan.locationName || "All locations"} — {bookingPlanStatusLabel(plan.status)}</SelectItem>)}
               </SelectContent>
             </Select>
             {action !== "COLLECT_HISTORIC_ONLY" && locationPlansThatMayBeLive.length > 1 ? <p className="flex items-start gap-2 text-xs text-red-700"><AlertTriangle className="h-4 w-4 shrink-0" />More than one membership may still be live for this location. Review those plans before sending a new payment link.</p> : null}
