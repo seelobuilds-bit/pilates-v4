@@ -111,6 +111,48 @@ export function membershipPlanMatchesArrangementOffer(
   )
 }
 
+/**
+ * The one rule used when a link is created, before its checkout takes payment,
+ * and when the paid link creates the membership: another possibly-live plan for
+ * the same offer, other than the one being replaced, blocks it.
+ */
+export async function findCompetingMembershipPlanForOffer(
+  client: Pick<Prisma.TransactionClient, "clientBookingPlan">,
+  input: {
+    studioId: string
+    clientId: string
+    replacingPlanId: string | null
+    offer: Parameters<typeof membershipPlanMatchesArrangementOffer>[1]
+  }
+) {
+  const potentiallyLivePlans = await client.clientBookingPlan.findMany({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      kind: "MEMBERSHIP",
+      status: { in: [...POTENTIALLY_LIVE_MEMBERSHIP_PLAN_STATUSES] },
+      id: input.replacingPlanId ? { not: input.replacingPlanId } : undefined,
+      OR: [{ locationId: input.offer.locationId }, { locationId: null }],
+    },
+    select: {
+      id: true,
+      title: true,
+      locationId: true,
+      metadata: true,
+      pricePerCycle: true,
+      currency: true,
+      creditsPerInterval: true,
+      billingInterval: true,
+      billingIntervalCount: true,
+    },
+  })
+  return (
+    potentiallyLivePlans.find((candidate) =>
+      membershipPlanMatchesArrangementOffer(candidate, input.offer)
+    ) || null
+  )
+}
+
 export type MembershipArrangementSettlementPlan = Readonly<{
   version: typeof ARRANGEMENT_VERSION
   kind: "membership_arrangement"
@@ -588,37 +630,15 @@ export async function createMembershipArrangement(input: {
       "The membership being replaced belongs to a different location. Choose the matching location membership."
     )
   }
-  const potentiallyLivePlans =
+  const duplicateOfferPlan =
     action === "COLLECT_HISTORIC_ONLY"
-      ? []
-      : await db.clientBookingPlan.findMany({
-          where: {
-            studioId: input.studioId,
-            clientId: input.clientId,
-            kind: "MEMBERSHIP",
-            status: { in: [...POTENTIALLY_LIVE_MEMBERSHIP_PLAN_STATUSES] },
-            OR: [
-              { locationId: selected.locationId },
-              { locationId: null },
-            ],
-          },
-          select: {
-            id: true,
-            title: true,
-            locationId: true,
-            metadata: true,
-            pricePerCycle: true,
-            currency: true,
-            creditsPerInterval: true,
-            billingInterval: true,
-            billingIntervalCount: true,
-          },
+      ? null
+      : await findCompetingMembershipPlanForOffer(db, {
+          studioId: input.studioId,
+          clientId: input.clientId,
+          replacingPlanId: existingPlan?.id || null,
+          offer: selected,
         })
-  const duplicateOfferPlan = potentiallyLivePlans.find(
-    (candidate) =>
-      candidate.id !== existingPlan?.id &&
-      membershipPlanMatchesArrangementOffer(candidate, selected)
-  )
   if (duplicateOfferPlan) {
     throw new Error(
       `Select the existing ${duplicateOfferPlan.title || "membership"} being replaced before creating another link for the same membership.`

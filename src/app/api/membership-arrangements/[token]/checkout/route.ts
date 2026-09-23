@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import {
+  findCompetingMembershipPlanForOffer,
   hashMembershipArrangementSettlementPlan,
   loadMembershipArrangementByToken,
   settlementPlanFromArrangement,
@@ -113,6 +114,37 @@ export async function POST(
           {
             error:
               "The existing membership changed after this link was prepared. No payment was started; ask the studio for a fresh link.",
+          },
+          { status: 409 }
+        )
+      }
+    }
+    // The paid link can only create the membership if no other live copy of
+    // it exists, so check that before taking the customer's money, not after.
+    if (checkoutAccess === "START" && plan.action !== "COLLECT_HISTORIC_ONLY") {
+      const competingPlan = await findCompetingMembershipPlanForOffer(db, {
+        studioId: plan.studioId,
+        clientId: plan.clientId,
+        replacingPlanId: plan.existingPlanId,
+        offer: {
+          offerId: plan.offerId,
+          locationId: plan.locationId,
+          currency: plan.currency,
+          amountMinor: plan.membershipAmountMinor,
+          creditsPerInterval: plan.creditsPerInterval,
+          billingInterval: plan.billingInterval,
+          billingIntervalCount: plan.billingIntervalCount,
+        },
+      })
+      if (competingPlan) {
+        await db.membershipArrangement.updateMany({
+          where: { id: arrangement.id, status: { in: ["READY", "OPENED"] } },
+          data: { status: "CANCELLED", cancelledAt: new Date() },
+        })
+        return NextResponse.json(
+          {
+            error:
+              "This membership is already on your account. No payment was started; ask the studio for a fresh link.",
           },
           { status: 409 }
         )
