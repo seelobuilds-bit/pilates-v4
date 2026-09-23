@@ -61,6 +61,25 @@ async function main() {
   await mk(id("p_ending_live_agr"), { status: "ending", autoRenew: false, currentIntervalEnd: ago(3), nextChargeAt: ago(3) })
   await agreement(id("p_ending_live_agr"), "ACTIVE")
 
+  // Renewals that failed on today's billing, schedule still switched on.
+  const attempt = (planId: string, retryDecision: string, errorCode: string | null, periodStart: Date) =>
+    db.membershipBillingAttempt.create({
+      data: { studioId: studio.id, clientId: client.id, clientBookingPlanId: planId, billingPeriodStart: periodStart, attemptNumber: 3, scheduledFor: periodStart, status: "FAILED", retryDecision, errorCode } as never,
+    })
+  await mk(id("p_failed_card"), { status: "paused", autoRenew: true, currentIntervalEnd: ago(20), stripeProcessor: "PROVIDER_NEUTRAL" })
+  const failedCardAgr = await agreement(id("p_failed_card"), "ACTIVE")
+  await attempt(id("p_failed_card"), "SUBSCRIPTION_PAUSED", "insufficient_funds", ago(20))
+  await mk(id("p_failed_recent"), { status: "paused", autoRenew: true, currentIntervalEnd: ago(6), stripeProcessor: "PROVIDER_NEUTRAL" })
+  await agreement(id("p_failed_recent"), "ACTIVE")
+  await attempt(id("p_failed_recent"), "SUBSCRIPTION_PAUSED", "insufficient_funds", ago(6))
+  await mk(id("p_failed_studio"), { status: "manual_review", autoRenew: true, currentIntervalEnd: ago(20), stripeProcessor: "PROVIDER_NEUTRAL" })
+  await agreement(id("p_failed_studio"), "ACTIVE")
+  await attempt(id("p_failed_studio"), "MANUAL_REVIEW_REQUIRED", "provider_request_rejected", ago(20))
+  await mk(id("p_renewing"), { status: "active", autoRenew: true, currentIntervalEnd: ahead(9), nextChargeAt: ahead(9), stripeProcessor: "PROVIDER_NEUTRAL" })
+  await agreement(id("p_renewing"), "ACTIVE")
+  await mk(id("p_provider_managed"), { status: "paused", autoRenew: true, currentIntervalEnd: ago(40) })
+  await db.providerBillingAgreement.create({ data: { studioId: studio.id, clientBookingPlanId: id("p_provider_managed"), providerAccountId: account.id, providerCustomerId: customer.id, version: 1, billingMode: "PROVIDER_MANAGED", status: "ACTIVE" } as never })
+
   // Payment links replacing a stuck plan: an unused unexpired one and one whose
   // payment is being confirmed protect the plan; an expired one does not.
   const location = await db.location.create({ data: { studioId: studio.id, name: "Donegal Town", address: "x", city: "x", state: "x", zipCode: "x" } })
@@ -102,13 +121,13 @@ async function main() {
   console.log("run 1", JSON.stringify(run1))
   const after = await snapshot()
 
-  const closed = ["p_ending_over", "p_review_old_a", "p_review_old_b", "p_active_zombie", "p_card_paused_agr", "p_review_link_expired"].map(id)
+  const closed = ["p_ending_over", "p_review_old_a", "p_review_old_b", "p_active_zombie", "p_card_paused_agr", "p_review_link_expired", "p_failed_card"].map(id)
   for (const id of closed) {
     assert.equal(after[id].status, "expired", id)
     assert.equal(after[id].autoRenew, false, id)
     assert.equal(after[id].nextChargeAt, null, id)
   }
-  const untouched = ["p_ending_current", "p_review_recent", "p_card_attempt", "p_active_stripe", "p_active_ok", "p_billing", "p_paused_holiday", "p_no_dates", "p_pack_review", "p_ending_live_agr", "p_review_link_ready", "p_review_link_processing"].map(id)
+  const untouched = ["p_ending_current", "p_review_recent", "p_card_attempt", "p_active_stripe", "p_active_ok", "p_billing", "p_paused_holiday", "p_no_dates", "p_pack_review", "p_ending_live_agr", "p_review_link_ready", "p_review_link_processing", "p_failed_recent", "p_failed_studio", "p_renewing", "p_provider_managed"].map(id)
   for (const id of untouched) assert.deepEqual(after[id], before[id], id)
   // Counts cover the whole database; only this run's rows are asserted on.
   assert.ok(run1.closed >= closed.length)
@@ -117,9 +136,16 @@ async function main() {
   // A plan with a retry still scheduled is never even picked up; a member's
   // own holiday pause is picked up but left alone.
   assert.deepEqual(
-    run1.blocked.map((b) => b.planId).filter((planId) => planId.endsWith(runTag)),
-    [id("p_paused_holiday")]
+    run1.blocked.map((b) => b.planId).filter((planId) => planId.endsWith(runTag)).sort(),
+    [id("p_failed_studio"), id("p_paused_holiday")].sort()
   )
+  assert.deepEqual(
+    run1.blocked.find((b) => b.planId === id("p_failed_studio"))?.blockers,
+    ["STUDIO_SIDE_PAYMENT_PROBLEM"],
+    "a studio account problem waits for the studio"
+  )
+  const failedCardAgreement = await db.providerBillingAgreement.findUnique({ where: { id: failedCardAgr.id } })
+  assert.equal(failedCardAgreement?.status, "CANCELED", "a failed renewal's schedule is switched off with it")
   assert.equal(run1.failed.length, 0)
 
   const closedLegacy = await db.clientBookingPlan.findUnique({ where: { id: id("p_review_old_a") }, select: { metadata: true } })
