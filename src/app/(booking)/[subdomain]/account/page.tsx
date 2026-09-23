@@ -3943,7 +3943,7 @@ export default function AccountPage() {
                           <p className="mt-1">
                             {plan.status === "manual_review"
                               ? plan.stripeProcessor === "PROVIDER_NEUTRAL"
-                                ? "Add your card again to switch automatic renewal back on."
+                                ? "Add a payment method to switch automatic renewal back on."
                                 : "The studio will be in touch about renewing this plan."
                               : "Enter a replacement payment method to restore automatic billing."}
                           </p>
