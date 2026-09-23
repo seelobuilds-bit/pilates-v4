@@ -206,6 +206,40 @@ async function main() {
     (call) => call.method === "paymentIntents.create"
   )?.value as { setup_future_usage?: string }
   assert.equal(customerSavedIntent.setup_future_usage, "on_session")
+  assert.equal(
+    (customerSavedIntent as { payment_method_types?: string[] }).payment_method_types,
+    undefined,
+    "a card the customer keeps for themselves does not restrict payment methods"
+  )
+  const plainIntent = calls.find((call) => call.method === "paymentIntents.create")?.value as { payment_method_types?: string[] }
+  assert.equal(plainIntent.payment_method_types, undefined, "one-off payments keep every payment method")
+
+  // A renewing purchase must be paid by card: that is the only method the
+  // renewal check can verify (Link or Revolut Pay left memberships unrenewable).
+  await adapter.createCheckoutSession(context, {
+    ...baseRequest,
+    customerId: "cus_test",
+    savePaymentMethod: true,
+    savePaymentMethodFor: "MERCHANT",
+    presentationPreference: "EMBEDDED_WEB",
+  })
+  const renewingIntent = calls.findLast((call) => call.method === "paymentIntents.create")?.value as {
+    payment_method_types?: string[]
+    setup_future_usage?: string
+  }
+  assert.deepEqual(renewingIntent.payment_method_types, ["card"])
+  assert.equal(renewingIntent.setup_future_usage, "off_session")
+  await adapter.createCheckoutSession(context, {
+    ...baseRequest,
+    customerId: "cus_test",
+    savePaymentMethod: true,
+    savePaymentMethodFor: "MERCHANT",
+    presentationPreference: "HOSTED_REDIRECT",
+  })
+  const renewingSession = calls.findLast((call) => call.method === "checkout.sessions.create")?.value as {
+    payment_method_types?: string[]
+  }
+  assert.deepEqual(renewingSession.payment_method_types, ["card"])
   const customerSession = calls.findLast(
     (call) => call.method === "customerSessions.create"
   )?.value as {

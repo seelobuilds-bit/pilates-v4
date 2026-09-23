@@ -431,6 +431,13 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
     const currency = normalizePaymentCurrency(request.currency)
     const preference = request.presentationPreference || "AUTO"
     const useHosted = preference === "HOSTED_REDIRECT" || preference === "AUTO"
+    // Renewals are charged to a saved card, and only a card can be verified as
+    // the renewal method (listPaymentMethods lists cards). Offering wallets
+    // such as Link or Revolut Pay here let the first payment succeed with a
+    // method no renewal could use. Apple Pay and Google Pay are cards and stay.
+    const savesForRenewals =
+      request.savePaymentMethod === true && request.savePaymentMethodFor !== "CUSTOMER"
+    const paymentMethodTypes = savesForRenewals ? { payment_method_types: ["card" as const] } : {}
 
     if (useHosted) {
       const session = await client.checkout.sessions.create(
@@ -451,6 +458,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
             },
           ],
           metadata: request.metadata,
+          ...paymentMethodTypes,
           payment_intent_data: {
             metadata: request.metadata,
             capture_method: request.captureMode === "MANUAL" ? "manual" : "automatic_async",
@@ -484,6 +492,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
         payment_method: request.paymentMethodId || undefined,
         description: request.description,
         metadata: request.metadata,
+        ...paymentMethodTypes,
         capture_method: request.captureMode === "MANUAL" ? "manual" : "automatic_async",
         setup_future_usage: request.savePaymentMethod
           ? request.savePaymentMethodFor === "CUSTOMER"

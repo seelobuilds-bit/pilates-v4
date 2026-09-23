@@ -24,9 +24,12 @@ const resetRoute = fs.readFileSync("src/app/api/booking/[subdomain]/reset-passwo
 assert.match(claimPage, /Forgot password\?/)
 assert.match(claimPage, /returnTo: giftReturnTo/)
 assert.match(forgotPage, /JSON\.stringify\(\{ email, returnTo \}\)/)
-assert.match(forgotRoute, /resetParams\.set\("returnTo", returnTo\)/)
+assert.match(forgotRoute, /path: "\/reset-password"[\s\S]*searchParams: \{[\s\S]*token: resetToken,[\s\S]*returnTo,/)
 assert.match(resetPage, /storeClientToken\(subdomain, data\.token\)/)
-assert.match(resetRoute, /mode === "setup" \|\| returnTo/)
+// Every successful reset now signs the member in (27783381), so a gift claim
+// resumes straight away instead of only for setup links.
+assert.match(resetRoute, /const sessionToken = isJWTConfigured\(\)[\s\S]{0,120}createClientToken\(/)
+assert.match(resetRoute, /if \(sessionToken\) \{[\s\S]*client_token_/)
 assert.match(resetRoute, /redirectTo: returnTo \|\|/)
 
 console.log("Gift claim forgot-password flow logic passed")
