@@ -119,6 +119,49 @@ function normalizeProviderValue(value: string | null | undefined) {
   return normalized || null
 }
 
+// Failures about the studio's own payment account, not the member's card. When
+// one of these happens every member fails at once, so it is the studio's
+// problem to fix and must never be treated as a member who stopped paying.
+const STUDIO_ACCOUNT_FAILURE_CODES = new Set([
+  "provider_request_rejected",
+  "authentication_failure",
+  "not_authorized",
+  "unauthorized",
+  "forbidden",
+  "invalid_request",
+  "unprocessable_entity",
+  "card_processing_not_enabled",
+  "merchant_profile_restricted",
+  "invalid_location",
+])
+
+/**
+ * True when a renewal stopped for good because of the member's card (declined
+ * after the retries, expired, needs a bank check, lost or stolen), so the
+ * membership can end if they never fix it. False for studio account problems,
+ * missing decline codes and anything still in progress.
+ */
+export function membershipRenewalFailureIsMemberSide(attempt: {
+  status: string
+  retryDecision: string | null
+  errorCode: string | null
+} | null) {
+  if (!attempt || !["FAILED", "SKIPPED"].includes(attempt.status)) return false
+  if (
+    attempt.retryDecision === "SUBSCRIPTION_PAUSED" ||
+    attempt.retryDecision === "PAYMENT_METHOD_REQUIRED" ||
+    attempt.retryDecision === "AUTHENTICATION_REQUIRED"
+  ) {
+    return true
+  }
+  const code = normalizeProviderValue(attempt.errorCode)
+  return (
+    attempt.retryDecision === "MANUAL_REVIEW_REQUIRED" &&
+    code !== null &&
+    !STUDIO_ACCOUNT_FAILURE_CODES.has(code)
+  )
+}
+
 export type MembershipFailureClassification = {
   bucket: MembershipFailureBucket
   declineCode: string | null

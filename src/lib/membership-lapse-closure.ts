@@ -1,18 +1,21 @@
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { membershipRenewalFailureIsMemberSide } from "@/lib/membership-dunning"
 
 // A membership that has run out stays in its last status unless something
 // closes it: a cancelled one stays "ending", and one whose renewal could not be
-// charged stays "manual_review", "payment_method_required" and so on. Left
-// alone they block the member from buying the same membership again, keep the
-// member booking window open, and hide current plans on the client page. This
-// closes them as "expired" once their access has ended and nothing can charge
-// them any more. It never calls a payment provider.
+// charged stays "paused", "payment_method_required" and so on. Left alone they
+// block the member from buying the same membership again, keep the member
+// booking window open, and leave the studio with something to chase. This
+// closes them as "expired" once their access has ended: a cancelled one at the
+// end of its paid time, and one the member never paid for 14 days after its
+// renewal date, when the reason was the member's card. Its billing is switched
+// off at the same time. It never calls a payment provider.
 
 export const MEMBERSHIP_LAPSE_GRACE_DAYS = 14
 
-// Renewal states a member or the studio can still fix (new card, 3-D Secure,
-// studio review). They get the grace period before being closed.
+// Renewal states the member can still fix (new card, 3-D Secure). They get the
+// grace period before being closed.
 export const MEMBERSHIP_LAPSE_STUCK_STATUSES = [
   "manual_review",
   "payment_method_required",
@@ -22,7 +25,12 @@ export const MEMBERSHIP_LAPSE_STUCK_STATUSES = [
   "past_due",
 ] as const
 
-const LIVE_AGREEMENT_STATUSES = ["PENDING", "ACTIVE", "BROKEN"] as const
+// Card set-ups the member was asked to finish and never did.
+const MEMBER_SETUP_AGREEMENT_SOURCES = new Set([
+  "provider_initial_recurring_setup_pending",
+  "legacy_membership_reauthorization_pending",
+])
+const MEMBER_CARD_STATUSES = new Set(["payment_method_required", "authentication_required"])
 const OPEN_BILLING_ATTEMPT_STATUSES = ["SCHEDULED", "PROCESSING"] as const
 const UNSETTLED_OPERATION_STATUSES = [
   "RESERVED",
@@ -37,6 +45,7 @@ export type MembershipLapseRule = "ENDED" | "RENEWAL_LAPSED" | "OVERDUE_WITHOUT_
 export type MembershipLapseBlocker =
   | "OPEN_PAYMENT_LINK"
   | "LIVE_BILLING_AGREEMENT"
+  | "STUDIO_SIDE_PAYMENT_PROBLEM"
   | "STRIPE_SUBSCRIPTION"
   | "OPEN_BILLING_ATTEMPT"
   | "UNSETTLED_PAYMENT_OPERATION"
@@ -86,9 +95,22 @@ export function membershipLapseRule(
   return null
 }
 
+export type MembershipLapseAgreement = {
+  status: string
+  billingMode: string
+  source: string | null
+}
+
 export function membershipLapseBlockers(input: {
+  rule: MembershipLapseRule
+  planStatus: string
   openPaymentLinks: number
-  agreementStatuses: string[]
+  agreements: MembershipLapseAgreement[]
+  latestBillingAttempt: {
+    status: string
+    retryDecision: string | null
+    errorCode: string | null
+  } | null
   stripeSubscriptionId: string | null
   openBillingAttempts: number
   unsettledPaymentOperations: number
@@ -100,8 +122,40 @@ export function membershipLapseBlockers(input: {
   // A payment link replacing this plan checks it has not changed since the link
   // was made, so closing it would send that payment to manual review.
   if (input.openPaymentLinks > 0) blockers.push("OPEN_PAYMENT_LINK")
-  if (input.agreementStatuses.some((status) => (LIVE_AGREEMENT_STATUSES as readonly string[]).includes(status))) {
+  // Billing Current does not schedule itself (a payment-company subscription,
+  // or one being set up or repaired) is never switched off from here. A
+  // Current-scheduled agreement can be, but only for a renewal that failed.
+  const liveElsewhere = input.agreements.some(
+    (agreement) =>
+      agreement.status === "PENDING" ||
+      agreement.status === "BROKEN" ||
+      (agreement.status === "ACTIVE" && agreement.billingMode !== "CURRENT_SCHEDULED")
+  )
+  const activeSchedule = input.agreements.some(
+    (agreement) => agreement.status === "ACTIVE" && agreement.billingMode === "CURRENT_SCHEDULED"
+  )
+  if (liveElsewhere || (activeSchedule && input.rule !== "RENEWAL_LAPSED")) {
     blockers.push("LIVE_BILLING_AGREEMENT")
+  }
+  // On today's billing, a failed renewal only closes when the member's card
+  // was the reason. A studio account problem fails everyone at once and must
+  // be fixed, not turned into a wave of ended memberships.
+  const onCurrentBilling = input.agreements.some(
+    (agreement) =>
+      agreement.billingMode === "CURRENT_SCHEDULED" &&
+      (agreement.status === "ACTIVE" || agreement.status === "PAUSED")
+  )
+  if (input.rule === "RENEWAL_LAPSED" && onCurrentBilling) {
+    const memberSide =
+      MEMBER_CARD_STATUSES.has(input.planStatus) ||
+      membershipRenewalFailureIsMemberSide(input.latestBillingAttempt) ||
+      input.agreements.some(
+        (agreement) =>
+          agreement.status === "PAUSED" &&
+          agreement.source !== null &&
+          MEMBER_SETUP_AGREEMENT_SOURCES.has(agreement.source)
+      )
+    if (!memberSide) blockers.push("STUDIO_SIDE_PAYMENT_PROBLEM")
   }
   if (input.stripeSubscriptionId?.trim()) blockers.push("STRIPE_SUBSCRIPTION")
   if (input.openBillingAttempts > 0) blockers.push("OPEN_BILLING_ATTEMPT")
@@ -148,15 +202,31 @@ export function lapsedMembershipCandidateWhere(now: Date): Prisma.ClientBookingP
   return {
     kind: "MEMBERSHIP",
     OR: [{ stripeSubscriptionId: null }, { stripeSubscriptionId: "" }],
-    providerBillingAgreements: { none: { status: { in: [...LIVE_AGREEMENT_STATUSES] } } },
+    providerBillingAgreements: {
+      none: {
+        OR: [
+          { status: { in: ["PENDING", "BROKEN"] } },
+          { status: "ACTIVE", billingMode: { not: "CURRENT_SCHEDULED" } },
+        ],
+      },
+    },
     billingAttempts: { none: { status: { in: [...OPEN_BILLING_ATTEMPT_STATUSES] } } },
     sourceMembershipArrangements: { none: openPaymentLinkWhere(now) },
     AND: [
       {
         OR: [
-          { status: "ending", AND: accessEndedBy(now) },
+          {
+            status: "ending",
+            providerBillingAgreements: { none: { status: "ACTIVE" } },
+            AND: accessEndedBy(now),
+          },
           { status: { in: [...MEMBERSHIP_LAPSE_STUCK_STATUSES] }, AND: accessEndedBy(graceCutoff) },
-          { status: "active", nextChargeAt: { not: null }, AND: accessEndedBy(graceCutoff) },
+          {
+            status: "active",
+            nextChargeAt: { not: null },
+            providerBillingAgreements: { none: { status: "ACTIVE" } },
+            AND: accessEndedBy(graceCutoff),
+          },
         ],
       },
     ],
@@ -187,7 +257,7 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
         currentIntervalEnd: true,
         stripeSubscriptionId: true,
         metadata: true,
-        providerBillingAgreements: { select: { id: true, status: true } },
+        providerBillingAgreements: { select: { id: true, status: true, billingMode: true, metadata: true } },
       },
     })
     if (!plan || plan.kind !== "MEMBERSHIP") return { planId, outcome: "not_lapsed" }
@@ -195,7 +265,7 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
     if (!rule) return { planId, outcome: "not_lapsed" }
 
     const agreementIds = plan.providerBillingAgreements.map((agreement) => agreement.id)
-    const [openPaymentLinks, openBillingAttempts, unsettledPaymentOperations, heldFutureBookings] = await Promise.all([
+    const [openPaymentLinks, openBillingAttempts, unsettledPaymentOperations, heldFutureBookings, latestBillingAttempt] = await Promise.all([
       tx.membershipArrangement.count({
         where: { existingPlanId: plan.id, ...openPaymentLinkWhere(now) },
       }),
@@ -220,10 +290,25 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
           },
         },
       }),
+      tx.membershipBillingAttempt.findFirst({
+        where: { clientBookingPlanId: plan.id },
+        orderBy: [{ billingPeriodStart: "desc" }, { attemptNumber: "desc" }, { createdAt: "desc" }],
+        select: { status: true, retryDecision: true, errorCode: true },
+      }),
     ])
     const blockers = membershipLapseBlockers({
+      rule,
+      planStatus: plan.status,
       openPaymentLinks,
-      agreementStatuses: plan.providerBillingAgreements.map((agreement) => agreement.status),
+      agreements: plan.providerBillingAgreements.map((agreement) => ({
+        status: agreement.status,
+        billingMode: agreement.billingMode,
+        source:
+          isRecord(agreement.metadata) && typeof agreement.metadata.source === "string"
+            ? agreement.metadata.source
+            : null,
+      })),
+      latestBillingAttempt,
       stripeSubscriptionId: plan.stripeSubscriptionId,
       openBillingAttempts,
       unsettledPaymentOperations,
@@ -234,14 +319,22 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
     if (blockers.length) return { planId, outcome: "blocked", rule, blockers }
     if (dryRun) return { planId, outcome: "would_close", rule, previousStatus: plan.status }
 
-    // A paused agreement is waiting for a card that never came. Close it with
-    // the plan so a late card setup cannot restart a membership that ended.
-    const pausedAgreementIds = plan.providerBillingAgreements
-      .filter((agreement) => agreement.status === "PAUSED")
+    // Switch the membership's Current-scheduled billing off with it, so a late
+    // card update cannot restart or charge a membership that has ended.
+    const cancelledAgreementIds = plan.providerBillingAgreements
+      .filter(
+        (agreement) =>
+          agreement.billingMode === "CURRENT_SCHEDULED" &&
+          (agreement.status === "PAUSED" || agreement.status === "ACTIVE")
+      )
       .map((agreement) => agreement.id)
-    if (pausedAgreementIds.length) {
+    if (cancelledAgreementIds.length) {
       await tx.providerBillingAgreement.updateMany({
-        where: { id: { in: pausedAgreementIds }, status: "PAUSED" },
+        where: {
+          id: { in: cancelledAgreementIds },
+          billingMode: "CURRENT_SCHEDULED",
+          status: { in: ["PAUSED", "ACTIVE"] },
+        },
         data: { status: "CANCELED", canceledAt: now, effectiveUntil: now, cancelAtPeriodEnd: false },
       })
     }
@@ -261,7 +354,7 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
             previousAutoRenew: plan.autoRenew,
             previousNextChargeAt: plan.nextChargeAt?.toISOString() || null,
             accessEndedAt: membershipAccessEndsAt(plan)?.toISOString() || null,
-            cancelledAgreementIds: pausedAgreementIds,
+            cancelledAgreementIds,
           },
         } as Prisma.InputJsonObject,
       },

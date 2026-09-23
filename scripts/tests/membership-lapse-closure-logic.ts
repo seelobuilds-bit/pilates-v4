@@ -7,6 +7,7 @@ import {
   membershipLapseBlockers,
   membershipLapseRule,
 } from "../../src/lib/membership-lapse-closure"
+import { membershipRenewalFailureIsMemberSide } from "../../src/lib/membership-dunning"
 import {
   bookingPlanStatusLabel,
   bookingPlanStatusTone,
@@ -65,8 +66,11 @@ function run() {
 
   // Anything that can still charge or settle blocks closing.
   const clear = {
+    rule: "ENDED" as const,
+    planStatus: "ending",
     openPaymentLinks: 0,
-    agreementStatuses: [] as string[],
+    agreements: [] as Array<{ status: string; billingMode: string; source: string | null }>,
+    latestBillingAttempt: null as { status: string; retryDecision: string | null; errorCode: string | null } | null,
     stripeSubscriptionId: null,
     openBillingAttempts: 0,
     unsettledPaymentOperations: 0,
@@ -74,11 +78,17 @@ function run() {
     pauseEndsAt: null,
     now,
   }
+  const scheduled = (status: string, source: string | null = null) => ({ status, billingMode: "CURRENT_SCHEDULED", source })
   assert.deepEqual(membershipLapseBlockers(clear), [])
-  assert.deepEqual(membershipLapseBlockers({ ...clear, agreementStatuses: ["CANCELED", "SUPERSEDED", "PAUSED"] }), [])
-  assert.deepEqual(membershipLapseBlockers({ ...clear, agreementStatuses: ["ACTIVE"] }), ["LIVE_BILLING_AGREEMENT"])
-  assert.deepEqual(membershipLapseBlockers({ ...clear, agreementStatuses: ["PENDING"] }), ["LIVE_BILLING_AGREEMENT"])
-  assert.deepEqual(membershipLapseBlockers({ ...clear, agreementStatuses: ["BROKEN"] }), ["LIVE_BILLING_AGREEMENT"])
+  assert.deepEqual(membershipLapseBlockers({ ...clear, agreements: [scheduled("CANCELED"), scheduled("SUPERSEDED"), scheduled("PAUSED")] }), [])
+  assert.deepEqual(membershipLapseBlockers({ ...clear, agreements: [scheduled("ACTIVE")] }), ["LIVE_BILLING_AGREEMENT"])
+  assert.deepEqual(membershipLapseBlockers({ ...clear, agreements: [scheduled("PENDING")] }), ["LIVE_BILLING_AGREEMENT"])
+  assert.deepEqual(membershipLapseBlockers({ ...clear, agreements: [scheduled("BROKEN")] }), ["LIVE_BILLING_AGREEMENT"])
+  assert.deepEqual(
+    membershipLapseBlockers({ ...clear, agreements: [{ status: "ACTIVE", billingMode: "PROVIDER_MANAGED", source: null }] }),
+    ["LIVE_BILLING_AGREEMENT"],
+    "a payment-company subscription is never switched off from here"
+  )
   assert.deepEqual(membershipLapseBlockers({ ...clear, stripeSubscriptionId: "sub_123" }), ["STRIPE_SUBSCRIPTION"])
   assert.deepEqual(membershipLapseBlockers({ ...clear, stripeSubscriptionId: "  " }), [])
   assert.deepEqual(membershipLapseBlockers({ ...clear, openBillingAttempts: 1 }), ["OPEN_BILLING_ATTEMPT"])
@@ -88,6 +98,48 @@ function run() {
   assert.deepEqual(membershipLapseBlockers({ ...clear, pauseEndsAt: daysAgo(5) }), [])
   // A payment link that is replacing the plan must find it unchanged.
   assert.deepEqual(membershipLapseBlockers({ ...clear, openPaymentLinks: 1 }), ["OPEN_PAYMENT_LINK"])
+
+  // A renewal that failed on today's billing closes when the member's card was
+  // the reason, even though its schedule is still switched on.
+  const failed = (retryDecision: string, errorCode: string | null) => ({ status: "FAILED", retryDecision, errorCode })
+  const lapsed = { ...clear, rule: "RENEWAL_LAPSED" as const, agreements: [scheduled("ACTIVE")] }
+  assert.deepEqual(membershipLapseBlockers({ ...lapsed, planStatus: "paused", latestBillingAttempt: failed("SUBSCRIPTION_PAUSED", "insufficient_funds") }), [])
+  assert.deepEqual(membershipLapseBlockers({ ...lapsed, planStatus: "payment_method_required", latestBillingAttempt: failed("PAYMENT_METHOD_REQUIRED", "expired_card") }), [])
+  assert.deepEqual(membershipLapseBlockers({ ...lapsed, planStatus: "authentication_required", latestBillingAttempt: failed("AUTHENTICATION_REQUIRED", "authentication_required") }), [])
+  assert.deepEqual(membershipLapseBlockers({ ...lapsed, planStatus: "manual_review", latestBillingAttempt: failed("MANUAL_REVIEW_REQUIRED", "stolen_card") }), [])
+  // Studio account problems, missing codes and unexplained reviews wait for the studio.
+  assert.deepEqual(
+    membershipLapseBlockers({ ...lapsed, planStatus: "manual_review", latestBillingAttempt: failed("MANUAL_REVIEW_REQUIRED", "provider_request_rejected") }),
+    ["STUDIO_SIDE_PAYMENT_PROBLEM"]
+  )
+  assert.deepEqual(
+    membershipLapseBlockers({ ...lapsed, planStatus: "manual_review", latestBillingAttempt: failed("MANUAL_REVIEW_REQUIRED", null) }),
+    ["STUDIO_SIDE_PAYMENT_PROBLEM"]
+  )
+  assert.deepEqual(
+    membershipLapseBlockers({ ...lapsed, planStatus: "manual_review", latestBillingAttempt: { status: "SUCCEEDED", retryDecision: "PAID", errorCode: null } }),
+    ["STUDIO_SIDE_PAYMENT_PROBLEM"]
+  )
+  // A card set-up the member never finished closes too.
+  assert.deepEqual(
+    membershipLapseBlockers({ ...clear, rule: "RENEWAL_LAPSED", planStatus: "payment_method_required", agreements: [scheduled("PAUSED", "provider_initial_recurring_setup_pending")] }),
+    []
+  )
+  assert.deepEqual(
+    membershipLapseBlockers({ ...clear, rule: "RENEWAL_LAPSED", planStatus: "manual_review", agreements: [scheduled("PAUSED", "provider_booking_checkout")] }),
+    ["STUDIO_SIDE_PAYMENT_PROBLEM"]
+  )
+  // Old-system leftovers with no billing set-up at all close as before.
+  assert.deepEqual(membershipLapseBlockers({ ...clear, rule: "RENEWAL_LAPSED", planStatus: "manual_review" }), [])
+  // An "ending" or overdue "active" plan with a live schedule is never closed.
+  assert.deepEqual(membershipLapseBlockers({ ...clear, rule: "OVERDUE_WITHOUT_BILLING", planStatus: "active", agreements: [scheduled("ACTIVE")] }), ["LIVE_BILLING_AGREEMENT"])
+
+  // Whose problem a failure is.
+  assert.equal(membershipRenewalFailureIsMemberSide(failed("SUBSCRIPTION_PAUSED", "insufficient_funds")), true)
+  assert.equal(membershipRenewalFailureIsMemberSide(failed("MANUAL_REVIEW_REQUIRED", "LOST_CARD")), true)
+  assert.equal(membershipRenewalFailureIsMemberSide(failed("MANUAL_REVIEW_REQUIRED", "card_processing_not_enabled")), false)
+  assert.equal(membershipRenewalFailureIsMemberSide({ status: "PROCESSING", retryDecision: "MANUAL_REVIEW_REQUIRED", errorCode: "insufficient_funds" }), false)
+  assert.equal(membershipRenewalFailureIsMemberSide(null), false)
 
   // Client page: plans that need action first, then current, ending, finished.
   const sorted = sortBookingPlansForDisplay([
@@ -129,6 +181,19 @@ function run() {
   const finalization = readFileSync(join(root, "src/lib/payments/membership-arrangement-finalization.ts"), "utf8")
   assert.ok(creation.includes("findCompetingMembershipPlanForOffer(db, {"))
   assert.ok(finalization.includes("findCompetingMembershipPlanForOffer(tx, {"))
+
+  // The Stripe adapter only reads a declined off-session charge as a failed
+  // renewal (retries, member email) when it carries providerBillingAgreementId.
+  // Membership renewals sent only "agreementId", so every decline was parked
+  // for studio review instead (Ruth Gillespie 17 Sep, Jade O'Donnell 19 Sep).
+  const renewals = readFileSync(join(root, "src/lib/payments/provider-recurring-billing-service.ts"), "utf8")
+  assert.match(
+    renewals,
+    /type: "membership_rebill",[\s\S]{0,400}providerBillingAgreementId: agreement\.id,/,
+    "membership renewal charges must carry providerBillingAgreementId"
+  )
+  const stripeAdapter = readFileSync(join(root, "src/lib/payments/adapters/stripe.ts"), "utf8")
+  assert.match(stripeAdapter, /intent\.metadata\.providerBillingAgreementId/)
 
   console.log("membership lapse closure logic: ok")
 }
