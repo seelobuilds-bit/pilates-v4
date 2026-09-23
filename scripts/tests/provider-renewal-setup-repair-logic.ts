@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  readRenewalSetupStudioDecision,
   readRenewalSetupRepairState,
   renewalSetupRepairIsDue,
   renewalSetupRepairNextChargeAt,
@@ -42,6 +43,12 @@ function run() {
     renewalSetupRepairNextChargeAt({ kind: "PACK", currentIntervalEnd: null, now, restartLapsedMemberships: false }),
     { ok: true, nextChargeAt: null }
   )
+
+  // The studio's per-member decision lives in plan metadata.
+  assert.equal(readRenewalSetupStudioDecision(null), null)
+  assert.equal(readRenewalSetupStudioDecision({ renewalSetupRepair: { studioDecision: "RESTART_NOW" } }), "RESTART_NOW")
+  assert.equal(readRenewalSetupStudioDecision({ renewalSetupRepair: { studioDecision: "DO_NOT_RESTART" } }), "DO_NOT_RESTART")
+  assert.equal(readRenewalSetupStudioDecision({ renewalSetupRepair: { studioDecision: "maybe" } }), null)
 
   // Retries: at most three, six hours apart.
   assert.deepEqual(readRenewalSetupRepairState(null), { attempts: 0, lastAttemptAt: null, lastError: null })

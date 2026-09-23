@@ -125,6 +125,11 @@ function run() {
     membershipLapseBlockers({ ...clear, rule: "RENEWAL_LAPSED", planStatus: "payment_method_required", agreements: [scheduled("PAUSED", "provider_initial_recurring_setup_pending")] }),
     ["RENEWAL_SETUP_UNFINISHED"]
   )
+  // Once the studio decides not to restart it, it ends normally.
+  assert.deepEqual(
+    membershipLapseBlockers({ ...clear, rule: "RENEWAL_LAPSED", planStatus: "payment_method_required", studioDeclinedRenewalRestart: true, agreements: [scheduled("PAUSED", "provider_initial_recurring_setup_pending")] }),
+    []
+  )
   // Once a renewal has actually been attempted and failed on the member's card, it can close.
   assert.deepEqual(
     membershipLapseBlockers({ ...clear, rule: "RENEWAL_LAPSED", planStatus: "payment_method_required", agreements: [scheduled("PAUSED", "provider_initial_recurring_setup_pending")], latestBillingAttempt: failed("PAYMENT_METHOD_REQUIRED", "expired_card") }),
