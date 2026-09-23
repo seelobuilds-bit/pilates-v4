@@ -1,6 +1,9 @@
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { verifyAndPersistRecurringAuthority } from "./provider-booking-finalization"
+import { readRenewalSetupStudioDecision } from "./renewal-setup-decision"
+
+export { readRenewalSetupStudioDecision } from "./renewal-setup-decision"
 
 // A purchase whose first payment worked but whose renewal set-up was rejected
 // at checkout is left with a paused placeholder agreement (source
@@ -16,8 +19,12 @@ export const RENEWAL_SETUP_REPAIR_MAX_ATTEMPTS = 3
 const RETRY_AFTER_MS = 6 * 60 * 60 * 1000
 
 // A membership whose paid period has already ended can only renew by being
-// charged now. That is a studio decision, so it stays off until it is made.
+// charged now. That is a studio decision, so it stays off until it is made,
+// member by member, in plan metadata renewalSetupRepair.studioDecision:
+// "RESTART_NOW" (switch renewal on and charge now) or "DO_NOT_RESTART" (let
+// the membership end normally).
 export const RESTART_LAPSED_MEMBERSHIPS_ON_REPAIR = false
+
 
 type RepairState = { attempts: number; lastAttemptAt: string | null; lastError: string | null }
 
@@ -69,12 +76,14 @@ async function recordAttempt(planId: string, now: Date, error: string | null) {
     if (!plan) return
     const state = readRenewalSetupRepairState(plan.metadata)
     const metadata = isRecord(plan.metadata) ? { ...plan.metadata } : {}
+    const previous = isRecord(metadata.renewalSetupRepair) ? metadata.renewalSetupRepair : {}
     await tx.clientBookingPlan.update({
       where: { id: planId },
       data: {
         metadata: {
           ...metadata,
           renewalSetupRepair: {
+            ...previous,
             attempts: state.attempts + 1,
             lastAttemptAt: now.toISOString(),
             lastError: error ? error.slice(0, 300) : null,
@@ -101,7 +110,6 @@ export async function repairRenewalSetupFromOriginalPurchase(
   } = {}
 ): Promise<RenewalSetupRepairOutcome> {
   const now = options.now ?? new Date()
-  const restartLapsedMemberships = options.restartLapsedMemberships ?? RESTART_LAPSED_MEMBERSHIPS_ON_REPAIR
   const plan = await db.clientBookingPlan.findUnique({
     where: { id: planId },
     select: {
@@ -129,6 +137,10 @@ export async function repairRenewalSetupFromOriginalPurchase(
     },
   })
   if (!plan) return { planId, outcome: "not_eligible", reason: "PLAN_NOT_FOUND" }
+  const decision = readRenewalSetupStudioDecision(plan.metadata)
+  if (decision === "DO_NOT_RESTART") return { planId, outcome: "not_eligible", reason: "STUDIO_DECIDED_NOT_TO_RESTART" }
+  const restartLapsedMemberships =
+    options.restartLapsedMemberships ?? (decision === "RESTART_NOW" || RESTART_LAPSED_MEMBERSHIPS_ON_REPAIR)
   if (!["MEMBERSHIP", "PACK"].includes(plan.kind)) return { planId, outcome: "not_eligible", reason: "KIND" }
   if (!["payment_method_required", "manual_review"].includes(plan.status)) {
     return { planId, outcome: "not_eligible", reason: "STATUS" }
@@ -289,6 +301,7 @@ export async function repairRenewalSetupFromOriginalPurchase(
           ...metadata,
           ...(identity !== undefined ? { providerBookingRenewalIdentity: identity } : {}),
           renewalSetupRepair: {
+            ...(isRecord(metadata.renewalSetupRepair) ? metadata.renewalSetupRepair : {}),
             ...readRenewalSetupRepairState(current.metadata),
             repairedAt: now.toISOString(),
             supersededAgreementId: placeholder.id,
@@ -327,13 +340,16 @@ export async function processPendingRenewalSetupRepairs(limit = 5, options: { no
   // are left out here and cannot crowd out plans that can be repaired.
   const due = candidates
     .filter((candidate) => renewalSetupRepairIsDue(readRenewalSetupRepairState(candidate.metadata), now))
+    .filter((candidate) => readRenewalSetupStudioDecision(candidate.metadata) !== "DO_NOT_RESTART")
     .filter(
       (candidate) =>
         renewalSetupRepairNextChargeAt({
           kind: candidate.kind,
           currentIntervalEnd: candidate.currentIntervalEnd,
           now,
-          restartLapsedMemberships: RESTART_LAPSED_MEMBERSHIPS_ON_REPAIR,
+          restartLapsedMemberships:
+            readRenewalSetupStudioDecision(candidate.metadata) === "RESTART_NOW" ||
+            RESTART_LAPSED_MEMBERSHIPS_ON_REPAIR,
         }).ok
     )
     .slice(0, Math.max(1, Math.min(20, limit)))

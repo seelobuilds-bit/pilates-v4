@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { membershipRenewalFailureIsMemberSide } from "@/lib/membership-dunning"
+import { readRenewalSetupStudioDecision } from "@/lib/payments/renewal-setup-decision"
 
 // A membership that has run out stays in its last status unless something
 // closes it: a cancelled one stays "ending", and one whose renewal could not be
@@ -109,6 +110,8 @@ export type MembershipLapseAgreement = {
 export function membershipLapseBlockers(input: {
   rule: MembershipLapseRule
   planStatus: string
+  // The studio decided not to restart a membership whose renewal set-up failed.
+  studioDeclinedRenewalRestart?: boolean
   openPaymentLinks: number
   agreements: MembershipLapseAgreement[]
   latestBillingAttempt: {
@@ -151,6 +154,7 @@ export function membershipLapseBlockers(input: {
       (agreement.status === "ACTIVE" || agreement.status === "PAUSED")
   )
   const renewalNeverSetUp =
+    input.studioDeclinedRenewalRestart !== true &&
     input.latestBillingAttempt === null &&
     input.agreements.some(
       (agreement) =>
@@ -314,6 +318,7 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
     const blockers = membershipLapseBlockers({
       rule,
       planStatus: plan.status,
+      studioDeclinedRenewalRestart: readRenewalSetupStudioDecision(plan.metadata) === "DO_NOT_RESTART",
       openPaymentLinks,
       agreements: plan.providerBillingAgreements.map((agreement) => ({
         status: agreement.status,
