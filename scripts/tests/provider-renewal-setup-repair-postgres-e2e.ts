@@ -1,0 +1,111 @@
+import assert from "node:assert/strict"
+import { db } from "../../src/lib/db"
+import {
+  processPendingRenewalSetupRepairs,
+  repairRenewalSetupFromOriginalPurchase,
+} from "../../src/lib/payments/provider-renewal-setup-repair"
+
+// Writes rows: only ever run against a local throwaway database.
+const now = new Date("2026-09-23T18:00:00.000Z")
+const day = 24 * 60 * 60 * 1000
+const ago = (d: number) => new Date(now.getTime() - d * day)
+const ahead = (d: number) => new Date(now.getTime() + d * day)
+const runTag = Date.now().toString(36)
+const id = (name: string) => `${name}_${runTag}`
+
+async function main() {
+  const url = new URL(process.env.DATABASE_URL || "postgresql://missing")
+  if (!["localhost", "127.0.0.1"].includes(url.hostname)) {
+    throw new Error("Refusing to run: DATABASE_URL must point at a local throwaway database")
+  }
+  const owner = await db.user.create({ data: { email: `owner-${runTag}@x.test`, password: "x", firstName: "O", lastName: "W" } })
+  const studio = await db.studio.create({ data: { name: "QA", subdomain: `qa-repair-${runTag}`, ownerId: owner.id } })
+  const client = await db.client.create({ data: { studioId: studio.id, email: `m-${runTag}@x.test`, firstName: "Alanna", lastName: "Test" } })
+  const account = await db.paymentProviderAccount.create({ data: { studioId: studio.id, provider: "STRIPE", environment: "SANDBOX", externalMerchantAccountId: `acct_${runTag}`, label: "x", connectionType: "API_CREDENTIALS", status: "ACTIVE", ownership: "STUDIO_OWNED" } as never })
+  const customer = await db.providerCustomer.create({ data: { studioId: studio.id, clientId: client.id, providerAccountId: account.id, externalCustomerId: `cus_${runTag}` } as never })
+
+  // A paid purchase whose renewal set-up failed at checkout.
+  async function purchase(name: string, kind: "MEMBERSHIP" | "PACK", intervalStart: Date | null, intervalEnd: Date | null, status: string) {
+    const payment = await db.payment.create({ data: { studioId: studio.id, clientId: client.id, amount: 7000, currency: "eur", status: "SUCCEEDED", providerCustomerRefId: customer.id, providerTransactionId: `pi_${name}_${runTag}`, providerAccountId: account.id } as never })
+    await db.paymentOperation.create({ data: { studioId: studio.id, providerAccountId: account.id, paymentId: payment.id, operationKey: `op_${name}_${runTag}`, type: "CREATE_PAYMENT", status: "SUCCEEDED", requestFingerprint: "x", requestMetadata: {}, responseMetadata: { customerId: `cus_${runTag}`, paymentMethodId: `pm_${name}` } } as never })
+    await db.clientBookingPlan.create({ data: { id: id(name), studioId: studio.id, clientId: client.id, kind, title: "4 Class Membership", status, autoRenew: false, pricePerCycle: 70, currency: "eur", creditsPerInterval: 4, billingInterval: "week", billingIntervalCount: 4, currentIntervalStart: intervalStart, currentIntervalEnd: intervalEnd, stripeProcessor: "PROVIDER_NEUTRAL", billingFailureMessage: "Complete secure card setup to enable automatic renewal.", metadata: { providerBookingRenewalIdentity: { activationState: "AUTHORITY_REVIEW_REQUIRED", reviewReason: "AUTHORITY_UNAVAILABLE", recurringSetupRequired: true } } } as never })
+    const placeholder = await db.providerBillingAgreement.create({ data: { studioId: studio.id, clientBookingPlanId: id(name), providerAccountId: account.id, providerCustomerId: customer.id, version: 1, billingMode: "CURRENT_SCHEDULED", status: "PAUSED", effectiveFrom: intervalStart, currentPeriodStart: intervalStart, currentPeriodEnd: intervalEnd, metadata: { source: "provider_initial_recurring_setup_pending", initialPaymentId: payment.id, noChargeAuthority: true } } as never })
+    return { payment, placeholder }
+  }
+  const running = await purchase("running", "MEMBERSHIP", ago(10), ahead(18), "payment_method_required")
+  await purchase("lapsed", "MEMBERSHIP", ago(40), ago(13), "payment_method_required")
+  const pack = await purchase("pack", "PACK", null, null, "manual_review")
+  await purchase("unverifiable", "MEMBERSHIP", ago(5), ahead(23), "payment_method_required")
+
+  // Stand-in for the provider check: a wallet such as Link verifies; the
+  // "unverifiable" purchase's method (a bank debit) does not.
+  const verify = (async (input: { operation: { id: string }; payment: { id: string; clientId: string } }) => {
+    const op = await db.paymentOperation.findUnique({ where: { id: input.operation.id }, select: { responseMetadata: true } })
+    const pmId = (op?.responseMetadata as { paymentMethodId?: string } | null)?.paymentMethodId || ""
+    if (pmId === "pm_unverifiable") throw new Error("The provider did not verify one exact reusable payment method")
+    const method = await db.providerPaymentMethod.create({ data: { studioId: studio.id, clientId: input.payment.clientId, providerAccountId: account.id, providerCustomerId: customer.id, externalPaymentMethodId: `${pmId}_${runTag}`, type: "LINK", status: "ACTIVE", reusable: true } as never })
+    const mandate = await db.storedPaymentMandate.create({ data: { studioId: studio.id, clientId: input.payment.clientId, providerAccountId: account.id, providerCustomerId: customer.id, providerPaymentMethodId: method.id, usage: "RECURRING", status: "ACTIVE", consentVersion: 1, consentSource: "checkout", termsTextHash: "x", initialPaymentId: input.payment.id } as never })
+    return { consent: { consentedAt: ago(10) }, mandate, method, providerCustomer: customer, externalCustomerId: customer.externalCustomerId, externalPaymentMethodId: pmId }
+  }) as never
+
+  // One at a time, so each outcome is exact.
+  const runningResult = await repairRenewalSetupFromOriginalPurchase(id("running"), { now, verify })
+  assert.equal(runningResult.outcome, "activated")
+  const runningPlan = await db.clientBookingPlan.findUnique({ where: { id: id("running") }, include: { providerBillingAgreements: true } })
+  assert.equal(runningPlan?.status, "active")
+  assert.equal(runningPlan?.autoRenew, true)
+  assert.equal(runningPlan?.billingFailureMessage, null)
+  assert.equal(runningPlan?.nextChargeAt?.toISOString(), ahead(18).toISOString(), "renews at the end of the paid month")
+  const agreements = runningPlan?.providerBillingAgreements || []
+  assert.equal(agreements.find((a) => a.id === running.placeholder.id)?.status, "SUPERSEDED")
+  const active = agreements.filter((a) => a.status === "ACTIVE")
+  assert.equal(active.length, 1)
+  assert.equal(active[0].billingMode, "CURRENT_SCHEDULED")
+  assert.equal(active[0].version, 2)
+  assert.ok(active[0].storedPaymentMandateId && active[0].providerPaymentMethodId)
+  assert.ok(active[0].effectiveFrom && active[0].effectiveFrom <= (runningPlan?.nextChargeAt as Date), "renewal is due inside the agreement")
+  assert.equal((runningPlan?.metadata as { providerBookingRenewalIdentity?: { activationState?: string } }).providerBookingRenewalIdentity?.activationState, "PENDING_AUTHORITY")
+
+  // Month already ended: waits for the studio, nothing touched.
+  const lapsedResult = await repairRenewalSetupFromOriginalPurchase(id("lapsed"), { now, verify })
+  assert.deepEqual(lapsedResult, { planId: id("lapsed"), outcome: "waiting_for_studio", reason: "PERIOD_ENDED" })
+  const lapsedPlan = await db.clientBookingPlan.findUnique({ where: { id: id("lapsed") }, include: { providerBillingAgreements: true } })
+  assert.equal(lapsedPlan?.status, "payment_method_required")
+  assert.equal(lapsedPlan?.providerBillingAgreements[0].status, "PAUSED")
+  // ...and restarts with a charge due now once the studio has decided.
+  const restarted = await repairRenewalSetupFromOriginalPurchase(id("lapsed"), { now, verify, restartLapsedMemberships: true })
+  assert.deepEqual(restarted, { planId: id("lapsed"), outcome: "activated", nextChargeAt: now.toISOString() })
+
+  // Pack: active auto top-up, no date.
+  const packResult = await repairRenewalSetupFromOriginalPurchase(id("pack"), { now, verify })
+  assert.deepEqual(packResult, { planId: id("pack"), outcome: "activated", nextChargeAt: null })
+  const packPlan = await db.clientBookingPlan.findUnique({ where: { id: id("pack") }, include: { providerBillingAgreements: true } })
+  assert.equal(packPlan?.status, "active")
+  assert.equal(packPlan?.autoRenew, true)
+  assert.equal(packPlan?.providerBillingAgreements.find((a) => a.id === pack.placeholder.id)?.status, "SUPERSEDED")
+
+  // A method the provider still cannot verify: recorded, retried later, untouched.
+  const failed = await repairRenewalSetupFromOriginalPurchase(id("unverifiable"), { now, verify })
+  assert.equal(failed.outcome, "failed")
+  const failedPlan = await db.clientBookingPlan.findUnique({ where: { id: id("unverifiable") } })
+  assert.equal(failedPlan?.status, "payment_method_required")
+  assert.equal((failedPlan?.metadata as { renewalSetupRepair?: { attempts?: number } }).renewalSetupRepair?.attempts, 1)
+
+  // Running a repair again changes nothing.
+  const again = await repairRenewalSetupFromOriginalPurchase(id("running"), { now, verify })
+  assert.equal(again.outcome, "not_eligible")
+
+  // The worker entry point finds nothing left to do for this studio right now:
+  // the lapsed one waits, the unverifiable one is inside its six-hour pause.
+  const sweep = await processPendingRenewalSetupRepairs(5, { now })
+  assert.ok(!sweep.results.some((r) => [id("running"), id("pack"), id("lapsed"), id("unverifiable")].includes(r.planId)))
+
+  console.log("renewal set-up repair e2e: ok")
+}
+
+main()
+  .catch((error) => {
+    console.error(error)
+    process.exitCode = 1
+  })
+  .finally(() => db.$disconnect())
