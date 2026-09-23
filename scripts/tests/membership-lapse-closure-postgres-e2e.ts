@@ -58,6 +58,9 @@ async function main() {
     db.providerBillingAgreement.create({ data: { studioId: studio.id, clientBookingPlanId: planId, providerAccountId: account.id, providerCustomerId: customer.id, version: 1, billingMode: "CURRENT_SCHEDULED", status } as never })
   await mk(id("p_card_paused_agr"), { status: "payment_method_required", autoRenew: false, currentIntervalEnd: ago(20), stripeProcessor: "PROVIDER_NEUTRAL" })
   const pausedAgr = await agreement(id("p_card_paused_agr"), "PAUSED")
+  // Paid at checkout, renewal set-up failed there (our side): held open.
+  await mk(id("p_setup_pending"), { status: "payment_method_required", autoRenew: false, currentIntervalEnd: ago(20), stripeProcessor: "PROVIDER_NEUTRAL" })
+  await db.providerBillingAgreement.create({ data: { studioId: studio.id, clientBookingPlanId: id("p_setup_pending"), providerAccountId: account.id, providerCustomerId: customer.id, version: 1, billingMode: "CURRENT_SCHEDULED", status: "PAUSED", metadata: { source: "provider_initial_recurring_setup_pending" } } as never })
   await mk(id("p_ending_live_agr"), { status: "ending", autoRenew: false, currentIntervalEnd: ago(3), nextChargeAt: ago(3) })
   await agreement(id("p_ending_live_agr"), "ACTIVE")
 
@@ -127,7 +130,7 @@ async function main() {
     assert.equal(after[id].autoRenew, false, id)
     assert.equal(after[id].nextChargeAt, null, id)
   }
-  const untouched = ["p_ending_current", "p_review_recent", "p_card_attempt", "p_active_stripe", "p_active_ok", "p_billing", "p_paused_holiday", "p_no_dates", "p_pack_review", "p_ending_live_agr", "p_review_link_ready", "p_review_link_processing", "p_failed_recent", "p_failed_studio", "p_renewing", "p_provider_managed"].map(id)
+  const untouched = ["p_ending_current", "p_review_recent", "p_card_attempt", "p_active_stripe", "p_active_ok", "p_billing", "p_paused_holiday", "p_no_dates", "p_pack_review", "p_ending_live_agr", "p_review_link_ready", "p_review_link_processing", "p_failed_recent", "p_failed_studio", "p_renewing", "p_provider_managed", "p_setup_pending"].map(id)
   for (const id of untouched) assert.deepEqual(after[id], before[id], id)
   // Counts cover the whole database; only this run's rows are asserted on.
   assert.ok(run1.closed >= closed.length)
@@ -137,12 +140,16 @@ async function main() {
   // own holiday pause is picked up but left alone.
   assert.deepEqual(
     run1.blocked.map((b) => b.planId).filter((planId) => planId.endsWith(runTag)).sort(),
-    [id("p_failed_studio"), id("p_paused_holiday")].sort()
+    [id("p_failed_studio"), id("p_paused_holiday"), id("p_setup_pending")].sort()
   )
   assert.deepEqual(
     run1.blocked.find((b) => b.planId === id("p_failed_studio"))?.blockers,
     ["STUDIO_SIDE_PAYMENT_PROBLEM"],
     "a studio account problem waits for the studio"
+  )
+  assert.deepEqual(
+    run1.blocked.find((b) => b.planId === id("p_setup_pending"))?.blockers,
+    ["RENEWAL_SETUP_UNFINISHED"]
   )
   const failedCardAgreement = await db.providerBillingAgreement.findUnique({ where: { id: failedCardAgr.id } })
   assert.equal(failedCardAgreement?.status, "CANCELED", "a failed renewal's schedule is switched off with it")
