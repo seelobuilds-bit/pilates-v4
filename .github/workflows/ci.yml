@@ -145,6 +145,9 @@ jobs:
       - name: Next-period membership credit settings regression
         run: pnpm test:membership:next-period-settings
 
+      - name: Lapsed membership closure regression
+        run: pnpm test:membership:lapse-closure
+
       - name: Waitlist notification regression
         run: pnpm test:waitlist:notifications
 

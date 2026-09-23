@@ -62,6 +62,13 @@ import {
 import { useRouter } from "next/navigation"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { formatCurrency } from "@/lib/utils"
+import {
+  bookingPlanIsFinished,
+  bookingPlanNeedsAttention,
+  bookingPlanStatusLabel,
+  bookingPlanStatusTone,
+  sortBookingPlansForDisplay,
+} from "@/lib/booking-plan-status-display"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 
 interface Client {
@@ -129,6 +136,8 @@ interface BookingPlanSummary {
   classTypeName: string | null
   teacherName: string | null
   locationName: string | null
+  billingFailureMessage?: string | null
+  createdAt?: string | null
 }
 
 type CreditAdjustmentType = "GENERAL" | "MEMBERSHIP"
@@ -1148,7 +1157,7 @@ export default function ClientDetailPage({
   }
 
   const subscriptionItems = [
-    ...(commerce?.bookingPlans.map((plan) => ({ kind: "bookingPlan" as const, id: `booking-plan-${plan.id}`, plan })) || []),
+    ...sortBookingPlansForDisplay(commerce?.bookingPlans || []).map((plan) => ({ kind: "bookingPlan" as const, id: `booking-plan-${plan.id}`, plan })),
     ...(commerce?.vaultSubscriptions.map((subscription) => ({
       kind: "vaultSubscription" as const,
       id: `vault-subscription-${subscription.id}`,
@@ -2127,8 +2136,8 @@ export default function ClientDetailPage({
                                 </p>
                               )}
                             </div>
-                            <Badge variant={plan.status === "active" ? "success" : "secondary"}>
-                              {plan.status}
+                            <Badge variant={bookingPlanStatusTone(plan.status)}>
+                              {bookingPlanStatusLabel(plan.status)}
                             </Badge>
                           </div>
                           <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
@@ -2138,15 +2147,33 @@ export default function ClientDetailPage({
                                 {plan.pricePerCycle !== null ? formatCurrency(plan.pricePerCycle, plan.currency || currency) : "Included"}
                               </p>
                             </div>
-                            <div>
-                              <p className="text-xs uppercase tracking-wide text-gray-400">
-                                {plan.kind === "MEMBERSHIP" ? "Next rebill" : "Next charge"}
-                              </p>
-                              <p className="font-medium text-gray-900">
-                                {plan.nextChargeAt ? new Date(plan.nextChargeAt).toLocaleString() : "Not scheduled"}
-                              </p>
-                            </div>
+                            {plan.status === "ending" || bookingPlanIsFinished(plan.status) ? (
+                              <div>
+                                <p className="text-xs uppercase tracking-wide text-gray-400">
+                                  {plan.status === "ending" ? "Access until" : "Ended"}
+                                </p>
+                                <p className="font-medium text-gray-900">
+                                  {plan.currentIntervalEnd || plan.nextChargeAt
+                                    ? new Date((plan.currentIntervalEnd || plan.nextChargeAt) as string).toLocaleDateString()
+                                    : "—"}
+                                </p>
+                              </div>
+                            ) : (
+                              <div>
+                                <p className="text-xs uppercase tracking-wide text-gray-400">
+                                  {plan.kind === "MEMBERSHIP" ? "Next rebill" : "Next charge"}
+                                </p>
+                                <p className="font-medium text-gray-900">
+                                  {plan.nextChargeAt ? new Date(plan.nextChargeAt).toLocaleString() : "Not scheduled"}
+                                </p>
+                              </div>
+                            )}
                           </div>
+                          {bookingPlanNeedsAttention(plan.status) && plan.billingFailureMessage ? (
+                            <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                              {plan.billingFailureMessage}
+                            </p>
+                          ) : null}
                           {plan.cancelledAt ? (
                             <p className="mt-3 text-xs text-gray-500">
                               Cancelled {new Date(plan.cancelledAt).toLocaleString()}
