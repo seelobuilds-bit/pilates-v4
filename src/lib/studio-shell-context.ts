@@ -30,6 +30,7 @@ export type StudioShellContext = {
   vaultEnabled: boolean
   socialEnabled: boolean
   formsEnabled: boolean
+  taskTrackerEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName: string | null
@@ -59,6 +60,7 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   vaultEnabled: true,
   socialEnabled: true,
   formsEnabled: true,
+  taskTrackerEnabled: true,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
   studioName: null,
@@ -131,6 +133,7 @@ async function getStudioShellSnapshot(
     vaultEnabled: modules.vaultEnabled,
     socialEnabled: modules.socialEnabled,
     formsEnabled: modules.formsEnabled,
+    taskTrackerEnabled: modules.taskTrackerEnabled,
     isTeacherEmployee,
     canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
     studioName: isDemoSession

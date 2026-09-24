@@ -10,6 +10,12 @@ The feature reuses `SupportConversation` and `SupportMessage`; no schema migrati
 
 Owner actions: add requests and notes, change priority directly in the table or item details, confirm a ready fix, and reopen an issue. HQ can change delivery status and publish a shared product update to entries with the same shared reference. Shared updates do not copy studio notes, change studio priorities, or close another studio's task. Every save uses the record version to reject stale edits. Mutation routes reject foreign origins. Same-studio request creation uses a transaction lock and a normalised-title duplicate check.
 
+## Visibility switch
+
+CURRENT decides which studios can see the tracker. The `taskTrackerEnabled` key in the existing feature visibility config is switched per studio under HQ > Studios > studio > Feature Visibility, for every studio at once under HQ > Settings > Global Feature Visibility, and for the demo account under Demo Account Feature Visibility. It defaults to on, so existing studios keep their board until CURRENT switches it off.
+
+When it is off for a studio, the sidebar link disappears, `/studio/task-tracker` returns 404 through the shared dashboard feature guard, and the tracker API returns 404 for that studio's owner. The HQ board and API are never affected. Unlike the other visibility keys, a studio owner cannot change this one: the studio settings route keeps CURRENT's stored value even when the owner's settings page sends the whole config back.
+
 ## Audited catalog
 
 The private `artifacts/studio-audit-2026-09-14/task-catalog.json` preserves all 50 audited task references as 47 actionable tasks and 3 linked milestones (RRF-015, RRF-028 and RRF-034). The 53 case references become 52 records: RE-CQ-002 is retained as earlier evidence within RE-CQ-001. The membership appendix adds 33 further cases, for 85 case records in total. All 38 plan exceptions across 34 clients and all 8 recovery-link exceptions are attached to existing or new customer cases without repeating plan IDs. Unmatched batches remain reports and must not be added to named-customer counts. Scope boundaries distinguish credit settlement, credit history, package selection, cancellation wording and cancellation policy.

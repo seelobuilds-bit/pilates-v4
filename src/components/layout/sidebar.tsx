@@ -54,6 +54,7 @@ export type ModuleAccess = {
   vaultEnabled: boolean
   socialEnabled: boolean
   formsEnabled: boolean
+  taskTrackerEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName?: string | null
@@ -88,6 +89,7 @@ const DEFAULT_MODULE_ACCESS: ModuleAccess = {
   vaultEnabled: true,
   socialEnabled: true,
   formsEnabled: true,
+  taskTrackerEnabled: true,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
 }
@@ -170,6 +172,7 @@ function filterStudioLinkGroupsByModules(groups: NavGroup[], moduleAccess: Modul
         if (link.href === "/studio/store") return moduleAccess.storeEnabled
         if (link.href === "/studio/leaderboards") return moduleAccess.leaderboardsEnabled
         if (link.href === "/studio/vault") return moduleAccess.vaultEnabled
+        if (link.href === "/studio/task-tracker") return moduleAccess.taskTrackerEnabled
         return true
       }),
     }))
@@ -377,6 +380,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           vaultEnabled: data?.vaultEnabled !== false,
           socialEnabled: data?.socialEnabled !== false,
           formsEnabled: data?.formsEnabled !== false,
+          taskTrackerEnabled: data?.taskTrackerEnabled !== false,
           isTeacherEmployee: data?.isTeacherEmployee === true,
           canAccessTeacherInvoices:
             typeof data?.canAccessTeacherInvoices === "boolean"

@@ -45,6 +45,7 @@ export default function HQSettingsPage() {
     { key: "socialEnabled", title: "Social Media" },
     { key: "leaderboardsEnabled", title: "Leaderboards" },
     { key: "vaultEnabled", title: "Vault" },
+    { key: "taskTrackerEnabled", title: "Task Tracker" },
   ]
 
   useEffect(() => {
@@ -163,6 +164,7 @@ export default function HQSettingsPage() {
       vaultEnabled: checked,
       socialEnabled: checked,
       formsEnabled: checked,
+      taskTrackerEnabled: checked,
     })
   }
 
@@ -178,6 +180,7 @@ export default function HQSettingsPage() {
       vaultEnabled: checked,
       socialEnabled: checked,
       formsEnabled: checked,
+      taskTrackerEnabled: checked,
     })
   }
 
