@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto"
 import type { PrismaClient, Prisma } from "@prisma/client"
-import { TASK_META_PREFIX, TASK_TRACKER_TAG, type TaskMeta, type TaskPriority, type TaskStatus } from "./task-tracker"
+import { TASK_META_PREFIX, TASK_TRACKER_TAG, taskIsDone, validateTrackerCompletions, type TaskMeta, type TaskPriority, type TaskStatus, type TrackerCompletion } from "./task-tracker"
 
 type StudioTaskCopy = Partial<Pick<TaskMeta,"summary"|"evidence"|"nextAction"|"doneWhen"|"source"|"auditStatus"|"boundary"> & {title:string}>
-export type TrackerImportItem = TaskMeta & {title:string;studioKeys:string[];priority:TaskPriority;status:TaskStatus;studioOverrides?:Record<string,StudioTaskCopy>}
+// completedAt dates work that is imported already finished; it becomes the date in the Completed list.
+export type TrackerImportItem = TaskMeta & {title:string;studioKeys:string[];priority:TaskPriority;status:TaskStatus;completedAt?:string;studioOverrides?:Record<string,StudioTaskCopy>}
 export const taskImportId=(studioId:string,reference:string)=>"tracker_"+createHash("sha256").update(`${studioId}:${reference}`).digest("hex").slice(0,32)
 export function projectTrackerItem(item:TrackerImportItem,studioKey:string):TrackerImportItem {
   if(!item.studioKeys.includes(studioKey))throw new Error("Task does not belong to this studio")
@@ -16,8 +17,8 @@ export function projectTrackerItem(item:TrackerImportItem,studioKey:string):Trac
 }
 export function studioTaskMeta(item:TrackerImportItem):TaskMeta {
   if(!item.shared && item.studioKeys.length>1)throw new Error("Project private evidence to one studio before serializing")
-  const {title,studioKeys,priority,status,studioOverrides,...meta}=item
-  void title;void studioKeys;void priority;void status;void studioOverrides
+  const {title,studioKeys,priority,status,completedAt,studioOverrides,...meta}=item
+  void title;void studioKeys;void priority;void status;void completedAt;void studioOverrides
   if(meta.shared && meta.reference.startsWith("RRF-")){
     // Cross-studio product records must not carry another studio's customer evidence.
     // The full audit remains in the private catalog; named cases are tenant scoped.
@@ -33,6 +34,7 @@ export function validateTrackerCatalog(items:TrackerImportItem[]) {
   for(const item of items){
     if(!item.reference || !item.title || !Array.isArray(item.studioKeys) || !item.studioKeys.length)throw new Error("Invalid tracker item")
     if(seen.has(item.reference))throw new Error(`Duplicate reference: ${item.reference}`)
+    if(item.completedAt!==undefined && (!taskIsDone(item.status) || !Number.isFinite(Date.parse(item.completedAt))))throw new Error(`Completion date needs a finished item and a valid date: ${item.reference}`)
     seen.add(item.reference)
   }
   for(const item of items)for(const ref of [...(item.children||[]),...(item.dependencies||[]),...(item.linkedWork||[])])if(!seen.has(ref))throw new Error(`Unresolved link: ${item.reference} -> ${ref}`)
@@ -62,7 +64,8 @@ export async function importTrackerCatalog(client:PrismaClient,items:TrackerImpo
       const tags=[...new Set([...(existing?.tags||[]),TASK_TRACKER_TAG,item.reference,...(item.shared?[`shared:${item.reference}`]:[])])]
       if(existing)await tx.supportConversation.update({where:{id},data:{subject:title,tags}})
       else{
-        await tx.supportConversation.create({data:{id,studioId,subject:title,tags,priority,status,category:"task_tracker",unreadByHQ:false,unreadByUser:false}})
+        const resolvedAt=taskIsDone(status)?new Date(projected.completedAt??Date.now()):null
+        await tx.supportConversation.create({data:{id,studioId,subject:title,tags,priority,status,resolvedAt,category:"task_tracker",unreadByHQ:false,unreadByUser:false}})
         report.created++
       }
       // Refresh only the source evidence. Never overwrite studio notes, priority or verification.
@@ -70,6 +73,31 @@ export async function importTrackerCatalog(client:PrismaClient,items:TrackerImpo
       const content=TASK_META_PREFIX+JSON.stringify(meta)
       await tx.supportMessage.upsert({where:{id:metadataId},create:{id:metadataId,conversationId:id,content,senderType:"hq",senderId:"task-tracker-import",senderName:"CURRENT audit",isSystemMessage:true,isRead:true,attachments:[]},update:{content}})
       report.updatedEvidence++
+    }
+  },{timeout:120000,maxWait:10000})
+  return report
+}
+// Marks existing open items completed for CURRENT, as the HQ button would, with a note saying what was done.
+// Items already finished or changed meanwhile are left alone and reported.
+export async function completeTrackerItems(client:PrismaClient,studioId:string,completions:TrackerCompletion[],apply=false){
+  validateTrackerCompletions(completions)
+  const report={completed:[] as string[],alreadyDone:[] as string[],notFound:[] as string[],changed:[] as string[]}
+  await client.$transaction(async(tx:Prisma.TransactionClient)=>{
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-tracker:${studioId}`}))::text`
+    for(const item of completions){
+      const matches=await tx.supportConversation.findMany({where:{studioId,tags:{hasEvery:[TASK_TRACKER_TAG,item.reference]}},select:{id:true,status:true,updatedAt:true}})
+      if(matches.length>1)throw new Error(`Existing duplicate needs review: ${item.reference}`)
+      const row=matches[0]
+      if(!row){report.notFound.push(item.reference);continue}
+      if(taskIsDone(row.status)){report.alreadyDone.push(item.reference);continue}
+      if(!apply){report.completed.push(item.reference);continue}
+      const now=new Date(Math.max(Date.now(),row.updatedAt.getTime()+1))
+      const result=await tx.supportConversation.updateMany({where:{id:row.id,status:row.status,updatedAt:row.updatedAt},data:{status:"RESOLVED",resolvedAt:item.completedAt?new Date(item.completedAt):now,resolvedById:null,updatedAt:now}})
+      if(result.count!==1){report.changed.push(item.reference);continue}
+      const author={senderType:"hq",senderId:"task-tracker-import",senderName:"CURRENT",isRead:true,attachments:[]}
+      await tx.supportMessage.create({data:{conversationId:row.id,content:item.note.trim(),isSystemMessage:false,createdAt:now,...author}})
+      await tx.supportMessage.create({data:{conversationId:row.id,content:`Status changed from ${row.status} to RESOLVED.`,isSystemMessage:true,createdAt:new Date(now.getTime()+1),...author}})
+      report.completed.push(item.reference)
     }
   },{timeout:120000,maxWait:10000})
   return report
