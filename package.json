@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "test:task-tracker": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/task-tracker-logic.ts",
+    "tracker:finished-work": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/task-tracker-finished-work.ts",
     "dev": "pnpm demo:sync && next dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:push": "prisma db push",

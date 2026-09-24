@@ -32,6 +32,16 @@ Rebuild the catalog with `python3 scripts/build-audited-task-catalog.py`. Refres
 
 The import library also supports the prepared private catalog, but the staging sample runner deliberately cannot import real customer cases. Production population and production deployment remain separate from the staging preview.
 
+## Completed list
+
+Finished items (`RESOLVED`, shown as Completed, and `CLOSED`, shown as No longer needed) leave the working sections and appear under Completed, newest first, with the date they were finished. The date is `resolvedAt`; it is set whenever an item moves to a finished status and cleared when it is reopened. The summary cards and section counts cover open work only; the progress bar counts completed tasks against all tasks that are not closed.
+
+CURRENT has a Complete button on every open row and a Mark completed button in the item details. The details button also saves a typed note, which is then shown in the item's completion box. A ten-second Undo puts the item back to its previous status. The studio cannot complete an item directly: it still confirms a ready fix, and it can reopen any finished item with Still an issue, which returns it to the open list. Status and priority history is stored with the raw values and shown with the tracker labels.
+
+## Adding finished work
+
+`pnpm tracker:finished-work --target local|staging|production --studio <subdomain> --file <list.json>` adds work that was finished without a tracker item and marks listed open items completed with a CURRENT note. The list has `add` (finished tasks with a `completedAt` date, no customer issues) and `complete` (reference, note and optional `completedAt`). It defaults to a dry run; `--apply` writes tracker records only. Re-running it changes nothing: items that already exist keep their status, and finished items are skipped. Studio lists are private working files kept outside Git.
+
 ## Verification
 
 - `pnpm test:task-tracker`: role/tenant policy, confirmation rules, origin checks, duplicate normalisation, import identity and link validation.
