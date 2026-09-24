@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import type { PrismaClient, Prisma } from "@prisma/client"
-import { TASK_META_PREFIX, TASK_TRACKER_TAG, taskIsDone, validateTrackerCompletions, type TaskMeta, type TaskPriority, type TaskStatus, type TrackerCompletion } from "./task-tracker"
+import { TASK_META_PREFIX, TASK_TRACKER_TAG, taskIsDone, taskReference, validateTrackerCompletions, type TaskMeta, type TaskPriority, type TaskStatus, type TrackerCompletion } from "./task-tracker"
 
 type StudioTaskCopy = Partial<Pick<TaskMeta,"summary"|"evidence"|"nextAction"|"doneWhen"|"source"|"auditStatus"|"boundary"> & {title:string}>
 // completedAt dates work that is imported already finished; it becomes the date in the Completed list.
@@ -84,8 +84,12 @@ export async function completeTrackerItems(client:PrismaClient,studioId:string,c
   const report={completed:[] as string[],alreadyDone:[] as string[],notFound:[] as string[],changed:[] as string[]}
   await client.$transaction(async(tx:Prisma.TransactionClient)=>{
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-tracker:${studioId}`}))::text`
+    // Match on the reference the board shows, so a studio's own requests (no reference tag) are found too.
+    const rows=await tx.supportConversation.findMany({where:{studioId,tags:{has:TASK_TRACKER_TAG}},select:{id:true,status:true,updatedAt:true,messages:{where:{isSystemMessage:true},orderBy:[{createdAt:"asc"},{id:"asc"}],select:{content:true,isSystemMessage:true}}}})
+    const byReference=new Map<string,typeof rows>()
+    for(const row of rows){const reference=taskReference(row.id,row.messages);byReference.set(reference,[...(byReference.get(reference)||[]),row])}
     for(const item of completions){
-      const matches=await tx.supportConversation.findMany({where:{studioId,tags:{hasEvery:[TASK_TRACKER_TAG,item.reference]}},select:{id:true,status:true,updatedAt:true}})
+      const matches=byReference.get(item.reference)||[]
       if(matches.length>1)throw new Error(`Existing duplicate needs review: ${item.reference}`)
       const row=matches[0]
       if(!row){report.notFound.push(item.reference);continue}

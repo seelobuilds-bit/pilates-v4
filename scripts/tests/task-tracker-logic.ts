@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { TASK_META_PREFIX, TASK_TRACKER_TAG, mayChangeTaskStatus, parseTaskMeta, readableTaskNote, taskFingerprint, taskIsDone, trackerActor, trackerScope, trackerMutationOriginAllowed, validateTrackerCompletions } from "../../src/lib/task-tracker"
+import { TASK_META_PREFIX, TASK_TRACKER_TAG, mayChangeTaskStatus, parseTaskMeta, readableTaskNote, taskFingerprint, taskIsDone, taskReference, trackerActor, trackerScope, trackerMutationOriginAllowed, validateTrackerCompletions } from "../../src/lib/task-tracker"
 import { taskImportId, validateTrackerCatalog, studioTaskMeta, projectTrackerItem, type TrackerImportItem } from "../../src/lib/task-tracker-import"
 import { preserveHqOnlyFeatureVisibility, resolveStudioFeatureVisibilityConfig } from "../../src/lib/studio-feature-visibility"
 
@@ -27,6 +27,11 @@ validateTrackerCompletions([{reference:"RRF-001",note:"Done",completedAt:"2026-0
 assert.throws(()=>validateTrackerCompletions([{reference:"RRF-001",note:"  "}]),/reference and a note/)
 assert.throws(()=>validateTrackerCompletions([{reference:"RRF-001",note:"Done"},{reference:"RRF-001",note:"Again"}]),/Duplicate completion/)
 assert.throws(()=>validateTrackerCompletions([{reference:"RRF-001",note:"Done",completedAt:"soon"}]),/Invalid completion date/)
+// Completions find an item by the reference the board shows, including a studio's own requests.
+const metaFor=(reference:string)=>({content:TASK_META_PREFIX+JSON.stringify({reference,kind:"task"}),isSystemMessage:true})
+assert.equal(taskReference("conv-1",[{content:"Status changed from OPEN to RESOLVED.",isSystemMessage:true},metaFor("TASK-E8AC0187"),metaFor("LATER")]),"TASK-E8AC0187")
+assert.equal(taskReference("conv-1",[{content:TASK_META_PREFIX+JSON.stringify({reference:"NOT-SYSTEM",kind:"task"}),isSystemMessage:false}]),"conv-1")
+assert.equal(taskReference("conv-1",[]),"conv-1")
 assert.equal(parseTaskMeta("Not metadata"),null)
 assert.equal(parseTaskMeta(TASK_META_PREFIX+"{}"),null)
 assert.equal(taskFingerprint("  Booking—confirmation! "),taskFingerprint("BOOKING confirmation"))
