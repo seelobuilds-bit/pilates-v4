@@ -91,6 +91,12 @@ export function readableTaskNote(content: string) {
   const labels: Record<string,string> = change[1] === "Status" ? TASK_STATUS_LABELS : TASK_PRIORITY_LABELS
   return labels[change[2]] && labels[change[3]] ? `${change[1]} changed from ${labels[change[2]]} to ${labels[change[3]]}.` : content
 }
+// The reference shown on the board comes from the item's first metadata message, else its id.
+// Imported items also carry it as a tag; requests a studio adds itself only have it here.
+export function taskReference(id: string, messages: { content: string; isSystemMessage: boolean }[]) {
+  const metaMessage = messages.find(m=>m.isSystemMessage && parseTaskMeta(m.content))
+  return metaMessage ? parseTaskMeta(metaMessage.content)!.reference : id
+}
 export function taskText(value: unknown, max: number) {
   return typeof value === "string" ? value.trim().slice(0,max) : ""
 }
