@@ -206,6 +206,88 @@ async function main() {
     (call) => call.method === "paymentIntents.create"
   )?.value as { setup_future_usage?: string }
   assert.equal(customerSavedIntent.setup_future_usage, "on_session")
+  assert.equal(
+    (customerSavedIntent as { payment_method_types?: string[] }).payment_method_types,
+    undefined,
+    "a card the customer keeps for themselves does not restrict payment methods"
+  )
+  const plainIntent = calls.find((call) => call.method === "paymentIntents.create")?.value as { payment_method_types?: string[] }
+  assert.equal(plainIntent.payment_method_types, undefined, "one-off payments keep every payment method")
+
+  // A renewing purchase offers every method a renewal can charge (cards incl.
+  // Apple Pay and Google Pay, Link, Revolut Pay, PayPal, Amazon Pay) and hides
+  // the ones renewal set-up would reject (bank debits that settle days later).
+  await adapter.createCheckoutSession(context, {
+    ...baseRequest,
+    customerId: "cus_test",
+    savePaymentMethod: true,
+    savePaymentMethodFor: "MERCHANT",
+    presentationPreference: "EMBEDDED_WEB",
+  })
+  const renewingIntent = calls.findLast((call) => call.method === "paymentIntents.create")?.value as {
+    payment_method_types?: string[]
+    excluded_payment_method_types?: string[]
+    setup_future_usage?: string
+  }
+  assert.equal(renewingIntent.payment_method_types, undefined, "never limit to a fixed list the studio may not have switched on")
+  for (const renewable of ["card", "link", "revolut_pay", "paypal", "amazon_pay"]) {
+    assert.ok(!renewingIntent.excluded_payment_method_types?.includes(renewable), `${renewable} stays available`)
+  }
+  for (const debit of ["sepa_debit", "bacs_debit", "ideal", "bancontact", "us_bank_account"]) {
+    assert.ok(renewingIntent.excluded_payment_method_types?.includes(debit), `${debit} is hidden for renewing purchases`)
+  }
+  assert.equal(renewingIntent.setup_future_usage, "off_session")
+  await adapter.createCheckoutSession(context, {
+    ...baseRequest,
+    customerId: "cus_test",
+    savePaymentMethod: true,
+    savePaymentMethodFor: "MERCHANT",
+    presentationPreference: "HOSTED_REDIRECT",
+  })
+  const renewingSession = calls.findLast((call) => call.method === "checkout.sessions.create")?.value as {
+    payment_method_types?: string[]
+    excluded_payment_method_types?: string[]
+  }
+  assert.equal(renewingSession.payment_method_types, undefined)
+  assert.ok(renewingSession.excluded_payment_method_types?.includes("sepa_debit"))
+  assert.ok(!renewingSession.excluded_payment_method_types?.includes("revolut_pay"))
+  assert.equal(
+    (plainIntent as { excluded_payment_method_types?: string[] }).excluded_payment_method_types,
+    undefined,
+    "one-off payments keep every method"
+  )
+
+  // Saved methods of every type are listed, so a member who paid with a wallet
+  // can be verified for renewals; only cards are offered back as one-tap.
+  let listParams: Record<string, unknown> | null = null
+  const walletAdapter = new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    paymentMethods: {
+      ...fakeStripe.paymentMethods,
+      list: async (params: Record<string, unknown>) => {
+        listParams = params
+        return {
+          data: [
+            { id: "pm_card", type: "card", card: { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2030 } },
+            { id: "pm_link", type: "link", link: { email: "member@example.com" } },
+            { id: "pm_revolut", type: "revolut_pay" },
+            { id: "pm_sepa", type: "sepa_debit", sepa_debit: { last4: "3000" } },
+          ],
+          has_more: false,
+        }
+      },
+    },
+  } as unknown as Stripe))
+  const listed = await walletAdapter.listPaymentMethods(context, "cus_test")
+  assert.equal((listParams as Record<string, unknown> | null)?.type, undefined, "no card-only filter")
+  const byId = Object.fromEntries(listed.map((method) => [method.providerPaymentMethodId, method]))
+  assert.equal(byId.pm_card.reusable, true)
+  assert.equal(byId.pm_card.customerInitiatedReusable, true)
+  assert.equal(byId.pm_link.type, "LINK")
+  assert.equal(byId.pm_link.reusable, true)
+  assert.equal(byId.pm_link.customerInitiatedReusable, false)
+  assert.equal(byId.pm_revolut.reusable, true)
+  assert.equal(byId.pm_sepa.reusable, false, "bank debits are not accepted for renewals yet")
   const customerSession = calls.findLast(
     (call) => call.method === "customerSessions.create"
   )?.value as {
@@ -276,6 +358,50 @@ async function main() {
     "insufficient_funds",
     "Stripe's actionable decline_code must win over its generic card_declined code"
   )
+
+  // A staff, phone or store charge of a saved card has no recurring agreement.
+  // chargeSavedPaymentMethod stamps its own off-session marker, so a decline
+  // still reads as failed instead of "customer action needed".
+  let staffCreate: { metadata?: Record<string, string> } | null = null
+  const staffDeclinedIntent = {
+    ...declinedIntent,
+    id: "pi_staff_declined",
+    metadata: { source: "provider_dashboard_manual_charge", paymentOperationId: "operation_2", currentOffSessionCharge: "true" },
+  } as unknown as Stripe.PaymentIntent
+  const staffAdapter = new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    paymentIntents: {
+      ...fakeStripe.paymentIntents,
+      create: async (value: { metadata?: Record<string, string> }) => {
+        staffCreate = value
+        throw { payment_intent: { id: "pi_staff_declined" } }
+      },
+      retrieve: async () => staffDeclinedIntent,
+    },
+  } as unknown as Stripe))
+  const staffDeclined = await staffAdapter.chargeSavedPaymentMethod(context, {
+    ...baseRequest,
+    customerId: "cus_test",
+    paymentMethodId: "pm_test",
+    mandateId: "mandate_current_1",
+    metadata: { source: "provider_dashboard_manual_charge", paymentOperationId: "operation_2" },
+  })
+  assert.equal(
+    (staffCreate as { metadata?: Record<string, string> } | null)?.metadata?.currentOffSessionCharge,
+    "true",
+    "every off-session charge carries the marker"
+  )
+  assert.equal(staffDeclined.status, "FAILED", "a declined staff charge is a failure, not a customer action")
+
+  // A customer at checkout whose card was declined can still try another card.
+  const checkoutDeclined = await new StripePaymentProviderAdapter(() => ({
+    ...fakeStripe,
+    paymentIntents: {
+      ...fakeStripe.paymentIntents,
+      retrieve: async () => ({ ...declinedIntent, id: "pi_checkout_declined", metadata: { localPaymentId: "payment_9" } }),
+    },
+  } as unknown as Stripe)).retrievePayment(context, "pi_checkout_declined")
+  assert.equal(checkoutDeclined.status, "REQUIRES_ACTION")
 
   const refund = await adapter.createRefund(context, {
     localPaymentId: "payment_1",

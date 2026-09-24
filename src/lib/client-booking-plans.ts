@@ -33,6 +33,7 @@ import {
   MEMBERSHIP_BILLING_MAX_TOTAL_ATTEMPTS,
   MEMBERSHIP_RETRY_WINDOW_HOURS,
   resolveMembershipBillingPeriodEnd,
+  membershipRenewalFailureIsMemberSide,
   membershipRetryScheduledAt,
   resolveMembershipRetrySweep,
   type MembershipBillingAttemptNumber,
@@ -676,7 +677,9 @@ export async function sendMembershipDunningMemberNotification(billingAttemptId: 
       : attempt.retryDecision === "SUBSCRIPTION_PAUSED"
         ? "The permitted renewal attempts were unsuccessful, so automatic billing has been paused."
         : attempt.retryDecision === "MANUAL_REVIEW_REQUIRED"
-          ? "Automatic renewal could not continue safely, so the studio needs to review this membership."
+          ? membershipRenewalFailureIsMemberSide(attempt)
+            ? "Your saved payment method was declined for this renewal. Please add a new payment method to keep your membership."
+            : "Automatic renewal could not continue safely, so the studio needs to review this membership."
         : "The saved payment method can no longer be used for this membership."
   const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
   const updatePaymentUrl = `${baseUrl}/${encodeURIComponent(attempt.studio.subdomain)}/account?tab=subscriptions&billingAction=${encodeURIComponent(attempt.clientBookingPlanId)}`

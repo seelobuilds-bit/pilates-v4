@@ -3748,6 +3748,10 @@ export async function chargeProviderNeutralMembershipPeriod(input: {
           clientId: plan.clientId,
           bookingPlanId: plan.id,
           agreementId: agreement.id,
+          // The payment adapters recognise an automated renewal by this key:
+          // without it a declined renewal reads as "customer action needed"
+          // and skips the retries and the member's update-card email.
+          providerBillingAgreementId: agreement.id,
           paymentId,
           periodStart: input.expectedPeriodStart.toISOString(),
         },

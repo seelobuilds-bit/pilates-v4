@@ -7,10 +7,9 @@ import {
   usesLocationScopedCredits,
 } from "@/lib/location-scoped-credits"
 import {
+  findCompetingMembershipPlanForOffer,
   hashMembershipArrangementSettlementPlan,
-  membershipPlanMatchesArrangementOffer,
   parseMembershipArrangementSettlementPlan,
-  POTENTIALLY_LIVE_MEMBERSHIP_PLAN_STATUSES,
 } from "./membership-arrangement"
 import {
   verifyAndPersistCustomerSavedMethod,
@@ -428,39 +427,21 @@ export async function finalizeMembershipArrangementCheckout(operationId: string)
           throw new Error("MEMBERSHIP_ARRANGEMENT_OLD_PLAN_CHANGED")
         }
       }
-      const competingPlans = await tx.clientBookingPlan.findMany({
-        where: {
-          studioId: plan.studioId,
-          clientId: plan.clientId,
-          kind: "MEMBERSHIP",
-          status: { in: [...POTENTIALLY_LIVE_MEMBERSHIP_PLAN_STATUSES] },
-          id: plan.existingPlanId ? { not: plan.existingPlanId } : undefined,
-          OR: [{ locationId: plan.locationId }, { locationId: null }],
-        },
-        select: {
-          id: true,
-          locationId: true,
-          metadata: true,
-          pricePerCycle: true,
-          currency: true,
-          creditsPerInterval: true,
-          billingInterval: true,
-          billingIntervalCount: true,
+      const competingPlan = await findCompetingMembershipPlanForOffer(tx, {
+        studioId: plan.studioId,
+        clientId: plan.clientId,
+        replacingPlanId: plan.existingPlanId,
+        offer: {
+          offerId: plan.offerId,
+          locationId: plan.locationId,
+          currency: plan.currency,
+          amountMinor: plan.membershipAmountMinor,
+          creditsPerInterval: plan.creditsPerInterval,
+          billingInterval: plan.billingInterval,
+          billingIntervalCount: plan.billingIntervalCount,
         },
       })
-      if (
-        competingPlans.some((candidate) =>
-          membershipPlanMatchesArrangementOffer(candidate, {
-            offerId: plan.offerId,
-            locationId: plan.locationId,
-            currency: plan.currency,
-            amountMinor: plan.membershipAmountMinor,
-            creditsPerInterval: plan.creditsPerInterval,
-            billingInterval: plan.billingInterval,
-            billingIntervalCount: plan.billingIntervalCount,
-          })
-        )
-      ) {
+      if (competingPlan) {
         throw new Error("MEMBERSHIP_ARRANGEMENT_COMPETING_LIVE_PLAN")
       }
       const resultPlan = await tx.clientBookingPlan.create({

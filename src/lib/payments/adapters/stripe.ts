@@ -119,6 +119,72 @@ function assertDirectStudioAccount(context: ProviderExecutionContext) {
   }
 }
 
+// Payment methods a renewal can charge off-session and get an answer straight
+// away. Apple Pay and Google Pay are cards. Bank debits (SEPA, Bacs, iDEAL and
+// Bancontact, which become SEPA) settle days later, and a renewal that has to
+// wait would end the membership, so they are not offered for renewing
+// purchases yet.
+export const STRIPE_RENEWABLE_PAYMENT_METHOD_TYPES = new Set<string>([
+  "card",
+  "link",
+  "revolut_pay",
+  "paypal",
+  "amazon_pay",
+])
+
+// Every other method Stripe can show. Excluding, rather than listing what to
+// allow, keeps a renewing checkout working whichever of the renewable methods
+// a studio has switched on in Stripe (listing one it hasn't is an error).
+const STRIPE_NON_RENEWABLE_PAYMENT_METHOD_TYPES = [
+  "acss_debit",
+  "affirm",
+  "afterpay_clearpay",
+  "alipay",
+  "alma",
+  "au_becs_debit",
+  "bacs_debit",
+  "bancontact",
+  "billie",
+  "blik",
+  "boleto",
+  "cashapp",
+  "crypto",
+  "customer_balance",
+  "eps",
+  "fpx",
+  "giropay",
+  "grabpay",
+  "ideal",
+  "kakao_pay",
+  "klarna",
+  "konbini",
+  "kr_card",
+  "mb_way",
+  "mobilepay",
+  "multibanco",
+  "naver_pay",
+  "nz_bank_account",
+  "oxxo",
+  "pay_by_bank",
+  "payco",
+  "paynow",
+  "payto",
+  "pix",
+  "promptpay",
+  "samsung_pay",
+  "satispay",
+  "sepa_debit",
+  "sofort",
+  "swish",
+  "twint",
+  "us_bank_account",
+  "wechat_pay",
+  "zip",
+] as const
+
+// Stamped on every PaymentIntent created by chargeSavedPaymentMethod.
+export const OFF_SESSION_CHARGE_METADATA_KEY = "currentOffSessionCharge"
+
 function mapStripePaymentStatus(intent: Stripe.PaymentIntent) {
   switch (intent.status) {
     case "succeeded":
@@ -126,16 +192,18 @@ function mapStripePaymentStatus(intent: Stripe.PaymentIntent) {
     case "processing":
       return "PROCESSING" as const
     case "requires_payment_method":
-      // Stripe has no separate terminal `failed` PaymentIntent status. A
-      // Current-scheduled off-session attempt returns to
-      // `requires_payment_method` with `last_payment_error` after a definitive
-      // decline. Preserve the local recurring marker so an ordinary
-      // customer-facing intent remains action-required while this exact
-      // automated attempt enters the controlled dunning decision.
+      // Stripe has no separate terminal `failed` PaymentIntent status. An
+      // off-session charge of a saved card returns to `requires_payment_method`
+      // with `last_payment_error` after a definitive decline, and no customer
+      // is there to act on it. Recognise those by the recurring agreement id or
+      // by the marker chargeSavedPaymentMethod stamps on every off-session
+      // intent, so an ordinary customer-facing intent stays action-required
+      // while a declined renewal, staff charge or store charge reads as failed.
       if (
         intent.last_payment_error &&
-        typeof intent.metadata?.providerBillingAgreementId === "string" &&
-        intent.metadata.providerBillingAgreementId
+        ((typeof intent.metadata?.providerBillingAgreementId === "string" &&
+          intent.metadata.providerBillingAgreementId) ||
+          intent.metadata?.[OFF_SESSION_CHARGE_METADATA_KEY] === "true")
       ) {
         return "FAILED" as const
       }
@@ -426,6 +494,14 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
     const currency = normalizePaymentCurrency(request.currency)
     const preference = request.presentationPreference || "AUTO"
     const useHosted = preference === "HOSTED_REDIRECT" || preference === "AUTO"
+    // A renewing purchase offers every method a renewal can charge (cards,
+    // Apple Pay, Google Pay, Link, Revolut Pay, PayPal, Amazon Pay), and none
+    // that the renewal set-up would then reject.
+    const savesForRenewals =
+      request.savePaymentMethod === true && request.savePaymentMethodFor !== "CUSTOMER"
+    const paymentMethodTypes = savesForRenewals
+      ? { excluded_payment_method_types: [...STRIPE_NON_RENEWABLE_PAYMENT_METHOD_TYPES] }
+      : {}
 
     if (useHosted) {
       const session = await client.checkout.sessions.create(
@@ -446,6 +522,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
             },
           ],
           metadata: request.metadata,
+          ...paymentMethodTypes,
           payment_intent_data: {
             metadata: request.metadata,
             capture_method: request.captureMode === "MANUAL" ? "manual" : "automatic_async",
@@ -479,6 +556,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
         payment_method: request.paymentMethodId || undefined,
         description: request.description,
         metadata: request.metadata,
+        ...paymentMethodTypes,
         capture_method: request.captureMode === "MANUAL" ? "manual" : "automatic_async",
         setup_future_usage: request.savePaymentMethod
           ? request.savePaymentMethodFor === "CUSTOMER"
@@ -628,7 +706,7 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
           confirm: true,
           off_session: true,
           description: request.description,
-          metadata: request.metadata,
+          metadata: { ...request.metadata, [OFF_SESSION_CHARGE_METADATA_KEY]: "true" },
         },
         { idempotencyKey: request.idempotencyKey }
       )
@@ -814,9 +892,11 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
     context: ProviderExecutionContext,
     providerCustomerId: string
   ): Promise<ProviderPaymentMethod[]> {
+    // Every saved type, not only cards: a member who paid with Link, Revolut
+    // Pay, PayPal or Amazon Pay must still be verifiable as their renewal
+    // method. Only cards are offered back to the member as one-tap options.
     const methods = await stripeClient(context, this.factory).paymentMethods.list({
       customer: providerCustomerId,
-      type: "card",
       limit: 100,
     })
     return methods.data.map((method) => ({
@@ -827,8 +907,8 @@ export class StripePaymentProviderAdapter implements PaymentProviderAdapter {
       last4: method.card?.last4 || null,
       expiryMonth: method.card?.exp_month || null,
       expiryYear: method.card?.exp_year || null,
-      reusable: true,
-      customerInitiatedReusable: true,
+      reusable: STRIPE_RENEWABLE_PAYMENT_METHOD_TYPES.has(method.type),
+      customerInitiatedReusable: method.type === "card",
       status: "ACTIVE" as const,
     }))
   }

@@ -3910,8 +3910,10 @@ export default function AccountPage() {
                             ) : null}
                           </span>
                         ) : null}
-                        {plan.kind !== "PACK" && plan.nextChargeAt ? (
-                          <span><span className="font-medium">{plan.status === "cancelled" || plan.status === "ending" ? "Ends:" : "Renews:"}</span> {new Date(plan.nextChargeAt).toLocaleDateString()}</span>
+                        {plan.kind !== "PACK" && (plan.status === "cancelled" || plan.status === "ending") && (plan.nextChargeAt || plan.currentIntervalEnd) ? (
+                          <span><span className="font-medium">Ends:</span> {new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).toLocaleDateString()}</span>
+                        ) : plan.kind !== "PACK" && plan.nextChargeAt ? (
+                          <span><span className="font-medium">Renews:</span> {new Date(plan.nextChargeAt).toLocaleDateString()}</span>
                         ) : null}
                         {plan.membershipPause ? (
                           <span className="sm:col-span-2">
@@ -3940,7 +3942,9 @@ export default function AccountPage() {
                           <p className="font-medium">Automatic billing is stopped.</p>
                           <p className="mt-1">
                             {plan.status === "manual_review"
-                              ? "Billing remains stopped until the payment account and this plan pass all safety checks. You can retry after the studio has reviewed it."
+                              ? plan.stripeProcessor === "PROVIDER_NEUTRAL"
+                                ? "Add a payment method to switch automatic renewal back on."
+                                : "The studio will be in touch about renewing this plan."
                               : "Enter a replacement payment method to restore automatic billing."}
                           </p>
                           {plan.status !== "manual_review" || plan.stripeProcessor === "PROVIDER_NEUTRAL" ? (
