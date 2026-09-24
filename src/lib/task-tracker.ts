@@ -4,6 +4,8 @@ export const TASK_STATUSES = ["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER", "RESOLV
 export const TASK_PRIORITIES = ["URGENT", "HIGH", "MEDIUM", "LOW"] as const
 export type TaskStatus = typeof TASK_STATUSES[number]
 export type TaskPriority = typeof TASK_PRIORITIES[number]
+export const TASK_STATUS_LABELS: Record<TaskStatus,string> = { OPEN:"Needs review", IN_PROGRESS:"In progress", WAITING_CUSTOMER:"Ready to check", RESOLVED:"Completed", CLOSED:"No longer needed" }
+export const TASK_PRIORITY_LABELS: Record<TaskPriority,string> = { URGENT:"Urgent", HIGH:"High", MEDIUM:"Normal", LOW:"Low" }
 export type TaskMeta = {
   reference: string
   kind: "task" | "case" | "milestone"
@@ -41,6 +43,7 @@ export type TrackerTask = {
   status: TaskStatus
   priority: TaskPriority
   updatedAt: string
+  completedAt: string | null
   meta: TaskMeta
   notes: { id: string; content: string; author: string; createdAt: string; system: boolean }[]
 }
@@ -55,6 +58,10 @@ export function trackerScope(actor: TrackerActor, requestedStudio?: string | nul
   if (actor.role === "OWNER") return { studioId: actor.studioId!, tags: { has: TASK_TRACKER_TAG } }
   return { ...(requestedStudio ? {studioId: requestedStudio} : {}), tags: { has: TASK_TRACKER_TAG } }
 }
+// Completed and no-longer-needed items leave the working list for the Completed list.
+export function taskIsDone(status: TaskStatus) {
+  return status === "RESOLVED" || status === "CLOSED"
+}
 export function mayChangeTaskStatus(role: TrackerActor["role"], current: TaskStatus, next: TaskStatus) {
   if (role === "HQ_ADMIN") return TASK_STATUSES.includes(next)
   return (next === "RESOLVED" && current === "WAITING_CUSTOMER") || (next === "OPEN" && ["WAITING_CUSTOMER","RESOLVED","CLOSED"].includes(current))
@@ -66,6 +73,23 @@ export function parseTaskMeta(content: string): TaskMeta | null {
     if (!value || typeof value.reference !== "string" || !["task","case","milestone"].includes(value.kind)) return null
     return value as TaskMeta
   } catch { return null }
+}
+export type TrackerCompletion = {reference:string;note:string;completedAt?:string}
+export function validateTrackerCompletions(completions: TrackerCompletion[]) {
+  const references=new Set<string>()
+  for(const item of completions){
+    if(!item.reference || !item.note?.trim())throw new Error("Each completion needs a reference and a note")
+    if(item.completedAt!==undefined && !Number.isFinite(Date.parse(item.completedAt)))throw new Error(`Invalid completion date: ${item.reference}`)
+    if(references.has(item.reference))throw new Error(`Duplicate completion: ${item.reference}`)
+    references.add(item.reference)
+  }
+}
+// Stored history keeps the raw values; people read the tracker's own labels.
+export function readableTaskNote(content: string) {
+  const change = /^(Status|Priority) changed from ([A-Z_]+) to ([A-Z_]+)\.$/.exec(content)
+  if (!change) return content
+  const labels: Record<string,string> = change[1] === "Status" ? TASK_STATUS_LABELS : TASK_PRIORITY_LABELS
+  return labels[change[2]] && labels[change[3]] ? `${change[1]} changed from ${labels[change[2]]} to ${labels[change[3]]}.` : content
 }
 export function taskText(value: unknown, max: number) {
   return typeof value === "string" ? value.trim().slice(0,max) : ""

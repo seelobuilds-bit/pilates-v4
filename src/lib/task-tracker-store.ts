@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
-import { TASK_META_PREFIX, TASK_PRIORITIES, TASK_STATUSES, TASK_TRACKER_TAG, mayChangeTaskStatus, parseTaskMeta, taskFingerprint, taskText, trackerScope, type TaskMeta, type TaskPriority, type TaskStatus, type TrackerActor, type TrackerTask } from "./task-tracker"
+import { TASK_META_PREFIX, TASK_PRIORITIES, TASK_STATUSES, TASK_TRACKER_TAG, mayChangeTaskStatus, parseTaskMeta, taskFingerprint, taskIsDone, taskText, trackerScope, type TaskMeta, type TaskPriority, type TaskStatus, type TrackerActor, type TrackerTask } from "./task-tracker"
 
 export class TrackerError extends Error {
   constructor(message: string, public status = 400) { super(message) }
@@ -11,7 +11,8 @@ type Row = Prisma.SupportConversationGetPayload<{include: typeof includeMessages
 function serialize(row: Row, studioName: string): TrackerTask {
   const metaMessage = row.messages.find(m=>m.isSystemMessage && parseTaskMeta(m.content))
   const meta = metaMessage ? parseTaskMeta(metaMessage.content)! : {reference:row.id,kind:"task" as const,shared:false,summary:row.subject,evidence:"",nextAction:"CURRENT will review this request.",doneWhen:"The studio confirms the agreed result.",auditStatus:"Reported",asOf:""}
-  return {id:row.id,title:row.subject,studioId:row.studioId!,studioName,status:row.status,priority:row.priority,updatedAt:row.updatedAt.toISOString(),meta,
+  const completedAt=taskIsDone(row.status)?(row.resolvedAt??row.updatedAt).toISOString():null
+  return {id:row.id,title:row.subject,studioId:row.studioId!,studioName,status:row.status,priority:row.priority,updatedAt:row.updatedAt.toISOString(),completedAt,meta,
     notes:row.messages.filter(m=>m.id!==metaMessage?.id).map(m=>({id:m.id,content:m.content,author:m.senderName,createdAt:m.createdAt.toISOString(),system:m.isSystemMessage}))}
 }
 export async function listTrackerTasks(actor: TrackerActor, studioId?: string | null) {
@@ -59,7 +60,9 @@ export async function updateTrackerTask(actor: TrackerActor, id: string, body: R
     if(!row) throw new TrackerError("Issue not found.",404)
     if(status && !mayChangeTaskStatus(actor.role,row.status,status)) throw new TrackerError("This status change is not available. Confirm a ready fix or reopen an issue.",403)
     const now=new Date(Math.max(Date.now(),row.updatedAt.getTime()+1))
-    const result=await tx.supportConversation.updateMany({where:{id,updatedAt:new Date(body.updatedAt as string),...trackerScope(actor)},data:{updatedAt:now,...(priority?{priority}:{}),...(status?{status,resolvedAt:status==="RESOLVED"?now:null,resolvedById:status==="RESOLVED"?actor.userId:null}:{})}})
+    // resolvedAt is the date shown in the Completed list; it is kept only while the item is done.
+    const statusData=status && status!==row.status?{status,resolvedAt:taskIsDone(status)?now:null,resolvedById:taskIsDone(status)?actor.userId:null}:{}
+    const result=await tx.supportConversation.updateMany({where:{id,updatedAt:new Date(body.updatedAt as string),...trackerScope(actor)},data:{updatedAt:now,...(priority?{priority}:{}),...statusData}})
     if(result.count!==1) throw new TrackerError("This issue changed since you opened it. Refresh and try again.",409)
     if(note) await tx.supportMessage.create({data:{conversationId:id,...messageData(actor,note)}})
     if(priority && priority!==row.priority) await tx.supportMessage.create({data:{conversationId:id,...messageData(actor,`Priority changed from ${row.priority} to ${priority}.`,true)}})

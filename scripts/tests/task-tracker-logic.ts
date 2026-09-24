@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { TASK_META_PREFIX, TASK_TRACKER_TAG, mayChangeTaskStatus, parseTaskMeta, taskFingerprint, trackerActor, trackerScope, trackerMutationOriginAllowed } from "../../src/lib/task-tracker"
+import { TASK_META_PREFIX, TASK_TRACKER_TAG, mayChangeTaskStatus, parseTaskMeta, readableTaskNote, taskFingerprint, taskIsDone, trackerActor, trackerScope, trackerMutationOriginAllowed, validateTrackerCompletions } from "../../src/lib/task-tracker"
 import { taskImportId, validateTrackerCatalog, studioTaskMeta, projectTrackerItem, type TrackerImportItem } from "../../src/lib/task-tracker-import"
 
 assert.equal(trackerActor(undefined),null)
@@ -12,6 +12,20 @@ assert.equal(mayChangeTaskStatus("OWNER","OPEN","RESOLVED"),false)
 assert.equal(mayChangeTaskStatus("OWNER","OPEN","IN_PROGRESS"),false)
 assert.equal(mayChangeTaskStatus("OWNER","WAITING_CUSTOMER","RESOLVED"),true)
 assert.equal(mayChangeTaskStatus("OWNER","RESOLVED","OPEN"),true)
+// CURRENT can move any open item straight to Completed; the studio still can't.
+assert.equal(mayChangeTaskStatus("HQ_ADMIN","OPEN","RESOLVED"),true)
+assert.equal(mayChangeTaskStatus("HQ_ADMIN","RESOLVED","IN_PROGRESS"),true)
+assert.equal(mayChangeTaskStatus("OWNER","IN_PROGRESS","RESOLVED"),false)
+assert.deepEqual(["OPEN","IN_PROGRESS","WAITING_CUSTOMER","RESOLVED","CLOSED"].map(s=>taskIsDone(s as never)),[false,false,false,true,true])
+assert.equal(readableTaskNote("Status changed from OPEN to RESOLVED."),"Status changed from Needs review to Completed.")
+assert.equal(readableTaskNote("Priority changed from LOW to MEDIUM."),"Priority changed from Low to Normal.")
+assert.equal(readableTaskNote("Status changed from OPEN to SOMETHING."),"Status changed from OPEN to SOMETHING.")
+assert.equal(readableTaskNote("Customer note mentioning OPEN"),"Customer note mentioning OPEN")
+// Completion lists are checked before any database work starts.
+validateTrackerCompletions([{reference:"RRF-001",note:"Done",completedAt:"2026-09-21T12:00:00.000Z"},{reference:"RRF-002",note:"Done"}])
+assert.throws(()=>validateTrackerCompletions([{reference:"RRF-001",note:"  "}]),/reference and a note/)
+assert.throws(()=>validateTrackerCompletions([{reference:"RRF-001",note:"Done"},{reference:"RRF-001",note:"Again"}]),/Duplicate completion/)
+assert.throws(()=>validateTrackerCompletions([{reference:"RRF-001",note:"Done",completedAt:"soon"}]),/Invalid completion date/)
 assert.equal(parseTaskMeta("Not metadata"),null)
 assert.equal(parseTaskMeta(TASK_META_PREFIX+"{}"),null)
 assert.equal(taskFingerprint("  Booking—confirmation! "),taskFingerprint("BOOKING confirmation"))
@@ -21,6 +35,12 @@ assert.equal(trackerMutationOriginAllowed(new Request("https://staging.example/a
 assert.equal(trackerMutationOriginAllowed(new Request("https://staging.example/api/task-tracker",{headers:{origin:"https://staging.example"}})),true)
 const items=JSON.parse(readFileSync("scripts/fixtures/task-tracker-staging.json","utf8")) as TrackerImportItem[]
 validateTrackerCatalog(items)
+// Work imported as already finished carries its own completion date, outside the stored metadata.
+const finished:TrackerImportItem={...items[0],status:"RESOLVED",completedAt:"2026-09-23T12:00:00.000Z"}
+validateTrackerCatalog([finished])
+assert.ok(!("completedAt" in studioTaskMeta(finished)))
+assert.throws(()=>validateTrackerCatalog([{...finished,status:"OPEN"}]),/Completion date/)
+assert.throws(()=>validateTrackerCatalog([{...finished,completedAt:"not a date"}]),/Completion date/)
 const scopedMeta=studioTaskMeta({...items[0],reference:"RRF-018",evidence:"Private Customer Name",nextAction:"Contact Private Customer Name",source:"Private Customer Name"})
 assert.ok(!JSON.stringify(scopedMeta).includes("Private Customer Name"))
 const privateWork:TrackerImportItem={...items[0],shared:false,studioKeys:["a","b"],studioOverrides:{a:{evidence:"Studio A private agreement"},b:{evidence:"Studio B private agreement"}}}
