@@ -338,6 +338,7 @@
     "test:booking:add-ons": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-add-ons-logic.ts",
     "test:demo-feature-visibility": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/demo-feature-visibility-logic.ts",
     "test:demo-access:isolation": "node scripts/tests/demo-access-isolation-logic.mjs",
+    "test:demo:read-only-scope": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/demo-read-only-scope-logic.ts",
     "test:dashboard:default-range": "node scripts/tests/dashboard-default-range-logic.mjs",
     "test:dashboard:freshness": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/dashboard-freshness-logic.ts",
     "test:dashboard:storage": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/dashboard-browser-storage-logic.ts",
