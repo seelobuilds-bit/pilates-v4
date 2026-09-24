@@ -20,6 +20,7 @@ export type StudioModuleAccess = {
   vaultEnabled: boolean
   socialEnabled: boolean
   formsEnabled: boolean
+  taskTrackerEnabled: boolean
 }
 
 export const getStudioModuleAccess = cache(async function getStudioModuleAccess(studioId: string): Promise<StudioModuleAccess> {
@@ -68,5 +69,6 @@ export const getStudioModuleAccess = cache(async function getStudioModuleAccess(
     vaultEnabled: featureVisibility.vaultEnabled,
     socialEnabled: featureVisibility.socialEnabled,
     formsEnabled: featureVisibility.formsEnabled,
+    taskTrackerEnabled: featureVisibility.taskTrackerEnabled,
   }
 })

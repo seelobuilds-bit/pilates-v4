@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { TASK_META_PREFIX, TASK_TRACKER_TAG, mayChangeTaskStatus, parseTaskMeta, taskFingerprint, trackerActor, trackerScope, trackerMutationOriginAllowed } from "../../src/lib/task-tracker"
 import { taskImportId, validateTrackerCatalog, studioTaskMeta, projectTrackerItem, type TrackerImportItem } from "../../src/lib/task-tracker-import"
+import { preserveHqOnlyFeatureVisibility, resolveStudioFeatureVisibilityConfig } from "../../src/lib/studio-feature-visibility"
 
 assert.equal(trackerActor(undefined),null)
 assert.equal(trackerActor({id:"teacher",role:"TEACHER",studioId:"a"}),null)
@@ -32,4 +33,11 @@ assert.throws(()=>projectTrackerItem(privateWork,"c"),/does not belong/)
 assert.throws(()=>projectTrackerItem({...privateWork,studioOverrides:undefined},"a"),/Studio-specific evidence/)
 assert.throws(()=>validateTrackerCatalog([...items,items[0]]),/Duplicate/)
 assert.throws(()=>validateTrackerCatalog([{...items[0],children:["missing"]}]),/Unresolved/)
-console.log("PASS: tenant scope, role restrictions, verification transitions, metadata, duplicate titles and import identity/link validation")
+// Studio owners cannot switch the tracker back on themselves; CURRENT's stored decision wins. Other keys stay theirs.
+const ownerRequest=resolveStudioFeatureVisibilityConfig({taskTrackerEnabled:true,leaderboardsEnabled:false})
+const kept=preserveHqOnlyFeatureVisibility(ownerRequest,{taskTrackerEnabled:false})
+assert.equal(kept.taskTrackerEnabled,false)
+assert.equal(kept.leaderboardsEnabled,false)
+assert.equal(preserveHqOnlyFeatureVisibility(ownerRequest,null).taskTrackerEnabled,true)
+assert.equal(preserveHqOnlyFeatureVisibility(resolveStudioFeatureVisibilityConfig({taskTrackerEnabled:false}),{taskTrackerEnabled:true}).taskTrackerEnabled,true)
+console.log("PASS: tenant scope, role restrictions, verification transitions, metadata, duplicate titles, import identity/link validation and HQ-only tracker visibility")
