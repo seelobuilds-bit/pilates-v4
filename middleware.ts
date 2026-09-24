@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { getToken } from "next-auth/jwt"
+import { isDemoReadOnlyExemptApiPath } from "@/lib/demo-read-only"
 
-const SAFE_PREFIXES = ["/api/auth", "/api/booking", "/api/monitoring/frontend-error", "/api/site-access"]
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"])
 
 export async function middleware(request: NextRequest) {
@@ -24,7 +24,7 @@ export async function middleware(request: NextRequest) {
     return continueRequest()
   }
 
-  if (SAFE_PREFIXES.some((prefix) => request.nextUrl.pathname.startsWith(prefix))) {
+  if (isDemoReadOnlyExemptApiPath(request.nextUrl.pathname)) {
     return continueRequest()
   }
 

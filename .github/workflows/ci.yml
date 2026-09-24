@@ -386,6 +386,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:demo-feature-visibility
 
+      - name: Demo read-only scope regression
+        timeout-minutes: 5
+        run: pnpm test:demo:read-only-scope
+
       - name: iOS native workflow guard
         timeout-minutes: 5
         run: pnpm test:ios-native-workflow

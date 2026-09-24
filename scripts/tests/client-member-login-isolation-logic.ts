@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import fs from "node:fs"
 
-const middlewareSource = fs.readFileSync("middleware.ts", "utf8")
+const demoReadOnlySource = fs.readFileSync("src/lib/demo-read-only.ts", "utf8")
 const accountPageSource = fs.readFileSync("src/app/(booking)/[subdomain]/account/page.tsx", "utf8")
 const bookingPageSource = fs.readFileSync("src/app/(booking)/[subdomain]/book/page.tsx", "utf8")
 const browserSessionSource = fs.readFileSync("src/lib/client-browser-session.ts", "utf8")
@@ -15,8 +15,8 @@ const confirmPaymentSource = fs.readFileSync(
 )
 
 assert.match(
-  middlewareSource,
-  /SAFE_PREFIXES\s*=\s*\[[\s\S]*"\/api\/booking"/,
+  demoReadOnlySource,
+  /DEMO_READ_ONLY_EXEMPT_API_PREFIXES\s*=\s*\[[\s\S]*"\/api\/booking"/,
   "Client-facing booking APIs should not be blocked by demo owner read-only middleware"
 )
 
