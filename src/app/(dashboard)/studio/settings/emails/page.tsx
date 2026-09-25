@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ensureBrandedEmailHtml, type EmailBranding } from "@/lib/email-layout"
+import { measureText, renderTextTemplate } from "@/lib/texts/wording"
 import {
   ArrowLeft,
   Mail,
@@ -28,6 +29,7 @@ import {
   RefreshCcw,
   Bell,
   CheckCircle,
+  Clock,
   MessageSquare
 } from "lucide-react"
 
@@ -51,14 +53,26 @@ interface SmsTemplate {
   variables: string[]
 }
 
+// Whether texts actually go out for this studio (CURRENT's switches and the Twilio account).
+interface TextsStatus {
+  textsOn: boolean
+  enabled: boolean
+  accountReady: boolean
+  sender: string | null
+  texts: Record<string, boolean>
+  reminderHoursBefore: number
+}
+
 const smsTemplateIcons: Record<string, React.ReactNode> = {
   BOOKING_CONFIRMATION: <Calendar className="h-5 w-5" />,
+  CLASS_REMINDER_24HR: <Clock className="h-5 w-5" />,
   CLASS_CANCELLED: <X className="h-5 w-5" />,
   WAITLIST_NOTIFICATION: <Bell className="h-5 w-5" />
 }
 
 const smsTemplateColors: Record<string, string> = {
   BOOKING_CONFIRMATION: "bg-violet-100 text-violet-600",
+  CLASS_REMINDER_24HR: "bg-amber-100 text-amber-600",
   CLASS_CANCELLED: "bg-red-100 text-red-600",
   WAITLIST_NOTIFICATION: "bg-emerald-100 text-emerald-600"
 }
@@ -105,6 +119,10 @@ export default function EmailTemplatesPage() {
   
   // Edit state - SMS
   const [editSmsBody, setEditSmsBody] = useState("")
+  const [textsStatus, setTextsStatus] = useState<TextsStatus | null>(null)
+  const [reminderHours, setReminderHours] = useState("")
+  const [savingReminderHours, setSavingReminderHours] = useState(false)
+  const [reminderHoursMessage, setReminderHoursMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
 
   // The studio's own look, so previews match what is really sent
   const [branding, setBranding] = useState<EmailBranding | null>(null)
@@ -112,6 +130,14 @@ export default function EmailTemplatesPage() {
   useEffect(() => {
     fetchTemplates()
     fetchSmsTemplates()
+    fetch("/api/studio/texts")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((status: TextsStatus | null) => {
+        if (!status) return
+        setTextsStatus(status)
+        setReminderHours(String(status.reminderHoursBefore))
+      })
+      .catch(() => {})
     fetch("/api/studio/settings")
       .then((res) => (res.ok ? res.json() : null))
       .then((settings) => {
@@ -246,6 +272,27 @@ export default function EmailTemplatesPage() {
     }
   }
 
+  async function saveReminderHours() {
+    setSavingReminderHours(true)
+    setReminderHoursMessage(null)
+    try {
+      const res = await fetch("/api/studio/texts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reminderHoursBefore: Number(reminderHours) }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Could not save the reminder time.")
+      setTextsStatus(data)
+      setReminderHours(String(data.reminderHoursBefore))
+      setReminderHoursMessage({ type: "success", text: `Reminders will go ${data.reminderHoursBefore} hours before each class.` })
+    } catch (error) {
+      setReminderHoursMessage({ type: "error", text: error instanceof Error ? error.message : "Could not save the reminder time." })
+    } finally {
+      setSavingReminderHours(false)
+    }
+  }
+
   async function toggleSmsEnabled(template: SmsTemplate) {
     try {
       const res = await fetch(`/api/studio/sms-templates/${template.id}`, {
@@ -306,6 +353,22 @@ export default function EmailTemplatesPage() {
   )
 
   const hasSmsChanges = selectedSmsTemplate && editSmsBody !== selectedSmsTemplate.body
+
+  // The text as a customer would get it, with sample details, and how many texts it bills as.
+  const smsPreview = renderTextTemplate(editSmsBody, {
+    firstName: "Sarah",
+    lastName: "Johnson",
+    className: "Reformer Flow",
+    date: "Tue 30 Sep",
+    time: "6:30pm",
+    day: "tomorrow",
+    locationName: "Main Studio",
+    teacherName: "Emily",
+    studioName: branding?.studioName || "Your studio",
+    claimUrl: "www.thecurrent.app/yourstudio/book?claim=cmf3k2q9x0001ab12cd34ef56",
+    count: 3,
+  })
+  const smsMeasure = measureText(smsPreview)
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -570,6 +633,18 @@ export default function EmailTemplatesPage() {
         </div>
       ) : (
         /* SMS Templates Tab */
+        <div className="space-y-6">
+        {textsStatus && (
+          <div
+            role="status"
+            data-testid="texts-status-banner"
+            className={`rounded-lg border p-4 text-sm ${textsStatus.textsOn ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}
+          >
+            {textsStatus.textsOn
+              ? `Texts are on. Customers get them from ${textsStatus.sender || "your studio's number"}. Turn any text off with its switch below.`
+              : "Texts are not switched on for your studio yet. CURRENT turns them on once your Twilio account is connected and tested. You can get the wording ready now."}
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* SMS Template List */}
           <div className="lg:col-span-4">
@@ -593,6 +668,9 @@ export default function EmailTemplatesPage() {
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-gray-900 text-sm truncate">{template.name}</p>
                         <p className="text-xs text-gray-500 truncate">{template.body.substring(0, 40)}...</p>
+                        {textsStatus?.textsOn && textsStatus.texts[template.type] === false && (
+                          <p className="text-xs text-amber-700">Switched off by CURRENT</p>
+                        )}
                       </div>
                       <Switch
                         checked={template.isEnabled}
@@ -613,7 +691,7 @@ export default function EmailTemplatesPage() {
                   <div>
                     <p className="text-sm font-medium text-blue-900">SMS Best Practices</p>
                     <p className="text-xs text-blue-700 mt-1">
-                      Keep messages under 160 characters for best deliverability. Use {`{{variableName}}`} for personalization.
+                      Up to 160 characters is billed as one text; longer texts cost two or more. Emojis cut that to 70 characters. Use {`{{variableName}}`} for personalization.
                     </p>
                   </div>
                 </div>
@@ -638,8 +716,8 @@ export default function EmailTemplatesPage() {
                           <Badge variant={selectedSmsTemplate.isEnabled ? "default" : "secondary"} className={selectedSmsTemplate.isEnabled ? "bg-emerald-100 text-emerald-700" : ""}>
                             {selectedSmsTemplate.isEnabled ? "Enabled" : "Disabled"}
                           </Badge>
-                          <span className="text-xs text-gray-500">
-                            {editSmsBody.length} / 160 characters
+                          <span className={`text-xs ${smsMeasure.parts > 1 ? "text-orange-600" : "text-gray-500"}`} data-testid="sms-length">
+                            {smsMeasure.length} / {smsMeasure.limit} characters · {smsMeasure.parts === 1 ? "1 text" : `${smsMeasure.parts} texts`}
                           </span>
                         </div>
                       </div>
@@ -663,6 +741,40 @@ export default function EmailTemplatesPage() {
 
                   {/* SMS Edit */}
                   <div className="space-y-6">
+                    {selectedSmsTemplate.type === "CLASS_REMINDER_24HR" && (
+                      <div className="rounded-lg border border-gray-200 bg-gray-50 p-4" data-testid="reminder-hours">
+                        <Label htmlFor="reminder-hours-before">When to send the reminder</Label>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <Input
+                            id="reminder-hours-before"
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={72}
+                            step={1}
+                            className="w-24 bg-white"
+                            value={reminderHours}
+                            onChange={(e) => setReminderHours(e.target.value)}
+                          />
+                          <span className="text-sm text-gray-700">hours before the class</span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={savingReminderHours || !reminderHours || Number(reminderHours) === textsStatus?.reminderHoursBefore}
+                            onClick={saveReminderHours}
+                          >
+                            {savingReminderHours ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+                            Save time
+                          </Button>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-2">
+                          Anyone who books inside this time gets their booking text instead. A reminder sent before your late-cancel cut-off lets people cancel in time.
+                        </p>
+                        {reminderHoursMessage && (
+                          <p className={`text-xs mt-2 ${reminderHoursMessage.type === "error" ? "text-red-700" : "text-emerald-700"}`}>{reminderHoursMessage.text}</p>
+                        )}
+                      </div>
+                    )}
                     {/* Variables */}
                     <div>
                       <Label>Available Variables</Label>
@@ -697,8 +809,8 @@ export default function EmailTemplatesPage() {
                         <p className="text-xs text-gray-500">
                           Keep messages concise for best engagement
                         </p>
-                        <p className={`text-xs ${editSmsBody.length > 160 ? "text-orange-500" : "text-gray-500"}`}>
-                          {editSmsBody.length > 160 ? "May be split into multiple messages" : ""}
+                        <p className={`text-xs ${smsMeasure.parts > 1 ? "text-orange-500" : "text-gray-500"}`}>
+                          {smsMeasure.parts > 1 ? `With these sample details this is billed as ${smsMeasure.parts} texts` : "Counted with sample details"}
                         </p>
                       </div>
                     </div>
@@ -712,20 +824,10 @@ export default function EmailTemplatesPage() {
                             <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center">
                               <MessageSquare className="h-4 w-4 text-violet-600" />
                             </div>
-                            <span className="text-sm font-medium text-gray-700">Studio SMS</span>
+                            <span className="text-sm font-medium text-gray-700">{textsStatus?.sender || "Studio SMS"}</span>
                           </div>
-                          <p className="text-sm text-gray-800 whitespace-pre-wrap">
-                            {editSmsBody
-                              .replace(/\{\{firstName\}\}/g, "Sarah")
-                              .replace(/\{\{lastName\}\}/g, "Johnson")
-                              .replace(/\{\{className\}\}/g, "Reformer Pilates")
-                              .replace(/\{\{date\}\}/g, "Dec 18")
-                              .replace(/\{\{time\}\}/g, "9:00 AM")
-                              .replace(/\{\{locationName\}\}/g, "Downtown")
-                              .replace(/\{\{teacherName\}\}/g, "Emily")
-                              .replace(/\{\{studioName\}\}/g, "Zenith")
-                              .replace(/\{\{claimUrl\}\}/g, "link.co/abc")
-                            }
+                          <p className="text-sm text-gray-800 whitespace-pre-wrap break-words" data-testid="sms-preview">
+                            {smsPreview}
                           </p>
                         </div>
                       </div>
@@ -742,6 +844,7 @@ export default function EmailTemplatesPage() {
               </Card>
             )}
           </div>
+        </div>
         </div>
       )}
     </div>

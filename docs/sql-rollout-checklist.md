@@ -5,6 +5,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 ## Pending: 25 September 2026 Reformed and Riverflow sprint
 Apply to staging, then production, before or together with the matching release. Each file is additive and safe to run twice.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_feature_settings.sql` - new `StudioFeatureSetting` table for the per-studio Features & rules tab (RLS on, anon/authenticated revoked). The app reads every switch at its default until this exists, so the code can go live first; saving on the tab needs the table.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_text_messages.sql` - eight nullable `StudioSmsConfig` columns (Twilio account name/type, connected time, last test text) and a new `StudioTextMessage` log table (RLS on, anon/authenticated revoked) for the per-studio text messages. Apply before the texts release: the Communications tab's Text messages box and every text need them. Studios with "Text messages" off never touch them.
 
 ## Applied to production
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave2_client_notes_and_cancellation_window.sql`

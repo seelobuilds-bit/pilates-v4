@@ -1708,18 +1708,12 @@ export default function SettingsPage() {
                 </div>
                 <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">
                   <div>
-                    <p className="text-sm font-medium text-gray-900">SMS</p>
-                    <p className="text-xs text-gray-500">Uses studio SMS config</p>
+                    <p className="text-sm font-medium text-gray-900">Text</p>
+                    <p className="text-xs text-gray-500">
+                      Sent once CURRENT switches texts on. Turn it off or change the wording in{" "}
+                      <Link href="/studio/settings/emails" className="underline">Message Templates</Link>.
+                    </p>
                   </div>
-                  <Switch
-                    checked={studio?.app.waitlistSmsEnabled ?? false}
-                    disabled={isDemoSession}
-                    onCheckedChange={(checked) =>
-                      setStudio((prev) =>
-                        prev ? { ...prev, app: { ...prev.app, waitlistSmsEnabled: checked } } : prev
-                      )
-                    }
-                  />
                 </div>
                 <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">
                   <div>

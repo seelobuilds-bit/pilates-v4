@@ -127,6 +127,8 @@ export async function renderCampaignDelivery(params: {
   studio: CampaignDeliveryStudio
   client: CampaignDeliveryClient
   unsubscribeUrl: string | null
+  /** SMS: the studio's opt-out line ("Reply STOP to opt out"), from loadMarketingTextFooter. */
+  smsFooter?: string | null
 }): Promise<{ subject: string | null; body: string; htmlBody: string | null }> {
   const { campaign, studio, client, unsubscribeUrl } = params
 
@@ -170,6 +172,7 @@ export async function renderCampaignDelivery(params: {
     htmlBody,
     optOutUrl: unsubscribeUrl,
     channel: campaign.channel,
+    smsFooter: campaign.channel === "SMS" ? params.smsFooter : undefined,
   })
 
   return {
@@ -216,6 +219,8 @@ export async function sendCampaignDelivery(params: {
   messageId?: string
   error?: string
   blocked?: boolean
+  /** Why a blocked text was not sent, when it was not the outbound lock. */
+  skippedReason?: string
   ambiguous?: boolean
 }> {
   try {
@@ -264,8 +269,16 @@ export async function sendCampaignDelivery(params: {
       to: params.toAddress,
       toName: params.toName || undefined,
       body: params.body,
-      from: params.fromAddress,
+      clientId: params.clientId,
+      kind: "MARKETING",
+      dedupeKey: `campaign:${params.deliveryId}`,
+      recordInInbox: false,
     })
+
+    if (result.skipped) {
+      // Nothing went out (texts switched off, no consent, limit reached): skip, never retry.
+      return { success: false, error: result.error, blocked: true, skippedReason: result.error, ambiguous: false }
+    }
 
     return {
       ...result,

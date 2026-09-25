@@ -54,7 +54,7 @@ export async function POST(request: Request) {
               id: true,
               name: true,
               emailConfig: true,
-              smsConfig: true,
+              smsConfig: { select: { fromNumber: true } },
             },
           },
         },

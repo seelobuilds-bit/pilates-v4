@@ -2,39 +2,43 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { SystemSmsType } from "@prisma/client"
+import { TEXT_TEMPLATE_DEFINITIONS, getTextTemplateDefinition, isLegacyTextTemplateBody } from "@/lib/texts/wording"
 
-// Default SMS templates
+// Default SMS templates: the wording of the automatic texts (src/lib/texts/wording.ts).
 const defaultSmsTemplates: Array<{
   type: SystemSmsType
   name: string
   body: string
   variables: string[]
-}> = [
-  {
-    type: "BOOKING_CONFIRMATION",
-    name: "Booking Confirmation",
-    body: `Hi {{firstName}}! Your {{className}} class is booked for {{date}} at {{time}}. See you at {{locationName}}! - {{studioName}}`,
-    variables: ["firstName", "className", "date", "time", "locationName", "studioName"]
-  },
-  {
-    type: "CLASS_CANCELLED",
-    name: "Class Cancelled",
-    body: `Hi {{firstName}}, your {{className}} on {{date}} at {{time}} has been cancelled. We apologize for any inconvenience. - {{studioName}}`,
-    variables: ["firstName", "className", "date", "time", "studioName"]
-  },
-  {
-    type: "WAITLIST_NOTIFICATION",
-    name: "Waitlist Spot Available",
-    body: `{{firstName}}, a spot opened in {{className}} on {{date}}! Claim it now: {{claimUrl}} (expires in 2hrs) - {{studioName}}`,
-    variables: ["firstName", "className", "date", "time", "claimUrl", "studioName"]
-  }
-]
+}> = TEXT_TEMPLATE_DEFINITIONS.map(({ type, name, body, variables }) => ({ type, name, body, variables }))
 
 // Template types that are valid (handled in this settings area, not marketing)
 const validSmsTypes: SystemSmsType[] = defaultSmsTemplates.map(t => t.type)
 
-// Template types that should be removed (now handled in marketing section)
-const deprecatedSmsTypes: SystemSmsType[] = ["CLASS_REMINDER_24HR", "CLASS_REMINDER_1HR"]
+// Template types that should be removed. The class reminder (CLASS_REMINDER_24HR) is back as an
+// automatic text; its timing is a setting, so the one-hour version stays retired.
+const deprecatedSmsTypes: SystemSmsType[] = ["CLASS_REMINDER_1HR"]
+
+// Wording the app wrote itself and nobody changed moves to today's defaults, so studios see the
+// texts that will actually go out (for example, no "expires in 2hrs" on waitlist texts).
+async function upgradeUneditedTemplates(studioId: string, templates: { id: string; type: SystemSmsType; body: string; name: string; variables: string[] }[]) {
+  const stale = templates.filter((template) => {
+    const definition = getTextTemplateDefinition(template.type)
+    if (!definition) return false
+    return (
+      isLegacyTextTemplateBody(template.type, template.body) ||
+      (template.body === definition.body && (template.name !== definition.name || template.variables.join() !== definition.variables.join()))
+    )
+  })
+  for (const template of stale) {
+    const definition = getTextTemplateDefinition(template.type)!
+    await db.systemSmsTemplate.update({
+      where: { id: template.id },
+      data: { body: definition.body, name: definition.name, variables: definition.variables },
+    })
+  }
+  return stale.length
+}
 
 // GET - Fetch all SMS templates for studio
 export async function GET() {
@@ -72,7 +76,7 @@ export async function GET() {
       })
 
       templates = await db.systemSmsTemplate.findMany({
-        where: { studioId: session.user.studioId },
+        where: { studioId: session.user.studioId, type: { in: validSmsTypes } },
         orderBy: { type: "asc" }
       })
     } else {
@@ -90,13 +94,21 @@ export async function GET() {
 
         // Re-fetch all templates
         templates = await db.systemSmsTemplate.findMany({
-          where: { studioId: session.user.studioId },
+          where: { studioId: session.user.studioId, type: { in: validSmsTypes } },
           orderBy: { type: "asc" }
         })
       }
     }
 
-    return NextResponse.json(templates)
+    if (await upgradeUneditedTemplates(session.user.studioId, templates)) {
+      templates = await db.systemSmsTemplate.findMany({
+        where: { studioId: session.user.studioId, type: { in: validSmsTypes } },
+        orderBy: { type: "asc" },
+      })
+    }
+
+    const order = new Map(validSmsTypes.map((type, index) => [type, index]))
+    return NextResponse.json([...templates].sort((a, b) => (order.get(a.type) ?? 99) - (order.get(b.type) ?? 99)))
   } catch (error) {
     console.error("Failed to fetch SMS templates:", error)
     return NextResponse.json({ error: "Failed to fetch SMS templates" }, { status: 500 })

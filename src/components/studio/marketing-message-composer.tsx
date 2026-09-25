@@ -226,6 +226,9 @@ export function MarketingMessageComposer({
           <div className="rounded-[1.4rem] rounded-bl-md bg-blue-500 p-3 text-sm leading-relaxed text-white">
             {smsPreview}
           </div>
+          <p className="mt-3 text-xs leading-relaxed text-gray-400">
+            Every marketing text ends with your opt-out line, such as &ldquo;Reply STOP to opt out&rdquo;, and only goes to customers who agreed to marketing texts.
+          </p>
         </div>
       </div>
     )

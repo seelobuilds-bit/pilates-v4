@@ -347,6 +347,7 @@
     "test:ios-native-workflow": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/ios-native-workflow-logic.ts",
     "test:app-store-readiness": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/app-store-readiness-artifacts-logic.ts",
     "test:studio-features": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-features-logic.ts",
+    "test:studio-texts": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-texts-logic.ts",
     "test:feature-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/feature-gate-matrix-logic.ts",
     "test:mobile-invoice-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-invoice-gates-logic.ts",
     "test:multi-stripe-routing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/multi-stripe-routing-logic.ts"

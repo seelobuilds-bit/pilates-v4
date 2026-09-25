@@ -669,6 +669,18 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_studio_text_messages.sql",
+    probes: [
+      { kind: "column", table: "StudioSmsConfig", column: "accountLabel" },
+      { kind: "column", table: "StudioSmsConfig", column: "lastTestSid" },
+      { kind: "table", table: "StudioTextMessage" },
+      { kind: "index", name: "StudioTextMessage_providerSid_key" },
+      { kind: "index", name: "StudioTextMessage_studioId_dedupeKey_key" },
+      { kind: "index", name: "StudioTextMessage_studioId_createdAt_idx" },
+      { kind: "constraint", name: "StudioTextMessage_studioId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_membership_arrangements.sql",
     probes: [
       { kind: "enum", name: "MembershipArrangementStatus" },
@@ -730,6 +742,7 @@ const flaggedGrantTables = [
   "StudioSupportAccessSession",
   "StudioSupportAccessEvent",
   "StudioFeatureSetting",
+  "StudioTextMessage",
 ]
 
 function describeProbe(probe: Probe) {

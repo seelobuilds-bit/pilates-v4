@@ -20,7 +20,9 @@ export async function GET(
       where: { id: studioId },
       include: {
         emailConfig: true,
-        smsConfig: true,
+        smsConfig: {
+          select: { provider: true, fromNumber: true, isVerified: true, monthlyLimit: true, accountSid: true, authToken: true },
+        },
       },
     })
 
@@ -30,8 +32,14 @@ export async function GET(
 
     const emailConfig = studio.emailConfig ? { ...studio.emailConfig } : null
 
+    // Text messages are managed by /api/hq/studios/[studioId]/texts; this summary only feeds the
+    // overview badge. "Verified" needs a connected account, not just the old flag.
     const smsConfig = studio.smsConfig ? {
-      ...studio.smsConfig,
+      provider: studio.smsConfig.provider,
+      fromNumber: studio.smsConfig.fromNumber,
+      isVerified: Boolean(studio.smsConfig.isVerified && studio.smsConfig.accountSid && studio.smsConfig.authToken),
+      monthlyLimit: studio.smsConfig.monthlyLimit,
+      currentMonthUsage: 0,
       accountSid: studio.smsConfig.accountSid ? "••••••••" : null,
       authToken: studio.smsConfig.authToken ? "••••••••" : null,
     } : null
@@ -60,7 +68,7 @@ export async function PUT(
 
     const { studioId } = await params
     const body = await request.json()
-    const { emailConfig, smsConfig } = body
+    const { emailConfig } = body
 
     const studio = await db.studio.findUnique({
       where: { id: studioId },
@@ -98,35 +106,8 @@ export async function PUT(
       }
     }
 
-    // Update SMS config
-    if (smsConfig) {
-      const existingSmsConfig = await db.studioSmsConfig.findUnique({
-        where: { studioId },
-      })
-
-      // Only update credentials if not masked
-      const smsData = {
-        provider: smsConfig.provider,
-        fromNumber: smsConfig.fromNumber,
-        monthlyLimit: smsConfig.monthlyLimit || 1000,
-        ...(smsConfig.accountSid !== "••••••••" && { accountSid: smsConfig.accountSid }),
-        ...(smsConfig.authToken !== "••••••••" && { authToken: smsConfig.authToken }),
-      }
-
-      if (existingSmsConfig) {
-        await db.studioSmsConfig.update({
-          where: { studioId },
-          data: smsData,
-        })
-      } else {
-        await db.studioSmsConfig.create({
-          data: {
-            ...smsData,
-            studioId,
-          },
-        })
-      }
-    }
+    // SMS settings are no longer saved here: the Text messages box uses /texts, which checks
+    // the account with Twilio and stores the Auth Token encrypted. Any smsConfig sent is ignored.
 
     return NextResponse.json({ success: true })
   } catch (error) {

@@ -9,6 +9,7 @@ import {
 } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendSMS } from "@/lib/communications"
+import { loadMarketingTextFooter } from "@/lib/texts/send"
 import { generateAutomationJobReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/email"
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
 import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
@@ -2792,6 +2793,7 @@ async function sendAutomationJob(jobId: string) {
       htmlBody: renderedHtmlBody,
       channel: job.channel,
       optOutUrl,
+      smsFooter: job.channel === "SMS" ? (await loadMarketingTextFooter(job.studioId))(job.clientId) : undefined,
     })
     renderedBody = message.body
     renderedHtmlBody = message.htmlBody
@@ -2847,10 +2849,22 @@ async function sendAutomationJob(jobId: string) {
     }
 
     if (job.channel === "SMS") {
-      const smsResult = await sendSMS({
+      // From the studio's own Twilio account, only with texts and marketing texts switched on.
+      const smsResult = await sendSMS(job.studioId, {
         to: targetPhone!,
         body: renderedBody,
+        clientId: job.clientId,
+        kind: "MARKETING",
+        dedupeKey: `automation:${job.id}`,
+        messageId: queued.id,
       })
+
+      if (smsResult.skipped) {
+        const reason = smsResult.error || "Text not sent"
+        await db.message.update({ where: { id: queued.id }, data: { status: "FAILED", failedReason: reason } })
+        await markJob(job.id, { status: "SKIPPED", skippedReason: reason, processedAt: new Date() })
+        return { handled: true, status: "skipped" as const }
+      }
 
       if (!smsResult.success) {
         throw new Error(smsResult.error || "SMS send failed")

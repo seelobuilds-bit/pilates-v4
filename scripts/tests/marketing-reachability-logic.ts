@@ -90,8 +90,14 @@ assert.equal(normalizeMarketingRecipientAddress("SMS", "(202) 555-0123", "US"), 
 assert.equal(normalizeMarketingRecipientAddress("SMS", "+1 202 555 0123", "UK"), "+12025550123")
 assert.equal(normalizeMarketingRecipientAddress("SMS", "+44 (0) 7700 900123", "IE"), "+447700900123")
 assert.equal(normalizeMarketingRecipientAddress("SMS", "+353 (0) 87 123 4567", "UK"), "+353871234567")
-assert.equal(normalizeMarketingRecipientAddress("SMS", "353871234567", "UK"), "")
-assert.equal(normalizeMarketingRecipientAddress("SMS", "447700900123", "IE"), "")
+// Studios on either side of the Irish border have both kinds of customer (Reformed: Donegal and
+// Enniskillen), and a 12-digit 3538... or 447... number can only be an Irish or UK mobile.
+assert.equal(normalizeMarketingRecipientAddress("SMS", "353871234567", "UK"), "+353871234567")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "447700900123", "IE"), "+447700900123")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "087 123 4567", "UK"), "+353871234567")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "07700 900123", "IE"), "+447700900123")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "353871234567"), "")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "7700900123", "US"), "+17700900123")
 assert.equal(normalizeMarketingRecipientAddress("SMS", "07700 90012", "UK"), "")
 assert.equal(normalizeMarketingRecipientAddress("SMS", "07700 9001234", "UK"), "")
 assert.equal(normalizeMarketingRecipientAddress("SMS", "087 123 456", "IE"), "")

@@ -30,7 +30,7 @@ export async function POST(request: Request) {
       where: { id: session.user.studioId },
       include: {
         emailConfig: true,
-        smsConfig: true,
+        smsConfig: { select: { fromNumber: true } },
       },
     })
 
