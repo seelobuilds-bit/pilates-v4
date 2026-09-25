@@ -19,6 +19,7 @@ import {
 } from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { privateJson } from "@/lib/private-api-response"
+import { verifyClassBookingLink } from "@/lib/class-booking-link"
 
 async function notifyPromotedWaitlistClient(args: {
   subdomain: string
@@ -166,7 +167,13 @@ export async function POST(
       const maxAdvanceBookingDays = getEffectiveMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig, {
         hasActiveMembership,
       })
-      if (!isInstantWithinAdvanceBookingWindow({
+      // A staff "Copy booking link" for this class may open it early (for the waitlist too).
+      const windowOpenedByBookingLink = verifyClassBookingLink({
+        studioId: studio.id,
+        classSessionId: classSession.id,
+        code: body?.bookingLinkCode,
+      })
+      if (!windowOpenedByBookingLink && !isInstantWithinAdvanceBookingWindow({
         instant: classSession.startTime,
         timeZone: bookingWindowTimeZone,
         maxAdvanceBookingDays,

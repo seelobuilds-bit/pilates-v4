@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { waiverBlockForBooking } from "@/lib/studio-waiver"
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import type Stripe from "stripe"
 import { db } from "@/lib/db"
@@ -2046,6 +2047,22 @@ export async function POST(request: NextRequest) {
     }
 
     const clientId = decoded.clientId || decoded.sub
+
+    // Terms and waiver: the app has no agreement screen yet, so a customer who still has to agree
+    // is sent to the booking page for this class (the app already opens web checkout links).
+    const waiverBlock = await waiverBlockForBooking({ studioId: studio.id, clientId })
+    if (waiverBlock) {
+      const checkoutUrl = new URL(`/${encodeURIComponent(studio.subdomain)}/book`, request.nextUrl.origin)
+      checkoutUrl.searchParams.set("source", "mobile")
+      checkoutUrl.searchParams.set("classSessionId", classSessionId)
+      return NextResponse.json({
+        success: false,
+        requiresWebCheckout: true,
+        checkoutUrl: checkoutUrl.toString(),
+        error: waiverBlock.error,
+        code: waiverBlock.code,
+      })
+    }
 
     const client = await db.client.findFirst({
       where: {

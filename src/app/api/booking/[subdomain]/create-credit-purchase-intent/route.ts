@@ -81,6 +81,7 @@ import { inferLocationCurrency } from "@/lib/location-currency"
 import { buildPaymentOperationKey } from "@/lib/payments/payment-operations"
 import { createProviderCheckoutEnvelopeFromState } from "@/lib/payments/provider-checkout-service"
 import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-service"
+import { resolveStandardCreditClassTypes } from "@/lib/standard-credit-price"
 
 class CreditPurchaseAttemptMismatchError extends Error {}
 
@@ -301,7 +302,7 @@ export async function POST(
       return NextResponse.json({ error: "Please sign in before buying credits" }, { status: 401 })
     }
 
-    const [client, location, classType] = await Promise.all([
+    const [client, location, requestedClassType] = await Promise.all([
       db.client.findFirst({
         where: { id: decoded.clientId, studioId: studio.id },
         select: {
@@ -341,6 +342,22 @@ export async function POST(
     if (!location) {
       return NextResponse.json({ error: "Location not found" }, { status: 404 })
     }
+    // Credits bought on their own always use the location's normal class price, never the price
+    // of whichever class was on screen (RRF-040: an ordinary credit sold at the retreat price).
+    const standardCreditClassTypeId = (
+      await resolveStandardCreditClassTypes({
+        studioId: studio.id,
+        bookingFlowConfig: studio.appConfig?.bookingFlowConfig,
+        locations: [location],
+      })
+    ).get(location.id)
+    const classType =
+      standardCreditClassTypeId && standardCreditClassTypeId !== requestedClassType?.id
+        ? (await db.classType.findFirst({
+            where: { id: standardCreditClassTypeId, studioId: studio.id, isActive: true },
+            select: { id: true, name: true, price: true, bookingFlowConfig: true },
+          })) || requestedClassType
+        : requestedClassType
     if (!classType) {
       return NextResponse.json({ error: "Credit type not found" }, { status: 404 })
     }
@@ -359,6 +376,14 @@ export async function POST(
     const bookingOffer = resolveBookingFlowOffer(bookingFlow, bookingType, rawOfferId)
     if (!bookingOffer) {
       return NextResponse.json({ error: "This credit offer is not available" }, { status: 400 })
+    }
+    // Never charge for a different offer than the one the customer saw: an offer id this location
+    // doesn't have is refused rather than swapped for the default.
+    if (rawOfferId && bookingOffer.id !== rawOfferId) {
+      return NextResponse.json(
+        { error: "This credit offer has changed. Refresh the page and choose again.", code: "CREDIT_OFFER_CHANGED" },
+        { status: 409 }
+      )
     }
 
     let singleCreditQuantity = 1

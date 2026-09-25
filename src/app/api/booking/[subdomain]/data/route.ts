@@ -20,6 +20,9 @@ import {
   toPaymentRouteCandidate,
 } from "@/lib/payments/payment-routing-service"
 import { providerAccountSupportsCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method-capability"
+import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { getActiveStudioWaiver, publicWaiverPayload } from "@/lib/studio-waiver"
+import { resolveStandardCreditClassTypes } from "@/lib/standard-credit-price"
 
 export const dynamic = "force-dynamic"
 
@@ -178,6 +181,16 @@ export async function GET(
     const presentation = resolveBookingFlowPresentationConfig(bookingFlowConfig)
     const hiddenClassTypeIds = new Set(presentation.hiddenClassTypeIds)
     const hiddenTeacherIds = new Set(presentation.hiddenTeacherIds)
+    const bookingFeatures = await loadBookingPageFeatures(studio.id)
+    const [waiver, creditPurchaseClassTypes] = await Promise.all([
+      bookingFeatures.waiver === "off" ? null : getActiveStudioWaiver(db, studio.id),
+      resolveStandardCreditClassTypes({
+        studioId: studio.id,
+        bookingFlowConfig: studio.appConfig?.bookingFlowConfig,
+        locations: studio.locations,
+        now,
+      }),
+    ])
 
     return NextResponse.json({
       id: studio.id,
@@ -231,7 +244,10 @@ export async function GET(
             (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
             activePaymentAccounts.length > 0,
       hasStore: studio.merchStore?.isEnabled ?? false,
-      hasVault: studio.vaultSubscriptionPlans.length > 0
+      hasVault: studio.vaultSubscriptionPlans.length > 0,
+      bookingFeatures,
+      waiver: publicWaiverPayload(waiver),
+      creditPurchaseClassTypeIds: Object.fromEntries(creditPurchaseClassTypes),
     }, {
       headers: {
         "Cache-Control": PUBLIC_BOOKING_DATA_CACHE_CONTROL,

@@ -112,6 +112,8 @@ jobs:
 
       - name: Studio text messages regression
         run: pnpm test:studio-texts
+      - name: Booking page sprint regression
+        run: pnpm test:booking-sprint
 
       - name: Currency minor-unit regression
         run: pnpm test:currency

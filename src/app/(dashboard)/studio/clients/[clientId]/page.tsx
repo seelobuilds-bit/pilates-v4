@@ -24,6 +24,7 @@ import { ClientStorePurchasePanel } from "@/components/clients/client-store-purc
 import { ClientMembershipArrangementPanel } from "@/components/clients/client-membership-arrangement-panel"
 import { ClientActivityStream } from "@/components/clients/client-activity-stream"
 import { ClientFormsPanel } from "@/components/clients/client-forms-panel"
+import { ClientWaiverStatusCard, type ClientWaiverStatus } from "@/components/clients/client-waiver-status"
 import {
   ClientNotesPanel,
   type ClientLegacyNoteRecord,
@@ -377,6 +378,7 @@ export default function ClientDetailPage({
   const [notes, setNotes] = useState<ClientNoteRecord[]>([])
   const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
   const [commerce, setCommerce] = useState<ClientCommerce | null>(null)
+  const [waiverStatus, setWaiverStatus] = useState<ClientWaiverStatus | null>(null)
   const [studioLocations, setStudioLocations] = useState<StudioLocationOption[]>([])
   const [currency, setCurrency] = useState("usd")
   const [studioColor, setStudioColor] = useState("#e3120b")
@@ -462,6 +464,7 @@ export default function ClientDetailPage({
       setNotes(data.notes || [])
       setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
       setCommerce(data.commerce || null)
+      setWaiverStatus(data.waiverStatus || null)
       if (moduleRes.ok) {
         const moduleData = await moduleRes.json()
         setFormsEnabled(moduleData?.formsEnabled !== false)
@@ -2858,6 +2861,8 @@ export default function ClientDetailPage({
               saving={savingHealthNotes}
               onSave={saveHealthNotes}
             />
+
+            <ClientWaiverStatusCard className="lg:col-span-2" status={waiverStatus} />
 
             {formsEnabled ? (
               <ClientFormsPanel
