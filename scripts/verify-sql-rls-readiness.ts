@@ -660,6 +660,15 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_studio_feature_settings.sql",
+    probes: [
+      { kind: "table", table: "StudioFeatureSetting" },
+      { kind: "index", name: "StudioFeatureSetting_studioId_key_key" },
+      { kind: "index", name: "StudioFeatureSetting_studioId_idx" },
+      { kind: "constraint", name: "StudioFeatureSetting_studioId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_membership_arrangements.sql",
     probes: [
       { kind: "enum", name: "MembershipArrangementStatus" },
@@ -720,6 +729,7 @@ const flaggedGrantTables = [
   "MembershipArrangement",
   "StudioSupportAccessSession",
   "StudioSupportAccessEvent",
+  "StudioFeatureSetting",
 ]
 
 function describeProbe(probe: Probe) {

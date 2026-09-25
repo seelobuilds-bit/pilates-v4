@@ -24,7 +24,8 @@ export async function GET() {
 
   const studios = await db.studio.findMany({
     include: {
-      owner: true,
+      // Never send password hashes or reset tokens to the browser.
+      owner: { select: { id: true, email: true, firstName: true, lastName: true, role: true, createdAt: true } },
       locations: true,
       _count: {
         select: {
@@ -120,7 +121,7 @@ export async function POST(request: NextRequest) {
         }
       },
       include: {
-        owner: true,
+        owner: { select: { id: true, email: true, firstName: true, lastName: true, role: true, createdAt: true } },
       }
     })
 

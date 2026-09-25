@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { trackerActor, trackerMutationOriginAllowed } from "@/lib/task-tracker"
@@ -8,7 +9,12 @@ export async function GET(request: Request) {
   const actor=trackerActor((await getSession())?.user)
   if(!actor) return NextResponse.json({error:"Studio administrator access required."},{status:403})
   if(actor.role==="OWNER"){const hidden=await requireStudioFeatureGate(actor.studioId!,"taskTrackerEnabled","Task Tracker");if(hidden) return hidden}
-  try { return NextResponse.json({tasks:await listTrackerTasks(actor,new URL(request.url).searchParams.get("studioId")),role:actor.role},{headers:{"Cache-Control":"private, no-store"}}) }
+  try {
+    const tasks=await listTrackerTasks(actor,new URL(request.url).searchParams.get("studioId"))
+    // CURRENT chooses the studio for a new request by name, including studios with no items yet.
+    const studios=actor.role==="HQ_ADMIN"?await db.studio.findMany({select:{id:true,name:true},orderBy:{name:"asc"}}):undefined
+    return NextResponse.json({tasks,role:actor.role,...(studios?{studios}:{})},{headers:{"Cache-Control":"private, no-store"}})
+  }
   catch { return NextResponse.json({error:"Could not load the tracker."},{status:500}) }
 }
 export async function POST(request: Request) {

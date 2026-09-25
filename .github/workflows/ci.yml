@@ -107,6 +107,9 @@ jobs:
       - name: Feature gate regression
         run: pnpm test:feature-gates
 
+      - name: Studio feature switches regression
+        run: pnpm test:studio-features
+
       - name: Currency minor-unit regression
         run: pnpm test:currency
 
