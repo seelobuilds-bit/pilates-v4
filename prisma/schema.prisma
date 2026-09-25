@@ -231,6 +231,7 @@ model Studio {
   onboardingConfig      StudioOnboardingConfig?
   supportAccessSessions StudioSupportAccessSession[] @relation("StudioSupportAccessTarget")
   supportAccessEvents   StudioSupportAccessEvent[]   @relation("StudioSupportAccessEventStudio")
+  featureSettings       StudioFeatureSetting[]
 }
 
 model StudioSupportAccessSession {
@@ -371,6 +372,23 @@ model StudioAppConfig {
 
   studioId String @unique
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+}
+
+// Per-studio feature switches and rules set by CURRENT (HQ) on the Features & rules tab.
+// The keys, labels and defaults live in src/lib/studio-features; a missing row means the default.
+model StudioFeatureSetting {
+  id          String   @id @default(cuid())
+  key         String
+  value       Json
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@unique([studioId, key])
+  @@index([studioId])
 }
 
 model StudioOnboardingConfig {

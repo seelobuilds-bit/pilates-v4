@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { TASK_META_PREFIX, TASK_TRACKER_TAG, mayChangeTaskStatus, parseTaskMeta, readableTaskNote, taskFingerprint, taskIsDone, taskReference, trackerActor, trackerScope, trackerMutationOriginAllowed, validateTrackerCompletions } from "../../src/lib/task-tracker"
+import { TASK_META_PREFIX, TASK_TRACKER_TAG, mayChangeTaskStatus, parseTaskMeta, readableTaskNote, taskFingerprint, taskIsDone, taskReference, trackerActor, trackerScope, trackerMutationOriginAllowed, trackerStudioOptions, validateTrackerCompletions } from "../../src/lib/task-tracker"
 import { taskImportId, validateTrackerCatalog, studioTaskMeta, projectTrackerItem, type TrackerImportItem } from "../../src/lib/task-tracker-import"
 import { preserveHqOnlyFeatureVisibility, resolveStudioFeatureVisibilityConfig } from "../../src/lib/studio-feature-visibility"
 
@@ -65,4 +65,10 @@ assert.equal(kept.taskTrackerEnabled,false)
 assert.equal(kept.leaderboardsEnabled,false)
 assert.equal(preserveHqOnlyFeatureVisibility(ownerRequest,null).taskTrackerEnabled,true)
 assert.equal(preserveHqOnlyFeatureVisibility(resolveStudioFeatureVisibilityConfig({taskTrackerEnabled:false}),{taskTrackerEnabled:true}).taskTrackerEnabled,true)
+// CURRENT picks the studio for a new request from every studio, by name, including studios with no items yet.
+assert.deepEqual(trackerStudioOptions([{id:"s2",name:"Riverflow"},{id:"s3",name:"New Studio"}],[{studioId:"s1",studioName:"Reformed"},{studioId:"s2",studioName:"Old name"}]),[{id:"s3",name:"New Studio"},{id:"s1",name:"Reformed"},{id:"s2",name:"Riverflow"}])
+assert.deepEqual(trackerStudioOptions(undefined,[{studioId:"s1",studioName:"Reformed"},{studioId:"s1",studioName:"Reformed"}]),[{id:"s1",name:"Reformed"}])
+const trackerUi=readFileSync("src/components/issues/task-tracker.tsx","utf8")
+assert.ok(!trackerUi.includes('placeholder="Studio ID"'))
+assert.match(trackerUi,/<option value="">Choose a studio<\/option>/)
 console.log("PASS: tenant scope, role restrictions, verification transitions, metadata, duplicate titles, import identity/link validation and HQ-only tracker visibility")

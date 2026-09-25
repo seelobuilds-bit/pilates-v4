@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
+import { StudioFeaturesPanel } from "@/components/hq/studio-features-panel"
 import {
   Dialog,
   DialogContent,
@@ -33,6 +34,7 @@ import {
   Save,
   Building,
   Settings,
+  SlidersHorizontal,
   BarChart3,
   MessageSquare,
   Globe,
@@ -909,6 +911,10 @@ export default function StudioDetailPage({
           <TabsTrigger value="settings" className="flex items-center gap-2">
             <Settings className="h-4 w-4" />
             Settings
+          </TabsTrigger>
+          <TabsTrigger value="features" className="flex items-center gap-2">
+            <SlidersHorizontal className="h-4 w-4" />
+            Features &amp; rules
           </TabsTrigger>
           <TabsTrigger value="onboarding" className="flex items-center gap-2">
             <ShipWheel className="h-4 w-4" />
@@ -1904,6 +1910,10 @@ export default function StudioDetailPage({
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="features" className="space-y-6">
+          {activeTab === "features" && <StudioFeaturesPanel studioId={studioId} />}
         </TabsContent>
 
         <TabsContent value="onboarding" className="space-y-6">
