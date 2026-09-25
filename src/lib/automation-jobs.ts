@@ -9,6 +9,7 @@ import {
 } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendSMS } from "@/lib/communications"
+import { loadMarketingTextFooter } from "@/lib/texts/send"
 import { generateAutomationJobReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/email"
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
 import {
@@ -2906,6 +2907,7 @@ async function sendAutomationJob(jobId: string) {
   }
 
   // Same renderer as the builder's "Send a test": {name} and {{name}} both fill in.
+  // Marketing texts end with the studio's own opt-out line (src/lib/texts).
   const rendered = renderAutomationMessage({
     channel: job.channel === "SMS" ? "SMS" : "EMAIL",
     subject: job.subject,
@@ -2913,6 +2915,7 @@ async function sendAutomationJob(jobId: string) {
     htmlBody: job.htmlBody,
     vars,
     optOutUrl,
+    smsFooter: job.channel === "SMS" ? (await loadMarketingTextFooter(job.studioId))(job.clientId) : undefined,
   })
   const renderedSubject = rendered.subject
   const renderedBody = rendered.body
@@ -2977,13 +2980,30 @@ async function sendAutomationJob(jobId: string) {
     }
 
     if (job.channel === "SMS") {
-      const smsResult = await sendSMS({
+      // From the studio's own Twilio account, only with texts and marketing texts switched on.
+      const smsResult = await sendSMS(job.studioId, {
         to: targetPhone!,
         body: renderedBody,
+        clientId: job.clientId,
+        kind: "MARKETING",
+        dedupeKey: `automation:${job.id}`,
+        messageId: queued.id,
       })
 
+      if (smsResult.skipped) {
+        const reason = smsResult.error || "Text not sent"
+        await db.message.update({ where: { id: queued.id }, data: { status: "FAILED", failedReason: reason } })
+        await markJob(job.id, { status: "SKIPPED", skippedReason: reason, processedAt: new Date() })
+        return { handled: true, status: "skipped" as const }
+      }
+
       if (!smsResult.success) {
-        throw new Error(smsResult.error || "SMS send failed")
+        // Like campaign texts, a failed text is final: Twilio has no idempotency key, so a retry
+        // could text the customer twice, and a repeat must never be recorded as sent.
+        const reason = smsResult.error || "SMS send failed"
+        await db.message.update({ where: { id: queued.id }, data: { status: "FAILED", failedReason: reason } })
+        await markJob(job.id, { status: "FAILED", error: reason, processedAt: new Date() })
+        return { handled: true, status: "failed" as const }
       }
 
       await db.message.update({

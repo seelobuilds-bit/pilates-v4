@@ -110,6 +110,9 @@ jobs:
       - name: Studio feature switches regression
         run: pnpm test:studio-features
 
+      - name: Studio text messages regression
+        run: pnpm test:studio-texts
+
       - name: Currency minor-unit regression
         run: pnpm test:currency
 

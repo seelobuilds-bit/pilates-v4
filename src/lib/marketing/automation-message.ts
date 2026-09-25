@@ -30,6 +30,8 @@ export function renderAutomationMessage(input: {
   htmlBody: string | null
   vars: AutomationMessageVars
   optOutUrl: string | null
+  /** The studio's own last line for marketing texts, e.g. "Reply STOP to opt out" (src/lib/texts). */
+  smsFooter?: string | null
 }) {
   const { vars } = input
   const subject = input.subject ? renderAutomationTemplate(input.subject, vars) : null
@@ -43,6 +45,6 @@ export function renderAutomationMessage(input: {
     htmlBody = `${htmlBody || `<p>${body.replace(/\n/g, "<br>")}</p>`}<p><a href="${escapeHtml(vars.formLink)}">Complete ${escapeHtml(formTitle)}</a></p>`
   }
 
-  const withOptOut = appendMarketingOptOut({ body, htmlBody, channel: input.channel, optOutUrl: input.optOutUrl })
+  const withOptOut = appendMarketingOptOut({ body, htmlBody, channel: input.channel, optOutUrl: input.optOutUrl, smsFooter: input.smsFooter })
   return { subject, body: withOptOut.body, htmlBody: withOptOut.htmlBody }
 }

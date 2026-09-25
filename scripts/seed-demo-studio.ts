@@ -1068,6 +1068,7 @@ async function main() {
       monthlyLimit: 12000,
       currentMonthUsage: 684,
     },
+    select: { id: true },
   })
 
   const locations = await Promise.all(

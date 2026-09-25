@@ -176,6 +176,7 @@ model Studio {
   // Communication settings
   emailConfig        StudioEmailConfig?
   smsConfig          StudioSmsConfig?
+  textMessages       StudioTextMessage[]
   messages           Message[]
   campaigns          Campaign[]
   campaignDeliveries CampaignDelivery[]
@@ -435,27 +436,69 @@ model StudioEmailConfig {
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 }
 
-// SMS configuration per studio
+// SMS configuration per studio: the studio's own Twilio account (src/lib/texts).
 model StudioSmsConfig {
   id         String  @id @default(cuid())
   provider   String  @default("twilio") // twilio, messagebird, vonage
-  accountSid String? // encrypted
-  authToken  String? // encrypted
-  fromNumber String // sender phone number
+  accountSid String? // Twilio Account SID (an identifier, not a secret)
+  authToken  String? // encrypted "smsenc1" envelope, never plain text
+  fromNumber String // sender: a Twilio number (+447...) or a name of up to 11 letters
 
-  // Verification status
+  // Verification status: set once a test text has been accepted by Twilio
   isVerified Boolean   @default(false)
   verifiedAt DateTime?
 
-  // Usage limits
+  // Usage limits (usage is counted from StudioTextMessage; currentMonthUsage is legacy)
   monthlyLimit      Int @default(1000)
   currentMonthUsage Int @default(0)
+
+  // Filled in when CURRENT connects the account and sends a test text
+  accountLabel   String?
+  accountType    String? // Twilio "Trial" or "Full"
+  connectedAt    DateTime?
+  lastTestAt     DateTime?
+  lastTestTo     String? // masked number
+  lastTestStatus String?
+  lastTestError  String?
+  lastTestSid    String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   studioId String @unique
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+}
+
+// Every text a studio sends or skips, plus STOP/START replies. Written by src/lib/texts;
+// the monthly count and limit are worked out from these rows.
+model StudioTextMessage {
+  id             String    @id @default(cuid())
+  kind           String // BOOKING_CONFIRMATION, CLASS_REMINDER, WAITLIST_SPOT, CLASS_CANCELLED, MARKETING, STAFF, TEST, OPT_OUT, OPT_IN
+  direction      String    @default("OUTBOUND") // OUTBOUND or INBOUND
+  status         String // SENDING, QUEUED, SENT, DELIVERED, UNDELIVERED, FAILED, SKIPPED, INCLUDED, RECEIVED
+  skipReason     String?
+  toNumber       String?
+  fromSender     String?
+  body           String?   @db.Text
+  segments       Int       @default(0)
+  providerSid    String?   @unique
+  errorCode      String?
+  errorMessage   String?
+  dedupeKey      String?
+  clientId       String?
+  bookingId      String?
+  classSessionId String?
+  messageId      String?
+  sentAt         DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@unique([studioId, dedupeKey])
+  @@index([studioId, createdAt])
 }
 
 // Message types

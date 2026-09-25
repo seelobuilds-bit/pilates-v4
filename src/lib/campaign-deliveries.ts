@@ -10,6 +10,7 @@ import {
   normalizeMarketingRecipientAddress,
 } from "@/lib/marketing/reachability"
 import { evaluateStoredSegment } from "@/lib/segments"
+import { getStudioTextReadiness, loadMarketingTextFooter, remainingStudioTextsThisMonth } from "@/lib/texts/send"
 import {
   renderCampaignDelivery,
   sendCampaignDelivery,
@@ -142,7 +143,7 @@ async function findCampaignForQueue(campaignId: string, studioId: string) {
       promotion: { select: { id: true, code: true, active: true, startsAt: true, endsAt: true } },
       studio: {
         include: {
-          smsConfig: true,
+          smsConfig: { select: { fromNumber: true } },
           emailConfig: true,
           appConfig: true,
           brandingConfig: true,
@@ -362,6 +363,12 @@ export async function queueCampaignDeliveries({
     )
   }
 
+  // Text campaigns need the studio's own verified Twilio account and CURRENT's switches.
+  const textReadiness = campaign.channel === "SMS" ? await getStudioTextReadiness(campaign.studioId, "MARKETING") : null
+  if (textReadiness && !textReadiness.ready) {
+    throw new CampaignDeliveryError(textReadiness.message, 409)
+  }
+
   // Catch variables that can never fill in BEFORE anything is queued. Otherwise
   // every single delivery fails later with "Unresolved campaign variable".
   const usedVariables = new Set(
@@ -398,10 +405,20 @@ export async function queueCampaignDeliveries({
     : null
   const fromAddress = campaign.channel === "EMAIL"
     ? emailRouting?.from || `campaign@${campaign.studio.subdomain}.local`
-    : campaign.studio.smsConfig?.fromNumber?.trim() || process.env.TWILIO_PHONE_NUMBER?.trim() || ""
+    : textReadiness?.ready ? textReadiness.account.sender : ""
   if (!fromAddress) {
     throw new CampaignDeliveryError("SMS delivery is not configured for this studio.", 409)
   }
+  if (textReadiness?.ready) {
+    const left = await remainingStudioTextsThisMonth(campaign.studioId, textReadiness.account.monthlyLimit, runAt)
+    if (left !== null && recipients.length > left) {
+      throw new CampaignDeliveryError(
+        `This campaign would send ${recipients.length.toLocaleString("en-GB")} texts, but only ${left.toLocaleString("en-GB")} are left this month. Ask CURRENT to raise the monthly limit, or send to a smaller group.`,
+        409
+      )
+    }
+  }
+  const textFooter = campaign.channel === "SMS" ? await loadMarketingTextFooter(campaign.studioId) : null
 
   const deliveryRows: Prisma.CampaignDeliveryCreateManyInput[] = []
   const messageRows: Prisma.MessageCreateManyInput[] = []
@@ -419,6 +436,7 @@ export async function queueCampaignDeliveries({
       studio: campaign.studio,
       client,
       unsubscribeUrl,
+      smsFooter: textFooter?.(client.id),
     })
 
     deliveryRows.push({
@@ -954,11 +972,12 @@ export async function processCampaignDeliveryById(deliveryId: string) {
     })
 
     if (result.blocked || result.messageId?.startsWith("blocked_")) {
+      const blockedReason = result.skippedReason || "Blocked by the studio outbound communication lock"
       await db.message.updateMany({
         where: { id: message.id, status: { in: ["DRAFT", "QUEUED"] } },
-        data: { status: "FAILED", failedReason: "Blocked by the studio outbound communication lock" },
+        data: { status: "FAILED", failedReason: blockedReason },
       })
-      await markDeliverySkipped(delivery.id, delivery.campaignId, "Blocked by the studio outbound communication lock")
+      await markDeliverySkipped(delivery.id, delivery.campaignId, blockedReason)
       return { handled: true, status: "skipped" as const }
     }
 

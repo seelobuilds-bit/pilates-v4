@@ -10,6 +10,7 @@ import {
   reverseClientCreditDebitForBooking,
 } from "@/lib/location-scoped-credits"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
+import { sendClassCancelledTexts } from "@/lib/texts/automatic"
 
 const ACTIVE_BOOKING_STATUSES = ["PENDING", "CONFIRMED"] as const
 const CLASS_CANCELLATION_AUDIT_MARKER = "Class cancelled by studio"
@@ -471,6 +472,14 @@ export async function cancelClassSessionsForStudio(
       })
     )
   )
+
+  // Texts from the studio's own Twilio account, when CURRENT has cancelled-class texts on.
+  await sendClassCancelledTexts(
+    args.studioId,
+    notifiableBookings.map((booking) => booking.bookingId)
+  ).catch((error) => {
+    console.error("Failed to send class cancellation texts:", error)
+  })
 
   return {
     cancelledClasses,

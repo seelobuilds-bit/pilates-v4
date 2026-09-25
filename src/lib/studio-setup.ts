@@ -1,6 +1,7 @@
 import { db } from "@/lib/db"
 import { SystemSmsType } from "@prisma/client"
 import { DEFAULT_SYSTEM_EMAIL_TEMPLATES } from "@/lib/system-email-templates"
+import { TEXT_TEMPLATE_DEFINITIONS } from "@/lib/texts/wording"
 
 /**
  * Default email templates for all studios
@@ -14,29 +15,14 @@ const DEFAULT_EMAIL_TEMPLATES = DEFAULT_SYSTEM_EMAIL_TEMPLATES.map(({ type, name
 }))
 
 /**
- * Default SMS templates for all studios
+ * Default SMS templates for all studios: the automatic texts' wording (src/lib/texts/wording.ts)
  */
 const DEFAULT_SMS_TEMPLATES: Array<{
   type: SystemSmsType
   name: string
   body: string
-}> = [
-  {
-    type: "BOOKING_CONFIRMATION",
-    name: "Booking Confirmation",
-    body: "Booking confirmed! {{className}} on {{date}} at {{time}}. See you there! - {{studioName}}"
-  },
-  {
-    type: "CLASS_CANCELLED",
-    name: "Class Cancelled",
-    body: "{{studioName}}: Your {{className}} class on {{date}} has been cancelled. We apologize for the inconvenience."
-  },
-  {
-    type: "WAITLIST_NOTIFICATION",
-    name: "Waitlist Notification", 
-    body: "{{studioName}}: A spot opened in {{className}} on {{date}}! Claim it within 2 hours: {{claimUrl}}"
-  }
-]
+  variables: string[]
+}> = TEXT_TEMPLATE_DEFINITIONS.map(({ type, name, body, variables }) => ({ type, name, body, variables }))
 
 /**
  * Create all default email and SMS templates for a studio
@@ -83,6 +69,7 @@ export async function createDefaultTemplatesForStudio(studioId: string): Promise
           type: template.type,
           name: template.name,
           body: template.body,
+          variables: template.variables,
           isEnabled: true
         },
         update: {} // Don't update if exists
