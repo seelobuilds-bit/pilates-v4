@@ -2,6 +2,8 @@
 // waitlist entries into one plain-English, newest-first stream for the studio.
 // Pure: no database access, so the wording and the rules can be unit tested.
 
+import { ABANDONED_CHECKOUT_FAILURE_MESSAGE } from "./abandoned-checkout-payments"
+
 export type ClientActivityCategory = "booking" | "cancellation" | "attendance" | "purchase" | "credit" | "membership" | "waitlist"
 
 export type ClientActivityTone = "violet" | "red" | "emerald" | "blue" | "amber" | "gray"
@@ -489,6 +491,8 @@ export function buildClientActivityStream(input: BuildClientActivityStreamInput)
     const succeeded = ["SUCCEEDED", "REFUNDED", "PARTIALLY_REFUNDED"].includes(payment.status)
     const failed = payment.status === "FAILED"
     if (!succeeded && !failed) continue
+    // A checkout the customer walked away from took no money; it is not an event.
+    if (failed && payment.failureMessage === ABANDONED_CHECKOUT_FAILURE_MESSAGE) continue
     // A single-class card payment is already shown on its "Booked" line.
     if (succeeded && grantRows.length === 0 && paymentsCoveredByBooking.has(payment.id) && payment.bookingIds.length <= 1) continue
 

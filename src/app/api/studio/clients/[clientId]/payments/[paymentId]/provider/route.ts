@@ -23,11 +23,7 @@ import {
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { privateJson } from "@/lib/private-api-response"
 import { finalizeSucceededBookingCancellationRefund } from "@/lib/refunded-booking-cancellation"
-import {
-  getStripeRequestOptions,
-  getStripeRuntime,
-} from "@/lib/stripe-payment-processor"
-import { requirePinnedPaymentRefundScope } from "@/lib/stripe-refunds"
+import { retrieveStripePaymentIntentSnapshot } from "@/lib/stripe-payment-intent-snapshot"
 import { getPaymentProviderExecutionResolver } from "@/lib/payments/provider-platform-runtime"
 import { finalizeProviderBookingCancellationRefund } from "@/lib/payments/provider-booking-refund-finalization"
 
@@ -127,79 +123,6 @@ async function loadScopedPayment(input: {
     },
     select: paymentSelect,
   })
-}
-
-async function providerPaymentSnapshot(payment: ScopedPayment) {
-  const scope = requirePinnedPaymentRefundScope(payment)
-  const runtime = getStripeRuntime(scope.processor, scope.accountScopeId)
-  if (!payment.stripePaymentIntentId) {
-    throw new Error("Payment is missing its Stripe PaymentIntent")
-  }
-  const paymentIntent = await runtime.stripe.paymentIntents.retrieve(
-    payment.stripePaymentIntentId,
-    { expand: ["latest_charge"] },
-    getStripeRequestOptions(runtime)
-  )
-  const expandedCharge =
-    paymentIntent.latest_charge && typeof paymentIntent.latest_charge === "object"
-      ? paymentIntent.latest_charge as unknown as {
-          id?: string
-          amount?: number
-          amount_refunded?: number
-          currency?: string
-          status?: string
-          paid?: boolean
-          captured?: boolean
-        }
-      : null
-  const expandedAmountRefunded = expandedCharge?.amount_refunded
-
-  if (paymentIntent.status !== "succeeded") {
-    return {
-      id: paymentIntent.id,
-      status: paymentIntent.status,
-      amount: paymentIntent.amount,
-      amountReceived: paymentIntent.amount_received,
-      currency: paymentIntent.currency,
-      chargeId: null,
-      amountRefunded: 0,
-      hasRefundInFlight: false,
-    } satisfies OwnerUnsettledProviderPayment
-  }
-
-  if (
-    !expandedCharge?.id ||
-    expandedCharge.status !== "succeeded" ||
-    expandedCharge.paid !== true ||
-    expandedCharge.captured !== true ||
-    expandedCharge.amount !== paymentIntent.amount ||
-    expandedCharge.currency?.toLowerCase() !== paymentIntent.currency.toLowerCase() ||
-    !Number.isSafeInteger(expandedAmountRefunded) ||
-    typeof expandedAmountRefunded !== "number" ||
-    expandedAmountRefunded < 0
-  ) {
-    throw new Error("Stripe did not return a complete captured charge snapshot")
-  }
-  const providerRefunds = await runtime.stripe.refunds.list(
-    { payment_intent: paymentIntent.id, limit: 100 },
-    getStripeRequestOptions(runtime)
-  )
-  if (providerRefunds.has_more) {
-    throw new Error("Stripe refund history exceeded the safe review limit")
-  }
-
-  return {
-    id: paymentIntent.id,
-    status: paymentIntent.status,
-    amount: paymentIntent.amount,
-    amountReceived: paymentIntent.amount_received,
-    currency: paymentIntent.currency,
-    chargeId: expandedCharge.id,
-    amountRefunded: expandedAmountRefunded,
-    hasRefundInFlight: providerRefunds.data.some((refund) =>
-      refund.status === "pending" || refund.status === "requires_action"
-    ),
-  } satisfies OwnerUnsettledProviderPayment
 }
 
 async function providerNeutralPaymentResponse(payment: ScopedPayment) {
@@ -348,7 +271,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
   }
 
   try {
-    const provider = await providerPaymentSnapshot(payment)
+    const provider = await retrieveStripePaymentIntentSnapshot(payment)
     return privateJson(providerResponse(payment, provider))
   } catch (error) {
     console.error("Failed to verify owner payment with Stripe:", error)
@@ -477,7 +400,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       )
     }
     try {
-      const provider = await providerPaymentSnapshot(payment)
+      const provider = await retrieveStripePaymentIntentSnapshot(payment)
       const assessment = assessOwnerSettledStripePaymentRefund(
         {
           ...localPaymentSnapshot(payment),
@@ -567,7 +490,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   try {
-    const provider = await providerPaymentSnapshot(payment)
+    const provider = await retrieveStripePaymentIntentSnapshot(payment)
     const initialAssessment = assessOwnerUnsettledPaymentRefund(
       localPaymentSnapshot(payment),
       provider

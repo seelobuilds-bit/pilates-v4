@@ -58,6 +58,10 @@ import {
   Pencil,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
+import {
+  isAbandonedPaymentIntentStatus,
+  isPastAbandonedCheckoutGrace,
+} from "@/lib/abandoned-checkout-payments"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { formatCurrency } from "@/lib/utils"
 import {
@@ -529,6 +533,9 @@ export default function ClientDetailPage({
             Boolean(payment.provider) &&
             Boolean(payment.providerTransactionId))
       )
+      // Pending attempts first, so old abandoned checkouts are always checked
+      // (and then hidden) even when the client has many settled payments.
+      .sort((first, second) => Number(second.status === "PENDING") - Number(first.status === "PENDING"))
       .slice(0, 10)
     if (candidates.length === 0) {
       setPaymentProviderStates({})
@@ -1168,6 +1175,17 @@ export default function ClientDetailPage({
     })) || []),
   ]
   const visibleSubscriptionItems = showAllSubscriptions ? subscriptionItems : subscriptionItems.slice(0, 4)
+  // A checkout the customer left more than 48 hours ago, where Stripe confirms
+  // no money was taken, is not a payment: leave it off the client's history.
+  const isOldAbandonedCheckout = (payment: PaymentSummary) => {
+    if (payment.status !== "PENDING" || !payment.stripePaymentIntentId) return false
+    const providerState = paymentProviderStates[payment.id]
+    return (
+      Boolean(providerState && !providerState.error) &&
+      isAbandonedPaymentIntentStatus(providerState.providerStatus) &&
+      isPastAbandonedCheckoutGrace(payment.createdAt)
+    )
+  }
   const merchPaymentIds = new Set(
     (commerce?.merchOrders.map((order) => order.paymentId).filter(Boolean) as string[] | undefined) || []
   )
@@ -1185,7 +1203,7 @@ export default function ClientDetailPage({
       order,
     })) || []),
     ...(commerce?.payments
-      .filter((payment) => !merchPaymentIds.has(payment.id))
+      .filter((payment) => !merchPaymentIds.has(payment.id) && !isOldAbandonedCheckout(payment))
       .map((payment) => ({
         kind: "payment" as const,
         id: `payment-${payment.id}`,

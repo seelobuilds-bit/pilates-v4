@@ -124,6 +124,9 @@ jobs:
           pnpm test:payments:targeted-recovery
           pnpm test:payments:membership-reauthorization
 
+      - name: Abandoned checkout clean-up regression
+        run: pnpm test:payments:abandoned-checkouts
+
       - name: Booking credit authentication regression
         run: node scripts/tests/booking-credit-auth-regression-logic.mjs
 
