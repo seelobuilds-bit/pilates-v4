@@ -153,6 +153,16 @@ export async function POST(
         { status: 400 }
       )
     }
+    // One free-class code use is exactly one place in one class.
+    if (
+      freeClassPromotionCode &&
+      (classSessionQuantities.length !== 1 || classSessionQuantities[0].quantity !== 1)
+    ) {
+      return NextResponse.json(
+        { error: "A free-class code books one place in one class. Please book one class at a time with it.", code: "ONE_PLACE_ONLY" },
+        { status: 400 }
+      )
+    }
     if (
       body.futureMembershipPlanId !== undefined &&
       body.futureMembershipPlanId !== null &&

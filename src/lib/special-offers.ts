@@ -441,14 +441,30 @@ export async function reserveSpecialOfferForCheckout(input: {
       where: { offerId: offer.id, status: "RESERVED", reservationExpiresAt: { lte: now } },
       data: { status: "EXPIRED", releasedAt: now },
     })
+    // Only holds that can no longer be paid are let go: never started a payment, or the payment
+    // was abandoned or failed. A hold tied to a payment that may still go through keeps counting
+    // until it is paid or runs out, so a second tab can't buy the offer twice.
     await tx.specialOfferRedemption.updateMany({
-      where: { offerId: offer.id, clientId: input.clientId, status: "RESERVED" },
+      where: {
+        offerId: offer.id,
+        clientId: input.clientId,
+        status: "RESERVED",
+        OR: [{ paymentId: null }, { payment: { is: { status: "FAILED" } } }],
+      },
       data: { status: "RELEASED", releasedAt: now },
     })
-    const [total, clientUses] = await Promise.all([
+    const [total, clientUses, clientRedeemed] = await Promise.all([
       countSpecialOfferUses(tx, offer.id, now),
       countSpecialOfferUses(tx, offer.id, now, input.clientId),
+      tx.specialOfferRedemption.count({ where: { offerId: offer.id, clientId: input.clientId, status: "REDEEMED" } }),
     ])
+    if (clientUses >= Math.max(1, offer.maxRedemptionsPerClient) && clientRedeemed < clientUses) {
+      throw new SpecialOfferError(
+        "CHECKOUT_IN_PROGRESS",
+        "You've already started paying for this offer. Finish that payment, or try again in 30 minutes.",
+        409
+      )
+    }
     assertSpecialOfferUsageAvailable(offer, { total, client: clientUses })
 
     const redemption = await tx.specialOfferRedemption.create({
@@ -512,8 +528,42 @@ async function specialOfferTablesReady(tx: Prisma.TransactionClient) {
 }
 
 /**
- * Called inside the settlement transaction once the booking and credits are written. A paid offer
- * always counts as used, even when the card confirmation arrived after the hold ran out.
+ * Called inside the settlement transaction before anything is written. A payment whose hold is still
+ * live keeps its place. A hold that ran out or was let go only counts if the offer still has room
+ * (total and per customer); otherwise the payment is refunded instead of granting the offer, so a
+ * late or second payment can never push an offer over its limits.
+ */
+export async function specialOfferUseStillAvailable(tx: Prisma.TransactionClient, paymentId: string, now = new Date()) {
+  if (!(await specialOfferTablesReady(tx))) return true
+  const redemption = await tx.specialOfferRedemption.findUnique({
+    where: { paymentId },
+    select: { id: true, offerId: true, clientId: true, status: true, reservationExpiresAt: true },
+  })
+  if (!redemption || redemption.status === "REDEEMED") return true
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "SpecialOffer" WHERE id = ${redemption.offerId} FOR UPDATE`)
+  if (redemption.status === "RESERVED" && redemption.reservationExpiresAt > now) return true
+  const offer = await tx.specialOffer.findUnique({
+    where: { id: redemption.offerId },
+    select: { maxRedemptions: true, maxRedemptionsPerClient: true },
+  })
+  if (!offer) return true
+  const others = { id: { not: redemption.id } }
+  const [total, client] = await Promise.all([
+    tx.specialOfferRedemption.count({ where: { offerId: redemption.offerId, ...others, ...activeUseWhere(now) } }),
+    tx.specialOfferRedemption.count({ where: { offerId: redemption.offerId, clientId: redemption.clientId, ...others, ...activeUseWhere(now) } }),
+  ])
+  try {
+    assertSpecialOfferUsageAvailable(offer, { total, client })
+    return true
+  } catch (error) {
+    if (error instanceof SpecialOfferError) return false
+    throw error
+  }
+}
+
+/**
+ * Called inside the settlement transaction once the booking and credits are written, after
+ * specialOfferUseStillAvailable allowed it. The paid offer counts as used from here on.
  */
 export async function redeemSpecialOfferForPayment(tx: Prisma.TransactionClient, paymentId: string) {
   if (!(await specialOfferTablesReady(tx))) return
@@ -547,38 +597,41 @@ export function extractSpecialOfferLinkTokens(...contents: Array<string | null |
   return Array.from(tokens)
 }
 
-/** Records the campaign's recipients for every "sent to" offer linked in it. Never throws into the send. */
-export async function recordSpecialOfferRecipientsForCampaign(input: {
-  studioId: string
-  campaignId: string
-  contents: Array<string | null | undefined>
-  clientIds: string[]
-}) {
+/**
+ * Records the campaign's recipients for every "sent to" offer linked in it. The campaign queue calls
+ * this inside its own transaction, so the emails are only queued if their recipients were recorded.
+ */
+export async function recordSpecialOfferRecipientsForCampaign(
+  input: {
+    studioId: string
+    campaignId: string
+    contents: Array<string | null | undefined>
+    clientIds: string[]
+  },
+  client: Prisma.TransactionClient = db
+) {
   const tokens = extractSpecialOfferLinkTokens(...input.contents)
   const clientIds = Array.from(new Set(input.clientIds.filter(Boolean)))
   if (tokens.length === 0 || clientIds.length === 0) return { offers: 0, recipients: 0 }
-  try {
-    const offers = await db.specialOffer.findMany({
-      where: { studioId: input.studioId, linkToken: { in: tokens } },
-      select: { id: true },
-    })
-    let recipients = 0
-    for (const offer of offers) {
-      for (let index = 0; index < clientIds.length; index += 500) {
-        const created = await db.specialOfferRecipient.createMany({
-          data: clientIds.slice(index, index + 500).map((clientId) => ({
-            offerId: offer.id,
-            clientId,
-            campaignId: input.campaignId,
-          })),
-          skipDuplicates: true,
-        })
-        recipients += created.count
-      }
+  // Checked first: inside a transaction a missing table would abort the whole campaign queue.
+  if (!(await specialOfferTablesReady(client))) return { offers: 0, recipients: 0 }
+  const offers = await client.specialOffer.findMany({
+    where: { studioId: input.studioId, linkToken: { in: tokens } },
+    select: { id: true },
+  })
+  let recipients = 0
+  for (const offer of offers) {
+    for (let index = 0; index < clientIds.length; index += 500) {
+      const created = await client.specialOfferRecipient.createMany({
+        data: clientIds.slice(index, index + 500).map((clientId) => ({
+          offerId: offer.id,
+          clientId,
+          campaignId: input.campaignId,
+        })),
+        skipDuplicates: true,
+      })
+      recipients += created.count
     }
-    return { offers: offers.length, recipients }
-  } catch (error) {
-    if (isMissingSpecialOfferTable(error)) return { offers: 0, recipients: 0 }
-    throw error
   }
+  return { offers: offers.length, recipients }
 }

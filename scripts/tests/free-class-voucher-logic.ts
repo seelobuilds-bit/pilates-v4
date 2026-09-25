@@ -65,7 +65,7 @@ assert.equal(promotionAdmin.parsePromotionAdminFields(baseCode).releaseOnFreeCan
 assert.equal(promotionAdmin.parsePromotionAdminFields({ ...baseCode, releaseOnFreeCancel: false }).releaseOnFreeCancel, false)
 
 // Only a class booking may preview a free class; buying credits with the same code cannot.
-assert.match(read("src/app/api/booking/[subdomain]/promotions/validate/route.ts"), /allowFreeClass: body\.checkout === "booking"/)
+assert.match(read("src/app/api/booking/[subdomain]/promotions/validate/route.ts"), /allowFreeClass: body\.checkout === "booking" && Number\(body\.places\) === 1,/)
 const promotionLib = read("src/lib/promotions.ts")
 assert.match(promotionLib, /return input\.allowFreeClass === true && input\.bookingType === "SINGLE"/)
 for (const route of [
@@ -75,9 +75,20 @@ for (const route of [
   assert.doesNotMatch(read(route), /allowFreeClass/, `${route} must never make a paid checkout free`)
 }
 
+// One use is exactly one place in one class, and that class's type and location are checked.
+const bookRoute = read("src/app/api/booking/[subdomain]/book/route.ts")
+assert.match(bookRoute, /freeClassPromotionCode &&\s*\(classSessionQuantities\.length !== 1 \|\| classSessionQuantities\[0\]\.quantity !== 1\)/)
+const voucherLib = read("src/lib/free-class-voucher.ts")
+assert.match(voucherLib, /if \(input\.seats\.length !== 1 \|\| input\.seats\[0\]\.quantity !== 1\) \{\s*throw new PromotionError\("ONE_PLACE_ONLY"/)
+assert.match(voucherLib, /locationId: input\.location\.id,\s*classTypeId: input\.classTypeId,/)
+for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(booking)/[subdomain]/embed/page.tsx"]) {
+  const source = read(page)
+  assert.match(source, /checkout: checkoutIntent,\s*places: creditUseCount,/, `${page} tells the code check how many places are booked`)
+  assert.match(source, /!effectiveUseCredit && creditUseCount === 1 && appliedPromotion\?\.finalAmountMinor === 0/, `${page} only books free for one place`)
+}
+
 // The direct booking route reserves and uses the code inside its own booking transaction, so a
 // failed booking (full class, already booked) never keeps the use.
-const bookRoute = read("src/app/api/booking/[subdomain]/book/route.ts")
 const transactionStart = bookRoute.indexOf("const decision = await db.$transaction(async (tx) => {")
 assert.ok(transactionStart > 0)
 assert.ok(bookRoute.indexOf("await reserveFreeClassVoucherForBooking(tx, {") > transactionStart)

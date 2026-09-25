@@ -177,9 +177,30 @@ assert.equal((createIntent.match(/attachSpecialOfferRedemptionToPayment\(/g) || 
 assert.match(createIntent, /releaseSpecialOfferReservation\(specialOfferRedemptionId\)/)
 assert.match(read("src/lib/booking-payment-settlement.ts"), /await redeemPromotionForPayment\(tx, payment\.id\)\s*await redeemSpecialOfferForPayment\(tx, payment\.id\)/)
 assert.match(read("src/lib/payment-refund-service.ts"), /if \(aggregate\.paymentStatus === "REFUNDED"\) \{[\s\S]{0,700}releaseSpecialOfferForFullyRefundedPayment\(tx, payment\.id\)/)
-assert.match(read("src/lib/campaign-deliveries.ts"), /recordSpecialOfferRecipientsForCampaign\(\{[\s\S]{0,200}clientIds: recipients\.map/)
+// Recipients are recorded inside the queue transaction, so no email is queued without them.
+const campaignQueue = read("src/lib/campaign-deliveries.ts")
+assert.match(
+  campaignQueue,
+  /await tx\.campaignDelivery\.createMany\(\{[\s\S]{0,400}await recordSpecialOfferRecipientsForCampaign\(\{[\s\S]{0,240}clientIds: recipients\.map\(\(\{ client \}\) => client\.id\),\s*\}, tx\)\s*return tx\.campaignDelivery\.count/
+)
+assert.doesNotMatch(campaignQueue, /recordSpecialOfferRecipientsForCampaign\([\s\S]{0,300}\.catch\(/, "a failed recording must not be swallowed")
 const offerLib = read("src/lib/special-offers.ts")
 assert.match(offerLib, /SELECT id FROM "SpecialOffer" WHERE id = \$\{input\.offerId\} FOR UPDATE/, "the last use is locked")
+// Only holds that can no longer be paid are let go when the customer starts again; a hold tied to a
+// payment that may still succeed keeps counting (two tabs can't buy a one-per-customer offer twice).
+assert.match(
+  offerLib,
+  /clientId: input\.clientId,\s*status: "RESERVED",\s*OR: \[\{ paymentId: null \}, \{ payment: \{ is: \{ status: "FAILED" \} \} \}\],\s*\},\s*data: \{ status: "RELEASED"/
+)
+assert.match(offerLib, /CHECKOUT_IN_PROGRESS[\s\S]{0,120}You've already started paying for this offer\. Finish that payment, or try again in 30 minutes\./)
+// Settlement re-checks the limits for a payment whose hold ran out or was let go, before writing,
+// and refunds instead of granting when the offer is full.
+const settlementSource = read("src/lib/booking-payment-settlement.ts")
+const guardAt = settlementSource.indexOf("if (!(await specialOfferUseStillAvailable(tx, payment.id))) {")
+assert.ok(guardAt > 0 && guardAt < settlementSource.indexOf("await tx.booking.create("), "the offer guard runs before bookings are written")
+assert.match(settlementSource, /specialOfferUseStillAvailable\(tx, payment\.id\)\)\) \{\s*return reserveRollback\("OFFER_LIMIT_REACHED"\)/)
+assert.match(offerLib, /export async function specialOfferUseStillAvailable[\s\S]{0,900}redemption\.status === "RESERVED" && redemption\.reservationExpiresAt > now\) return true[\s\S]{0,900}id: \{ not: redemption\.id \}/)
+assert.match(read("src/app/api/booking/[subdomain]/confirm-payment/route.ts"), /OFFER_LIMIT_REACHED:\s*"This offer was fully claimed before your payment finished, so your payment is being refunded\."/)
 assert.match(offerLib, /async function redeemSpecialOfferForPayment[\s\S]{0,200}specialOfferTablesReady\(tx\)/, "settlement is safe before the SQL is applied")
 
 // The database script is additive, repeatable and locked down.

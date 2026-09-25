@@ -683,7 +683,10 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "constraint", name: "SpecialOffer_studioId_fkey" },
       { kind: "constraint", name: "SpecialOfferRedemption_offerId_fkey" },
       { kind: "constraint", name: "SpecialOfferRedemption_paymentId_fkey" },
+      { kind: "constraint", name: "SpecialOfferRedemption_clientId_fkey" },
+      { kind: "constraint", name: "SpecialOfferRedemption_studioId_fkey" },
       { kind: "constraint", name: "SpecialOfferRecipient_offerId_fkey" },
+      { kind: "constraint", name: "SpecialOfferRecipient_clientId_fkey" },
     ],
   },
   {

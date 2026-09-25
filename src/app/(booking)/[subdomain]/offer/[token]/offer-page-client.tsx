@@ -120,6 +120,8 @@ export default function OfferPageClient({ subdomain, token }: { subdomain: strin
   const [legacyPayment, setLegacyPayment] = useState<LegacyPayment | null>(null)
   const [paid, setPaid] = useState(false)
   const paymentAttemptIdRef = useRef<string>("")
+  // Closing an unfinished checkout lets its hold on the offer go before a new one starts.
+  const abandonRef = useRef<Promise<unknown> | null>(null)
 
   const load = useCallback(async (authToken?: string | null) => {
     const activeToken = authToken ?? readStoredClientToken(subdomain)
@@ -197,7 +199,7 @@ export default function OfferPageClient({ subdomain, token }: { subdomain: strin
   }, [data, locationId, date, profile, subdomain])
 
   function resetPayment() {
-    if (providerCheckout) void abandonProviderCheckout(providerCheckout).catch(() => undefined)
+    if (providerCheckout) abandonRef.current = abandonProviderCheckout(providerCheckout).catch(() => undefined)
     setProviderCheckout(null)
     setLegacyPayment(null)
     setPayError(null)
@@ -251,6 +253,8 @@ export default function OfferPageClient({ subdomain, token }: { subdomain: strin
     if (!data || !location || !slot || !profile) return
     setPaying(true)
     setPayError(null)
+    await abandonRef.current
+    abandonRef.current = null
     if (!paymentAttemptIdRef.current) paymentAttemptIdRef.current = newAttemptId()
     try {
       const response = await fetch(`/api/booking/${subdomain}/create-payment-intent`, {

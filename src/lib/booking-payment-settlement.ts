@@ -35,7 +35,7 @@ import {
   upsertClientRecurringBookingPlan,
 } from "./client-booking-plans"
 import { redeemPromotionForPayment } from "./promotions"
-import { redeemSpecialOfferForPayment } from "./special-offers"
+import { redeemSpecialOfferForPayment, specialOfferUseStillAvailable } from "./special-offers"
 
 const COMMITTED_REFUND_STATUSES = [
   "REQUESTING",
@@ -1716,6 +1716,10 @@ export async function finalizeBookingPaymentSettlement(input: {
           select: { id: true },
         })
         if (previousBooking) return reserveRollback("INTRO_INELIGIBLE")
+      }
+      // A special offer paid after its hold ran out still needs room under the offer's limits.
+      if (!(await specialOfferUseStillAvailable(tx, payment.id))) {
+        return reserveRollback("OFFER_LIMIT_REACHED")
       }
 
       for (const classSessionId of classSessionIds) {

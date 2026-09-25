@@ -219,7 +219,7 @@ function OfferFields({
         <div className="mt-2 grid gap-3 md:grid-cols-2">
           {([
             ["ANYONE", "Anyone with the link", "Share it anywhere: email, Instagram, WhatsApp."],
-            ["RECIPIENTS", "Only the people it was sent to", "Everyone a CURRENT email campaign sends the link to, plus anyone in the customer groups you tick."],
+            ["RECIPIENTS", "Only the people it was sent to", "Everyone a CURRENT email campaign sends the link to, plus anyone in the customer groups you tick below."],
           ] as const).map(([value, title, detail]) => {
             const selected = form.audience === value
             return (
@@ -239,7 +239,9 @@ function OfferFields({
         {form.audience === "RECIPIENTS" ? (
           <div className="mt-3 rounded-xl bg-gray-50 p-4">
             <p className="text-sm font-medium text-gray-900">Customer groups (optional)</p>
-            <p className="text-xs text-gray-500">Anyone in these groups when they open the link can use it. Useful when the link goes out in an automation.</p>
+            <p className="text-xs text-gray-500">
+              &quot;Sent to&quot; only covers email campaigns. If the link goes out in an automation, a text or a one-to-one message, tick the customer group it&apos;s for: anyone in it when they open the link can use it.
+            </p>
             <div className="mt-2 grid max-h-40 gap-2 overflow-auto sm:grid-cols-2">
               {segments.length === 0 ? <p className="text-xs text-gray-500">No customer groups yet.</p> : null}
               {segments.map((option) => (

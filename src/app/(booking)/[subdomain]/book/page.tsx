@@ -1913,6 +1913,7 @@ export default function BookingPage() {
           currency: selectedDisplayCurrency,
           subtotalMinor,
           checkout: checkoutIntent,
+          places: creditUseCount,
         }),
       })
       const data = await response.json().catch(() => ({}))
@@ -2996,7 +2997,7 @@ export default function BookingPage() {
   const totalPrice = calculatePrice()
   // A discount code worth the whole class price books it with no payment (free-class vouchers).
   const freeWithPromotionCode =
-    checkoutIntent === "booking" && !effectiveUseCredit && appliedPromotion?.finalAmountMinor === 0
+    checkoutIntent === "booking" && !effectiveUseCredit && creditUseCount === 1 && appliedPromotion?.finalAmountMinor === 0
   const isNoPaymentSingleBooking =
     bookingType === "single" &&
     (allSelectedCreditSlotsAreFree || (effectiveUseCredit && totalPrice <= 0) || freeWithPromotionCode)

@@ -29,7 +29,7 @@ for (const pagePath of [
   // A voucher code worth the whole price books through the free path, carrying the code.
   assert.match(
     page,
-    /const freeWithPromotionCode =\s*checkoutIntent === "booking" && !effectiveUseCredit && appliedPromotion\?\.finalAmountMinor === 0/,
+    /const freeWithPromotionCode =\s*checkoutIntent === "booking" && !effectiveUseCredit && creditUseCount === 1 && appliedPromotion\?\.finalAmountMinor === 0/,
     `${pagePath} should only treat a class as free when the applied code leaves nothing to pay`,
   )
   assert.match(

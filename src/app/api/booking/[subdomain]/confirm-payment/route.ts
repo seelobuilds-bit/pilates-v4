@@ -497,6 +497,8 @@ export async function POST(
           CLAIM_INVALID: "Waitlist claim is no longer available",
           INTRO_INELIGIBLE:
             "Sorry, intro offers are only available for your first booking.",
+          OFFER_LIMIT_REACHED:
+            "This offer was fully claimed before your payment finished, so your payment is being refunded.",
           STARTED: "This class has already started",
           NOT_FOUND: "Class not found",
           EXISTING_CREDIT_UNAVAILABLE:
