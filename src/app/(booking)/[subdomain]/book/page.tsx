@@ -1899,8 +1899,20 @@ export default function BookingPage() {
 
       if (!res.ok) {
         const data = await res.json()
-        if (data?.code === "WAIVER_CHANGED" && data.waiver) {
-          setStudioData((current) => (current ? { ...current, waiver: data.waiver } : current))
+        if ((data?.code === "WAIVER_CHANGED" || data?.code === "WAIVER_REQUIRED") && data.waiver) {
+          // Show the waiver the server asked for, even if this page loaded before it was switched on.
+          setStudioData((current) =>
+            current
+              ? {
+                  ...current,
+                  waiver: data.waiver,
+                  bookingFeatures: {
+                    ...(current.bookingFeatures || { locationFirst: false, scrollToConfirm: false, chooseCredits: false, addPersonLater: false }),
+                    waiver: "signup",
+                  },
+                }
+              : current
+          )
           setSignupWaiverAgreement((current) => ({ ...current, accepted: false }))
         }
         throw new Error(data.error || "Authentication failed")
@@ -2096,11 +2108,16 @@ export default function BookingPage() {
   const chosenCreditGrantIdForRequest =
     creditOptions.length > 1 && bookingType === "single" && effectiveUseCredit ? selectedCreditGrantId : null
 
+  // An extra place is always one place, however many were picked on the timetable.
   useEffect(() => {
     if (!extraPlaceMode) return
     if (bookingType !== "single") setBookingType("single")
     if (seatQuantity !== 1) setSeatQuantity(1)
-  }, [bookingType, extraPlaceMode, seatQuantity])
+    const onlyScheduleSlot = selectedScheduleSlots.length === 1 ? selectedScheduleSlots[0] : null
+    if (onlyScheduleSlot && (selectedScheduleQuantities[onlyScheduleSlot.id] || 1) !== 1) {
+      setSelectedScheduleQuantities({ [onlyScheduleSlot.id]: 1 })
+    }
+  }, [bookingType, extraPlaceMode, seatQuantity, selectedScheduleQuantities, selectedScheduleSlots])
 
   // "Bring the Confirm button into view": once per class picked, on phones only, after the
   // checkout has finished loading so nothing pushes the button away again.
@@ -2295,6 +2312,12 @@ export default function BookingPage() {
           return
         }
         if (!res.ok) {
+          if (data.code === "WAIVER_REQUIRED") {
+            // Show the waiver step instead of a payment error; payment starts again once agreed.
+            setBookingOptionsRefreshKey((key) => key + 1)
+            setPaymentIntentRequested(false)
+            return
+          }
           if (
             checkoutIntent === "credits" &&
             data.code === "CREDIT_PURCHASE_ATTEMPT_MISMATCH"

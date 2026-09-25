@@ -266,7 +266,8 @@ const bookRoute = read("src/app/api/booking/[subdomain]/book/route.ts")
 const paymentRoute = read("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
 for (const [name, source] of [["book", bookRoute], ["create-payment-intent", paymentRoute]] as const) {
   assert.match(source, /waiverBlockForBooking\(/, `${name} checks the waiver`)
-  assert.match(source, /!windowOpenedByBookingLink && orderedClassSessions\.some/, `${name} lets only a signed link open the booking window`)
+  assert.match(source, /!windowOpenedByBookingLink && !waitlistClaimOpensWindow && orderedClassSessions\.some/, `${name} lets only a signed link or a claim for that class open the booking window`)
+  assert.match(source, /getValidWaitlistClaim\(/, `${name} checks the claim belongs to this customer and class`)
   assert.match(source, /decideExtraPlace\(/, `${name} applies the extra place rules`)
   assert.match(source, /!(extraPlace|additionalPlace) && \(body\.preventDuplicateBooking === true/, `${name} still blocks accidental double bookings`)
 }
@@ -275,5 +276,44 @@ assert.match(read("src/app/api/mobile/schedule/book/route.ts"), /waiverBlockForB
 assert.match(read("src/app/api/booking/[subdomain]/register/route.ts"), /waiverSettings\.mode === "signup" && !waiverAcceptedCurrentWording/)
 assert.match(read("src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts"), /resolveStandardCreditClassTypes\(/)
 assert.match(read("src/lib/booking-payment-settlement.ts"), /!currentPlan\.additionalPlace && \(classSessionIds\.length > 1 \|\| currentPlan\.seats\.length === 1\)/)
+
+// ---------------------------------------------------------------------------------------------
+// Review fixes (coordinator, 25 September).
+const waiverLib = read("src/lib/studio-waiver.ts")
+// Only agreements to the booking waiver form itself count, never another waiver-type form.
+assert.match(waiverLib, /templateId: input\.templateId,\n\s+snapshotType: "WAIVER"/)
+assert.equal((waiverLib.match(/templateId: waiver\.id,\n\s+currentVersionHash: waiver\.versionHash/g) || []).length, 2, "customer and staff checks both use the booking waiver's own id")
+// The enforced form is chosen by creation, so editing another waiver never switches it.
+assert.match(waiverLib, /orderBy: \[\{ createdAt: "desc" \}, \{ id: "desc" \}\]/)
+assert.doesNotMatch(waiverLib, /orderBy: \[\{ updatedAt: "desc" \}/)
+// Staff card hidden while the switch is off.
+assert.match(waiverLib, /loadStaffClientWaiverStatus[\s\S]{0,200}if \(settings\.mode === "off"\) return null/)
+// Every sign-up page shows the waiver the server asks for (and the embedded account page loads it).
+for (const page of [
+  "src/app/(booking)/[subdomain]/book/page.tsx",
+  "src/app/(booking)/[subdomain]/embed/page.tsx",
+  "src/app/(booking)/[subdomain]/account/page.tsx",
+  "src/app/(booking)/[subdomain]/embed/account/page.tsx",
+]) {
+  assert.match(read(page), /data\?\.code === "WAIVER_CHANGED" \|\| data\?\.code === "WAIVER_REQUIRED"\) && data\.waiver/, `${page} shows a required waiver`)
+}
+assert.match(read("src/app/(booking)/[subdomain]/embed/account/page.tsx"), /bookingFeatures: data\.bookingFeatures,\n\s+waiver: data\.waiver \|\| null,/)
+// A card payment refused for the waiver shows the waiver step, and the older checkout route checks it too.
+for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(booking)/[subdomain]/embed/page.tsx"]) {
+  const source = read(page)
+  assert.match(source, /if \(data\.code === "WAIVER_REQUIRED"\) \{\n\s+\/\/ Show the waiver step/, `${page} handles a waiver refusal on card payments`)
+  // Adding a person from the timetable is always one place.
+  assert.match(source, /setSelectedScheduleQuantities\(\{ \[onlyScheduleSlot\.id\]: 1 \}\)/, `${page} books one extra place`)
+}
+assert.match(read("src/app/api/booking/[subdomain]/checkout/route.ts"), /waiverBlockForBooking\(/)
+// Credits bought on their own: no whole-studio fallback, and never a silently different offer.
+assert.match(read("src/lib/standard-credit-price.ts"), /if \(scheduled\.length === 0\) continue/)
+assert.match(read("src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts"), /if \(rawOfferId && bookingOffer\.id !== rawOfferId\)[\s\S]{0,200}CREDIT_OFFER_CHANGED/)
+// Security: the email-only guest checkout can never spend a member's credits.
+const paymentSource = read("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
+const guardIndex = paymentSource.indexOf('if (!decoded && (rawUseCredit === true || body?.creditGrantId || body?.addPerson === true))')
+assert.ok(guardIndex > 0, "credits, a chosen balance and extra places need a signed-in customer")
+assert.ok(guardIndex < paymentSource.indexOf("let client = decoded"), "the guard runs before any customer is looked up by email")
+assert.match(paymentSource, /const existingCreditSnapshot =\n\s+!decoded \|\| \(bookingType === "single" && rawUseCredit !== true\)/, "packs bought by guests never use existing credits either")
 
 console.log("PASS: booking page sprint (location first, Confirm in view, choose credits, add a person, event links, waiver, credit price, every paid place)")

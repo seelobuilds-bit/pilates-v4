@@ -42,9 +42,7 @@ export function ClientWaiverStatusCard({
               ? `${status.signatureName ? `Signed as "${status.signatureName}". ` : ""}${
                   status.acceptedCurrentWording ? "This is the current wording." : "They agreed to earlier wording."
                 } The agreement can't be changed.`
-              : status.mode === "off"
-                ? "Customers aren't asked to agree on the booking page."
-                : "New customers agree on the booking page. Customers who booked before aren't asked."}
+              : "New customers agree on the booking page. Customers who booked before aren't asked."}
           </p>
         </div>
       </CardContent>

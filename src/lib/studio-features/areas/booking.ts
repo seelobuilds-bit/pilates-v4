@@ -48,7 +48,7 @@ export const bookingFeatures = [
       { value: "firstBooking", label: "Before their first booking" },
     ],
     label: "Terms and waiver",
-    description: "When new customers must agree to the studio's waiver (the newest published, required waiver in Forms & Waivers). Customers who have booked before are not asked. The agreement, the date and the wording they saw are kept on their profile.",
+    description: "When new customers must agree to the studio's waiver: the most recently created published, required waiver in Forms & Waivers (editing a form never changes which one is used). Customers who have booked before are not asked. The agreement, the date and the wording they saw are kept on their profile.",
     refs: ["RRF-012"],
   },
   {

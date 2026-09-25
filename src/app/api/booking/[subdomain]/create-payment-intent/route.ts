@@ -329,6 +329,14 @@ export async function POST(
     const quantityForSession = (sessionId: string) =>
       classSessionQuantities.find((entry) => entry.classSessionId === sessionId)?.quantity || seatQuantity
     const totalBookedSeats = classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0)
+    // The email-only guest checkout can only pay by card. Using a customer's credits, choosing which
+    // balance pays or adding a place to their booking needs that customer signed in.
+    if (!decoded && (rawUseCredit === true || body?.creditGrantId || body?.addPerson === true)) {
+      return NextResponse.json(
+        { error: "Please sign in to use your class credits or change your booking.", code: "CLIENT_SESSION_REQUIRED" },
+        { status: 401 }
+      )
+    }
     const bookingFeatures = await loadBookingPageFeatures(studio.id)
     const extraPlaceRequest = parseExtraPlaceRequest(body)
     const chosenCreditGrantId = bookingFeatures.chooseCredits
@@ -523,7 +531,20 @@ export async function POST(
       hasActiveMembership,
     })
     const bookingStartDate = getBookingStartDate(studio.appConfig?.bookingFlowConfig)
-    if (!windowOpenedByBookingLink && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
+    // A valid waitlist claim for this exact class (for example one joined through an event link)
+    // can be paid for even when the class is further ahead than the normal booking window.
+    const waitlistClaimOpensWindow =
+      Boolean(client && waitlistClaimId) &&
+      !isMultiSessionCheckout &&
+      Boolean(
+        await getValidWaitlistClaim(db, {
+          waitlistId: String(waitlistClaimId),
+          clientId: client!.id,
+          studioId: studio.id,
+          classSessionId: classSession.id,
+        })
+      )
+    if (!windowOpenedByBookingLink && !waitlistClaimOpensWindow && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
       instant: session.startTime,
       timeZone: bookingWindowTimeZone,
       maxAdvanceBookingDays,
@@ -736,7 +757,7 @@ export async function POST(
     })
     const singleSeatPrices = bookingSeatPrices.map((entry) => entry.priceMajor)
     const existingCreditSnapshot =
-      bookingType === "single" && rawUseCredit !== true
+      !decoded || (bookingType === "single" && rawUseCredit !== true)
         ? { balance: 0, grantIds: [] as Array<string | null> }
         : await db.$transaction((tx) =>
             resolveExistingCreditFundingSnapshot(tx, {

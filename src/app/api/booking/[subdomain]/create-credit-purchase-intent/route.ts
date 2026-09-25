@@ -377,6 +377,14 @@ export async function POST(
     if (!bookingOffer) {
       return NextResponse.json({ error: "This credit offer is not available" }, { status: 400 })
     }
+    // Never charge for a different offer than the one the customer saw: an offer id this location
+    // doesn't have is refused rather than swapped for the default.
+    if (rawOfferId && bookingOffer.id !== rawOfferId) {
+      return NextResponse.json(
+        { error: "This credit offer has changed. Refresh the page and choose again.", code: "CREDIT_OFFER_CHANGED" },
+        { status: 409 }
+      )
+    }
 
     let singleCreditQuantity = 1
     if (bookingType === "single") {

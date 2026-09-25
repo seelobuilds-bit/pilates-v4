@@ -6,8 +6,9 @@ import { recordClientFormAuditEvent } from "@/lib/client-form-audit"
 import { getStudioFeatures } from "@/lib/studio-features/store"
 import { normalizeFormSchema } from "@/components/clients/client-forms-shared"
 
-// The booking-page waiver (switch "booking.waiver"). A studio's waiver is the newest published,
-// required WAIVER template in Forms & Waivers. Customers agree with a tick box and their typed
+// The booking-page waiver (switch "booking.waiver"). A studio's booking waiver is its most recently
+// created published, required WAIVER form in Forms & Waivers. Editing a form never changes which
+// one is used; publishing a new required waiver replaces it. Only agreements to that same form count. Customers agree with a tick box and their typed
 // name; the agreement is stored as a completed form request so it shows on the client's profile
 // with the exact wording they saw, and it can never be edited.
 
@@ -96,7 +97,8 @@ export async function loadStudioWaiverSettings(studioId: string) {
 export async function getActiveStudioWaiver(client: WaiverDb, studioId: string): Promise<StudioWaiverTemplate | null> {
   const template = await client.clientFormTemplate.findFirst({
     where: { studioId, type: "WAIVER", status: "PUBLISHED", isRequired: true, deletedAt: null },
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    // Creation order, not edit order: editing another waiver must not switch the one enforced.
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
       id: true,
       title: true,
@@ -113,17 +115,18 @@ export async function getActiveStudioWaiver(client: WaiverDb, studioId: string):
 }
 
 /**
- * The customer's agreement to the current wording if there is one, otherwise their newest
- * agreement to any earlier waiver wording at this studio (an "older version").
+ * The customer's agreement to the booking waiver's current wording if there is one, otherwise their
+ * newest agreement to an earlier wording of that same form. Other waiver forms never count.
  */
 export async function getClientWaiverAcceptance(
   client: WaiverDb,
-  input: { studioId: string; clientId: string; currentVersionHash: string }
+  input: { studioId: string; clientId: string; templateId: string; currentVersionHash: string }
 ): Promise<ClientWaiverAcceptance | null> {
   const requests = await client.clientFormRequest.findMany({
     where: {
       studioId: input.studioId,
       clientId: input.clientId,
+      templateId: input.templateId,
       snapshotType: "WAIVER",
       status: "COMPLETED",
       submission: { is: { status: "COMPLETED" } },
@@ -177,7 +180,12 @@ export async function loadClientWaiverState(input: { studioId: string; clientId:
   const waiver = await getActiveStudioWaiver(db, input.studioId)
   if (!waiver) return { mode: settings.mode, waiver: null, acceptance: null, needsAcceptance: false }
   const [acceptance, hasPreviousBooking] = await Promise.all([
-    getClientWaiverAcceptance(db, { studioId: input.studioId, clientId: input.clientId, currentVersionHash: waiver.versionHash }),
+    getClientWaiverAcceptance(db, {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      templateId: waiver.id,
+      currentVersionHash: waiver.versionHash,
+    }),
     clientHasPreviousBooking(db, input.studioId, input.clientId),
   ])
   return {
@@ -346,14 +354,16 @@ export async function recordWaiverAcceptance(input: {
   return { requestId: created.id, acceptedAt }
 }
 
-/** Staff view on the client profile: accepted, not yet, or not asked. */
+/** Staff view on the client profile: accepted or not yet. Hidden while the switch is off. */
 export async function loadStaffClientWaiverStatus(input: { studioId: string; clientId: string }) {
   const settings = await loadStudioWaiverSettings(input.studioId)
+  if (settings.mode === "off") return null
   const waiver = await getActiveStudioWaiver(db, input.studioId)
   if (!waiver) return null
   const acceptance = await getClientWaiverAcceptance(db, {
     studioId: input.studioId,
     clientId: input.clientId,
+    templateId: waiver.id,
     currentVersionHash: waiver.versionHash,
   })
   return {

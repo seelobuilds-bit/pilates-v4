@@ -202,6 +202,8 @@ export default function EmbedAccountPage() {
       setStudio({
         name: data.name,
         primaryColor: data.primaryColor,
+        bookingFeatures: data.bookingFeatures,
+        waiver: data.waiver || null,
       })
     } catch (error) {
       console.error("Failed to fetch studio info:", error)
@@ -325,8 +327,11 @@ export default function EmbedAccountPage() {
 
       if (!res.ok) {
         const data = await res.json()
-        if (data?.code === "WAIVER_CHANGED" && data.waiver) {
-          setStudio((current) => (current ? { ...current, waiver: data.waiver } : current))
+        if ((data?.code === "WAIVER_CHANGED" || data?.code === "WAIVER_REQUIRED") && data.waiver) {
+          // Show the waiver the server asked for, even if this page loaded before it was switched on.
+          setStudio((current) =>
+            current ? { ...current, waiver: data.waiver, bookingFeatures: { ...(current.bookingFeatures || {}), waiver: "signup" } } : current
+          )
           setSignupWaiverAgreement((current) => ({ ...current, accepted: false }))
         }
         throw new Error(data.error || "Authentication failed")

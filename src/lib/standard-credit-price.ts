@@ -103,13 +103,13 @@ export async function resolveStandardCreditClassTypes(input: {
         .map((entry) => [entry.classTypeId, entry._count._all])
     )
     const scheduled = visibleTypes.filter((classType) => (counts.get(classType.id) || 0) > 0)
-    // With nothing on the timetable yet, every class type counts once.
-    const pool = scheduled.length > 0 ? scheduled : visibleTypes
+    // With nothing paid on this location's timetable, the class the customer chose sets the price.
+    if (scheduled.length === 0) continue
     const standard = pickStandardCreditClassType(
-      pool.map((classType) => ({
+      scheduled.map((classType) => ({
         classTypeId: classType.id,
         price: singleBookingPrice({ studioConfig: input.bookingFlowConfig, classType, location }),
-        sessionCount: scheduled.length > 0 ? counts.get(classType.id) || 0 : 1,
+        sessionCount: counts.get(classType.id) || 0,
       }))
     )
     if (standard) result.set(location.id, standard)

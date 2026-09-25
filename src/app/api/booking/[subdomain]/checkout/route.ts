@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { waiverBlockForBooking } from "@/lib/studio-waiver"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
@@ -191,6 +192,13 @@ export async function POST(
           studioId: studio.id,
         },
       })
+    }
+
+    // Older hosted-checkout route (the booking pages no longer call it); it follows the same
+    // Terms and waiver rule as every other customer booking route.
+    const waiverBlock = await waiverBlockForBooking({ studioId: studio.id, clientId: client.id })
+    if (waiverBlock) {
+      return NextResponse.json(waiverBlock, { status: 409 })
     }
 
     const existingBooking = await db.booking.findFirst({

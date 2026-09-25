@@ -277,7 +277,20 @@ export async function POST(
         hasActiveMembership,
       })
       const bookingStartDate = getBookingStartDate(studio.appConfig?.bookingFlowConfig)
-      if (!windowOpenedByBookingLink && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
+      // A valid waitlist claim for this exact class (for example one joined through an event link)
+      // can be booked even when the class is further ahead than the normal booking window.
+      const waitlistClaimOpensWindow =
+        Boolean(waitlistClaimId) &&
+        classSessionIds.length === 1 &&
+        Boolean(
+          await getValidWaitlistClaim(tx, {
+            waitlistId: String(waitlistClaimId),
+            clientId: decoded.clientId,
+            studioId: studio.id,
+            classSessionId: classSession.id,
+          })
+        )
+      if (!windowOpenedByBookingLink && !waitlistClaimOpensWindow && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
         instant: session.startTime,
         timeZone: bookingWindowTimeZone,
         maxAdvanceBookingDays,
