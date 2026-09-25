@@ -159,19 +159,22 @@ export default function InboxPage() {
   const deferredSocialSearchQuery = useDeferredValue(socialSearchQuery)
 
   // Fetch conversations
-  const fetchConversations = useCallback(async () => {
+  const fetchConversations = useCallback(async (): Promise<Conversation[] | null> => {
     try {
       const res = await fetch('/api/studio/messages', { cache: "no-store" })
       if (res.ok) {
         const data = await res.json()
-        setConversations(data.conversations || [])
+        const next: Conversation[] = data.conversations || []
+        setConversations(next)
         setFollowUpSettings(data.followUp?.enabled ? data.followUp : null)
+        return next
       }
     } catch (err) {
       console.error("Failed to fetch conversations:", err)
     } finally {
       setLoading(false)
     }
+    return null
   }, [])
 
   // Fetch messages for a specific conversation
@@ -432,11 +435,15 @@ export default function InboxPage() {
       ? conversations.find((conv) => conv.clientId === selectedConversation.clientId)?.followUp ?? null
       : null
 
-  // New messages, replies and other staff changes appear without pressing Refresh.
-  const resetInboxPulse = useInboxPulse(Boolean(followUpSettings), () => {
-    void fetchConversations()
-    if (selectedConversation?.clientId && !selectedConversation.isDraft) {
-      void fetchMessages(selectedConversation.clientId, { silent: true })
+  // New messages, replies and other staff changes appear without pressing Refresh. The open
+  // conversation reloads only when its own messages, replies or notes changed.
+  const resetInboxPulse = useInboxPulse(Boolean(followUpSettings), async () => {
+    const openClientId = selectedConversation && !selectedConversation.isDraft ? selectedConversation.clientId : null
+    const before = openClientId ? threadSignature(conversations.find((conv) => conv.clientId === openClientId)) : null
+    const next = await fetchConversations()
+    if (!openClientId || !next) return
+    if (threadSignature(next.find((conv) => conv.clientId === openClientId)) !== before) {
+      void fetchMessages(openClientId, { silent: true })
     }
   })
 
@@ -1535,4 +1542,15 @@ function mergeThreadWithNotes(messages: Message[], notes: InboxOutsideReplyNote[
   if (notes.length === 0) return items
   for (const note of notes) items.push({ kind: "note", at: new Date(note.createdAt).getTime(), note })
   return items.sort((a, b) => a.at - b.at)
+}
+
+// What the open thread shows; the quiet refresh reloads it only when this changes.
+function threadSignature(conversation: Conversation | undefined) {
+  if (!conversation) return "none"
+  return [
+    conversation.messageCount,
+    conversation.lastMessage?.id,
+    conversation.followUp?.lastCustomerMessageAt,
+    conversation.followUp?.lastStudioReplyAt,
+  ].join("|")
 }

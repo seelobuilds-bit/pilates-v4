@@ -221,7 +221,9 @@ for (const totals of august.currencies) {
 
 // --- CSV: plain numbers, no product or customer names, formulas cannot run ----------------------
 {
-  const csv = buildAccountantExportCsv(august, "=Studio")
+  const withBom = buildAccountantExportCsv(august, "=Studio")
+  assert.ok(withBom.startsWith("\uFEFF"), "starts with a byte-order mark so Excel reads accents")
+  const csv = withBom.slice(1)
   const lines = csv.trim().split("\r\n")
   assert.equal(lines[0], '"Section","Date","Type","Currency","Count","Amount","Paid into","Reference","Note"')
   assert.ok(lines.includes('"Month total","August 2026","Sales","EUR",8,370.00,"","","\'=Studio"'), "totals row, with a formula-safe studio name")

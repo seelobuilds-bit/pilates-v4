@@ -76,7 +76,7 @@ export function useMinuteClock(enabled: boolean) {
  * screen, and calls onChange when it differs, so new messages and other staff changes appear
  * without pressing Refresh. Also checks straight away when the tab comes back into view.
  */
-export function useInboxPulse(enabled: boolean, onChange: () => void, intervalMs = 20_000) {
+export function useInboxPulse(enabled: boolean, onChange: () => void | Promise<void>, intervalMs = 20_000) {
   const lastPulse = useRef<string | null>(null)
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
@@ -94,7 +94,7 @@ export function useInboxPulse(enabled: boolean, onChange: () => void, intervalMs
         if (!res.ok) return
         const data = (await res.json()) as { pulse?: string | null }
         if (cancelled || !data.pulse) return
-        if (lastPulse.current !== null && lastPulse.current !== data.pulse) onChangeRef.current()
+        if (lastPulse.current !== null && lastPulse.current !== data.pulse) void onChangeRef.current()
         lastPulse.current = data.pulse
       } catch {
         // Offline for a moment: the next check tries again.

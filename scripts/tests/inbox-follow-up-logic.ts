@@ -23,7 +23,11 @@ const noState = null
 // --- Which outgoing messages count as a studio reply ---------------------------------------
 assert.equal(isStudioTypedMessage({ id: "c1", direction: "OUTBOUND", channel: "CHAT", fromAddress: "chat@studio_1.thecurrent.app" }), true, "inbox chat is a reply")
 assert.equal(isStudioTypedMessage({ id: "c2", direction: "OUTBOUND", channel: "CHAT", fromAddress: "chat@reformed.thecurrent.app" }), true, "app chat is a reply")
-assert.equal(isStudioTypedMessage({ id: "msg_1727_ab12", direction: "OUTBOUND", channel: "EMAIL", fromAddress: "Reformed <hello@x>" }), true, "inbox email is a reply")
+// Emails never prove a reply on their own: "message everyone in this class" and the teacher bulk
+// email get the same msg_… id as a personal inbox email (review of PR #255). One-to-one emails
+// and texts count through the reply record the send routes keep instead.
+assert.equal(isStudioTypedMessage({ id: "msg_1727_ab12", direction: "OUTBOUND", channel: "EMAIL", fromAddress: "Reformed <hello@x>" }), false, "an email alone is not proof of a personal reply")
+assert.equal(isStudioTypedMessage({ id: "msg_1727_cd34", direction: "OUTBOUND", channel: "SMS", fromAddress: "+353100000" }), false, "a text alone is not proof either")
 assert.equal(isStudioTypedMessage({ id: "msg_1727_ab12", direction: "OUTBOUND", channel: "EMAIL", campaignId: "camp_1" }), false, "newsletters never count")
 assert.equal(isStudioTypedMessage({ id: "cm1", direction: "OUTBOUND", channel: "EMAIL", automationId: "auto_1" }), false, "automations never count")
 assert.equal(isStudioTypedMessage({ id: "cm2", direction: "OUTBOUND", channel: "EMAIL", fromAddress: "Reformed <hello@x>" }), false, "account and launch emails never count")
@@ -33,6 +37,7 @@ assert.equal(isStudioTypedMessage({ id: "cm5", direction: "INBOUND", channel: "C
 assert.equal(describeAutomaticMessage({ id: "cm6", direction: "OUTBOUND", channel: "EMAIL", campaignId: "camp_1" }), "Marketing email, not counted as a reply")
 assert.equal(describeAutomaticMessage({ id: "cm7", direction: "OUTBOUND", channel: "CHAT", fromAddress: "Reformed schedule" }), "Automatic message, not counted as a reply")
 assert.equal(describeAutomaticMessage({ id: "c8", direction: "OUTBOUND", channel: "CHAT", fromAddress: "chat@x" }), null)
+assert.equal(describeAutomaticMessage({ id: "msg_1727_ab12", direction: "OUTBOUND", channel: "EMAIL" }), null, "studio emails are not called automatic")
 assert.equal(describeAutomaticMessage({ id: "i1", direction: "INBOUND", channel: "EMAIL" }), null)
 
 // The list query repeats the same test in SQL; keep both in step.
@@ -40,7 +45,7 @@ const loader = readFileSync("src/lib/inbox-follow-up.ts", "utf8")
 assert.match(loader, /m\."campaignId" IS NULL/)
 assert.match(loader, /m\."automationId" IS NULL/)
 assert.match(loader, /m\."fromAddress" LIKE 'chat@%'/)
-assert.match(loader, /m\."id" LIKE 'msg!_%' ESCAPE '!'/)
+assert.doesNotMatch(loader, /LIKE 'msg/, "the list must not treat msg_… emails as replies")
 
 // --- Needs a reply -------------------------------------------------------------------------
 {
@@ -81,7 +86,18 @@ assert.match(loader, /m\."id" LIKE 'msg!_%' ESCAPE '!'/)
   assert.equal(followUp.status, "open", "a reply is not the same as the problem being solved")
 }
 {
-  // A text sent from the inbox is remembered on the conversation (texts carry no marker).
+  // Regression (PR #255 review): a class-wide email after the customer's question is not a reply.
+  // It has a msg_… id but no reply record, so the customer still needs a reply.
+  const followUp = resolveInboxFollowUp({
+    customerMessageTimes: [t("2026-09-23T18:04:00Z")],
+    lastStudioMessageAt: null,
+    lastOutsideReplyAt: null,
+    state: noState,
+  })
+  assert.equal(followUp.needsReply, true, "a class-wide email leaves the customer's question unanswered")
+}
+{
+  // A one-to-one inbox email or text is remembered on the conversation and answers it.
   const followUp = resolveInboxFollowUp({
     customerMessageTimes: [t("2026-09-23T18:04:00Z")],
     lastStudioMessageAt: null,
@@ -202,7 +218,26 @@ assert.ok(feature && feature.type === "boolean" && feature.default === true && !
 const messagesRoute = readFileSync("src/app/api/studio/messages/route.ts", "utf8")
 assert.match(messagesRoute, /const followUpEnabled = await isInboxFollowUpEnabled\(studioId\)/, "the inbox reads the studio's switch")
 assert.match(messagesRoute, /if \(followUpEnabled\) \{\s*const \{ conversations, team, schemaReady \}/, "switched off, the list stays as it was")
-assert.match(messagesRoute, /recordInboxStaffReply\(/, "replies sent from the inbox are remembered")
+// One-to-one sends record the reply; the helper never throws, so a delivered message is never
+// reported as failed (PR #255 review).
+assert.match(messagesRoute, /await recordInboxStaffReplyIfEnabled\(\{ studioId, clientId: client\.id/, "studio inbox replies are remembered")
+assert.doesNotMatch(messagesRoute, /if \(await isInboxFollowUpEnabled\(studioId\)\)/, "no switch read after the message has gone out")
+assert.match(loader, /export async function recordInboxStaffReplyIfEnabled[\s\S]*?try \{[\s\S]*?\} catch \(error\) \{/, "recording a reply cannot fail the send")
+for (const path of ["src/app/api/teacher/communicate/route.ts", "src/app/api/mobile/inbox/send/route.ts"]) {
+  assert.match(readFileSync(path, "utf8"), /recordInboxStaffReplyIfEnabled\(/, `${path}: one-to-one replies are remembered`)
+}
+for (const path of ["src/app/api/studio/messages/bulk/route.ts", "src/app/api/teacher/messages/bulk/route.ts"]) {
+  assert.doesNotMatch(readFileSync(path, "utf8"), /recordInboxStaffReply/, `${path}: class-wide and bulk sends never count as a reply`)
+}
+
+// The quiet refresh ignores newsletters and automations, and reloads the open conversation only
+// when its own messages change (PR #255 review: automation runs must not reload every inbox).
+assert.match(loader, /AND "campaignId" IS NULL\s+AND "automationId" IS NULL\s+`/, "the refresh fingerprint leaves out marketing sends")
+const inboxPage = readFileSync("src/app/(dashboard)/studio/inbox/page.tsx", "utf8")
+assert.match(inboxPage, /if \(threadSignature\(next\.find\(\(conv\) => conv\.clientId === openClientId\)\) !== before\)/)
+// Notes: the newest 200, shown oldest first.
+assert.match(loader, /orderBy: \{ createdAt: "desc" \},\s*take: 200/)
+assert.match(loader, /notes\.reverse\(\)/)
 
 const routeHelper = readFileSync("src/lib/inbox-follow-up-route.ts", "utf8")
 assert.match(routeHelper, /session\.user\.role !== "OWNER"/, "only studio staff can change follow-up")

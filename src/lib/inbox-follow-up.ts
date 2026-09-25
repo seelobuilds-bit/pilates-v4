@@ -39,15 +39,14 @@ export function isInboxFollowUpEnabled(studioId: string) {
   return isStudioFeatureOn(studioId, "staff.inboxFollowUp")
 }
 
-// SQL twin of isStudioTypedMessage() in inbox-follow-up-logic.ts.
+// SQL twin of isStudioTypedMessage() in inbox-follow-up-logic.ts: one-to-one chat only.
+// Emails and texts count through InboxConversation.lastReplyAt (recordInboxStaffReply).
 const STUDIO_TYPED_MESSAGE_SQL = Prisma.sql`(
   m."direction" = 'OUTBOUND'::"MessageDirection"
   AND m."campaignId" IS NULL
   AND m."automationId" IS NULL
-  AND (
-    (m."channel" = 'CHAT'::"MessageChannel" AND m."fromAddress" LIKE 'chat@%')
-    OR (m."channel" = 'EMAIL'::"MessageChannel" AND m."id" LIKE 'msg!_%' ESCAPE '!')
-  )
+  AND m."channel" = 'CHAT'::"MessageChannel"
+  AND m."fromAddress" LIKE 'chat@%'
 )`
 
 type FollowUpConversationRow = {
@@ -311,6 +310,8 @@ export async function loadInboxFollowUpConversations(studioId: string) {
  * seconds and reloads the list only when it changes.
  */
 export async function loadInboxPulse(studioId: string) {
+  // Newsletters and automations are left out: sending them to thousands of customers must not
+  // make every open inbox reload. They still show on the next change or Refresh.
   const [messages] = await db.$queryRaw<Array<{ latest: Date | null; total: bigint | number; unread: bigint | number }>>`
     SELECT
       MAX("createdAt") AS latest,
@@ -318,6 +319,8 @@ export async function loadInboxPulse(studioId: string) {
       COUNT(*) FILTER (WHERE "direction" = 'INBOUND'::"MessageDirection" AND "openedAt" IS NULL) AS unread
     FROM "Message"
     WHERE "studioId" = ${studioId}
+      AND "campaignId" IS NULL
+      AND "automationId" IS NULL
   `
   let followUp = "none"
   try {
@@ -344,13 +347,14 @@ export type InboxConversationNoteView = {
 
 export async function loadInboxConversationNotes(studioId: string, clientId: string): Promise<InboxConversationNoteView[]> {
   try {
+    // The newest 200, shown oldest first in the thread.
     const notes = await db.inboxConversationNote.findMany({
       where: { studioId, clientId },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "desc" },
       take: 200,
       select: { id: true, method: true, body: true, createdByName: true, createdAt: true },
     })
-    return notes.map((note) => ({ ...note, createdAt: note.createdAt.toISOString() }))
+    return notes.reverse().map((note) => ({ ...note, createdAt: note.createdAt.toISOString() }))
   } catch (error) {
     if (!isMissingInboxFollowUpTable(error)) throw error
     warnMissingTables()
@@ -358,7 +362,10 @@ export async function loadInboxConversationNotes(studioId: string, clientId: str
   }
 }
 
-/** Remembers that a staff member replied from the studio inbox. Never blocks the reply itself. */
+/**
+ * Remembers that a staff member replied to this one customer. Called only by the one-to-one send
+ * routes (studio inbox, teacher inbox, app), never by class-wide or bulk sends.
+ */
 export async function recordInboxStaffReply(input: { studioId: string; clientId: string; userId: string | null }) {
   const now = new Date()
   try {
@@ -372,6 +379,19 @@ export async function recordInboxStaffReply(input: { studioId: string; clientId:
       warnMissingTables()
       return
     }
+    console.error("Failed to record inbox reply:", error)
+  }
+}
+
+/**
+ * Records a one-to-one reply when the studio has the inbox follow-up tools on. Safe to call after
+ * a message has gone out: it never throws, so a delivered reply is never reported as failed.
+ */
+export async function recordInboxStaffReplyIfEnabled(input: { studioId: string; clientId: string; userId: string | null }) {
+  try {
+    if (!(await isInboxFollowUpEnabled(input.studioId))) return
+    await recordInboxStaffReply(input)
+  } catch (error) {
     console.error("Failed to record inbox reply:", error)
   }
 }

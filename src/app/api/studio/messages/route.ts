@@ -11,7 +11,7 @@ import {
   loadInboxConversationNotes,
   loadInboxFollowUpConversations,
   loadInboxPulse,
-  recordInboxStaffReply,
+  recordInboxStaffReplyIfEnabled,
 } from "@/lib/inbox-follow-up"
 
 const THREAD_MESSAGE_LIMIT = 100
@@ -232,9 +232,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: result.error }, { status: 500 })
     }
 
-    if (await isInboxFollowUpEnabled(studioId)) {
-      await recordInboxStaffReply({ studioId, clientId: client.id, userId: session.user.id ?? null })
-    }
+    // One-to-one reply: counts in "Needs a reply". Never fails a message that has gone out.
+    await recordInboxStaffReplyIfEnabled({ studioId, clientId: client.id, userId: session.user.id ?? null })
 
     return NextResponse.json({ 
       success: true, 

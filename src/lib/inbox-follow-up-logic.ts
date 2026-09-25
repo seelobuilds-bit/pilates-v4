@@ -51,18 +51,17 @@ type MessageShape = {
 }
 
 /**
- * A message a person at the studio typed in CURRENT. Newsletters, automations and automatic
- * notices (class cancelled, waitlist places, account emails) never count as a reply.
- * Chat typed in the studio inbox, the teacher inbox or the app is sent from chat@…;
- * emails typed there go through the studio sender, which gives them a msg_… id.
- * The same test is written in SQL in src/lib/inbox-follow-up.ts; keep the two together.
+ * A reply the message itself proves a person typed to this one customer: chat from the studio
+ * inbox, the teacher inbox or the app, which is always one-to-one and sent from chat@….
+ * Emails and texts carry no such sign (a class-wide email looks the same as a personal one),
+ * so they count only through the reply record the one-to-one send routes keep on the
+ * conversation (InboxConversation.lastReplyAt). Newsletters, automations and automatic
+ * notices never count. The same test is written in SQL in src/lib/inbox-follow-up.ts.
  */
 export function isStudioTypedMessage(message: MessageShape) {
   if (message.direction !== "OUTBOUND") return false
   if (message.campaignId || message.automationId) return false
-  if (message.channel === "CHAT") return (message.fromAddress || "").startsWith("chat@")
-  if (message.channel === "EMAIL") return message.id.startsWith("msg_")
-  return false
+  return message.channel === "CHAT" && (message.fromAddress || "").startsWith("chat@")
 }
 
 /** Label for an outgoing message that is not a studio reply, shown under it in the thread. */
@@ -70,8 +69,10 @@ export function describeAutomaticMessage(message: MessageShape) {
   if (message.direction !== "OUTBOUND" || isStudioTypedMessage(message)) return null
   if (message.campaignId) return "Marketing email, not counted as a reply"
   if (message.automationId) return "Automatic email, not counted as a reply"
-  // Texts carry no sign of who sent them; inbox texts are counted from the reply record instead.
+  // Emails and texts sent by staff (msg_… ids and all texts) may be personal replies; those are
+  // counted from the reply record, so they get no label either way.
   if (message.channel === "SMS") return null
+  if (message.channel === "EMAIL" && message.id.startsWith("msg_")) return null
   return "Automatic message, not counted as a reply"
 }
 
@@ -86,7 +87,7 @@ function latest(...dates: Array<Date | null | undefined>) {
 export type InboxFollowUpInput = {
   /** When the customer wrote, newest first or in any order. */
   customerMessageTimes: readonly Date[]
-  /** Latest message a studio person typed in CURRENT (see isStudioTypedMessage). */
+  /** Latest one-to-one chat a studio person typed in CURRENT (see isStudioTypedMessage). */
   lastStudioMessageAt: Date | null
   /** Latest "Replied outside CURRENT" note. */
   lastOutsideReplyAt: Date | null

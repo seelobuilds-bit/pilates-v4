@@ -389,7 +389,8 @@ export function buildAccountantExportCsv(report: AccountantExport, studioName: s
       ])
     )
   }
-  return `${lines.join("\r\n")}\r\n`
+  // A byte-order mark so Excel on Windows reads accented names as UTF-8.
+  return `\uFEFF${lines.join("\r\n")}\r\n`
 }
 
 export function accountantExportFileName(studioName: string, month: string) {
