@@ -145,6 +145,8 @@ model Studio {
   teachers                     Teacher[]
   clients                      Client[]
   clientNotes                  ClientNote[]
+  inboxConversations           InboxConversation[]
+  inboxConversationNotes       InboxConversationNote[]
   classSessions                ClassSession[]
   bookings                     Booking[]
   payments                     Payment[]
@@ -537,6 +539,56 @@ model Message {
   @@index([studioId, createdAt])
   @@index([studioId, direction, createdAt])
   @@index([threadId])
+}
+
+// Follow-up state for one customer's conversation in the studio inbox (RRF-042).
+// A missing row means nobody is assigned and the state follows the messages.
+// status: "open" | "waiting" (on the customer) | "done". A customer message newer than
+// statusChangedAt reopens the conversation; see src/lib/inbox-follow-up.ts.
+model InboxConversation {
+  id                String    @id @default(cuid())
+  status            String    @default("open")
+  statusChangedAt   DateTime?
+  statusChangedById String?
+  assignedToUserId  String?
+  assignedAt        DateTime?
+  assignedById      String?
+  // Last reply a staff member sent from the studio inbox (any channel).
+  lastReplyAt       DateTime?
+  lastReplyById     String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([studioId, clientId])
+  @@index([studioId, updatedAt])
+  @@index([studioId, assignedToUserId])
+}
+
+// "Replied outside CURRENT" records (phone, own email, in person, social media) so the
+// inbox shows the whole response trail. They count as a studio reply.
+model InboxConversationNote {
+  id            String   @id @default(cuid())
+  kind          String   @default("replied_outside")
+  method        String?
+  body          String   @default("") @db.Text
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([studioId, clientId, createdAt])
+  @@index([studioId, createdAt])
 }
 
 // HQ Communications with Studios
@@ -1512,6 +1564,8 @@ model Client {
   bookings                  Booking[]
   teacherReviews            TeacherReview[]
   messages                  Message[]
+  inboxConversations        InboxConversation[]
+  inboxConversationNotes    InboxConversationNote[]
   payments                  Payment[]
   membershipBillingAttempts MembershipBillingAttempt[]
   stripeCustomers           ClientStripeCustomer[]

@@ -669,6 +669,24 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_inbox_follow_up.sql",
+    probes: [
+      { kind: "table", table: "InboxConversation" },
+      { kind: "table", table: "InboxConversationNote" },
+      { kind: "index", name: "InboxConversation_studioId_clientId_key" },
+      { kind: "index", name: "InboxConversation_studioId_updatedAt_idx" },
+      { kind: "index", name: "InboxConversation_studioId_assignedToUserId_idx" },
+      { kind: "index", name: "InboxConversationNote_studioId_clientId_createdAt_idx" },
+      { kind: "index", name: "InboxConversationNote_studioId_createdAt_idx" },
+      { kind: "constraint", name: "InboxConversation_studioId_fkey" },
+      { kind: "constraint", name: "InboxConversation_clientId_fkey" },
+      { kind: "constraint", name: "InboxConversation_status_check" },
+      { kind: "constraint", name: "InboxConversationNote_studioId_fkey" },
+      { kind: "constraint", name: "InboxConversationNote_clientId_fkey" },
+      { kind: "constraint", name: "InboxConversationNote_kind_check" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_membership_arrangements.sql",
     probes: [
       { kind: "enum", name: "MembershipArrangementStatus" },
@@ -730,6 +748,8 @@ const flaggedGrantTables = [
   "StudioSupportAccessSession",
   "StudioSupportAccessEvent",
   "StudioFeatureSetting",
+  "InboxConversation",
+  "InboxConversationNote",
 ]
 
 function describeProbe(probe: Probe) {
