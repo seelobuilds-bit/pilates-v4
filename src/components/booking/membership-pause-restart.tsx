@@ -21,6 +21,7 @@ type RestartPreview = {
   credits: number | null
   periodStart: string
   periodEnd: string | null
+  laterBookings?: number
 } | null
 
 function longDate(value: string | null | undefined) {
@@ -147,6 +148,13 @@ export function MembershipPauseRestart({
                   {longDate(restartPreview.periodEnd)}.
                 </li>
                 <li>Your next payment will be on {longDate(restartPreview.periodEnd)}.</li>
+                {(restartPreview.laterBookings || 0) > 0 ? (
+                  <li>
+                    {restartPreview.laterBookings} class{restartPreview.laterBookings === 1 ? "" : "es"} you booked for after{" "}
+                    {longDate(restartPreview.periodEnd)} {restartPreview.laterBookings === 1 ? "is" : "are"} cancelled; you can book{" "}
+                    {restartPreview.laterBookings === 1 ? "it" : "them"} again.
+                  </li>
+                ) : null}
               </ul>
             </div>
           ) : null}

@@ -6,6 +6,7 @@ import { buildClientNoteAuthor } from "@/lib/client-notes"
 import type { MembershipActionActor } from "@/lib/membership-audit-notes"
 import {
   cancelScheduledMembershipPause,
+  countBookingsBeyondRestartPeriod,
   endMembershipPauseNow,
   pauseMembershipForMember,
   studioCanTakeRenewalPayments,
@@ -95,6 +96,9 @@ export async function GET(
           billingIntervalCount: plan.billingIntervalCount,
         })
       : null
+  const laterBookings = restartEnd
+    ? await countBookingsBeyondRestartPeriod({ studioId, clientId, planId, restartPeriodEnd: restartEnd })
+    : 0
   const retry = await loadMembershipRenewalRetryState({ studioId, clientId, planId, now })
 
   return NextResponse.json(
@@ -115,6 +119,7 @@ export async function GET(
               credits: plan.creditsPerInterval,
               periodStart: now.toISOString(),
               periodEnd: restartEnd?.toISOString() || null,
+              laterBookings,
             }
           : null,
       retry,

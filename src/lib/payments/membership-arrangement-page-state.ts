@@ -35,6 +35,10 @@ export function resolveMembershipArrangementPageState(input: {
     return input.paymentStatus === "REFUNDED" || input.resultPlanStatus === "cancelled" ? "closed" : "paid"
   }
   if (input.status === "MANUAL_REVIEW") return "review"
+  // Money was taken but the link didn't finish (for example a late payment on
+  // an expired link): never say "no payment was taken" or offer to pay again.
+  const paid = input.paymentStatus === "SUCCEEDED" || input.paymentStatus === "PARTIALLY_REFUNDED"
+  if (paid && input.status !== "PROCESSING") return "review"
   if (input.status === "PROCESSING") {
     if (input.paymentStatus === "SUCCEEDED" && input.resultPlanStatus === "manual_review") return "paid_setup_needed"
     // Paid, and the membership was switched on by the renewal set-up repair

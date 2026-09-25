@@ -17,6 +17,7 @@ import {
 } from "@/lib/membership-renewal-retry-state"
 import { processDueProviderNeutralMembershipRebilling } from "@/lib/payments/provider-recurring-billing-service"
 import { withRecurringBillingRunLease } from "@/lib/payments/recurring-billing-run-lease"
+import { openReplacingPaymentLinkWhere } from "@/lib/payments/membership-arrangement-renewal-guard"
 import { resolveStudioTimeZone } from "@/lib/timezone"
 
 // "Retry payment now" on the studio's client page, for a membership whose
@@ -32,12 +33,7 @@ function jsonRecord(value: unknown): Record<string, unknown> {
     : {}
 }
 
-function openPaymentLinkWhere(planId: string, now: Date): Prisma.MembershipArrangementWhereInput {
-  return {
-    existingPlanId: planId,
-    OR: [{ status: "PROCESSING" }, { status: { in: ["READY", "OPENED"] }, expiresAt: { gt: now } }],
-  }
-}
+const openPaymentLinkWhere = openReplacingPaymentLinkWhere
 
 export async function loadMembershipRenewalRetryState(input: {
   studioId: string
@@ -237,7 +233,7 @@ export async function retryMembershipRenewalNow(input: {
   if (moved.kind === "blocked") {
     const message =
       moved.reason === "payment_link_open"
-        ? "A payment link for this membership is open. Paying it replaces this membership, so the renewal waits. Cancel the link first if you want to retry the card instead."
+        ? "A payment link for this membership is open, or was paid and is waiting for a check. Paying it replaces this membership, so the renewal waits to avoid charging twice. If the link hasn't been paid, cancel it first to retry the card instead."
         : moved.reason === "processing" || moved.reason === "due_now"
           ? "The renewal payment is already being taken. Refresh in a minute to see the result."
           : moved.reason === "renewals_off"

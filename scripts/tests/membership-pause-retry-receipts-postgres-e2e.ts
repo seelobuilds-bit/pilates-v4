@@ -277,6 +277,19 @@ async function main() {
     },
   })
   assert.deepEqual(resolveMembershipPauseStatus(paused.plan, now).state, "in_progress")
+  // During the pause the member booked a class for after the pause, on next-period credit,
+  // that falls beyond the period a restart today pays for: the restart releases it.
+  const teacherUser = await db.user.create({ data: { email: `teacher-${runId}@current.test`, password: "x", firstName: "Tess", lastName: "Teacher", role: "TEACHER" } })
+  const teacher = await db.teacher.create({ data: { studioId: studio.id, userId: teacherUser.id, specialties: ["Reformer"] } })
+  const reformer = await db.classType.create({ data: { studioId: studio.id, name: "Reformer", price: 20, capacity: 8 } })
+  const farClassStart = new Date(pausedUntil.getTime() + 20 * DAY)
+  const farClass = await db.classSession.create({
+    data: { studioId: studio.id, classTypeId: reformer.id, teacherId: teacher.id, locationId: location.id, startTime: farClassStart, endTime: new Date(farClassStart.getTime() + 60 * 60_000), timezone: "Europe/Dublin", capacity: 8 },
+  })
+  const farBooking = await db.booking.create({ data: { studioId: studio.id, clientId: client.id, classSessionId: farClass.id, status: "CONFIRMED" } })
+  await db.clientCreditLedger.create({
+    data: { studioId: studio.id, clientId: client.id, bookingId: farBooking.id, clientBookingPlanId: paused.plan.id, locationId: location.id, delta: 0, balanceAfter: 0, reason: "membership_future_booking", source: "e2e" },
+  })
   const chargesBefore = provider.charges.length
   const restart = await endMembershipPauseNow({ studioId: studio.id, clientId: client.id, planId: paused.plan.id, actor: staff })
   assert.equal(restart.ok, true, JSON.stringify(restart))
@@ -296,6 +309,7 @@ async function main() {
   assert.equal(provider.charges.length, chargesBefore + 1, "a repeat never charges again")
   assert.equal(await db.clientCreditGrant.count({ where: { clientBookingPlanId: paused.plan.id, kind: "MEMBERSHIP" } }), 1, "a repeat never adds classes")
   assert.equal(await db.clientNote.count({ where: { clientId: client.id, content: { contains: "Pause ended early" } } }), 1)
+  assert.equal((await db.booking.findUniqueOrThrow({ where: { id: farBooking.id } })).status, "CANCELLED", "a class booked beyond the new period is released at restart")
 
   // The renewal payment has a receipt with the new period on it.
   const renewalPayment = await db.payment.findFirstOrThrow({
@@ -375,7 +389,7 @@ async function main() {
   assert.equal(retryState?.kind, "retry_scheduled")
   assert.equal(retryState?.reason, "not enough funds on the card")
   assert.equal(retryState?.canRetryNow, true)
-  const classType = await db.classType.create({ data: { studioId: studio.id, name: "Reformer", price: 20, capacity: 8 } })
+  const classType = reformer
   const link = await db.membershipArrangement.create({
     data: {
       studioId: studio.id,
@@ -404,7 +418,15 @@ async function main() {
   })
   const blocked = await retryMembershipRenewalNow({ studioId: studio.id, clientId: client.id, planId: declined.plan.id, actor: staff })
   assert.ok(!blocked.ok && blocked.code === "payment_link_open", "no retry while a payment link for the same membership is open")
-  await db.membershipArrangement.update({ where: { id: link.id }, data: { status: "CANCELLED", cancelledAt: now } })
+  // Paid through the link but held for a studio check: still no retry, or the member pays twice.
+  const linkPayment = await db.payment.create({
+    data: { studioId: studio.id, clientId: client.id, amount: 14_000, amountMinor: 14_000, currency: "eur", status: "SUCCEEDED", origin: "MEMBERSHIP", description: "8 Class Membership (link)", settledAt: now },
+  })
+  await db.membershipArrangement.update({ where: { id: link.id }, data: { status: "MANUAL_REVIEW", paymentId: linkPayment.id } })
+  const blockedByReview = await retryMembershipRenewalNow({ studioId: studio.id, clientId: client.id, planId: declined.plan.id, actor: staff })
+  assert.ok(!blockedByReview.ok && blockedByReview.code === "payment_link_open", "no retry while a paid link waits for a studio check")
+  await db.membershipArrangement.update({ where: { id: link.id }, data: { status: "CANCELLED", cancelledAt: now, paymentId: null } })
+  await db.payment.update({ where: { id: linkPayment.id }, data: { status: "REFUNDED" } })
   const retryCharges = provider.charges.length
   const retried = await retryMembershipRenewalNow({ studioId: studio.id, clientId: client.id, planId: declined.plan.id, actor: staff })
   assert.ok(retried.ok && retried.outcome === "paid", `retry should be paid: ${JSON.stringify(retried)}`)
@@ -454,6 +476,19 @@ async function main() {
   const guarded = await processDueProviderNeutralMembershipRebilling(5, { planId: due.plan.id, maxProviderCallsPerRun: 1 })
   assert.equal(guarded.claimed, 0, "the renewal waits while its replacement link is being paid")
   assert.equal(provider.charges.length, guardCharges)
+  const dueLink = await db.membershipArrangement.findFirstOrThrow({ where: { existingPlanId: due.plan.id } })
+  const dueLinkPayment = await db.payment.create({
+    data: { studioId: studio.id, clientId: client.id, amount: 14_000, amountMinor: 14_000, currency: "eur", status: "SUCCEEDED", origin: "MEMBERSHIP", description: "8 Class Membership (link, in review)", settledAt: now },
+  })
+  await db.membershipArrangement.update({ where: { id: dueLink.id }, data: { status: "MANUAL_REVIEW", paymentId: dueLinkPayment.id } })
+  const guardedReview = await processDueProviderNeutralMembershipRebilling(5, { planId: due.plan.id, maxProviderCallsPerRun: 1 })
+  assert.equal(guardedReview.claimed, 0, "a paid link waiting for a studio check also holds the renewal")
+  assert.equal(provider.charges.length, guardCharges)
+  await db.membershipArrangement.update({ where: { id: dueLink.id }, data: { status: "CANCELLED", paymentId: null } })
+  await db.payment.update({ where: { id: dueLinkPayment.id }, data: { status: "REFUNDED" } })
+  const released = await processDueProviderNeutralMembershipRebilling(5, { planId: due.plan.id, maxProviderCallsPerRun: 1 })
+  assert.equal(released.claimed, 1, "once no link holds it, the renewal goes ahead (the guard is not blocking everything)")
+  assert.equal(provider.charges.length, guardCharges + 1)
 
   // 5. Automatic receipts: once each, from when the switch went on, not for cash.
   await db.payment.create({
@@ -479,9 +514,9 @@ async function main() {
   })
   const firstRun = await processAutomaticPaymentReceipts({ now: new Date(), limit: 100 })
   const ourReceipts = await db.paymentReceipt.findMany({ where: { studioId: studio.id } })
-  assert.equal(ourReceipts.length, 2, "the two renewal payments since the switch went on get receipts; the cash one and older ones don't")
+  assert.equal(ourReceipts.length, 3, "the three renewal payments since the switch went on get receipts; cash, refunded and older ones don't")
   assert.ok(ourReceipts.every((row) => row.status === "SENT" && row.autoSentAt && row.sendCount === 1))
-  assert.ok(firstRun.sent >= 2)
+  assert.ok(firstRun.sent >= 3)
   await processAutomaticPaymentReceipts({ now: new Date(), limit: 100 })
   const afterSecondRun = await db.paymentReceipt.findMany({ where: { studioId: studio.id } })
   assert.ok(afterSecondRun.every((row) => row.sendCount === 1), "a second run sends nothing again")

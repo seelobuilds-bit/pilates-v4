@@ -1,10 +1,12 @@
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import {
+  cancelFutureMembershipReservationBookings,
   pauseClientBookingPlan,
   readMembershipPauseState,
   resolveInternalRebillingAccess,
   resyncClientBookingPlanAutomationsForClient,
+  scheduleCancelledReservationJobs,
 } from "@/lib/client-booking-plans"
 import {
   addMembershipAuditNote,
@@ -17,6 +19,7 @@ import { resolveMembershipPauseStatus, resolveRestartPeriodEnd } from "@/lib/mem
 import { providerPaymentInfrastructureEnabled } from "@/lib/payments/provider-infrastructure-rollout"
 import { processDueProviderNeutralMembershipRebilling } from "@/lib/payments/provider-recurring-billing-service"
 import { withRecurringBillingRunLease } from "@/lib/payments/recurring-billing-run-lease"
+import { openReplacingPaymentLinkWhere } from "@/lib/payments/membership-arrangement-renewal-guard"
 import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
 import { resolveStudioTimeZone } from "@/lib/timezone"
 
@@ -57,7 +60,32 @@ function record(value: unknown): Record<string, unknown> {
 async function loadStudioForMembershipAction(studioId: string) {
   return db.studio.findUnique({
     where: { id: studioId },
-    select: { id: true, subdomain: true, backupStripeEnabled: true, timezone: true, country: true },
+    select: { id: true, subdomain: true, backupStripeEnabled: true, timezone: true, country: true, locationScopedCreditsEnabled: true },
+  })
+}
+
+/**
+ * Classes a member booked, with next-period credits, beyond the period a
+ * restart today would pay for. Restarting releases them, so they are never
+ * held without a payment behind them if the restart payment later fails.
+ */
+export async function countBookingsBeyondRestartPeriod(input: {
+  studioId: string
+  clientId: string
+  planId: string
+  restartPeriodEnd: Date
+}) {
+  return db.clientCreditLedger.count({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      clientBookingPlanId: input.planId,
+      reason: "membership_future_booking",
+      booking: {
+        status: { in: ["PENDING", "CONFIRMED"] },
+        classSession: { startTime: { gte: input.restartPeriodEnd } },
+      },
+    },
   })
 }
 
@@ -262,10 +290,7 @@ export async function endMembershipPauseNow(input: {
     })
     if (openAttempt) return { kind: "renewal_in_progress" as const }
     const openLink = await tx.membershipArrangement.findFirst({
-      where: {
-        existingPlanId: plan.id,
-        OR: [{ status: "PROCESSING" }, { status: { in: ["READY", "OPENED"] }, expiresAt: { gt: now } }],
-      },
+      where: openReplacingPaymentLinkWhere(plan.id, now),
       select: { id: true },
     })
     if (openLink) return { kind: "payment_link_open" as const }
@@ -316,6 +341,11 @@ export async function endMembershipPauseNow(input: {
       pause,
       price: plan.pricePerCycle,
       currency: plan.currency,
+      restartPeriodEnd: resolveRestartPeriodEnd({
+        restartAt: now,
+        billingInterval: plan.billingInterval,
+        billingIntervalCount: plan.billingIntervalCount,
+      }) as Date,
       droppedScheduledPause: Boolean(droppedScheduledPause),
     }
   })
@@ -360,7 +390,7 @@ export async function endMembershipPauseNow(input: {
     return {
       ok: false,
       code: "payment_link_open",
-      message: "A payment link for this membership is still open. Cancel the link first, or let the member pay it.",
+      message: "A payment link for this membership is open, or was paid and is waiting for a check, so the membership can't restart from here. If the link hasn't been paid, cancel it first.",
     }
   }
   if (change.kind === "missing_billing_period") {
@@ -370,6 +400,22 @@ export async function endMembershipPauseNow(input: {
       message: "The membership's price or payment dates are missing, so it can't restart early. It stays paused.",
     }
   }
+
+  // Classes booked during the pause for after the new period would otherwise
+  // be held on credits no payment covers if the restart payment fails.
+  const releasedLaterBookingIds = await db.$transaction((tx) =>
+    cancelFutureMembershipReservationBookings(tx, {
+      studio: { locationScopedCreditsEnabled: studio.locationScopedCreditsEnabled },
+      studioId: input.studioId,
+      clientId: input.clientId,
+      planId: input.planId,
+      intervalStart: change.restartPeriodEnd,
+      intervalEnd: null,
+      reason: "Membership restarted early; classes booked beyond the new period were released and can be booked again.",
+      source: "membership_early_restart",
+    })
+  )
+  scheduleCancelledReservationJobs(releasedLaterBookingIds)
 
   // Take today's payment through the normal renewal lane, straight away. If
   // another run holds the lane, that run or the next one (every 5 minutes)
@@ -424,6 +470,10 @@ export async function endMembershipPauseNow(input: {
     actor: input.actor,
     content: `Pause ended early by ${describeMembershipActor(input.actor)} on ${formatMembershipNoteDate(now, timeZone)} (it was paused until ${formatMembershipNoteDate(new Date(change.pause.intervalEnd), timeZone)}). ${outcomeText}${
       change.droppedScheduledPause ? " A further pause that had been booked was cancelled with it." : ""
+    }${
+      releasedLaterBookingIds.length > 0
+        ? ` ${releasedLaterBookingIds.length} class${releasedLaterBookingIds.length === 1 ? "" : "es"} booked for after ${formatMembershipNoteDate(change.restartPeriodEnd, timeZone)} ${releasedLaterBookingIds.length === 1 ? "was" : "were"} released and can be booked again.`
+        : ""
     }`,
   })
 

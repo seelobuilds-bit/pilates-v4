@@ -13,6 +13,10 @@ import {
 import { getStudioFeatureDefinition } from "../../src/lib/studio-features/registry"
 import { resolveMembershipBillingPeriodEnd } from "../../src/lib/membership-dunning"
 import { buildClientActivityStream } from "../../src/lib/client-activity-stream"
+import {
+  openReplacingPaymentLinkWhere,
+  replacingLinkHoldsRenewalWhere,
+} from "../../src/lib/payments/membership-arrangement-renewal-guard"
 
 // 25 Sep 2026 sprint (RRF-022, RRF-048, TASK-3A2000AC): ending a pause early,
 // clear payment link pages, and "Retry payment now" for declined renewals.
@@ -133,6 +137,8 @@ assert.equal(resolveMembershipArrangementPageState({ ...base, status: "PROCESSIN
 assert.equal(resolveMembershipArrangementPageState({ ...base, status: "PROCESSING", paymentStatus: "PENDING", paymentOperationStatus: "REQUIRES_ACTION" }), "resume")
 assert.equal(resolveMembershipArrangementPageState({ ...base, status: "PROCESSING", paymentStatus: "PENDING", paymentOperationStatus: "IN_PROGRESS" }), "confirming")
 assert.equal(resolveMembershipArrangementPageState({ ...base, status: "MANUAL_REVIEW", paymentStatus: "SUCCEEDED" }), "review")
+assert.equal(resolveMembershipArrangementPageState({ ...base, status: "EXPIRED", paymentStatus: "SUCCEEDED" }), "review", "a late payment on an expired link never reads as 'no payment was taken'")
+assert.equal(resolveMembershipArrangementPageState({ ...base, status: "CANCELLED", paymentStatus: "PARTIALLY_REFUNDED", newerLinkExists: true }), "review")
 assert.equal(membershipArrangementStateClosesLink("already_member"), true)
 assert.equal(membershipArrangementStateClosesLink("ready"), false)
 
@@ -152,10 +158,19 @@ assert.match(pauseActions, /processDueProviderNeutralMembershipRebilling\(1, \{[
 assert.match(pauseActions, /withRecurringBillingRunLease/, "a restart takes the same single-flight lease as the renewal run")
 const renewalLane = read("src/lib/payments/provider-recurring-billing-service.ts")
 assert.equal(
-  (renewalLane.match(/sourceMembershipArrangements: \{ none: \{ status: "PROCESSING" \} \}/g) || []).length,
+  (renewalLane.match(/sourceMembershipArrangements: \{ none: replacingLinkHoldsRenewalWhere \}/g) || []).length,
   2,
-  "renewals and retries wait while a payment link that replaces the membership is being paid"
+  "renewals and retries wait while a payment link that replaces the membership is being paid or was paid"
 )
+const holdConditions = JSON.stringify(replacingLinkHoldsRenewalWhere)
+assert.match(holdConditions, /"PROCESSING"/)
+assert.match(holdConditions, /"MANUAL_REVIEW".*"SUCCEEDED","PARTIALLY_REFUNDED"/, "a paid link waiting for a studio check holds the old membership's renewal too")
+const openLinks = JSON.stringify(openReplacingPaymentLinkWhere("plan_1", now))
+assert.match(openLinks, /"MANUAL_REVIEW"/, "retry now and restart are blocked by a paid link waiting for a check")
+assert.match(read("src/lib/membership-renewal-retry.ts"), /openReplacingPaymentLinkWhere/)
+assert.match(pauseActions, /openReplacingPaymentLinkWhere\(plan\.id, now\)/)
+assert.match(pauseActions, /intervalStart: change\.restartPeriodEnd,\s*intervalEnd: null/, "a restart releases classes booked beyond the new period")
+assert.match(read("src/lib/client-activity-loader.ts"), /action: \{ not: "COLLECT_HISTORIC_ONLY" \}/, "a balance-only link doesn't replace the membership in the timeline")
 // The customer timeline: an old membership closed because a paid payment link
 // replaced it must not read as the member cancelling.
 const timeline = buildClientActivityStream({

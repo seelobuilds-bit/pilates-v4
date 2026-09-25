@@ -47,6 +47,7 @@ type MembershipActionsPayload = {
     credits: number | null
     periodStart: string
     periodEnd: string | null
+    laterBookings: number
   }
   retry: RetryState | null
 }
@@ -167,7 +168,7 @@ export function ClientMembershipActions({
           </p>
           {retry.paymentLinkOpen ? (
             <p className="mt-1 text-xs">
-              A payment link for this membership is open. Paying it replaces this membership, so its renewal waits.
+              A payment link for this membership is open or waiting for a check. Paying it replaces this membership, so its renewal waits.
             </p>
           ) : null}
         </div>
@@ -232,6 +233,12 @@ export function ClientMembershipActions({
                   {shortDate(restart.periodEnd)}.
                 </li>
                 <li>Next payment: {shortDate(restart.periodEnd)}.</li>
+                {restart.laterBookings > 0 ? (
+                  <li>
+                    {restart.laterBookings} class{restart.laterBookings === 1 ? "" : "es"} already booked for after{" "}
+                    {shortDate(restart.periodEnd)} {restart.laterBookings === 1 ? "is" : "are"} cancelled and can be booked again.
+                  </li>
+                ) : null}
               </ul>
               <p className="text-xs text-gray-500">
                 If the card is declined, it is handled like any declined renewal: it is retried automatically.

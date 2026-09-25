@@ -119,7 +119,13 @@ export async function loadClientActivity(args: { studioId: string; clientId: str
         createdAt: true,
         startDate: true,
         cancelledAt: true,
-        sourceMembershipArrangements: { where: { status: "COMPLETED" }, select: { id: true }, take: 1 },
+        sourceMembershipArrangements: {
+          // Only links that restarted the membership replace it; a link that only
+          // collected an earlier balance leaves it as it was.
+          where: { status: "COMPLETED", action: { not: "COLLECT_HISTORIC_ONLY" } },
+          select: { id: true },
+          take: 1,
+        },
       },
     }),
     db.waitlist.findMany({

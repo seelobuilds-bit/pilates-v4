@@ -1,9 +1,9 @@
-import { toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { db } from "@/lib/db"
 import {
   formatReceiptDate,
   formatReceiptMoney,
   isReceiptablePayment,
+  legacyRefundMinor,
   paymentAmountMinor,
   receiptNumberForPayment,
   receiptPaymentMethodLabel,
@@ -69,7 +69,17 @@ export async function loadPaymentReceiptView(paymentId: string): Promise<Payment
         },
       },
       membershipBillingAttempt: { select: { billingPeriodStart: true, billingPeriodEnd: true } },
-      membershipArrangement: { select: { startsAt: true, intervalEndsAt: true, creditsPerInterval: true, location: { select: { name: true } } } },
+      membershipArrangement: {
+        select: {
+          action: true,
+          startsAt: true,
+          intervalEndsAt: true,
+          membershipAmountMinor: true,
+          historicAmountMinor: true,
+          historicReason: true,
+          location: { select: { name: true } },
+        },
+      },
       creditGrants: { take: 5, select: { totalCredits: true, title: true } },
     },
   })
@@ -84,13 +94,24 @@ export async function loadPaymentReceiptView(paymentId: string): Promise<Payment
     const session = booking.classSession
     details.push(`${session.classType.name}, ${formatReceiptDate(session.startTime, timeZone, true)}`)
   }
+  const link = payment.membershipArrangement
+  const restartsMembership = Boolean(link && link.action !== "COLLECT_HISTORIC_ONLY")
   const period = payment.membershipBillingAttempt?.billingPeriodEnd
     ? { start: payment.membershipBillingAttempt.billingPeriodStart, end: payment.membershipBillingAttempt.billingPeriodEnd }
-    : payment.membershipArrangement
-      ? { start: payment.membershipArrangement.startsAt, end: payment.membershipArrangement.intervalEndsAt }
+    : link && restartsMembership
+      ? { start: link.startsAt, end: link.intervalEndsAt }
       : null
   if (period) {
     details.push(`Membership period ${formatReceiptDate(period.start, timeZone)} to ${formatReceiptDate(period.end, timeZone)}`)
+  }
+  // A payment link can collect an earlier balance, on its own or with a restart.
+  if (link && link.historicAmountMinor > 0) {
+    if (restartsMembership && link.membershipAmountMinor > 0) {
+      details.push(`Membership ${formatReceiptMoney(link.membershipAmountMinor, payment.currency)}`)
+    }
+    details.push(
+      `Earlier membership balance ${formatReceiptMoney(link.historicAmountMinor, payment.currency)}${link.historicReason ? `: ${link.historicReason}` : ""}`
+    )
   }
   const grantedCredits = payment.creditGrants.reduce((sum, grant) => sum + Math.max(0, grant.totalCredits || 0), 0)
   if (grantedCredits > 0 && payment.bookings.length === 0) {
@@ -98,15 +119,25 @@ export async function loadPaymentReceiptView(paymentId: string): Promise<Payment
   }
 
   const refunds = payment.refunds.map((refund) => ({
-    amountMinor: refund.amountMinor,
+    amountMinor: Math.min(amountMinor, Math.max(0, refund.amountMinor)),
     dateLabel: formatReceiptDate(refund.completedAt || refund.requestedAt, timeZone),
   }))
-  // Older rows record a refund only on the payment itself, in major units.
-  if (refunds.length === 0 && typeof payment.refundedAmount === "number" && payment.refundedAmount > 0) {
-    refunds.push({
-      amountMinor: toMinorCurrencyAmount(payment.refundedAmount, payment.currency),
-      dateLabel: payment.refundedAt ? formatReceiptDate(payment.refundedAt, timeZone) : "",
+  // Older rows record a refund only on the payment itself.
+  if (refunds.length === 0) {
+    const legacyMinor = legacyRefundMinor({
+      refundedAmount: payment.refundedAmount,
+      currency: payment.currency,
+      amountMinor,
+      description: payment.description,
     })
+    // A payment marked refunded with no amount recorded was refunded in full.
+    const refundedMinorForRow = legacyMinor > 0 ? legacyMinor : payment.status === "REFUNDED" ? amountMinor : 0
+    if (refundedMinorForRow > 0) {
+      refunds.push({
+        amountMinor: refundedMinorForRow,
+        dateLabel: payment.refundedAt ? formatReceiptDate(payment.refundedAt, timeZone) : "",
+      })
+    }
   }
   const refundedMinor = Math.min(
     amountMinor,

@@ -1,4 +1,5 @@
-import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
+import { createHash } from "node:crypto"
+import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 
 // Pure rules for payment receipts (RRF-026), shared by the receipt page, the
 // staff and customer lists, the email and the automatic sender.
@@ -42,10 +43,28 @@ export function automaticReceiptCutoff(input: { switchedOnAt: Date; now: Date })
   return input.switchedOnAt.getTime() > earliest.getTime() ? input.switchedOnAt : earliest
 }
 
-/** Short, stable reference printed on the receipt and quoted by staff. */
+/** Short, stable reference printed on the receipt and quoted by staff (a hash, so similar ids never share one). */
 export function receiptNumberForPayment(paymentId: string) {
-  const characters = paymentId.replace(/[^A-Za-z0-9]/g, "").toUpperCase()
-  return `R-${characters.slice(-8).padStart(8, "0")}`
+  return `R-${createHash("sha256").update(paymentId).digest("hex").slice(0, 8).toUpperCase()}`
+}
+
+/**
+ * A refund recorded only on the payment row. CURRENT stores it in whole units,
+ * but payments imported from LegitFit stored it in cents like the amount, so
+ * a value that can't be right in whole units is read as cents. Never more than
+ * was paid.
+ */
+export function legacyRefundMinor(payment: {
+  refundedAmount: number | null
+  currency: string
+  amountMinor: number
+  description?: string | null
+}) {
+  const raw = payment.refundedAmount
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return 0
+  const asWholeUnits = toMinorCurrencyAmount(raw, payment.currency)
+  const importedInCents = (payment.description || "").startsWith("LegitFit ") || asWholeUnits > payment.amountMinor
+  return Math.min(payment.amountMinor, importedInCents ? Math.round(raw) : asWholeUnits)
 }
 
 const WALLET_LABELS: Record<string, string> = {

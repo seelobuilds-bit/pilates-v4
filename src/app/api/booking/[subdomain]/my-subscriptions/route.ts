@@ -12,7 +12,7 @@ import {
 } from "@/lib/stripe-payment-processor"
 import { resolveMembershipCreditProjection } from "./membership-credit-projection"
 import { resolveMembershipPauseStatus, resolveRestartPeriodEnd } from "@/lib/membership-pause-state"
-import { studioCanTakeRenewalPayments } from "@/lib/membership-pause-actions"
+import { countBookingsBeyondRestartPeriod, studioCanTakeRenewalPayments } from "@/lib/membership-pause-actions"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { creditGrantPaymentEligibilityWhere } from "@/lib/location-scoped-credits"
 import { privateJson } from "@/lib/private-api-response"
@@ -472,6 +472,14 @@ export async function GET(
         // Pause state for the member's plan card; "Restart now" needs a saved card
         // set up for renewals and the studio's renewals running.
         const membershipPauseStatus = resolveMembershipPauseStatus(plan, now)
+        const restartPeriodEnd =
+          membershipPauseStatus.state === "in_progress"
+            ? resolveRestartPeriodEnd({
+                restartAt: now,
+                billingInterval: plan.billingInterval,
+                billingIntervalCount: plan.billingIntervalCount,
+              })
+            : null
         const restartPreview =
           membershipPauseStatus.state === "in_progress"
             ? {
@@ -484,12 +492,15 @@ export async function GET(
                 currency: plan.currency,
                 credits: plan.creditsPerInterval,
                 periodStart: now.toISOString(),
-                periodEnd:
-                  resolveRestartPeriodEnd({
-                    restartAt: now,
-                    billingInterval: plan.billingInterval,
-                    billingIntervalCount: plan.billingIntervalCount,
-                  })?.toISOString() || null,
+                periodEnd: restartPeriodEnd?.toISOString() || null,
+                laterBookings: restartPeriodEnd
+                  ? await countBookingsBeyondRestartPeriod({
+                      studioId: studio.id,
+                      clientId: client.id,
+                      planId: plan.id,
+                      restartPeriodEnd,
+                    })
+                  : 0,
               }
             : null
 

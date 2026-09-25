@@ -1794,6 +1794,7 @@ interface BookingPlan {
     credits: number | null
     periodStart: string
     periodEnd: string | null
+    laterBookings?: number
   } | null
   classTypeName?: string | null
   teacherName?: string | null
