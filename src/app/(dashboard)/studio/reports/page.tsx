@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatCurrency } from "@/lib/utils"
+import { PromoCodeReport } from "@/components/reporting/promo-code-report"
 import { convertReportCurrency, roundReportCurrency } from "@/lib/reporting/currency-conversion"
 import {
   ReportMetricDrilldown,
@@ -58,6 +59,7 @@ import {
   Loader2,
   Instagram,
   Target,
+  Tag,
   MessageCircle,
   MapPin,
   Package
@@ -1263,6 +1265,10 @@ export default function ReportsPage() {
             <Mail className="h-4 w-4 mr-2" />
             Marketing
           </TabsTrigger>
+          <TabsTrigger value="promotions" className="shrink-0 whitespace-nowrap px-3 data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+            <Tag className="h-4 w-4 mr-2" />
+            Promo codes
+          </TabsTrigger>
           <TabsTrigger value="website" className="shrink-0 whitespace-nowrap px-3 data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
             <Globe className="h-4 w-4 mr-2" />
             Website
@@ -1273,7 +1279,7 @@ export default function ReportsPage() {
           </TabsTrigger>
         </TabsList>
 
-        {!loadingReports && !hasReportsData && activeReportTab !== "products" ? (
+        {!loadingReports && !hasReportsData && activeReportTab !== "products" && activeReportTab !== "promotions" ? (
           <Card className="border-0 shadow-sm">
             <CardContent className="p-10 text-center">
               <div className="w-14 h-14 rounded-full bg-violet-100 flex items-center justify-center mx-auto mb-4">
@@ -2423,6 +2429,14 @@ export default function ReportsPage() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="promotions" className="space-y-6">
+          <PromoCodeReport
+            endpoint="/api/studio/reports/promotions"
+            query={buildReportsQuery(period, locationId, displayCurrency)}
+            locationLabel={locationId === "all" ? "across all locations" : `at ${selectedLocationName}`}
+          />
         </TabsContent>
 
         <TabsContent value="products" className="space-y-6">

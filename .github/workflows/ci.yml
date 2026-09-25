@@ -122,6 +122,12 @@ jobs:
       - name: Free-class voucher codes regression
         run: pnpm test:offers:free-class-vouchers
 
+      - name: Code and offer limits regression
+        run: pnpm test:offers:limits
+
+      - name: Promo code report regression
+        run: pnpm test:reporting:promo-codes
+
       - name: Currency minor-unit regression
         run: pnpm test:currency
 

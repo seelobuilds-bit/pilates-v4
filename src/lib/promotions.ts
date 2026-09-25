@@ -1,10 +1,11 @@
 import { Prisma } from "@prisma/client"
 import { db } from "./db"
-import { normalizeCurrencyCode } from "./currency-minor-units"
+import { normalizeCurrencyCode, toMajorCurrencyAmount } from "./currency-minor-units"
 
 export const PROMOTION_RESERVATION_MINUTES = 30
 export const MIN_PROMOTION_PAYMENT_MINOR = 50
 export const PROMOTION_PURCHASE_TYPES = ["SINGLE", "INTRO", "PACK", "MEMBERSHIP"] as const
+const PROMOTION_NOT_FOUND_MESSAGE = "We don't recognise that code. Check it and try again."
 
 export type PromotionPurchaseType = (typeof PROMOTION_PURCHASE_TYPES)[number]
 export type PromotionDiscountType = "PERCENT_OFF" | "AMOUNT_OFF"
@@ -118,35 +119,65 @@ export function calculatePromotionDiscount(input: {
   }
 }
 
+// Studios are in Ireland and the UK today; code dates are shown as a plain day and month.
+const PROMOTION_MESSAGE_TIME_ZONE = "Europe/London"
+
+function formatPromotionDate(date: Date) {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: PROMOTION_MESSAGE_TIME_ZONE }).format(date)
+}
+
+function formatPromotionAmount(amountMinor: number, currency: string) {
+  return new Intl.NumberFormat("en-IE", { style: "currency", currency: currency.toUpperCase() }).format(
+    toMajorCurrencyAmount(amountMinor, currency)
+  )
+}
+
+const PURCHASE_TYPE_WORDS: Record<PromotionPurchaseType, string> = {
+  SINGLE: "drop-in classes",
+  INTRO: "the intro offer",
+  PACK: "class packs",
+  MEMBERSHIP: "memberships",
+}
+
+export function describePromotionPurchaseTypes(appliesTo: readonly PromotionPurchaseType[]) {
+  const words = PROMOTION_PURCHASE_TYPES.filter((type) => appliesTo.includes(type)).map((type) => PURCHASE_TYPE_WORDS[type])
+  if (words.length <= 1) return words[0] || "selected purchases"
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`
+}
+
+// Customers see these messages at checkout, so each one says plainly why the code can't be used.
 function assertPromotionEligibility(
   promotion: PromotionRecord,
   input: PromotionEligibilityInput,
   now: Date
 ) {
   if (!promotion.active) {
-    throw new PromotionError("INACTIVE", "This discount code is no longer active.")
+    throw new PromotionError("INACTIVE", "This code isn't active at the moment.")
   }
   if (promotion.startsAt && promotion.startsAt > now) {
-    throw new PromotionError("NOT_STARTED", "This discount code is not active yet.")
+    throw new PromotionError("NOT_STARTED", `This code starts on ${formatPromotionDate(promotion.startsAt)}.`)
   }
   if (promotion.endsAt && promotion.endsAt <= now) {
-    throw new PromotionError("EXPIRED", "This discount code has expired.")
+    throw new PromotionError("EXPIRED", `This code ended on ${formatPromotionDate(promotion.endsAt)}.`)
   }
   if (!promotion.appliesTo.includes(input.bookingType)) {
-    throw new PromotionError("NOT_APPLICABLE", "This discount code does not apply to the selected purchase.")
+    throw new PromotionError("NOT_APPLICABLE", `This code only works on ${describePromotionPurchaseTypes(promotion.appliesTo)}.`)
   }
   if (promotion.locationIds.length > 0 && !promotion.locationIds.includes(input.locationId)) {
-    throw new PromotionError("LOCATION_RESTRICTED", "This discount code is not available at the selected location.")
+    throw new PromotionError("LOCATION_RESTRICTED", "This code can't be used at this location.")
   }
   if (promotion.classTypeIds.length > 0 && !promotion.classTypeIds.includes(input.classTypeId)) {
-    throw new PromotionError("CLASS_RESTRICTED", "This discount code does not apply to the selected class type.")
+    throw new PromotionError("CLASS_RESTRICTED", "This code can't be used for this class.")
   }
   const currency = normalizeCurrencyCode(input.currency)
   if (promotion.discountType === "AMOUNT_OFF" && normalizeCurrencyCode(promotion.currency) !== currency) {
-    throw new PromotionError("CURRENCY_MISMATCH", "This fixed discount is for a different currency.")
+    throw new PromotionError("CURRENCY_MISMATCH", "This code is for a different currency, so it can't be used at this location.")
   }
   if (promotion.minimumSubtotalMinor && input.subtotalMinor < promotion.minimumSubtotalMinor) {
-    throw new PromotionError("MINIMUM_NOT_MET", "This checkout does not meet the discount code minimum spend.")
+    throw new PromotionError(
+      "MINIMUM_NOT_MET",
+      `This code needs a spend of at least ${formatPromotionAmount(promotion.minimumSubtotalMinor, currency)}.`
+    )
   }
 }
 
@@ -181,13 +212,18 @@ async function assertUsageEligibility(
   ])
 
   if (promotion.maxRedemptions !== null && totalUsage >= promotion.maxRedemptions) {
-    throw new PromotionError("LIMIT_REACHED", "This discount code has reached its redemption limit.")
+    throw new PromotionError("LIMIT_REACHED", "This code has been fully used.")
   }
   if (clientUsage >= promotion.maxRedemptionsPerClient) {
-    throw new PromotionError("CLIENT_LIMIT_REACHED", "You have already used this discount code.")
+    throw new PromotionError(
+      "CLIENT_LIMIT_REACHED",
+      promotion.maxRedemptionsPerClient > 1
+        ? `You've already used this code ${promotion.maxRedemptionsPerClient} times, which is the limit.`
+        : "You've already used this code."
+    )
   }
   if (promotion.newClientsOnly && priorBookings > 0) {
-    throw new PromotionError("NEW_CLIENTS_ONLY", "This discount code is only available before your first booking.")
+    throw new PromotionError("NEW_CLIENTS_ONLY", "This code is only for your first booking.")
   }
 }
 
@@ -221,7 +257,7 @@ export async function previewPromotionForCheckout(
     const promotion = await tx.promotion.findUnique({
       where: { studioId_normalizedCode: { studioId: input.studioId, normalizedCode } },
     }) as PromotionRecord | null
-    if (!promotion) throw new PromotionError("NOT_FOUND", "Discount code not found.", 404)
+    if (!promotion) throw new PromotionError("NOT_FOUND", PROMOTION_NOT_FOUND_MESSAGE, 404)
     const now = new Date()
     assertPromotionEligibility(promotion, input, now)
     await assertUsageEligibility(tx, promotion, input, now)
@@ -279,11 +315,11 @@ export async function reservePromotionInTransaction(
   const promotion = await tx.promotion.findUnique({
     where: { studioId_normalizedCode: { studioId: input.studioId, normalizedCode } },
   }) as PromotionRecord | null
-  if (!promotion) throw new PromotionError("NOT_FOUND", "Discount code not found.", 404)
+  if (!promotion) throw new PromotionError("NOT_FOUND", PROMOTION_NOT_FOUND_MESSAGE, 404)
 
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "Promotion" WHERE id = ${promotion.id} FOR UPDATE`)
   const lockedPromotion = await tx.promotion.findUnique({ where: { id: promotion.id } }) as PromotionRecord | null
-  if (!lockedPromotion) throw new PromotionError("NOT_FOUND", "Discount code not found.", 404)
+  if (!lockedPromotion) throw new PromotionError("NOT_FOUND", PROMOTION_NOT_FOUND_MESSAGE, 404)
 
   const now = new Date()
   await tx.promotionRedemption.updateMany({
@@ -325,13 +361,26 @@ export async function releasePromotionReservation(redemptionId: string | null | 
   })
 }
 
+// A paid checkout always counts as a use, even when the card confirmation arrives after the
+// 30-minute hold ran out, so a code can never quietly go over its limit.
 export async function redeemPromotionForPayment(
   tx: Prisma.TransactionClient,
   paymentId: string
 ) {
   await tx.promotionRedemption.updateMany({
-    where: { paymentId, status: "RESERVED" },
-    data: { status: "REDEEMED", redeemedAt: new Date() },
+    where: { paymentId, status: { in: ["RESERVED", "EXPIRED"] } },
+    data: { status: "REDEEMED", redeemedAt: new Date(), releasedAt: null },
+  })
+}
+
+/** A fully refunded purchase gives its code use back. Part refunds keep the use. */
+export async function releasePromotionForFullyRefundedPayment(
+  tx: Prisma.TransactionClient,
+  paymentId: string
+) {
+  await tx.promotionRedemption.updateMany({
+    where: { paymentId, status: "REDEEMED" },
+    data: { status: "RELEASED", releasedAt: new Date() },
   })
 }
 
