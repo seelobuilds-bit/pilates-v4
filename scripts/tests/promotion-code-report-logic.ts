@@ -5,7 +5,7 @@ import { buildPromotionCodeReport } from "../../src/lib/reporting/promotion-code
 // Reports > Promo codes (RF-CALL-03): one row per code and currency with uses, classes booked,
 // money taken and discount given, after refunds; special offers listed the same way.
 
-const use = (overrides: Record<string, unknown>) => ({
+const codeUse = (overrides: Record<string, unknown>) => ({
   id: "use",
   promotionId: "promo_event",
   code: "EVENTA",
@@ -22,13 +22,13 @@ const use = (overrides: Record<string, unknown>) => ({
 
 const report = buildPromotionCodeReport({
   codeUses: [
-    use({ id: "1" }),
-    use({ id: "2" }),
-    use({ id: "3", bookings: 0, fullyRefunded: true }),
-    use({ id: "4", promotionId: "promo_autumn", code: "AUTUMN15", name: "Autumn newsletter", discountMinor: 510, paidMinor: 2890 }),
-    use({ id: "5", promotionId: "promo_autumn", code: "AUTUMN15", name: "Autumn newsletter", discountMinor: 510, paidMinor: 2890, refundedMinor: 1000 }),
-    use({ id: "6", promotionId: "promo_autumn", code: "AUTUMN15", name: "Autumn newsletter", currency: "GBP", discountMinor: 300, paidMinor: 1700, locationId: "enniskillen" }),
-    use({ id: "7", promotionId: "promo_autumn", code: "AUTUMN15", name: "Autumn newsletter", discountMinor: 3000, paidMinor: 17000, bookings: 0 }),
+    codeUse({ id: "1" }),
+    codeUse({ id: "2" }),
+    codeUse({ id: "3", bookings: 0, fullyRefunded: true }),
+    codeUse({ id: "4", promotionId: "promo_autumn", code: "AUTUMN15", name: "Autumn newsletter", discountMinor: 510, paidMinor: 2890 }),
+    codeUse({ id: "5", promotionId: "promo_autumn", code: "AUTUMN15", name: "Autumn newsletter", discountMinor: 510, paidMinor: 2890, refundedMinor: 1000 }),
+    codeUse({ id: "6", promotionId: "promo_autumn", code: "AUTUMN15", name: "Autumn newsletter", currency: "GBP", discountMinor: 300, paidMinor: 1700, locationId: "enniskillen" }),
+    codeUse({ id: "7", promotionId: "promo_autumn", code: "AUTUMN15", name: "Autumn newsletter", discountMinor: 3000, paidMinor: 17000, bookings: 0 }),
   ],
   offerUses: [
     { id: "o1", offerId: "offer_welcome", code: "Welcome back", name: "Welcome back", currency: "eur", discountMinor: 0, paidMinor: 6000, refundedMinor: 0, fullyRefunded: false, bookings: 1, locationId: "donegal" },
@@ -51,7 +51,7 @@ assert.equal(row("AUTUMN15", "gbp")?.moneyTakenMinor, 1700, "each currency has i
 assert.deepEqual(report.offers.map((entry) => [entry.name, entry.uses, entry.moneyTakenMinor]), [["Welcome back", 1, 6000]])
 assert.deepEqual(report.totals.map((total) => [total.currency, total.uses]), [["eur", 6], ["gbp", 1]])
 
-const onlyEnniskillen = buildPromotionCodeReport({ codeUses: [use({ id: "a" }), use({ id: "b", currency: "gbp", locationId: "enniskillen" })], offerUses: [], locationId: "enniskillen" })
+const onlyEnniskillen = buildPromotionCodeReport({ codeUses: [codeUse({ id: "a" }), codeUse({ id: "b", currency: "gbp", locationId: "enniskillen" })], offerUses: [], locationId: "enniskillen" })
 assert.deepEqual(onlyEnniskillen.codes.map((entry) => [entry.code, entry.currency, entry.uses]), [["EVENTA", "gbp", 1]])
 
 // The tab uses the same date and location filters as the other reports and is mirrored for the demo.
