@@ -140,34 +140,85 @@ function overlaps(a: { startTime: Date; endTime: Date }, b: { startTime: Date; e
   return a.startTime < b.endTime && b.startTime < a.endTime
 }
 
+// The usual pattern is read from the last few weeks only, and a weekday must have
+// happened at least twice in them, so one-off changes are not copied forward.
+export const EXTEND_PATTERN_LOOKBACK_WEEKS = 8
+export const EXTEND_PATTERN_MIN_MATCHES = 2
+// A weekday whose last class is more than this before the series' last class has stopped.
+const EXTEND_PATTERN_STILL_RUNNING_DAYS = 13
+
+export type SeriesPatternSource = SeriesCandidateClass & { capacity: number; cancelled?: boolean }
+
 /**
- * The latest class on each weekday is the pattern for the weeks after it. Keeps
- * the local clock time, so 07:00 stays 07:00 across the clock change.
+ * The usual weekly pattern of a series: for each weekday still running at the end,
+ * the most common time, instructor, room, class, size and length over recent
+ * weeks that were not cancelled. A moved Christmas class, a cover week or a
+ * one-off change of time or size is outvoted by the normal weeks, and a weekday
+ * that happened only once (or stopped) is left out. Every weekday restarts after
+ * the series' last class, so gaps earlier on are never refilled. Keeps the local
+ * clock time, so 07:00 stays 07:00 across the clock change.
  */
-export function extensionTemplates(
-  members: readonly (SeriesCandidateClass & { capacity: number })[]
-): SeriesExtendTemplate[] {
-  const latestByWeekday = new Map<number, SeriesCandidateClass & { capacity: number }>()
-  for (const member of members) {
-    const weekday = weeklySlotOf(member).weekday
-    const current = latestByWeekday.get(weekday)
-    if (!current || member.startTime > current.startTime) latestByWeekday.set(weekday, member)
+export function extensionTemplates(members: readonly SeriesPatternSource[]): SeriesExtendTemplate[] {
+  const usable = members.filter((member) => !member.cancelled)
+  if (usable.length === 0) return []
+  const last = usable.reduce((latest, member) => (member.startTime > latest.startTime ? member : latest))
+  const lastDate = weeklySlotOf(last).localDate
+  const windowStart = shiftDateKey(lastDate, -7 * EXTEND_PATTERN_LOOKBACK_WEEKS)
+
+  const byWeekday = new Map<number, { member: SeriesPatternSource; slot: WeeklySlot }[]>()
+  for (const member of usable) {
+    const slot = weeklySlotOf(member)
+    if (slot.localDate < windowStart || slot.localDate > lastDate) continue
+    const list = byWeekday.get(slot.weekday) ?? []
+    list.push({ member, slot })
+    byWeekday.set(slot.weekday, list)
   }
-  return [...latestByWeekday.values()]
-    .sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
-    .map((member) => {
-      const slot = weeklySlotOf(member)
-      return {
-        classTypeId: member.classTypeId,
-        teacherId: member.teacherId,
-        locationId: member.locationId,
-        capacity: member.capacity,
-        timeZone: member.timeZone,
-        localDate: slot.localDate,
-        localTime: slot.localTime,
-        durationMs: member.endTime.getTime() - member.startTime.getTime(),
+
+  const templates: SeriesExtendTemplate[] = []
+  for (const [weekday, occurrences] of byWeekday) {
+    if (occurrences.length < EXTEND_PATTERN_MIN_MATCHES) continue
+    const latestOnDay = occurrences.reduce((latest, item) => (item.slot.localDate > latest ? item.slot.localDate : latest), "")
+    if (diffDateKeysInDays(lastDate, latestOnDay) > EXTEND_PATTERN_STILL_RUNNING_DAYS) continue
+
+    const tally = new Map<string, { count: number; latest: { member: SeriesPatternSource; slot: WeeklySlot } }>()
+    for (const item of occurrences) {
+      const key = [
+        item.slot.localTime,
+        item.member.teacherId,
+        item.member.locationId,
+        item.member.classTypeId,
+        item.member.capacity,
+        item.member.endTime.getTime() - item.member.startTime.getTime(),
+        item.member.timeZone,
+      ].join("|")
+      const entry = tally.get(key)
+      if (!entry) tally.set(key, { count: 1, latest: item })
+      else {
+        entry.count += 1
+        if (item.member.startTime > entry.latest.member.startTime) entry.latest = item
       }
+    }
+    const usual = [...tally.values()].sort(
+      (a, b) => b.count - a.count || b.latest.member.startTime.getTime() - a.latest.member.startTime.getTime()
+    )[0]
+    if (!usual || usual.count < EXTEND_PATTERN_MIN_MATCHES) continue
+
+    const { member, slot } = usual.latest
+    // The same weekday in the week of the series' last class; the plan adds 7 days to it.
+    const anchorDate = shiftDateKey(lastDate, -((weekdayOfDateKey(lastDate) - weekday + 7) % 7))
+    templates.push({
+      classTypeId: member.classTypeId,
+      teacherId: member.teacherId,
+      locationId: member.locationId,
+      capacity: member.capacity,
+      timeZone: member.timeZone,
+      localDate: anchorDate,
+      localTime: slot.localTime,
+      durationMs: member.endTime.getTime() - member.startTime.getTime(),
     })
+  }
+
+  return templates.sort((a, b) => a.localDate.localeCompare(b.localDate) || a.localTime.localeCompare(b.localTime))
 }
 
 export function planSeriesExtension(input: {
@@ -228,6 +279,7 @@ export interface TimetableClassForEnding {
   id: string
   startTime: Date
   timeZone: string
+  teacherId: string
   classTypeId: string
   classTypeName: string
   locationId: string
@@ -254,6 +306,22 @@ export interface TimetableEnding {
 // A weekly class counts as regular once it has run (or is booked in) at least this many times.
 export const REGULAR_WEEKLY_CLASS_MIN_CLASSES = 3
 
+function usualTeacherClass(entry: {
+  last: TimetableClassForEnding
+  teacherCounts: Map<string, number>
+  latestByTeacher: Map<string, TimetableClassForEnding>
+}) {
+  let usualTeacherId = entry.last.teacherId
+  let usualCount = entry.teacherCounts.get(usualTeacherId) ?? 0
+  for (const [teacherId, count] of entry.teacherCounts) {
+    if (count > usualCount) {
+      usualTeacherId = teacherId
+      usualCount = count
+    }
+  }
+  return entry.latestByTeacher.get(usualTeacherId) ?? entry.last
+}
+
 /**
  * Regular weekly classes whose last class is within the warning window, and
  * locations whose whole timetable ends within it. Weekly classes are matched on
@@ -269,21 +337,33 @@ export function findTimetableEndings(input: {
   const horizon = input.now.getTime() + input.warnWeeks * 7 * 24 * 60 * 60 * 1000
   const inWindow = (time: Date) => time.getTime() > input.now.getTime() && time.getTime() <= horizon
 
-  const bySlot = new Map<string, { count: number; last: TimetableClassForEnding; slot: WeeklySlot }>()
+  const bySlot = new Map<
+    string,
+    {
+      count: number
+      last: TimetableClassForEnding
+      slot: WeeklySlot
+      teacherCounts: Map<string, number>
+      latestByTeacher: Map<string, TimetableClassForEnding>
+    }
+  >()
   const lastByLocation = new Map<string, TimetableClassForEnding>()
   for (const cls of input.classes) {
     const slot = weeklySlotOf(cls)
     const key = [slot.weekday, slot.localTime, cls.classTypeId, cls.locationId].join("|")
-    const entry = bySlot.get(key)
+    let entry = bySlot.get(key)
     if (!entry) {
-      bySlot.set(key, { count: 1, last: cls, slot })
-    } else {
-      entry.count += 1
-      if (cls.startTime > entry.last.startTime) {
-        entry.last = cls
-        entry.slot = slot
-      }
+      entry = { count: 0, last: cls, slot, teacherCounts: new Map(), latestByTeacher: new Map() }
+      bySlot.set(key, entry)
     }
+    entry.count += 1
+    if (cls.startTime > entry.last.startTime) {
+      entry.last = cls
+      entry.slot = slot
+    }
+    entry.teacherCounts.set(cls.teacherId, (entry.teacherCounts.get(cls.teacherId) ?? 0) + 1)
+    const latestForTeacher = entry.latestByTeacher.get(cls.teacherId)
+    if (!latestForTeacher || cls.startTime > latestForTeacher.startTime) entry.latestByTeacher.set(cls.teacherId, cls)
     const lastForLocation = lastByLocation.get(cls.locationId)
     if (!lastForLocation || cls.startTime > lastForLocation.startTime) lastByLocation.set(cls.locationId, cls)
   }
@@ -292,7 +372,8 @@ export function findTimetableEndings(input: {
     .filter((entry) => entry.count >= REGULAR_WEEKLY_CLASS_MIN_CLASSES && inWindow(entry.last.startTime))
     .sort((a, b) => a.last.startTime.getTime() - b.last.startTime.getTime() || a.slot.localTime.localeCompare(b.slot.localTime))
     .map((entry) => ({
-      lastClassId: entry.last.id,
+      // Extend opens on the latest class with the usual instructor, so a cover week is never the pattern.
+      lastClassId: usualTeacherClass(entry).id,
       classTypeName: entry.last.classTypeName,
       locationName: entry.last.locationName,
       weekday: entry.slot.weekday,

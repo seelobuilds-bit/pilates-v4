@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { describeWeekdays } from "@/lib/class-series"
 import { shiftDateKey } from "@/lib/schedule-week-copy"
 import { describeRepeat, formatDateKey, type ClassSeriesInfo } from "@/components/schedule/class-cancel-dialog"
 
@@ -17,7 +16,10 @@ interface ExtendPreview {
   skipped: number
   skippedByReason: { teacher_busy: number; location_busy: number; teacher_blocked: number }
   skippedDates: { startTime: string; reason: string }[]
+  pattern?: { weekday: number; localTime: string; teacherName: string; capacity: number }[]
 }
+
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
 const EXTEND_DEFAULT_WEEKS = 12
 const EXTEND_MAX_DAYS = 731
@@ -214,8 +216,8 @@ export function ClassSeriesCard({
                 className="max-w-[220px] bg-white"
               />
               <p className="text-xs text-gray-500">
-                Same class, instructor, room, size and time on {describeWeekdays(repeat.weekdays)}. Weeks that already have a class
-                at that time are skipped, so nothing is doubled up.
+                Uses the usual time, instructor, room and size from recent weeks, not one-off changes. Weeks that already have a
+                class at that time are skipped, so nothing is doubled up.
               </p>
             </div>
             {previewLoading ? (
@@ -233,6 +235,12 @@ export function ClassSeriesCard({
                       }`
                     : "Nothing to add for those weeks."}
                 </p>
+                {preview.pattern?.map((item) => (
+                  <p key={`${item.weekday}-${item.localTime}`} className="mt-0.5 text-blue-800">
+                    Every {WEEKDAY_NAMES[item.weekday]} at {item.localTime}
+                    {item.teacherName ? ` with ${item.teacherName}` : ""}, {item.capacity} place{item.capacity === 1 ? "" : "s"}
+                  </p>
+                ))}
                 {preview.skipped > 0 && (
                   <p className="mt-1 text-blue-800">
                     Skips {preview.skipped} date{preview.skipped === 1 ? "" : "s"}

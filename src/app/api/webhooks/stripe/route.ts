@@ -16,7 +16,7 @@ import {
 } from "@/lib/stripe-payment-processor"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
-import { PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
+import { NOT_CANCELLED_BY_STUDIO, PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { restoreVariantStock, type StockReservation } from "@/lib/store/inventory-reservations"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
 import {
@@ -2256,6 +2256,7 @@ async function handleClassBookingSubscriptionInvoicePayment(
       teacherId,
       locationId,
       startTime: { gte: now },
+      ...NOT_CANCELLED_BY_STUDIO,
     },
     orderBy: { startTime: "asc" },
     take: 24,

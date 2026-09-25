@@ -2,7 +2,14 @@ import assert from "node:assert/strict"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { PrismaClient } from "@prisma/client"
-import { PLACE_HOLDING_BOOKING_STATUSES, bookingHoldsPlace, placesLeft } from "../../src/lib/class-capacity"
+import {
+  CLASS_CANCELLED_BY_STUDIO_MARKER,
+  NOT_CANCELLED_BY_STUDIO,
+  PLACE_HOLDING_BOOKING_STATUSES,
+  bookingHoldsPlace,
+  isCancelledByStudio,
+  placesLeft,
+} from "../../src/lib/class-capacity"
 import { lockClassSession } from "../../src/lib/db-locks"
 import { getClassAvailabilityWithWaitlist } from "../../src/lib/waitlist"
 
@@ -205,6 +212,35 @@ async function run() {
     }
   }
   assert.deepEqual(offenders, [], "count every place-holding booking before comparing with the class size")
+
+  // --- Classes the studio cancelled are hidden from customers ------------------------------
+  // A cancelled class that had any booking stays in the history with 0 places. It must not
+  // look "full" on the booking page or in the app, and nobody can join its waitlist.
+  assert.equal(CLASS_CANCELLED_BY_STUDIO_MARKER, "Class cancelled by studio")
+  assert.equal(read("src/lib/class-session-cancellation.ts").includes(`"${CLASS_CANCELLED_BY_STUDIO_MARKER}"`), true, "the marker is the one cancellations write")
+  assert.equal(isCancelledByStudio("[2026-09-25T09:00:00.000Z] Class cancelled by studio; actorUserId=u1"), true)
+  assert.equal(isCancelledByStudio("Imported from LegitFit timetable (ie)."), false)
+  assert.equal(isCancelledByStudio(null), false)
+  assert.deepEqual(NOT_CANCELLED_BY_STUDIO, {
+    OR: [{ notes: null }, { NOT: { notes: { contains: "Class cancelled by studio" } } }],
+  })
+  const slots = read("src/app/api/booking/[subdomain]/slots/route.ts")
+  assert.equal((slots.match(/\.\.\.NOT_CANCELLED_BY_STUDIO,/g) || []).length, 2, "the booking page lists (by date and by class) hide cancelled classes")
+  assert.equal((read("src/app/api/mobile/schedule/route.ts").match(/\.\.\.NOT_CANCELLED_BY_STUDIO,/g) || []).length, 3, "the app schedule hides cancelled classes")
+  assert.match(read("src/app/api/public/v1/sessions/route.ts"), /\.\.\.NOT_CANCELLED_BY_STUDIO,/)
+  assert.match(webhook, /startTime: \{ gte: now \},\s*\.\.\.NOT_CANCELLED_BY_STUDIO,/, "class subscriptions never auto-book a cancelled class")
+  const waitlistRoute = read("src/app/api/booking/[subdomain]/waitlist/route.ts")
+  assert.match(waitlistRoute, /if \(isCancelledByStudio\(classSession\.notes\)\) return \{ kind: "CANCELLED" as const \}/, "no waitlist on a cancelled class (web and app)")
+  assert.match(read("src/app/api/mobile/schedule/waitlist/route.ts"), /booking\/\[subdomain\]\/waitlist\/route/, "the app waitlist goes through the same check")
+
+  // --- A class cancelled while a staff card payment is taken ------------------------------
+  assert.match(
+    staff,
+    /const confirmed = await tx\.booking\.updateMany\(\{[\s\S]{0,200}if \(confirmed\.count === bookingIds\.length\) return \{ kind: "CONFIRMED" as const \}[\s\S]{0,900}reservePaymentRefundAttempt\(tx,/,
+    "a place lost during the charge is refunded instead of being reported as booked"
+  )
+  assert.match(staff, /await lockClassSession\(tx, classSession\.id\)\s*await tx\.\$queryRaw\(Prisma\.sql`SELECT id FROM "Payment" WHERE id = \$\{paidPayment\.id\} FOR UPDATE`\)/)
+  assert.match(staff, /executeReservedPaymentRefund\(cancelledDuringPaymentRefundId\)/)
 
   await runRealDatabaseRace()
   console.log("class capacity logic: ok")

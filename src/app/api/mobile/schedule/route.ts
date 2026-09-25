@@ -5,6 +5,7 @@ import { BookingStatus } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { createHash } from "node:crypto"
 import { db } from "@/lib/db"
+import { NOT_CANCELLED_BY_STUDIO } from "@/lib/class-capacity"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getZonedDateFilterRangeUtc, resolveStudioTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
@@ -293,6 +294,7 @@ export async function GET(request: NextRequest) {
             lte: to,
           },
           ...(decoded.role === "TEACHER" && decoded.teacherId ? { teacherId: decoded.teacherId } : {}),
+          ...NOT_CANCELLED_BY_STUDIO,
         },
         include: {
           classType: {
@@ -369,6 +371,7 @@ export async function GET(request: NextRequest) {
               },
               classType: { isActive: true },
               location: { isActive: true },
+              ...NOT_CANCELLED_BY_STUDIO,
             },
             select: {
               classTypeId: true,
@@ -549,6 +552,7 @@ export async function GET(request: NextRequest) {
               gte: from,
               lte: to,
             },
+            ...NOT_CANCELLED_BY_STUDIO,
           },
           include: {
             classType: {

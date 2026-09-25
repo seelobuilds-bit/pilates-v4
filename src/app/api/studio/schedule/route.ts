@@ -278,8 +278,18 @@ export async function POST(request: NextRequest) {
         })
 
         // "Make recurring" on an existing class: that class is the first of the series,
-        // so cancelling or extending the series later includes it.
-        if (skipFirst && typeof recurring.sourceClassId === "string" && recurring.sourceClassId) {
+        // so cancelling or extending the series later includes it. Only when it really is
+        // part of the pattern: its own weekday is one of the chosen days, at the same time.
+        const sourceLocal = getDatePartsInTimeZone(new Date(startTime), recurring.timeZone || effectiveTimeZone)
+        const sourceWeekday = new Date(`${sourceLocal.date}T12:00:00.000Z`).getUTCDay()
+        const patternTime = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`
+        if (
+          skipFirst &&
+          typeof recurring.sourceClassId === "string" &&
+          recurring.sourceClassId &&
+          days.includes(sourceWeekday) &&
+          sourceLocal.time === patternTime
+        ) {
           await db.classSession.updateMany({
             where: {
               id: recurring.sourceClassId,

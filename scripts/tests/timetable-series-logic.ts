@@ -179,7 +179,7 @@ function run() {
   assert.equal(again.toCreate.filter((cls) => getDatePartsInTimeZone(cls.startTime, DUBLIN).date <= "2026-11-10").length, 0)
   // A class that stopped a while ago restarts from next week; the weeks already gone are not created.
   const stopped = planSeriesExtension({
-    templates: extensionTemplates([localClass({ id: "old", date: "2026-08-04" })]),
+    templates: extensionTemplates([localClass({ id: "older", date: "2026-07-28" }), localClass({ id: "old", date: "2026-08-04" })]),
     untilDate: "2026-10-13",
     existingClasses: [],
     blockedTimes: [],
@@ -187,6 +187,54 @@ function run() {
   })
   assert.deepEqual(stopped.toCreate.map((cls) => getDatePartsInTimeZone(cls.startTime, DUBLIN).date), ["2026-09-29", "2026-10-06", "2026-10-13"])
   assert.ok(stopped.skipped.every((item) => item.reason === "in_past"))
+
+  // --- Extend follows the usual pattern, not one-off changes ------------------------------
+  const weekly = (dates: string[], overrides: Partial<SeriesCandidateClass> & { time?: string } = {}) =>
+    dates.map((date) => localClass({ id: `w_${date}_${overrides.time ?? "t"}`, date, recurringGroupId: "series_b", ...overrides }))
+  const dateOf = (template: { localDate: string }) => template.localDate
+  const plannedDates = (templates: ReturnType<typeof extensionTemplates>, untilDate: string) =>
+    planSeriesExtension({ templates, untilDate, existingClasses: [], blockedTimes: [], now }).toCreate.map(
+      (cls) => `${getDatePartsInTimeZone(cls.startTime, DUBLIN).date} ${getDatePartsInTimeZone(cls.startTime, DUBLIN).time}`
+    )
+  const thursdays18 = weekly(["2026-11-05", "2026-11-12", "2026-11-19", "2026-11-26", "2026-12-03", "2026-12-10", "2026-12-17"], { time: "18:30" })
+
+  // A Christmas class moved from Thursday to Wednesday 23 Dec does not add a weekly Wednesday.
+  const christmasMove = extensionTemplates([...thursdays18, localClass({ id: "wed_move", date: "2026-12-23", time: "18:30", recurringGroupId: "series_b" })])
+  assert.deepEqual(christmasMove.map((template) => [template.localTime, dateOf(template)]), [["18:30", "2026-12-17"]])
+  assert.deepEqual(plannedDates(christmasMove, "2027-01-07"), ["2026-12-24 18:30", "2026-12-31 18:30", "2027-01-07 18:30"], "restarts after the series' last class")
+
+  // A cover instructor in the last week does not become the instructor for every new week.
+  const coverLast = extensionTemplates([...thursdays18.slice(0, 6), { ...thursdays18[6], teacherId: "teacher_beth" }])
+  assert.deepEqual(coverLast.map((template) => template.teacherId), ["teacher_anna"])
+
+  // A one-off change of time, size or room is outvoted by the usual weeks.
+  const oneOffs = extensionTemplates([
+    ...thursdays18.slice(0, 4),
+    { ...thursdays18[4], capacity: 10 },
+    { ...thursdays18[5], locationId: "loc_donegal" },
+    localClass({ id: "late", date: "2026-12-17", time: "19:30", recurringGroupId: "series_b" }),
+  ])
+  assert.deepEqual(oneOffs.map((template) => [template.localTime, template.capacity, template.locationId]), [["18:30", 6, "loc_enniskillen"]])
+
+  // A weekday that stopped weeks ago is not refilled, and gaps before the last class stay gaps.
+  const tuesdaysTo24Nov = weekly(["2026-10-06", "2026-10-13", "2026-10-20", "2026-10-27", "2026-11-03", "2026-11-10", "2026-11-17", "2026-11-24"])
+  const thursdaysStopped = weekly(["2026-10-08", "2026-10-15", "2026-10-22", "2026-10-29"], { time: "18:30" })
+  assert.deepEqual(extensionTemplates([...tuesdaysTo24Nov, ...thursdaysStopped]).map((template) => template.localTime), ["07:00"])
+  const thursdaysWithGap = weekly(["2026-10-29", "2026-11-05", "2026-11-12"], { time: "18:30" })
+  assert.deepEqual(
+    plannedDates(extensionTemplates([...tuesdaysTo24Nov, ...thursdaysWithGap]), "2026-12-03"),
+    ["2026-11-26 18:30", "2026-12-01 07:00", "2026-12-03 18:30"],
+    "Thursday 19 Nov (a gap before the last class) is not refilled"
+  )
+
+  // A class the studio cancelled (kept in the history with 0 places) is never the pattern.
+  const withCancelled = extensionTemplates([
+    ...thursdays18,
+    { ...localClass({ id: "cancelled", date: "2026-12-24", time: "18:30", recurringGroupId: "series_b" }), capacity: 0, cancelled: true },
+  ])
+  assert.deepEqual(withCancelled.map((template) => [template.capacity, dateOf(template)]), [[6, "2026-12-17"]])
+  // A weekday seen only once in recent weeks gives no pattern at all.
+  assert.deepEqual(extensionTemplates([thursdays18[0]]), [])
 
   // --- "Your timetable runs out soon" -----------------------------------------------------
   const riverflowNow = new Date("2026-10-06T10:00:00.000Z")
@@ -226,7 +274,8 @@ function run() {
     endings.weekly.map((item) => `${item.classTypeName} ${item.weekday} ${item.localTime} ${item.lastLocalDate}`),
     ["Mixed Level Reformer 1 08:00 2026-10-26", "Beginner Reformer 1 09:00 2026-10-26", "Mixed Level Reformer 2 09:00 2026-11-03"]
   )
-  assert.equal(endings.weekly[1].lastClassId, "mon_cover", "Extend opens on the latest class of that weekly slot")
+  assert.equal(endings.weekly[1].lastClassId, "mon9_2", "Extend opens on the usual instructor's latest class, not a cover week")
+  assert.equal(endings.weekly[1].lastLocalDate, "2026-10-26", "the date shown is still the slot's real last class")
   assert.deepEqual(endings.locations.map((item) => [item.locationName, item.lastLocalDate]), [["Riverflow", "2026-11-03"]])
   // Before the warning window nothing shows (25 Sep, more than 4 weeks before 26 Oct).
   const early = findTimetableEndings({ classes: endingClasses, now: new Date("2026-09-25T09:00:00.000Z"), warnWeeks: 4 })
@@ -274,7 +323,15 @@ function run() {
   assert.match(classPage, /sourceClassId: classSession\.id/, "Make recurring puts the first class into its own series")
   const schedulePage = read("src/app/(dashboard)/studio/schedule/page.tsx")
   assert.doesNotMatch(schedulePage, /if \(!confirm\(confirm(Msg|Message)\)\) return/, "cancelling from the Schedule page uses the in-page box")
-  assert.match(read("src/app/api/studio/schedule/route.ts"), /skipFirst && typeof recurring\.sourceClassId === "string"/)
+  const scheduleRoute = read("src/app/api/studio/schedule/route.ts")
+  assert.match(scheduleRoute, /typeof recurring\.sourceClassId === "string"[\s\S]{0,120}days\.includes\(sourceWeekday\) &&\s*sourceLocal\.time === patternTime/, "Make recurring only joins the first class when its own weekday and time are in the pattern")
+  assert.match(seriesServer, /pg_advisory_xact_lock\(hashtext\(\$\{`class-series-extend:\$\{studioId\}`\}\)\)[\s\S]{0,200}planExtensionWith\(tx,[\s\S]{0,900}tx\.classSession\.createMany/, "Extend plans and creates under one lock in one transaction")
+  assert.match(seriesServer, /pg_advisory_xact_lock\(hashtext\([^\n]*\)\)::text AS "lockAcquired"/, "Prisma cannot read a bare void lock result")
+  assert.match(seriesServer, /cancelled: true \}\)/, "a cancelled class on screen is marked so it is never a pattern")
+  assert.match(seriesServer, /classes were cancelled, then something went wrong/, "a part-way failure says what already happened")
+  assert.match(seriesServer, /_count: \{ select: \{ bookings: true, reviews: true, automationJobs: true, swapRequests: true \} \}/, "the box knows which classes stay in the history")
+  const cancelBox = read("src/components/schedule/class-cancel-dialog.tsx")
+  assert.doesNotMatch(cancelBox, /Nothing was changed|simply be removed/, "never promise nothing changed or that classes are simply removed")
 
   console.log("timetable series logic: ok")
 }

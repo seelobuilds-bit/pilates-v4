@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { isCancelledByStudio } from "@/lib/class-capacity"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendWaitlistNotificationEmail } from "@/lib/email"
@@ -148,6 +149,7 @@ export async function POST(
       })
 
       if (!classSession) return { kind: "NOT_FOUND" as const }
+      if (isCancelledByStudio(classSession.notes)) return { kind: "CANCELLED" as const }
       if (new Date(classSession.startTime) < new Date()) return { kind: "STARTED" as const }
 
       const bookingWindowTimeZone = resolveClassSessionTimeZone({
@@ -267,6 +269,9 @@ export async function POST(
 
     if (result.kind === "NOT_FOUND") {
       return NextResponse.json({ error: "Class not found" }, { status: 404 })
+    }
+    if (result.kind === "CANCELLED") {
+      return NextResponse.json({ error: "This class has been cancelled by the studio" }, { status: 400 })
     }
     if (result.kind === "STARTED") {
       return NextResponse.json({ error: "This class has already started" }, { status: 400 })

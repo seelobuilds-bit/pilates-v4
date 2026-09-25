@@ -29,6 +29,8 @@ export interface ClassSeriesMember {
   teacherName: string
   booked: number
   waiting: number
+  // Has any booking (even attended or cancelled), review, automation or swap, so a cancel keeps it in the history.
+  keepsHistory: boolean
 }
 
 export interface ClassSeriesInfo {
@@ -82,6 +84,12 @@ function plural(count: number, one: string, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`
 }
 
+// Several batches may have finished before an error, and a lost connection says nothing about the server.
+const UNCERTAIN_SERIES_CANCEL =
+  "We couldn't confirm the cancellation. Some classes may already be cancelled and their customers emailed: open the class again to see what is left before trying again."
+const UNCERTAIN_BULK_CANCEL =
+  "We couldn't confirm the cancellation. Refresh the schedule to see which classes are cancelled before trying again."
+
 function waitlistPeople(count: number) {
   return count === 1 ? "1 person on the waitlist" : `${count} people on waitlists`
 }
@@ -96,6 +104,17 @@ export function describeRepeat(series: ClassSeriesInfo) {
   return `${lead} ${days} at ${series.repeat.localTime}`
 }
 
+function describeRemoval(count: number, kept: number) {
+  if (count === 0) return ""
+  if (kept === 0) return count === 1 ? "The class will be removed from the timetable." : "They will be removed from the timetable."
+  if (kept === count) {
+    return count === 1
+      ? "It stays in the history, marked cancelled, because it has past bookings or messages."
+      : "They stay in the history, marked cancelled, because they have past bookings or messages."
+  }
+  return `${count - kept} will be removed from the timetable; ${kept} with past bookings or messages stay in the history, marked cancelled.`
+}
+
 function summarize(members: readonly ClassSeriesMember[], ids: readonly string[]) {
   const chosen = new Set(ids)
   const selected = members.filter((member) => chosen.has(member.id))
@@ -105,6 +124,7 @@ function summarize(members: readonly ClassSeriesMember[], ids: readonly string[]
     lastDate: selected[selected.length - 1]?.localDate ?? null,
     booked: selected.reduce((sum, member) => sum + member.booked, 0),
     waiting: selected.reduce((sum, member) => sum + member.waiting, 0),
+    kept: selected.filter((member) => member.keepsHistory).length,
   }
 }
 
@@ -208,10 +228,13 @@ export function ClassCancelDialog({
         body: JSON.stringify({ scope: activeScope, includeCover, classIds: selectedIds }),
       })
       const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.error || "Could not cancel. Nothing was changed.")
+      if (!response.ok) {
+        setSubmitError(data.error || UNCERTAIN_SERIES_CANCEL)
+        return
+      }
       setResult(data as ClassCancelResult)
-    } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : "Could not cancel. Nothing was changed.")
+    } catch {
+      setSubmitError(UNCERTAIN_SERIES_CANCEL)
     } finally {
       setSubmitting(false)
     }
@@ -393,7 +416,7 @@ export function ClassCancelDialog({
                           ? "Nobody is booked into this class."
                           : "Nobody is booked into these classes."}
                       {selection.waiting ? ` ${waitlistPeople(selection.waiting)} will be told.` : ""}{" "}
-                      {selection.booked ? "Classes that had bookings stay in the history, marked cancelled." : "They will simply be removed."}
+                      {describeRemoval(selection.count, selection.kept)}
                       {viewedMember?.started && activeScope === "this" ? " This class has already started." : ""}
                     </span>
                   </p>
@@ -487,10 +510,13 @@ export function BulkClassCancelDialog({
         body: JSON.stringify({ classIds }),
       })
       const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.error || data.message || "Could not cancel. Nothing was changed.")
+      if (!response.ok) {
+        setError(data.error || data.message || UNCERTAIN_BULK_CANCEL)
+        return
+      }
       setResult(data as ClassCancelResult)
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Could not cancel. Nothing was changed.")
+    } catch {
+      setError(UNCERTAIN_BULK_CANCEL)
     } finally {
       setSubmitting(false)
     }
@@ -536,11 +562,13 @@ export function BulkClassCancelDialog({
               <DialogTitle>Cancel {plural(classIds.length, "selected class", "selected classes")}?</DialogTitle>
               <DialogDescription>
                 {preview
-                  ? preview.totalBookings > 0
-                    ? `${plural(preview.totalBookings, "booking")} in these classes: people still booked will be emailed and get their credit back under your usual rules.${
-                        preview.totalWaitlist ? ` ${waitlistPeople(preview.totalWaitlist)} will be told.` : ""
-                      } Classes that had bookings stay in the history, marked cancelled.`
-                    : "Nobody is booked into these classes, so they will simply be removed."
+                  ? `${
+                      preview.totalBookings > 0
+                        ? `${plural(preview.totalBookings, "booking")} in these classes: people still booked will be emailed and get their credit back under your usual rules.`
+                        : "Nobody is booked into these classes."
+                    }${
+                      preview.totalWaitlist ? ` ${waitlistPeople(preview.totalWaitlist)} will be told.` : ""
+                    } Classes with past bookings or messages stay in the history, marked cancelled; the rest are removed from the timetable.`
                   : error
                     ? ""
                     : "Checking the selected classes…"}

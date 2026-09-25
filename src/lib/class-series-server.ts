@@ -1,4 +1,5 @@
 import crypto from "crypto"
+import { Prisma } from "@prisma/client"
 import { cancelClassSessionsForStudio } from "@/lib/class-session-cancellation"
 import {
   SERIES_CANCEL_CHUNK_SIZE,
@@ -10,13 +11,16 @@ import {
   type SeriesRelation,
   extensionTemplates,
   findTimetableEndings,
+  type SeriesExtendTemplate,
   planSeriesExtension,
   relationToViewedClass,
   selectSeriesClassIds,
   seriesKindFor,
+  weekdayOfDateKey,
   weeklySlotOf,
 } from "@/lib/class-series"
 import { db } from "@/lib/db"
+import { PRISMA_TRANSACTION_OPTIONS } from "@/lib/db-runtime-config"
 import { diffDateKeysInDays, shiftDateKey } from "@/lib/schedule-week-copy"
 import { getDatePartsInTimeZone, isDateOnly, resolveClassSessionTimeZone, resolveStudioTimeZone } from "@/lib/timezone"
 
@@ -39,6 +43,8 @@ type SeriesMemberRow = SeriesCandidateClass & {
   capacity: number
   relation: SeriesRelation
   teacherName: string
+  // Only the class on screen can be one the studio already cancelled; it is never a pattern.
+  cancelled?: boolean
 }
 
 async function loadSeriesContext(studioId: string, classId: string, now: Date) {
@@ -137,7 +143,7 @@ async function loadSeriesContext(studioId: string, classId: string, now: Date) {
   }
   // A class that was cancelled (kept in the history) is still the one on screen.
   if (!members.some((member) => member.id === viewed.id)) {
-    members.push({ ...viewed, capacity: viewedRow.capacity, relation: "this", teacherName: viewedTeacherName })
+    members.push({ ...viewed, capacity: viewedRow.capacity, relation: "this", teacherName: viewedTeacherName, cancelled: true })
   }
 
   const kind: SeriesKind = seriesKindFor({
@@ -171,7 +177,7 @@ export async function loadClassSeries(studioId: string, classId: string, now = n
     .filter((member) => member.relation === "this" || member.startTime.getTime() > now.getTime())
     .sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
   const listedIds = listed.map((member) => member.id)
-  const [bookingCounts, waitlistCounts] = await Promise.all([
+  const [bookingCounts, waitlistCounts, historyCounts] = await Promise.all([
     db.booking.groupBy({
       by: ["classSessionId"],
       where: { classSessionId: { in: listedIds }, status: { in: ["PENDING", "CONFIRMED"] } },
@@ -182,12 +188,23 @@ export async function loadClassSeries(studioId: string, classId: string, now = n
       where: { classSessionId: { in: listedIds }, status: { in: ["WAITING", "NOTIFIED"] } },
       _count: { _all: true },
     }),
+    // Same rule as cancelClassSessionsForStudio: any booking (even attended, no-show or
+    // cancelled earlier), review, automation or swap keeps a cancelled class in the history.
+    db.classSession.findMany({
+      where: { id: { in: listedIds } },
+      select: { id: true, _count: { select: { bookings: true, reviews: true, automationJobs: true, swapRequests: true } } },
+    }),
   ])
   const booked = new Map(bookingCounts.map((row) => [row.classSessionId, row._count._all]))
   const waiting = new Map(waitlistCounts.map((row) => [row.classSessionId, row._count._all]))
+  const keepsHistory = new Set(
+    historyCounts
+      .filter((row) => row._count.bookings + row._count.reviews + row._count.automationJobs + row._count.swapRequests > 0)
+      .map((row) => row.id)
+  )
 
   const viewedSlot = weeklySlotOf(viewed)
-  const regular = context.members.filter((member) => member.relation !== "cover")
+  const regular = context.members.filter((member) => member.relation !== "cover" && !member.cancelled)
   const regularUpcoming = regular
     .filter((member) => member.startTime.getTime() > now.getTime())
     .sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
@@ -233,6 +250,7 @@ export async function loadClassSeries(studioId: string, classId: string, now = n
         teacherName: member.teacherName,
         booked: booked.get(member.id) ?? 0,
         waiting: waiting.get(member.id) ?? 0,
+        keepsHistory: keepsHistory.has(member.id),
       }
     }),
   }
@@ -296,11 +314,21 @@ export async function cancelClassSeries(input: {
   // Small batches keep each database transaction short. A batch that fails leaves the
   // earlier ones done; running the same choice again picks up only what is left.
   for (let index = 0; index < ids.length; index += SERIES_CANCEL_CHUNK_SIZE) {
-    const result = await cancelClassSessionsForStudio(db, {
-      studioId: input.studioId,
-      classSessionIds: ids.slice(index, index + SERIES_CANCEL_CHUNK_SIZE),
-      actorUserId: input.actorUserId,
-    })
+    let result: Awaited<ReturnType<typeof cancelClassSessionsForStudio>>
+    try {
+      result = await cancelClassSessionsForStudio(db, {
+        studioId: input.studioId,
+        classSessionIds: ids.slice(index, index + SERIES_CANCEL_CHUNK_SIZE),
+        actorUserId: input.actorUserId,
+      })
+    } catch (error) {
+      if (index === 0) throw error
+      console.error("Class series cancel stopped part-way:", error)
+      throw new ClassSeriesError(
+        `${index} of ${ids.length} classes were cancelled, then something went wrong. People booked into those ${index} have been emailed. Open the class again to cancel the rest.`,
+        500
+      )
+    }
     totals.cancelledClasses += result.cancelledClasses
     totals.deletedEmptyClasses += result.deletedEmptyClasses
     totals.preservedCancelledClasses += result.preservedCancelledClasses ?? 0
@@ -319,15 +347,22 @@ function todayKey(timeZone: string, now: Date) {
   return getDatePartsInTimeZone(now, timeZone).date
 }
 
-async function planExtension(studioId: string, classId: string, untilDate: unknown, now: Date) {
+async function loadExtensionInputs(studioId: string, classId: string, untilDate: unknown, now: Date) {
   if (typeof untilDate !== "string" || !isDateOnly(untilDate)) throw new ClassSeriesError("Choose the date to extend the class until.")
   const context = await loadSeriesContext(studioId, classId, now)
   if (!context) throw new ClassSeriesError("Class not found", 404)
 
   const regular = context.members.filter((member) => member.relation !== "cover")
   const templates = extensionTemplates(regular)
-  if (templates.length === 0) throw new ClassSeriesError("This class has nothing to repeat.")
-  const lastDate = templates.map((template) => template.localDate).sort().slice(-1)[0]
+  if (templates.length === 0) {
+    throw new ClassSeriesError(
+      "There aren't enough recent weeks to tell how this class usually runs, so it can't be extended here. Use Make recurring or Copy week instead."
+    )
+  }
+  const latestRegular = regular
+    .filter((member) => !member.cancelled)
+    .sort((a, b) => b.startTime.getTime() - a.startTime.getTime())[0]
+  const lastDate = weeklySlotOf(latestRegular).localDate
   if (diffDateKeysInDays(untilDate, lastDate) <= 0) {
     throw new ClassSeriesError("Pick a date after the last class that is already on the timetable.")
   }
@@ -335,28 +370,40 @@ async function planExtension(studioId: string, classId: string, untilDate: unkno
   if (diffDateKeysInDays(untilDate, today) > SERIES_EXTEND_MAX_DAYS) {
     throw new ClassSeriesError("You can extend up to two years ahead at a time.")
   }
+  const teacherNames = new Map(context.members.map((member) => [member.teacherId, member.teacherName]))
+  const recurringGroupId = context.kind === "series" ? context.viewed.recurringGroupId : latestRegular.recurringGroupId
+  return { templates, untilDate, teacherNames, recurringGroupId }
+}
 
+type ExtensionInputs = Awaited<ReturnType<typeof loadExtensionInputs>>
+
+async function planExtensionWith(client: Prisma.TransactionClient, studioId: string, inputs: ExtensionInputs, now: Date) {
+  const { templates, untilDate } = inputs
   const firstNewDate = templates.map((template) => shiftDateKey(template.localDate, 7)).sort()[0]
   // A day of padding either side covers classes near midnight and other time zones.
   const rangeStart = new Date(`${shiftDateKey(firstNewDate, -1)}T00:00:00.000Z`)
   const rangeEnd = new Date(`${shiftDateKey(untilDate, 2)}T00:00:00.000Z`)
   const teacherIds = [...new Set(templates.map((template) => template.teacherId))]
   const [existingClasses, blockedTimes] = await Promise.all([
-    db.classSession.findMany({
+    client.classSession.findMany({
       where: { studioId, startTime: { lt: rangeEnd }, endTime: { gt: rangeStart }, ...notCancelled },
       select: { teacherId: true, locationId: true, startTime: true, endTime: true },
     }),
-    db.teacherBlockedTime.findMany({
+    client.teacherBlockedTime.findMany({
       where: { teacherId: { in: teacherIds }, startTime: { lt: rangeEnd }, endTime: { gt: rangeStart } },
       select: { teacherId: true, startTime: true, endTime: true },
     }),
   ])
+  return planSeriesExtension({ templates, untilDate, existingClasses, blockedTimes, now })
+}
 
-  const plan = planSeriesExtension({ templates, untilDate, existingClasses, blockedTimes, now })
-  const latestRegular = [...regular].sort((a, b) => b.startTime.getTime() - a.startTime.getTime())[0]
-  const recurringGroupId =
-    context.kind === "series" ? context.viewed.recurringGroupId : latestRegular?.recurringGroupId ?? null
-  return { context, plan, recurringGroupId }
+function describePattern(templates: readonly SeriesExtendTemplate[], teacherNames: ReadonlyMap<string, string>) {
+  return templates.map((template) => ({
+    weekday: weekdayOfDateKey(template.localDate),
+    localTime: template.localTime,
+    teacherName: teacherNames.get(template.teacherId) || "",
+    capacity: template.capacity,
+  }))
 }
 
 function summarizeExtension(plan: ReturnType<typeof planSeriesExtension>) {
@@ -379,33 +426,45 @@ function summarizeExtension(plan: ReturnType<typeof planSeriesExtension>) {
 }
 
 export async function previewClassSeriesExtension(studioId: string, classId: string, untilDate: unknown, now = new Date()) {
-  const { plan } = await planExtension(studioId, classId, untilDate, now)
-  return summarizeExtension(plan)
+  const inputs = await loadExtensionInputs(studioId, classId, untilDate, now)
+  const plan = await planExtensionWith(db, studioId, inputs, now)
+  return { ...summarizeExtension(plan), pattern: describePattern(inputs.templates, inputs.teacherNames) }
 }
 
-/** Adds the missing weeks with the same class, instructor, room, size and time. Never touches bookings. */
+/**
+ * Adds the missing weeks with the usual class, instructor, room, size and time. Never
+ * touches bookings. Planning and creating happen in one transaction under a per-studio
+ * lock, so pressing Add twice (or two people extending at once) cannot double a class.
+ */
 export async function extendClassSeries(studioId: string, classId: string, untilDate: unknown, now = new Date()) {
-  const { plan, recurringGroupId } = await planExtension(studioId, classId, untilDate, now)
-  const summary = summarizeExtension(plan)
-  if (plan.toCreate.length === 0) {
+  const inputs = await loadExtensionInputs(studioId, classId, untilDate, now)
+  const groupId = inputs.recurringGroupId || crypto.randomUUID()
+  const outcome = await db.$transaction(async (tx) => {
+    // The ::text cast matters: Prisma cannot read the bare "void" result and would throw.
+    await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`class-series-extend:${studioId}`}))::text AS "lockAcquired"`)
+    const plan = await planExtensionWith(tx, studioId, inputs, now)
+    if (plan.toCreate.length === 0) return { plan, created: 0 }
+    const rows = plan.toCreate.map((cls) => ({
+      studioId,
+      classTypeId: cls.classTypeId,
+      teacherId: cls.teacherId,
+      locationId: cls.locationId,
+      startTime: cls.startTime,
+      endTime: cls.endTime,
+      timezone: cls.timeZone,
+      capacity: cls.capacity,
+      recurringGroupId: groupId,
+    }))
+    let created = 0
+    for (let index = 0; index < rows.length; index += CREATE_CHUNK_SIZE) {
+      created += (await tx.classSession.createMany({ data: rows.slice(index, index + CREATE_CHUNK_SIZE) })).count
+    }
+    return { plan, created }
+  }, PRISMA_TRANSACTION_OPTIONS)
+  if (outcome.created === 0) {
     throw new ClassSeriesError("Nothing to add: every one of those weeks already has a class then, or is blocked.")
   }
-  const groupId = recurringGroupId || crypto.randomUUID()
-  const rows = plan.toCreate.map((cls) => ({
-    studioId,
-    classTypeId: cls.classTypeId,
-    teacherId: cls.teacherId,
-    locationId: cls.locationId,
-    startTime: cls.startTime,
-    endTime: cls.endTime,
-    timezone: cls.timeZone,
-    capacity: cls.capacity,
-    recurringGroupId: groupId,
-  }))
-  const chunks: Array<typeof rows> = []
-  for (let index = 0; index < rows.length; index += CREATE_CHUNK_SIZE) chunks.push(rows.slice(index, index + CREATE_CHUNK_SIZE))
-  const results = await db.$transaction(chunks.map((chunk) => db.classSession.createMany({ data: chunk })))
-  return { ...summary, created: results.reduce((total, result) => total + result.count, 0) }
+  return { ...summarizeExtension(outcome.plan), pattern: describePattern(inputs.templates, inputs.teacherNames), created: outcome.created }
 }
 
 // ---------- Ending soon ----------
@@ -420,6 +479,7 @@ export async function loadTimetableEndings(studioId: string, warnWeeks: number, 
       id: true,
       startTime: true,
       timezone: true,
+      teacherId: true,
       classTypeId: true,
       locationId: true,
       classType: { select: { name: true } },
@@ -437,6 +497,7 @@ export async function loadTimetableEndings(studioId: string, warnWeeks: number, 
         locationTimeZone: row.location.timezone,
         studioTimeZone,
       }),
+      teacherId: row.teacherId,
       classTypeId: row.classTypeId,
       classTypeName: row.classType.name,
       locationId: row.locationId,
