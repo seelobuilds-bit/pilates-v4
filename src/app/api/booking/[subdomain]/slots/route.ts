@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { NOT_CANCELLED_BY_STUDIO, PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import {
   getZonedDayRangeUtc,
   isDateOnly,
@@ -116,6 +117,7 @@ export async function GET(
             id: classSessionId,
             studioId: studio.id,
             startTime: { gte: new Date() },
+            ...NOT_CANCELLED_BY_STUDIO,
             ...(hiddenClassTypeIds.size > 0 ? { classTypeId: { notIn: Array.from(hiddenClassTypeIds) } } : {}),
           },
           include: {
@@ -139,7 +141,7 @@ export async function GET(
             _count: {
               select: {
                 bookings: {
-                  where: { status: { in: ["CONFIRMED", "PENDING"] } },
+                  where: { status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] } },
                 },
                 waitlists: {
                   where: { status: "WAITING" },
@@ -155,6 +157,7 @@ export async function GET(
             startTime: date
               ? { gte: selectedDayRange!.start, lte: selectedDayRange!.end }
               : { gte: new Date() },
+            ...NOT_CANCELLED_BY_STUDIO,
             ...(locationId ? { locationId } : {}),
             ...(classTypeId ? { classTypeId } : {}),
             ...(teacherId ? { teacherId } : {}),
@@ -183,7 +186,7 @@ export async function GET(
             _count: {
               select: {
                 bookings: {
-                  where: { status: { in: ["CONFIRMED", "PENDING"] } },
+                  where: { status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] } },
                 },
                 waitlists: {
                   where: { status: "WAITING" },

@@ -15,6 +15,8 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import type { BookingCancellationRefundStatus } from "@/lib/booking-cancellation-summary"
 import { useScheduleReturnHref } from "@/lib/use-schedule-return-href"
+import { ClassCancelDialog } from "@/components/schedule/class-cancel-dialog"
+import { ClassSeriesCard } from "@/components/schedule/class-series-card"
 import { 
   ArrowLeft, 
   Calendar, 
@@ -250,7 +252,6 @@ export default function ClassSessionDetailPage({
   const [addBookingError, setAddBookingError] = useState<string | null>(null)
   
   // Recurring series management
-  const [showRecurringActions, setShowRecurringActions] = useState(false)
   const [recurringActionLoading, setRecurringActionLoading] = useState(false)
   const [recurringClassCount, setRecurringClassCount] = useState<number | null>(null)
   const [showReassignSeriesModal, setShowReassignSeriesModal] = useState(false)
@@ -347,57 +348,6 @@ export default function ClassSessionDetailPage({
     }
   }, [showRecurring, classSession, recurringDays.length])
   
-  // Fetch recurring series count if this class is part of a series
-  useEffect(() => {
-    async function fetchRecurringCount() {
-      if (!classSession?.recurringGroupId) return
-      
-      try {
-        const res = await fetch(`/api/demo/schedule?recurringGroupId=${classSession.recurringGroupId}&futureOnly=true`)
-        if (res.ok) {
-          const data = await res.json()
-          setRecurringClassCount(Array.isArray(data) ? data.length : 0)
-        }
-      } catch (error) {
-        console.error("Failed to fetch recurring count:", error)
-      }
-    }
-    fetchRecurringCount()
-  }, [classSession?.recurringGroupId])
-  
-  // Delete all future classes in the recurring series
-  const handleDeleteRecurringSeries = async () => {
-    if (!classSession?.recurringGroupId) return
-    
-    if (!confirm(`Cancel all ${recurringClassCount || ""} future classes in this recurring series? Booked clients will be notified. The current and past occurrences will not be changed.`)) return
-    
-    setRecurringActionLoading(true)
-    try {
-      const res = await fetch('/api/demo/schedule', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          recurringGroupId: classSession.recurringGroupId,
-          futureOnly: true
-        })
-      })
-      
-      if (res.ok) {
-        const data = await res.json()
-        alert(`Cancelled ${data.deleted} future classes from the recurring series`)
-        router.push(scheduleHref)
-      } else {
-        const data = await res.json()
-        alert(data.message || data.error || 'Failed to delete classes')
-      }
-    } catch (error) {
-      console.error('Failed to delete recurring series:', error)
-      alert('Failed to delete recurring series')
-    } finally {
-      setRecurringActionLoading(false)
-    }
-  }
-  
   // Reassign all future classes in the recurring series
   const handleReassignRecurringSeries = async () => {
     if (!classSession?.recurringGroupId || !reassignSeriesTeacherId) return
@@ -493,7 +443,8 @@ export default function ClassSessionDetailPage({
             time: classTime,
             timeZone: effectiveTimeZone,
             duration: duration,
-            skipFirst: true // Skip the first occurrence since we already have this class
+            skipFirst: true, // Skip the first occurrence since we already have this class
+            sourceClassId: classSession.id,
           }
         })
       })
@@ -553,36 +504,6 @@ export default function ClassSessionDetailPage({
       console.error("Failed to save:", error)
     }
     setSaving(false)
-  }
-
-  const handleCancel = async () => {
-    setSaving(true)
-    try {
-      const res = await fetch(`/api/demo/schedule/${resolvedParams.classId}`, {
-        method: "DELETE"
-      })
-      
-      if (res.ok) {
-        const data = await res.json()
-        setShowCancelDialog(false)
-        alert(
-          `Class cancelled. ${data.notifiedClients || 0} client(s) have been notified.${
-            data.creditsNotRestored > 0
-              ? `\n\n${data.creditsNotRestored} credit(s) could not be returned automatically. Open those customers' activity to check and add a credit by hand if needed.`
-              : ""
-          }`
-        )
-        router.push(scheduleHref)
-      } else {
-        const errorData = await res.json()
-        alert(errorData.error || "Failed to cancel class. Please try again.")
-      }
-    } catch (error) {
-      console.error("Failed to cancel class:", error)
-      alert("Failed to cancel class. Please try again.")
-    } finally {
-      setSaving(false)
-    }
   }
 
   const handleQuickReassign = async (newTeacherId: string) => {
@@ -835,42 +756,15 @@ export default function ClassSessionDetailPage({
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
-      {/* Cancel Confirmation Dialog */}
-      {showCancelDialog && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
-          <Card className="w-[92vw] max-w-md shadow-xl">
-            <CardContent className="p-6">
-              <div className="flex items-center gap-3 text-amber-600 mb-4">
-                <AlertTriangle className="h-6 w-6" />
-                <h2 className="font-semibold text-lg">Cancel this class occurrence?</h2>
-              </div>
-              <p className="text-gray-600 mb-2">
-                This will cancel the class and notify all {classSession._count.bookings} booked clients.
-              </p>
-              <p className="text-sm text-gray-500 mb-6">
-                This affects this occurrence only. Other future classes in the recurring series remain scheduled.
-              </p>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Button 
-                  variant="outline" 
-                  className="flex-1"
-                  onClick={() => setShowCancelDialog(false)}
-                >
-                  Keep Class
-                </Button>
-                <Button 
-                  variant="destructive" 
-                  className="flex-1"
-                  onClick={handleCancel}
-                  disabled={saving}
-                >
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cancel this class only"}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+      <ClassCancelDialog
+        open={showCancelDialog}
+        seriesApiPath={`/api/demo/schedule/${classSession.id}/series`}
+        onClose={() => setShowCancelDialog(false)}
+        onCancelled={() => {
+          setShowCancelDialog(false)
+          router.push(scheduleHref)
+        }}
+      />
 
       {/* Message All Modal */}
       {showMessageModal && (
@@ -1371,7 +1265,7 @@ export default function ClassSessionDetailPage({
               disabled={saving}
             >
               {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Trash2 className="h-4 w-4 mr-2" />}
-              Cancel this class only
+              Cancel class
             </Button>
             <Button 
               className="w-full sm:w-auto bg-violet-600 hover:bg-violet-700"
@@ -1579,123 +1473,62 @@ export default function ClassSessionDetailPage({
             </CardContent>
           </Card>
 
-          {/* Recurring Series Management (if part of a series) */}
-          {classSession.recurringGroupId && (
-            <Card className="border-0 shadow-sm border-l-4 border-l-blue-500">
-              <CardContent className="p-6">
-                {/* Reassign Series Modal */}
-                {showReassignSeriesModal && (
-                  <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
-                    <Card className="w-[92vw] max-w-md shadow-xl">
-                      <CardContent className="p-6">
-                        <h2 className="font-semibold text-lg text-gray-900 mb-4">
-                          Reassign Recurring Series
-                        </h2>
-                        <p className="text-gray-500 mb-4">
-                          Select a new teacher for all {recurringClassCount || 0} future classes in this series:
-                        </p>
-                        <Select value={reassignSeriesTeacherId} onValueChange={setReassignSeriesTeacherId}>
-                          <SelectTrigger className="mb-4">
-                            <SelectValue placeholder="Select teacher..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {teachers.map(teacher => (
-                              <SelectItem key={teacher.id} value={teacher.id}>
-                                {teacher.user.firstName} {teacher.user.lastName}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <div className="flex gap-2">
-                          <Button 
-                            variant="outline" 
-                            className="flex-1"
-                            onClick={() => {
-                              setShowReassignSeriesModal(false)
-                              setReassignSeriesTeacherId("")
-                            }}
-                          >
-                            Cancel
-                          </Button>
-                          <Button 
-                            className="flex-1 bg-violet-600 hover:bg-violet-700"
-                            onClick={handleReassignRecurringSeries}
-                            disabled={!reassignSeriesTeacherId || recurringActionLoading}
-                          >
-                            {recurringActionLoading ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              "Reassign All"
-                            )}
-                          </Button>
-                        </div>
-                      </CardContent>
-                    </Card>
+          {/* How this class repeats: series info, Extend and Reassign all */}
+          {showReassignSeriesModal && classSession.recurringGroupId && (
+            <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
+              <Card className="w-[92vw] max-w-md shadow-xl">
+                <CardContent className="p-6">
+                  <h2 className="font-semibold text-lg text-gray-900 mb-4">
+                    Reassign Recurring Series
+                  </h2>
+                  <p className="text-gray-500 mb-4">
+                    Select a new teacher for all {recurringClassCount || 0} future classes in this series:
+                  </p>
+                  <Select value={reassignSeriesTeacherId} onValueChange={setReassignSeriesTeacherId}>
+                    <SelectTrigger className="mb-4">
+                      <SelectValue placeholder="Select teacher..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {teachers.map(teacher => (
+                        <SelectItem key={teacher.id} value={teacher.id}>
+                          {teacher.user.firstName} {teacher.user.lastName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() => {
+                        setShowReassignSeriesModal(false)
+                        setReassignSeriesTeacherId("")
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      className="flex-1 bg-violet-600 hover:bg-violet-700"
+                      onClick={handleReassignRecurringSeries}
+                      disabled={!reassignSeriesTeacherId || recurringActionLoading}
+                    >
+                      {recurringActionLoading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        "Reassign All"
+                      )}
+                    </Button>
                   </div>
-                )}
-
-                <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
-                      <Repeat className="h-5 w-5 text-blue-600" />
-                    </div>
-                    <div>
-                      <h2 className="font-semibold text-gray-900">Part of Recurring Series</h2>
-                      <p className="text-sm text-gray-500">
-                        {recurringClassCount !== null 
-                          ? `${recurringClassCount} future classes in this series`
-                          : 'Loading...'}
-                      </p>
-                    </div>
-                  </div>
-                  <Button 
-                    variant="outline" 
-                    size="sm"
-                    onClick={() => setShowRecurringActions(!showRecurringActions)}
-                  >
-                    {showRecurringActions ? 'Hide' : 'Manage Series'}
-                  </Button>
-                </div>
-
-                {showRecurringActions && recurringClassCount !== null && recurringClassCount > 0 && (
-                  <div className="space-y-3 p-4 bg-gray-50 rounded-xl border border-gray-100">
-                    <p className="text-sm text-gray-600">
-                      Perform actions on all <strong>{recurringClassCount}</strong> future classes in this series:
-                    </p>
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <Button 
-                        variant="outline"
-                        className="flex-1 text-violet-600 border-violet-200 hover:bg-violet-50"
-                        onClick={() => setShowReassignSeriesModal(true)}
-                        disabled={recurringActionLoading}
-                      >
-                        <Users className="h-4 w-4 mr-2" />
-                        Reassign All
-                      </Button>
-                      <Button 
-                        variant="outline"
-                        className="flex-1 text-red-600 border-red-200 hover:bg-red-50"
-                        onClick={handleDeleteRecurringSeries}
-                        disabled={recurringActionLoading}
-                      >
-                        {recurringActionLoading ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <>
-                            <Trash2 className="h-4 w-4 mr-2" />
-                            Cancel all future
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                    <p className="text-xs text-gray-400">
-                      This cancels future occurrences only. The class you are viewing and all past classes remain unchanged.
-                    </p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </div>
           )}
+          <ClassSeriesCard
+            seriesApiPath={`/api/demo/schedule/${classSession.id}/series`}
+            extendApiPath={`/api/demo/schedule/${classSession.id}/series/extend`}
+            onLoaded={(series) => setRecurringClassCount(series?.repeat?.linked ? series.repeat.upcomingCount : null)}
+            onReassign={classSession.recurringGroupId ? () => setShowReassignSeriesModal(true) : undefined}
+          />
 
           {/* Booked Clients */}
           <Card className="border-0 shadow-sm">

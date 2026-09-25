@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
@@ -166,7 +167,7 @@ export async function POST(
     const activeBookingsCount = await db.booking.count({
       where: {
         classSessionId: classSession.id,
-        status: { in: ["CONFIRMED", "PENDING"] },
+        status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] },
       },
     })
 

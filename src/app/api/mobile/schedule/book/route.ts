@@ -13,6 +13,7 @@ import {
 } from "@/lib/client-booking-plans"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { lockClassSession } from "@/lib/db-locks"
+import { PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
@@ -1227,14 +1228,17 @@ async function tryBookPaidClassWithSavedCard({
   const reservation = await db.$transaction(async (tx) => {
     await lockClassSession(tx, classSession.id)
 
-    const activeBookingCount = await tx.booking.count({
-      where: {
-        classSessionId: classSession.id,
-        status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
-      },
-    })
+    const [activeBookingCount, lockedSession] = await Promise.all([
+      tx.booking.count({
+        where: {
+          classSessionId: classSession.id,
+          status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] },
+        },
+      }),
+      tx.classSession.findUnique({ where: { id: classSession.id }, select: { capacity: true } }),
+    ])
 
-    if (activeBookingCount >= classSession.capacity) {
+    if (!lockedSession || activeBookingCount >= lockedSession.capacity) {
       return { kind: "FULL" as const }
     }
 
@@ -2093,7 +2097,7 @@ export async function POST(request: NextRequest) {
             bookings: {
               where: {
                 status: {
-                  in: ["PENDING", "CONFIRMED", "COMPLETED"],
+                  in: [...PLACE_HOLDING_BOOKING_STATUSES],
                 },
               },
             },
@@ -2481,14 +2485,17 @@ export async function POST(request: NextRequest) {
     const bookingDecision = await db.$transaction(async (tx) => {
       await lockClassSession(tx, classSession.id)
 
-      const activeBookingCount = await tx.booking.count({
-        where: {
-          classSessionId: classSession.id,
-          status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
-        },
-      })
+      const [activeBookingCount, lockedSession] = await Promise.all([
+        tx.booking.count({
+          where: {
+            classSessionId: classSession.id,
+            status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] },
+          },
+        }),
+        tx.classSession.findUnique({ where: { id: classSession.id }, select: { capacity: true } }),
+      ])
 
-      if (activeBookingCount >= classSession.capacity) {
+      if (!lockedSession || activeBookingCount >= lockedSession.capacity) {
         return { kind: "FULL" as const }
       }
 

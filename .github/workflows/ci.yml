@@ -154,6 +154,12 @@ jobs:
       - name: Schedule copy and week memory regression
         run: pnpm test:schedule:copy-and-week-memory
 
+      - name: Timetable series regression
+        run: pnpm test:timetable:series
+
+      - name: Class capacity regression
+        run: pnpm test:booking:class-capacity
+
       - name: Client activity stream regression
         run: pnpm test:clients:activity-stream
 

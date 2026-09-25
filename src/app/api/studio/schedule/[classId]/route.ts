@@ -6,6 +6,7 @@ import { cancelClassSessionsForStudio } from "@/lib/class-session-cancellation"
 import { resolveLocationTimeZone } from "@/lib/timezone"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 import { resolveBookingCancellationRefund } from "@/lib/booking-cancellation-summary"
+import { lockClassSession } from "@/lib/db-locks"
 import type { BookingStatus } from "@prisma/client"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
@@ -269,30 +270,48 @@ export async function PATCH(
       country: studio?.country,
     })
 
-    const updated = await db.classSession.update({
-      where: { id: classId },
-      data: {
-        startTime: startTime ? new Date(startTime) : undefined,
-        endTime: endTime ? new Date(endTime) : undefined,
-        capacity,
-        teacherId,
-        locationId,
-        timezone: nextTimeZone,
-      },
-      include: {
-        classType: true,
-        teacher: {
-          include: {
-            user: {
-              select: { firstName: true, lastName: true }
-            }
-          }
-        },
-        location: true
+    // Count again while holding the class, the same lock every booking takes, so a
+    // booking made while this page was open cannot end up over the new size.
+    const outcome = await db.$transaction(async (tx) => {
+      await lockClassSession(tx, classId)
+      if (typeof capacity === "number") {
+        const placesTaken = await tx.booking.count({
+          where: { classSessionId: classId, status: { in: OCCUPIED_BOOKING_STATUSES } },
+        })
+        if (capacity < placesTaken) return { kind: "BELOW_BOOKINGS" as const, placesTaken }
       }
+      const updated = await tx.classSession.update({
+        where: { id: classId },
+        data: {
+          startTime: startTime ? new Date(startTime) : undefined,
+          endTime: endTime ? new Date(endTime) : undefined,
+          capacity,
+          teacherId,
+          locationId,
+          timezone: nextTimeZone,
+        },
+        include: {
+          classType: true,
+          teacher: {
+            include: {
+              user: {
+                select: { firstName: true, lastName: true }
+              }
+            }
+          },
+          location: true
+        }
+      })
+      return { kind: "UPDATED" as const, updated }
     })
 
-    return NextResponse.json(updated)
+    if (outcome.kind === "BELOW_BOOKINGS") {
+      return NextResponse.json({
+        error: `Cannot reduce capacity below current bookings (${outcome.placesTaken})`
+      }, { status: 400 })
+    }
+
+    return NextResponse.json(outcome.updated)
   } catch (error) {
     console.error("Failed to update class session:", error)
     return NextResponse.json({ error: "Failed to update class session" }, { status: 500 })

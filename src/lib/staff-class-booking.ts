@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto"
-import type { BookingStatus } from "@prisma/client"
+import { Prisma, type BookingStatus } from "@prisma/client"
 import { db } from "@/lib/db"
+import {
+  PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+  executeReservedPaymentRefund,
+  reservePaymentRefundAttempt,
+} from "@/lib/payment-refund-service"
 import { lockClassSession } from "@/lib/db-locks"
 import { scheduleAutomationJobsForBookingsCreated } from "@/lib/automation-jobs"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -118,6 +123,7 @@ type StaffBookingResult =
         | "DUPLICATE"
         | "NO_CREDITS"
         | "PAYMENT_FAILED"
+        | "CLASS_CANCELLED_DURING_PAYMENT"
       message?: string
     }
 
@@ -219,13 +225,17 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
   const decision = await db.$transaction(async (tx) => {
     await lockClassSession(tx, classSession.id)
 
-    const activeBookings = await tx.booking.count({
-      where: {
-        classSessionId: classSession.id,
-        status: { in: OCCUPIED_BOOKING_STATUSES },
-      },
-    })
-    if (activeBookings + seatQuantity > classSession.capacity) {
+    // The size is read again under the class lock, in case it was lowered after the page loaded.
+    const [activeBookings, lockedSession] = await Promise.all([
+      tx.booking.count({
+        where: {
+          classSessionId: classSession.id,
+          status: { in: OCCUPIED_BOOKING_STATUSES },
+        },
+      }),
+      tx.classSession.findUnique({ where: { id: classSession.id }, select: { capacity: true } }),
+    ])
+    if (!lockedSession || activeBookings + seatQuantity > lockedSession.capacity) {
       return { kind: "FULL" as const }
     }
 
@@ -454,6 +464,7 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
     return decision
   }
 
+  let cancelledDuringPaymentRefundId: string | null = null
   if (mode === "existing_card") {
     cardPaymentAccountId = paymentRoute.accountScopeId
     cardPaymentProcessor = paymentRoute.processor
@@ -517,9 +528,15 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
         throw new Error(intent.last_payment_error?.message || `Payment status: ${intent.status}`)
       }
 
-      await db.$transaction([
-        db.payment.update({
-          where: { id: decision.payment.id },
+      const paidPayment = decision.payment
+      const bookingIds = decision.bookings.map((booking) => booking.id)
+      // Same lock order as class cancellation (ClassSession, then Payment), so a class
+      // cancelled while the card was charged is seen here, never half-way.
+      const confirmation = await db.$transaction(async (tx) => {
+        await lockClassSession(tx, classSession.id)
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM "Payment" WHERE id = ${paidPayment.id} FOR UPDATE`)
+        await tx.payment.update({
+          where: { id: paidPayment.id },
           data: {
             status: "SUCCEEDED",
             stripePaymentIntentId: intent.id,
@@ -529,12 +546,39 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             receiptUrl: latestCharge?.receipt_url || null,
             failureMessage: null,
           },
-        }),
-        db.booking.updateMany({
-          where: { id: { in: decision.bookings.map((booking) => booking.id) } },
+        })
+        // Only places still held for this payment are confirmed; a place cancelled in the
+        // meantime (for example the class was cancelled) must not come back.
+        const confirmed = await tx.booking.updateMany({
+          where: { id: { in: bookingIds }, status: "PENDING" },
           data: { status: "CONFIRMED" },
-        }),
-      ])
+        })
+        if (confirmed.count === bookingIds.length) return { kind: "CONFIRMED" as const }
+
+        // The place went while the card was charged: no booking, and the money goes back.
+        await tx.booking.updateMany({
+          where: { id: { in: bookingIds }, status: { in: ["PENDING", "CONFIRMED"] } },
+          data: {
+            status: "CANCELLED",
+            cancelledAt: new Date(),
+            cancellationReason: "Class cancelled while the card payment was being taken",
+          },
+        })
+        const rollback = await reservePaymentRefundAttempt(tx, {
+          paymentId: paidPayment.id,
+          amountMinor: paidPayment.amount,
+          operationKey: `staff-booking-confirm:${paidPayment.id}:rollback:v1`,
+          source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+          reason: "CANCELLED_DURING_CARD_CONFIRMATION",
+        })
+        return { kind: "ROLLBACK_RESERVED" as const, refundAttemptId: rollback.attempt.id }
+      }, {
+        maxWait: 10000,
+        timeout: 30000,
+      })
+      if (confirmation.kind === "ROLLBACK_RESERVED") {
+        cancelledDuringPaymentRefundId = confirmation.refundAttemptId
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Saved card payment failed"
       await db.$transaction([
@@ -557,6 +601,29 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
         }),
       ])
       return { kind: "PAYMENT_FAILED", message }
+    }
+  }
+
+  if (cancelledDuringPaymentRefundId) {
+    try {
+      const rollback = await executeReservedPaymentRefund(cancelledDuringPaymentRefundId)
+      const refundPending =
+        rollback.attempt.status === "REQUESTING" ||
+        rollback.attempt.status === "PENDING" ||
+        rollback.attempt.status === "REQUIRES_ACTION"
+      return {
+        kind: "CLASS_CANCELLED_DURING_PAYMENT",
+        message: refundPending
+          ? "The class was cancelled while the card was being charged. No booking was made and the charge is being refunded."
+          : "The class was cancelled while the card was being charged. No booking was made and the charge was refunded.",
+      }
+    } catch (refundError) {
+      console.error("Staff card booking was cancelled after payment; the refund is still pending:", refundError)
+      return {
+        kind: "CLASS_CANCELLED_DURING_PAYMENT",
+        message:
+          "The class was cancelled while the card was being charged. No booking was made. The refund is still being processed; check Payments shortly.",
+      }
     }
   }
 
@@ -605,6 +672,7 @@ export function staffBookingErrorResponse(result: Exclude<StaffBookingResult, { 
     DUPLICATE: 409,
     NO_CREDITS: 400,
     PAYMENT_FAILED: 400,
+    CLASS_CANCELLED_DURING_PAYMENT: 409,
   }
   const defaultMessages: Partial<Record<typeof result.kind, string>> = {
     UNSUPPORTED_MODE: "Unsupported booking mode",
@@ -620,6 +688,7 @@ export function staffBookingErrorResponse(result: Exclude<StaffBookingResult, { 
     DUPLICATE: "This client is already booked into the class",
     NO_CREDITS: "No class credits available for this location",
     PAYMENT_FAILED: fallback,
+    CLASS_CANCELLED_DURING_PAYMENT: fallback,
   }
 
   return {
