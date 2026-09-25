@@ -25,6 +25,27 @@ import {
   Loader2,
   Instagram
 } from "lucide-react"
+import {
+  InboxFollowUpBar,
+  InboxFollowUpFilterChips,
+  InboxFollowUpTags,
+  InboxOutsideReplyNoteCard,
+  describeInboxWaiting,
+  useInboxPulse,
+  useMinuteClock,
+  type InboxFollowUpInfo,
+  type InboxFollowUpSettings,
+  type InboxOutsideReplyNote,
+} from "@/components/inbox/inbox-follow-up"
+import {
+  INBOX_FOLLOW_UP_FILTERS,
+  countInboxFollowUpFilters,
+  matchesInboxFollowUpFilter,
+  type InboxFollowUpFilter,
+} from "@/lib/inbox-follow-up-logic"
+import { getBrowserLocalStorage, readStorageValue, writeStorageValue } from "@/lib/browser-storage"
+
+const FOLLOW_UP_FILTER_STORAGE_KEY = "current:studio-inbox:follow-up-filter"
 
 interface Message {
   id: string
@@ -37,6 +58,7 @@ interface Message {
   toAddress: string
   sentAt?: string | null
   createdAt: string
+  automaticLabel?: string | null
 }
 
 interface Client {
@@ -56,6 +78,7 @@ interface Conversation {
   starred?: boolean
   isDraft?: boolean
   messages?: Message[]
+  followUp?: InboxFollowUpInfo
 }
 
 export default function InboxPage() {
@@ -79,6 +102,11 @@ export default function InboxPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const messageRequestRef = useRef(0)
+  // Inbox follow-up tools (Features & rules > Staff tools); null keeps the inbox as it was.
+  const [followUpSettings, setFollowUpSettings] = useState<InboxFollowUpSettings | null>(null)
+  const [followUpFilter, setFollowUpFilter] = useState<InboxFollowUpFilter>("all")
+  const [threadNotes, setThreadNotes] = useState<InboxOutsideReplyNote[]>([])
+  const followUpNow = useMinuteClock(Boolean(followUpSettings))
   
   // Client search state for compose
   const [clientSearch, setClientSearch] = useState("")
@@ -131,31 +159,36 @@ export default function InboxPage() {
   const deferredSocialSearchQuery = useDeferredValue(socialSearchQuery)
 
   // Fetch conversations
-  const fetchConversations = useCallback(async () => {
+  const fetchConversations = useCallback(async (): Promise<Conversation[] | null> => {
     try {
-      const res = await fetch('/api/studio/messages')
+      const res = await fetch('/api/studio/messages', { cache: "no-store" })
       if (res.ok) {
         const data = await res.json()
-        setConversations(data.conversations || [])
+        const next: Conversation[] = data.conversations || []
+        setConversations(next)
+        setFollowUpSettings(data.followUp?.enabled ? data.followUp : null)
+        return next
       }
     } catch (err) {
       console.error("Failed to fetch conversations:", err)
     } finally {
       setLoading(false)
     }
+    return null
   }, [])
 
   // Fetch messages for a specific conversation
-  const fetchMessages = async (clientId: string) => {
+  const fetchMessages = async (clientId: string, options: { silent?: boolean } = {}) => {
     const requestId = messageRequestRef.current + 1
     messageRequestRef.current = requestId
-    setLoadingMessages(true)
+    if (!options.silent) setLoadingMessages(true)
     try {
-      const res = await fetch(`/api/studio/messages?clientId=${encodeURIComponent(clientId)}`)
+      const res = await fetch(`/api/studio/messages?clientId=${encodeURIComponent(clientId)}`, { cache: "no-store" })
       if (res.ok) {
         const data = await res.json()
         if (requestId !== messageRequestRef.current) return
         setConversationMessages(data.messages || [])
+        setThreadNotes(Array.isArray(data.notes) ? data.notes : [])
         setConversations((current) =>
           current.map((conversation) =>
             conversation.clientId === clientId ? { ...conversation, unreadCount: 0 } : conversation
@@ -364,9 +397,63 @@ export default function InboxPage() {
       `${conv.client.firstName} ${conv.client.lastName}`.toLowerCase().includes(search) ||
       conv.client.email.toLowerCase().includes(search)
     
+    if (
+      followUpSettings &&
+      conv.followUp &&
+      !matchesInboxFollowUpFilter(conv.followUp, followUpFilter, followUpSettings.viewerUserId)
+    ) {
+      return false
+    }
     if (filterType === "all") return matchesSearch
     return matchesSearch && conv.lastMessage.channel.toLowerCase() === filterType
-  }), [conversations, deferredSearchQuery, filterType])
+  }), [conversations, deferredSearchQuery, filterType, followUpFilter, followUpSettings])
+
+  const followUpCounts = useMemo(
+    () =>
+      countInboxFollowUpFilters(
+        conversations.flatMap((conv) => (conv.client && conv.followUp ? [conv.followUp] : [])),
+        followUpSettings?.viewerUserId ?? null
+      ),
+    [conversations, followUpSettings]
+  )
+
+  // Remember the chosen follow-up filter on this device.
+  useEffect(() => {
+    const saved = readStorageValue(getBrowserLocalStorage(), FOLLOW_UP_FILTER_STORAGE_KEY)
+    if (saved && (INBOX_FOLLOW_UP_FILTERS as readonly string[]).includes(saved)) {
+      setFollowUpFilter(saved as InboxFollowUpFilter)
+    }
+  }, [])
+
+  const handleFollowUpFilterChange = (filter: InboxFollowUpFilter) => {
+    setFollowUpFilter(filter)
+    writeStorageValue(getBrowserLocalStorage(), FOLLOW_UP_FILTER_STORAGE_KEY, filter)
+  }
+
+  const selectedFollowUp =
+    selectedConversation && !selectedConversation.isDraft
+      ? conversations.find((conv) => conv.clientId === selectedConversation.clientId)?.followUp ?? null
+      : null
+
+  // New messages, replies and other staff changes appear without pressing Refresh. The open
+  // conversation reloads only when its own messages, replies or notes changed.
+  const resetInboxPulse = useInboxPulse(Boolean(followUpSettings), async () => {
+    const openClientId = selectedConversation && !selectedConversation.isDraft ? selectedConversation.clientId : null
+    const before = openClientId ? threadSignature(conversations.find((conv) => conv.clientId === openClientId)) : null
+    const next = await fetchConversations()
+    if (!openClientId || !next) return
+    if (threadSignature(next.find((conv) => conv.clientId === openClientId)) !== before) {
+      void fetchMessages(openClientId, { silent: true })
+    }
+  })
+
+  const handleFollowUpChanged = async () => {
+    resetInboxPulse()
+    await fetchConversations()
+    if (selectedConversation?.clientId && !selectedConversation.isDraft) {
+      await fetchMessages(selectedConversation.clientId, { silent: true })
+    }
+  }
 
   const handleRefresh = async () => {
     setRefreshing(true)
@@ -387,6 +474,7 @@ export default function InboxPage() {
     setSelectedClient(null)
     setClientSearch("")
     setConversationMessages([])
+    setThreadNotes([])
   }
 
   const handleSelectClient = (client: Client) => {
@@ -525,7 +613,14 @@ export default function InboxPage() {
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h1 className="text-xl font-bold text-gray-900">Messages</h1>
-              {totalUnread > 0 && (
+              {followUpSettings ? (
+                <p className="text-sm text-gray-500">
+                  {followUpCounts.needs_reply > 0
+                    ? `${followUpCounts.needs_reply} waiting for a reply`
+                    : "Nobody is waiting for a reply"}
+                  {totalUnread > 0 ? ` · ${totalUnread} unread` : ""}
+                </p>
+              ) : totalUnread > 0 && (
                 <p className="text-sm text-gray-500">{totalUnread} unread</p>
               )}
             </div>
@@ -572,6 +667,13 @@ export default function InboxPage() {
               </SelectContent>
             </Select>
           </div>
+          {followUpSettings ? (
+            <InboxFollowUpFilterChips
+              counts={followUpCounts}
+              value={followUpFilter}
+              onChange={handleFollowUpFilterChange}
+            />
+          ) : null}
         </div>
 
         {/* Conversation List */}
@@ -579,8 +681,19 @@ export default function InboxPage() {
           {filteredConversations.length === 0 ? (
             <div className="text-center py-12 text-gray-500">
               <Mail className="h-12 w-12 mx-auto mb-3 opacity-50" />
-              <p>No conversations yet</p>
-              <p className="text-sm mt-1">Start by composing a new message</p>
+              {followUpSettings && followUpFilter !== "all" && conversations.length > 0 ? (
+                <>
+                  <p>{followUpFilter === "needs_reply" ? "Nobody is waiting for a reply" : "No conversations here"}</p>
+                  <button type="button" className="text-sm mt-1 text-violet-700 underline" onClick={() => handleFollowUpFilterChange("all")}>
+                    Show all conversations
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>No conversations yet</p>
+                  <p className="text-sm mt-1">Start by composing a new message</p>
+                </>
+              )}
             </div>
           ) : (
             filteredConversations.map(conv => (
@@ -632,6 +745,11 @@ export default function InboxPage() {
                         </Badge>
                       )}
                     </div>
+                    {followUpSettings && conv.followUp ? (
+                      <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1">
+                        <InboxFollowUpTags followUp={conv.followUp} now={followUpNow} />
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -678,6 +796,11 @@ export default function InboxPage() {
                         ? "Select a recipient below" 
                         : selectedClient?.email}
                     </p>
+                    {followUpSettings && selectedFollowUp && describeInboxWaiting(selectedFollowUp, followUpNow) ? (
+                      <p className={`truncate text-xs ${selectedFollowUp.needsReply ? "font-medium text-red-700" : "text-gray-500"}`}>
+                        {describeInboxWaiting(selectedFollowUp, followUpNow)}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
@@ -701,6 +824,14 @@ export default function InboxPage() {
                   )}
                 </div>
               </div>
+              {followUpSettings && !selectedConversation.isDraft && selectedConversation.clientId ? (
+                <InboxFollowUpBar
+                  clientId={selectedConversation.clientId}
+                  followUp={selectedFollowUp}
+                  settings={followUpSettings}
+                  onChanged={handleFollowUpChanged}
+                />
+              ) : null}
             </div>
 
             {/* Draft - Client Selection */}
@@ -802,7 +933,12 @@ export default function InboxPage() {
                   </div>
                 </div>
               ) : (
-                conversationMessages.map(msg => (
+                mergeThreadWithNotes(conversationMessages, followUpSettings ? threadNotes : []).map(item => {
+                  if (item.kind === "note") {
+                    return <InboxOutsideReplyNoteCard key={`note-${item.note.id}`} note={item.note} />
+                  }
+                  const msg = item.message
+                  return (
                   <div
                     key={msg.id}
                     className={`flex ${msg.direction === 'OUTBOUND' ? 'justify-end' : 'justify-start'}`}
@@ -831,9 +967,13 @@ export default function InboxPage() {
                         <span>{new Date(msg.sentAt || msg.createdAt).toLocaleString()}</span>
                         {msg.direction === 'OUTBOUND' && msg.status === 'SENT' && <Check className="h-3 w-3" />}
                       </div>
+                      {followUpSettings && msg.automaticLabel ? (
+                        <p className="mt-1 text-[11px] text-white/80">{msg.automaticLabel}</p>
+                      ) : null}
                     </div>
                   </div>
-                ))
+                  )
+                })
               )}
             </div>
 
@@ -1387,3 +1527,30 @@ const InboxMessageComposer = memo(function InboxMessageComposer({
     </>
   )
 })
+
+type ThreadItem =
+  | { kind: "message"; at: number; message: Message }
+  | { kind: "note"; at: number; note: InboxOutsideReplyNote }
+
+// "Replied outside CURRENT" notes sit in the thread at the time they were recorded.
+function mergeThreadWithNotes(messages: Message[], notes: InboxOutsideReplyNote[]): ThreadItem[] {
+  const items: ThreadItem[] = messages.map((message) => ({
+    kind: "message",
+    at: new Date(message.createdAt).getTime(),
+    message,
+  }))
+  if (notes.length === 0) return items
+  for (const note of notes) items.push({ kind: "note", at: new Date(note.createdAt).getTime(), note })
+  return items.sort((a, b) => a.at - b.at)
+}
+
+// What the open thread shows; the quiet refresh reloads it only when this changes.
+function threadSignature(conversation: Conversation | undefined) {
+  if (!conversation) return "none"
+  return [
+    conversation.messageCount,
+    conversation.lastMessage?.id,
+    conversation.followUp?.lastCustomerMessageAt,
+    conversation.followUp?.lastStudioReplyAt,
+  ].join("|")
+}

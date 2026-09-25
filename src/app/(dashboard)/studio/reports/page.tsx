@@ -60,7 +60,8 @@ import {
   Target,
   MessageCircle,
   MapPin,
-  Package
+  Package,
+  FileSpreadsheet
 } from "lucide-react"
 
 // Empty default data - real data will be fetched from API
@@ -1026,6 +1027,13 @@ export default function ReportsPage() {
             <span className="mx-2 text-gray-300">•</span>
             <span className="font-medium text-gray-700">{selectedLocationName}</span>
           </p>
+          <Link
+            href="/studio/reports/accountant"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-violet-700 hover:text-violet-800"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Monthly export for your accountant
+          </Link>
         </div>
         <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-end lg:w-auto">
           {lastUpdatedLabel ? (

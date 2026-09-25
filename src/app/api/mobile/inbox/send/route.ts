@@ -5,6 +5,7 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { cancelPendingAutomationJobsForReply } from "@/lib/automation-jobs"
+import { recordInboxStaffReplyIfEnabled } from "@/lib/inbox-follow-up"
 
 export async function POST(request: NextRequest) {
   try {
@@ -257,6 +258,7 @@ export async function POST(request: NextRequest) {
         console.error("Mobile inbox push notify (client recipient) failed:", pushError)
       }
 
+      await recordInboxStaffReplyIfEnabled({ studioId: studio.id, clientId: client.id, userId: decoded.sub })
       return NextResponse.json({ success: true, messageId: result.messageId })
     }
 
@@ -293,6 +295,7 @@ export async function POST(request: NextRequest) {
       console.error("Mobile inbox push notify (client recipient) failed:", pushError)
     }
 
+    await recordInboxStaffReplyIfEnabled({ studioId: studio.id, clientId: client.id, userId: decoded.sub })
     return NextResponse.json({ success: true, messageId: result.messageId })
   } catch (error) {
     console.error("Mobile inbox send error:", error)

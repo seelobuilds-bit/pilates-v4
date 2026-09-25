@@ -4,6 +4,7 @@ import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { recordInboxStaffReplyIfEnabled } from "@/lib/inbox-follow-up"
 
 export async function POST(request: Request) {
   const session = await getSession()
@@ -147,6 +148,7 @@ export async function POST(request: Request) {
         )
       }
 
+      await recordInboxStaffReplyIfEnabled({ studioId: client.studioId, clientId: client.id, userId: session.user.id ?? null })
       return NextResponse.json({ success: true, message: "Email sent successfully" })
 
     } else if (normalizedType === "sms") {
@@ -175,6 +177,7 @@ export async function POST(request: Request) {
         )
       }
 
+      await recordInboxStaffReplyIfEnabled({ studioId: client.studioId, clientId: client.id, userId: session.user.id ?? null })
       return NextResponse.json({ success: true, message: "SMS sent successfully" })
 
     } else {

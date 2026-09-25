@@ -5,6 +5,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 ## Pending: 25 September 2026 Reformed and Riverflow sprint
 Apply to staging, then production, before or together with the matching release. Each file is additive and safe to run twice.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_feature_settings.sql` - new `StudioFeatureSetting` table for the per-studio Features & rules tab (RLS on, anon/authenticated revoked). The app reads every switch at its default until this exists, so the code can go live first; saving on the tab needs the table.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_inbox_follow_up.sql` - new `InboxConversation` and `InboxConversationNote` tables for the inbox follow-up tools (RLS on, anon/authenticated revoked). Until applied, "Needs a reply" still works from the messages; assigning, changing a conversation's state and "Replied outside CURRENT" notes answer "not ready yet".
 
 ## Applied to production
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave2_client_notes_and_cancellation_window.sql`
