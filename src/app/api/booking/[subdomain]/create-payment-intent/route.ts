@@ -41,9 +41,15 @@ import {
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import {
   buildBookingSettlementPlan,
+  ChosenCreditGrantUnavailableError,
   hashBookingSettlementPlan,
   resolveExistingCreditFundingSnapshot,
 } from "@/lib/booking-payment-settlement"
+import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { classBookingLinkOpensWindow } from "@/lib/class-booking-link"
+import { normalizeCreditGrantChoice } from "@/lib/booking-credit-choice"
+import { decideExtraPlace, loadClientPlacesInClass, parseExtraPlaceRequest } from "@/lib/booking-extra-place"
+import { waiverBlockForBooking } from "@/lib/studio-waiver"
 import {
   normalizePromotionCode,
   promotionErrorResponse,
@@ -323,6 +329,16 @@ export async function POST(
     const quantityForSession = (sessionId: string) =>
       classSessionQuantities.find((entry) => entry.classSessionId === sessionId)?.quantity || seatQuantity
     const totalBookedSeats = classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0)
+    const bookingFeatures = await loadBookingPageFeatures(studio.id)
+    const extraPlaceRequest = parseExtraPlaceRequest(body)
+    const chosenCreditGrantId = bookingFeatures.chooseCredits
+      ? normalizeCreditGrantChoice(body?.creditGrantId)
+      : null
+    const windowOpenedByBookingLink = classBookingLinkOpensWindow({
+      studioId: studio.id,
+      classSessionIds,
+      code: body?.bookingLinkCode,
+    })
 
     let client = decoded
       ? await db.client.findFirst({
@@ -507,7 +523,7 @@ export async function POST(
       hasActiveMembership,
     })
     const bookingStartDate = getBookingStartDate(studio.appConfig?.bookingFlowConfig)
-    if (orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
+    if (!windowOpenedByBookingLink && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
       instant: session.startTime,
       timeZone: bookingWindowTimeZone,
       maxAdvanceBookingDays,
@@ -534,6 +550,11 @@ export async function POST(
       })
     }
 
+    const waiverBlock = await waiverBlockForBooking({ studioId: studio.id, clientId: client.id })
+    if (waiverBlock) {
+      return NextResponse.json(waiverBlock, { status: 409 })
+    }
+
     const existingBooking = await db.booking.findFirst({
       where: {
         clientId: client.id,
@@ -543,7 +564,32 @@ export async function POST(
       select: { id: true },
     })
 
-    if (existingBooking && !waitlistClaimId && (body.preventDuplicateBooking === true || isMultiSessionCheckout || seatQuantity === 1)) {
+    // "Add a person": one extra single-class place for a customer who is already booked. Payment
+    // completion checks the place again and numbers it after their existing places.
+    let additionalPlace: { guestName: string | null } | null = null
+    if (extraPlaceRequest) {
+      if (bookingType !== "single") {
+        return NextResponse.json({ error: "An extra place is booked as a single class" }, { status: 400 })
+      }
+      const extraPlaceDecision = decideExtraPlace({
+        enabled: bookingFeatures.addPersonLater,
+        classSessionIds,
+        totalSeats: totalBookedSeats,
+        existingSeatNumbers: await loadClientPlacesInClass(db, {
+          clientId: client.id,
+          classSessionId: classSession.id,
+        }),
+        guestName: extraPlaceRequest.guestName,
+      })
+      if (!extraPlaceDecision.ok) {
+        return NextResponse.json({ error: extraPlaceDecision.error }, { status: 400 })
+      }
+      additionalPlace = { guestName: extraPlaceRequest.guestName }
+    } else if (existingBooking && waitlistClaimId && bookingFeatures.addPersonLater && bookingType === "single") {
+      additionalPlace = { guestName: null }
+    }
+
+    if (existingBooking && !waitlistClaimId && !additionalPlace && (body.preventDuplicateBooking === true || isMultiSessionCheckout || seatQuantity === 1)) {
       return NextResponse.json({ error: "You have already booked one of these classes" }, { status: 400 })
     }
 
@@ -699,8 +745,15 @@ export async function POST(
               clientId: client.id,
               locationId: classSession.location.id,
               maxCredits: singleSeatPrices.length,
+              preferredGrantId: chosenCreditGrantId,
             })
-          )
+          ).catch((error) => {
+            if (error instanceof ChosenCreditGrantUnavailableError) return error
+            throw error
+          })
+    if (existingCreditSnapshot instanceof ChosenCreditGrantUnavailableError) {
+      return NextResponse.json({ error: existingCreditSnapshot.message }, { status: 400 })
+    }
     const existingCreditBalance = existingCreditSnapshot.balance
     const existingCreditGrantIds = existingCreditSnapshot.grantIds
     const existingCreditsAppliedFor = (includedCredits: number) =>
@@ -1197,6 +1250,7 @@ export async function POST(
       })),
       waitlistClaimId: validWaitlistClaimId,
       introEligibilityRequired: bookingType === "intro",
+      ...(additionalPlace ? { additionalPlace } : {}),
       benefit:
         bookingType === "single"
           ? null

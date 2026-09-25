@@ -23,6 +23,7 @@ import {
   resolveClassBookingFlowForLocation,
   type BookingFlowMode,
 } from "@/lib/booking-flow-config"
+import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
@@ -342,6 +343,7 @@ export async function GET(request: NextRequest) {
     const bookingSettings = parseStudioBookingFlowConfig(settings?.bookingFlowConfig).normal
     // Only the client-facing presentation settings travel to the app. Offers
     // and pricing rules stay server-side and are expressed as booking options.
+    const bookingFeatures = await loadBookingPageFeatures(studio.id)
     const mobileBookingSettings = {
       defaultPublicView: bookingSettings.defaultPublicView,
       publicViewToggleEnabled: bookingSettings.publicViewToggleEnabled,
@@ -351,7 +353,15 @@ export async function GET(request: NextRequest) {
       bookingStartDate: bookingSettings.bookingStartDate,
       maxAdvanceBookingDays: bookingSettings.maxAdvanceBookingDays,
       memberMaxAdvanceBookingDays: bookingSettings.memberMaxAdvanceBookingDays,
+      // Sprint switches the apps will follow (the booking page already does).
+      locationFirst: bookingFeatures.locationFirst,
+      scrollToConfirm: bookingFeatures.scrollToConfirm,
+      chooseCredits: bookingFeatures.chooseCredits,
+      addPersonLater: bookingFeatures.addPersonLater,
+      waiver: bookingFeatures.waiver,
     }
+    // Optional location filter for "Choose the location first".
+    const requestedLocationId = request.nextUrl.searchParams.get("locationId")?.trim() || null
 
     if (mode === "catalog") {
       const catalogFrom = new Date()
@@ -545,6 +555,7 @@ export async function GET(request: NextRequest) {
         db.classSession.findMany({
           where: {
             studioId: studio.id,
+            ...(requestedLocationId ? { locationId: requestedLocationId } : {}),
             startTime: {
               gte: from,
               lte: to,

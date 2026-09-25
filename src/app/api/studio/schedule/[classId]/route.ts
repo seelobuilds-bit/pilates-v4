@@ -7,6 +7,7 @@ import { resolveLocationTimeZone } from "@/lib/timezone"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 import { resolveBookingCancellationRefund } from "@/lib/booking-cancellation-summary"
 import type { BookingStatus } from "@prisma/client"
+import { buildClassBookingLinkPath, signClassBookingLink } from "@/lib/class-booking-link"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
@@ -95,6 +96,7 @@ export async function GET(
       where: { id: studioId },
       select: {
         id: true,
+        subdomain: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
@@ -200,6 +202,14 @@ export async function GET(
       })),
       paymentCurrency: paymentCurrency || studio?.stripeCurrency || null,
       ...buildScheduleClientAlertCounts(classSession.bookings),
+      // "Copy booking link": opens this class for anyone, even beyond the normal booking window.
+      bookingLinkPath: studio?.subdomain
+        ? buildClassBookingLinkPath({
+            subdomain: studio.subdomain,
+            classSessionId: classSession.id,
+            code: signClassBookingLink({ studioId, classSessionId: classSession.id }),
+          })
+        : null,
     },
     { headers: { "Cache-Control": "private, no-store, max-age=0" } }
   )

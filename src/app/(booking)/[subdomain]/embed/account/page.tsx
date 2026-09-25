@@ -1,6 +1,13 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  BookingWaiverPanel,
+  bookingWaiverAcceptancePayload,
+  isBookingWaiverAgreementComplete,
+  type BookingWaiverAgreement,
+  type PublicBookingWaiver,
+} from "@/components/booking/booking-waiver-panel"
 import Link from "next/link"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -36,12 +43,18 @@ interface StudioData {
   name: string
   primaryColor: string | null
   bookingFontKey?: string | null
+  bookingFeatures?: { waiver?: "off" | "signup" | "firstBooking" }
+  waiver?: PublicBookingWaiver | null
 }
 
 interface Booking {
   id: string
   status: string
   createdAt: string
+  // 25 Sep sprint: guest places, "Add a person" and which balance paid.
+  attendeeName?: string | null
+  paidWith?: { title: string; places: number } | null
+  canAddPerson?: boolean
   cancellationInfo?: string
   cancellationPolicy?: { type: "FREE" | "LATE" | "NO_REFUND" } | null
   classSession: {
@@ -114,6 +127,7 @@ export default function EmbedAccountPage() {
   const [client, setClient] = useState<Client | null>(null)
   const [embedClientToken, setEmbedClientToken] = useState<string | null>(null)
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [signupWaiverAgreement, setSignupWaiverAgreement] = useState<BookingWaiverAgreement>({ accepted: false, signatureName: "" })
   const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntry[]>([])
   const [inboxMessages, setInboxMessages] = useState<ClientInboxMessage[]>([])
   const [newInboxMessage, setNewInboxMessage] = useState("")
@@ -302,11 +316,19 @@ export default function EmbedAccountPage() {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(authForm),
+        body: JSON.stringify(
+          authMode === "register" && studio?.bookingFeatures?.waiver === "signup" && studio.waiver
+            ? { ...authForm, waiverAcceptance: bookingWaiverAcceptancePayload(studio.waiver, signupWaiverAgreement) }
+            : authForm
+        ),
       })
 
       if (!res.ok) {
         const data = await res.json()
+        if (data?.code === "WAIVER_CHANGED" && data.waiver) {
+          setStudio((current) => (current ? { ...current, waiver: data.waiver } : current))
+          setSignupWaiverAgreement((current) => ({ ...current, accepted: false }))
+        }
         throw new Error(data.error || "Authentication failed")
       }
 
@@ -574,11 +596,25 @@ export default function EmbedAccountPage() {
                     required
                   />
                 </div>
+                {authMode === "register" && studio?.bookingFeatures?.waiver === "signup" && studio.waiver ? (
+                  <BookingWaiverPanel
+                    waiver={studio.waiver}
+                    agreement={signupWaiverAgreement}
+                    onChange={setSignupWaiverAgreement}
+                    idPrefix="embed-account-signup"
+                  />
+                ) : null}
                 <Button
                   type="submit"
                   className="w-full h-10"
                   style={{ backgroundColor: primaryColor }}
-                  disabled={authLoading}
+                  disabled={
+                    authLoading ||
+                    (authMode === "register" &&
+                      studio?.bookingFeatures?.waiver === "signup" &&
+                      Boolean(studio.waiver) &&
+                      !isBookingWaiverAgreementComplete(signupWaiverAgreement))
+                  }
                 >
                   {authLoading ? (
                     <>
@@ -815,6 +851,13 @@ export default function EmbedAccountPage() {
                         <p className="text-sm text-gray-500">
                           with {booking.classSession.teacher.user.firstName} {booking.classSession.teacher.user.lastName}
                         </p>
+                        {booking.attendeeName || booking.paidWith ? (
+                          <p className="text-xs text-gray-500">
+                            {booking.attendeeName ? <span className="font-medium text-gray-700">Place for {booking.attendeeName}</span> : null}
+                            {booking.attendeeName && booking.paidWith ? " · " : null}
+                            {booking.paidWith ? `Paid with ${booking.paidWith.title}` : null}
+                          </p>
+                        ) : null}
                       </div>
                       <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">
                         <CheckCircle className="h-3 w-3 mr-1" />
@@ -861,6 +904,14 @@ export default function EmbedAccountPage() {
                       )}
                       Cancel Booking
                     </Button>
+                    {booking.canAddPerson ? (
+                      <Link
+                        href={`/${subdomain}/embed?classSessionId=${encodeURIComponent(booking.classSession.id)}`}
+                        className="mt-3 ml-2 inline-flex h-8 items-center rounded-md border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-800 hover:border-gray-300"
+                      >
+                        + Add a person
+                      </Link>
+                    ) : null}
                   </CardContent>
                 </Card>
               ))}

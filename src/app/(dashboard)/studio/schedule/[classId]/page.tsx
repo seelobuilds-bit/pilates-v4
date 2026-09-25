@@ -38,7 +38,8 @@ import {
   X,
   CheckCircle,
   RotateCcw,
-  UserX
+  UserX,
+  Link2
 } from "lucide-react"
 import {
   formatDateInTimeZone,
@@ -93,6 +94,7 @@ interface ClassSession {
   endTime: string
   timezone?: string | null
   paymentCurrency?: string | null
+  bookingLinkPath?: string | null
   capacity: number
   recurringGroupId?: string | null
   classType: { id: string; name: string; price: number }
@@ -207,6 +209,8 @@ export default function ClassSessionDetailPage({
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [studioTimeZone, setStudioTimeZone] = useState("Europe/Dublin")
+  const [studioSubdomain, setStudioSubdomain] = useState<string | null>(null)
+  const [bookingLinkNotice, setBookingLinkNotice] = useState<string | null>(null)
   const [showCancelDialog, setShowCancelDialog] = useState(false)
   
   // Form state
@@ -265,6 +269,7 @@ export default function ClassSessionDetailPage({
         const settings = await settingsRes.json()
         nextStudioTimeZone = settings.timezone || "Europe/Dublin"
         setStudioTimeZone(nextStudioTimeZone)
+        setStudioSubdomain(typeof settings.subdomain === "string" ? settings.subdomain : null)
       }
       if (classRes.ok) {
         const data = await classRes.json()
@@ -515,6 +520,26 @@ export default function ClassSessionDetailPage({
   }
 
   const expectedRecurringCount = calculateRecurringCount()
+
+  async function copyBookingLink() {
+    if (!classSession) return
+    const path =
+      classSession.bookingLinkPath ||
+      (studioSubdomain
+        ? `/${encodeURIComponent(studioSubdomain)}/book?classSessionId=${encodeURIComponent(classSession.id)}`
+        : null)
+    if (!path) {
+      setBookingLinkNotice("The booking link isn't available right now. Refresh the page and try again.")
+      return
+    }
+    const url = `${window.location.origin}${path}`
+    try {
+      await navigator.clipboard.writeText(url)
+      setBookingLinkNotice(`Booking link copied: ${url}`)
+    } catch {
+      setBookingLinkNotice(`Copy this booking link: ${url}`)
+    }
+  }
 
   const handleSave = async () => {
     setSaving(true)
@@ -1362,6 +1387,15 @@ export default function ClassSessionDetailPage({
                 Duplicate
               </Button>
             </Link>
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
+              title="Copy a link that opens the booking page straight on this class"
+              onClick={() => void copyBookingLink()}
+            >
+              <Link2 className="h-4 w-4 mr-2" />
+              Copy booking link
+            </Button>
             <Button 
               variant="outline" 
               className="w-full sm:w-auto text-red-600 border-red-200 hover:bg-red-50"
@@ -1381,6 +1415,11 @@ export default function ClassSessionDetailPage({
             </Button>
           </div>
         </div>
+        {bookingLinkNotice ? (
+          <p role="status" className="mt-3 break-all rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+            {bookingLinkNotice}
+          </p>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

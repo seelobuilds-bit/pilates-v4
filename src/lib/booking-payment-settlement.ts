@@ -35,6 +35,13 @@ import {
   upsertClientRecurringBookingPlan,
 } from "./client-booking-plans"
 import { redeemPromotionForPayment } from "./promotions"
+import {
+  extraPlaceAttendeeName,
+  loadClientPlacesInClass,
+  nextExtraPlaceSeatNumber,
+  normalizeGuestName,
+} from "./booking-extra-place"
+import { CREDIT_CHOICE_UNAVAILABLE_MESSAGE, preferChosenGrantFirst } from "./booking-credit-choice"
 
 const COMMITTED_REFUND_STATUSES = [
   "REQUESTING",
@@ -107,7 +114,11 @@ export type BookingSettlementPlanV1 = {
   introEligibilityRequired: boolean
   benefit: BookingSettlementBenefit | null
   renewal: BookingSettlementRenewal | null
+  /** One extra place added by a customer who is already booked into the class ("Add a person"). */
+  additionalPlace?: BookingSettlementAdditionalPlace
 }
+
+export type BookingSettlementAdditionalPlace = { guestName: string | null }
 
 export type StripeBookingSettlementProviderSnapshot = {
   kind?: "STRIPE"
@@ -455,6 +466,18 @@ export function parseBookingSettlementPlan(value: unknown): BookingSettlementPla
   if (waitlistClaimId && (seats.length !== 1 || seatNumbersBySession.size !== 1)) {
     throw new Error("Waitlist settlement plans may contain only one seat")
   }
+  let additionalPlace: BookingSettlementAdditionalPlace | undefined
+  if (record.additionalPlace !== null && record.additionalPlace !== undefined) {
+    if (typeof record.additionalPlace !== "object" || Array.isArray(record.additionalPlace)) {
+      throw new Error("Booking settlement additional place is invalid")
+    }
+    if (seats.length !== 1 || bookingType !== "single") {
+      throw new Error("An extra place settlement must contain exactly one single-class seat")
+    }
+    additionalPlace = {
+      guestName: normalizeGuestName((record.additionalPlace as Record<string, unknown>).guestName),
+    }
+  }
 
   return {
     version: BOOKING_SETTLEMENT_PLAN_VERSION,
@@ -470,7 +493,37 @@ export function parseBookingSettlementPlan(value: unknown): BookingSettlementPla
     introEligibilityRequired: record.introEligibilityRequired === true,
     benefit,
     renewal,
+    // Only present on extra-place plans, so older plans keep exactly the same hash.
+    ...(additionalPlace ? { additionalPlace } : {}),
   }
+}
+
+/**
+ * The booking row details for every seat a paid plan covers. Every paid seat becomes a booking;
+ * an extra place is numbered after the customer's existing places and marked as their guest.
+ */
+export function planSettlementSeatBookings(
+  plan: Pick<BookingSettlementPlanV1, "seats" | "additionalPlace">,
+  existingSeatNumbers: readonly (number | null | undefined)[] = []
+) {
+  return plan.seats.map((seat, index) => {
+    if (plan.additionalPlace) {
+      return {
+        classSessionId: seat.classSessionId,
+        cashPaidAmountMinor: seat.cashAmountMinor,
+        seatNumber: nextExtraPlaceSeatNumber(existingSeatNumbers),
+        attendeeName: extraPlaceAttendeeName(plan.additionalPlace.guestName),
+        isPrimarySeat: false,
+      }
+    }
+    return {
+      classSessionId: seat.classSessionId,
+      cashPaidAmountMinor: seat.cashAmountMinor,
+      seatNumber: seat.seatNumber,
+      attendeeName: seat.seatNumber === 1 ? null : `Guest ${seat.seatNumber}`,
+      isPrimarySeat: index === 0,
+    }
+  })
 }
 
 export function buildBookingSettlementPlan(
@@ -495,6 +548,8 @@ export async function resolveExistingCreditFundingSnapshot(
     clientId: string
     locationId: string
     maxCredits: number
+    /** The balance the customer chose to pay with ("Customers choose which credits pay"). */
+    preferredGrantId?: string | null
   }
 ) {
   const balance = await getClientCreditBalance(tx, input)
@@ -534,7 +589,9 @@ export async function resolveExistingCreditFundingSnapshot(
         )
     )
   })
-  const grantIds = eligibleGrants.flatMap((grant) =>
+  const orderedGrants = preferChosenGrantFirst(eligibleGrants, input.preferredGrantId || null)
+  if (!orderedGrants) throw new ChosenCreditGrantUnavailableError()
+  const grantIds = orderedGrants.flatMap((grant) =>
     Array.from({ length: grant.remainingCredits }, () => grant.id)
   ).slice(0, requested)
   if (grantIds.length === requested) return { balance, grantIds }
@@ -553,6 +610,12 @@ export async function resolveExistingCreditFundingSnapshot(
     }
   }
   throw new Error("Usable credit balance could not be pinned to exact credit grants")
+}
+
+export class ChosenCreditGrantUnavailableError extends Error {
+  constructor() {
+    super(CREDIT_CHOICE_UNAVAILABLE_MESSAGE)
+  }
 }
 
 export function hasSufficientPlannedExistingCredits(input: {
@@ -1701,7 +1764,7 @@ export async function finalizeBookingPaymentSettlement(input: {
         },
         select: { id: true },
       })
-      if (existingActiveBooking && !validWaitlistClaim && (classSessionIds.length > 1 || currentPlan.seats.length === 1)) {
+      if (existingActiveBooking && !validWaitlistClaim && !currentPlan.additionalPlace && (classSessionIds.length > 1 || currentPlan.seats.length === 1)) {
         return reserveRollback("DUPLICATE")
       }
       if (currentPlan.introEligibilityRequired) {
@@ -1743,7 +1806,17 @@ export async function finalizeBookingPaymentSettlement(input: {
         payment.currency
       ) / currentPlan.seats.length
       const bookings: SettledBooking[] = []
-      for (const [index, seat] of currentPlan.seats.entries()) {
+      const seatBookings = planSettlementSeatBookings(
+        currentPlan,
+        currentPlan.additionalPlace
+          ? await loadClientPlacesInClass(tx, {
+              clientId: currentPlan.clientId,
+              classSessionId: primarySessionId,
+              excludePaymentId: payment.id,
+            })
+          : []
+      )
+      for (const seat of seatBookings) {
         const session = sessionById.get(seat.classSessionId)
         if (!session) throw new Error("Locked class session disappeared")
         const booking = await tx.booking.create({
@@ -1754,11 +1827,11 @@ export async function finalizeBookingPaymentSettlement(input: {
             status: "CONFIRMED",
             paymentId: payment.id,
             paidAmount: unitBookingAmount,
-            cashPaidAmountMinor: seat.cashAmountMinor,
+            cashPaidAmountMinor: seat.cashPaidAmountMinor,
             bookingGroupId,
             seatNumber: seat.seatNumber,
-            attendeeName: seat.seatNumber === 1 ? null : `Guest ${seat.seatNumber}`,
-            isPrimarySeat: index === 0,
+            attendeeName: seat.attendeeName,
+            isPrimarySeat: seat.isPrimarySeat,
           },
           include: SETTLEMENT_BOOKING_INCLUDE,
         })

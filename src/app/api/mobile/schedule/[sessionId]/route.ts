@@ -13,6 +13,7 @@ import {
   listAvailablePaymentRoutes,
   paymentLocationScopeKey,
 } from "@/lib/payments/payment-routing"
+import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
@@ -355,6 +356,7 @@ export async function GET(
           buyCreditsOnlyEnabled: bookingSettings.buyCreditsOnlyEnabled,
           publicAvailabilityDisplay: bookingSettings.publicAvailabilityDisplay,
           lowAvailabilityThreshold: bookingSettings.lowAvailabilityThreshold,
+          ...(await loadBookingPageFeatures(studio.id)),
         },
         remainingSpots,
         availabilityLabel: formatPublicAvailability({

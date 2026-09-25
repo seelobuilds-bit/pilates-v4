@@ -110,6 +110,9 @@ jobs:
       - name: Studio feature switches regression
         run: pnpm test:studio-features
 
+      - name: Booking page sprint regression
+        run: pnpm test:booking-sprint
+
       - name: Currency minor-unit regression
         run: pnpm test:currency
 

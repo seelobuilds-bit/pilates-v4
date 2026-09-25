@@ -1,6 +1,13 @@
 "use client"
 
 import { useState, useEffect, useRef, useMemo, useCallback } from "react"
+import {
+  BookingWaiverPanel,
+  bookingWaiverAcceptancePayload,
+  isBookingWaiverAgreementComplete,
+  type BookingWaiverAgreement,
+  type PublicBookingWaiver,
+} from "@/components/booking/booking-waiver-panel"
 import Image from "next/image"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
@@ -1685,6 +1692,10 @@ interface Booking {
   membershipCreditIntervalEnd?: string | null
   canCancel?: boolean
   cancellationInfo?: string
+  // 25 Sep sprint: guest places, "Add a person" and which balance paid.
+  attendeeName?: string | null
+  paidWith?: { title: string; places: number } | null
+  canAddPerson?: boolean
   cancellationPolicy?: {
     type: "FREE" | "LATE" | "NO_REFUND"
     lateFeePercent: number
@@ -1855,6 +1866,8 @@ interface Studio {
   name: string
   primaryColor: string
   bookingFontKey?: string | null
+  bookingFeatures?: { waiver?: "off" | "signup" | "firstBooking" }
+  waiver?: PublicBookingWaiver | null
   stripeCurrency?: string
   hasStore?: boolean
   hasVault?: boolean
@@ -1907,6 +1920,7 @@ export default function AccountPage() {
   
   // Auth state
   const [authMode, setAuthMode] = useState<"login" | "register">("login")
+  const [signupWaiverAgreement, setSignupWaiverAgreement] = useState<BookingWaiverAgreement>({ accepted: false, signatureName: "" })
   const [authForm, setAuthForm] = useState({
     email: "",
     password: "",
@@ -2335,15 +2349,24 @@ export default function AccountPage() {
       : `/api/booking/${subdomain}/register`
 
     try {
+      const signupWaiver = studio?.bookingFeatures?.waiver === "signup" ? studio.waiver || null : null
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(authForm)
+        body: JSON.stringify(
+          authMode === "register" && signupWaiver
+            ? { ...authForm, waiverAcceptance: bookingWaiverAcceptancePayload(signupWaiver, signupWaiverAgreement) }
+            : authForm
+        )
       })
       const data = await res.json().catch(() => null)
 
       if (!res.ok) {
-        throw new Error(data.error || "Authentication failed")
+        if (data?.code === "WAIVER_CHANGED" && data.waiver) {
+          setStudio((current) => (current ? { ...current, waiver: data.waiver } : current))
+          setSignupWaiverAgreement((current) => ({ ...current, accepted: false }))
+        }
+        throw new Error(data?.error || "Authentication failed")
       }
 
       if (authMode === "login" && data?.requiresPasswordReset && data?.redirectTo) {
@@ -3197,11 +3220,25 @@ export default function AccountPage() {
                     </a>
                   )}
                 </div>
+                {authMode === "register" && studio?.bookingFeatures?.waiver === "signup" && studio.waiver ? (
+                  <BookingWaiverPanel
+                    waiver={studio.waiver}
+                    agreement={signupWaiverAgreement}
+                    onChange={setSignupWaiverAgreement}
+                    idPrefix="account-signup"
+                  />
+                ) : null}
                 <Button
                   type="submit"
                   className="w-full h-11 text-base font-medium"
                   style={{ backgroundColor: primaryColor }}
-                  disabled={authLoading}
+                  disabled={
+                    authLoading ||
+                    (authMode === "register" &&
+                      studio?.bookingFeatures?.waiver === "signup" &&
+                      Boolean(studio.waiver) &&
+                      !isBookingWaiverAgreementComplete(signupWaiverAgreement))
+                  }
                 >
                   {authLoading ? (
                     <Loader2 className="h-5 w-5 animate-spin" />
@@ -3581,6 +3618,21 @@ export default function AccountPage() {
                                 {booking.classSession.teacher.user.firstName}
                               </span>
                             </div>
+                            {booking.attendeeName || booking.paidWith ? (
+                              <p className="mt-1 text-xs text-gray-500">
+                                {booking.attendeeName ? <span className="font-medium text-gray-700">Place for {booking.attendeeName}</span> : null}
+                                {booking.attendeeName && booking.paidWith ? " · " : null}
+                                {booking.paidWith ? `Paid with ${booking.paidWith.title}` : null}
+                              </p>
+                            ) : null}
+                            {booking.canAddPerson ? (
+                              <Link
+                                href={`/${subdomain}/book?classSessionId=${encodeURIComponent(booking.classSession.id)}`}
+                                className="mt-2 inline-flex items-center rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-800 hover:border-gray-300"
+                              >
+                                + Add a person
+                              </Link>
+                            ) : null}
                           </div>
                         </div>
                         <div className="flex items-center justify-between gap-3 w-full sm:w-auto sm:justify-start">
