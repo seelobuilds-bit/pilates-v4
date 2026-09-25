@@ -47,17 +47,3 @@ export function BookingExtraPlacePanel({
     </Card>
   )
 }
-
-/** Shown when the customer is booked and the class has no space left for another person. */
-export function BookingExtraPlaceFullNotice() {
-  return (
-    <Card className="border border-amber-200 bg-amber-50 shadow-none">
-      <CardContent className="p-4">
-        <p className="text-sm font-medium text-amber-900">This class is full</p>
-        <p className="mt-1 text-xs text-amber-800">
-          You&apos;re booked in, but there&apos;s no space for another person. Join the waitlist and we&apos;ll email you if a place opens up.
-        </p>
-      </CardContent>
-    </Card>
-  )
-}

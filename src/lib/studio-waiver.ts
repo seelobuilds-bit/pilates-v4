@@ -33,12 +33,6 @@ export type ClientWaiverAcceptance = {
   templateTitle: string
 }
 
-export class WaiverInputError extends Error {
-  constructor(message: string, public status = 400, public code = "WAIVER_INVALID") {
-    super(message)
-  }
-}
-
 export const WAIVER_REQUIRED_CODE = "WAIVER_REQUIRED"
 export const WAIVER_REQUIRED_MESSAGE = "Please read and agree to the studio's waiver before booking."
 const SIGNATURE_MAX_LENGTH = 120
