@@ -381,7 +381,8 @@ async function main() {
   for (const line of sql.split("\n").filter((line) => /^ALTER TABLE "StudioSmsConfig"/.test(line))) {
     assert.match(line, /ADD COLUMN IF NOT EXISTS/, line)
   }
-  assert.match(readSource("scripts/verify-sql-rls-readiness.ts"), /"StudioTextMessage",\n\]/)
+  // Listed among the locked-down tables, wherever other features append theirs.
+  assert.match(readSource("scripts/verify-sql-rls-readiness.ts"), /const flaggedGrantTables = \[[^\]]*"StudioTextMessage",/)
   const automationJobs = readSource("src/lib/automation-jobs.ts")
   assert.match(automationJobs, /sendSMS\(job\.studioId, \{[\s\S]{0,200}kind: "MARKETING"/, "automation texts use the studio's account as marketing")
   const campaignRendering = readSource("src/lib/campaign-delivery-rendering.ts")
