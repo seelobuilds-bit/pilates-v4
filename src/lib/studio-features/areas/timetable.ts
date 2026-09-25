@@ -9,7 +9,7 @@ export const timetableFeatures = [
     label: "Instructors see their own classes first",
     description: "Instructors open the timetable on their own classes and can switch to the whole studio. Their choice is remembered.",
     refs: ["RRF-021"],
-    planned: true,
+    planned: false,
   },
   {
     key: "timetable.endWarningWeeks",
@@ -22,6 +22,6 @@ export const timetableFeatures = [
     label: "Warn before the timetable runs out",
     description: "Show a warning on the schedule when a repeating class, or the whole timetable, ends within this many weeks. 0 turns the warning off.",
     refs: ["RRF-023"],
-    planned: true,
+    planned: false,
   },
 ] as const satisfies readonly StudioFeatureDefinition[]

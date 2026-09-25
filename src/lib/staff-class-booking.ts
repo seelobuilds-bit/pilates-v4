@@ -219,13 +219,17 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
   const decision = await db.$transaction(async (tx) => {
     await lockClassSession(tx, classSession.id)
 
-    const activeBookings = await tx.booking.count({
-      where: {
-        classSessionId: classSession.id,
-        status: { in: OCCUPIED_BOOKING_STATUSES },
-      },
-    })
-    if (activeBookings + seatQuantity > classSession.capacity) {
+    // The size is read again under the class lock, in case it was lowered after the page loaded.
+    const [activeBookings, lockedSession] = await Promise.all([
+      tx.booking.count({
+        where: {
+          classSessionId: classSession.id,
+          status: { in: OCCUPIED_BOOKING_STATUSES },
+        },
+      }),
+      tx.classSession.findUnique({ where: { id: classSession.id }, select: { capacity: true } }),
+    ])
+    if (!lockedSession || activeBookings + seatQuantity > lockedSession.capacity) {
       return { kind: "FULL" as const }
     }
 
@@ -530,8 +534,10 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             failureMessage: null,
           },
         }),
+        // Only places still held for this payment are confirmed; a place cancelled in the
+        // meantime (for example the class was cancelled) must not come back.
         db.booking.updateMany({
-          where: { id: { in: decision.bookings.map((booking) => booking.id) } },
+          where: { id: { in: decision.bookings.map((booking) => booking.id) }, status: "PENDING" },
           data: { status: "CONFIRMED" },
         }),
       ])

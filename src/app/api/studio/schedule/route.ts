@@ -276,7 +276,21 @@ export async function POST(request: NextRequest) {
         await db.classSession.createMany({
           data: validClasses
         })
-        
+
+        // "Make recurring" on an existing class: that class is the first of the series,
+        // so cancelling or extending the series later includes it.
+        if (skipFirst && typeof recurring.sourceClassId === "string" && recurring.sourceClassId) {
+          await db.classSession.updateMany({
+            where: {
+              id: recurring.sourceClassId,
+              studioId: session.user.studioId,
+              recurringGroupId: null,
+              OR: [{ notes: null }, { NOT: { notes: { contains: CANCELLED_CLASS_AUDIT_MARKER } } }],
+            },
+            data: { recurringGroupId },
+          })
+        }
+
         const response: {
           success: boolean
           count: number

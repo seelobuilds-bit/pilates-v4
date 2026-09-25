@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import {
   getZonedDayRangeUtc,
   isDateOnly,
@@ -139,7 +140,7 @@ export async function GET(
             _count: {
               select: {
                 bookings: {
-                  where: { status: { in: ["CONFIRMED", "PENDING"] } },
+                  where: { status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] } },
                 },
                 waitlists: {
                   where: { status: "WAITING" },
@@ -183,7 +184,7 @@ export async function GET(
             _count: {
               select: {
                 bookings: {
-                  where: { status: { in: ["CONFIRMED", "PENDING"] } },
+                  where: { status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] } },
                 },
                 waitlists: {
                   where: { status: "WAITING" },
