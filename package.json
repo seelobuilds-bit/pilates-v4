@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "test:task-tracker": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/task-tracker-logic.ts",
+    "studio-features:apply": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/studio-features-apply.ts",
     "tracker:finished-work": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/task-tracker-finished-work.ts",
     "dev": "pnpm demo:sync && next dev",
     "db:migrate:deploy": "prisma migrate deploy",
@@ -345,6 +346,7 @@
     "test:dashboard:storage": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/dashboard-browser-storage-logic.ts",
     "test:ios-native-workflow": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/ios-native-workflow-logic.ts",
     "test:app-store-readiness": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/app-store-readiness-artifacts-logic.ts",
+    "test:studio-features": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-features-logic.ts",
     "test:feature-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/feature-gate-matrix-logic.ts",
     "test:mobile-invoice-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-invoice-gates-logic.ts",
     "test:multi-stripe-routing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/multi-stripe-routing-logic.ts"

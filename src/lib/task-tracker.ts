@@ -97,6 +97,13 @@ export function taskReference(id: string, messages: { content: string; isSystemM
   const metaMessage = messages.find(m=>m.isSystemMessage && parseTaskMeta(m.content))
   return metaMessage ? parseTaskMeta(metaMessage.content)!.reference : id
 }
+// CURRENT picks a studio by name: every studio from the server list, plus any only seen on loaded items.
+export function trackerStudioOptions(listed: readonly { id: string; name: string }[] | undefined, tasks: readonly { studioId: string; studioName: string }[]) {
+  const names = new Map<string, string>()
+  for (const task of tasks) if (task.studioId) names.set(task.studioId, task.studioName)
+  for (const studio of listed ?? []) if (studio.id) names.set(studio.id, studio.name || names.get(studio.id) || "Studio")
+  return [...names.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+}
 export function taskText(value: unknown, max: number) {
   return typeof value === "string" ? value.trim().slice(0,max) : ""
 }

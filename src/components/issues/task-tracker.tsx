@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { TASK_PRIORITIES, TASK_PRIORITY_LABELS as priorityLabels, TASK_STATUSES, TASK_STATUS_LABELS as statusLabels, taskFingerprint, taskIsDone, mayChangeTaskStatus, readableTaskNote, type TrackerTask, type TaskStatus, type TaskPriority } from "@/lib/task-tracker"
+import { TASK_PRIORITIES, TASK_PRIORITY_LABELS as priorityLabels, TASK_STATUSES, TASK_STATUS_LABELS as statusLabels, taskFingerprint, taskIsDone, mayChangeTaskStatus, readableTaskNote, trackerStudioOptions, type TrackerTask, type TaskStatus, type TaskPriority } from "@/lib/task-tracker"
 
 const selectClass="h-10 max-w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 disabled:opacity-50"
 const labelClass="grid gap-2 text-sm font-medium text-gray-700"
@@ -26,6 +26,7 @@ export function TaskTracker({previewTasks,defaultPriority="LOW"}:{previewTasks?:
   const preview=previewTasks!==undefined
   const [tasks,setTasks]=useState<TrackerTask[]>(previewTasks??[])
   const [hq,setHq]=useState(false)
+  const [listedStudios,setListedStudios]=useState<{id:string;name:string}[]|undefined>(undefined)
   const [loading,setLoading]=useState(!preview)
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState("")
@@ -46,7 +47,7 @@ export function TaskTracker({previewTasks,defaultPriority="LOW"}:{previewTasks?:
       const response=await fetch("/api/task-tracker",{cache:"no-store"})
       const data=await response.json()
       if(!response.ok) throw new Error(data.error || "Could not load the tracker.")
-      setTasks(data.tasks);setHq(data.role==="HQ_ADMIN")
+      setTasks(data.tasks);setHq(data.role==="HQ_ADMIN");setListedStudios(Array.isArray(data.studios)?data.studios:undefined)
       return true
     }catch(e){setError(e instanceof Error?e.message:"Could not load the tracker.");return false}
     finally{setLoading(false)}
@@ -54,7 +55,7 @@ export function TaskTracker({previewTasks,defaultPriority="LOW"}:{previewTasks?:
   useEffect(()=>{void load()},[load])
   useEffect(()=>{if(selectedId)document.getElementById("task-tracker-selected")?.scrollIntoView({block:"start"})},[selectedId])
   useEffect(()=>{if(!undo)return;const timer=setTimeout(()=>setUndo(null),10000);return()=>clearTimeout(timer)},[undo])
-  const studios=useMemo(()=>Array.from(new Map(tasks.map(t=>[t.studioId,t.studioName])).entries()),[tasks])
+  const studios=useMemo(()=>trackerStudioOptions(listedStudios,tasks),[listedStudios,tasks])
   const scoped=tasks.filter(t=>studio==="all"||t.studioId===studio)
   const selected=tasks.find(t=>t.id===selectedId)
   const work=scoped.filter(t=>t.meta.kind==="task")
@@ -71,7 +72,8 @@ export function TaskTracker({previewTasks,defaultPriority="LOW"}:{previewTasks?:
   const visible=showingDone
     ?done.filter(matches).sort((a,b)=>completedOn(b).localeCompare(completedOn(a))||a.meta.reference.localeCompare(b.meta.reference))
     :scoped.filter(t=>t.meta.kind===kind && !terminal(t) && (stage==="all" || t.status===stage) && matches(t)).sort((a,b)=>TASK_PRIORITIES.indexOf(a.priority)-TASK_PRIORITIES.indexOf(b.priority)||a.meta.reference.localeCompare(b.meta.reference))
-  const duplicates=scoped.filter(t=>taskFingerprint(t.title)===taskFingerprint(draft.title))
+  // A new request is checked against the studio it is being added to.
+  const duplicates=(hq&&draft.studioId?tasks.filter(t=>t.studioId===draft.studioId):scoped).filter(t=>taskFingerprint(t.title)===taskFingerprint(draft.title))
   function choose(t:TrackerTask){setSelectedId(t.id);setNote("");setSharedNote("");setError("")}
   async function save(change:Record<string,unknown>,target:TrackerTask|undefined=selected){
     if(!target || saving)return
@@ -125,20 +127,20 @@ export function TaskTracker({previewTasks,defaultPriority="LOW"}:{previewTasks?:
   function linked(ref:string){const task=tasks.find(t=>t.meta.reference===ref && t.studioId===selected?.studioId);return task?<button key={ref} className="text-left text-sm text-violet-700 underline underline-offset-4" onClick={()=>choose(task)}>{ref} — {task.title}</button>:<span key={ref} className="text-sm text-gray-500">{ref}</span>}
   if(loading)return <div className="flex items-center gap-3 p-8 text-gray-600"><Loader2 className="h-5 w-5 animate-spin"/>Loading Task Tracker…</div>
   return <div className="mx-auto max-w-7xl space-y-6 p-4 text-gray-900 md:p-8">
-    <div className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Task Tracker</h1><p className="mt-1 text-sm text-gray-500">Choose what matters most, tell us what happened and follow the fixes.</p></div><div className="flex gap-2"><Button variant="outline" disabled={saving} onClick={()=>{setError("");void load()}} aria-label="Refresh tracker"><RefreshCw className="h-4 w-4"/></Button><Button onClick={()=>setShowNew(!showNew)}><Plus className="mr-2 h-4 w-4"/>Add a new request</Button></div></div>
+    <div className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Task Tracker</h1><p className="mt-1 text-sm text-gray-500">Choose what matters most, tell us what happened and follow the fixes.</p></div><div className="flex gap-2"><Button variant="outline" disabled={saving} onClick={()=>{setError("");void load()}} aria-label="Refresh tracker"><RefreshCw className="h-4 w-4"/></Button><Button onClick={()=>{if(!showNew&&hq&&!draft.studioId&&studio!=="all")setDraft({...draft,studioId:studio});setShowNew(!showNew)}}><Plus className="mr-2 h-4 w-4"/>Add a new request</Button></div></div>
     {error&&<div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>}
     <div role="status" aria-live="polite" className={undo?"fixed bottom-4 left-4 right-4 z-[60] ml-auto flex max-w-md flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-900 px-4 py-3 text-sm text-white shadow-lg":"text-sm text-green-700"}>{notice}{undo&&<Button variant="secondary" size="sm" disabled={saving} onClick={undoComplete}>Undo</Button>}</div>
-    {hq&&<label className={labelClass}>Studio<select className={selectClass} value={studio} onChange={e=>{setStudio(e.target.value);setSelectedId(null)}}><option value="all">All studios</option>{studios.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>}
+    {hq&&<label className={labelClass}>Studio<select className={selectClass} value={studio} onChange={e=>{setStudio(e.target.value);setSelectedId(null)}}><option value="all">All studios</option>{studios.map(s=>{const count=tasks.filter(t=>t.studioId===s.id).length;return <option key={s.id} value={s.id}>{s.name}{count?"":" (no items yet)"}</option>})}</select></label>}
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[["Open tasks",openWork.length,"Improvements still to finish"],["Ready to check",work.filter(t=>t.status==="WAITING_CUSTOMER").length,"Waiting for your confirmation"],["Do first",openWork.filter(t=>t.priority==="URGENT").length,"Your studio’s urgent tasks"],["Completed",done.length,"Finished work, in the Completed list"]].map(([label,value,detail])=><Card key={label}><CardContent className="p-4"><p className="text-sm text-gray-500">{label}</p><p className="mt-1 text-2xl font-semibold">{value}</p><p className="mt-1 text-xs text-gray-500">{detail}</p></CardContent></Card>)}</div>
     <div className="space-y-2"><div className="flex flex-wrap justify-between gap-2 text-sm"><span className="font-medium">Completed tasks</span><span className="text-gray-500">{completedTasks} of {countedTasks} tasks completed</span></div><div className="h-2 overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="Completed tasks" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><div className="h-full bg-violet-500" style={{width:`${progress}%`}}/></div></div>
     <p className="rounded-xl border border-gray-200 bg-white p-4 text-sm leading-relaxed text-gray-600">Set a priority beside any item to tell us what matters most. Open its title to see the next step or add a note. When a fix is ready, we’ll ask you to check it. Finished work moves to Completed, so the main list only shows what is still to do. Your list and notes are visible only to your studio and CURRENT.</p>
     {showNew&&<Card><CardHeader><CardTitle>Add a new request</CardTitle><CardDescription>Check for an existing item first, then tell us what needs attention.</CardDescription></CardHeader><CardContent className="space-y-4">
-      {hq&&<label className={labelClass}>Studio ID<Input value={draft.studioId} onChange={e=>setDraft({...draft,studioId:e.target.value})} placeholder="Studio ID"/></label>}
+      {hq&&<label className={labelClass}>Studio<select className={selectClass} value={draft.studioId} onChange={e=>setDraft({...draft,studioId:e.target.value})}><option value="">Choose a studio</option>{studios.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
       <label className={labelClass}>Short title<Input maxLength={160} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
       {duplicates.length>0&&<p className="text-sm text-amber-800">This title is already on the list. Open the existing issue and add a note.</p>}
       <label className={labelClass}>What happened?<Textarea maxLength={5000} value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})} placeholder="What were you trying to do? What did you expect, and what happened?"/></label>
       <label className={labelClass}>Priority<select className={selectClass} value={draft.priority} onChange={e=>setDraft({...draft,priority:e.target.value})}>{TASK_PRIORITIES.map(p=><option key={p} value={p}>{priorityLabels[p]}</option>)}</select></label>
-      <div className="flex gap-2"><Button disabled={saving||!draft.title.trim()||!draft.description.trim()||duplicates.length>0} onClick={()=>void create()}>Add request</Button><Button variant="outline" onClick={()=>setShowNew(false)}>Cancel</Button></div>
+      <div className="flex gap-2"><Button disabled={saving||!draft.title.trim()||!draft.description.trim()||duplicates.length>0||(hq&&!draft.studioId)} onClick={()=>void create()}>Add request</Button><Button variant="outline" onClick={()=>setShowNew(false)}>Cancel</Button></div>
     </CardContent></Card>}
     <div className="flex flex-wrap gap-2" aria-label="Tracker sections">{[["task","Tasks"],["case","Customer issues"],["milestone","Checklists"],["done","Completed"]].map(([value,label])=><Button key={value} variant={kind===value?"default":"outline"} aria-pressed={kind===value} onClick={()=>{setKind(value);setSelectedId(null)}}>{value==="done"&&<CheckCircle2 className="mr-2 h-4 w-4"/>}{label} ({value==="done"?done.length:scoped.filter(t=>t.meta.kind===value&&!terminal(t)).length})</Button>)}</div>
     <div className="grid gap-4 sm:grid-cols-2"><label className={labelClass}>Find an item<Input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search by problem or customer name"/></label>{!showingDone&&<label className={labelClass}>Stage<select className={selectClass} value={stage} onChange={e=>setStage(e.target.value)}><option value="all">All open work</option>{openStages.map(s=><option value={s} key={s}>{statusLabels[s]}</option>)}</select></label>}</div>
