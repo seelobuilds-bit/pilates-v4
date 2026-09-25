@@ -720,6 +720,15 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_payment_receipts.sql",
+    probes: [
+      { kind: "table", table: "PaymentReceipt" },
+      { kind: "index", name: "PaymentReceipt_paymentId_key" },
+      { kind: "index", name: "PaymentReceipt_studioId_createdAt_idx" },
+      { kind: "index", name: "PaymentReceipt_clientId_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_membership_arrangements.sql",
     probes: [
       { kind: "enum", name: "MembershipArrangementStatus" },
@@ -787,6 +796,7 @@ const flaggedGrantTables = [
   "SpecialOffer",
   "SpecialOfferRedemption",
   "SpecialOfferRecipient",
+  "PaymentReceipt",
 ]
 
 function describeProbe(probe: Probe) {
