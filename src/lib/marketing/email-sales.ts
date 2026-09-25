@@ -7,14 +7,18 @@
 // - refunds are taken off, and fully refunded purchases drop out;
 // - if two emails could claim the same purchase, the most recently opened or
 //   clicked one gets it, so a purchase is never counted twice;
-// - only purchases the customer chose to make count: automatic renewals, gifts
-//   received and credits added by staff are not sales.
+// - only purchases the customer chose to make count, decided by the same
+//   classifier as customer groups (classifyCustomerPurchase): booking offers,
+//   staff membership links that start a membership, and gift vouchers bought.
+//   Automatic renewals, online-course payments, debt-only collection links,
+//   gifts received and credits added by staff are not sales.
 //
 // The summary is pure; the loader imports the database lazily so the ts-node
 // logic test can load this file without one (same as campaign-conversions.ts).
 
 import { Prisma } from "@prisma/client"
 import { standalonePaymentRevenue } from "../reporting/standalone-payments"
+import { classifyCustomerPurchase, type CustomerPurchaseKind } from "../segment-purchases"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const CLIENT_ID_CHUNK_SIZE = 5000
@@ -148,28 +152,49 @@ export function summarizeEmailSales(input: {
   }
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
+const KIND_LABELS: Record<CustomerPurchaseKind, string> = {
   intro: "Intro offer",
   pack: "Class pack",
-  recurring: "Membership",
+  membership: "Membership",
   single: "Single class",
+  gift: "Gift voucher",
 }
 
 /** What the customer bought, in words, from the payment's own description or its plan. */
 export function describeEmailSalePurchase(payment: {
   description: string | null
-  origin?: string | null
-  plan?: { bookingType?: unknown; kind?: unknown; offerLabel?: unknown } | null
+  kind: CustomerPurchaseKind
+  plan?: { offerLabel?: unknown } | null
 }) {
-  const plan = payment.plan || {}
-  const fallback =
-    payment.origin === "GIFT"
-      ? "Gift voucher"
-      : plan.kind === "membership_arrangement"
-        ? "Membership"
-        : CATEGORY_LABELS[String(plan.bookingType || "")] || "Purchase"
-  const offerLabel = typeof plan.offerLabel === "string" ? plan.offerLabel.trim() : ""
-  return payment.description?.trim() || offerLabel || fallback
+  const offerLabel = typeof payment.plan?.offerLabel === "string" ? payment.plan.offerLabel.trim() : ""
+  return payment.description?.trim() || offerLabel || KIND_LABELS[payment.kind]
+}
+
+type EmailSalePlan = {
+  bookingType?: unknown
+  kind?: unknown
+  purchaseKind?: unknown
+  action?: unknown
+  offerLabel?: unknown
+  membershipAmountMinor?: unknown
+  totalAmountMinor?: unknown
+}
+
+const text = (value: unknown) => (typeof value === "string" ? value : null)
+
+/**
+ * The part of a payment that is the purchase. A staff link that collects old
+ * unpaid fees and restarts a membership only counts its membership part.
+ */
+export function emailSaleValue(netValue: number, plan: EmailSalePlan | null) {
+  if (plan?.kind === "membership_arrangement" && plan.action === "COLLECT_HISTORIC_AND_RESTART") {
+    const membership = Number(plan.membershipAmountMinor)
+    const total = Number(plan.totalAmountMinor)
+    if (Number.isFinite(membership) && Number.isFinite(total) && total > 0 && membership >= 0 && membership <= total) {
+      return (netValue * membership) / total
+    }
+  }
+  return netValue
 }
 
 function chunk<T>(values: readonly T[], size: number) {
@@ -293,15 +318,24 @@ export async function loadEmailSales(input: {
     for (const payment of payments) {
       const plan =
         payment.bookingSettlementPlan && typeof payment.bookingSettlementPlan === "object" && !Array.isArray(payment.bookingSettlementPlan)
-          ? (payment.bookingSettlementPlan as { bookingType?: unknown; kind?: unknown; offerLabel?: unknown })
+          ? (payment.bookingSettlementPlan as EmailSalePlan)
           : null
+      const kind = classifyCustomerPurchase({
+        status: payment.status,
+        origin: payment.origin,
+        bookingType: text(plan?.bookingType),
+        kind: text(plan?.kind),
+        purchaseKind: text(plan?.purchaseKind),
+        action: text(plan?.action),
+      })
+      if (!kind) continue
       purchases.push({
         id: payment.id,
         clientId: payment.clientId,
         at: payment.settledAt || payment.createdAt,
-        label: describeEmailSalePurchase({ description: payment.description, origin: payment.origin, plan }),
+        label: describeEmailSalePurchase({ description: payment.description, kind, plan }),
         currency: payment.currency,
-        value: standalonePaymentRevenue(
+        value: emailSaleValue(standalonePaymentRevenue(
           {
             id: payment.id,
             amount: payment.amount,
@@ -314,7 +348,7 @@ export async function loadEmailSales(input: {
             settledAt: payment.settledAt,
           },
           "net"
-        ),
+        ), plan),
       })
     }
     for (const delivery of deliveries) {

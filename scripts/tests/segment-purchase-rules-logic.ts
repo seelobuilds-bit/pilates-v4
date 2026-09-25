@@ -17,7 +17,7 @@ Module._resolveFilename = function resolveFilename(request: string, parent: unkn
   return originalResolveFilename.call(this, resolvedRequest, parent, isMain, options)
 }
 
-type PaymentRow = { clientId: string; at: Date; status: string; origin: string | null; bookingType: string | null; kind: string | null; purchaseKind: string | null }
+type PaymentRow = { clientId: string; at: Date; status: string; origin: string | null; bookingType: string | null; kind: string | null; purchaseKind: string | null; action?: string | null }
 let fixtureClients: unknown[] = []
 let fixturePayments: PaymentRow[] = []
 let fixtureMembers: Array<{ clientId: string }> = []
@@ -58,6 +58,9 @@ assert.equal(classifySegmentPurchase({ status: "FAILED", bookingType: "pack" }),
 assert.equal(classifySegmentPurchase({ status: "SUCCEEDED", origin: "GIFT", bookingType: "pack" }), null, "buying a gift for someone else is not moving on")
 assert.equal(classifySegmentPurchase({ status: "SUCCEEDED", purchaseKind: "gift_credits", bookingType: "pack" }), null)
 assert.equal(classifySegmentPurchase({ status: "SUCCEEDED", bookingType: null }), null, "renewals and imports carry no purchase plan")
+assert.equal(classifySegmentPurchase({ status: "SUCCEEDED", kind: "membership_arrangement", action: "COLLECT_HISTORIC_ONLY" }), null, "collecting old fees is not buying a membership")
+assert.equal(classifySegmentPurchase({ status: "SUCCEEDED", kind: "membership_arrangement", action: "COLLECT_HISTORIC_AND_RESTART" }), "membership")
+assert.equal(classifySegmentPurchase({ status: "SUCCEEDED", kind: "provider_vault_renewal" }), null, "online-course payments are not studio purchases")
 
 // --- the rules ---------------------------------------------------------------------------------
 const { matchesPurchaseCondition, firstIntroPurchase } = purchases
@@ -163,6 +166,12 @@ async function main() {
   // --- wiring ------------------------------------------------------------------------------------
   const segmentRoute = readSource("src/app/api/studio/segments/[segmentId]/route.ts")
   assert.match(segmentRoute, /rebaselineSegmentJoinedAutomationsForSegment\(existing\.studioId, segmentId\)/, "editing a group never sends a burst of joins-a-group emails")
+  assert.match(
+    segmentRoute,
+    /db\.segment\.update\([\s\S]*db\.automation\.updateMany\(\{\s*where: segmentJoinedWatchersWhere\(existing\.studioId, segmentId\),\s*data: \{ segmentSyncedAt: null \}[\s\S]*await db\.\$transaction\(operations\)/,
+    "the new rules and 'start afresh' for watching automations are saved in one transaction"
+  )
+  assert.match(readSource("src/lib/segments.ts"), /'action' AS "action"/, "purchase rules see the membership link's action")
   assert.match(segmentRoute, /canReachMarketingClient\("EMAIL", client\)/, "'can be emailed' only counts people who said yes")
   const form = readSource("src/components/studio/segment-form.tsx")
   assert.match(form, /fetch\("\/api\/studio\/locations"\)/, "location is picked from the studio's own list")

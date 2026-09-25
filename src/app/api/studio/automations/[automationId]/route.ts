@@ -19,7 +19,6 @@ import {
 } from "@/lib/automation-metadata"
 import {
   cancelPendingAutomationJobsForAutomation,
-  resetSegmentJoinedBaseline,
   syncAutomationJobsForAutomation,
 } from "@/lib/automation-jobs"
 
@@ -291,7 +290,7 @@ export async function PATCH(
     if (typeof body.templateId === "string" && body.templateId.trim() && !resolvedMessageTemplate) {
       return NextResponse.json({ error: "Template was not found" }, { status: 404 })
     }
-    // A live "joins a group" automation pointed at different groups starts afresh:
+    // A "joins a group" automation pointed at different groups starts afresh:
     // people already in the new groups are recorded, not emailed.
     const previousSegmentIds = (
       existingAutomation.targetSegments.length > 0
@@ -329,6 +328,9 @@ export async function PATCH(
           ...(hasMessageTemplateField ? { templateId: resolvedMessageTemplate?.id || null } : {}),
           formTemplateId: resolvedFormTemplate?.id || null,
           status: body.status,
+          // Pointed at different groups: start afresh in this same transaction, so the
+          // next pass records who is already in them instead of emailing them.
+          ...(watchesDifferentGroups ? { segmentSyncedAt: null } : {}),
         },
       }),
       db.automationSegmentTarget.deleteMany({
@@ -386,7 +388,6 @@ export async function PATCH(
     }
 
     if (automation.status === "ACTIVE") {
-      if (watchesDifferentGroups) await resetSegmentJoinedBaseline(automationId)
       await syncAutomationJobsForAutomation(automationId)
     } else {
       await cancelPendingAutomationJobsForAutomation(automationId, "Automation updated while inactive")

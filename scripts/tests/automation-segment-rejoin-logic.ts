@@ -59,15 +59,27 @@ assert.match(
   /job\.trigger === "SEGMENT_JOINED" && !\(await clientIsInAnyAutomationSegment\(job\.automation, job\.clientId\)\)/,
   "someone who left the group before the email was due is skipped"
 )
-assert.match(jobs, /export async function rebaselineSegmentJoinedAutomationsForSegment/, "editing a group re-records members without emailing")
-assert.match(
-  jobs.slice(jobs.indexOf("export async function rebaselineSegmentJoinedAutomationsForSegment")),
-  /sweepSegmentJoinedAutomation\(automation, \{ baseline: true \}\)/,
-  "the re-record after a group edit is a baseline pass (no emails)"
+const rebaseline = jobs.slice(
+  jobs.indexOf("export async function rebaselineSegmentJoinedAutomationsForSegment"),
+  jobs.indexOf("/** Names of the live \"joins a group\" automations watching a group")
 )
+assert.ok(rebaseline.length > 0, "re-baseline after a group edit exists")
+assert.match(rebaseline, /segmentSyncedAt: null/, "only automations already told to start afresh are re-baselined")
+assert.match(rebaseline, /sweepSegmentJoinedAutomation\(automation, \{ baseline: true \}\)/, "the re-record after a group edit is a baseline pass (no emails)")
+assert.doesNotMatch(rebaseline, /deleteMany/, "members are never deleted first, so a race or failure cannot email the whole group")
+assert.match(rebaseline, /for \(const automation of automations\) \{\s*try \{/, "one automation failing never skips the next")
+assert.doesNotMatch(jobs, /export async function resetSegmentJoinedBaseline/, "no separate delete-then-reset step")
+const syncedAtGuard = jobs.slice(jobs.indexOf("async function syncSegmentJoinedForClient"), jobs.indexOf("export async function syncSegmentJoinedAutomations"))
+assert.match(syncedAtGuard, /if \(!automation\.segmentSyncedAt\) continue/, "per-client joins wait while an automation is starting afresh")
+assert.match(jobs, /sweepSegmentJoinedAutomation\(automation, \{ baseline: !automation\.segmentSyncedAt \}\)/, "the worker re-baselines an automation that is starting afresh")
 
 const patchRoute = readSource("src/app/api/studio/automations/[automationId]/route.ts")
-assert.match(patchRoute, /if \(watchesDifferentGroups\) await resetSegmentJoinedBaseline\(automationId\)/, "pointing a live automation at other groups starts afresh")
+assert.match(
+  patchRoute,
+  /await db\.\$transaction\(\[\s*db\.automation\.update\(\{[\s\S]*\.\.\.\(watchesDifferentGroups \? \{ segmentSyncedAt: null \} : \{\}\)[\s\S]*db\.automationSegmentTarget\.createMany/,
+  "pointing an automation at other groups starts afresh in the same transaction as the new groups"
+)
+assert.doesNotMatch(patchRoute, /resetSegmentJoinedBaseline|automationSegmentMember\.deleteMany/, "no member rows are deleted when groups change")
 assert.match(patchRoute, /repeatOnRejoin,\n\s*\}\),/, "the choice is saved with the automation")
 const createRoute = readSource("src/app/api/studio/automations/route.ts")
 assert.match(createRoute, /repeatOnRejoin: trigger === "SEGMENT_JOINED" && repeatOnRejoin === true/, "new automations save it too, off unless chosen")

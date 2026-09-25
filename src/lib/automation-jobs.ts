@@ -1051,35 +1051,46 @@ export async function syncSegmentJoinedAutomations(options: { studioId?: string;
 }
 
 /**
- * Start a "joins a group" automation afresh: forget who was in its groups so
- * the next pass records everyone already in them without emailing anyone.
- * Used when a live automation is pointed at different groups.
+ * Which "joins a group" automations watch a group. Callers clear their
+ * segmentSyncedAt in the SAME transaction that changes the group's rules (or an
+ * automation's groups): an automation with no segmentSyncedAt is skipped by the
+ * per-client check and re-baselined (nobody emailed) by the next sweep, so a
+ * race or a failed re-baseline can never email everyone who suddenly fits.
  */
-export async function resetSegmentJoinedBaseline(automationId: string) {
-  return runNewTriggerSafely("segment-joined baseline reset", async () => {
-    await db.automationSegmentMember.deleteMany({ where: { automationId } })
-    await db.automation.updateMany({ where: { id: automationId }, data: { segmentSyncedAt: null } })
-    return 0
-  })
+export function segmentJoinedWatchersWhere(studioId: string, segmentId: string): Prisma.AutomationWhereInput {
+  return {
+    studioId,
+    trigger: "SEGMENT_JOINED",
+    OR: [{ segmentId }, { targetSegments: { some: { segmentId } } }],
+  }
 }
 
 /**
- * A group's rules were edited. Live "joins a group" automations watching it
- * re-record who is in it now, without emailing: editing a group never sends a
- * burst of emails. Only people who join after the edit get the automation.
+ * After a group edit (segmentSyncedAt already cleared in that transaction):
+ * record who is in the group now without emailing anyone. Nothing is deleted
+ * first: current members stay, people who now fit are recorded as a baseline,
+ * and people who no longer fit are removed with their queued emails cancelled.
+ * Each automation is handled on its own, so one failure never skips another,
+ * and a failure leaves segmentSyncedAt empty for the worker to re-baseline.
  */
 export async function rebaselineSegmentJoinedAutomationsForSegment(studioId: string, segmentId: string) {
-  return runNewTriggerSafely("segment-joined re-baseline after group edit", async () => {
-    const automations = await loadSegmentJoinedAutomations({
-      studioId,
-      OR: [{ segmentId }, { targetSegments: { some: { segmentId } } }],
-    })
-    for (const automation of automations) {
-      await db.automationSegmentMember.deleteMany({ where: { automationId: automation.id } })
+  let automations: SegmentJoinedAutomation[] = []
+  try {
+    automations = await loadSegmentJoinedAutomations({ ...segmentJoinedWatchersWhere(studioId, segmentId), segmentSyncedAt: null })
+  } catch (error) {
+    console.error("[automation] could not load automations to re-baseline after a group edit", error)
+    return 0
+  }
+  let rebaselined = 0
+  for (const automation of automations) {
+    try {
       await sweepSegmentJoinedAutomation(automation, { baseline: true })
+      rebaselined += 1
+    } catch (error) {
+      console.error(`[automation] re-baseline after group edit failed for ${automation.id}; the worker will retry`, error)
     }
-    return automations.length
-  })
+  }
+  return rebaselined
 }
 
 /** Names of the live "joins a group" automations watching a group, for the group's edit screen. */

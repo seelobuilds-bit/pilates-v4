@@ -4,9 +4,11 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { describeSegmentCondition, evaluateStoredSegment, serializeSegmentRules } from "@/lib/segments"
 import { canReachMarketingClient } from "@/lib/marketing/reachability"
+import type { Prisma, Segment } from "@prisma/client"
 import {
   listSegmentJoinedAutomationsForSegment,
   rebaselineSegmentJoinedAutomationsForSegment,
+  segmentJoinedWatchersWhere,
 } from "@/lib/automation-jobs"
 
 async function resolveSegment(studioId: string, segmentId: string) {
@@ -94,20 +96,34 @@ export async function PATCH(
     const serializedRules = serializeSegmentRules(body?.rules ?? existing.rules)
     const evaluated = await evaluateStoredSegment({ studioId: existing.studioId, rules: serializedRules })
 
-    const updated = await db.segment.update({
-      where: { id: segmentId },
-      data: {
-        name,
-        description,
-        rules: serializedRules,
-        clientCount: evaluated.clients.length,
-        lastCalculated: new Date(),
-      },
-    })
+    // Editing a group never emails everyone who suddenly fits it. In the same
+    // transaction as the new rules, the "joins a group" automations watching it
+    // forget their last check; until they re-record who is in the group (below,
+    // or on the worker's next pass) nobody is emailed for being in it.
+    const rulesChanged = serializedRules !== existing.rules
+    const operations: Prisma.PrismaPromise<unknown>[] = [
+      db.segment.update({
+        where: { id: segmentId },
+        data: {
+          name,
+          description,
+          rules: serializedRules,
+          clientCount: evaluated.clients.length,
+          lastCalculated: new Date(),
+        },
+      }),
+    ]
+    if (rulesChanged) {
+      operations.push(
+        db.automation.updateMany({
+          where: segmentJoinedWatchersWhere(existing.studioId, segmentId),
+          data: { segmentSyncedAt: null },
+        })
+      )
+    }
+    const [updated] = (await db.$transaction(operations)) as [Segment, ...unknown[]]
 
-    // Editing a group never emails everyone who suddenly fits it: live "joins a
-    // group" automations re-record who is in it now, and only later joiners get them.
-    if (serializedRules !== existing.rules) {
+    if (rulesChanged) {
       await rebaselineSegmentJoinedAutomationsForSegment(existing.studioId, segmentId)
     }
 

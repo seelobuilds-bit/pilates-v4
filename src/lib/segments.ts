@@ -530,6 +530,7 @@ type SegmentPaymentRow = {
   bookingType: string | null
   kind: string | null
   purchaseKind: string | null
+  action: string | null
 }
 
 /**
@@ -547,7 +548,8 @@ async function loadSegmentPurchaseHistories(studioId: string, clientIds?: string
              "origin"::text AS "origin",
              "bookingSettlementPlan"->>'bookingType' AS "bookingType",
              "bookingSettlementPlan"->>'kind' AS "kind",
-             "bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind"
+             "bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
+             "bookingSettlementPlan"->>'action' AS "action"
       FROM "Payment"
       WHERE "studioId" = ${studioId}
         AND "status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')

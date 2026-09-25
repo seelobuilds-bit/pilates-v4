@@ -4,12 +4,14 @@ import path from "node:path"
 import {
   attributeEmailSales,
   describeEmailSalePurchase,
+  emailSaleValue,
   emailSalesKey,
   summarizeEmailSales,
   type EmailEngagement,
   type EmailSalePurchase,
 } from "../../src/lib/marketing/email-sales"
 import { getStudioFeatureDefinition } from "../../src/lib/studio-features/registry"
+import { classifyCustomerPurchase } from "../../src/lib/segment-purchases"
 
 const readSource = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8")
 const DAY = 24 * 60 * 60 * 1000
@@ -93,11 +95,26 @@ const bought = (id: string, clientId: string, days: number, value: number, curre
 }
 
 // --- what they bought, in words -----------------------------------------------------------------
-assert.equal(describeEmailSalePurchase({ description: "Reformer - Intro Offer", plan: { bookingType: "intro" } }), "Reformer - Intro Offer")
-assert.equal(describeEmailSalePurchase({ description: null, plan: { bookingType: "intro" } }), "Intro offer")
-assert.equal(describeEmailSalePurchase({ description: " ", plan: { kind: "membership_arrangement" } }), "Membership")
-assert.equal(describeEmailSalePurchase({ description: null, origin: "GIFT" }), "Gift voucher")
-assert.equal(describeEmailSalePurchase({ description: null, plan: { offerLabel: "10 class pack" } }), "10 class pack")
+assert.equal(describeEmailSalePurchase({ description: "Reformer - Intro Offer", kind: "intro" }), "Reformer - Intro Offer")
+assert.equal(describeEmailSalePurchase({ description: null, kind: "intro" }), "Intro offer")
+assert.equal(describeEmailSalePurchase({ description: " ", kind: "membership" }), "Membership")
+assert.equal(describeEmailSalePurchase({ description: null, kind: "gift" }), "Gift voucher")
+assert.equal(describeEmailSalePurchase({ description: null, kind: "pack", plan: { offerLabel: "10 class pack" } }), "10 class pack")
+
+// --- only real purchases count: the same classifier as customer groups ---------------------------
+assert.equal(classifyCustomerPurchase({ status: "SUCCEEDED", bookingType: "pack" }), "pack")
+assert.equal(classifyCustomerPurchase({ status: "SUCCEEDED", bookingType: "recurring" }), "membership")
+assert.equal(classifyCustomerPurchase({ status: "SUCCEEDED", origin: "GIFT" }), "gift", "gift vouchers bought count as sales")
+assert.equal(classifyCustomerPurchase({ status: "SUCCEEDED", kind: "membership_arrangement", action: "RESTART_MEMBERSHIP" }), "membership")
+assert.equal(classifyCustomerPurchase({ status: "SUCCEEDED", kind: "membership_arrangement", action: "COLLECT_HISTORIC_AND_RESTART" }), "membership")
+assert.equal(classifyCustomerPurchase({ status: "SUCCEEDED", kind: "membership_arrangement", action: "COLLECT_HISTORIC_ONLY" }), null, "collecting old unpaid fees is not a sale")
+assert.equal(classifyCustomerPurchase({ status: "SUCCEEDED", kind: "provider_vault_renewal" }), null, "online-course renewals are not sales")
+assert.equal(classifyCustomerPurchase({ status: "SUCCEEDED", kind: "credit_purchase", purchaseKind: "credits_only", bookingType: "pack" }), "pack", "buying credits without booking is a sale")
+assert.equal(classifyCustomerPurchase({ status: "SUCCEEDED" }), null, "no purchase plan (renewals, imports, staff charges) is not a sale")
+assert.equal(classifyCustomerPurchase({ status: "REFUNDED", bookingType: "pack" }), null)
+assert.equal(emailSaleValue(100, { kind: "membership_arrangement", action: "COLLECT_HISTORIC_AND_RESTART", membershipAmountMinor: 6000, totalAmountMinor: 10000 }), 60, "only the membership part of a fees-and-restart link counts")
+assert.equal(emailSaleValue(100, { kind: "membership_arrangement", action: "RESTART_MEMBERSHIP" }), 100)
+assert.equal(emailSaleValue(45, null), 45)
 
 // --- the per-studio window switch is live and defaults to 7 days --------------------------------
 const feature = getStudioFeatureDefinition("marketing.salesAttributionDays")
@@ -110,6 +127,7 @@ const loader = readSource("src/lib/marketing/email-sales.ts")
 assert.match(loader, /status: \{ in: \["SUCCEEDED", "PARTIALLY_REFUNDED"\] \}/, "only paid purchases are loaded")
 assert.match(loader, /bookingSettlementPlan: \{ not: Prisma\.DbNull \}/, "automatic renewals (no purchase plan) are left out")
 assert.match(loader, /standalonePaymentRevenue\([\s\S]*"net"\s*\)/, "values are after refunds, using the reports' own rule")
+assert.match(loader, /const kind = classifyCustomerPurchase\(\{[\s\S]*if \(!kind\) continue/, "sales and groups share one classifier; non-purchases are skipped")
 assert.match(loader, /const \{ db \} = await import\("@\/lib\/db"\)/, "the database is loaded lazily so this test runs without one")
 for (const [file, kind] of [
   ["src/app/api/studio/campaigns/[campaignId]/sales/route.ts", "campaign"],

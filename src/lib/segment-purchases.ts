@@ -1,10 +1,12 @@
 // What customers bought, for customer-group rules ("bought the intro offer but
-// nothing since"). Pure: the segment evaluator loads the rows, this decides.
+// nothing since") and "Sales after this email". Pure: callers load the rows.
 //
-// Only a customer's own paid purchases count. Gifts they bought for someone
-// else, gifts they received, credits added by staff, automatic renewals and
-// fully refunded payments are not purchases here. An intro that has since
-// expired still counts as bought.
+// Only a customer's own paid purchases of booking offers count. Gifts they bought
+// for someone else (groups only), gifts they received, credits added by staff,
+// automatic renewals, online-course payments, debt-only collection links and
+// fully refunded payments are not purchases here. Packs or memberships sold at
+// the desk without an online purchase plan, or imported from an older system,
+// are not seen either. An intro that has since expired still counts as bought.
 
 export type SegmentPurchaseCategory = "intro" | "pack" | "membership" | "single"
 
@@ -36,17 +38,26 @@ export const SEGMENT_PURCHASE_KIND_OPTIONS = [
 const COUNTED_PAYMENT_STATUSES = new Set(["SUCCEEDED", "PARTIALLY_REFUNDED"])
 const DAY_IN_MS = 24 * 60 * 60 * 1000
 
-/** One Payment row, reduced to what decides whether and what it bought. */
-export function classifySegmentPurchase(row: {
+export type CustomerPurchaseKind = SegmentPurchaseCategory | "gift"
+
+/**
+ * One Payment row, reduced to what the customer chose to buy. Shared by customer
+ * groups and "Sales after this email", so both count the same things. Only
+ * booking offers (single, intro, pack, membership), staff membership links that
+ * start a membership, and gift vouchers count; renewals (no purchase plan),
+ * online-course (Vault) payments and debt-only collection links do not.
+ */
+export function classifyCustomerPurchase(row: {
   status: string
   origin?: string | null
   bookingType?: string | null
   kind?: string | null
   purchaseKind?: string | null
-}): SegmentPurchaseCategory | null {
+  action?: string | null
+}): CustomerPurchaseKind | null {
   if (!COUNTED_PAYMENT_STATUSES.has(row.status)) return null
-  if (row.origin === "GIFT" || row.purchaseKind === "gift_credits") return null
-  if (row.kind === "membership_arrangement") return "membership"
+  if (row.origin === "GIFT" || row.purchaseKind === "gift_credits") return "gift"
+  if (row.kind === "membership_arrangement") return row.action === "COLLECT_HISTORIC_ONLY" ? null : "membership"
   switch (row.bookingType) {
     case "intro":
       return "intro"
@@ -57,9 +68,14 @@ export function classifySegmentPurchase(row: {
     case "single":
       return "single"
     default:
-      // Renewals carry no purchase plan, and nor do imported histories or staff charges.
       return null
   }
+}
+
+/** For groups: a gift bought for someone else is not the buyer moving on. */
+export function classifySegmentPurchase(row: Parameters<typeof classifyCustomerPurchase>[0]): SegmentPurchaseCategory | null {
+  const kind = classifyCustomerPurchase(row)
+  return kind === "gift" ? null : kind
 }
 
 function categoriesFor(kind: string): ReadonlySet<SegmentPurchaseCategory> {

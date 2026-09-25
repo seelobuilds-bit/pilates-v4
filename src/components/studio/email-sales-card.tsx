@@ -132,7 +132,7 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
         )}
 
         <p className="text-xs leading-5 text-gray-500">
-          {explanation} Automatic membership renewals, gifts received and credits added by staff are not counted as sales.
+          {explanation} Automatic membership renewals, online-course payments, payments that only settle old unpaid fees, gifts received and credits added by staff are not counted as sales.
         </p>
       </CardContent>
     </Card>
