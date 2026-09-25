@@ -32,6 +32,7 @@ import {
   type CampaignExclusionOption,
 } from "@/components/studio/campaign-exclusion-picker"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
+import { EmailSalesCard } from "@/components/studio/email-sales-card"
 import {
   buildMarketingEmailHtml,
   parseMarketingEmailBuilderDocument,
@@ -846,6 +847,12 @@ export default function CampaignDetailPage({
       {campaign.channel === "EMAIL" && campaign.linkClicks && campaign.linkClicks.length > 0 ? (
         <div className="mb-8">
           <EmailLinkClicksCard rows={campaign.linkClicks} />
+        </div>
+      ) : null}
+
+      {campaign.channel === "EMAIL" && campaign.sentCount > 0 ? (
+        <div className="mb-8">
+          <EmailSalesCard kind="campaign" id={campaign.id} />
         </div>
       ) : null}
 

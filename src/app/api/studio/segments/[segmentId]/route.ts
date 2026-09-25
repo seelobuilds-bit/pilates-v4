@@ -3,6 +3,13 @@ import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { describeSegmentCondition, evaluateStoredSegment, serializeSegmentRules } from "@/lib/segments"
+import { canReachMarketingClient } from "@/lib/marketing/reachability"
+import type { Prisma, Segment } from "@prisma/client"
+import {
+  listSegmentJoinedAutomationsForSegment,
+  rebaselineSegmentJoinedAutomationsForSegment,
+  segmentJoinedWatchersWhere,
+} from "@/lib/automation-jobs"
 
 async function resolveSegment(studioId: string, segmentId: string) {
   return db.segment.findFirst({
@@ -29,9 +36,13 @@ export async function GET(
       return NextResponse.json({ error: "Segment not found" }, { status: 404 })
     }
 
-    const evaluated = await evaluateStoredSegment(segment)
-    const emailReachable = evaluated.clients.filter((client) => Boolean(client.email)).length
-    const smsReachable = evaluated.clients.filter((client) => Boolean(client.phone)).length
+    const [evaluated, watchingAutomations] = await Promise.all([
+      evaluateStoredSegment(segment),
+      listSegmentJoinedAutomationsForSegment(session.user.studioId, segment.id),
+    ])
+    // Who a campaign would actually reach: said yes to marketing, active, with an address.
+    const emailReachable = evaluated.clients.filter((client) => canReachMarketingClient("EMAIL", client)).length
+    const smsReachable = evaluated.clients.filter((client) => canReachMarketingClient("SMS", client)).length
     const totalBookings = evaluated.clients.reduce((sum, client) => sum + client.totalBookings, 0)
 
     return NextResponse.json({
@@ -44,6 +55,7 @@ export async function GET(
         lastCalculated: new Date().toISOString(),
         conditions: evaluated.rules.conditions.map(describeSegmentCondition),
         rawRules: evaluated.rules,
+        watchingAutomations,
       },
       stats: {
         totalClients: evaluated.clients.length,
@@ -84,16 +96,36 @@ export async function PATCH(
     const serializedRules = serializeSegmentRules(body?.rules ?? existing.rules)
     const evaluated = await evaluateStoredSegment({ studioId: existing.studioId, rules: serializedRules })
 
-    const updated = await db.segment.update({
-      where: { id: segmentId },
-      data: {
-        name,
-        description,
-        rules: serializedRules,
-        clientCount: evaluated.clients.length,
-        lastCalculated: new Date(),
-      },
-    })
+    // Editing a group never emails everyone who suddenly fits it. In the same
+    // transaction as the new rules, the "joins a group" automations watching it
+    // forget their last check; until they re-record who is in the group (below,
+    // or on the worker's next pass) nobody is emailed for being in it.
+    const rulesChanged = serializedRules !== existing.rules
+    const operations: Prisma.PrismaPromise<unknown>[] = [
+      db.segment.update({
+        where: { id: segmentId },
+        data: {
+          name,
+          description,
+          rules: serializedRules,
+          clientCount: evaluated.clients.length,
+          lastCalculated: new Date(),
+        },
+      }),
+    ]
+    if (rulesChanged) {
+      operations.push(
+        db.automation.updateMany({
+          where: segmentJoinedWatchersWhere(existing.studioId, segmentId),
+          data: { segmentSyncedAt: null },
+        })
+      )
+    }
+    const [updated] = (await db.$transaction(operations)) as [Segment, ...unknown[]]
+
+    if (rulesChanged) {
+      await rebaselineSegmentJoinedAutomationsForSegment(existing.studioId, segmentId)
+    }
 
     return NextResponse.json({
       segment: {

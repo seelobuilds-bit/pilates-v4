@@ -282,3 +282,15 @@ export function pickDueAutomationJobIds(params: { urgent: string[]; backlog: str
   const backlog = params.backlog.slice(0, limit - urgent.length)
   return [...urgent, ...backlog]
 }
+
+/**
+ * "Joins a group" without "send again if they rejoin": keep only the joiners who
+ * have never been sent (or queued for) this automation before.
+ */
+export function pickFirstTimeSegmentJoiners<T extends { clientId: string }>(
+  joined: readonly T[],
+  alreadyContactedClientIds: readonly string[]
+): T[] {
+  const contacted = new Set(alreadyContactedClientIds)
+  return joined.filter((entry) => !contacted.has(entry.clientId))
+}
