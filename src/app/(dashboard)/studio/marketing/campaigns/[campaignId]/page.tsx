@@ -33,6 +33,7 @@ import {
 } from "@/components/studio/campaign-exclusion-picker"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import { EmailSalesCard } from "@/components/studio/email-sales-card"
+import { useSpecialOfferLinks } from "@/components/studio/use-special-offer-links"
 import {
   buildMarketingEmailHtml,
   parseMarketingEmailBuilderDocument,
@@ -209,6 +210,7 @@ export default function CampaignDetailPage({
 }: {
   params: Promise<{ campaignId: string }>
 }) {
+  const offerLinks = useSpecialOfferLinks()
   const { campaignId } = use(params)
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null)
   const [locations, setLocations] = useState<LocationOption[]>([])
@@ -887,6 +889,7 @@ export default function CampaignDetailPage({
                   <MarketingMessageComposer
                     channel="EMAIL"
                     availableVariables={campaignComposerVariables}
+                    offerLinks={offerLinks}
                     availableUrlVariables={campaignComposerUrlVariables}
                     availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     subject={form.subject}
@@ -933,6 +936,7 @@ export default function CampaignDetailPage({
                 <MarketingMessageComposer
                   channel="SMS"
                   availableVariables={campaignComposerVariables}
+                  offerLinks={offerLinks}
                   body={form.body}
                   onBodyChange={(value) => setForm((current) => current ? { ...current, body: value } : current)}
                 />

@@ -16,3 +16,27 @@ export function normalizeGiftClaimReturnTo(value: unknown, subdomain: string) {
     return null
   }
 }
+
+// Special offer links (/{subdomain}/offer/{token}) also send members through "Forgot password"
+// and back, so customers who never set a password can still use an offer.
+export function buildSpecialOfferReturnTo(subdomain: string, linkToken: string) {
+  return `/${encodeURIComponent(subdomain)}/offer/${encodeURIComponent(linkToken)}`
+}
+
+export function normalizeSpecialOfferReturnTo(value: unknown, subdomain: string) {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return null
+  try {
+    const url = new URL(value, "https://offer-return.local")
+    if (url.origin !== "https://offer-return.local") return null
+    const match = url.pathname.match(/^\/([^/]+)\/offer\/([A-Za-z0-9_-]{16,64})$/)
+    if (!match || match[1] !== encodeURIComponent(subdomain)) return null
+    return buildSpecialOfferReturnTo(subdomain, match[2])
+  } catch {
+    return null
+  }
+}
+
+/** Where a member may be sent after setting a password: a gift claim or a special offer, never anywhere else. */
+export function normalizeClientAuthReturnTo(value: unknown, subdomain: string) {
+  return normalizeGiftClaimReturnTo(value, subdomain) ?? normalizeSpecialOfferReturnTo(value, subdomain)
+}

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { recordSpecialOfferRecipientsForCampaign } from "@/lib/special-offers"
 import { generateMessageReplyAddress, getStudioFromAddress } from "@/lib/email"
 import { extractCampaignTemplateVariableKeys } from "@/lib/marketing/campaign-template"
 import { buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
@@ -521,6 +522,14 @@ export async function queueCampaignDeliveries({
         data: deliveryRows,
         skipDuplicates: true,
       })
+      // Everyone this campaign goes to may use the "sent to" special offers linked in it. Recorded
+      // in the same transaction, so no email is queued without its recipient being recorded.
+      await recordSpecialOfferRecipientsForCampaign({
+        studioId: campaign.studioId,
+        campaignId: campaign.id,
+        contents: [campaign.body, campaign.htmlBody],
+        clientIds: recipients.map(({ client }) => client.id),
+      }, tx)
 
       return tx.campaignDelivery.count({ where: { campaignId: campaign.id } })
     })

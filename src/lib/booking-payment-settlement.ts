@@ -42,6 +42,7 @@ import {
   normalizeGuestName,
 } from "./booking-extra-place"
 import { CREDIT_CHOICE_UNAVAILABLE_MESSAGE, preferChosenGrantFirst } from "./booking-credit-choice"
+import { redeemSpecialOfferForPayment, specialOfferUseStillAvailable } from "./special-offers"
 
 const COMMITTED_REFUND_STATUSES = [
   "REQUESTING",
@@ -1779,6 +1780,10 @@ export async function finalizeBookingPaymentSettlement(input: {
         })
         if (previousBooking) return reserveRollback("INTRO_INELIGIBLE")
       }
+      // A special offer paid after its hold ran out still needs room under the offer's limits.
+      if (!(await specialOfferUseStillAvailable(tx, payment.id))) {
+        return reserveRollback("OFFER_LIMIT_REACHED")
+      }
 
       for (const classSessionId of classSessionIds) {
         const quantity = currentPlan.seats.filter(
@@ -1927,6 +1932,7 @@ export async function finalizeBookingPaymentSettlement(input: {
       }
 
       await redeemPromotionForPayment(tx, payment.id)
+      await redeemSpecialOfferForPayment(tx, payment.id)
 
       return {
         kind: "BOOKED",

@@ -173,7 +173,7 @@ interface SegmentSummary {
 }
 
 // Default automation templates (for new studio)
-const MARKETING_TABS = ["automations", "campaigns", "segments", "templates", "social", "promotions"]
+const MARKETING_TABS = ["automations", "campaigns", "segments", "templates", "social", "promotions", "offers"]
 
 const defaultAutomationTemplates = [
   {
@@ -589,6 +589,10 @@ export default function MarketingPage() {
           <TabsTrigger value="promotions" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
             <Tag className="mr-2 h-4 w-4" />
             Promotions
+          </TabsTrigger>
+          <TabsTrigger value="offers" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+            <Gift className="mr-2 h-4 w-4" />
+            Offers
           </TabsTrigger>
         </TabsList>
 
@@ -1076,6 +1080,17 @@ export default function MarketingPage() {
                 <p className="mt-1 text-sm text-gray-500">Create limited codes, share prefilled booking links, and attach offers to campaigns.</p>
               </div>
               <Link href="/studio/marketing/promotions"><Button><Tag className="mr-2 h-4 w-4" />Manage promotions</Button></Link>
+            </CardContent>
+          </Card>
+        </TabsContent>
+        <TabsContent value="offers">
+          <Card className="border-0 shadow-sm">
+            <CardContent className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="font-semibold text-gray-900">Special offers</h3>
+                <p className="mt-1 text-sm text-gray-500">Create an offer with its own link. People who open it see only that offer, pick a location and class, and pay.</p>
+              </div>
+              <Link href="/studio/marketing/offers"><Button><Gift className="mr-2 h-4 w-4" />Manage offers</Button></Link>
             </CardContent>
           </Card>
         </TabsContent>

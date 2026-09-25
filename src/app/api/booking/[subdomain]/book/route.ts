@@ -55,6 +55,8 @@ import { loadBookingPaidWith } from "@/lib/booking-paid-with"
 
 // Sprint rules (extra place, chosen credits) that stop a booking with a message for the customer.
 class BookingRuleError extends Error {}
+import { normalizePromotionCode, promotionErrorResponse, redeemFreeClassPromotion } from "@/lib/promotions"
+import { normalizeFreeClassVoucherAttemptId, reserveFreeClassVoucherForBooking } from "@/lib/free-class-voucher"
 
 function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
@@ -175,6 +177,25 @@ export async function POST(
     const waiverBlock = await waiverBlockForBooking({ studioId: studio.id, clientId: decoded.clientId })
     if (waiverBlock) {
       return NextResponse.json(waiverBlock, { status: 409 })
+    }
+    // A discount code worth the whole class price books the class with no payment.
+    const freeClassPromotionCode = normalizePromotionCode(body?.promotionCode)
+    const freeClassPromotionAttemptId = normalizeFreeClassVoucherAttemptId(body?.promotionAttemptId)
+    if (freeClassPromotionCode && (!freeClassPromotionAttemptId || shouldUseCredit)) {
+      return NextResponse.json(
+        { error: "Apply the discount code again before booking." },
+        { status: 400 }
+      )
+    }
+    // One free-class code use is exactly one place in one class.
+    if (
+      freeClassPromotionCode &&
+      (classSessionQuantities.length !== 1 || classSessionQuantities[0].quantity !== 1)
+    ) {
+      return NextResponse.json(
+        { error: "A free-class code books one place in one class. Please book one class at a time with it.", code: "ONE_PLACE_ONLY" },
+        { status: 400 }
+      )
     }
     if (
       body.futureMembershipPlanId !== undefined &&
@@ -430,11 +451,29 @@ export async function POST(
         amount = 0
       }
 
+      const freeClassVoucher =
+        freeClassPromotionCode && freeClassPromotionAttemptId && resolvedBookingType === "single" && !shouldFundWithCredit
+          ? await reserveFreeClassVoucherForBooking(tx, {
+              studio,
+              clientId: decoded.clientId,
+              code: freeClassPromotionCode,
+              attemptId: freeClassPromotionAttemptId,
+              location: classSession.location,
+              classTypeId: classSession.classType.id,
+              seats: orderedClassSessions.map((session, index) => ({
+                classSessionId: session.id,
+                priceMajor: selectedSingleBookingPrices[index] ?? 0,
+                quantity: quantityForSession(session.id),
+              })),
+            })
+          : null
+      const coveredByPromotionCode = Boolean(freeClassVoucher)
+
       // `amount` prices the first class only, so every selected class is checked:
       // a free class listed first must not let a paid class through unpaid.
       const anySelectedClassNeedsPayment =
-        !shouldFundWithCredit && selectedSingleBookingPrices.some((price) => price > 0)
-      if (amount > 0 || anySelectedClassNeedsPayment) {
+        !shouldFundWithCredit && !coveredByPromotionCode && selectedSingleBookingPrices.some((price) => price > 0)
+      if ((amount > 0 && !coveredByPromotionCode) || anySelectedClassNeedsPayment) {
         throw new Error("Payment required")
       }
 
@@ -615,6 +654,13 @@ export async function POST(
         })
       }
 
+      if (freeClassVoucher) {
+        await redeemFreeClassPromotion(tx, {
+          redemptionId: freeClassVoucher.redemptionId,
+          bookingIds: bookings.map((booking) => booking.id),
+        })
+      }
+
       return {
         booking: bookings[0],
         bookingIds: bookings.map((booking) => booking.id),
@@ -704,6 +750,14 @@ export async function POST(
     })
   } catch (error) {
     console.error("Booking error:", error)
+
+    const promotionError = promotionErrorResponse(error)
+    if (promotionError) {
+      return NextResponse.json(
+        { error: promotionError.error, code: promotionError.code },
+        { status: promotionError.status }
+      )
+    }
 
     const message = error instanceof Error ? error.message : "Failed to create booking"
     if (message === "Payment required") {

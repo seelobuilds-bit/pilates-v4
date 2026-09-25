@@ -75,6 +75,15 @@ import {
   isProviderCustomerSavedMethodConsentRequest,
 } from "@/lib/payments/provider-customer-saved-method-consent"
 import { prepareProviderCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method"
+import {
+  applySpecialOfferCheckoutToFlow,
+  attachSpecialOfferRedemptionToPayment,
+  prepareSpecialOfferBookingCheckout,
+  readSpecialOfferCheckoutToken,
+  releaseSpecialOfferReservation,
+  reserveSpecialOfferForBookingCheckout,
+  specialOfferErrorResponse,
+} from "@/lib/special-offers"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -146,6 +155,7 @@ export async function POST(
   { params }: { params: Promise<{ subdomain: string }> }
 ) {
   let promotionRedemptionId: string | null = null
+  let specialOfferRedemptionId: string | null = null
   try {
     const { subdomain } = await params
     const body = await request.json()
@@ -164,6 +174,8 @@ export async function POST(
     } = body
     const promotionCode = normalizePromotionCode(body?.promotionCode)
     const promotionAttemptId = normalizePromotionAttemptId(body?.promotionAttemptId)
+    // Special offer links (/{subdomain}/offer/{token}) sell only the studio's offer.
+    const specialOfferToken = readSpecialOfferCheckoutToken(body)
     const paymentAttemptId = normalizePaymentAttemptId(body?.paymentAttemptId)
     const customerSavedMethodConsentRequested =
       body?.customerSavedMethodConsent !== undefined &&
@@ -481,12 +493,24 @@ export async function POST(
       }
     }
 
-    const bookingFlow = resolveClassBookingFlowForLocation({
+    const specialOfferCheckout = specialOfferToken
+      ? await prepareSpecialOfferBookingCheckout({
+          token: specialOfferToken,
+          studio,
+          signedInClientId: decoded?.clientId,
+          classSession,
+          currency: requestedCurrency,
+          totalBookedSeats,
+          hasWaitlistClaim: Boolean(waitlistClaimId),
+          hasPromotionCode: Boolean(promotionCode),
+        })
+      : null
+    const bookingFlow = applySpecialOfferCheckoutToFlow(resolveClassBookingFlowForLocation({
       studioConfig: studio.appConfig?.bookingFlowConfig,
       classOverride: classSession.classType.bookingFlowConfig,
       locationId: classSession.location.id,
       locationName: classSession.location.name,
-    })
+    }), specialOfferCheckout)
     const bookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
     if (!isBookingTypeAllowed(bookingFlow, bookingType)) {
       return NextResponse.json({ error: "This class does not allow that booking option" }, { status: 400 })
@@ -1199,6 +1223,18 @@ export async function POST(
       )
     }
     const promotion = await reservePromotion(subtotalMinor)
+    const specialOfferReservation = specialOfferCheckout
+      ? await reserveSpecialOfferForBookingCheckout(specialOfferCheckout, {
+          studioId: studio.id,
+          clientId: client.id,
+          paymentAttemptId,
+          amountMinor: subtotalMinor,
+          currency,
+          locationId: classSession.location.id,
+          classSessionIds,
+        })
+      : null
+    specialOfferRedemptionId = specialOfferReservation?.redemptionId ?? null
     const amountMinor = promotion?.finalAmountMinor ?? subtotalMinor
     const baseTotalAmountMinor = toMinorCurrencyAmount(baseTotalAmount, currency)
     const cashAllocationDiscountMinor = promotion
@@ -1522,6 +1558,14 @@ export async function POST(
             customerSavedMethods?.providerCustomerRefId,
         },
       })
+      if (specialOfferRedemptionId) {
+        await attachSpecialOfferRedemptionToPayment(db, {
+          redemptionId: specialOfferRedemptionId,
+          paymentId: checkoutResult.paymentId,
+          studioId: studio.id,
+          clientId: client.id,
+        })
+      }
       return NextResponse.json({
         checkout: checkoutResult.checkout,
         paymentId: checkoutResult.paymentId,
@@ -1624,6 +1668,14 @@ export async function POST(
         })
         if (attached.count !== 1) throw new Error("Discount reservation could not be attached to payment")
       }
+      if (specialOfferRedemptionId) {
+        await attachSpecialOfferRedemptionToPayment(tx, {
+          redemptionId: specialOfferRedemptionId,
+          paymentId: createdPayment.id,
+          studioId: studio.id,
+          clientId: client.id,
+        })
+      }
       return createdPayment
     })
 
@@ -1646,7 +1698,17 @@ export async function POST(
     await releasePromotionReservation(promotionRedemptionId).catch((releaseError) => {
       console.error("Failed to release discount reservation:", releaseError)
     })
+    await releaseSpecialOfferReservation(specialOfferRedemptionId).catch((releaseError) => {
+      console.error("Failed to release special offer reservation:", releaseError)
+    })
     console.error("Error creating payment intent:", error)
+    const specialOfferError = specialOfferErrorResponse(error)
+    if (specialOfferError) {
+      return NextResponse.json(
+        { error: specialOfferError.error, code: specialOfferError.code },
+        { status: specialOfferError.status }
+      )
+    }
     const promotionError = promotionErrorResponse(error)
     if (promotionError) {
       return NextResponse.json(

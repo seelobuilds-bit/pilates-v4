@@ -37,6 +37,7 @@ type Promotion = {
   maxRedemptions: number | null
   maxRedemptionsPerClient: number
   newClientsOnly: boolean
+  releaseOnFreeCancel: boolean
   appliesTo: string[]
   locationIds: string[]
   classTypeIds: string[]
@@ -64,6 +65,7 @@ const initialForm = {
   maxRedemptions: "",
   maxRedemptionsPerClient: "1",
   newClientsOnly: false,
+  releaseOnFreeCancel: true,
   appliesTo: ["SINGLE", "INTRO", "PACK", "MEMBERSHIP"],
   locationIds: [] as string[],
   classTypeIds: [] as string[],
@@ -99,6 +101,7 @@ function toPromotionForm(promotion: Promotion, studioCurrency: string): Promotio
     maxRedemptions: promotion.maxRedemptions === null ? "" : String(promotion.maxRedemptions),
     maxRedemptionsPerClient: String(promotion.maxRedemptionsPerClient),
     newClientsOnly: promotion.newClientsOnly,
+    releaseOnFreeCancel: promotion.releaseOnFreeCancel !== false,
     appliesTo: [...promotion.appliesTo],
     locationIds: [...promotion.locationIds],
     classTypeIds: [...promotion.classTypeIds],
@@ -249,6 +252,16 @@ function PromotionFields({
           <span className="block text-xs text-gray-500">Requires no previous non-cancelled booking.</span>
         </span>
         <Switch checked={form.newClientsOnly} onCheckedChange={(newClientsOnly) => setForm({ ...form, newClientsOnly })} />
+      </label>
+
+      <label className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 p-4">
+        <span>
+          <span className="block text-sm font-medium">Give the use back if a free booking is cancelled in time</span>
+          <span className="block text-xs text-gray-500">
+            A fixed amount off that covers a drop-in class&apos;s whole price books it for free. If the customer cancels in time, they can use the code again. Late cancels and no-shows keep the use; the studio removing them or cancelling the class always gives it back.
+          </span>
+        </span>
+        <Switch checked={form.releaseOnFreeCancel} onCheckedChange={(releaseOnFreeCancel) => setForm({ ...form, releaseOnFreeCancel })} />
       </label>
     </>
   )

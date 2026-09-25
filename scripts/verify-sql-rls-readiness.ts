@@ -699,6 +699,27 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_special_offers_and_free_voucher_option.sql",
+    probes: [
+      { kind: "enum", name: "SpecialOfferAudience" },
+      { kind: "column", table: "Promotion", column: "releaseOnFreeCancel" },
+      { kind: "table", table: "SpecialOffer" },
+      { kind: "table", table: "SpecialOfferRedemption" },
+      { kind: "table", table: "SpecialOfferRecipient" },
+      { kind: "index", name: "SpecialOffer_linkToken_key" },
+      { kind: "index", name: "SpecialOfferRedemption_reservationKey_key" },
+      { kind: "index", name: "SpecialOfferRedemption_paymentId_key" },
+      { kind: "index", name: "SpecialOfferRecipient_offerId_clientId_key" },
+      { kind: "constraint", name: "SpecialOffer_studioId_fkey" },
+      { kind: "constraint", name: "SpecialOfferRedemption_offerId_fkey" },
+      { kind: "constraint", name: "SpecialOfferRedemption_paymentId_fkey" },
+      { kind: "constraint", name: "SpecialOfferRedemption_clientId_fkey" },
+      { kind: "constraint", name: "SpecialOfferRedemption_studioId_fkey" },
+      { kind: "constraint", name: "SpecialOfferRecipient_offerId_fkey" },
+      { kind: "constraint", name: "SpecialOfferRecipient_clientId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_membership_arrangements.sql",
     probes: [
       { kind: "enum", name: "MembershipArrangementStatus" },
@@ -763,6 +784,9 @@ const flaggedGrantTables = [
   "InboxConversation",
   "InboxConversationNote",
   "StudioTextMessage",
+  "SpecialOffer",
+  "SpecialOfferRedemption",
+  "SpecialOfferRecipient",
 ]
 
 function describeProbe(probe: Probe) {

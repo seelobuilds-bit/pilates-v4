@@ -114,6 +114,23 @@ jobs:
         run: pnpm test:studio-texts
       - name: Booking page sprint regression
         run: pnpm test:booking-sprint
+      - name: Discount code pricing regression
+        run: pnpm test:promotions
+
+      - name: Free class booking regression
+        run: pnpm test:booking:free-class
+
+      - name: Special offer links regression
+        run: pnpm test:offers:special-links
+
+      - name: Free-class voucher codes regression
+        run: pnpm test:offers:free-class-vouchers
+
+      - name: Code and offer limits regression
+        run: pnpm test:offers:limits
+
+      - name: Promo code report regression
+        run: pnpm test:reporting:promo-codes
 
       - name: Currency minor-unit regression
         run: pnpm test:currency
