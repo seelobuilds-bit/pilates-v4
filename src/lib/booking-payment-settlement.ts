@@ -35,6 +35,7 @@ import {
   upsertClientRecurringBookingPlan,
 } from "./client-booking-plans"
 import { redeemPromotionForPayment } from "./promotions"
+import { redeemSpecialOfferForPayment } from "./special-offers"
 
 const COMMITTED_REFUND_STATUSES = [
   "REQUESTING",
@@ -1854,6 +1855,7 @@ export async function finalizeBookingPaymentSettlement(input: {
       }
 
       await redeemPromotionForPayment(tx, payment.id)
+      await redeemSpecialOfferForPayment(tx, payment.id)
 
       return {
         kind: "BOOKED",

@@ -52,6 +52,7 @@ import {
 import { storeOrderRefundUpdate } from "./payments/provider-store-refund"
 import { finalizeStoreOrderFullRefund } from "./payments/provider-store-order"
 import { isDefinitiveProviderRefundFailure } from "./payments/provider-errors"
+import { releaseSpecialOfferForFullyRefundedPayment } from "./special-offers"
 
 export const PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION = "BOOKING_CANCELLATION" as const
 export const PROVIDER_BOOKING_REFUND_FINALIZATION_PENDING =
@@ -692,6 +693,7 @@ async function recomputePaymentRefundCompatibility(
       source: "payment_refund_service",
     })
     await revokeVaultAccessForFullyRefundedPayment(tx, payment.id)
+    await releaseSpecialOfferForFullyRefundedPayment(tx, payment.id)
     if (payment.membershipArrangement?.resultPlanId) {
       const refundedAt = latestCompletedAt || new Date()
       const agreements = await tx.providerBillingAgreement.findMany({

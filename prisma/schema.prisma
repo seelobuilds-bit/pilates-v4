@@ -168,6 +168,8 @@ model Studio {
   clientBookingPlans           ClientBookingPlan[]
   promotions                   Promotion[]
   promotionRedemptions         PromotionRedemption[]
+  specialOffers                SpecialOffer[]
+  specialOfferRedemptions      SpecialOfferRedemption[]
   giftPurchases                GiftPurchase[]
   giftPurchaseEvents           GiftPurchaseEvent[]
 
@@ -782,6 +784,8 @@ model Promotion {
   maxRedemptions          Int?
   maxRedemptionsPerClient Int                     @default(1)
   newClientsOnly          Boolean                 @default(false)
+  // A class made free by this code gives the use back when the booking is cancelled in time.
+  releaseOnFreeCancel     Boolean                 @default(true)
   appliesTo               PromotionPurchaseType[] @default([SINGLE, INTRO, PACK, MEMBERSHIP])
   locationIds             String[]                @default([])
   classTypeIds            String[]                @default([])
@@ -831,6 +835,93 @@ model PromotionRedemption {
   @@index([promotionId, status, reservationExpiresAt])
   @@index([promotionId, clientId, status])
   @@index([studioId, createdAt])
+}
+
+enum SpecialOfferAudience {
+  ANYONE
+  RECIPIENTS
+}
+
+// A studio's own offer with its own link (/{subdomain}/offer/{linkToken}). The link shows only
+// this offer: the customer picks a location and a class and pays, and gets credits like a pack.
+model SpecialOffer {
+  id                      String               @id @default(cuid())
+  name                    String
+  description             String?
+  linkToken               String               @unique
+  credits                 Int
+  validityDays            Int?
+  classTypeIds            String[]             @default([])
+  // [{ locationId, amountMinor, currency }]: one price per location, in that location's currency.
+  prices                  Json
+  startsAt                DateTime?
+  endsAt                  DateTime?
+  maxRedemptions          Int?
+  maxRedemptionsPerClient Int                  @default(1)
+  audience                SpecialOfferAudience @default(ANYONE)
+  // With audience RECIPIENTS: customers in these groups may also use the offer.
+  segmentIds              String[]             @default([])
+  endedAt                 DateTime?
+  createdById             String?
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  redemptions SpecialOfferRedemption[]
+  recipients  SpecialOfferRecipient[]
+
+  @@index([studioId, createdAt])
+}
+
+model SpecialOfferRedemption {
+  id                   String                    @id @default(cuid())
+  status               PromotionRedemptionStatus @default(RESERVED)
+  reservationKey       String                    @unique
+  nameSnapshot         String
+  credits              Int
+  amountMinor          Int
+  currency             String
+  locationId           String?
+  reservationExpiresAt DateTime
+  redeemedAt           DateTime?
+  releasedAt           DateTime?
+  metadata             Json?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+
+  offerId String
+  offer   SpecialOffer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  paymentId String?  @unique
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([offerId, status, reservationExpiresAt])
+  @@index([offerId, clientId, status])
+  @@index([studioId, createdAt])
+}
+
+// Who an offer was sent to by a CURRENT email campaign, for offers only those people can use.
+model SpecialOfferRecipient {
+  id         String   @id @default(cuid())
+  campaignId String?
+  createdAt  DateTime @default(now())
+
+  offerId String
+  offer   SpecialOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([offerId, clientId])
+  @@index([clientId])
 }
 
 model CampaignDelivery {
@@ -1539,10 +1630,12 @@ model Client {
   formRequests    ClientFormRequest[]
 
   // Waitlist entries
-  waitlists              Waitlist[]
-  bookingPlans           ClientBookingPlan[]
-  membershipArrangements MembershipArrangement[]
-  promotionRedemptions   PromotionRedemption[]
+  waitlists               Waitlist[]
+  bookingPlans            ClientBookingPlan[]
+  membershipArrangements  MembershipArrangement[]
+  promotionRedemptions    PromotionRedemption[]
+  specialOfferRedemptions SpecialOfferRedemption[]
+  specialOfferRecipients  SpecialOfferRecipient[]
 
   // Mobile push devices
   mobilePushDevices MobilePushDevice[]
@@ -2408,6 +2501,7 @@ model Payment {
   refunds                  PaymentRefund[]
   disputes                 PaymentDispute[]
   promotionRedemption      PromotionRedemption?
+  specialOfferRedemption   SpecialOfferRedemption?
   giftPurchase             GiftPurchase?
   paymentOperations        PaymentOperation[]
   membershipArrangement    MembershipArrangement?

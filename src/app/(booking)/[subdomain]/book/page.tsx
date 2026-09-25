@@ -1912,6 +1912,7 @@ export default function BookingPage() {
           classTypeId,
           currency: selectedDisplayCurrency,
           subtotalMinor,
+          checkout: checkoutIntent,
         }),
       })
       const data = await response.json().catch(() => ({}))
@@ -2264,6 +2265,8 @@ export default function BookingPage() {
           trackingCode: activeTrackingCode,
           waitlistClaimId: waitlistClaim?.id,
           quantity: selectedScheduleSlots.length > 0 ? 1 : seatQuantity,
+          promotionCode: freeWithPromotionCode ? appliedPromotion?.code : undefined,
+          promotionAttemptId: freeWithPromotionCode ? promotionAttemptIdRef.current : undefined,
         })
       })
 
@@ -2991,9 +2994,12 @@ export default function BookingPage() {
     bookingType === "single" && canUseAnyMembershipCredit
   const existingCreditsAppliedForCheckout = getExistingCreditsAppliedForCheckout(bookingType, selectedBookingOffer?.id, packSize)
   const totalPrice = calculatePrice()
+  // A discount code worth the whole class price books it with no payment (free-class vouchers).
+  const freeWithPromotionCode =
+    checkoutIntent === "booking" && !effectiveUseCredit && appliedPromotion?.finalAmountMinor === 0
   const isNoPaymentSingleBooking =
     bookingType === "single" &&
-    (allSelectedCreditSlotsAreFree || (effectiveUseCredit && totalPrice <= 0))
+    (allSelectedCreditSlotsAreFree || (effectiveUseCredit && totalPrice <= 0) || freeWithPromotionCode)
   const customerSavedMethodConsentAvailable =
     Boolean(client) &&
     bookingType !== "recurring" &&
@@ -3882,7 +3888,7 @@ export default function BookingPage() {
                     ) : !isCreditCheckout && isNoPaymentSingleBooking ? (
                       <div className="text-center py-4">
                         <p className="text-emerald-700 font-medium mb-1">
-                          {effectiveUseCredit ? "Credit booking selected" : "Free booking"}
+                          {effectiveUseCredit ? "Credit booking selected" : freeWithPromotionCode ? `Free with code ${appliedPromotion?.code}` : "Free booking"}
                         </p>
                         <p className="text-sm text-gray-500">
                           {effectiveUseCredit

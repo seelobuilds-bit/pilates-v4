@@ -10,6 +10,7 @@ import {
   reverseClientCreditDebitForBooking,
 } from "@/lib/location-scoped-credits"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
+import { releaseFreeClassPromotionForCancelledBooking } from "@/lib/promotions"
 
 const ACTIVE_BOOKING_STATUSES = ["PENDING", "CONFIRMED"] as const
 const CLASS_CANCELLATION_AUDIT_MARKER = "Class cancelled by studio"
@@ -248,6 +249,13 @@ export async function cancelClassSessionsForStudio(
           },
         })
         if (cancelled.count !== 1) continue
+        // The studio cancelled the class, so a free-class voucher code always comes back.
+        await releaseFreeClassPromotionForCancelledBooking(tx, {
+          studioId: args.studioId,
+          bookingId: booking.id,
+          kind: "CLASS_CANCELLED",
+          cancelledInTime: true,
+        })
 
         const funding = classifyBookingFunding({
           paymentId: booking.paymentId,

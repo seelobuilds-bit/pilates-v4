@@ -110,6 +110,18 @@ jobs:
       - name: Studio feature switches regression
         run: pnpm test:studio-features
 
+      - name: Discount code pricing regression
+        run: pnpm test:promotions
+
+      - name: Free class booking regression
+        run: pnpm test:booking:free-class
+
+      - name: Special offer links regression
+        run: pnpm test:offers:special-links
+
+      - name: Free-class voucher codes regression
+        run: pnpm test:offers:free-class-vouchers
+
       - name: Currency minor-unit regression
         run: pnpm test:currency
 

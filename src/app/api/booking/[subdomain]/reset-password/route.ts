@@ -5,7 +5,7 @@ import { cookies } from "next/headers"
 import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
 import { markLaunchSetupCompleted } from "@/lib/reformed-launch-emails"
 import { buildPublicRateLimitKey, checkPublicRateLimit } from "@/lib/public-request-security"
-import { normalizeGiftClaimReturnTo } from "@/lib/gift-claim-return"
+import { normalizeClientAuthReturnTo } from "@/lib/gift-claim-return"
 
 const RATE_LIMIT_MESSAGE = "Too many reset attempts. Please try again later."
 
@@ -36,7 +36,7 @@ export async function POST(
     const token = typeof body?.token === "string" ? body.token.trim() : ""
     const password = typeof body?.password === "string" ? body.password : ""
     const mode = body?.mode === "setup" ? "setup" : "reset"
-    const returnTo = normalizeGiftClaimReturnTo(body?.returnTo, subdomain)
+    const returnTo = normalizeClientAuthReturnTo(body?.returnTo, subdomain)
 
     if (!token || !password) {
       return NextResponse.json({ error: "Token and password are required" }, { status: 400 })

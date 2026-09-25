@@ -62,7 +62,7 @@ type CampaignDeliveryClient = {
   lastName: string
 }
 
-function campaignBaseUrl() {
+export function campaignBaseUrl() {
   const configured =
     process.env.NEXTAUTH_URL?.trim() ||
     process.env.AUTOMATION_BASE_URL?.trim() ||

@@ -84,7 +84,7 @@ export default function ClientForgotPasswordPage({
               className="text-sm text-violet-600 hover:underline flex items-center gap-2"
             >
               <ArrowLeft className="h-4 w-4" />
-              {returnTo ? "Back to Gift" : "Back to Login"}
+              {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : "Back to Gift") : "Back to Login"}
             </Link>
           </CardFooter>
         </Card>
@@ -142,7 +142,7 @@ export default function ClientForgotPasswordPage({
             className="text-sm text-violet-600 hover:underline flex items-center gap-2"
           >
             <ArrowLeft className="h-4 w-4" />
-            {returnTo ? "Back to Gift" : "Back to Login"}
+            {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : "Back to Gift") : "Back to Login"}
           </Link>
         </CardFooter>
       </Card>

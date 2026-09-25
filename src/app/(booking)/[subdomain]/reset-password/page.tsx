@@ -98,7 +98,7 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
             {isSetup
               ? "Your password has been set successfully. Taking you to your account..."
               : returnTo
-                ? "Your password has been reset successfully. Taking you back to your gift..."
+                ? `Your password has been reset successfully. Taking you back to your ${returnTo.includes("/offer/") ? "offer" : "gift"}...`
                 : "Your password has been reset successfully. Taking you to your account..."}
           </CardDescription>
         </CardHeader>
@@ -171,7 +171,7 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
           className="text-sm text-violet-600 hover:underline flex items-center gap-2"
         >
           <ArrowLeft className="h-4 w-4" />
-          {returnTo ? "Back to Gift" : "Back to Login"}
+          {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : "Back to Gift") : "Back to Login"}
         </Link>
       </CardFooter>
     </Card>

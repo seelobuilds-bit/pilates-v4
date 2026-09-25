@@ -45,6 +45,8 @@ export async function POST(
       classTypeId,
       currency,
       subtotalMinor,
+      // Only a class booking can be made free by a code; buying credits always needs a payment.
+      allowFreeClass: body.checkout === "booking",
     })
     return NextResponse.json({ promotion })
   } catch (error) {

@@ -23,8 +23,19 @@ for (const pagePath of [
   )
   assert.match(
     page,
-    /const isNoPaymentSingleBooking\s*=\s*bookingType === "single"\s*&&\s*\(allSelectedCreditSlotsAreFree \|\| \(effectiveUseCredit && totalPrice <= 0\)\)/,
-    `${pagePath} should share one decision for free and fully credit-funded bookings`,
+    /const isNoPaymentSingleBooking\s*=\s*bookingType === "single"\s*&&\s*\(allSelectedCreditSlotsAreFree \|\| \(effectiveUseCredit && totalPrice <= 0\) \|\| freeWithPromotionCode\)/,
+    `${pagePath} should share one decision for free, fully credit-funded and voucher-covered bookings`,
+  )
+  // A voucher code worth the whole price books through the free path, carrying the code.
+  assert.match(
+    page,
+    /const freeWithPromotionCode =\s*checkoutIntent === "booking" && !effectiveUseCredit && appliedPromotion\?\.finalAmountMinor === 0/,
+    `${pagePath} should only treat a class as free when the applied code leaves nothing to pay`,
+  )
+  assert.match(
+    page,
+    /promotionCode: freeWithPromotionCode \? appliedPromotion\?\.code : undefined,\s*promotionAttemptId: freeWithPromotionCode \? promotionAttemptIdRef\.current : undefined,/,
+    `${pagePath} should send the free-class code with the direct booking`,
   )
   assert.match(
     page,
@@ -51,7 +62,7 @@ assert.match(
 )
 assert.match(
   bookingRoute,
-  /const anySelectedClassNeedsPayment =\s*!shouldFundWithCredit && selectedSingleBookingPrices\.some\(\(price\) => price > 0\)\s*if \(amount > 0 \|\| anySelectedClassNeedsPayment\) \{\s*throw new Error\("Payment required"\)/,
+  /const anySelectedClassNeedsPayment =\s*!shouldFundWithCredit && !coveredByPromotionCode && selectedSingleBookingPrices\.some\(\(price\) => price > 0\)\s*if \(\(amount > 0 && !coveredByPromotionCode\) \|\| anySelectedClassNeedsPayment\) \{\s*throw new Error\("Payment required"\)/,
   "a free class listed first must not let a paid class in the same request be booked without payment",
 )
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { recordSpecialOfferRecipientsForCampaign } from "@/lib/special-offers"
 import { generateMessageReplyAddress, getStudioFromAddress } from "@/lib/email"
 import { extractCampaignTemplateVariableKeys } from "@/lib/marketing/campaign-template"
 import { buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
@@ -506,6 +507,14 @@ export async function queueCampaignDeliveries({
 
       return tx.campaignDelivery.count({ where: { campaignId: campaign.id } })
     })
+
+    // Everyone this campaign goes to may use the "sent to" special offers linked in it.
+    await recordSpecialOfferRecipientsForCampaign({
+      studioId: campaign.studioId,
+      campaignId: campaign.id,
+      contents: [campaign.body, campaign.htmlBody],
+      clientIds: recipients.map(({ client }) => client.id),
+    }).catch((error) => console.error("Failed to record special offer recipients:", error))
 
     const dispatch = await dispatchCampaignDeliveryBatch(campaign.id, runAt)
     return {

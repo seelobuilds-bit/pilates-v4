@@ -9,7 +9,7 @@ import {
   normalizePublicEmail,
   shouldSendPasswordResetEmail,
 } from "@/lib/public-request-security"
-import { normalizeGiftClaimReturnTo } from "@/lib/gift-claim-return"
+import { normalizeClientAuthReturnTo } from "@/lib/gift-claim-return"
 import { buildStudioUrl } from "@/lib/studio-links"
 
 const GENERIC_RESET_MESSAGE = "If an account exists, you will receive a reset link."
@@ -33,7 +33,7 @@ export async function POST(
     const { subdomain } = await params
     const body = await request.json()
     const email = normalizePublicEmail(body?.email)
-    const returnTo = normalizeGiftClaimReturnTo(body?.returnTo, subdomain)
+    const returnTo = normalizeClientAuthReturnTo(body?.returnTo, subdomain)
 
     if (!email) {
       return NextResponse.json({ error: "Email is required" }, { status: 400 })

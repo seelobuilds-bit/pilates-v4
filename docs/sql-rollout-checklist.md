@@ -5,6 +5,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 ## Pending: 25 September 2026 Reformed and Riverflow sprint
 Apply to staging, then production, before or together with the matching release. Each file is additive and safe to run twice.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_feature_settings.sql` - new `StudioFeatureSetting` table for the per-studio Features & rules tab (RLS on, anon/authenticated revoked). The app reads every switch at its default until this exists, so the code can go live first; saving on the tab needs the table.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_special_offers_and_free_voucher_option.sql` - new `SpecialOffer`, `SpecialOfferRedemption` and `SpecialOfferRecipient` tables for special offer links (RLS on, anon/authenticated revoked), the `SpecialOfferAudience` enum, and `Promotion.releaseOnFreeCancel` (default true). **Apply before the offers/vouchers release:** the app reads the new Promotion column whenever a discount code is used.
 
 ## Applied to production
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave2_client_notes_and_cancellation_window.sql`
