@@ -11,6 +11,7 @@ import {
   toPersistedStepPayload,
 } from "@/lib/automation-chain"
 import {
+  hasRepeatOnRejoinMarker,
   hasStopOnBookingMarker,
   hasStopOnReplyMarker,
   stripAutomationBodyMarkers,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/automation-metadata"
 import {
   cancelPendingAutomationJobsForAutomation,
+  resetSegmentJoinedBaseline,
   syncAutomationJobsForAutomation,
 } from "@/lib/automation-jobs"
 
@@ -144,6 +146,7 @@ export async function GET(
         body: stripAutomationBodyMarkers(automation.body),
         stopOnBooking: hasStopOnBookingMarker(automation.body),
         stopOnReply: hasStopOnReplyMarker(automation.body),
+        repeatOnRejoin: hasRepeatOnRejoinMarker(automation.body),
         formTemplate: automation.formTemplate,
         linkClicks: automation.totalClicked > 0 ? await loadEmailLinkClickSummary({ automationId: automation.id }) : [],
       },
@@ -248,6 +251,10 @@ export async function PATCH(
       typeof body.stopOnBooking === "boolean" ? body.stopOnBooking : hasStopOnBookingMarker(existingAutomation.body)
     const stopOnReply =
       typeof body.stopOnReply === "boolean" ? body.stopOnReply : hasStopOnReplyMarker(existingAutomation.body)
+    const nextTrigger = String(body.trigger || existingAutomation.trigger)
+    const repeatOnRejoin =
+      nextTrigger === "SEGMENT_JOINED" &&
+      (typeof body.repeatOnRejoin === "boolean" ? body.repeatOnRejoin : hasRepeatOnRejoinMarker(existingAutomation.body))
     const normalizedSegmentIds = Array.isArray(body.segmentIds)
       ? body.segmentIds.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
       : typeof body.segmentId === "string" && body.segmentId.trim().length > 0
@@ -284,6 +291,20 @@ export async function PATCH(
     if (typeof body.templateId === "string" && body.templateId.trim() && !resolvedMessageTemplate) {
       return NextResponse.json({ error: "Template was not found" }, { status: 404 })
     }
+    // A live "joins a group" automation pointed at different groups starts afresh:
+    // people already in the new groups are recorded, not emailed.
+    const previousSegmentIds = (
+      existingAutomation.targetSegments.length > 0
+        ? existingAutomation.targetSegments.map((target) => target.segment.id)
+        : existingAutomation.segmentId
+          ? [existingAutomation.segmentId]
+          : []
+    ).sort()
+    const nextSegmentIds = segments.map((segment) => segment.id).sort()
+    const watchesDifferentGroups =
+      nextTrigger === "SEGMENT_JOINED" &&
+      (existingAutomation.trigger !== "SEGMENT_JOINED" || previousSegmentIds.join(",") !== nextSegmentIds.join(","))
+
     await db.$transaction([
       db.automation.update({
         where: { id: automationId },
@@ -296,6 +317,7 @@ export async function PATCH(
             body: firstStep.body,
             stopOnBooking,
             stopOnReply,
+            repeatOnRejoin,
           }),
           htmlBody: firstStep.htmlBody,
           triggerDelay: firstStep.delayMinutes,
@@ -364,6 +386,7 @@ export async function PATCH(
     }
 
     if (automation.status === "ACTIVE") {
+      if (watchesDifferentGroups) await resetSegmentJoinedBaseline(automationId)
       await syncAutomationJobsForAutomation(automationId)
     } else {
       await cancelPendingAutomationJobsForAutomation(automationId, "Automation updated while inactive")
@@ -390,6 +413,7 @@ export async function PATCH(
         body: stripAutomationBodyMarkers(automation.body),
         stopOnBooking: hasStopOnBookingMarker(automation.body),
         stopOnReply: hasStopOnReplyMarker(automation.body),
+        repeatOnRejoin: hasRepeatOnRejoinMarker(automation.body),
         formTemplate: automation.formTemplate,
       },
     })

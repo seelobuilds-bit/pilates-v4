@@ -11,11 +11,16 @@ import { db } from "@/lib/db"
 import { sendSMS } from "@/lib/communications"
 import { generateAutomationJobReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/email"
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
-import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
+import {
+  hasRepeatOnRejoinMarker,
+  hasStopOnBookingMarker,
+  hasStopOnReplyMarker,
+  stripAutomationBodyMarkers,
+} from "@/lib/automation-metadata"
 import { buildPublicFormUrl, createClientFormRequest } from "@/lib/client-forms"
-import { renderAutomationTemplate } from "@/lib/marketing/automation-variables"
 import { buildCampaignBookingLink } from "@/lib/marketing/campaign-template"
-import { appendMarketingOptOut, buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
+import { renderAutomationMessage } from "@/lib/marketing/automation-message"
+import { buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
 import { canReachMarketingClient } from "@/lib/marketing/reachability"
 import { evaluateStoredSegment } from "@/lib/segments"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
@@ -28,6 +33,7 @@ import {
   getAutomationSegmentTargets,
   getReviewRequestMilestoneCount,
   pickDueAutomationJobIds,
+  pickFirstTimeSegmentJoiners,
   planBulkAutomationJobReconcile,
   resolveClientInactivity,
   shouldCancelPendingAutomationJobForBooking,
@@ -190,10 +196,6 @@ type JobSeed = {
 type DispatchResult =
   | { ok: true; messageId: string | null }
   | { ok: false; reason: string }
-
-function renderTemplate(template: string, vars: TemplateVars, options: { escapeHtml?: boolean } = {}) {
-  return renderAutomationTemplate(template, vars, options)
-}
 
 function toDateLabel(date: Date, timeZone?: string | null) {
   return formatDateInTimeZone(date, timeZone || "UTC", {
@@ -373,6 +375,17 @@ async function createTeacherReviewForBooking(booking: NonNullable<BookingRecord>
 }
 
 async function automationMatchesClientSegment(automation: AutomationWithSteps, clientId: string) {
+  return clientIsInAnyAutomationSegment(automation, clientId)
+}
+
+/** True when the automation has no groups, or the client is in at least one of them right now. */
+async function clientIsInAnyAutomationSegment(
+  automation: {
+    targetSegments?: Array<{ segment: { id: string; studioId: string; rules: string } }>
+    segment?: { id: string; studioId: string; rules: string } | null
+  },
+  clientId: string
+) {
   const selectedSegments = getAutomationSegmentTargets(automation)
   if (selectedSegments.length === 0) {
     return true
@@ -862,10 +875,33 @@ async function evaluateSegmentJoinedMembers(automation: SegmentJoinedAutomation,
   return members
 }
 
+/**
+ * Unless the automation is set to "send again if they leave and rejoin", a
+ * person gets it once: anyone it was already sent to (or is queued for) is
+ * still recorded as a member, but no new emails are queued for them.
+ */
+async function keepFirstTimeSegmentJoiners(
+  automation: SegmentJoinedAutomation,
+  joined: Array<{ clientId: string; segmentId: string; joinedAt: Date }>
+) {
+  if (joined.length === 0 || hasRepeatOnRejoinMarker(automation.body)) return joined
+  const earlier = await db.automationJob.findMany({
+    where: {
+      automationId: automation.id,
+      clientId: { in: joined.map((entry) => entry.clientId) },
+      status: { in: ["SENT", "PENDING", "PROCESSING"] },
+    },
+    select: { clientId: true },
+    distinct: ["clientId"],
+  })
+  return pickFirstTimeSegmentJoiners(joined, earlier.map((row) => row.clientId))
+}
+
 async function buildSegmentJoinedSeeds(
   automation: SegmentJoinedAutomation,
   joined: Array<{ clientId: string; segmentId: string; joinedAt: Date }>
 ) {
+  joined = await keepFirstTimeSegmentJoiners(automation, joined)
   if (joined.length === 0) return []
   const [segmentNames, clients] = await Promise.all([
     loadSegmentNames(automation),
@@ -977,6 +1013,15 @@ async function syncSegmentJoinedForClient(studioId: string, clientId: string) {
       }
     } else if (!segmentId && existing) {
       await db.automationSegmentMember.deleteMany({ where: { automationId: automation.id, clientId } })
+      // Same as the whole-segment pass: whatever was still waiting for them is cancelled.
+      await db.automationJob.updateMany({
+        where: {
+          automationId: automation.id,
+          clientId,
+          status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
+        },
+        data: { status: "CANCELLED", cancelledAt: new Date(), skippedReason: "Client left the segment" },
+      })
     }
   }
   return total
@@ -1003,6 +1048,57 @@ export async function syncSegmentJoinedAutomations(options: { studioId?: string;
     }
   }
   return { automationCount: automations.length, queuedJobs }
+}
+
+/**
+ * Start a "joins a group" automation afresh: forget who was in its groups so
+ * the next pass records everyone already in them without emailing anyone.
+ * Used when a live automation is pointed at different groups.
+ */
+export async function resetSegmentJoinedBaseline(automationId: string) {
+  return runNewTriggerSafely("segment-joined baseline reset", async () => {
+    await db.automationSegmentMember.deleteMany({ where: { automationId } })
+    await db.automation.updateMany({ where: { id: automationId }, data: { segmentSyncedAt: null } })
+    return 0
+  })
+}
+
+/**
+ * A group's rules were edited. Live "joins a group" automations watching it
+ * re-record who is in it now, without emailing: editing a group never sends a
+ * burst of emails. Only people who join after the edit get the automation.
+ */
+export async function rebaselineSegmentJoinedAutomationsForSegment(studioId: string, segmentId: string) {
+  return runNewTriggerSafely("segment-joined re-baseline after group edit", async () => {
+    const automations = await loadSegmentJoinedAutomations({
+      studioId,
+      OR: [{ segmentId }, { targetSegments: { some: { segmentId } } }],
+    })
+    for (const automation of automations) {
+      await db.automationSegmentMember.deleteMany({ where: { automationId: automation.id } })
+      await sweepSegmentJoinedAutomation(automation, { baseline: true })
+    }
+    return automations.length
+  })
+}
+
+/** Names of the live "joins a group" automations watching a group, for the group's edit screen. */
+export async function listSegmentJoinedAutomationsForSegment(studioId: string, segmentId: string) {
+  try {
+    return await db.automation.findMany({
+      where: {
+        studioId,
+        trigger: "SEGMENT_JOINED",
+        status: "ACTIVE",
+        OR: [{ segmentId }, { targetSegments: { some: { segmentId } } }],
+      },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    })
+  } catch (error) {
+    console.error("[automation] could not list automations watching a segment", error)
+    return []
+  }
 }
 
 async function queueInactiveJobsForClient(studioId: string, clientId: string) {
@@ -2518,6 +2614,16 @@ async function sendAutomationJob(jobId: string) {
       },
       automation: {
         include: {
+          targetSegments: {
+            include: {
+              segment: {
+                select: { id: true, studioId: true, rules: true },
+              },
+            },
+          },
+          segment: {
+            select: { id: true, studioId: true, rules: true },
+          },
           formTemplate: {
             select: {
               id: true,
@@ -2591,6 +2697,17 @@ async function sendAutomationJob(jobId: string) {
       })
       return { handled: true, status: "skipped" as const }
     }
+  }
+
+  // "Joins a group": someone who has left the group (for example by buying the
+  // pack a group was waiting for) is not sent the rest of the sequence.
+  if (job.trigger === "SEGMENT_JOINED" && !(await clientIsInAnyAutomationSegment(job.automation, job.clientId))) {
+    await markJob(job.id, {
+      status: "SKIPPED",
+      skippedReason: "Client left the segment",
+      processedAt: new Date(),
+    })
+    return { handled: true, status: "skipped" as const }
   }
 
   if (job.trigger === "SIGNUP_NO_BOOKING" && (await clientHasAnyBooking(job.studioId, job.clientId))) {
@@ -2777,25 +2894,18 @@ async function sendAutomationJob(jobId: string) {
     }
   }
 
-  const renderedSubject = job.subject ? renderTemplate(job.subject, vars) : null
-  let renderedBody = renderTemplate(job.body, vars)
-  let renderedHtmlBody = job.htmlBody ? renderTemplate(job.htmlBody, vars, { escapeHtml: true }) : null
-
-  if (vars.formLink && !job.body.includes("{{formLink}}")) {
-    renderedBody = `${renderedBody}\n\nComplete ${vars.formTitle || "your form"}: ${vars.formLink}`.trim()
-    renderedHtmlBody = `${renderedHtmlBody || `<p>${renderedBody.replace(/\n/g, "<br>")}</p>`}<p><a href="${vars.formLink}">Complete ${vars.formTitle || "your form"}</a></p>`
-  }
-
-  if (job.channel === "EMAIL" || job.channel === "SMS") {
-    const message = appendMarketingOptOut({
-      body: renderedBody,
-      htmlBody: renderedHtmlBody,
-      channel: job.channel,
-      optOutUrl,
-    })
-    renderedBody = message.body
-    renderedHtmlBody = message.htmlBody
-  }
+  // Same renderer as the builder's "Send a test": {name} and {{name}} both fill in.
+  const rendered = renderAutomationMessage({
+    channel: job.channel === "SMS" ? "SMS" : "EMAIL",
+    subject: job.subject,
+    body: job.body,
+    htmlBody: job.htmlBody,
+    vars,
+    optOutUrl,
+  })
+  const renderedSubject = rendered.subject
+  const renderedBody = rendered.body
+  const renderedHtmlBody = rendered.htmlBody
 
   const studioEmailConfig = job.channel === "EMAIL" ? await getStudioFromAddress(job.studioId) : null
 
@@ -2828,6 +2938,15 @@ async function sendAutomationJob(jobId: string) {
         html: renderedHtmlBody || `<p>${renderedBody.replace(/\n/g, "<br>")}</p>`,
         text: renderedBody,
         replyTo: generateAutomationJobReplyAddress(job.id, studioEmailConfig?.replyDomain),
+        // Same as campaigns: the inbox's own "Unsubscribe" button opts them out in one click.
+        ...(optOutUrl
+          ? {
+              headers: {
+                "List-Unsubscribe": `<${optOutUrl}>`,
+                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+              },
+            }
+          : {}),
       })
 
       if (!emailResult.success) {

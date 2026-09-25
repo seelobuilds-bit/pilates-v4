@@ -13,6 +13,8 @@ import {
   writeCachedCampaignAudiencePreview,
 } from "@/lib/marketing/campaign-audience-cache"
 import { summarizeDeliveryMetrics } from "@/lib/marketing/analytics"
+import { describeSwitchOnAudience } from "@/lib/marketing/automation-status"
+import { AutomationStatusChip, AutomationSwitchOnDialog } from "@/components/studio/automation-status-controls"
 import {
   Mail,
   MessageSquare,
@@ -43,6 +45,8 @@ interface Automation {
   trigger: string
   channel: "EMAIL" | "SMS"
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED"
+  triggerDays?: number | null
+  reminderHours?: number | null
   totalSent: number
   totalOpened: number
   totalClicked?: number
@@ -402,6 +406,16 @@ export default function MarketingPage() {
     }
   }
 
+  // Switching on always asks first (it starts sending to real customers); switching off does not.
+  const [pendingSwitchOn, setPendingSwitchOn] = useState<Automation | null>(null)
+  const requestToggleAutomation = (automation: Automation) => {
+    if (automation.status === "ACTIVE") {
+      void handleToggleAutomation(automation)
+    } else {
+      setPendingSwitchOn(automation)
+    }
+  }
+
   const handleToggleAutomation = async (automation: Automation) => {
     setToggling(automation.id)
     try {
@@ -580,6 +594,27 @@ export default function MarketingPage() {
 
         {/* Automations Tab */}
         <TabsContent value="automations">
+          <AutomationSwitchOnDialog
+            open={Boolean(pendingSwitchOn)}
+            name={pendingSwitchOn?.name || ""}
+            audience={
+              pendingSwitchOn
+                ? describeSwitchOnAudience({
+                    trigger: pendingSwitchOn.trigger,
+                    triggerDays: pendingSwitchOn.triggerDays,
+                    reminderHours: pendingSwitchOn.reminderHours,
+                    hasSegments: Boolean(pendingSwitchOn.segments?.length || pendingSwitchOn.segment),
+                  })
+                : ""
+            }
+            busy={Boolean(pendingSwitchOn && toggling === pendingSwitchOn.id)}
+            onCancel={() => setPendingSwitchOn(null)}
+            onConfirm={() => {
+              const automation = pendingSwitchOn
+              setPendingSwitchOn(null)
+              if (automation) void handleToggleAutomation(automation)
+            }}
+          />
           <Card className="border-0 shadow-sm">
             <CardContent className="p-6">
               <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -655,12 +690,14 @@ export default function MarketingPage() {
                             Configure
                             <ChevronRight className="h-4 w-4 opacity-0 -ml-1 group-hover:opacity-100 transition-opacity" />
                           </Link>
+                          <AutomationStatusChip status={automation.status} />
                           {toggling === automation.id ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
                           ) : (
                             <Switch 
                               checked={automation.status === "ACTIVE"}
-                              onCheckedChange={() => handleToggleAutomation(automation)}
+                              onCheckedChange={() => requestToggleAutomation(automation)}
+                              aria-label={automation.status === "ACTIVE" ? `Switch off ${automation.name}` : `Switch on ${automation.name}`}
                             />
                           )}
                         </div>

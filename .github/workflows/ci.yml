@@ -268,6 +268,18 @@ jobs:
       - name: Email link click tracking regression
         run: pnpm test:marketing:email-link-clicks
 
+      - name: Automation test send regression
+        run: pnpm test:marketing:automation-test-send
+
+      - name: Customer group purchase rules regression
+        run: pnpm test:marketing:segment-purchases
+
+      - name: Sales after email regression
+        run: pnpm test:marketing:email-sales
+
+      - name: Joins-a-group send once regression
+        run: pnpm test:marketing:segment-rejoin
+
       - name: Reporting social regression
         run: pnpm test:reporting:social
 

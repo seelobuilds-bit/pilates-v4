@@ -1,0 +1,884 @@
+"use client"
+
+import { useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
+import Link from "next/link"
+import { ArrowLeft, Filter, Loader2, Plus, Save, Sparkles, Trash2, Users } from "lucide-react"
+import { Card, CardContent } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  INTRO_NOT_MOVED_ON_PRESET,
+  SEGMENT_PURCHASE_KIND_OPTIONS,
+  describePurchaseKind,
+  parsePurchaseRecentValue,
+} from "@/lib/segment-purchases"
+
+type SegmentCondition = {
+  id: string
+  field: string
+  operator: string
+  value: string
+  valueLabel?: string
+}
+
+type ClassTypeOption = {
+  id: string
+  name: string
+  isActive: boolean
+}
+
+type LocationOption = {
+  id: string
+  name: string
+  isActive: boolean
+}
+
+type StoredCondition = {
+  field?: string
+  operator?: string
+  value?: string | number | null
+  valueLabel?: string | null
+}
+
+// Keep in sync with SEGMENT_ANY_CLASS_TYPE_VALUE in src/lib/segments.ts (server-only module, not importable here).
+const ANY_CLASS_TYPE_VALUE = "__any__"
+const ANY_CLASS_TYPE_LABEL = "any class"
+
+type PreviewClient = {
+  id: string
+  firstName: string
+  lastName: string
+  email: string
+  totalBookings: number
+}
+
+const fieldOptions = [
+  { value: "last_booking", label: "Last Booking Date" },
+  { value: "total_bookings", label: "Total Bookings" },
+  { value: "signup_date", label: "Signup Date" },
+  { value: "credits", label: "Credits Balance" },
+  { value: "birthday_month", label: "Birthday Month" },
+  { value: "class_type", label: "Class Type Attended" },
+  { value: "location", label: "Location they book most" },
+  { value: "email_opened", label: "Email Engagement" },
+  { value: "status", label: "Account Status" },
+  { value: "intro_purchase", label: "Intro offer" },
+  { value: "bought_since_intro", label: "Bought since their intro" },
+  { value: "purchase_recent", label: "Recent purchase" },
+  { value: "active_membership", label: "Membership" },
+] as const
+
+const operatorOptions: Record<string, { value: string; label: string }[]> = {
+  last_booking: [
+    { value: "within_days", label: "Within last X days" },
+    { value: "not_within_days", label: "Not within last X days" },
+    { value: "before", label: "Before date" },
+    { value: "after", label: "After date" },
+  ],
+  total_bookings: [
+    { value: "gte", label: "Greater than or equal to" },
+    { value: "lte", label: "Less than or equal to" },
+    { value: "eq", label: "Equal to" },
+    { value: "between", label: "Between" },
+  ],
+  signup_date: [
+    { value: "within_days", label: "Within last X days" },
+    { value: "before", label: "Before date" },
+    { value: "after", label: "After date" },
+  ],
+  credits: [
+    { value: "gte", label: "Greater than or equal to" },
+    { value: "lte", label: "Less than or equal to" },
+    { value: "eq", label: "Equal to" },
+  ],
+  birthday_month: [
+    { value: "eq", label: "Is month" },
+    { value: "current", label: "Current month" },
+    { value: "next", label: "Next month" },
+  ],
+  class_type: [
+    { value: "attended", label: "Has attended" },
+    { value: "not_attended", label: "Has not attended" },
+    { value: "only_attended", label: "Has only attended (nothing else)" },
+  ],
+  location: [
+    { value: "eq", label: "Is" },
+    { value: "neq", label: "Is not" },
+  ],
+  email_opened: [
+    { value: "opened_recent", label: "Opened email in last X days" },
+    { value: "not_opened_recent", label: "Has not opened email in last X days" },
+  ],
+  status: [{ value: "eq", label: "Is" }],
+  intro_purchase: [
+    { value: "ever", label: "Bought it" },
+    { value: "never", label: "Never bought it" },
+    { value: "within_days", label: "Bought it in the last X days" },
+    { value: "before_days", label: "Bought it more than X days ago" },
+  ],
+  bought_since_intro: [
+    { value: "has_not", label: "Has not bought" },
+    { value: "has", label: "Has bought" },
+  ],
+  purchase_recent: [
+    { value: "within_days", label: "Bought in the last X days" },
+    { value: "not_within_days", label: "Has not bought in the last X days" },
+  ],
+  active_membership: [
+    { value: "has", label: "Has an active membership" },
+    { value: "has_not", label: "Does not have an active membership" },
+  ],
+}
+
+const FIELD_HELP: Record<string, string> = {
+  intro_purchase: "Counts intro offers the customer paid for. An intro that has expired still counts.",
+  bought_since_intro:
+    "Only customers who bought the intro offer. Gifts they received, credits added by staff and refunded purchases don't count.",
+  purchase_recent: "Counts purchases the customer paid for. Automatic renewals, staff-added credits and refunds don't count.",
+  location: "The location each customer books most.",
+}
+
+const monthOptions = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+]
+
+function createCondition(partial: Partial<SegmentCondition> = {}): SegmentCondition {
+  return {
+    id: crypto.randomUUID(),
+    field: "",
+    operator: "",
+    value: "",
+    ...partial,
+  }
+}
+
+function shouldHideValue(condition: Pick<SegmentCondition, "field" | "operator">) {
+  return (
+    condition.operator === "current" ||
+    condition.operator === "next" ||
+    (condition.field === "intro_purchase" && (condition.operator === "ever" || condition.operator === "never")) ||
+    condition.field === "active_membership"
+  )
+}
+
+function getValuePlaceholder(condition: SegmentCondition) {
+  switch (condition.field) {
+    case "last_booking":
+    case "signup_date":
+      return condition.operator === "before" || condition.operator === "after" ? "YYYY-MM-DD" : "e.g. 30"
+    case "total_bookings":
+    case "credits":
+    case "email_opened":
+      return condition.operator === "between" ? "e.g. 5-10" : "e.g. 5"
+    case "intro_purchase":
+      return "Days, e.g. 30"
+    default:
+      return "Value"
+  }
+}
+
+function isConditionComplete(condition: SegmentCondition) {
+  if (!condition.field || !condition.operator) return false
+  if (shouldHideValue(condition)) return true
+  if (condition.field === "purchase_recent") return parsePurchaseRecentValue(condition.value).days != null
+  return condition.value.trim().length > 0
+}
+
+/**
+ * The customer group builder, used to create a group and to edit a saved one.
+ * Editing replaces the rules; the group's member list is always worked out
+ * live, so the new count shows straight away.
+ */
+export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segmentId?: string }) {
+  const router = useRouter()
+  const [name, setName] = useState("")
+  const [description, setDescription] = useState("")
+  const [matchType, setMatchType] = useState<"all" | "any">("all")
+  const [conditions, setConditions] = useState<SegmentCondition[]>([createCondition()])
+  const [previewCount, setPreviewCount] = useState<number | null>(null)
+  const [previewClients, setPreviewClients] = useState<PreviewClient[]>([])
+  const [previewing, setPreviewing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [classTypes, setClassTypes] = useState<ClassTypeOption[]>([])
+  const [classTypesStatus, setClassTypesStatus] = useState<"loading" | "ready" | "error">("loading")
+  const [locations, setLocations] = useState<LocationOption[]>([])
+  const [locationsStatus, setLocationsStatus] = useState<"loading" | "ready" | "error">("loading")
+  const [loadingSegment, setLoadingSegment] = useState(mode === "edit")
+  const [storedConditions, setStoredConditions] = useState<StoredCondition[] | null>(null)
+  const [watchingAutomations, setWatchingAutomations] = useState<Array<{ id: string; name: string }>>([])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadClassTypes = async () => {
+      try {
+        const res = await fetch("/api/studio/class-types?includeInactive=true")
+        if (!res.ok) throw new Error(`Class types request failed with ${res.status}`)
+        const data: unknown = await res.json()
+        if (cancelled) return
+        const rows = Array.isArray(data) ? data : []
+        const options = rows
+          .flatMap((row): ClassTypeOption[] => {
+            if (!row || typeof row !== "object") return []
+            const { id, name, isActive } = row as { id?: unknown; name?: unknown; isActive?: unknown }
+            if (typeof id !== "string" || !id || typeof name !== "string") return []
+            return [{ id, name: name.trim() || "Untitled class type", isActive: isActive !== false }]
+          })
+          .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" }))
+        setClassTypes(options)
+        setClassTypesStatus("ready")
+      } catch (err) {
+        if (cancelled) return
+        console.error("Failed to load class types for segment rules", err)
+        setClassTypesStatus("error")
+      }
+    }
+
+    const loadLocations = async () => {
+      try {
+        const res = await fetch("/api/studio/locations")
+        if (!res.ok) throw new Error(`Locations request failed with ${res.status}`)
+        const data: unknown = await res.json()
+        if (cancelled) return
+        const rows = Array.isArray(data) ? data : []
+        setLocations(
+          rows.flatMap((row): LocationOption[] => {
+            if (!row || typeof row !== "object") return []
+            const { id, name, isActive } = row as { id?: unknown; name?: unknown; isActive?: unknown }
+            if (typeof id !== "string" || !id || typeof name !== "string") return []
+            return [{ id, name: name.trim() || "Untitled location", isActive: isActive !== false }]
+          })
+        )
+        setLocationsStatus("ready")
+      } catch (err) {
+        if (cancelled) return
+        console.error("Failed to load locations for segment rules", err)
+        setLocationsStatus("error")
+      }
+    }
+
+    void loadClassTypes()
+    void loadLocations()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (mode !== "edit" || !segmentId) return
+    let cancelled = false
+    const loadSegment = async () => {
+      try {
+        const res = await fetch(`/api/studio/segments/${segmentId}`)
+        const data = await res.json().catch(() => null)
+        if (cancelled) return
+        if (!res.ok || !data?.segment) {
+          setError(data?.error || "Failed to load segment")
+          return
+        }
+        setName(data.segment.name || "")
+        setDescription(data.segment.description || "")
+        setMatchType(data.segment.rawRules?.operator === "OR" ? "any" : "all")
+        setStoredConditions(Array.isArray(data.segment.rawRules?.conditions) ? data.segment.rawRules.conditions : [])
+        setWatchingAutomations(Array.isArray(data.segment.watchingAutomations) ? data.segment.watchingAutomations : [])
+        setPreviewCount(typeof data.segment.clientCount === "number" ? data.segment.clientCount : null)
+      } catch (err) {
+        if (cancelled) return
+        console.error("Failed to load segment", err)
+        setError("Failed to load segment")
+      } finally {
+        if (!cancelled) setLoadingSegment(false)
+      }
+    }
+    void loadSegment()
+    return () => {
+      cancelled = true
+    }
+  }, [mode, segmentId])
+
+  // Saved rules become editable rows once the locations are known, so a location
+  // typed by hand in an older group shows as the matching location in the list.
+  useEffect(() => {
+    if (!storedConditions || locationsStatus === "loading") return
+    const rows = storedConditions.map((stored) => {
+      const field = String(stored.field || "")
+      let value = stored.value == null ? "" : String(stored.value)
+      let valueLabel = stored.valueLabel ? String(stored.valueLabel) : undefined
+      if (field === "location" && value && !locations.some((location) => location.id === value)) {
+        const sameName = locations.filter((location) => location.name.toLowerCase() === value.trim().toLowerCase())
+        if (sameName.length === 1) {
+          value = sameName[0].id
+          valueLabel = sameName[0].name
+        }
+      }
+      return createCondition({ field, operator: String(stored.operator || ""), value, valueLabel })
+    })
+    setConditions(rows.length > 0 ? rows : [createCondition()])
+    setStoredConditions(null)
+  }, [storedConditions, locations, locationsStatus])
+
+  const normalizedRules = useMemo(
+    () => ({
+      operator: matchType === "all" ? "AND" : "OR",
+      conditions: conditions.map(({ field, operator, value, valueLabel }) => {
+        const hideValue = shouldHideValue({ field, operator })
+        return {
+          field,
+          operator,
+          value: hideValue ? null : value,
+          ...(!hideValue && (field === "class_type" || field === "location") && valueLabel ? { valueLabel } : {}),
+        }
+      }),
+    }),
+    [conditions, matchType]
+  )
+
+  const isValid = name.trim().length > 0 && conditions.length > 0 && conditions.every(isConditionComplete)
+
+  const updateCondition = (conditionId: string, patch: Partial<SegmentCondition>) => {
+    setPreviewCount(null)
+    setConditions((prev) =>
+      prev.map((condition) => {
+        if (condition.id !== conditionId) return condition
+        const next = { ...condition, ...patch }
+        if (patch.field) {
+          next.operator = operatorOptions[patch.field]?.length === 1 ? operatorOptions[patch.field][0].value : ""
+          next.value = patch.field === "bought_since_intro" ? "pack_or_membership" : patch.field === "purchase_recent" ? "pack_or_membership:30" : ""
+          next.valueLabel = undefined
+        }
+        if (patch.operator && shouldHideValue(next)) {
+          next.value = ""
+          next.valueLabel = undefined
+        }
+        return next
+      })
+    )
+  }
+
+  const updateClassTypeValue = (conditionId: string, value: string) => {
+    const valueLabel =
+      value === ANY_CLASS_TYPE_VALUE
+        ? ANY_CLASS_TYPE_LABEL
+        : // A value that is not a known id is a legacy class type name typed by hand; it is its own label.
+          classTypes.find((classType) => classType.id === value)?.name ?? value
+    updateCondition(conditionId, { value, valueLabel })
+  }
+
+  const updateLocationValue = (conditionId: string, value: string) => {
+    // A value that is not a known id is a location name typed by hand in an older group.
+    const valueLabel = locations.find((location) => location.id === value)?.name ?? value
+    updateCondition(conditionId, { value, valueLabel })
+  }
+
+  const updatePurchaseRecent = (condition: SegmentCondition, patch: { kind?: string; days?: string }) => {
+    const current = parsePurchaseRecentValue(condition.value)
+    const kind = patch.kind ?? current.kind
+    const days = patch.days ?? (current.days == null ? "" : String(current.days))
+    updateCondition(condition.id, { value: `${kind}:${days}` })
+  }
+
+  const applyIntroPreset = () => {
+    setName(INTRO_NOT_MOVED_ON_PRESET.name)
+    setDescription(INTRO_NOT_MOVED_ON_PRESET.description)
+    setMatchType("all")
+    setPreviewCount(null)
+    setConditions(
+      INTRO_NOT_MOVED_ON_PRESET.rules.conditions.map((condition) =>
+        createCondition({ field: condition.field, operator: condition.operator, value: condition.value ?? "" })
+      )
+    )
+  }
+
+  const addCondition = () => {
+    setConditions((prev) => [...prev, createCondition()])
+  }
+
+  const removeCondition = (conditionId: string) => {
+    setPreviewCount(null)
+    setConditions((prev) => (prev.length <= 1 ? prev : prev.filter((condition) => condition.id !== conditionId)))
+  }
+
+  const handlePreview = async () => {
+    if (!isValid) {
+      setError("Complete the segment rules before previewing the audience")
+      return
+    }
+
+    setPreviewing(true)
+    setError(null)
+
+    try {
+      const res = await fetch("/api/studio/segments/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rules: normalizedRules }),
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        setError(data?.error || "Failed to preview segment")
+        return
+      }
+
+      setPreviewCount(data.count ?? 0)
+      setPreviewClients(data.clients || [])
+    } catch (err) {
+      console.error("Failed to preview segment", err)
+      setError("Failed to preview segment")
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
+  const handleSave = async () => {
+    if (!isValid) {
+      setError("Complete the segment details before saving")
+      return
+    }
+
+    setSaving(true)
+    setError(null)
+
+    try {
+      const res = await fetch(mode === "edit" ? `/api/studio/segments/${segmentId}` : "/api/studio/segments", {
+        method: mode === "edit" ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          description: description.trim() || (mode === "edit" ? "" : null),
+          rules: normalizedRules,
+        }),
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        setError(data?.error || (mode === "edit" ? "Failed to save segment" : "Failed to create segment"))
+        return
+      }
+
+      router.push(`/studio/marketing/segments/${data.segment.id}`)
+    } catch (err) {
+      console.error("Failed to save segment", err)
+      setError(mode === "edit" ? "Failed to save segment" : "Failed to create segment")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const backHref = mode === "edit" && segmentId ? `/studio/marketing/segments/${segmentId}` : "/studio/marketing?tab=segments"
+
+  if (loadingSegment) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50/50">
+        <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
+      <div className="mb-8">
+        <Link href={backHref} className="mb-4 inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900">
+          <ArrowLeft className="h-4 w-4" />
+          {mode === "edit" ? "Back to Segment" : "Back to Marketing"}
+        </Link>
+        <h1 className="text-2xl font-bold text-gray-900">{mode === "edit" ? "Edit Segment" : "Create Segment"}</h1>
+        <p className="mt-1 text-gray-500">
+          {mode === "edit"
+            ? "Change the rules. Who is in the segment is worked out again straight away."
+            : "Build a dynamic audience segment from real client behaviour."}
+        </p>
+      </div>
+
+      <div className="max-w-4xl space-y-6">
+        {mode === "create" ? (
+          <Card className="border-0 shadow-sm" data-testid="segment-presets">
+            <CardContent className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-100">
+                  <Sparkles className="h-5 w-5 text-amber-600" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Start from a ready-made segment</p>
+                  <p className="mt-1 font-semibold text-gray-900">{INTRO_NOT_MOVED_ON_PRESET.name}</p>
+                  <p className="text-sm text-gray-500">
+                    Bought the intro offer · has not bought {describePurchaseKind("pack_or_membership")} since. They drop out as
+                    soon as they buy one.
+                  </p>
+                </div>
+              </div>
+              <Button type="button" variant="outline" onClick={applyIntroPreset} className="shrink-0">
+                Use this segment
+              </Button>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {mode === "edit" && watchingAutomations.length > 0 ? (
+          <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900" data-testid="segment-watchers">
+            <p className="font-semibold">
+              {watchingAutomations.length === 1
+                ? `The automatic email “${watchingAutomations[0].name}” goes to people who join this segment.`
+                : `${watchingAutomations.length} automatic emails go to people who join this segment: ${watchingAutomations.map((automation) => automation.name).join(", ")}.`}
+            </p>
+            <p className="mt-1 text-sky-800">
+              Changing the rules won&apos;t email the people who suddenly match. Only people who join after the change get it.
+            </p>
+          </div>
+        ) : null}
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6 space-y-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-100">
+                <Users className="h-5 w-5 text-violet-600" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">Segment Details</h2>
+                <p className="text-sm text-gray-500">Give this audience a clear name so it is easy to reuse in campaigns and automations.</p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="segment-name">Segment Name</Label>
+              <Input id="segment-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. VIP clients" />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="segment-description">Description</Label>
+              <Input
+                id="segment-description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Optional internal note about who this segment is for"
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6 space-y-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-100">
+                <Filter className="h-5 w-5 text-teal-600" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">Rules</h2>
+                <p className="text-sm text-gray-500">Set the conditions clients must match to belong to this segment.</p>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <span className="text-sm text-gray-600">Include clients who match</span>
+                <Select
+                  value={matchType}
+                  onValueChange={(value: "all" | "any") => {
+                    setMatchType(value)
+                    setPreviewCount(null)
+                  }}
+                >
+                  <SelectTrigger className="w-full sm:w-32 bg-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="any">Any</SelectItem>
+                  </SelectContent>
+                </Select>
+                <span className="text-sm text-gray-600">of these rules</span>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {conditions.map((condition, index) => (
+                <div key={condition.id} className="rounded-xl border border-gray-200 bg-white p-4" data-testid="segment-rule">
+                  <div className="mb-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      {index > 0 ? (
+                        <span className="rounded-full bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700">
+                          {matchType === "all" ? "AND" : "OR"}
+                        </span>
+                      ) : null}
+                      <p className="text-sm font-medium text-gray-900">Rule {index + 1}</p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeCondition(condition.id)}
+                      disabled={conditions.length <= 1}
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                      aria-label={`Remove rule ${index + 1}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <div className="space-y-2">
+                      <Label>Field</Label>
+                      <Select value={condition.field} onValueChange={(value) => updateCondition(condition.id, { field: value })}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select field" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {fieldOptions.map((field) => (
+                            <SelectItem key={field.value} value={field.value}>
+                              {field.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label>Operator</Label>
+                      <Select
+                        value={condition.operator}
+                        onValueChange={(value) => updateCondition(condition.id, { operator: value })}
+                        disabled={!condition.field}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select operator" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(operatorOptions[condition.field] || []).map((operator) => (
+                            <SelectItem key={operator.value} value={operator.value}>
+                              {operator.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label>Value</Label>
+                      {condition.field === "birthday_month" && condition.operator === "eq" ? (
+                        <Select value={condition.value} onValueChange={(value) => updateCondition(condition.id, { value })}>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select month" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {monthOptions.map((month) => (
+                              <SelectItem key={month} value={month}>
+                                {month}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : condition.field === "status" ? (
+                        <Select value={condition.value} onValueChange={(value) => updateCondition(condition.id, { value })}>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select status" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="active">Active</SelectItem>
+                            <SelectItem value="inactive">Inactive</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      ) : condition.field === "location" ? (
+                        locationsStatus !== "ready" || (locations.length === 0 && !condition.value) ? (
+                          <Select disabled>
+                            <SelectTrigger>
+                              <SelectValue
+                                placeholder={
+                                  locationsStatus === "loading"
+                                    ? "Loading locations…"
+                                    : locationsStatus === "error"
+                                      ? "Couldn't load locations"
+                                      : "No locations yet"
+                                }
+                              />
+                            </SelectTrigger>
+                            <SelectContent />
+                          </Select>
+                        ) : (
+                          <Select value={condition.value} onValueChange={(value) => updateLocationValue(condition.id, value)}>
+                            <SelectTrigger aria-label="Location">
+                              <SelectValue placeholder="Select location" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {locations.map((location) => (
+                                <SelectItem key={location.id} value={location.id}>
+                                  {location.isActive ? location.name : `${location.name} (inactive)`}
+                                </SelectItem>
+                              ))}
+                              {condition.value && !locations.some((location) => location.id === condition.value) ? (
+                                <SelectItem value={condition.value}>{`"${condition.valueLabel || condition.value}" (typed by hand)`}</SelectItem>
+                              ) : null}
+                            </SelectContent>
+                          </Select>
+                        )
+                      ) : condition.field === "class_type" ? (
+                        classTypesStatus !== "ready" || classTypes.length === 0 ? (
+                          <Select disabled>
+                            <SelectTrigger>
+                              <SelectValue
+                                placeholder={
+                                  classTypesStatus === "loading"
+                                    ? "Loading class types…"
+                                    : classTypesStatus === "error"
+                                      ? "Couldn't load class types"
+                                      : "No class types yet"
+                                }
+                              />
+                            </SelectTrigger>
+                            <SelectContent />
+                          </Select>
+                        ) : (
+                          <Select value={condition.value} onValueChange={(value) => updateClassTypeValue(condition.id, value)}>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select class type" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={ANY_CLASS_TYPE_VALUE}>Any class</SelectItem>
+                              {classTypes.map((classType) => (
+                                <SelectItem key={classType.id} value={classType.id}>
+                                  {classType.isActive ? classType.name : `${classType.name} (inactive)`}
+                                </SelectItem>
+                              ))}
+                              {condition.value &&
+                              condition.value !== ANY_CLASS_TYPE_VALUE &&
+                              !classTypes.some((classType) => classType.id === condition.value) ? (
+                                <SelectItem value={condition.value}>{`"${condition.value}" (typed by hand)`}</SelectItem>
+                              ) : null}
+                            </SelectContent>
+                          </Select>
+                        )
+                      ) : condition.field === "bought_since_intro" ? (
+                        <Select value={condition.value} onValueChange={(value) => updateCondition(condition.id, { value })}>
+                          <SelectTrigger aria-label="What counts as buying again">
+                            <SelectValue placeholder="Select what counts" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {SEGMENT_PURCHASE_KIND_OPTIONS.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : condition.field === "purchase_recent" ? (
+                        <div className="grid grid-cols-[minmax(0,1fr)_88px] gap-2">
+                          <Select
+                            value={parsePurchaseRecentValue(condition.value).kind}
+                            onValueChange={(kind) => updatePurchaseRecent(condition, { kind })}
+                          >
+                            <SelectTrigger aria-label="What was bought">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {SEGMENT_PURCHASE_KIND_OPTIONS.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Input
+                            inputMode="numeric"
+                            aria-label="Days"
+                            placeholder="Days"
+                            value={parsePurchaseRecentValue(condition.value).days ?? ""}
+                            onChange={(e) => updatePurchaseRecent(condition, { days: e.target.value.replace(/[^0-9]/g, "") })}
+                            disabled={!condition.operator}
+                          />
+                        </div>
+                      ) : shouldHideValue(condition) ? (
+                        <div className="flex h-10 items-center rounded-md border border-dashed border-gray-200 px-3 text-sm text-gray-500">
+                          No extra value needed
+                        </div>
+                      ) : (
+                        <Input
+                          value={condition.value}
+                          onChange={(e) => updateCondition(condition.id, { value: e.target.value })}
+                          placeholder={getValuePlaceholder(condition)}
+                          disabled={!condition.operator}
+                        />
+                      )}
+                    </div>
+                  </div>
+                  {FIELD_HELP[condition.field] ? <p className="mt-2 text-xs text-gray-500">{FIELD_HELP[condition.field]}</p> : null}
+                </div>
+              ))}
+            </div>
+
+            <Button type="button" variant="outline" onClick={addCondition}>
+              <Plus className="mr-2 h-4 w-4" />
+              Add Rule
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">Audience Preview</h2>
+                <p className="text-sm text-gray-500">Calculate how many clients currently match these rules.</p>
+              </div>
+              <Button type="button" variant="outline" onClick={handlePreview} disabled={previewing || !isValid}>
+                {previewing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Calculate Size
+              </Button>
+            </div>
+
+            <div className="rounded-xl border border-violet-100 bg-violet-50 p-4">
+              <p className="text-sm text-violet-700">Matching clients</p>
+              <p className="text-3xl font-bold text-violet-900" data-testid="segment-preview-count">{previewCount ?? "--"}</p>
+            </div>
+
+            {previewClients.length > 0 ? (
+              <div className="rounded-xl border border-gray-200 bg-white">
+                <div className="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-700">First 25 matching clients</div>
+                <div className="divide-y divide-gray-100">
+                  {previewClients.map((client) => (
+                    <div key={client.id} className="flex items-center justify-between px-4 py-3 text-sm">
+                      <div>
+                        <p className="font-medium text-gray-900">
+                          {client.firstName} {client.lastName}
+                        </p>
+                        <p className="text-gray-500">{client.email}</p>
+                      </div>
+                      <span className="text-gray-500">{client.totalBookings} bookings</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+
+        {error ? <p className="text-sm text-red-600">{error}</p> : null}
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <Link href={backHref}>
+            <Button variant="outline" className="w-full sm:w-auto">
+              Cancel
+            </Button>
+          </Link>
+          <Button onClick={handleSave} disabled={saving || !isValid} className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+            {mode === "edit" ? "Save changes" : "Save Segment"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}

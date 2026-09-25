@@ -170,10 +170,13 @@ const apiGates: ApiGateExpectation[] = [
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/automations/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/automations/[automationId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/automations/[automationId]/sales/route.ts", feature: "marketingEnabled", label: "Marketing" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/automations/test-send/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/campaigns/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/campaigns/[campaignId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/campaigns/[campaignId]/audience-preview/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/campaigns/test-send/route.ts", feature: "marketingEnabled", label: "Marketing" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/campaigns/[campaignId]/sales/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/message-templates/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/message-templates/[templateId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/segments/route.ts", feature: "marketingEnabled", label: "Marketing" },

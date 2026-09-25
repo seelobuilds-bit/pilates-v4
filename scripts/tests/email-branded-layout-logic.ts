@@ -113,6 +113,6 @@ const composer = readSource("src/components/studio/marketing-message-composer.ts
 assert.match(composer, /if \(nextBody !== body\) onBodyChange\(nextBody\)/, "the builder's starter content counts as written, so Create is not greyed out")
 const newAutomation = readSource("src/app/(dashboard)/studio/marketing/automations/new/page.tsx")
 assert.match(newAutomation, /Still needed before you can create this:/, "the page says what is missing instead of a silent greyed-out button")
-assert.match(newAutomation, /Create Automation and switch on/, "an automation can be created and switched on in one go")
+assert.match(newAutomation, /Save and switch on/, "an automation can be created and switched on in one go (after confirming)")
 
 console.log("Email branded layout logic passed")

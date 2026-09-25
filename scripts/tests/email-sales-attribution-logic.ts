@@ -1,0 +1,126 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import path from "node:path"
+import {
+  attributeEmailSales,
+  describeEmailSalePurchase,
+  emailSalesKey,
+  summarizeEmailSales,
+  type EmailEngagement,
+  type EmailSalePurchase,
+} from "../../src/lib/marketing/email-sales"
+import { getStudioFeatureDefinition } from "../../src/lib/studio-features/registry"
+
+const readSource = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8")
+const DAY = 24 * 60 * 60 * 1000
+const t0 = new Date("2026-09-21T10:00:00Z").getTime()
+const at = (days: number) => new Date(t0 + days * DAY)
+
+const winback = emailSalesKey("automation", "auto_1")
+const summer = emailSalesKey("campaign", "camp_1")
+const engaged = (emailKey: string, clientId: string, days: number, clickedDays: number | null = null): EmailEngagement => ({
+  emailKey,
+  clientId,
+  engagedAt: at(days),
+  clickedAt: clickedDays == null ? null : at(clickedDays),
+})
+const bought = (id: string, clientId: string, days: number, value: number, currency = "eur", label = "Class pack"): EmailSalePurchase => ({
+  id,
+  clientId,
+  at: at(days),
+  label,
+  currency,
+  value,
+})
+
+// --- the window: from the first open or click, for N days -------------------------------------
+{
+  const engagements = [engaged(winback, "ava", 0)]
+  const purchases = [
+    bought("before", "ava", -1, 20),
+    bought("same-moment", "ava", 0, 21),
+    bought("inside", "ava", 6.9, 22),
+    bought("edge", "ava", 7, 23),
+    bought("other-person", "ben", 1, 24),
+  ]
+  const credited = attributeEmailSales({ engagements, purchases, windowDays: 7 })
+  assert.equal(credited.has("before"), false, "a purchase before the email was opened is not a sale after it")
+  assert.equal(credited.has("same-moment"), true, "a purchase at the moment of opening counts")
+  assert.equal(credited.has("inside"), true)
+  assert.equal(credited.has("edge"), false, "exactly N days later is outside the window")
+  assert.equal(credited.has("other-person"), false, "only the person who opened it")
+  assert.equal(attributeEmailSales({ engagements, purchases, windowDays: 10 }).has("edge"), true, "the studio's window setting is used")
+}
+
+// --- two emails could claim it: the most recently opened wins, and nothing is counted twice ------
+{
+  const engagements = [engaged(summer, "ava", 0), engaged(winback, "ava", 2, 2)]
+  const purchases = [bought("p1", "ava", 1, 50), bought("p2", "ava", 3, 60)]
+  const forSummer = summarizeEmailSales({ emailKey: summer, engagements, purchases, windowDays: 7 })
+  const forWinback = summarizeEmailSales({ emailKey: winback, engagements, purchases, windowDays: 7 })
+  assert.deepEqual(forSummer.rows.map((row) => row.purchaseId), ["p1"], "before the second email was opened, the first gets it")
+  assert.deepEqual(forWinback.rows.map((row) => row.purchaseId), ["p2"], "after it, the more recent email gets it")
+  assert.equal(forSummer.purchaseCount + forWinback.purchaseCount, purchases.length, "each purchase is counted once in total")
+  assert.equal(forWinback.rows[0].engagement, "clicked", "the list shows they clicked")
+  assert.equal(forSummer.rows[0].engagement, "opened")
+}
+
+// --- refunds, currencies and totals ---------------------------------------------------------------
+{
+  const engagements = [engaged(winback, "ava", 0), engaged(winback, "ben", 0.5), engaged(winback, "cat", 1)]
+  const purchases = [
+    bought("eur-1", "ava", 1, 21, "eur", "Reformer - Single class"),
+    bought("gbp-1", "ben", 1, 14.45, "gbp"),
+    bought("gbp-2", "ben", 2, 14.45, "gbp"),
+    bought("refunded", "cat", 2, 0, "eur"),
+  ]
+  const summary = summarizeEmailSales({
+    emailKey: winback,
+    engagements,
+    purchases,
+    windowDays: 7,
+    clientNames: new Map([["ava", "Ava Murphy"]]),
+  })
+  assert.equal(summary.engagedPeople, 3)
+  assert.equal(summary.buyers, 2, "a fully refunded purchase is not a sale")
+  assert.equal(summary.purchaseCount, 3)
+  assert.deepEqual(summary.totals, [
+    { currency: "EUR", value: 21 },
+    { currency: "GBP", value: 28.9 },
+  ], "euro and sterling are totalled separately, never mixed")
+  assert.equal(summary.rows[0].clientName, "Ava Murphy")
+  assert.equal(summary.rows[1].clientName, "Customer", "a missing name never breaks the list")
+}
+
+// --- what they bought, in words -----------------------------------------------------------------
+assert.equal(describeEmailSalePurchase({ description: "Reformer - Intro Offer", plan: { bookingType: "intro" } }), "Reformer - Intro Offer")
+assert.equal(describeEmailSalePurchase({ description: null, plan: { bookingType: "intro" } }), "Intro offer")
+assert.equal(describeEmailSalePurchase({ description: " ", plan: { kind: "membership_arrangement" } }), "Membership")
+assert.equal(describeEmailSalePurchase({ description: null, origin: "GIFT" }), "Gift voucher")
+assert.equal(describeEmailSalePurchase({ description: null, plan: { offerLabel: "10 class pack" } }), "10 class pack")
+
+// --- the per-studio window switch is live and defaults to 7 days --------------------------------
+const feature = getStudioFeatureDefinition("marketing.salesAttributionDays")
+assert.ok(feature && feature.type === "number")
+assert.equal(feature.default, 7)
+assert.equal(feature.planned, false, "the switch can be changed now that the view is built")
+
+// --- wiring -----------------------------------------------------------------------------------
+const loader = readSource("src/lib/marketing/email-sales.ts")
+assert.match(loader, /status: \{ in: \["SUCCEEDED", "PARTIALLY_REFUNDED"\] \}/, "only paid purchases are loaded")
+assert.match(loader, /bookingSettlementPlan: \{ not: Prisma\.DbNull \}/, "automatic renewals (no purchase plan) are left out")
+assert.match(loader, /standalonePaymentRevenue\([\s\S]*"net"\s*\)/, "values are after refunds, using the reports' own rule")
+assert.match(loader, /const \{ db \} = await import\("@\/lib\/db"\)/, "the database is loaded lazily so this test runs without one")
+for (const [file, kind] of [
+  ["src/app/api/studio/campaigns/[campaignId]/sales/route.ts", "campaign"],
+  ["src/app/api/studio/automations/[automationId]/sales/route.ts", "automation"],
+] as const) {
+  const route = readSource(file)
+  assert.match(route, /getStudioFeatureValue\(studioId, "marketing\.salesAttributionDays"\)/, `${file} uses the studio's window`)
+  assert.match(route, new RegExp(`kind: "${kind}"`), `${file} loads ${kind} sales`)
+  assert.match(route, /where: \{ id: \w+, studioId \}/, `${file} only reads this studio's email`)
+}
+const card = readSource("src/components/studio/email-sales-card.tsx")
+assert.match(card, /A sale counts when someone buys within \$\{days\}/, "the page explains in one sentence how sales are counted")
+
+console.log("Email sales attribution logic passed")

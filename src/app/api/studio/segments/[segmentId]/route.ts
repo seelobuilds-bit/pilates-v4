@@ -3,6 +3,11 @@ import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { describeSegmentCondition, evaluateStoredSegment, serializeSegmentRules } from "@/lib/segments"
+import { canReachMarketingClient } from "@/lib/marketing/reachability"
+import {
+  listSegmentJoinedAutomationsForSegment,
+  rebaselineSegmentJoinedAutomationsForSegment,
+} from "@/lib/automation-jobs"
 
 async function resolveSegment(studioId: string, segmentId: string) {
   return db.segment.findFirst({
@@ -29,9 +34,13 @@ export async function GET(
       return NextResponse.json({ error: "Segment not found" }, { status: 404 })
     }
 
-    const evaluated = await evaluateStoredSegment(segment)
-    const emailReachable = evaluated.clients.filter((client) => Boolean(client.email)).length
-    const smsReachable = evaluated.clients.filter((client) => Boolean(client.phone)).length
+    const [evaluated, watchingAutomations] = await Promise.all([
+      evaluateStoredSegment(segment),
+      listSegmentJoinedAutomationsForSegment(session.user.studioId, segment.id),
+    ])
+    // Who a campaign would actually reach: said yes to marketing, active, with an address.
+    const emailReachable = evaluated.clients.filter((client) => canReachMarketingClient("EMAIL", client)).length
+    const smsReachable = evaluated.clients.filter((client) => canReachMarketingClient("SMS", client)).length
     const totalBookings = evaluated.clients.reduce((sum, client) => sum + client.totalBookings, 0)
 
     return NextResponse.json({
@@ -44,6 +53,7 @@ export async function GET(
         lastCalculated: new Date().toISOString(),
         conditions: evaluated.rules.conditions.map(describeSegmentCondition),
         rawRules: evaluated.rules,
+        watchingAutomations,
       },
       stats: {
         totalClients: evaluated.clients.length,
@@ -94,6 +104,12 @@ export async function PATCH(
         lastCalculated: new Date(),
       },
     })
+
+    // Editing a group never emails everyone who suddenly fits it: live "joins a
+    // group" automations re-record who is in it now, and only later joiners get them.
+    if (serializedRules !== existing.rules) {
+      await rebaselineSegmentJoinedAutomationsForSegment(existing.studioId, segmentId)
+    }
 
     return NextResponse.json({
       segment: {

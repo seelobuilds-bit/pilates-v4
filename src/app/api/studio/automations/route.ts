@@ -10,6 +10,7 @@ import {
   toPersistedStepPayload,
 } from "@/lib/automation-chain"
 import {
+  hasRepeatOnRejoinMarker,
   hasStopOnBookingMarker,
   hasStopOnReplyMarker,
   stripAutomationBodyMarkers,
@@ -127,6 +128,7 @@ export async function GET() {
           body: stripAutomationBodyMarkers(automation.body),
           stopOnBooking: hasStopOnBookingMarker(automation.body),
           stopOnReply: hasStopOnReplyMarker(automation.body),
+          repeatOnRejoin: hasRepeatOnRejoinMarker(automation.body),
           formTemplate: automation.formTemplate,
         }
       }),
@@ -169,6 +171,7 @@ export async function POST(request: NextRequest) {
       steps: rawSteps,
       stopOnBooking,
       stopOnReply,
+      repeatOnRejoin,
     } = body
 
     if (!name || !trigger) {
@@ -239,6 +242,7 @@ export async function POST(request: NextRequest) {
           body: firstStep.body,
           stopOnBooking: Boolean(stopOnBooking),
           stopOnReply: Boolean(stopOnReply),
+          repeatOnRejoin: trigger === "SEGMENT_JOINED" && repeatOnRejoin === true,
         }),
         htmlBody: firstStep.htmlBody,
         triggerDelay: firstStep.delayMinutes,
@@ -310,6 +314,7 @@ export async function POST(request: NextRequest) {
         body: stripAutomationBodyMarkers(created.body),
         stopOnBooking: hasStopOnBookingMarker(created.body),
         stopOnReply: hasStopOnReplyMarker(created.body),
+        repeatOnRejoin: hasRepeatOnRejoinMarker(created.body),
         formTemplate: created.formTemplate,
       },
       chainCount: persistedSteps.length,
