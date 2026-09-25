@@ -171,8 +171,14 @@ assert.match(
 
 assert.match(
   pageSource,
-  /payment\.receiptUrl[\s\S]*View receipt/,
-  "generic payment rows should expose receipt actions when a receipt URL exists",
+  /payment\.receiptUrl \? "Stripe receipt"/,
+  "generic payment rows should still link Stripe's own receipt when one is stored",
+)
+
+assert.match(
+  pageSource,
+  /<ClientPaymentReceiptActions[\s\S]*paymentId=\{payment\.id\}/,
+  "every payment row should offer CURRENT's own View receipt and Email receipt actions",
 )
 
 assert.match(

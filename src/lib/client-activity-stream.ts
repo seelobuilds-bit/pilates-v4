@@ -106,6 +106,8 @@ export interface ActivityPlan {
   createdAt: Date
   startDate: Date | null
   cancelledAt: Date | null
+  /** Closed because a paid payment link replaced it, not cancelled by the member. */
+  replacedByPaymentLink?: boolean
 }
 
 export interface ActivityWaitlistEntry {
@@ -612,9 +614,13 @@ export function buildClientActivityStream(input: BuildClientActivityStreamInput)
         id: `plan-cancel:${plan.id}`,
         at: plan.cancelledAt,
         category: "membership",
-        tone: "red",
-        title: `Membership cancelled: ${plan.title}`,
-        headline: null,
+        tone: plan.replacedByPaymentLink ? "blue" : "red",
+        title: plan.replacedByPaymentLink
+          ? `Old membership record closed: ${plan.title}`
+          : `Membership cancelled: ${plan.title}`,
+        headline: plan.replacedByPaymentLink
+          ? "Replaced by the membership paid through a payment link. The member did not cancel."
+          : null,
         details: [],
         creditDelta: null,
         amountLabel: null,

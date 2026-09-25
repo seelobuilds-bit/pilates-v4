@@ -1937,6 +1937,30 @@ model MembershipBillingAttempt {
   @@index([providerBillingAgreementId])
 }
 
+/// One row per payment once CURRENT has emailed its receipt: automatic receipts
+/// go out once, and staff can see when one was last sent. Plain ids, no
+/// relations, so a payment's own rows are never touched by receipt writes.
+model PaymentReceipt {
+  id             String    @id @default(cuid())
+  paymentId      String    @unique
+  studioId       String
+  clientId       String
+  status         String    @default("SENDING")
+  autoSentAt     DateTime?
+  lastSentAt     DateTime?
+  lastSentTo     String?
+  lastSentBy     String?
+  lastMessageId  String?
+  sendCount      Int       @default(0)
+  failedAttempts Int       @default(0)
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([studioId, createdAt])
+  @@index([clientId])
+}
+
 model MobilePushDevice {
   id                     String               @id @default(cuid())
   actorType              MobilePushActorType

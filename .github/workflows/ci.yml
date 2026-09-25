@@ -151,6 +151,12 @@ jobs:
       - name: Lapsed membership closure regression
         run: pnpm test:membership:lapse-closure
 
+      - name: Membership pause, retry and payment link regression
+        run: pnpm test:membership:pause-retry-links
+
+      - name: Payment receipts regression
+        run: pnpm test:payments:receipts
+
       - name: Dashboard freshness regression
         run: pnpm test:dashboard:freshness
 

@@ -41,6 +41,8 @@ import {
   storedClientAuthHeaders,
 } from "@/lib/client-browser-session"
 import { ClientPasswordSettings } from "@/components/booking/client-password-settings"
+import { ClientReceiptsPanel } from "@/components/booking/client-receipts-panel"
+import { MembershipPauseRestart } from "@/components/booking/membership-pause-restart"
 import { 
   Calendar, 
   MapPin, 
@@ -70,7 +72,8 @@ import {
   Users,
   Wallet,
   Send,
-  RefreshCw
+  RefreshCw,
+  Receipt
 } from "lucide-react"
 
 type RevolutCardSubmit = NonNullable<
@@ -1781,6 +1784,17 @@ interface BookingPlan {
     periodOffset: number
     reason?: string | null
   } | null
+  membershipPauseStatus?:
+    | { state: "none" }
+    | { state: "scheduled" | "in_progress"; intervalStart: string; intervalEnd: string }
+  restartPreview?: {
+    available: boolean
+    amount: number | null
+    currency: string
+    credits: number | null
+    periodStart: string
+    periodEnd: string | null
+  } | null
   classTypeName?: string | null
   teacherName?: string | null
   locationName?: string | null
@@ -1896,6 +1910,7 @@ export default function AccountPage() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [bundleSubscriptions, setBundleSubscriptions] = useState<VaultBundleSubscription[]>([])
   const [bookingPlans, setBookingPlans] = useState<BookingPlan[]>([])
+  const [memberCanEndPauseEarly, setMemberCanEndPauseEarly] = useState(false)
   const [enrolledCourses, setEnrolledCourses] = useState<Course[]>([])
   const [availablePlans, setAvailablePlans] = useState<SubscriptionPlan[]>([])
   const [orders, setOrders] = useState<Order[]>([])
@@ -2012,6 +2027,7 @@ export default function AccountPage() {
 
   useEffect(() => {
     if (searchParams.get("tab") === "subscriptions") setActiveTab("subscriptions")
+    if (searchParams.get("tab") === "receipts") setActiveTab("receipts")
   }, [searchParams])
 
   useEffect(() => {
@@ -2295,6 +2311,7 @@ export default function AccountPage() {
           setSubscriptions(data.subscriptions || [])
           setBundleSubscriptions(data.bundleSubscriptions || [])
           setBookingPlans(data.bookingPlans || [])
+          setMemberCanEndPauseEarly(data.memberCanEndPauseEarly === true)
         }
 
         if (coursesRes.status === "fulfilled" && coursesRes.value.ok) {
@@ -3502,6 +3519,10 @@ export default function AccountPage() {
               <Crown className="h-4 w-4" />
               <span>Plans</span>
             </TabsTrigger>
+            <TabsTrigger value="receipts" className="min-h-10 shrink-0 gap-2 px-3 text-xs sm:text-sm">
+              <Receipt className="h-4 w-4" />
+              <span>Receipts</span>
+            </TabsTrigger>
             {studio.hasStore && (
               <TabsTrigger value="orders" className="min-h-10 shrink-0 gap-2 px-3 text-xs sm:text-sm">
                 <ShoppingBag className="h-4 w-4" />
@@ -3864,6 +3885,8 @@ export default function AccountPage() {
                           "manual_review",
                         ].includes(plan.status) ? (
                           <Badge className="bg-amber-100 text-amber-800 border-0">Payment Action Required</Badge>
+                        ) : memberCanEndPauseEarly && plan.membershipPauseStatus?.state === "in_progress" ? (
+                          <Badge className="bg-teal-100 text-teal-800 border-0">Paused</Badge>
                         ) : plan.status === "cancelled" || plan.status === "ending" ? (
                           <Badge className="bg-amber-100 text-amber-800 border-0">Cancels Soon</Badge>
                         ) : (
@@ -3931,6 +3954,21 @@ export default function AccountPage() {
                           </span>
                         ) : null}
                       </div>
+
+                      {plan.kind === "MEMBERSHIP" ? (
+                        <MembershipPauseRestart
+                          subdomain={subdomain}
+                          planId={plan.id}
+                          planTitle={plan.title}
+                          pauseStatus={plan.membershipPauseStatus}
+                          restartPreview={plan.restartPreview}
+                          canEndPauseEarly={memberCanEndPauseEarly}
+                          pricePerCycle={plan.pricePerCycle ?? null}
+                          currency={plan.currency}
+                          primaryColor={primaryColor}
+                          onChanged={() => fetchData()}
+                        />
+                      ) : null}
 
                       {[
                         "payment_method_required",
@@ -4312,6 +4350,11 @@ export default function AccountPage() {
                 </Card>
               )}
             </div>
+          </TabsContent>
+
+          {/* Receipts Tab */}
+          <TabsContent value="receipts">
+            {activeTab === "receipts" ? <ClientReceiptsPanel subdomain={subdomain} primaryColor={primaryColor} /> : null}
           </TabsContent>
 
           {/* Orders Tab */}

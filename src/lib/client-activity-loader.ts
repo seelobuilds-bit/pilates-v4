@@ -111,7 +111,16 @@ export async function loadClientActivity(args: { studioId: string; clientId: str
     }),
     db.clientBookingPlan.findMany({
       where: { studioId, clientId, kind: "MEMBERSHIP" },
-      select: { id: true, title: true, kind: true, source: true, createdAt: true, startDate: true, cancelledAt: true },
+      select: {
+        id: true,
+        title: true,
+        kind: true,
+        source: true,
+        createdAt: true,
+        startDate: true,
+        cancelledAt: true,
+        sourceMembershipArrangements: { where: { status: "COMPLETED" }, select: { id: true }, take: 1 },
+      },
     }),
     db.waitlist.findMany({
       where: { studioId, clientId },
@@ -176,7 +185,10 @@ export async function loadClientActivity(args: { studioId: string; clientId: str
       bookingIds: payment.bookings.map((booking) => booking.id),
     })),
     refunds,
-    plans,
+    plans: plans.map(({ sourceMembershipArrangements, ...plan }) => ({
+      ...plan,
+      replacedByPaymentLink: sourceMembershipArrangements.length > 0,
+    })),
     waitlist: waitlist.map((entry) => ({ ...entry, classSession: toActivityClassSession(entry.classSession) })),
   })
 
