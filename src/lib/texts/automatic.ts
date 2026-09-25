@@ -1,9 +1,16 @@
-import { createHash } from "node:crypto"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getStudioFeatureValue } from "@/lib/studio-features/store"
+import { buildStudioAccountUrl } from "@/lib/studio-links"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { isMissingTextSchema } from "./account"
-import { groupTextsByClient, isClassReminderDue, type TextKind } from "./logic"
+import {
+  confirmationDedupeKey,
+  groupTextsByClient,
+  isClassReminderDue,
+  reminderDedupeKey,
+  waitlistTextDedupeKey,
+} from "./logic"
 import { getStudioTextReadiness, sendStudioText, type StudioTextReadiness, type SendStudioTextResult } from "./send"
 import {
   GROUPED_TEXT_WORDING,
@@ -36,7 +43,7 @@ async function loadTextTemplate(studioId: string, type: AutomaticTextTemplateTyp
 }
 
 async function loadStudioForTexts(studioId: string) {
-  return db.studio.findUnique({ where: { id: studioId }, select: { id: true, name: true, timezone: true, country: true } })
+  return db.studio.findUnique({ where: { id: studioId }, select: { id: true, name: true, subdomain: true, timezone: true, country: true } })
 }
 
 /** When a kind of text was last switched on (main switch, its own switch, or the test text). */
@@ -69,7 +76,7 @@ type TextClass = {
 
 function classVariables(
   classSession: TextClass,
-  studio: { name: string; timezone: string | null; country: string | null },
+  studio: { name: string; subdomain: string; timezone: string | null; country: string | null },
   firstName: string,
   now: Date
 ) {
@@ -87,24 +94,9 @@ function classVariables(
     day: textDayLabel(classSession.startTime, timeZone, now),
     locationName: classSession.location.name,
     teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`.trim(),
+    manageUrl: textLink(buildStudioAccountUrl({ subdomain: studio.subdomain })),
     studioName: studio.name,
   }
-}
-
-async function markIncludedBookings(studioId: string, kind: TextKind, clientId: string, keys: { bookingId: string; dedupeKey: string }[]) {
-  if (keys.length === 0) return
-  await db.studioTextMessage.createMany({
-    data: keys.map((key) => ({
-      studioId,
-      kind,
-      direction: "OUTBOUND",
-      status: "INCLUDED",
-      clientId,
-      bookingId: key.bookingId,
-      dedupeKey: key.dedupeKey,
-    })),
-    skipDuplicates: true,
-  })
 }
 
 type SweepCounts = { considered: number; sent: number; skipped: number; failed: number }
@@ -114,6 +106,25 @@ function tally(counts: SweepCounts, result: SendStudioTextResult) {
   else if (result.outcome === "skipped") counts.skipped += 1
   else if (result.outcome === "failed") counts.failed += 1
 }
+
+// Candidate bookings are picked in SQL with the already-texted ones left out, so a big batch of
+// handled bookings (a timetable launch, a long reminder window) can never crowd out new ones.
+// Times go in as UTC text: the columns are UTC timestamps without a time zone.
+const utc = (date: Date) => Prisma.sql`(${date.toISOString()}::timestamptz AT TIME ZONE 'UTC')`
+
+async function bookingsInOrder<T extends { id: string }>(ids: string[], load: (ids: string[]) => Promise<T[]>) {
+  if (ids.length === 0) return []
+  const byId = new Map((await load(ids)).map((row) => [row.id, row]))
+  return ids.map((id) => byId.get(id)).filter((row): row is T => Boolean(row))
+}
+
+const bookingSelect = {
+  id: true,
+  createdAt: true,
+  clientId: true,
+  client: { select: { firstName: true, phone: true } },
+  classSession: { select: classSelect },
+} as const
 
 async function alreadyHandled(studioId: string, keys: string[]) {
   if (keys.length === 0) return new Set<string>()
@@ -130,29 +141,30 @@ export async function sendBookingConfirmationTexts(studioId: string, now = new D
 
   const onSince = await textsOnSince(studioId, "texts.bookingConfirmations", readiness.account.verifiedAt)
   const since = new Date(Math.max(onSince.getTime(), now.getTime() - CONFIRMATION_LOOKBACK_MS))
-  const bookings = await db.booking.findMany({
-    where: {
-      studioId,
-      status: "CONFIRMED",
-      isPrimarySeat: true,
-      createdAt: { gte: since, lte: new Date(now.getTime() - CONFIRMATION_SETTLE_MS) },
-      client: { isActive: true },
-      classSession: { startTime: { gt: now } },
-    },
-    select: {
-      id: true,
-      createdAt: true,
-      clientId: true,
-      client: { select: { firstName: true, phone: true } },
-      classSession: { select: classSelect },
-    },
-    orderBy: { createdAt: "asc" },
-    take: SWEEP_BATCH,
-  })
-  const handled = await alreadyHandled(studioId, bookings.map((booking) => `confirm:${booking.id}`))
-  const pending = bookings
-    .filter((booking) => !handled.has(`confirm:${booking.id}`))
-    .map((booking) => ({ ...booking, classStart: booking.classSession.startTime }))
+  const candidates = await db.$queryRaw<{ id: string }[]>`
+    SELECT b."id"
+    FROM "Booking" b
+    JOIN "Client" c ON c."id" = b."clientId"
+    JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
+    WHERE b."studioId" = ${studioId}
+      AND b."status" = 'CONFIRMED'
+      AND b."isPrimarySeat" = true
+      AND c."isActive" = true
+      AND b."createdAt" >= ${utc(since)}
+      AND b."createdAt" <= ${utc(new Date(now.getTime() - CONFIRMATION_SETTLE_MS))}
+      AND cs."startTime" > ${utc(now)}
+      AND NOT EXISTS (
+        SELECT 1 FROM "StudioTextMessage" t
+        WHERE t."studioId" = b."studioId" AND t."dedupeKey" = 'confirm:' || b."id"
+      )
+    ORDER BY b."createdAt" ASC
+    LIMIT ${SWEEP_BATCH}
+  `
+  const bookings = await bookingsInOrder(
+    candidates.map((row) => row.id),
+    (ids) => db.booking.findMany({ where: { id: { in: ids }, studioId }, select: bookingSelect })
+  )
+  const pending = bookings.map((booking) => ({ ...booking, classStart: booking.classSession.startTime }))
   counts.considered = pending.length
 
   for (const group of groupTextsByClient(pending)) {
@@ -171,19 +183,18 @@ export async function sendBookingConfirmationTexts(studioId: string, now = new D
         clientId: first.clientId,
         bookingId: first.id,
         classSessionId: first.classSession.id,
-        dedupeKey: `confirm:${first.id}`,
+        dedupeKey: confirmationDedupeKey(first.id),
+        alsoReserve: group.slice(1).map((booking) => ({
+          dedupeKey: confirmationDedupeKey(booking.id),
+          bookingId: booking.id,
+          classSessionId: booking.classSession.id,
+        })),
         now,
       },
       { readiness }
     )
     tally(counts, result)
     if (result.outcome === "not_sent") break
-    await markIncludedBookings(
-      studioId,
-      "BOOKING_CONFIRMATION",
-      first.clientId,
-      group.slice(1).map((booking) => ({ bookingId: booking.id, dedupeKey: `confirm:${booking.id}` }))
-    )
   }
   return counts
 }
@@ -201,30 +212,35 @@ export async function sendClassReminderTexts(studioId: string, now = new Date(),
   const hoursBefore = Number(hoursValue) || 24
 
   const notBefore = await textsOnSince(studioId, "texts.classReminders", readiness.account.verifiedAt)
-  const bookings = await db.booking.findMany({
-    where: {
-      studioId,
-      status: "CONFIRMED",
-      isPrimarySeat: true,
-      client: { isActive: true },
-      classSession: { startTime: { gt: new Date(now.getTime() + 30 * MINUTE_MS), lte: new Date(now.getTime() + hoursBefore * HOUR_MS) } },
-    },
-    select: {
-      id: true,
-      createdAt: true,
-      clientId: true,
-      client: { select: { firstName: true, phone: true } },
-      classSession: { select: classSelect },
-    },
-    orderBy: { classSession: { startTime: "asc" } },
-    take: SWEEP_BATCH,
-  })
-  const due = bookings.filter((booking) =>
+  // The same rules as isClassReminderDue, in SQL, so the batch only holds reminders owed now.
+  const candidates = await db.$queryRaw<{ id: string }[]>`
+    SELECT b."id"
+    FROM "Booking" b
+    JOIN "Client" c ON c."id" = b."clientId"
+    JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
+    WHERE b."studioId" = ${studioId}
+      AND b."status" = 'CONFIRMED'
+      AND b."isPrimarySeat" = true
+      AND c."isActive" = true
+      AND cs."startTime" > ${utc(new Date(now.getTime() + 30 * MINUTE_MS))}
+      AND cs."startTime" <= ${utc(new Date(now.getTime() + hoursBefore * HOUR_MS))}
+      AND cs."startTime" >= ${utc(new Date(notBefore.getTime() + hoursBefore * HOUR_MS))}
+      AND b."createdAt" <= cs."startTime" - make_interval(hours => ${hoursBefore}::int)
+      AND NOT EXISTS (
+        SELECT 1 FROM "StudioTextMessage" t
+        WHERE t."studioId" = b."studioId"
+          AND t."dedupeKey" = 'reminder:' || b."id" || ':' || (EXTRACT(EPOCH FROM cs."startTime") * 1000)::bigint
+      )
+    ORDER BY cs."startTime" ASC
+    LIMIT ${SWEEP_BATCH}
+  `
+  const bookings = await bookingsInOrder(
+    candidates.map((row) => row.id),
+    (ids) => db.booking.findMany({ where: { id: { in: ids }, studioId }, select: bookingSelect })
+  )
+  const pending = bookings.filter((booking) =>
     isClassReminderDue({ now, classStart: booking.classSession.startTime, bookedAt: booking.createdAt, hoursBefore, notBefore })
   )
-  const keyFor = (booking: (typeof due)[number]) => `reminder:${booking.id}:${booking.classSession.startTime.getTime()}`
-  const handled = await alreadyHandled(studioId, due.map(keyFor))
-  const pending = due.filter((booking) => !handled.has(keyFor(booking)))
   counts.considered = pending.length
 
   for (const booking of pending) {
@@ -238,7 +254,7 @@ export async function sendClassReminderTexts(studioId: string, now = new Date(),
         clientId: booking.clientId,
         bookingId: booking.id,
         classSessionId: booking.classSession.id,
-        dedupeKey: keyFor(booking),
+        dedupeKey: reminderDedupeKey(booking.id, booking.classSession.startTime),
         now,
       },
       { readiness }
@@ -254,6 +270,14 @@ export async function isWaitlistTextReady(studioId: string) {
   const readiness = await getStudioTextReadiness(studioId, "WAITLIST_SPOT")
   if (!readiness.ready) return false
   return (await loadTextTemplate(studioId, "WAITLIST_NOTIFICATION")).enabled
+}
+
+function claimIdFromUrl(url: string) {
+  try {
+    return new URL(url).searchParams.get("claim")
+  } catch {
+    return null
+  }
 }
 
 export async function sendWaitlistPlaceText(params: {
@@ -283,8 +307,12 @@ export async function sendWaitlistPlaceText(params: {
     claimUrl: textLink(params.claimUrl),
     studioName: params.studioName,
   })
-  // The same opening is announced once; a later opening in the same class is a new text.
-  const opening = createHash("sha256").update(params.claimUrl).digest("hex").slice(0, 20)
+  // One text per opening: the waitlist entry and the moment it was told about this opening,
+  // so a second opening soon after is texted too, and a repeat of the same one is not.
+  const waitlistId = claimIdFromUrl(params.claimUrl)
+  const entry = waitlistId
+    ? await db.waitlist.findFirst({ where: { id: waitlistId, studioId: params.studioId }, select: { id: true, notifiedAt: true } })
+    : null
   return sendStudioText(
     {
       studioId: params.studioId,
@@ -292,7 +320,8 @@ export async function sendWaitlistPlaceText(params: {
       to: params.phone,
       body,
       clientId: params.clientId || null,
-      dedupeKey: `waitlist:${opening}:${Math.floor(now.getTime() / (10 * MINUTE_MS))}`,
+      classSessionId: null,
+      dedupeKey: waitlistTextDedupeKey(entry?.id ?? null, entry?.notifiedAt ?? null),
       now,
     },
     { readiness }
@@ -339,18 +368,17 @@ export async function sendClassCancelledTexts(studioId: string, bookingIds: read
         bookingId: first.id,
         classSessionId: first.classSession.id,
         dedupeKey: `cancelled:${first.id}`,
+        alsoReserve: group.slice(1).map((booking) => ({
+          dedupeKey: `cancelled:${booking.id}`,
+          bookingId: booking.id,
+          classSessionId: booking.classSession.id,
+        })),
         now,
       },
       { readiness }
     )
     tally(counts, result)
     if (result.outcome === "not_sent") break
-    await markIncludedBookings(
-      studioId,
-      "CLASS_CANCELLED",
-      first.clientId,
-      group.slice(1).map((booking) => ({ bookingId: booking.id, dedupeKey: `cancelled:${booking.id}` }))
-    )
   }
   return counts
 }

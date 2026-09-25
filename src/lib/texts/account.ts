@@ -190,6 +190,7 @@ export async function connectStudioTextAccount(params: {
     where: { studioId: params.studioId },
     create: { studioId: params.studioId, ...data, connectedAt: new Date() },
     update: data,
+    select: { id: true },
   })
   return { warnings, needsTest: detailsChanged || !existing?.isVerified }
 }
@@ -218,7 +219,7 @@ export function validateTestTextNumber(raw: string | null | undefined) {
 
 export async function recordTestTextResult(
   studioId: string,
-  result: { to: string; ok: boolean; sid?: string | null; status?: string | null; error?: string | null }
+  result: { to: string; ok: boolean; verifies: boolean; sid?: string | null; status?: string | null; error?: string | null }
 ) {
   const now = new Date()
   await db.studioSmsConfig.update({
@@ -230,10 +231,11 @@ export async function recordTestTextResult(
       lastTestError: result.ok ? null : result.error || "Twilio did not send the text",
       lastTestSid: result.sid || null,
     },
+    select: { id: true },
   })
-  // Verified from the first good test; a later test must not move that time, because nothing
-  // booked before it is ever texted.
-  if (result.ok) {
+  // Verified from the first real test Twilio accepted (never from a log-only copy of the app);
+  // a later test must not move that time, because nothing booked before it is ever texted.
+  if (result.ok && result.verifies) {
     await db.studioSmsConfig.updateMany({ where: { studioId, isVerified: false }, data: { isVerified: true, verifiedAt: now } })
   }
 }

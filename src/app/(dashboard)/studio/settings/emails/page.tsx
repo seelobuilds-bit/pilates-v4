@@ -366,6 +366,7 @@ export default function EmailTemplatesPage() {
     teacherName: "Emily",
     studioName: branding?.studioName || "Your studio",
     claimUrl: "www.thecurrent.app/yourstudio/book?claim=cmf3k2q9x0001ab12cd34ef56",
+    manageUrl: "www.thecurrent.app/yourstudio/account",
     count: 3,
   })
   const smsMeasure = measureText(smsPreview)

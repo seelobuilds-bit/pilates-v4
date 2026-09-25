@@ -8,6 +8,7 @@ import {
   TEXT_KIND_LABELS,
   TEXT_SKIP_LABELS,
   nextTextMonthStart,
+  testTextVerifiesAccount,
   textMonthStart,
   type TextKind,
   type TextSkipReason,
@@ -95,7 +96,13 @@ export async function sendStudioTestText(studioId: string, rawTo: string) {
   })
   if (result.outcome === "not_sent") return { ok: false as const, error: result.message }
   if (result.outcome === "sent") {
-    await recordTestTextResult(studioId, { to, ok: true, sid: result.providerSid, status: result.logOnly ? "logged" : "sent" })
+    await recordTestTextResult(studioId, {
+      to,
+      ok: true,
+      verifies: testTextVerifiesAccount({ ok: true, logOnly: result.logOnly }),
+      sid: result.providerSid,
+      status: result.logOnly ? "logged" : "sent",
+    })
     return { ok: true as const, to: maskTextNumber(to), logOnly: result.logOnly }
   }
   const error =
@@ -104,6 +111,6 @@ export async function sendStudioTestText(studioId: string, rawTo: string) {
       : result.outcome === "skipped"
         ? TEXT_SKIP_LABELS[result.reason]
         : TEXT_NOT_SENT_MESSAGES.empty_text
-  await recordTestTextResult(studioId, { to, ok: false, error })
+  await recordTestTextResult(studioId, { to, ok: false, verifies: false, error })
   return { ok: false as const, error }
 }

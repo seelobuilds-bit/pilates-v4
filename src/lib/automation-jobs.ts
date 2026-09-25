@@ -2867,7 +2867,12 @@ async function sendAutomationJob(jobId: string) {
       }
 
       if (!smsResult.success) {
-        throw new Error(smsResult.error || "SMS send failed")
+        // Like campaign texts, a failed text is final: Twilio has no idempotency key, so a retry
+        // could text the customer twice, and a repeat must never be recorded as sent.
+        const reason = smsResult.error || "SMS send failed"
+        await db.message.update({ where: { id: queued.id }, data: { status: "FAILED", failedReason: reason } })
+        await markJob(job.id, { status: "FAILED", error: reason, processedAt: new Date() })
+        return { handled: true, status: "failed" as const }
       }
 
       await db.message.update({

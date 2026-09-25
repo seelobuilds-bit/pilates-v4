@@ -34,9 +34,13 @@ export const TEXT_TEMPLATE_DEFINITIONS: readonly TextTemplateDefinition[] = [
   {
     type: "CLASS_REMINDER_24HR",
     name: "Class reminder",
-    body: "Hi {{firstName}}, a reminder: {{className}} is {{day}} at {{time}}, {{locationName}}. Can't make it? Please cancel so someone else can come. - {{studioName}}",
-    variables: ["firstName", "className", "day", "date", "time", "locationName", "teacherName", "studioName"],
-    legacyBodies: [],
+    // Points to the link rather than inviting a reply: a text reply of "Cancel" is an opt-out
+    // keyword for Twilio and would stop every text to that customer, not cancel the booking.
+    body: "Hi {{firstName}}, see you {{day}} at {{time}} for {{className}}, {{locationName}}. Can't make it? Cancel online: {{manageUrl}} - {{studioName}}",
+    variables: ["firstName", "className", "day", "date", "time", "locationName", "teacherName", "manageUrl", "studioName"],
+    legacyBodies: [
+      "Hi {{firstName}}, a reminder: {{className}} is {{day}} at {{time}}, {{locationName}}. Can't make it? Please cancel so someone else can come. - {{studioName}}",
+    ],
   },
   {
     type: "WAITLIST_NOTIFICATION",

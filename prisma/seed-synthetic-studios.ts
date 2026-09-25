@@ -381,6 +381,7 @@ async function seedOneStudio({
       monthlyLimit: 5000,
       currentMonthUsage: randomInt(rng, 320, 1700),
     },
+    select: { id: true },
   })
 
   const locations: LocationSeed[] = LOCATION_NAMES.map((name, index) => ({

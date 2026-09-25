@@ -142,6 +142,54 @@ export function isClassReminderDue(params: {
   return remindAt >= params.notBefore.getTime()
 }
 
+/**
+ * What happened to an earlier attempt with the same dedupe key. Only a text Twilio took counts
+ * as sent; a text still "SENDING" was cut off mid-send and may or may not have gone, so it is
+ * never retried and never reported as sent.
+ */
+export type PreviousTextOutcome = "sent" | "failed" | "skipped" | "in_doubt"
+
+export function previousTextOutcome(status: string): PreviousTextOutcome {
+  if (status === "QUEUED" || status === "SENT" || status === "DELIVERED" || status === "UNDELIVERED") return "sent"
+  if (status === "FAILED") return "failed"
+  if (status === "SKIPPED" || status === "INCLUDED") return "skipped"
+  return "in_doubt"
+}
+
+export const TEXT_REPLY_CONSENT_SOURCE = "SMS_REPLY"
+
+/**
+ * STOP opts a customer out of marketing texts; START only undoes a STOP. Someone who never agreed
+ * to marketing texts is not opted in by texting START (START only lifts Twilio's own block).
+ */
+export function textReplyConsentChange(
+  keyword: "STOP" | "START",
+  client: { marketingSmsOptIn: boolean; marketingConsentSource: string | null }
+): boolean | null {
+  if (keyword === "STOP") return client.marketingSmsOptIn ? false : null
+  return !client.marketingSmsOptIn && client.marketingConsentSource === TEXT_REPLY_CONSENT_SOURCE ? true : null
+}
+
+// Must match the keys built in SQL by the sweeps in automatic.ts.
+export function confirmationDedupeKey(bookingId: string) {
+  return `confirm:${bookingId}`
+}
+
+export function reminderDedupeKey(bookingId: string, classStart: Date) {
+  return `reminder:${bookingId}:${classStart.getTime()}`
+}
+
+/** One key per waitlist opening: the entry and the moment it was told about this opening. */
+export function waitlistTextDedupeKey(waitlistId: string | null, notifiedAt: Date | null) {
+  if (!waitlistId || !notifiedAt) return null
+  return `waitlist:${waitlistId}:${notifiedAt.getTime()}`
+}
+
+/** A test only proves the account when Twilio really took the text (never on a log-only copy). */
+export function testTextVerifiesAccount(result: { ok: boolean; logOnly: boolean }) {
+  return result.ok && !result.logOnly
+}
+
 /** One text per customer: all their new bookings together, earliest class first. */
 export function groupTextsByClient<T extends { clientId: string; classStart: Date }>(items: readonly T[]) {
   const groups = new Map<string, T[]>()

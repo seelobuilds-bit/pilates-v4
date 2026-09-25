@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { PRISMA_TRANSACTION_OPTIONS } from "@/lib/db-runtime-config"
 import { getStudioFeatureDefinition } from "@/lib/studio-features/registry"
 import { getStudioFeatureValue, getStudioFeatures } from "@/lib/studio-features/store"
 import { getAppBaseUrl } from "@/lib/studio-links"
@@ -13,9 +14,12 @@ import {
 import {
   COUNTED_TEXT_STATUSES,
   TEXT_KIND_SWITCH,
+  TEXT_SKIP_LABELS,
   buildTextOptOutCode,
   mapTwilioMessageStatus,
+  previousTextOutcome,
   textMonthStart,
+  type PreviousTextOutcome,
   type TextKind,
   type TextSkipReason,
 } from "./logic"
@@ -113,6 +117,11 @@ export type SendStudioTextInput = {
   dedupeKey?: string | null
   /** The inbox message this text belongs to, so delivery reports can update it. */
   messageId?: string | null
+  /**
+   * Other bookings this one text covers (a customer's multi-class checkout). They are claimed in
+   * the same transaction as this text, so an overlapping sweep can never text them separately.
+   */
+  alsoReserve?: readonly { dedupeKey: string; bookingId?: string | null; classSessionId?: string | null }[]
   now?: Date
 }
 
@@ -120,22 +129,69 @@ export type SendStudioTextResult =
   | { outcome: "sent"; textId: string; providerSid: string; logOnly: boolean; from: string; to: string; body: string; segments: number }
   | { outcome: "skipped"; reason: TextSkipReason; textId: string | null }
   | { outcome: "not_sent"; reason: TextNotSentReason; message: string }
-  | { outcome: "duplicate" }
+  /** Already handled under the same key: `previous` says what really happened then. */
+  | { outcome: "duplicate"; previous: PreviousTextOutcome; error: string | null }
   | { outcome: "failed"; textId: string; error: string; code: string | null }
 
 function isUniqueViolation(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
 }
 
+type Reservation = NonNullable<SendStudioTextInput["alsoReserve"]>
+
+async function reserveCoveredBookings(tx: Prisma.TransactionClient, base: Prisma.StudioTextMessageUncheckedCreateInput, covered: Reservation) {
+  if (covered.length === 0) return
+  // No skipDuplicates: if another run already claimed one of these, this whole claim is undone.
+  await tx.studioTextMessage.createMany({
+    data: covered.map((row) => ({
+      studioId: base.studioId,
+      kind: base.kind,
+      direction: "OUTBOUND",
+      status: "INCLUDED",
+      clientId: base.clientId,
+      bookingId: row.bookingId || null,
+      classSessionId: row.classSessionId || null,
+      dedupeKey: row.dedupeKey,
+    })),
+  })
+}
+
+/** A repeat of an earlier attempt: report what that attempt really did, never "sent" by default. */
+async function duplicateOutcome(studioId: string, dedupeKey: string | null | undefined): Promise<SendStudioTextResult> {
+  const previous = dedupeKey
+    ? await db.studioTextMessage.findUnique({
+        where: { studioId_dedupeKey: { studioId, dedupeKey } },
+        select: { status: true, skipReason: true, errorMessage: true },
+      })
+    : null
+  // No row under this key means the clash was on a booking another run is covering.
+  if (!previous) return { outcome: "duplicate", previous: "skipped", error: "Covered by another text" }
+  const outcome = previousTextOutcome(previous.status)
+  const error =
+    outcome === "failed"
+      ? previous.errorMessage || "An earlier attempt at this text failed"
+      : outcome === "skipped"
+        ? (previous.skipReason && TEXT_SKIP_LABELS[previous.skipReason as TextSkipReason]) || "Not sent"
+        : outcome === "in_doubt"
+          ? "An earlier attempt at this text was interrupted and may have gone out, so it is not sent again"
+          : null
+  return { outcome: "duplicate", previous: outcome, error }
+}
+
 async function recordSkippedText(
   base: Prisma.StudioTextMessageUncheckedCreateInput,
-  reason: TextSkipReason
+  reason: TextSkipReason,
+  covered: Reservation
 ): Promise<SendStudioTextResult> {
   try {
-    const row = await db.studioTextMessage.create({ data: { ...base, status: "SKIPPED", skipReason: reason }, select: { id: true } })
+    const row = await db.$transaction(async (tx) => {
+      const created = await tx.studioTextMessage.create({ data: { ...base, status: "SKIPPED", skipReason: reason }, select: { id: true } })
+      await reserveCoveredBookings(tx, base, covered)
+      return created
+    }, PRISMA_TRANSACTION_OPTIONS)
     return { outcome: "skipped", reason, textId: row.id }
   } catch (error) {
-    if (isUniqueViolation(error)) return { outcome: "duplicate" }
+    if (isUniqueViolation(error)) return duplicateOutcome(base.studioId, base.dedupeKey)
     if (isMissingTextSchema(error)) return { outcome: "not_sent", reason: "schema_pending", message: TEXT_SCHEMA_PENDING_MESSAGE }
     throw error
   }
@@ -163,8 +219,9 @@ export async function sendStudioText(
     messageId: input.messageId || null,
   }
 
+  const covered = input.alsoReserve ?? []
   const number = normalizeTextNumber(input.to, { nationalFormats: studioUsesUkIrishNumbers(account.country) })
-  if (!number.ok) return recordSkippedText(base, number.reason)
+  if (!number.ok) return recordSkippedText(base, number.reason, covered)
   base.toNumber = number.e164
 
   let body = input.body
@@ -172,8 +229,8 @@ export async function sendStudioText(
     const client = input.clientId
       ? await db.client.findFirst({ where: { id: input.clientId, studioId: input.studioId }, select: { isActive: true, marketingSmsOptIn: true } })
       : null
-    if (!client || client.isActive === false) return recordSkippedText(base, client ? "inactive_customer" : "no_consent")
-    if (!client.marketingSmsOptIn) return recordSkippedText(base, "no_consent")
+    if (!client || client.isActive === false) return recordSkippedText(base, client ? "inactive_customer" : "no_consent", covered)
+    if (!client.marketingSmsOptIn) return recordSkippedText(base, "no_consent", covered)
     const footer = (await loadMarketingTextFooter(input.studioId, account.senderKind))(input.clientId!)
     if (!footer) return { outcome: "not_sent", reason: "no_opt_out", message: TEXT_NOT_SENT_MESSAGES.no_opt_out }
     body = appendTextFooter(body, footer)
@@ -202,13 +259,15 @@ export async function sendStudioText(
               },
             })
       const limitReached = input.kind !== "TEST" && used >= account.monthlyLimit
-      return tx.studioTextMessage.create({
+      const created = await tx.studioTextMessage.create({
         data: { ...base, status: limitReached ? "SKIPPED" : "SENDING", skipReason: limitReached ? "limit_reached" : null },
         select: { id: true, status: true },
       })
-    })
+      await reserveCoveredBookings(tx, base, covered)
+      return created
+    }, PRISMA_TRANSACTION_OPTIONS)
   } catch (error) {
-    if (isUniqueViolation(error)) return { outcome: "duplicate" }
+    if (isUniqueViolation(error)) return duplicateOutcome(input.studioId, input.dedupeKey)
     if (isMissingTextSchema(error)) return { outcome: "not_sent", reason: "schema_pending", message: TEXT_SCHEMA_PENDING_MESSAGE }
     throw error
   }

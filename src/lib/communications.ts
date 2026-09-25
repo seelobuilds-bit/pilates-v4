@@ -87,6 +87,8 @@ export type SendSMSResult = {
   error?: string
   /** Nothing was sent and nothing should retry: texts off, no usable number, no consent, limit. */
   skipped?: boolean
+  /** A studio text that failed or may already have gone: retrying could send it twice. */
+  final?: boolean
 }
 
 // Studio texts go only through the studio's own Twilio account (src/lib/texts). There is no
@@ -109,9 +111,14 @@ async function sendStudioSMS(studioId: string, smsParams: SendSMSParams, message
     }
     return { success: false, skipped: true, error: result.message }
   }
-  if (result.outcome === "duplicate") return { success: true }
+  if (result.outcome === "duplicate") {
+    // An earlier attempt under the same key: only report "sent" when it really was.
+    if (result.previous === "sent") return { success: true }
+    if (result.previous === "skipped") return { success: false, skipped: true, error: result.error || "Not sent" }
+    return { success: false, final: true, error: result.error || "Text not sent" }
+  }
   if (result.outcome === "skipped") return { success: false, skipped: true, error: TEXT_SKIP_LABELS[result.reason] }
-  if (result.outcome === "failed") return { success: false, error: result.error }
+  if (result.outcome === "failed") return { success: false, final: true, error: result.error }
 
   if (smsParams.clientId && smsParams.recordInInbox !== false && !smsParams.messageId) {
     const message = await db.message.create({

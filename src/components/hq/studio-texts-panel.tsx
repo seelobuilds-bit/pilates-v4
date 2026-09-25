@@ -135,7 +135,7 @@ export function StudioTextsPanel({ studioId }: { studioId: string }) {
         setMessage({
           type: "success",
           text: payload.test?.logOnly
-            ? `Test text written to the log for ${payload.test.to} (this copy of the app never sends real texts).`
+            ? `Test text written to the log for ${payload.test.to}. This copy of the app never sends real texts, so the account can only be verified from the live site.`
             : `Test text sent to ${payload.test?.to}. The account is verified.`,
         })
       } else if (action === "disconnect") {

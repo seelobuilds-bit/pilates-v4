@@ -32,9 +32,16 @@ import {
   COUNTED_TEXT_STATUSES,
   TEXT_KINDS,
   TEXT_KIND_SWITCH,
+  TEXT_REPLY_CONSENT_SOURCE,
   buildTextOptOutCode,
+  confirmationDedupeKey,
   groupTextsByClient,
   isClassReminderDue,
+  previousTextOutcome,
+  reminderDedupeKey,
+  testTextVerifiesAccount,
+  textReplyConsentChange,
+  waitlistTextDedupeKey,
   mapTwilioMessageStatus,
   nextTextMonthStart,
   parseTextOptOutCode,
@@ -120,6 +127,7 @@ async function main() {
     teacherName: "Emily Byrne",
     studioName: "Reformed",
     claimUrl: textLink("https://www.thecurrent.app/reformed/book?claim=cmf3k2q9x0001ab12cd34ef56"),
+    manageUrl: textLink("https://www.thecurrent.app/reformed/account"),
     count: 3,
   }
   assert.equal(TEXT_TEMPLATE_DEFINITIONS.length, 4)
@@ -138,9 +146,19 @@ async function main() {
     renderTextTemplate(getTextTemplateDefinition("BOOKING_CONFIRMATION")!.body, sample),
     "Hi Aoife, you are booked into Reformer Flow on Tue 30 Sep at 6:30pm, Donegal Town. See you there! - Reformed"
   )
+  // The reminder points to the cancel link. Replying "Cancel" is an opt-out word for Twilio and
+  // would stop every text to the customer, so the wording must not invite a reply.
+  const reminderDefault = getTextTemplateDefinition("CLASS_REMINDER_24HR")!.body
   assert.equal(
-    renderTextTemplate(getTextTemplateDefinition("CLASS_REMINDER_24HR")!.body, sample),
-    "Hi Aoife, a reminder: Reformer Flow is tomorrow at 6:30pm, Donegal Town. Can't make it? Please cancel so someone else can come. - Reformed"
+    renderTextTemplate(reminderDefault, sample),
+    "Hi Aoife, see you tomorrow at 6:30pm for Reformer Flow, Donegal Town. Can't make it? Cancel online: www.thecurrent.app/reformed/account - Reformed"
+  )
+  assert.ok(reminderDefault.includes("{{manageUrl}}"))
+  assert.doesNotMatch(reminderDefault, /please cancel|reply/i)
+  assert.equal(
+    resolveTextTemplateBody("CLASS_REMINDER_24HR", "Hi {{firstName}}, a reminder: {{className}} is {{day}} at {{time}}, {{locationName}}. Can't make it? Please cancel so someone else can come. - {{studioName}}"),
+    reminderDefault,
+    "the first reminder wording is replaced"
   )
   assert.equal(renderTextTemplate("Hi {{firstName}}, see you at {{time}}, {{locationName}}. Bye", { firstName: "Sam", time: "6pm" }), "Hi Sam, see you at 6pm. Bye")
   assert.equal(renderTextTemplate("{{ firstName }} {{unknown}}!", { firstName: "Sam" }), "Sam!")
@@ -271,6 +289,36 @@ async function main() {
   for (const body of ["START", "start", "Unstop"]) assert.equal(parseTextReplyKeyword(body), "START", body)
   for (const body of ["Stop sending me these please", "Can't make it", "", "Yes", null]) assert.equal(parseTextReplyKeyword(body), null, String(body))
 
+  // ---- A repeat of an earlier attempt reports what that attempt really did (review, 25 Sep).
+  for (const status of ["QUEUED", "SENT", "DELIVERED", "UNDELIVERED"]) assert.equal(previousTextOutcome(status), "sent", status)
+  assert.equal(previousTextOutcome("FAILED"), "failed", "a failed automation text is never recorded as sent on retry")
+  assert.equal(previousTextOutcome("SKIPPED"), "skipped")
+  assert.equal(previousTextOutcome("INCLUDED"), "skipped")
+  assert.equal(previousTextOutcome("SENDING"), "in_doubt", "an interrupted send is neither retried nor counted as sent")
+
+  // ---- STOP opts out; START only undoes a STOP (it never opts in someone who didn't agree).
+  assert.equal(textReplyConsentChange("STOP", { marketingSmsOptIn: true, marketingConsentSource: "CLIENT_SIGNUP" }), false)
+  assert.equal(textReplyConsentChange("STOP", { marketingSmsOptIn: false, marketingConsentSource: null }), null, "already out: left alone")
+  assert.equal(textReplyConsentChange("START", { marketingSmsOptIn: false, marketingConsentSource: TEXT_REPLY_CONSENT_SOURCE }), true, "a STOP is undone")
+  assert.equal(textReplyConsentChange("START", { marketingSmsOptIn: false, marketingConsentSource: null }), null, "never agreed: START does not opt them in")
+  assert.equal(textReplyConsentChange("START", { marketingSmsOptIn: false, marketingConsentSource: "CLIENT_PROFILE" }), null, "opted out on their profile: START does not override it")
+  assert.equal(textReplyConsentChange("START", { marketingSmsOptIn: true, marketingConsentSource: TEXT_REPLY_CONSENT_SOURCE }), null)
+
+  // ---- Keys: one per booking or per waitlist opening.
+  assert.equal(confirmationDedupeKey("bk1"), "confirm:bk1")
+  assert.equal(reminderDedupeKey("bk1", new Date("2026-10-01T17:30:00.123Z")), "reminder:bk1:1790875800123")
+  const firstOpening = waitlistTextDedupeKey("wl1", new Date("2026-10-01T09:00:00Z"))
+  const secondOpening = waitlistTextDedupeKey("wl1", new Date("2026-10-01T09:04:00Z"))
+  assert.ok(firstOpening && secondOpening && firstOpening !== secondOpening, "a second opening minutes later is texted too")
+  assert.equal(waitlistTextDedupeKey("wl1", new Date("2026-10-01T09:00:00Z")), firstOpening, "the same opening is texted once")
+  assert.equal(waitlistTextDedupeKey(null, new Date()), null)
+  assert.equal(waitlistTextDedupeKey("wl1", null), null)
+
+  // ---- Only a real Twilio send verifies an account; a log-only copy never does.
+  assert.equal(testTextVerifiesAccount({ ok: true, logOnly: false }), true)
+  assert.equal(testTextVerifiesAccount({ ok: true, logOnly: true }), false)
+  assert.equal(testTextVerifiesAccount({ ok: false, logOnly: false }), false)
+
   // ---- Reminders: once, at the chosen time, never for a booking made inside the window.
   const classStart = new Date("2026-10-01T17:30:00Z")
   const switchedOn = new Date("2026-09-25T12:00:00Z")
@@ -340,6 +388,22 @@ async function main() {
   assert.match(campaignRendering, /kind: "MARKETING"/)
   assert.match(readSource("src/lib/class-session-cancellation.ts"), /sendClassCancelledTexts\(/)
   assert.match(readSource("src/lib/email.ts"), /sendWaitlistPlaceText\(/)
+  // Review fixes (25 Sep): these must not drift back.
+  const automationSource = readSource("src/lib/automation-jobs.ts")
+  assert.doesNotMatch(automationSource, /throw new Error\(smsResult\.error/, "automation text failures are final, not retried")
+  const sendSource = readSource("src/lib/texts/send.ts")
+  assert.doesNotMatch(sendSource, /return \{ outcome: "duplicate" \}/, "a duplicate always says what the earlier attempt did")
+  assert.match(sendSource, /reserveCoveredBookings\(tx, base, covered\)/, "a group is claimed in the same transaction as its text")
+  const communicationsSource = readSource("src/lib/communications.ts")
+  assert.match(communicationsSource, /result\.previous === "sent"\) return \{ success: true \}/)
+  const sweeps = readSource("src/lib/texts/automatic.ts")
+  assert.equal((sweeps.match(/NOT EXISTS/g) || []).length, 2, "both sweeps leave out handled bookings in SQL")
+  assert.match(sweeps, /'confirm:' \|\| b\."id"/)
+  assert.match(sweeps, /'reminder:' \|\| b\."id" \|\| ':' \|\| \(EXTRACT\(EPOCH FROM cs\."startTime"\) \* 1000\)::bigint/)
+  assert.doesNotMatch(sweeps, /markIncludedBookings/)
+  assert.match(sweeps, /alsoReserve:/)
+  assert.match(readSource("src/lib/texts/inbound.ts"), /textReplyConsentChange\(keyword, client\)/)
+  assert.match(readSource("src/lib/texts/admin.ts"), /verifies: testTextVerifiesAccount\(/)
 
   console.log("Studio texts logic passed")
 }
