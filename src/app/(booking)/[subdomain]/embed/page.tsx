@@ -780,6 +780,9 @@ type AppliedPromotion = {
   code: string
   discountAmountMinor: number
   finalAmountMinor: number
+  // The checkout amount the code was checked against. The discount only holds
+  // while the checkout still costs exactly this.
+  subtotalMinor: number
 }
 
 function resolveSlotTimeZone(slot: TimeSlot | null, studioTimeZone?: string | null) {
@@ -921,6 +924,7 @@ export default function BookingPage() {
   const [promotionError, setPromotionError] = useState<string | null>(null)
   const promotionAttemptIdRef = useRef("")
   const promotionAutoApplyKeyRef = useRef("")
+  const promotionRequestIdRef = useRef(0)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const [bookingFontFamily, setBookingFontFamily] = useState(resolveEmbedFontFamily("inter"))
   const [bookingFontHref, setBookingFontHref] = useState<string | null>(null)
@@ -1819,6 +1823,11 @@ export default function BookingPage() {
     setPaymentIntentRequested(false)
   }
 
+  function cancelPendingPromotionCheck() {
+    promotionRequestIdRef.current += 1
+    setPromotionLoading(false)
+  }
+
   async function handleApplyPromotion(codeOverride?: string) {
     const code = normalizePromotionCodeFromQuery(codeOverride ?? promotionCode)
     if (!code) {
@@ -1845,6 +1854,7 @@ export default function BookingPage() {
       return
     }
 
+    const requestId = ++promotionRequestIdRef.current
     setPromotionLoading(true)
     setPromotionError(null)
     try {
@@ -1864,10 +1874,13 @@ export default function BookingPage() {
         }),
       })
       const data = await response.json().catch(() => ({}))
+      // The checkout changed while the code was being checked, so this answer
+      // is for a different price. A newer check (or none) owns the result.
+      if (requestId !== promotionRequestIdRef.current) return
       if (!response.ok || !data?.promotion) {
         throw new Error(data?.error || "This discount code could not be applied.")
       }
-      const promotion = data.promotion as AppliedPromotion
+      const promotion = data.promotion as Omit<AppliedPromotion, "subtotalMinor">
       if (
         typeof promotion.promotionId !== "string" ||
         typeof promotion.code !== "string" ||
@@ -1877,20 +1890,22 @@ export default function BookingPage() {
         throw new Error("The discount response was invalid. Please try again.")
       }
       setPromotionCode(promotion.code)
-      setAppliedPromotion(promotion)
+      setAppliedPromotion({ ...promotion, subtotalMinor })
       promotionAttemptIdRef.current = globalThis.crypto?.randomUUID?.().replace(/-/g, "") ||
         `${Date.now()}${Math.random().toString(36).slice(2)}`
       resetPaymentIntentForPromotionChange()
     } catch (error) {
+      if (requestId !== promotionRequestIdRef.current) return
       setAppliedPromotion(null)
       promotionAttemptIdRef.current = ""
       setPromotionError(error instanceof Error ? error.message : "This discount code could not be applied.")
     } finally {
-      setPromotionLoading(false)
+      if (requestId === promotionRequestIdRef.current) setPromotionLoading(false)
     }
   }
 
   function handleRemovePromotion() {
+    cancelPendingPromotionCheck()
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -2137,6 +2152,7 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
+    cancelPendingPromotionCheck()
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -2146,6 +2162,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (!appliedPromotion || checkoutIntent !== "booking" || bookingType !== "single" || !effectiveUseCredit) return
+    cancelPendingPromotionCheck()
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -2449,6 +2466,19 @@ export default function BookingPage() {
   function calculatePrice() {
     return calculateCheckoutPriceFor(bookingType, selectedBookingOffer?.id, packSize)
   }
+
+  const checkoutSubtotalMinor = toMinorCurrencyAmount(calculatePrice(), selectedDisplayCurrency)
+
+  // Never keep a discount worked out on a different price. If the checkout
+  // amount moved after the code was checked, drop it; a code from the link is
+  // then checked again against the real price.
+  useEffect(() => {
+    if (!appliedPromotion || appliedPromotion.subtotalMinor === checkoutSubtotalMinor) return
+    setAppliedPromotion(null)
+    promotionAttemptIdRef.current = ""
+    promotionAutoApplyKeyRef.current = ""
+    resetPaymentIntentForPromotionChange()
+  }, [appliedPromotion, checkoutSubtotalMinor])
 
   const maxSeatQuantity = (() => {
     if (selectedScheduleSlots.length > 0) return 1
@@ -2943,9 +2973,11 @@ export default function BookingPage() {
       selectedDisplayCurrency
     ) &&
     (isCreditCheckout || !isNoPaymentSingleBooking)
-  const displayedPromotion = checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit
-    ? null
-    : appliedPromotion
+  const displayedPromotion =
+    appliedPromotion?.subtotalMinor === checkoutSubtotalMinor &&
+    !(checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit)
+      ? appliedPromotion
+      : null
   const discountedTotalPrice = displayedPromotion
     ? toMajorCurrencyAmount(displayedPromotion.finalAmountMinor, selectedDisplayCurrency)
     : totalPrice
