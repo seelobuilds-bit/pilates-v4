@@ -86,6 +86,11 @@ function normalizePromotionCodeFromQuery(value: string | null) {
   return /^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code) ? code : ""
 }
 
+function newPromotionAttemptId() {
+  return globalThis.crypto?.randomUUID?.().replace(/-/g, "") ||
+    `${Date.now()}${Math.random().toString(36).slice(2)}`
+}
+
 function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
   return storedClientAuthHeaders(subdomain)
 }
@@ -146,6 +151,7 @@ function StripePaymentWrapper({
   currencyCode,
   savedPaymentMethod,
   checkoutIntent,
+  onBusyChange,
 }: {
   clientSecret: string
   publishableKey: string
@@ -162,6 +168,7 @@ function StripePaymentWrapper({
   currencyCode: string
   savedPaymentMethod: SavedPaymentMethod | null
   checkoutIntent: CheckoutIntent
+  onBusyChange?: (busy: boolean) => void
 }) {
   const stripePromise = useMemo(
     () =>
@@ -208,6 +215,7 @@ function StripePaymentWrapper({
         currencyCode={currencyCode}
         savedPaymentMethod={savedPaymentMethod}
         checkoutIntent={checkoutIntent}
+        onBusyChange={onBusyChange}
       />
     </Elements>
   )
@@ -226,6 +234,7 @@ function EmbeddedPaymentForm({
   currencyCode,
   savedPaymentMethod,
   checkoutIntent,
+  onBusyChange,
 }: { 
   subdomain: string
   paymentId: string
@@ -238,10 +247,14 @@ function EmbeddedPaymentForm({
   currencyCode: string
   savedPaymentMethod: SavedPaymentMethod | null
   checkoutIntent: CheckoutIntent
+  onBusyChange?: (busy: boolean) => void
 }) {
   const stripe = useStripe()
   const elements = useElements()
   const [processing, setProcessing] = useState(false)
+  useEffect(() => {
+    onBusyChange?.(processing)
+  }, [onBusyChange, processing])
   const [error, setError] = useState<string | null>(null)
   const savedCardLabel = savedPaymentMethod?.last4
     ? `${savedPaymentMethod.brand ? `${savedPaymentMethod.brand[0].toUpperCase()}${savedPaymentMethod.brand.slice(1)} ` : "Card "}ending ${savedPaymentMethod.last4}`
@@ -807,6 +820,9 @@ type AppliedPromotion = {
   code: string
   discountAmountMinor: number
   finalAmountMinor: number
+  // The checkout amount the code was checked against. The discount only holds
+  // while the checkout still costs exactly this.
+  subtotalMinor: number
 }
 
 function resolveSlotTimeZone(slot: TimeSlot | null, studioTimeZone?: string | null) {
@@ -1023,6 +1039,9 @@ export default function BookingPage() {
   const [savedPaymentMethod, setSavedPaymentMethod] = useState<SavedPaymentMethod | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
+  const [paymentFormBusy, setPaymentFormBusy] = useState(false)
+  const [changingCheckoutOption, setChangingCheckoutOption] = useState(false)
+  const [changeCheckoutOptionError, setChangeCheckoutOptionError] = useState<string | null>(null)
   const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
   const [paymentIntentRetryKey, setPaymentIntentRetryKey] = useState(0)
   const [promotionCode, setPromotionCode] = useState(promotionCodeFromUrl)
@@ -1031,6 +1050,10 @@ export default function BookingPage() {
   const [promotionError, setPromotionError] = useState<string | null>(null)
   const promotionAttemptIdRef = useRef("")
   const promotionAutoApplyKeyRef = useRef("")
+  // Set when the customer removes a code that came from their link, so it is
+  // not put straight back; applying a code again clears it.
+  const promotionLinkDismissedRef = useRef(false)
+  const promotionRequestIdRef = useRef(0)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const [bookingFontFamily, setBookingFontFamily] = useState(resolveEmbedFontFamily("inter"))
   const [bookingFontHref, setBookingFontHref] = useState<string | null>(null)
@@ -1041,9 +1064,14 @@ export default function BookingPage() {
     paymentIntentRequested && !paymentError
 
   useEffect(() => {
+    if (!paymentConfigurationLocked) setChangeCheckoutOptionError(null)
+  }, [paymentConfigurationLocked])
+
+  useEffect(() => {
     if (!promotionCodeFromUrl) return
     setPromotionCode(promotionCodeFromUrl)
     promotionAutoApplyKeyRef.current = ""
+    promotionLinkDismissedRef.current = false
   }, [promotionCodeFromUrl])
 
   useEffect(() => {
@@ -1973,6 +2001,11 @@ export default function BookingPage() {
     setPaymentIntentRequested(false)
   }
 
+  function cancelPendingPromotionCheck() {
+    promotionRequestIdRef.current += 1
+    setPromotionLoading(false)
+  }
+
   async function handleApplyPromotion(codeOverride?: string) {
     const code = normalizePromotionCodeFromQuery(codeOverride ?? promotionCode)
     if (!code) {
@@ -1999,6 +2032,7 @@ export default function BookingPage() {
       return
     }
 
+    const requestId = ++promotionRequestIdRef.current
     setPromotionLoading(true)
     setPromotionError(null)
     try {
@@ -2020,10 +2054,13 @@ export default function BookingPage() {
         }),
       })
       const data = await response.json().catch(() => ({}))
+      // The checkout changed while the code was being checked, so this answer
+      // is for a different price. A newer check (or none) owns the result.
+      if (requestId !== promotionRequestIdRef.current) return
       if (!response.ok || !data?.promotion) {
         throw new Error(data?.error || "This discount code could not be applied.")
       }
-      const promotion = data.promotion as AppliedPromotion
+      const promotion = data.promotion as Omit<AppliedPromotion, "subtotalMinor">
       if (
         typeof promotion.promotionId !== "string" ||
         typeof promotion.code !== "string" ||
@@ -2033,20 +2070,52 @@ export default function BookingPage() {
         throw new Error("The discount response was invalid. Please try again.")
       }
       setPromotionCode(promotion.code)
-      setAppliedPromotion(promotion)
-      promotionAttemptIdRef.current = globalThis.crypto?.randomUUID?.().replace(/-/g, "") ||
-        `${Date.now()}${Math.random().toString(36).slice(2)}`
+      setAppliedPromotion({ ...promotion, subtotalMinor })
+      promotionAttemptIdRef.current = newPromotionAttemptId()
       resetPaymentIntentForPromotionChange()
     } catch (error) {
+      if (requestId !== promotionRequestIdRef.current) return
       setAppliedPromotion(null)
       promotionAttemptIdRef.current = ""
       setPromotionError(error instanceof Error ? error.message : "This discount code could not be applied.")
     } finally {
-      setPromotionLoading(false)
+      if (requestId === promotionRequestIdRef.current) setPromotionLoading(false)
+    }
+  }
+
+  // Leave the payment step without paying so a different option can be
+  // chosen. A cancelled checkout gives its discount code hold back, so the
+  // next payment needs a fresh hold for the code.
+  function reopenCheckoutOptions() {
+    paymentIntentRequestVersionRef.current += 1
+    paymentIntentCreationInFlightRef.current = false
+    bookingPaymentAttemptIdRef.current = null
+    setCreatingPaymentIntent(false)
+    setPaymentFormBusy(false)
+    if (appliedPromotion) promotionAttemptIdRef.current = newPromotionAttemptId()
+    resetPaymentIntentForPromotionChange()
+  }
+
+  async function handleChangeCheckoutOption() {
+    setChangingCheckoutOption(true)
+    setChangeCheckoutOptionError(null)
+    try {
+      // The older direct Stripe card form has no checkout to close here; its
+      // unpaid payment is cancelled with Stripe when the next one starts.
+      if (providerCheckout) await abandonProviderCheckout(providerCheckout)
+      reopenCheckoutOptions()
+    } catch (error) {
+      setChangeCheckoutOptionError(
+        error instanceof Error ? error.message : "This payment could not be cancelled. Please try again."
+      )
+    } finally {
+      setChangingCheckoutOption(false)
     }
   }
 
   function handleRemovePromotion() {
+    cancelPendingPromotionCheck()
+    promotionLinkDismissedRef.current = true
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -2413,6 +2482,7 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
+    cancelPendingPromotionCheck()
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -2422,6 +2492,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (!appliedPromotion || checkoutIntent !== "booking" || bookingType !== "single" || !effectiveUseCredit) return
+    cancelPendingPromotionCheck()
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -2431,6 +2502,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (!promotionCodeFromUrl || !client || step !== "checkout" || appliedPromotion || promotionLoading) return
+    if (promotionLinkDismissedRef.current) return
     if (checkoutIntent === "credits" && purchaseFor === "gift") return
     if (checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit) return
     const locationId = selectedSlot?.location.id || selectedLocation?.id
@@ -2764,6 +2836,19 @@ export default function BookingPage() {
   function calculatePrice() {
     return calculateCheckoutPriceFor(bookingType, selectedBookingOffer?.id, packSize)
   }
+
+  const checkoutSubtotalMinor = toMinorCurrencyAmount(calculatePrice(), selectedDisplayCurrency)
+
+  // Never keep a discount worked out on a different price. If the checkout
+  // amount moved after the code was checked, drop it; a code from the link is
+  // then checked again against the real price.
+  useEffect(() => {
+    if (!appliedPromotion || appliedPromotion.subtotalMinor === checkoutSubtotalMinor) return
+    setAppliedPromotion(null)
+    promotionAttemptIdRef.current = ""
+    promotionAutoApplyKeyRef.current = ""
+    resetPaymentIntentForPromotionChange()
+  }, [appliedPromotion, checkoutSubtotalMinor])
 
   const maxSeatQuantity = (() => {
     if (selectedScheduleSlots.length > 0) return 1
@@ -3286,9 +3371,11 @@ export default function BookingPage() {
       selectedDisplayCurrency
     ) &&
     (isCreditCheckout || !isNoPaymentSingleBooking)
-  const displayedPromotion = checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit
-    ? null
-    : appliedPromotion
+  const displayedPromotion =
+    appliedPromotion?.subtotalMinor === checkoutSubtotalMinor &&
+    !(checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit)
+      ? appliedPromotion
+      : null
   const discountedTotalPrice = displayedPromotion
     ? toMajorCurrencyAmount(displayedPromotion.finalAmountMinor, selectedDisplayCurrency)
     : totalPrice
@@ -3889,7 +3976,10 @@ export default function BookingPage() {
                   setPromotionCode(code)
                   setPromotionError(null)
                 },
-                onApply: () => void handleApplyPromotion(),
+                onApply: () => {
+                  promotionLinkDismissedRef.current = false
+                  void handleApplyPromotion()
+                },
                 onRemove: handleRemovePromotion,
                 loading: promotionLoading,
                 error: promotionError,
@@ -3909,7 +3999,21 @@ export default function BookingPage() {
 
             {paymentConfigurationLocked ? (
               <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-                Your selected option and amount are locked for this payment attempt. Cancel or finish this payment before choosing a different option.
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p>Your option and price are locked while you pay. To choose something else, change your option first.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0 bg-white"
+                    disabled={changingCheckoutOption || paymentFormBusy}
+                    onClick={() => void handleChangeCheckoutOption()}
+                  >
+                    {changingCheckoutOption ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                    Change option
+                  </Button>
+                </div>
+                {changeCheckoutOptionError ? <p className="mt-2 text-red-700">{changeCheckoutOptionError}</p> : null}
               </div>
             ) : null}
 
@@ -4232,9 +4336,12 @@ export default function BookingPage() {
                             } else {
                               bookingPaymentAttemptIdRef.current = null
                             }
+                            if (appliedPromotion) promotionAttemptIdRef.current = newPromotionAttemptId()
+                            setPaymentFormBusy(false)
                             setProviderCheckout(null)
                             setPaymentIntentRequested(false)
                           }}
+                          onBusyChange={setPaymentFormBusy}
                         />
                       ) : clientSecret && stripePublishableKey ? (
                         <StripePaymentWrapper
@@ -4253,6 +4360,7 @@ export default function BookingPage() {
                           currencyCode={paymentFormCurrency}
                           savedPaymentMethod={savedPaymentMethod}
                           checkoutIntent={checkoutIntent}
+                          onBusyChange={setPaymentFormBusy}
                         />
                       ) : (
                         <div className="text-center py-4">

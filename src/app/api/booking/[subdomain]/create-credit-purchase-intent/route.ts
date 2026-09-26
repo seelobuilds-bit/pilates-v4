@@ -36,6 +36,7 @@ import {
   normalizePromotionCode,
   promotionErrorResponse,
   promotionPurchaseTypeFromBookingType,
+  releaseClientOpenCheckoutsForPromotion,
   releasePromotionReservation,
   reservePromotionForCheckout,
 } from "@/lib/promotions"
@@ -1248,10 +1249,19 @@ export async function POST(
       }
     }
 
+    const promotionReservationKey = `credit-promo:${studio.id}:${client.id}:${promotionAttemptId}`
+    if (promotionCode && promotionAttemptId) {
+      await releaseClientOpenCheckoutsForPromotion({
+        studioId: studio.id,
+        clientId: client.id,
+        code: promotionCode,
+        reservationKey: promotionReservationKey,
+      })
+    }
     const promotion = promotionCode && promotionAttemptId
       ? await reservePromotionForCheckout({
           code: promotionCode,
-          reservationKey: `credit-promo:${studio.id}:${client.id}:${promotionAttemptId}`,
+          reservationKey: promotionReservationKey,
           studioId: studio.id,
           clientId: client.id,
           bookingType: promotionPurchaseTypeFromBookingType(bookingType),

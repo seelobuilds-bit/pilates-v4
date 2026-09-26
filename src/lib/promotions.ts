@@ -181,17 +181,144 @@ function assertPromotionEligibility(
   }
 }
 
+type ClientOpenCheckoutHold =
+  // A provider checkout (payment operation) still waiting for the client.
+  | { redemptionId: string; operationId: string; paymentId?: undefined }
+  // The older direct Stripe card form: an unpaid PaymentIntent.
+  | { redemptionId: string; paymentId: string; operationId?: undefined }
+
+// Holds this client has on checkouts that are still waiting for them to pay,
+// such as a payment page they refreshed, went back from or closed. Starting a
+// new checkout replaces those, so they should not stop the client using the
+// code again. Oldest first.
+async function findClientOpenCheckoutHolds(
+  client: Prisma.TransactionClient | typeof db,
+  input: {
+    promotionId: string
+    clientId: string
+    now: Date
+    exceptReservationKey?: string
+  }
+): Promise<ClientOpenCheckoutHold[]> {
+  const holds = await client.promotionRedemption.findMany({
+    where: {
+      promotionId: input.promotionId,
+      clientId: input.clientId,
+      status: "RESERVED",
+      reservationExpiresAt: { gt: input.now },
+      paymentId: { not: null },
+      ...(input.exceptReservationKey
+        ? { reservationKey: { not: input.exceptReservationKey } }
+        : {}),
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, paymentId: true },
+  })
+  if (holds.length === 0) return []
+  const paymentIds = holds.map((hold) => hold.paymentId as string)
+  const [operations, payments] = await Promise.all([
+    client.paymentOperation.findMany({
+      where: { type: "CREATE_PAYMENT", paymentId: { in: paymentIds } },
+      select: { id: true, paymentId: true, status: true },
+    }),
+    client.payment.findMany({
+      where: { id: { in: paymentIds } },
+      select: { id: true, status: true, stripePaymentIntentId: true },
+    }),
+  ])
+  const operationByPaymentId = new Map(operations.map((operation) => [operation.paymentId, operation]))
+  const paymentById = new Map(payments.map((payment) => [payment.id, payment]))
+  return holds.flatMap((hold): ClientOpenCheckoutHold[] => {
+    const paymentId = hold.paymentId as string
+    const operation = operationByPaymentId.get(paymentId)
+    if (operation) {
+      return operation.status === "REQUIRES_ACTION"
+        ? [{ redemptionId: hold.id, operationId: operation.id }]
+        : []
+    }
+    // A declined card leaves the PaymentIntent open for another attempt, so
+    // FAILED is still an unfinished checkout here; closing it cancels it with
+    // Stripe first.
+    const payment = paymentById.get(paymentId)
+    return payment?.stripePaymentIntentId && (payment.status === "PENDING" || payment.status === "FAILED")
+      ? [{ redemptionId: hold.id, paymentId }]
+      : []
+  })
+}
+
+type StripeCardPayment = {
+  stripePaymentIntentId: string
+  stripeProcessor: string
+  stripeConnectedAccountId: string | null
+  studio: { stripeAccountId: string | null }
+}
+
+// Asks Stripe to cancel the PaymentIntent and returns its status afterwards
+// ("canceled" when it can no longer be paid), or null if Stripe can't say.
+async function cancelStripePaymentIntent(payment: StripeCardPayment): Promise<string | null> {
+  const { getStripeRequestOptions, getStripeRuntime } = await import("./stripe-payment-processor")
+  const runtime = getStripeRuntime(
+    payment.stripeProcessor,
+    payment.stripeConnectedAccountId || payment.studio.stripeAccountId
+  )
+  const requestOptions = getStripeRequestOptions(runtime)
+  try {
+    return (await runtime.stripe.paymentIntents.cancel(payment.stripePaymentIntentId, {}, requestOptions)).status
+  } catch {
+    return runtime.stripe.paymentIntents
+      .retrieve(payment.stripePaymentIntentId, {}, requestOptions)
+      .then((intent) => intent.status)
+      .catch(() => null)
+  }
+}
+
+// Cancels the unpaid PaymentIntent with Stripe, and only once Stripe confirms
+// it can no longer be paid gives the code back. A PaymentIntent that went
+// through (or may be going through) keeps its hold.
+async function closeStripeCardCheckout(
+  hold: { redemptionId: string; paymentId: string },
+  cancelIntent: (payment: StripeCardPayment) => Promise<string | null>
+) {
+  const payment = await db.payment.findUnique({
+    where: { id: hold.paymentId },
+    select: {
+      id: true,
+      status: true,
+      stripePaymentIntentId: true,
+      stripeProcessor: true,
+      stripeConnectedAccountId: true,
+      studio: { select: { stripeAccountId: true } },
+    },
+  })
+  if (!payment?.stripePaymentIntentId || (payment.status !== "PENDING" && payment.status !== "FAILED")) return
+  const intentStatus = await cancelIntent({ ...payment, stripePaymentIntentId: payment.stripePaymentIntentId })
+  if (intentStatus !== "canceled") return
+  const now = new Date()
+  await db.$transaction([
+    db.payment.updateMany({
+      where: { id: payment.id, status: "PENDING" },
+      data: { status: "FAILED", failureMessage: "The customer started a new checkout before paying this one." },
+    }),
+    db.promotionRedemption.updateMany({
+      where: { id: hold.redemptionId, status: "RESERVED" },
+      data: { status: "RELEASED", releasedAt: now },
+    }),
+  ])
+}
+
 async function assertUsageEligibility(
   tx: Prisma.TransactionClient,
   promotion: PromotionRecord,
   input: PromotionEligibilityInput,
-  now: Date
+  now: Date,
+  ignoredRedemptionIds: string[] = []
 ) {
   const activeReservationWhere = {
     OR: [
       { status: "REDEEMED" as const },
       { status: "RESERVED" as const, reservationExpiresAt: { gt: now } },
     ],
+    ...(ignoredRedemptionIds.length > 0 ? { id: { notIn: ignoredRedemptionIds } } : {}),
   }
   const [totalUsage, clientUsage, priorBookings] = await Promise.all([
     tx.promotionRedemption.count({
@@ -260,9 +387,91 @@ export async function previewPromotionForCheckout(
     if (!promotion) throw new PromotionError("NOT_FOUND", PROMOTION_NOT_FOUND_MESSAGE, 404)
     const now = new Date()
     assertPromotionEligibility(promotion, input, now)
-    await assertUsageEligibility(tx, promotion, input, now)
+    const openCheckoutHolds = await findClientOpenCheckoutHolds(tx, {
+      promotionId: promotion.id,
+      clientId: input.clientId,
+      now,
+    })
+    await assertUsageEligibility(
+      tx,
+      promotion,
+      input,
+      now,
+      openCheckoutHolds.map((hold) => hold.redemptionId)
+    )
     return promotionResult(promotion, input.subtotalMinor, allowsFreeClass(input))
   })
+}
+
+/**
+ * Before a client starts a new checkout with a code, close their own
+ * unfinished checkouts that hold the same code, as many as it takes for the
+ * new checkout to fit the code's limits. Closing only happens while the
+ * checkout is still waiting for the client; one the client has already paid
+ * (or may be paying) is kept and still counts.
+ */
+export async function releaseClientOpenCheckoutsForPromotion(
+  input: {
+    studioId: string
+    clientId: string
+    code: unknown
+    reservationKey: string
+  },
+  // Tests replace the Stripe call; the app always uses the real one.
+  options: { cancelStripePaymentIntent?: (payment: StripeCardPayment) => Promise<string | null> } = {}
+) {
+  const normalizedCode = normalizePromotionCode(input.code)
+  if (!normalizedCode) return
+  const promotion = await db.promotion.findUnique({
+    where: { studioId_normalizedCode: { studioId: input.studioId, normalizedCode } },
+    select: { id: true, maxRedemptions: true, maxRedemptionsPerClient: true },
+  })
+  if (!promotion) return
+  const now = new Date()
+  const openCheckoutHolds = await findClientOpenCheckoutHolds(db, {
+    promotionId: promotion.id,
+    clientId: input.clientId,
+    now,
+    exceptReservationKey: input.reservationKey,
+  })
+  if (openCheckoutHolds.length === 0) return
+
+  const activeReservationWhere = {
+    promotionId: promotion.id,
+    reservationKey: { not: input.reservationKey },
+    OR: [
+      { status: "REDEEMED" as const },
+      { status: "RESERVED" as const, reservationExpiresAt: { gt: now } },
+    ],
+  }
+  const [totalUsage, clientUsage] = await Promise.all([
+    db.promotionRedemption.count({ where: activeReservationWhere }),
+    db.promotionRedemption.count({
+      where: { ...activeReservationWhere, clientId: input.clientId },
+    }),
+  ])
+  const needed = Math.max(
+    clientUsage - promotion.maxRedemptionsPerClient + 1,
+    promotion.maxRedemptions === null ? 0 : totalUsage - promotion.maxRedemptions + 1,
+    0
+  )
+  if (needed === 0) return
+  // Loaded here so the pricing helpers above stay free of the payments
+  // module (and its import aliases) for scripts and settlement code.
+  const { abandonProviderCheckoutOperation } = await import("./payments/payment-operation-service")
+  for (const hold of openCheckoutHolds.slice(0, needed)) {
+    // Tidying an old checkout must never stop the new one: if it can't be
+    // closed, its hold stays and the code limit decides as before.
+    try {
+      if (hold.paymentId === undefined) {
+        await abandonProviderCheckoutOperation({ operationId: hold.operationId })
+      } else {
+        await closeStripeCardCheckout(hold, options.cancelStripePaymentIntent ?? cancelStripePaymentIntent)
+      }
+    } catch (error) {
+      console.error("Could not close an unfinished checkout holding a discount code:", error)
+    }
+  }
 }
 
 type PromotionReservationInput = PromotionEligibilityInput & {
