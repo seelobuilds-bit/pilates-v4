@@ -8,7 +8,6 @@ import {
   encodeProductRuleValue,
   parseProductRuleValue,
   widenSegmentProduct,
-  type SegmentProduct,
   describePurchaseCondition,
   matchesPurchaseCondition,
   type SegmentPurchase,
@@ -644,21 +643,17 @@ async function loadSegmentPurchaseHistories(studioId: string, clientIds: string[
 
 /**
  * "Bought a product" rules hold the ids and names the product had when the group
- * was saved. Match them against today's products too (the same list the picker
- * shows), so a product copied under a new id or renamed later still finds its
- * buyers. If today's list can't be read, the saved rule is used as it is.
+ * was saved. Match them against today's offers too, so a product copied under a
+ * new id or renamed later still finds its buyers. If today's offers can't be read
+ * the check fails rather than quietly using the saved rule: a narrower rule would
+ * move people in and out of groups and set off (or cancel) automatic emails.
+ * Callers already log and retry on their next pass.
  */
 async function widenProductRules(studioId: string, rules: SegmentRules): Promise<SegmentRules> {
   if (!rules.conditions.some((condition) => condition.field === "purchased_product")) return rules
-  let products: SegmentProduct[]
-  try {
-    // Loaded on demand: segment-products.ts imports special-offers.ts, which imports this module.
-    const { loadSegmentProductCatalogue } = await import("./segment-products")
-    products = (await loadSegmentProductCatalogue(studioId)).map((option) => option.product)
-  } catch (error) {
-    console.error("[segments] could not load today's products; using the saved product rule as it is", error)
-    return rules
-  }
+  // Loaded on demand: segment-products.ts imports special-offers.ts, which imports this module.
+  const { loadSegmentOfferProducts } = await import("./segment-products")
+  const products = await loadSegmentOfferProducts(studioId)
   return {
     ...rules,
     conditions: rules.conditions.map((condition) => {

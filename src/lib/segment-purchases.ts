@@ -272,8 +272,11 @@ export function widenSegmentProduct(saved: SegmentProduct, options: readonly Seg
   for (const name of cleanList(saved.ns, cleanText(saved.n))) names.set(normalizeProductName(name), name)
   for (const option of options) {
     if (option.t !== saved.t || isGenericProduct(option)) continue
-    if (!sharesId(saved, option) && !sharesName(saved, option)) continue
-    for (const id of segmentProductIds(option)) ids.add(id)
+    const idOverlap = sharesId(saved, option)
+    if (!idOverlap && !sharesName(saved, option)) continue
+    // A shared id means the same offer: take its ids and names. A shared name alone may be a
+    // different offer that reused the name, so only the name is taken, never its ids.
+    if (idOverlap) for (const id of segmentProductIds(option)) ids.add(id)
     for (const name of cleanList(option.ns, cleanText(option.n))) {
       const key = normalizeProductName(name)
       if (!names.has(key)) names.set(key, name)

@@ -201,7 +201,7 @@ export function buildSegmentProductOptions(source: SegmentProductCatalogueSource
     })
 }
 
-export async function loadSegmentProductCatalogue(studioId: string): Promise<SegmentProductOption[]> {
+async function loadCatalogueSource(studioId: string, options: { history: boolean }): Promise<SegmentProductCatalogueSource | null> {
   const studio = await db.studio.findUnique({
     where: { id: studioId },
     select: {
@@ -210,7 +210,7 @@ export async function loadSegmentProductCatalogue(studioId: string): Promise<Seg
       classTypes: { where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, bookingFlowConfig: true } },
     },
   })
-  if (!studio) return []
+  if (!studio) return null
 
   // Special offer links (the tables arrive with the special-offers SQL).
   let specialOffers: SegmentProductCatalogueSource["specialOffers"] = []
@@ -239,33 +239,65 @@ export async function loadSegmentProductCatalogue(studioId: string): Promise<Seg
     select: { offerId: true, offerLabel: true },
   })
 
-  // Paid history, leaving out special offer purchases (book-and-pay plans carry no offer id,
-  // only the offer's name, which would otherwise look like a retired class pack).
-  const withoutSpecialOffers = specialOfferTablesReady
-    ? Prisma.sql`AND NOT EXISTS (SELECT 1 FROM "SpecialOfferRedemption" r WHERE r."paymentId" = p."id")`
-    : Prisma.empty
-  const history = await db.$queryRaw<HistoryRow[]>`
-    SELECT DISTINCT
-           p."bookingSettlementPlan"->>'bookingType' AS "bookingType",
-           p."bookingSettlementPlan"->>'kind' AS "kind",
-           p."bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
-           p."bookingSettlementPlan"->>'action' AS "action",
-           p."bookingSettlementPlan"->>'offerId' AS "offerId",
-           COALESCE(p."bookingSettlementPlan"->'benefit'->>'title', p."bookingSettlementPlan"->>'offerLabel') AS "name"
-    FROM "Payment" p
-    WHERE p."studioId" = ${studioId}
-      AND p."status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
-      AND p."bookingSettlementPlan" IS NOT NULL
-      ${withoutSpecialOffers}
-    ORDER BY "bookingType", "kind", "offerId", "name"
-  `
+  let history: HistoryRow[] = []
+  if (options.history) {
+    // Paid history, leaving out special offer purchases (book-and-pay plans carry no offer id,
+    // only the offer's name, which would otherwise look like a retired class pack).
+    const withoutSpecialOffers = specialOfferTablesReady
+      ? Prisma.sql`AND NOT EXISTS (SELECT 1 FROM "SpecialOfferRedemption" r WHERE r."paymentId" = p."id")`
+      : Prisma.empty
+    history = await db.$queryRaw<HistoryRow[]>`
+      SELECT DISTINCT
+             p."bookingSettlementPlan"->>'bookingType' AS "bookingType",
+             p."bookingSettlementPlan"->>'kind' AS "kind",
+             p."bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
+             p."bookingSettlementPlan"->>'action' AS "action",
+             p."bookingSettlementPlan"->>'offerId' AS "offerId",
+             COALESCE(p."bookingSettlementPlan"->'benefit'->>'title', p."bookingSettlementPlan"->>'offerLabel') AS "name"
+      FROM "Payment" p
+      WHERE p."studioId" = ${studioId}
+        AND p."status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
+        AND p."bookingSettlementPlan" IS NOT NULL
+        ${withoutSpecialOffers}
+      ORDER BY "bookingType", "kind", "offerId", "name"
+    `
+  }
 
-  return buildSegmentProductOptions({
+  return {
     bookingFlowConfig: studio.appConfig?.bookingFlowConfig,
     locations: studio.locations,
     classOverrides: studio.classTypes.map((classType) => classType.bookingFlowConfig),
     specialOffers,
     gifts,
     history,
-  })
+  }
+}
+
+/** The picker's list: today's offers plus names found in paid history. */
+export async function loadSegmentProductCatalogue(studioId: string): Promise<SegmentProductOption[]> {
+  const source = await loadCatalogueSource(studioId, { history: true })
+  return source ? buildSegmentProductOptions(source) : []
+}
+
+// Group checks run on every sign-up and booking, so today's offers are kept for a
+// short while per studio instead of being rebuilt for each check.
+const OFFER_PRODUCTS_TTL_MS = 60 * 1000
+const offerProductsCache = new Map<string, { at: number; products: SegmentProduct[] }>()
+
+export function clearSegmentOfferProductsCache() {
+  offerProductsCache.clear()
+}
+
+/**
+ * Today's offers only (booking flow, special offers, gift offers): what a saved
+ * "Bought a product" rule is widened with when a group is checked. Renames and
+ * new ids come from settings, so the paid-history scan is not needed here.
+ */
+export async function loadSegmentOfferProducts(studioId: string): Promise<SegmentProduct[]> {
+  const cached = offerProductsCache.get(studioId)
+  if (cached && Date.now() - cached.at < OFFER_PRODUCTS_TTL_MS) return cached.products
+  const source = await loadCatalogueSource(studioId, { history: false })
+  const products = source ? buildSegmentProductOptions(source).map((option) => option.product) : []
+  offerProductsCache.set(studioId, { at: Date.now(), products })
+  return products
 }

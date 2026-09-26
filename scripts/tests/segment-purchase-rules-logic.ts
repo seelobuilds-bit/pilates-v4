@@ -43,10 +43,16 @@ let purchaseQueries = 0
 let fixtureCatalogueStudio: unknown = null
 let fixtureSpecialOffers: Array<{ id: string; name: string; endedAt: Date | null; endsAt: Date | null }> = []
 let fixtureHistory: unknown[] = []
+let historyQueries = 0
+let catalogueFails = false
 const dbStub = {
   client: { findMany: async () => fixtureClients },
   studio: {
-    findUnique: async (args: { select?: { appConfig?: unknown } }) => (args?.select?.appConfig ? fixtureCatalogueStudio : null),
+    findUnique: async (args: { select?: { appConfig?: unknown } }) => {
+      if (!args?.select?.appConfig) return null
+      if (catalogueFails) throw new Error("catalogue unavailable")
+      return fixtureCatalogueStudio
+    },
   },
   specialOffer: { findMany: async () => fixtureSpecialOffers },
   giftPurchase: { findMany: async () => [] },
@@ -59,7 +65,10 @@ const dbStub = {
     },
   },
   $queryRaw: async (strings: TemplateStringsArray) => {
-    if (strings.join("").includes("SELECT DISTINCT")) return fixtureHistory
+    if (strings.join("").includes("SELECT DISTINCT")) {
+      historyQueries += 1
+      return fixtureHistory
+    }
     purchaseQueries += 1
     // The real query only returns counted statuses with a purchase plan.
     return fixturePayments
@@ -217,6 +226,12 @@ assert.equal(matchesLocationValue({ preferredLocationId: null, preferredLocation
   assert.deepEqual(widenedB.ns, ["10 Class Pack", "10 Pack"], "case B: a later rename is picked up")
   assert.equal(purchaseMatchesProduct({ at, category: "pack", name: "10 Pack" }, widenedB), true, "new book-and-pay buyers under the new name")
   assert.deepEqual(widenSegmentProduct({ t: "gift" }, [todayA]), { t: "gift" }, "'any' products stay 'any'")
+  const reusedName = widenSegmentProduct(savedB, [
+    { t: "pack", id: "pack-10", n: "10 Pack", ids: ["pack-10"], ns: ["10 Pack"] },
+    { t: "pack", id: "pack-x", n: "10 Class Pack", ids: ["pack-x"], ns: ["10 Class Pack"] },
+  ])
+  assert.deepEqual(reusedName.ids, ["pack-10"], "a name shared with an unrelated offer adds no ids")
+  assert.deepEqual(reusedName.ns, ["10 Class Pack", "10 Pack"])
   assert.deepEqual(widenSegmentProduct(savedB, [{ t: "membership", n: "10 Class Pack", ns: ["10 Class Pack"] }]), savedB, "only the same kind of product")
   const optionList = [
     { value: "a", product: { t: "pack" as const, id: "pack-10", n: "10 Pack", ids: ["pack-10"], ns: ["10 Pack"] } },
@@ -344,15 +359,18 @@ async function main() {
     ["bookedByName", "creditById", "giver", "refunded"],
     "never bought the offer: real buyers are left out; a redemption without a payment is not a purchase"
   )
-  // Saved rules drift unless today's products widen them.
+  // Saved rules drift unless today's offers widen them.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const productsModule = require("../../src/lib/segment-products") as typeof import("../../src/lib/segment-products")
+  productsModule.clearSegmentOfferProductsCache()
   fixtureCatalogueStudio = {
     appConfig: { bookingFlowConfig: { normal: { enabledModes: ["pack"], packOffers: [{ id: "pack-a1", label: "10 Class Pack", packSize: 10, discountPercent: 0 }] } } },
     locations: [{ id: "loc_dublin", name: "Dublin" }],
-    classTypes: [],
+    // A class type's own "10 Class Pack", added later in settings under id pack-10.
+    classTypes: [{ id: "ct_reformer", bookingFlowConfig: { packOffers: [{ id: "pack-10", label: "10 Class Pack", packSize: 10, discountPercent: 0 }] } }],
   }
   fixtureSpecialOffers = []
-  // A class type's own "10 Class Pack" sold later under id pack-10.
-  fixtureHistory = [{ bookingType: "pack", kind: "credit_purchase", purchaseKind: "credits_only", action: null, offerId: "pack-10", name: "10 Class Pack" }]
+  fixtureHistory = []
   fixtureClients = [client("originalBuyer"), client("classTypeCopyBuyer"), client("nobody")]
   fixturePayments = [
     pay("originalBuyer", 20, "pack", { id: "w1", kind: "credit_purchase", offerId: "pack-a1", name: "10 Class Pack" }),
@@ -361,6 +379,7 @@ async function main() {
   const savedCaseA = { t: "pack" as const, id: "pack-a1", n: "10 Class Pack", ids: ["pack-a1"], ns: ["10 Class Pack"] }
   assert.deepEqual(await ids(productRule(savedCaseA)), ["classTypeCopyBuyer", "originalBuyer"], "case A: buyers of the new copy are found")
   assert.deepEqual(await ids(productRule(savedCaseA, "never")), ["nobody"], "case A: 'never bought' does not drift to include them")
+  assert.equal(historyQueries, 0, "checking a group never scans paid history (only the picker does)")
   // The offer is renamed after the group was saved.
   fixtureCatalogueStudio = {
     appConfig: { bookingFlowConfig: { normal: { enabledModes: ["pack"], packOffers: [{ id: "pack-a1", label: "10 Pack", packSize: 10, discountPercent: 0 }] } } },
@@ -369,8 +388,17 @@ async function main() {
   }
   fixtureHistory = []
   fixturePayments = [pay("classTypeCopyBuyer", 2, "pack", { id: "w3", name: "10 Pack" })]
+  assert.deepEqual(await ids(productRule(savedCaseA)), [], "today's offers are kept for a minute, so the rename is picked up on the next rebuild")
+  productsModule.clearSegmentOfferProductsCache()
   assert.deepEqual(await ids(productRule(savedCaseA)), ["classTypeCopyBuyer"], "case B: new book-and-pay buyers under the new name are found")
+
+  // If today's offers can't be read, the check fails instead of quietly narrowing the rule.
+  productsModule.clearSegmentOfferProductsCache()
+  catalogueFails = true
+  await assert.rejects(() => evaluateSegmentRulesForStudio("studio_1", productRule(savedCaseA, "never")), /catalogue unavailable/)
+  catalogueFails = false
   fixtureCatalogueStudio = null
+  productsModule.clearSegmentOfferProductsCache()
 
   const redemptionsBefore = redemptionQueries
   await evaluateSegmentRulesForStudio("studio_1", purchases.INTRO_NOT_MOVED_ON_PRESET.rules)
