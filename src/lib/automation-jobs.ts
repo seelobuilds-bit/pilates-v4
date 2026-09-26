@@ -998,31 +998,37 @@ async function syncSegmentJoinedForClient(studioId: string, clientId: string) {
     // Until the first whole-segment pass has recorded the baseline, a lone
     // client cannot be told apart from an existing member.
     if (!automation.segmentSyncedAt) continue
-
-    const [current, existing] = await Promise.all([
-      evaluateSegmentJoinedMembers(automation, [clientId]),
-      db.automationSegmentMember.findUnique({
-        where: { automationId_clientId: { automationId: automation.id, clientId } },
-        select: { clientId: true },
-      }),
-    ])
-    const segmentId = current.get(clientId)
-    if (segmentId && !existing) {
-      const joinedAt = new Date()
-      if (await recordSegmentJoin({ automationId: automation.id, studioId, clientId, joinedAt })) {
-        total += await createJobs(await buildSegmentJoinedSeeds(automation, [{ clientId, segmentId, joinedAt }]))
+    // One automation failing (for example a group that can't be checked just now)
+    // never skips this customer's other "joins a group" automations; the next
+    // whole-segment pass picks up anything missed here.
+    try {
+      const [current, existing] = await Promise.all([
+        evaluateSegmentJoinedMembers(automation, [clientId]),
+        db.automationSegmentMember.findUnique({
+          where: { automationId_clientId: { automationId: automation.id, clientId } },
+          select: { clientId: true },
+        }),
+      ])
+      const segmentId = current.get(clientId)
+      if (segmentId && !existing) {
+        const joinedAt = new Date()
+        if (await recordSegmentJoin({ automationId: automation.id, studioId, clientId, joinedAt })) {
+          total += await createJobs(await buildSegmentJoinedSeeds(automation, [{ clientId, segmentId, joinedAt }]))
+        }
+      } else if (!segmentId && existing) {
+        await db.automationSegmentMember.deleteMany({ where: { automationId: automation.id, clientId } })
+        // Same as the whole-segment pass: whatever was still waiting for them is cancelled.
+        await db.automationJob.updateMany({
+          where: {
+            automationId: automation.id,
+            clientId,
+            status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
+          },
+          data: { status: "CANCELLED", cancelledAt: new Date(), skippedReason: "Client left the segment" },
+        })
       }
-    } else if (!segmentId && existing) {
-      await db.automationSegmentMember.deleteMany({ where: { automationId: automation.id, clientId } })
-      // Same as the whole-segment pass: whatever was still waiting for them is cancelled.
-      await db.automationJob.updateMany({
-        where: {
-          automationId: automation.id,
-          clientId,
-          status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
-        },
-        data: { status: "CANCELLED", cancelledAt: new Date(), skippedReason: "Client left the segment" },
-      })
+    } catch (error) {
+      console.error(`[automation] segment-joined check failed for automation ${automation.id}, client ${clientId}`, error)
     }
   }
   return total

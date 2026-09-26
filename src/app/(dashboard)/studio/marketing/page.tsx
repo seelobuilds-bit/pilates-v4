@@ -168,6 +168,7 @@ interface SegmentSummary {
   description: string | null
   type: "dynamic"
   clientCount: number
+  countFailed?: boolean
   lastCalculated: string | null
   conditions: string[]
 }
@@ -909,10 +910,26 @@ export default function MarketingPage() {
                         </div>
                       </div>
                         <div className="flex items-center gap-4">
+                          {segment.countFailed ? (
+                            <div className="text-right text-xs text-amber-700">
+                              <p className="font-medium">Couldn&apos;t count this group</p>
+                              <button
+                                type="button"
+                                className="underline"
+                                onClick={(event) => {
+                                  event.preventDefault()
+                                  void fetchData()
+                                }}
+                              >
+                                Try again
+                              </button>
+                            </div>
+                          ) : (
                           <div className="text-right">
                           <p className="text-2xl font-bold text-gray-900">{segment.clientCount}</p>
                           <p className="text-xs text-gray-500">clients</p>
                         </div>
+                          )}
                         <ChevronRight className="h-4 w-4 text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity" />
                       </div>
                     </Link>
