@@ -137,17 +137,69 @@ function assertPromotionEligibility(
   }
 }
 
+type ClientOpenCheckoutHold = {
+  redemptionId: string
+  operationId: string
+}
+
+// Holds this client has on checkouts that are still waiting for them to pay,
+// such as a payment page they refreshed, went back from or closed. Starting a
+// new checkout replaces those, so they should not stop the client using the
+// code again. Oldest first.
+async function findClientOpenCheckoutHolds(
+  client: Prisma.TransactionClient | typeof db,
+  input: {
+    promotionId: string
+    clientId: string
+    now: Date
+    exceptReservationKey?: string
+  }
+): Promise<ClientOpenCheckoutHold[]> {
+  const holds = await client.promotionRedemption.findMany({
+    where: {
+      promotionId: input.promotionId,
+      clientId: input.clientId,
+      status: "RESERVED",
+      reservationExpiresAt: { gt: input.now },
+      paymentId: { not: null },
+      ...(input.exceptReservationKey
+        ? { reservationKey: { not: input.exceptReservationKey } }
+        : {}),
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, paymentId: true },
+  })
+  if (holds.length === 0) return []
+  const openCheckouts = await client.paymentOperation.findMany({
+    where: {
+      type: "CREATE_PAYMENT",
+      status: "REQUIRES_ACTION",
+      paymentId: { in: holds.map((hold) => hold.paymentId as string) },
+    },
+    select: { id: true, paymentId: true },
+  })
+  const operationIdByPaymentId = new Map(
+    openCheckouts.map((operation) => [operation.paymentId, operation.id])
+  )
+  return holds.flatMap((hold) => {
+    const operationId = operationIdByPaymentId.get(hold.paymentId)
+    return operationId ? [{ redemptionId: hold.id, operationId }] : []
+  })
+}
+
 async function assertUsageEligibility(
   tx: Prisma.TransactionClient,
   promotion: PromotionRecord,
   input: PromotionEligibilityInput,
-  now: Date
+  now: Date,
+  ignoredRedemptionIds: string[] = []
 ) {
   const activeReservationWhere = {
     OR: [
       { status: "REDEEMED" as const },
       { status: "RESERVED" as const, reservationExpiresAt: { gt: now } },
     ],
+    ...(ignoredRedemptionIds.length > 0 ? { id: { notIn: ignoredRedemptionIds } } : {}),
   }
   const [totalUsage, clientUsage, priorBookings] = await Promise.all([
     tx.promotionRedemption.count({
@@ -206,9 +258,77 @@ export async function previewPromotionForCheckout(
     if (!promotion) throw new PromotionError("NOT_FOUND", "Discount code not found.", 404)
     const now = new Date()
     assertPromotionEligibility(promotion, input, now)
-    await assertUsageEligibility(tx, promotion, input, now)
+    const openCheckoutHolds = await findClientOpenCheckoutHolds(tx, {
+      promotionId: promotion.id,
+      clientId: input.clientId,
+      now,
+    })
+    await assertUsageEligibility(
+      tx,
+      promotion,
+      input,
+      now,
+      openCheckoutHolds.map((hold) => hold.redemptionId)
+    )
     return promotionResult(promotion, input.subtotalMinor)
   })
+}
+
+/**
+ * Before a client starts a new checkout with a code, close their own
+ * unfinished checkouts that hold the same code, as many as it takes for the
+ * new checkout to fit the code's limits. Closing only happens while the
+ * checkout is still waiting for the client; one the client has already paid
+ * (or may be paying) is kept and still counts.
+ */
+export async function releaseClientOpenCheckoutsForPromotion(input: {
+  studioId: string
+  clientId: string
+  code: unknown
+  reservationKey: string
+}) {
+  const normalizedCode = normalizePromotionCode(input.code)
+  if (!normalizedCode) return
+  const promotion = await db.promotion.findUnique({
+    where: { studioId_normalizedCode: { studioId: input.studioId, normalizedCode } },
+    select: { id: true, maxRedemptions: true, maxRedemptionsPerClient: true },
+  })
+  if (!promotion) return
+  const now = new Date()
+  const openCheckoutHolds = await findClientOpenCheckoutHolds(db, {
+    promotionId: promotion.id,
+    clientId: input.clientId,
+    now,
+    exceptReservationKey: input.reservationKey,
+  })
+  if (openCheckoutHolds.length === 0) return
+
+  const activeReservationWhere = {
+    promotionId: promotion.id,
+    reservationKey: { not: input.reservationKey },
+    OR: [
+      { status: "REDEEMED" as const },
+      { status: "RESERVED" as const, reservationExpiresAt: { gt: now } },
+    ],
+  }
+  const [totalUsage, clientUsage] = await Promise.all([
+    db.promotionRedemption.count({ where: activeReservationWhere }),
+    db.promotionRedemption.count({
+      where: { ...activeReservationWhere, clientId: input.clientId },
+    }),
+  ])
+  const needed = Math.max(
+    clientUsage - promotion.maxRedemptionsPerClient + 1,
+    promotion.maxRedemptions === null ? 0 : totalUsage - promotion.maxRedemptions + 1,
+    0
+  )
+  if (needed === 0) return
+  // Loaded here so the pricing helpers above stay free of the payments
+  // module (and its import aliases) for scripts and settlement code.
+  const { abandonProviderCheckoutOperation } = await import("./payments/payment-operation-service")
+  for (const hold of openCheckoutHolds.slice(0, needed)) {
+    await abandonProviderCheckoutOperation({ operationId: hold.operationId })
+  }
 }
 
 export async function reservePromotionForCheckout(input: PromotionEligibilityInput & {
