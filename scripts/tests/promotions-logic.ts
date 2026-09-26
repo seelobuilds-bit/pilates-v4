@@ -132,6 +132,16 @@ for (const file of [
     /if \(appliedPromotion\) promotionAttemptIdRef\.current = newPromotionAttemptId\(\)/,
     `${file} should take a fresh code hold after a cancelled checkout gave the old one back`
   )
+  assert.match(
+    source,
+    /if \(promotionLinkDismissedRef\.current\) return/,
+    `${file} should not put back a link code the customer removed`
+  )
+  assert.equal(
+    (source.match(/onBusyChange=\{setPaymentFormBusy\}/g) || []).length,
+    2,
+    `${file} should not offer Change option while either payment form is taking a payment`
+  )
 }
 
 // Leaving a checkout gives its code back, and a new checkout replaces the

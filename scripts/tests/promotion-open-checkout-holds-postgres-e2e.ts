@@ -187,6 +187,93 @@ async function main() {
   })
   assert.equal(await holdStatus(twiceFirst.redemptionId), "RESERVED")
 
+  // 5. The older direct Stripe card form (Riverflow): an unpaid PaymentIntent
+  // with no provider operation. Stripe must confirm the cancel first.
+  async function openCardCheckout(code: string, clientId: string, attempt: string, status: "PENDING" | "FAILED") {
+    const hold = await reservePromotionForCheckout({
+      ...checkoutInput(clientId),
+      code,
+      reservationKey: `booking-promo:${studio.id}:${clientId}:${attempt}`,
+    })
+    const payment = await db.payment.create({
+      data: {
+        studioId: studio.id,
+        clientId,
+        amount: 8500,
+        currency: "eur",
+        status,
+        stripePaymentIntentId: `pi_${attempt}`,
+        stripeProcessor: "BACKUP",
+        failureMessage: status === "FAILED" ? "Your card was declined." : null,
+      },
+    })
+    await db.promotionRedemption.update({ where: { id: hold.redemptionId }, data: { paymentId: payment.id } })
+    return { redemptionId: hold.redemptionId, paymentId: payment.id }
+  }
+  const cardPromotion = await makePromotion(`CARD${runTag}`.slice(0, 20).toUpperCase(), 1)
+  const cardClient = async (label: string) =>
+    db.client.create({ data: { studioId: studio.id, email: `${label}-${runTag}@x.test`, firstName: label, lastName: "Test" } })
+  const cancelledIntents: string[] = []
+  const stripeSays = (status: string | null) => async (payment: { stripePaymentIntentId: string }) => {
+    cancelledIntents.push(payment.stripePaymentIntentId)
+    return status
+  }
+  const releaseFor = (clientId: string, attempt: string, status: string | null | "throw") =>
+    releaseClientOpenCheckoutsForPromotion(
+      { studioId: studio.id, clientId, code: cardPromotion.code, reservationKey: `booking-promo:${studio.id}:${clientId}:${attempt}` },
+      {
+        cancelStripePaymentIntent:
+          status === "throw"
+            ? async () => {
+                throw new Error("Stripe unavailable")
+              }
+            : stripeSays(status),
+      }
+    )
+
+  // Left the card form: Stripe cancels it, the code comes back.
+  const leaver = await cardClient("leaver")
+  const left = await openCardCheckout(cardPromotion.code, leaver.id, `left${runTag}`, "PENDING")
+  const leaverPreview = await previewPromotionForCheckout(cardPromotion.code, checkoutInput(leaver.id))
+  assert.equal(leaverPreview.discountAmountMinor, 1500)
+  await releaseFor(leaver.id, `left2${runTag}`, "canceled")
+  assert.deepEqual(cancelledIntents, [`pi_left${runTag}`])
+  assert.equal(await holdStatus(left.redemptionId), "RELEASED")
+  assert.equal((await db.payment.findUniqueOrThrow({ where: { id: left.paymentId } })).status, "FAILED")
+  await reservePromotionForCheckout({
+    ...checkoutInput(leaver.id),
+    code: cardPromotion.code,
+    reservationKey: `booking-promo:${studio.id}:${leaver.id}:left2${runTag}`,
+  })
+
+  // A declined card leaves the PaymentIntent open: also closed and released,
+  // keeping the decline message.
+  const declined = await cardClient("declined")
+  const decline = await openCardCheckout(cardPromotion.code, declined.id, `decl${runTag}`, "FAILED")
+  await releaseFor(declined.id, `decl2${runTag}`, "canceled")
+  assert.equal(await holdStatus(decline.redemptionId), "RELEASED")
+  assert.equal((await db.payment.findUniqueOrThrow({ where: { id: decline.paymentId } })).failureMessage, "Your card was declined.")
+
+  // Stripe says it was paid (webhook not in yet): the hold stays and counts.
+  const paid = await cardClient("paid")
+  const paidCheckout = await openCardCheckout(cardPromotion.code, paid.id, `paid${runTag}`, "PENDING")
+  await releaseFor(paid.id, `paid2${runTag}`, "succeeded")
+  assert.equal(await holdStatus(paidCheckout.redemptionId), "RESERVED")
+  await expectPromotionError(
+    reservePromotionForCheckout({
+      ...checkoutInput(paid.id),
+      code: cardPromotion.code,
+      reservationKey: `booking-promo:${studio.id}:${paid.id}:paid2${runTag}`,
+    }),
+    "CLIENT_LIMIT_REACHED"
+  )
+
+  // Stripe unreachable: nothing breaks, the hold simply stays.
+  const offline = await cardClient("offline")
+  const offlineCheckout = await openCardCheckout(cardPromotion.code, offline.id, `off${runTag}`, "PENDING")
+  await releaseFor(offline.id, `off2${runTag}`, "throw")
+  assert.equal(await holdStatus(offlineCheckout.redemptionId), "RESERVED")
+
   console.log("Promotion open-checkout hold logic passed")
 }
 
