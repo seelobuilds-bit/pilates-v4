@@ -1003,6 +1003,9 @@ export default function BookingPage() {
   const [promotionError, setPromotionError] = useState<string | null>(null)
   const promotionAttemptIdRef = useRef("")
   const promotionAutoApplyKeyRef = useRef("")
+  // Set when the customer removes a code that came from their link, so it is
+  // not put straight back; applying a code again clears it.
+  const promotionLinkDismissedRef = useRef(false)
   const promotionRequestIdRef = useRef(0)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const [bookingFontFamily, setBookingFontFamily] = useState(resolveEmbedFontFamily("inter"))
@@ -1021,6 +1024,7 @@ export default function BookingPage() {
     if (!promotionCodeFromUrl) return
     setPromotionCode(promotionCodeFromUrl)
     promotionAutoApplyKeyRef.current = ""
+    promotionLinkDismissedRef.current = false
   }, [promotionCodeFromUrl])
 
   useEffect(() => {
@@ -2006,6 +2010,7 @@ export default function BookingPage() {
 
   function handleRemovePromotion() {
     cancelPendingPromotionCheck()
+    promotionLinkDismissedRef.current = true
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -2276,6 +2281,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (!promotionCodeFromUrl || !client || step !== "checkout" || appliedPromotion || promotionLoading) return
+    if (promotionLinkDismissedRef.current) return
     if (checkoutIntent === "credits" && purchaseFor === "gift") return
     if (checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit) return
     const locationId = selectedSlot?.location.id || selectedLocation?.id
@@ -3630,7 +3636,10 @@ export default function BookingPage() {
                   setPromotionCode(code)
                   setPromotionError(null)
                 },
-                onApply: () => void handleApplyPromotion(),
+                onApply: () => {
+                  promotionLinkDismissedRef.current = false
+                  void handleApplyPromotion()
+                },
                 onRemove: handleRemovePromotion,
                 loading: promotionLoading,
                 error: promotionError,
