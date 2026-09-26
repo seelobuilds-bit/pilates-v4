@@ -4,7 +4,9 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Loader2, ShoppingBag } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { EmailSalesSummary } from "@/lib/marketing/email-sales"
+import { EMAIL_SALES_WINDOW_CHOICES } from "@/lib/marketing/email-sales-window"
 
 function formatMoney(value: number, currency: string) {
   try {
@@ -22,30 +24,44 @@ function formatDay(iso: string) {
 export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; id: string }) {
   const [sales, setSales] = useState<EmailSalesSummary | null>(null)
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
+  // null = the studio's own setting; a picked number only changes what is shown here.
+  const [chosenDays, setChosenDays] = useState<number | null>(null)
+  const [studioDays, setStudioDays] = useState<number | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  // Bumped on every pick and by "Try again", so a failed load can be retried.
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     const load = async () => {
+      setRefreshing(true)
       try {
-        const res = await fetch(`/api/studio/${kind === "campaign" ? "campaigns" : "automations"}/${id}/sales`, { cache: "no-store" })
+        const query = chosenDays ? `?days=${chosenDays}` : ""
+        const res = await fetch(`/api/studio/${kind === "campaign" ? "campaigns" : "automations"}/${id}/sales${query}`, { cache: "no-store" })
         const data = await res.json().catch(() => null)
         if (cancelled) return
         if (!res.ok || !data?.sales) throw new Error(data?.error || "Failed to load sales")
-        setSales(data.sales as EmailSalesSummary)
+        const summary = data.sales as EmailSalesSummary
+        setSales(summary)
+        if (!chosenDays) setStudioDays(summary.windowDays)
         setStatus("ready")
       } catch (error) {
         if (cancelled) return
         console.error("Failed to load sales after email", error)
         setStatus("error")
+      } finally {
+        if (!cancelled) setRefreshing(false)
       }
     }
     void load()
     return () => {
       cancelled = true
     }
-  }, [kind, id])
+  }, [kind, id, chosenDays, reloadKey])
 
-  const days = sales?.windowDays ?? 7
+  // The picker shows what was picked straight away, while the new numbers load.
+  const days = chosenDays ?? sales?.windowDays ?? 7
+  const dayChoices = [...new Set<number>([...EMAIL_SALES_WINDOW_CHOICES, ...(studioDays ? [studioDays] : [])])].sort((a, b) => a - b)
   const explanation = `A sale counts when someone buys within ${days} ${days === 1 ? "day" : "days"} of opening or clicking this email. Refunds are taken off. If two emails could claim the same sale, the most recent one gets it, so no sale is counted twice.`
 
   return (
@@ -56,17 +72,42 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
             <ShoppingBag className="h-5 w-5 text-emerald-600" />
             <h2 className="text-lg font-semibold text-gray-900">Sales after this email</h2>
           </div>
-          <p className="text-xs text-gray-500">
-            Within {days} {days === 1 ? "day" : "days"} of opening or clicking
-          </p>
+          <div className="flex items-center gap-2 text-xs text-gray-500">
+            <span>Within</span>
+            <Select
+              value={String(days)}
+              onValueChange={(value) => {
+                setChosenDays(Number(value))
+                setReloadKey((key) => key + 1)
+              }}
+            >
+              <SelectTrigger className="h-8 w-[104px] bg-white text-xs" aria-label="Days after opening or clicking">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {dayChoices.map((choice) => (
+                  <SelectItem key={choice} value={String(choice)}>
+                    {choice} {choice === 1 ? "day" : "days"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span>of opening or clicking</span>
+          </div>
         </div>
 
-        {status === "loading" ? (
+        {/* While a new number of days loads, the old totals are hidden rather than shown under the new label. */}
+        {status === "loading" || (refreshing && status === "ready") ? (
           <div className="flex items-center gap-2 text-sm text-gray-500">
             <Loader2 className="h-4 w-4 animate-spin" /> Working out sales…
           </div>
         ) : status === "error" || !sales ? (
-          <p className="text-sm text-red-600">Sales couldn&apos;t be loaded. Refresh the page to try again.</p>
+          <p className="text-sm text-red-600">
+            Sales couldn&apos;t be loaded.{" "}
+            <button type="button" className="font-semibold underline" onClick={() => setReloadKey((key) => key + 1)} disabled={refreshing}>
+              Try again
+            </button>
+          </p>
         ) : (
           <>
             <div className="flex flex-wrap gap-2 text-sm">

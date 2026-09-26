@@ -182,6 +182,7 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/segments/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/segments/[segmentId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/segments/preview/route.ts", feature: "marketingEnabled", label: "Marketing" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/segments/products/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/marketing/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/marketing/campaigns/[campaignId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/marketing/automations/[automationId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
