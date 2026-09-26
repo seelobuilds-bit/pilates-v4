@@ -162,6 +162,7 @@ assert.match(card, /EMAIL_SALES_WINDOW_CHOICES/, "the card offers 7, 14 and 30 d
 assert.match(card, /\?days=\$\{chosenDays\}/, "a picked number is sent as ?days=")
 assert.match(card, /const days = chosenDays \?\? sales\?\.windowDays \?\? 7/, "the picker shows the picked number while the new numbers load")
 assert.match(card, /\[kind, id, chosenDays, reloadKey\]/, "every pick (and Try again) reloads, even after an error")
+assert.match(card, /status === "loading" \|\| \(refreshing && status === "ready"\)/, "old totals are hidden while a new number of days loads")
 assert.doesNotMatch(card, /^import (?!type )[^\n]*from "@\/lib\/marketing\/email-sales"$/m, "the card never imports the database loader")
 
 console.log("Email sales attribution logic passed")

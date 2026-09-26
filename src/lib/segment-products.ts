@@ -7,6 +7,7 @@
 // book-and-pay purchases only store the name. Every id and name merged into an
 // option is saved in the rule, so no buyer is missed.
 
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getBookingFlowOffers, resolveClassBookingFlowForLocation, type BookingFlowMode } from "@/lib/booking-flow-config"
 import { isMissingSpecialOfferTable } from "@/lib/special-offers"
@@ -72,9 +73,14 @@ export type SegmentProductCatalogueSource = {
 /** Pure: build the picker options from what the studio sells and what it has sold. */
 export function buildSegmentProductOptions(source: SegmentProductCatalogueSource): SegmentProductOption[] {
   const drafts: Draft[] = []
+  // An id match wins over a name match, so a name later reused by a different offer
+  // never pulls the old offer's id into the new one.
   const findDraft = (type: SegmentProductType, id: string | null, name: string | null) => {
     const key = normalizeProductName(name)
-    return drafts.find((draft) => draft.type === type && ((id && draft.ids.has(id)) || (key && draft.names.has(key))))
+    return (
+      (id ? drafts.find((draft) => draft.type === type && draft.ids.has(id)) : undefined) ||
+      (key ? drafts.find((draft) => draft.type === type && draft.names.has(key)) : undefined)
+    )
   }
   const addName = (draft: Draft, name: string | null) => {
     const key = normalizeProductName(name)
@@ -112,8 +118,7 @@ export function buildSegmentProductOptions(source: SegmentProductCatalogueSource
     }
   }
 
-  // 2. Special offer links. Their names are theirs: history names that match one are not packs.
-  const specialOfferNames = new Set(source.specialOffers.map((offer) => normalizeProductName(offer.name)))
+  // 2. Special offer links. (Their own purchases are left out of the history below.)
   for (const offer of source.specialOffers) {
     const draft: Draft = {
       type: "special",
@@ -148,7 +153,6 @@ export function buildSegmentProductOptions(source: SegmentProductCatalogueSource
     if (!kind || kind === "gift" || kind === "single") continue
     if (row.offerId?.startsWith("special-offer:")) continue
     const name = row.name?.trim() || null
-    if (name && specialOfferNames.has(normalizeProductName(name))) continue
     if (!name && !row.offerId) continue
     const existing = findDraft(kind, row.offerId, name)
     if (existing) {
@@ -237,36 +241,24 @@ export async function loadSegmentProductCatalogue(studioId: string): Promise<Seg
 
   // Paid history, leaving out special offer purchases (book-and-pay plans carry no offer id,
   // only the offer's name, which would otherwise look like a retired class pack).
-  const history = specialOfferTablesReady
-    ? await db.$queryRaw<HistoryRow[]>`
-        SELECT DISTINCT
-               p."bookingSettlementPlan"->>'bookingType' AS "bookingType",
-               p."bookingSettlementPlan"->>'kind' AS "kind",
-               p."bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
-               p."bookingSettlementPlan"->>'action' AS "action",
-               p."bookingSettlementPlan"->>'offerId' AS "offerId",
-               COALESCE(p."bookingSettlementPlan"->'benefit'->>'title', p."bookingSettlementPlan"->>'offerLabel') AS "name"
-        FROM "Payment" p
-        WHERE p."studioId" = ${studioId}
-          AND p."status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
-          AND p."bookingSettlementPlan" IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM "SpecialOfferRedemption" r WHERE r."paymentId" = p."id")
-        ORDER BY "bookingType", "kind", "offerId", "name"
-      `
-    : await db.$queryRaw<HistoryRow[]>`
-        SELECT DISTINCT
-               p."bookingSettlementPlan"->>'bookingType' AS "bookingType",
-               p."bookingSettlementPlan"->>'kind' AS "kind",
-               p."bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
-               p."bookingSettlementPlan"->>'action' AS "action",
-               p."bookingSettlementPlan"->>'offerId' AS "offerId",
-               COALESCE(p."bookingSettlementPlan"->'benefit'->>'title', p."bookingSettlementPlan"->>'offerLabel') AS "name"
-        FROM "Payment" p
-        WHERE p."studioId" = ${studioId}
-          AND p."status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
-          AND p."bookingSettlementPlan" IS NOT NULL
-        ORDER BY "bookingType", "kind", "offerId", "name"
-      `
+  const withoutSpecialOffers = specialOfferTablesReady
+    ? Prisma.sql`AND NOT EXISTS (SELECT 1 FROM "SpecialOfferRedemption" r WHERE r."paymentId" = p."id")`
+    : Prisma.empty
+  const history = await db.$queryRaw<HistoryRow[]>`
+    SELECT DISTINCT
+           p."bookingSettlementPlan"->>'bookingType' AS "bookingType",
+           p."bookingSettlementPlan"->>'kind' AS "kind",
+           p."bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
+           p."bookingSettlementPlan"->>'action' AS "action",
+           p."bookingSettlementPlan"->>'offerId' AS "offerId",
+           COALESCE(p."bookingSettlementPlan"->'benefit'->>'title', p."bookingSettlementPlan"->>'offerLabel') AS "name"
+    FROM "Payment" p
+    WHERE p."studioId" = ${studioId}
+      AND p."status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
+      AND p."bookingSettlementPlan" IS NOT NULL
+      ${withoutSpecialOffers}
+    ORDER BY "bookingType", "kind", "offerId", "name"
+  `
 
   return buildSegmentProductOptions({
     bookingFlowConfig: studio.appConfig?.bookingFlowConfig,

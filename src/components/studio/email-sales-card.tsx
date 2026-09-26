@@ -28,7 +28,7 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
   const [chosenDays, setChosenDays] = useState<number | null>(null)
   const [studioDays, setStudioDays] = useState<number | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  // Bumped on every pick, so picking the same number again after a failed load retries.
+  // Bumped on every pick and by "Try again", so a failed load can be retried.
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
@@ -93,11 +93,11 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
               </SelectContent>
             </Select>
             <span>of opening or clicking</span>
-            {refreshing && status === "ready" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="Updating" /> : null}
           </div>
         </div>
 
-        {status === "loading" ? (
+        {/* While a new number of days loads, the old totals are hidden rather than shown under the new label. */}
+        {status === "loading" || (refreshing && status === "ready") ? (
           <div className="flex items-center gap-2 text-sm text-gray-500">
             <Loader2 className="h-4 w-4 animate-spin" /> Working out sales…
           </div>

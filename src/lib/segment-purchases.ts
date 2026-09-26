@@ -236,6 +236,54 @@ export function parseProductRuleValue(raw: unknown): SegmentProductRuleValue {
   }
 }
 
+function isGenericProduct(product: SegmentProduct) {
+  return segmentProductIds(product).length === 0 && segmentProductNames(product).length === 0
+}
+
+function sharesId(a: SegmentProduct, b: SegmentProduct) {
+  const ids = new Set(segmentProductIds(a))
+  return segmentProductIds(b).some((id) => ids.has(id))
+}
+
+function sharesName(a: SegmentProduct, b: SegmentProduct) {
+  const names = new Set(segmentProductNames(a))
+  return segmentProductNames(b).some((name) => names.has(name))
+}
+
+/**
+ * The picker option a saved rule belongs to: same type, sharing an id (preferred)
+ * or a name. A saved rule is a snapshot, so it may no longer equal any option exactly.
+ */
+export function findMatchingProductOption<T extends { product: SegmentProduct }>(saved: SegmentProduct, options: readonly T[]): T | null {
+  const sameType = options.filter((option) => option.product.t === saved.t)
+  if (isGenericProduct(saved)) return sameType.find((option) => isGenericProduct(option.product)) || null
+  return sameType.find((option) => sharesId(saved, option.product)) || sameType.find((option) => sharesName(saved, option.product)) || null
+}
+
+/**
+ * A saved rule holds the ids and names its product had when it was saved. Before
+ * matching, it is widened with today's options that share an id or a name with it,
+ * so an offer copied under a new id, or renamed later, still finds every buyer.
+ */
+export function widenSegmentProduct(saved: SegmentProduct, options: readonly SegmentProduct[]): SegmentProduct {
+  if (saved.t === "special" || isGenericProduct(saved)) return saved
+  const ids = new Set(segmentProductIds(saved))
+  const names = new Map<string, string>()
+  for (const name of cleanList(saved.ns, cleanText(saved.n))) names.set(normalizeProductName(name), name)
+  for (const option of options) {
+    if (option.t !== saved.t || isGenericProduct(option)) continue
+    if (!sharesId(saved, option) && !sharesName(saved, option)) continue
+    for (const id of segmentProductIds(option)) ids.add(id)
+    for (const name of cleanList(option.ns, cleanText(option.n))) {
+      const key = normalizeProductName(name)
+      if (!names.has(key)) names.set(key, name)
+    }
+  }
+  const idList = [...ids]
+  const nameList = [...names.values()]
+  return { ...saved, ...(idList.length > 0 ? { ids: idList } : {}), ...(nameList.length > 0 ? { ns: nameList } : {}) }
+}
+
 /** A purchase with an offer id matches on ids only; one without (book-and-pay) matches on names. */
 function matchesIdsOrNames(purchase: SegmentPurchase, product: SegmentProduct) {
   const ids = segmentProductIds(product)

@@ -5,6 +5,10 @@ import {
   ACTIVE_MEMBERSHIP_PLAN_STATUSES,
   SEGMENT_PURCHASE_FIELDS,
   classifyCustomerPurchase,
+  encodeProductRuleValue,
+  parseProductRuleValue,
+  widenSegmentProduct,
+  type SegmentProduct,
   describePurchaseCondition,
   matchesPurchaseCondition,
   type SegmentPurchase,
@@ -638,12 +642,47 @@ async function loadSegmentPurchaseHistories(studioId: string, clientIds: string[
   })
 }
 
+/**
+ * "Bought a product" rules hold the ids and names the product had when the group
+ * was saved. Match them against today's products too (the same list the picker
+ * shows), so a product copied under a new id or renamed later still finds its
+ * buyers. If today's list can't be read, the saved rule is used as it is.
+ */
+async function widenProductRules(studioId: string, rules: SegmentRules): Promise<SegmentRules> {
+  if (!rules.conditions.some((condition) => condition.field === "purchased_product")) return rules
+  let products: SegmentProduct[]
+  try {
+    // Loaded on demand: segment-products.ts imports special-offers.ts, which imports this module.
+    const { loadSegmentProductCatalogue } = await import("./segment-products")
+    products = (await loadSegmentProductCatalogue(studioId)).map((option) => option.product)
+  } catch (error) {
+    console.error("[segments] could not load today's products; using the saved product rule as it is", error)
+    return rules
+  }
+  return {
+    ...rules,
+    conditions: rules.conditions.map((condition) => {
+      if (condition.field !== "purchased_product") return condition
+      const saved = parseProductRuleValue(condition.value)
+      if (!saved.product) return condition
+      return {
+        ...condition,
+        value: encodeProductRuleValue({
+          product: widenSegmentProduct(saved.product, products),
+          days: saved.days,
+          nothingSince: saved.nothingSince,
+        }),
+      }
+    }),
+  }
+}
+
 export async function evaluateSegmentRulesForStudio(studioId: string, rawRules: unknown, options?: { clientIds?: string[] }) {
   const rules = coerceSegmentRules(rawRules)
   const now = new Date()
   const usesPurchases = rules.conditions.some((condition) => SEGMENT_PURCHASE_FIELDS.has(condition.field))
   const usesProducts = rules.conditions.some((condition) => condition.field === "purchased_product")
-  const [clients, studio, purchasesFor] = await Promise.all([
+  const [clients, studio, purchasesFor, matchRules] = await Promise.all([
     loadSegmentClientRecords(studioId, options?.clientIds),
     db.studio.findUnique({
       where: { id: studioId },
@@ -652,6 +691,7 @@ export async function evaluateSegmentRulesForStudio(studioId: string, rawRules: 
     usesPurchases
       ? loadSegmentPurchaseHistories(studioId, options?.clientIds, { specialOffers: usesProducts })
       : Promise.resolve(null),
+    usesProducts ? widenProductRules(studioId, rules) : Promise.resolve(rules),
   ])
   const creditSummaries = studio
     ? await getClientCreditSummaries(db, {
@@ -670,12 +710,12 @@ export async function evaluateSegmentRulesForStudio(studioId: string, rawRules: 
     )
   )
   const matches = snapshots.filter((snapshot) => {
-    if (rules.conditions.length === 0) {
+    if (matchRules.conditions.length === 0) {
       return true
     }
     const purchases = purchasesFor ? purchasesFor(snapshot.clientId) : NO_PURCHASES
-    const results = rules.conditions.map((condition) => matchesCondition(snapshot, condition, now, purchases))
-    return rules.operator === "OR" ? results.some(Boolean) : results.every(Boolean)
+    const results = matchRules.conditions.map((condition) => matchesCondition(snapshot, condition, now, purchases))
+    return matchRules.operator === "OR" ? results.some(Boolean) : results.every(Boolean)
   })
 
   return {

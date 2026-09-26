@@ -15,6 +15,7 @@ import {
   SEGMENT_PURCHASE_KIND_OPTIONS,
   describePurchaseKind,
   encodeProductRuleValue,
+  findMatchingProductOption,
   parseProductRuleValue,
   parsePurchaseRecentValue,
   segmentProductKey,
@@ -866,8 +867,10 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                         ) : (
                           (() => {
                             const rule = parseProductRuleValue(condition.value)
-                            const selectedKey = rule.product ? segmentProductKey(rule.product) : ""
-                            const listed = products.some((option) => option.value === selectedKey)
+                            // A saved rule is a snapshot: find its option by any shared id or name.
+                            const matched = rule.product ? findMatchingProductOption(rule.product, products) : null
+                            const selectedKey = matched?.value ?? (rule.product ? segmentProductKey(rule.product) : "")
+                            const listed = Boolean(matched)
                             const groups = [...new Set(products.map((option) => option.group))]
                             return (
                               <Select
