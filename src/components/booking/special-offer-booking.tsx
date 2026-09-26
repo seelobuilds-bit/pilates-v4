@@ -116,12 +116,13 @@ export function useSpecialOfferBooking({
     }
   }, [subdomain, token, viewerKey, attempt])
 
-  // The offer's link is in this page's address; keep it out of requests to other sites.
+  // The offer's link is in this page's address; other sites only get the origin, never the token.
+  // (The server already sends this header for offer pages; this covers moving here inside the app.)
   useEffect(() => {
     if (!token || typeof document === "undefined") return
     const meta = document.createElement("meta")
     meta.name = "referrer"
-    meta.content = "no-referrer"
+    meta.content = "strict-origin-when-cross-origin"
     document.head.appendChild(meta)
     return () => meta.remove()
   }, [token])

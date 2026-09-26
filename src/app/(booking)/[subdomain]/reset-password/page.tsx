@@ -55,7 +55,10 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
         if (typeof data?.token === "string") storeClientToken(subdomain, data.token)
         setSuccess(true)
         setTimeout(() => {
-          router.push(data?.redirectTo || `/${subdomain}/account`)
+          const target = data?.redirectTo || `/${subdomain}/account`
+          // Back to an offer with a full page load, so it starts without Clarity (see layout.tsx).
+          if (target.includes("/offer/")) window.location.assign(target)
+          else router.push(target)
         }, 3000)
       } else {
         setError(data?.error || "We couldn't reset your password. Please request a new link and try again.")
@@ -105,9 +108,9 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
           </CardDescription>
         </CardHeader>
         <CardFooter className="justify-center">
-          <Link href={returnTo || `/${subdomain}/account`} className="text-sm text-violet-600 hover:underline">
+          <a href={returnTo || `/${subdomain}/account`} className="text-sm text-violet-600 hover:underline">
             Click here if not redirected
-          </Link>
+          </a>
         </CardFooter>
       </Card>
     )
@@ -168,13 +171,13 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
         </form>
       </CardContent>
       <CardFooter className="justify-center">
-        <Link 
+        <a
           href={returnTo || `/${subdomain}/account`}
           className="text-sm text-violet-600 hover:underline flex items-center gap-2"
         >
           <ArrowLeft className="h-4 w-4" />
           {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : "Back to Gift") : "Back to Login"}
-        </Link>
+        </a>
       </CardFooter>
     </Card>
   )

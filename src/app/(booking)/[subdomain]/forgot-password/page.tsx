@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useState, use } from "react"
-import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -81,13 +80,14 @@ export default function ClientForgotPasswordPage({
             </Button>
           </CardContent>
           <CardFooter className="justify-center">
-            <Link 
+            {/* A full page load: an offer page must start without Clarity (see layout.tsx). */}
+            <a
               href={returnTo || `/${subdomain}/account`}
               className="text-sm text-violet-600 hover:underline flex items-center gap-2"
             >
               <ArrowLeft className="h-4 w-4" />
               {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : "Back to Gift") : "Back to Login"}
-            </Link>
+            </a>
           </CardFooter>
         </Card>
       </div>
@@ -139,13 +139,14 @@ export default function ClientForgotPasswordPage({
           </form>
         </CardContent>
         <CardFooter className="justify-center">
-          <Link 
+          {/* A full page load: an offer page must start without Clarity (see layout.tsx). */}
+          <a
             href={returnTo || `/${subdomain}/account`}
             className="text-sm text-violet-600 hover:underline flex items-center gap-2"
           >
             <ArrowLeft className="h-4 w-4" />
             {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : "Back to Gift") : "Back to Login"}
-          </Link>
+          </a>
         </CardFooter>
       </Card>
     </div>

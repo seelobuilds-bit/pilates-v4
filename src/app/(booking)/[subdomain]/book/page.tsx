@@ -2131,13 +2131,19 @@ export default function BookingPage() {
   // different account). A closed checkout can't be paid, and it gives back any code or offer it held
   // straight away instead of after 30 minutes.
   const providerCheckoutRef = useRef<ProviderCheckoutEnvelope | null>(null)
+  const paymentFormBusyRef = useRef(false)
   useEffect(() => {
     providerCheckoutRef.current = providerCheckout
   }, [providerCheckout])
+  useEffect(() => {
+    paymentFormBusyRef.current = paymentFormBusy
+  }, [paymentFormBusy])
 
   function abandonOpenProviderCheckout() {
     const open = providerCheckoutRef.current
-    if (!open) return
+    // Never while a payment is going through: a 3D Secure check or a PayPal or wallet window keeps
+    // the checkout open until the provider captures what the customer approved.
+    if (!open || paymentFormBusyRef.current) return
     providerCheckoutRef.current = null
     void abandonProviderCheckout(open).catch(() => undefined)
   }
@@ -4237,7 +4243,11 @@ export default function BookingPage() {
                         </p>
                       )}
                     </div>
-                    <button onClick={handleLogout} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">
+                    <button
+                      onClick={handleLogout}
+                      disabled={paymentFormBusy}
+                      className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 disabled:opacity-40"
+                    >
                       <LogOut className="w-4 h-4" />
                       Change
                     </button>

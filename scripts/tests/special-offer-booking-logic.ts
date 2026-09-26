@@ -173,11 +173,25 @@ assert.match(offerPage, /redirect\(buildSpecialOfferBookingPath\(subdomain, toke
 // The token stays private: the server sends no-referrer and noindex for both addresses (the redirect
 // page never renders, so page metadata can't do it), and Clarity isn't loaded on offer pages.
 const nextConfig = read("next.config.ts")
-assert.match(nextConfig, /\{ key: "Referrer-Policy", value: "no-referrer" \}/)
+assert.match(nextConfig, /\{ key: "Referrer-Policy", value: "strict-origin-when-cross-origin" \}/, "origin only, never the token; payment widgets still see the origin")
 assert.match(nextConfig, /\{ key: "X-Robots-Tag", value: "noindex, nofollow" \}/)
 assert.match(nextConfig, /source: "\/:subdomain\/offer\/:token", headers: offerPageHeaders/)
 assert.match(nextConfig, /source: "\/:subdomain\/book", has: \[\{ type: "query", key: "offer" \}\], headers: offerPageHeaders/)
-assert.match(read("src/app/layout.tsx"), /if\(!\/\[\?&\]offer=\/\.test\(window\.location\.search\)\)\{\(function\(c,l,a,r,i,t,y\)/)
+// Clarity is skipped on offer pages and on password pages whose returnTo leads to an offer.
+const layoutSource = read("src/app/layout.tsx")
+const clarityScript = eval("`" + (layoutSource.match(/\{`(if\(![\s\S]*?)`\}/)?.[1] ?? "") + "`") as string
+new Function(clarityScript)
+const clarityGuard = eval(clarityScript.match(/^if\(!(\/.*?\/i)\.test\(window\.location\.search\)\)\{\(function\(c,l,a,r,i,t,y\)/)?.[1] ?? "") as RegExp
+assert.equal(clarityGuard.test(`?offer=${token}`), true)
+assert.equal(clarityGuard.test(`?email=a%40b.c&returnTo=%2Freformed%2Foffer%2F${token}`), true)
+assert.equal(clarityGuard.test("?returnTo=%2Freformed%2Fgift%2Fclaim%3Ftoken%3Dabc"), false)
+assert.equal(clarityGuard.test("?coffer=1"), false)
+// Going back to an offer from the password pages is a full page load, so Clarity isn't running.
+const forgotPage = read("src/app/(booking)/[subdomain]/forgot-password/page.tsx")
+assert.doesNotMatch(forgotPage, /<Link[\s\S]{0,40}href=\{returnTo/)
+const resetPage = read("src/app/(booking)/[subdomain]/reset-password/page.tsx")
+assert.doesNotMatch(resetPage, /<Link[\s\S]{0,40}href=\{returnTo/)
+assert.match(resetPage, /if \(target\.includes\("\/offer\/"\)\) window\.location\.assign\(target\)/)
 // Forgot and reset password only link back to a gift or offer on this studio, as the server does.
 for (const passwordPage of ["src/app/(booking)/[subdomain]/forgot-password/page.tsx", "src/app/(booking)/[subdomain]/reset-password/page.tsx"]) {
   assert.match(read(passwordPage), /normalizeClientAuthReturnTo\((search|searchParams)\.get\("returnTo"\), subdomain\) \|\| ""/, passwordPage)
@@ -194,6 +208,10 @@ assert.ok(page.indexOf("const offerTokenFromUrl =") < page.indexOf("const classS
 // A checkout the page throws away is closed (Back, a new selection), and switching account starts
 // the payment over so account B can never pay account A's checkout.
 assert.match(page, /if \(step === "checkout" && !paymentFormBusy\) abandonOpenProviderCheckout\(\)/)
+// Never closed while a payment is going through (3D Secure, a PayPal or wallet window): every
+// caller goes through the same guard, and "Change" account is off while paying.
+assert.match(page, /if \(!open \|\| paymentFormBusyRef\.current\) return/)
+assert.match(page, /onClick=\{handleLogout\}\s*disabled=\{paymentFormBusy\}/)
 assert.match(page, /if \(step !== "checkout"\) return\s*abandonOpenProviderCheckout\(\)\s*paymentIntentRequestVersionRef\.current \+= 1/)
 assert.match(
   page,
@@ -226,7 +244,7 @@ assert.doesNotMatch(read("src/app/(booking)/[subdomain]/embed/page.tsx"), /speci
 const component = read("src/components/booking/special-offer-booking.tsx")
 assert.match(component, /if \(!paymentsEnabled \|\| !specialOffer\.viewerChecked\) return true/, "no free Confirm path and no payment before the account is checked")
 assert.match(component, /Use a different account/)
-assert.match(component, /meta\.content = "no-referrer"/)
+assert.match(component, /meta\.content = "strict-origin-when-cross-origin"/)
 // A failed re-check after sign-in offers "Try again" instead of replacing the page.
 assert.match(component, /if \(loadedRef\.current && !offerGone\) setRecheckFailed\(true\)/)
 assert.match(component, /We couldn&apos;t check the offer for your account\. Please try again\./)
@@ -247,8 +265,13 @@ assert.ok(
 assert.match(offerLib, /if \(intentStatus !== "canceled"\) return/, "a Stripe card payment is only let go once Stripe confirms the cancel")
 assert.match(
   read("src/lib/payments/payment-operation-service.ts"),
-  /await tx\.promotionRedemption\.updateMany\(\{\s*where: \{ paymentId, status: "RESERVED" \},[\s\S]{0,120}\}\)\s*const \{ releaseSpecialOfferHoldsForAbandonedPayment \} = await import\("@\/lib\/special-offers"\)\s*await releaseSpecialOfferHoldsForAbandonedPayment\(tx, paymentId, now\)/
+  /await tx\.promotionRedemption\.updateMany\(\{\s*where: \{ paymentId, status: "RESERVED" \},[\s\S]{0,120}\}\)\s*await releaseSpecialOfferHoldsForAbandonedPayment\(tx, paymentId, now\)/
 )
+// The module is loaded before the transaction, so the operation's row lock never waits on it.
+const operationService = read("src/lib/payments/payment-operation-service.ts")
+const abandonStart = operationService.indexOf("export async function abandonProviderCheckoutOperation(")
+const importAt = operationService.indexOf('const { releaseSpecialOfferHoldsForAbandonedPayment } = await import("@/lib/special-offers")', abandonStart)
+assert.ok(importAt > abandonStart && importAt < operationService.indexOf("await db.$transaction(", abandonStart))
 assert.match(offerLib, /export async function releaseSpecialOfferHoldsForAbandonedPayment[\s\S]{0,200}if \(!\(await specialOfferTablesReady\(tx\)\)\) return/, "safe before the SQL is applied")
 
 console.log("Special offer booking page logic passed")

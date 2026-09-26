@@ -72,33 +72,48 @@ function setLocationOverride(
   }
 }
 
+// What a studio-wide change to an intro offer also changes in each location's saved copy of it.
+// Prices stay per location (fixed price and discount).
+const INTRO_FIELDS_FOR_EVERY_LOCATION = ["label", "description", "packSize", "expiresAfterDays"] as const
+
+/**
+ * A change to one intro offer, made studio-wide. A location's saved copy of the offer wins over the
+ * studio's, so the name, classes, days and description go into every copy too; each location keeps
+ * its own price. Used by Marketing > Offers and the Booking flow editor alike.
+ */
+export function applyIntroOfferChangeEverywhere(
+  normal: StudioNormalBookingFlow,
+  offerId: string,
+  patch: Partial<BookingFlowIntroOffer>
+): StudioNormalBookingFlow {
+  const everywhere: Partial<BookingFlowIntroOffer> = {}
+  for (const field of INTRO_FIELDS_FOR_EVERY_LOCATION) {
+    if (field in patch) Object.assign(everywhere, { [field]: patch[field] })
+  }
+  const reachesLocations = Object.keys(everywhere).length > 0
+  return {
+    ...normal,
+    introOffers: normal.introOffers.map((offer) => (offer.id === offerId ? { ...offer, ...patch } : offer)),
+    locationOverrides: reachesLocations
+      ? normal.locationOverrides?.map((override) =>
+          override.introOffers?.some((offer) => offer.id === offerId)
+            ? {
+                ...override,
+                introOffers: override.introOffers.map((offer) => (offer.id === offerId ? { ...offer, ...everywhere } : offer)),
+              }
+            : override
+        )
+      : normal.locationOverrides,
+  }
+}
+
 export function applyWelcomeOfferEdit(config: unknown, edit: WelcomeOfferEdit): StudioBookingFlowConfig {
   const parsed = parseStudioBookingFlowConfig(config)
   const normal = parsed.normal
   if (!normal.introOffers.some((offer) => offer.id === edit.offerId)) return parsed
   // Not parsed again here: a half-typed name stays as typed. The server parses on save.
   if (edit.kind === "offer") {
-    // A location's saved copy of the offer wins over the studio's, so the name, classes, days and
-    // description go into every copy too; each location keeps its own price.
-    const everywhere = { ...edit.patch }
-    delete everywhere.fixedPrice
-    return {
-      ...parsed,
-      normal: {
-        ...normal,
-        introOffers: normal.introOffers.map((offer) => (offer.id === edit.offerId ? { ...offer, ...edit.patch } : offer)),
-        locationOverrides: normal.locationOverrides?.map((override) =>
-          override.introOffers?.some((offer) => offer.id === edit.offerId)
-            ? {
-                ...override,
-                introOffers: override.introOffers.map((offer) =>
-                  offer.id === edit.offerId ? { ...offer, ...everywhere } : offer
-                ),
-              }
-            : override
-        ),
-      },
-    }
+    return { ...parsed, normal: applyIntroOfferChangeEverywhere(normal, edit.offerId, edit.patch) }
   }
   return {
     ...parsed,

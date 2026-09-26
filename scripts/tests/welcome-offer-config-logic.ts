@@ -96,6 +96,13 @@ for (const [locationId, locationName, price] of [["donegal", "Donegal Town", 60]
     `${locationName} sells the renamed offer at its own price`
   )
 }
+// The Booking flow editor's intro offer fields do the same, through the same helper.
+const editorRenamed = welcome.applyIntroOfferChangeEverywhere(reparsed.normal, "intro-1", { label: "From the editor", discountPercent: 20 })
+assert.ok(editorRenamed.locationOverrides?.every((override) => override.introOffers?.[0]?.label === "From the editor"))
+assert.ok(editorRenamed.locationOverrides?.every((override) => override.introOffers?.[0]?.discountPercent === 0), "pricing stays per location")
+assert.equal(editorRenamed.introOffers[0].discountPercent, 20)
+assert.equal(welcome.applyIntroOfferChangeEverywhere(reparsed.normal, "intro-1", { fixedPrice: 99 }).locationOverrides, reparsed.normal.locationOverrides, "a price change leaves location copies alone")
+assert.match(read("src/components/studio/studio-booking-flow-editor.tsx"), /setNormal\(\(normal\) => applyIntroOfferChangeEverywhere\(normal, offerId, patch\)\)/)
 const describedEverywhere = welcome.applyWelcomeOfferEdit(reformed, { kind: "offer", offerId: "intro-1", patch: { description: "New here? Start with 3 classes." } })
 assert.ok(describedEverywhere.normal.locationOverrides?.every((override) => override.introOffers?.[0]?.description === "New here? Start with 3 classes."))
 // The studio-wide price only changes locations without their own price.
