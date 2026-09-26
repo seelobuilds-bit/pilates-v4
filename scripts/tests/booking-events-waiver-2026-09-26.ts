@@ -26,6 +26,7 @@ const embed = require("../../src/lib/events-embed-code") as typeof import("../..
 const waiver = require("../../src/lib/studio-waiver") as typeof import("../../src/lib/studio-waiver")
 const reformed = require("../../src/lib/reformed-booking-flow-config") as typeof import("../../src/lib/reformed-booking-flow-config")
 const publicEvents = require("../../src/lib/public-events") as typeof import("../../src/lib/public-events")
+const offerFlow = require("../../src/lib/special-offer-flow") as typeof import("../../src/lib/special-offer-flow")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 // ---------------------------------------------------------------------------------------------
@@ -433,5 +434,50 @@ for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(boo
 // The hidden-events list is remembered briefly per studio and forgotten when a class type is saved.
 assert.match(read("src/lib/class-event-visibility.ts"), /const HIDDEN_EVENTS_CACHE_MS = 30_000/)
 assert.match(read("src/app/api/studio/class-types/[classTypeId]/route.ts"), /forgetHiddenEventClassTypeIds\(session\.user\.studioId\)/)
+
+// Offer links (#269) never show or sell events (review item 5).
+const offerView = {
+  id: "offer_1",
+  name: "Welcome offer",
+  description: null,
+  credits: 1,
+  validityDays: null,
+  classTypeIds: [] as string[],
+  prices: [{ locationId: "loc_1", amountMinor: 1000, currency: "eur" }],
+}
+const offerStudio = offerFlow.applySpecialOfferToStudioData(
+  {
+    locations: [{ id: "loc_1" }],
+    classTypes: [
+      { id: "ct_reformer", bookingFlowConfig: null },
+      { id: "ct_retreat_shown", bookingFlowConfig: { event: { isEvent: true, showOnBookingPage: true } } },
+      { id: "ct_retreat_hidden", bookingFlowConfig: { event: { isEvent: true } } },
+    ],
+  },
+  offerView
+)
+assert.deepEqual(offerStudio.classTypes.map((classType) => classType.id), ["ct_reformer"], "offer links drop events before the class settings are stripped")
+assert.equal(
+  offerFlow.applySpecialOfferToStudioData(
+    { locations: [{ id: "loc_1" }], classTypes: [{ id: "ct_retreat_shown", bookingFlowConfig: { event: { isEvent: true, showOnBookingPage: true } } }] },
+    { ...offerView, classTypeIds: ["ct_retreat_shown"] }
+  ).classTypes.length,
+  0,
+  "even an offer that names an event's class type doesn't sell it"
+)
+const offerSlots = offerFlow.filterSpecialOfferSlots<{ id: string; location: { id: string }; classType: { id: string; bookingFlowConfig?: unknown } }>(
+  [
+    { id: "s_reformer", location: { id: "loc_1" }, classType: { id: "ct_reformer", bookingFlowConfig: null } },
+    { id: "s_retreat", location: { id: "loc_1" }, classType: { id: "ct_retreat_shown", bookingFlowConfig: { event: { isEvent: true, showOnBookingPage: true } } } },
+  ],
+  offerView
+)
+assert.deepEqual(offerSlots.map((slot) => slot.id), ["s_reformer"], "events never appear on an offer timetable")
+assert.equal(offerSlots[0].classType.bookingFlowConfig, undefined, "(class settings still stripped for the offer)")
+const bookPageSource = read("src/app/(booking)/[subdomain]/book/page.tsx")
+assert.match(bookPageSource, /\{step === "location" && !offerTokenFromUrl \? \(\n\s+<div className="mb-6">\n\s+<BookingEventsList/, "no Upcoming events on an offer link")
+for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(booking)/[subdomain]/embed/page.tsx"]) {
+  assert.match(read(page), /url\.searchParams\.delete\("offer"\)\n\s+url\.searchParams\.set\("classSessionId", eventId\)/, `${page} never carries an offer into an event`)
+}
 
 console.log("PASS: booking review round (event ticks, event-only checkout, events box, visibility, one-tick waiver)")

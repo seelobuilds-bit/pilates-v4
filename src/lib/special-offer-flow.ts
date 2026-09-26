@@ -6,6 +6,7 @@ import {
   type StudioBookingFlowConfig,
   type StudioNormalBookingFlow,
 } from "./booking-flow-config"
+import { classEventSettingsFromConfig } from "./class-event-settings"
 
 // The parts of special offer links the booking page needs in the browser. special-offers.ts
 // re-exports these; it also talks to the database, so the page can't import it.
@@ -132,10 +133,15 @@ type OfferStudioShape = {
   bookingFeatures?: { chooseCredits: boolean; addPersonLater: boolean }
 }
 
+// Events are sold only at their own price, so an offer link never shows them. They are dropped
+// before class-level settings (which hold the event tick) are stripped for the offer.
+const isEventClassType = (classType: { bookingFlowConfig?: unknown } | null | undefined) =>
+  classEventSettingsFromConfig(classType?.bookingFlowConfig).isEvent
+
 /**
  * The booking page's studio data on an offer link: only the locations with a price, only the
- * offer's classes (all of them when it names none), no class-level plans, and no credit chooser
- * or "add a person" at checkout.
+ * offer's classes (all of them when it names none, never events), no class-level plans, and no
+ * credit chooser or "add a person" at checkout.
  */
 export function applySpecialOfferToStudioData<T extends OfferStudioShape>(data: T, view: SpecialOfferBookingView): T {
   const pricedLocationIds = new Set(view.prices.map((price) => price.locationId))
@@ -144,6 +150,7 @@ export function applySpecialOfferToStudioData<T extends OfferStudioShape>(data: 
     ...data,
     locations: data.locations.filter((location) => pricedLocationIds.has(location.id)),
     classTypes: data.classTypes
+      .filter((classType) => !isEventClassType(classType))
       .filter((classType) => classTypeIds.size === 0 || classTypeIds.has(classType.id))
       .map((classType) => ({ ...classType, bookingFlowConfig: undefined })),
     bookingFlowConfig: buildSpecialOfferBookingConfig(data.bookingFlowConfig, view, view.prices),
@@ -161,8 +168,9 @@ type OfferSlotShape = {
 }
 
 /**
- * Classes shown on an offer link: at a location that sells it and of a class the offer covers. Full
- * classes stay on the timetable, shown as "Full" and not selectable: an offer can't join a waitlist.
+ * Classes shown on an offer link: at a location that sells it and of a class the offer covers (never
+ * an event). Full classes stay on the timetable, shown as "Full" and not selectable: an offer can't
+ * join a waitlist.
  */
 export function filterSpecialOfferSlots<T extends OfferSlotShape>(slots: unknown, view: SpecialOfferBookingView): T[] {
   if (!Array.isArray(slots)) return []
@@ -170,6 +178,7 @@ export function filterSpecialOfferSlots<T extends OfferSlotShape>(slots: unknown
   const classTypeIds = new Set(view.classTypeIds)
   return (slots as T[])
     .filter((slot) =>
+      !isEventClassType(slot.classType) &&
       pricedLocationIds.has(slot.location?.id) &&
       (classTypeIds.size === 0 || classTypeIds.has(slot.classType?.id))
     )

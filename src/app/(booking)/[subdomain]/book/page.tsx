@@ -1183,6 +1183,8 @@ export default function BookingPage() {
   function openEventCheckout(eventId: string) {
     dismissedUrlClassSessionIdRef.current = null
     const url = new URL(window.location.href)
+    // An event is booked at its own price, never on an offer.
+    url.searchParams.delete("offer")
     url.searchParams.set("classSessionId", eventId)
     router.push(`${url.pathname}?${url.searchParams.toString()}`)
   }
@@ -3932,7 +3934,8 @@ export default function BookingPage() {
           primaryColor={primaryColor}
         />
         {viewToolbar}
-        {step === "location" ? (
+        {/* Offer links sell the offer only: no events there. */}
+        {step === "location" && !offerTokenFromUrl ? (
           <div className="mb-6">
             <BookingEventsList
               subdomain={subdomain}
