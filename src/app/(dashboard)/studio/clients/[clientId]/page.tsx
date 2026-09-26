@@ -22,8 +22,11 @@ import {
 import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
 import { ClientStorePurchasePanel } from "@/components/clients/client-store-purchase-panel"
 import { ClientMembershipArrangementPanel } from "@/components/clients/client-membership-arrangement-panel"
+import { ClientMembershipActions } from "@/components/clients/client-membership-actions"
+import { ClientPaymentReceiptActions, useClientPaymentReceipts } from "@/components/clients/client-payment-receipt-actions"
 import { ClientActivityStream } from "@/components/clients/client-activity-stream"
 import { ClientFormsPanel } from "@/components/clients/client-forms-panel"
+import { ClientWaiverStatusCard, type ClientWaiverStatus } from "@/components/clients/client-waiver-status"
 import {
   ClientNotesPanel,
   type ClientLegacyNoteRecord,
@@ -68,6 +71,7 @@ import {
   sortBookingPlansForDisplay,
 } from "@/lib/booking-plan-status-display"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { resolveMembershipPauseStatus } from "@/lib/membership-pause-state"
 
 interface Client {
   id: string
@@ -136,6 +140,7 @@ interface BookingPlanSummary {
   locationName: string | null
   billingFailureMessage?: string | null
   createdAt?: string | null
+  metadata?: unknown
 }
 
 type CreditAdjustmentType = "GENERAL" | "MEMBERSHIP"
@@ -377,6 +382,7 @@ export default function ClientDetailPage({
   const [notes, setNotes] = useState<ClientNoteRecord[]>([])
   const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
   const [commerce, setCommerce] = useState<ClientCommerce | null>(null)
+  const [waiverStatus, setWaiverStatus] = useState<ClientWaiverStatus | null>(null)
   const [studioLocations, setStudioLocations] = useState<StudioLocationOption[]>([])
   const [currency, setCurrency] = useState("usd")
   const [studioColor, setStudioColor] = useState("#e3120b")
@@ -384,6 +390,11 @@ export default function ClientDetailPage({
   const [storeEnabled, setStoreEnabled] = useState(true)
   const [showAllSubscriptions, setShowAllSubscriptions] = useState(false)
   const [showAllPayments, setShowAllPayments] = useState(false)
+  const {
+    receipts: paymentReceipts,
+    clientHasEmail: receiptEmailAvailable,
+    reload: reloadPaymentReceipts,
+  } = useClientPaymentReceipts(resolvedParams.clientId)
   const [paymentProviderStates, setPaymentProviderStates] = useState<Record<string, PaymentProviderState>>({})
   const [refundingPaymentId, setRefundingPaymentId] = useState<string | null>(null)
   const [refundConfirmationPayment, setRefundConfirmationPayment] = useState<PaymentSummary | null>(null)
@@ -462,6 +473,7 @@ export default function ClientDetailPage({
       setNotes(data.notes || [])
       setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
       setCommerce(data.commerce || null)
+      setWaiverStatus(data.waiverStatus || null)
       if (moduleRes.ok) {
         const moduleData = await moduleRes.json()
         setFormsEnabled(moduleData?.formsEnabled !== false)
@@ -2134,9 +2146,16 @@ export default function ClientDetailPage({
                                 </p>
                               )}
                             </div>
-                            <Badge variant={bookingPlanStatusTone(plan.status)}>
-                              {bookingPlanStatusLabel(plan.status)}
-                            </Badge>
+                            {(() => {
+                              const pause = resolveMembershipPauseStatus(plan)
+                              return pause.state === "in_progress" ? (
+                                <Badge variant="secondary">Paused until {new Date(pause.intervalEnd).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</Badge>
+                              ) : (
+                                <Badge variant={bookingPlanStatusTone(plan.status)}>
+                                  {bookingPlanStatusLabel(plan.status)}
+                                </Badge>
+                              )
+                            })()}
                           </div>
                           <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
                             <div>
@@ -2167,10 +2186,17 @@ export default function ClientDetailPage({
                               </div>
                             )}
                           </div>
-                          {bookingPlanNeedsAttention(plan.status) && plan.billingFailureMessage ? (
+                          {(plan.kind !== "MEMBERSHIP" || plan.status === "past_due") && bookingPlanNeedsAttention(plan.status) && plan.billingFailureMessage ? (
                             <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                               {plan.billingFailureMessage}
                             </p>
+                          ) : null}
+                          {plan.kind === "MEMBERSHIP" && !bookingPlanIsFinished(plan.status) ? (
+                            <ClientMembershipActions
+                              clientId={resolvedParams.clientId}
+                              planId={plan.id}
+                              onChanged={() => void fetchClient()}
+                            />
                           ) : null}
                           {plan.cancelledAt ? (
                             <p className="mt-3 text-xs text-gray-500">
@@ -2479,7 +2505,7 @@ export default function ClientDetailPage({
                                 <Button asChild variant="outline" size="sm" className="h-8 bg-white text-xs">
                                   <a href={payment.receiptUrl || stripeDashboardUrl!} target="_blank" rel="noopener noreferrer">
                                     <ExternalLink className="mr-2 h-3.5 w-3.5" />
-                                    {payment.receiptUrl ? "View receipt" : "Review in Stripe"}
+                                    {payment.receiptUrl ? "Stripe receipt" : "Review in Stripe"}
                                   </a>
                                 </Button>
                               ) : null}
@@ -2508,6 +2534,13 @@ export default function ClientDetailPage({
                               ) : null}
                             </div>
                           ) : null}
+                          <ClientPaymentReceiptActions
+                            clientId={resolvedParams.clientId}
+                            paymentId={payment.id}
+                            receipt={paymentReceipts[payment.id]}
+                            clientHasEmail={receiptEmailAvailable}
+                            onSent={() => void reloadPaymentReceipts()}
+                          />
                         </div>
                     )
                   })}
@@ -2858,6 +2891,8 @@ export default function ClientDetailPage({
               saving={savingHealthNotes}
               onSave={saveHealthNotes}
             />
+
+            <ClientWaiverStatusCard className="lg:col-span-2" status={waiverStatus} />
 
             {formsEnabled ? (
               <ClientFormsPanel

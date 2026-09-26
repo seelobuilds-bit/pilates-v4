@@ -22,6 +22,9 @@ import {
 } from "@/lib/customer-booking-cancellation-safety"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 import { privateJson } from "@/lib/private-api-response"
+import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { loadPaidWithByBooking } from "@/lib/booking-paid-with"
+import { MAX_PLACES_PER_CUSTOMER_PER_CLASS } from "@/lib/booking-extra-place"
 
 export async function GET(
   request: NextRequest,
@@ -142,6 +145,17 @@ export async function GET(
         { createdAt: "desc" },
       ]
     })
+
+    // Sprint switches: which balance paid ("choose credits") and "Add a person" on upcoming places.
+    const bookingFeatures = await loadBookingPageFeatures(studio.id)
+    const paidWithByBooking = bookingFeatures.chooseCredits
+      ? await loadPaidWithByBooking(bookings.map((booking) => booking.id))
+      : null
+    const activePlacesBySession = new Map<string, number>()
+    for (const booking of bookings) {
+      if (booking.status !== "CONFIRMED" && booking.status !== "PENDING") continue
+      activePlacesBySession.set(booking.classSessionId, (activePlacesBySession.get(booking.classSessionId) || 0) + 1)
+    }
 
     const creditGrantEvidenceById = await getCreditGrantEligibilitySnapshotMap(
       db,
@@ -386,7 +400,17 @@ export async function GET(
         canCancel,
         cancellationInfo,
         cancellationPolicy,
-        hoursUntilClass: Math.round(hoursUntilClass * 10) / 10
+        hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
+        ...(paidWithByBooking ? { paidWith: paidWithByBooking.get(booking.id) || null } : {}),
+        ...(bookingFeatures.addPersonLater
+          ? {
+              canAddPerson:
+                booking.status === "CONFIRMED" &&
+                !booking.attendeeName &&
+                classStartTime > now &&
+                (activePlacesBySession.get(booking.classSessionId) || 0) < MAX_PLACES_PER_CUSTOMER_PER_CLASS,
+            }
+          : {}),
       }
     }))
 

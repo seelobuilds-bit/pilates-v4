@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { releaseFreeClassPromotionForCancelledBooking } from "@/lib/promotions"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
@@ -773,6 +774,7 @@ export async function POST(request: NextRequest) {
           expiredCreditReplaced: false,
           directPaymentCreditGranted: false,
           creditNotRestoredReason: null,
+          releasedFreeClassCode: null,
         }
       }
       if (
@@ -836,6 +838,14 @@ export async function POST(request: NextRequest) {
           id: true,
           status: true,
         },
+      })
+
+      // A class made free by a voucher code gives the code back when cancelled in time (if the code allows it).
+      const freeClassCode = await releaseFreeClassPromotionForCancelledBooking(tx, {
+        studioId: studio.id,
+        bookingId: updatedBooking.id,
+        kind: "CLIENT",
+        cancelledInTime: currentOutcome.cancellationType === "FREE",
       })
 
       let creditRestored = false
@@ -904,6 +914,7 @@ export async function POST(request: NextRequest) {
         expiredCreditReplaced,
         directPaymentCreditGranted,
         creditNotRestoredReason,
+        releasedFreeClassCode: freeClassCode.releasedCodes[0] || null,
       }
     }, { maxWait: 10_000, timeout: 30_000 })
     if (cancellationResult.kind === "PAYMENT_NOT_SETTLED") {
@@ -940,6 +951,9 @@ export async function POST(request: NextRequest) {
       refundStatus = "CREDIT_FORFEITED"
       message =
         "Booking cancelled successfully. No credit was restored because the original credit entitlement could not be safely verified."
+    }
+    if (cancellationResult.releasedFreeClassCode) {
+      message = `${message} You can use the code ${cancellationResult.releasedFreeClassCode} again.`
     }
 
     if (cancellationResult.newlyCancelled) {

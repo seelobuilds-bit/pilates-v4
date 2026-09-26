@@ -1,5 +1,5 @@
 import { BookingStatus } from "@prisma/client"
-import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
+import { classPlacePriceForDisplay, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import { formatPublicAvailability } from "@/lib/public-booking-availability"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
@@ -13,6 +13,9 @@ import {
   listAvailablePaymentRoutes,
   paymentLocationScopeKey,
 } from "@/lib/payments/payment-routing"
+import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
+import { applyEventToMobileBookingAction } from "@/lib/mobile-event-booking-action"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
@@ -53,6 +56,8 @@ function resolveClientBookingAction(params: {
   futureMembershipCreditAvailable: boolean
   futureMembershipPlanId: string | null
   providerCheckoutConfigured: boolean
+  isEvent?: boolean
+  eventCreditsCanPay?: boolean
   hasActiveBooking: boolean
 }) {
   const isFreeClass = params.classPrice <= 0
@@ -65,7 +70,7 @@ function resolveClientBookingAction(params: {
   const canCheckoutOnWeb =
     params.classStartsInFuture && isPaidClass && params.remainingSpots > 0 && !params.hasActiveBooking && !hasCredits
 
-  return {
+  return applyEventToMobileBookingAction({
     availableCredits: params.clientCredits,
     futureMembershipCreditAvailable: params.futureMembershipCreditAvailable,
     futureMembershipPlanId:
@@ -93,7 +98,11 @@ function resolveClientBookingAction(params: {
           : canBook && isFreeClass
             ? "Free class — no credits or card payment needed."
             : null,
-  }
+  }, {
+    isEvent: params.isEvent === true,
+    creditsCanPay: params.eventCreditsCanPay === true,
+    open: params.classStartsInFuture && params.remainingSpots > 0 && !params.hasActiveBooking,
+  })
 }
 
 export async function GET(
@@ -140,6 +149,7 @@ export async function GET(
             description: true,
             duration: true,
             price: true,
+            bookingFlowConfig: true,
           },
         },
         teacher: {
@@ -247,7 +257,8 @@ export async function GET(
           name: session.classType.name,
           description: session.classType.description,
           duration: session.classType.duration,
-          price: session.classType.price,
+          // An event shows its own price.
+          price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
         },
         teacher: {
           id: session.teacher.id,
@@ -324,14 +335,19 @@ export async function GET(
             providerRoutes.map(toPaymentRouteCandidate)
           ).length
       )
+      // Events: their own price only (paid on the web booking page); credits only when allowed.
+      const event = classEventSettingsFromConfig(session.classType.bookingFlowConfig)
+      const creditsBlocked = event.isEvent && !event.creditsCanPay
       const bookingAction = resolveClientBookingAction({
         classStartsInFuture,
         remainingSpots,
-        classPrice: session.classType.price,
-        clientCredits,
-        futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
-        futureMembershipPlanId: futureMembershipCredit?.planId || null,
-        providerCheckoutConfigured,
+        classPrice: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
+        clientCredits: creditsBlocked ? 0 : clientCredits,
+        futureMembershipCreditAvailable: !creditsBlocked && Boolean(futureMembershipCredit),
+        futureMembershipPlanId: creditsBlocked ? null : futureMembershipCredit?.planId || null,
+        providerCheckoutConfigured: !event.isEvent && providerCheckoutConfigured,
+        isEvent: event.isEvent,
+        eventCreditsCanPay: event.creditsCanPay,
         hasActiveBooking,
       })
 
@@ -355,6 +371,7 @@ export async function GET(
           buyCreditsOnlyEnabled: bookingSettings.buyCreditsOnlyEnabled,
           publicAvailabilityDisplay: bookingSettings.publicAvailabilityDisplay,
           lowAvailabilityThreshold: bookingSettings.lowAvailabilityThreshold,
+          ...(await loadBookingPageFeatures(studio.id)),
         },
         remainingSpots,
         availabilityLabel: formatPublicAvailability({

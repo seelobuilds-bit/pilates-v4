@@ -64,7 +64,12 @@ assert.equal(
 
 // --- wiring -------------------------------------------------------------------------------
 const jobs = readSource("src/lib/automation-jobs.ts")
-assert.match(jobs, /renderAutomationTemplate\(template, vars, options\)/, "the job worker renders through the shared renderer")
+assert.match(jobs, /renderAutomationMessage\(\{/, "the job worker renders through the shared renderer")
+assert.match(
+  readSource("src/lib/marketing/automation-message.ts"),
+  /renderAutomationTemplate\(input\.body, vars\)/,
+  "the shared automation message renderer fills variables with the shared template renderer"
+)
 assert.match(jobs, /"SIGNUP_NO_BOOKING",\s*\n\s*"SEGMENT_JOINED",/, "both new triggers are supported event triggers")
 assert.match(jobs, /job\.trigger === "SIGNUP_NO_BOOKING" && \(await clientHasAnyBooking/, "a no-booking email is re-checked right before sending")
 assert.match(jobs, /baseline: !automation\.segmentSyncedAt/, "people already in a segment are recorded, not emailed, on first switch-on")

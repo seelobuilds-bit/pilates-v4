@@ -9,7 +9,6 @@ export const bookingFeatures = [
     label: "Choose the location first",
     description: "Customers pick a location before they see the timetable, which then shows only that location's classes. For studios with more than one location, on the website and in the apps.",
     refs: ["TASK-8E7E52C1"],
-    planned: true,
   },
   {
     key: "booking.scrollToConfirm",
@@ -19,7 +18,6 @@ export const bookingFeatures = [
     label: "Bring the Confirm button into view",
     description: "After a customer picks a class on a phone, the page moves to the Confirm button so nobody leaves without booking.",
     refs: ["RF-CALL-02"],
-    planned: true,
   },
   {
     key: "booking.chooseCredits",
@@ -29,7 +27,6 @@ export const bookingFeatures = [
     label: "Customers choose which credits pay",
     description: "Customers with more than one pack or membership see which one will pay for a booking and can pick another. The one that runs out soonest is suggested.",
     refs: ["RRF-030"],
-    planned: true,
   },
   {
     key: "booking.addPersonLater",
@@ -39,7 +36,6 @@ export const bookingFeatures = [
     label: "Add another person to an existing booking",
     description: "A customer who is already booked can add a place for someone else while there is space, paid the same way as their own place.",
     refs: ["RRF-025"],
-    planned: true,
   },
   {
     key: "booking.waiver",
@@ -52,8 +48,16 @@ export const bookingFeatures = [
       { value: "firstBooking", label: "Before their first booking" },
     ],
     label: "Terms and waiver",
-    description: "When customers must agree to the studio's terms and waiver. The agreement, the date and the version they saw are kept on their profile.",
+    description: "When new customers must agree to the studio's waiver: the most recently created published, required waiver in Forms & Waivers (editing a form never changes which one is used). Customers who have booked before are not asked. The agreement, the date and the wording they saw are kept on their profile.",
     refs: ["RRF-012"],
-    planned: true,
+  },
+  {
+    key: "booking.waiverReaccept",
+    area: "booking",
+    type: "boolean",
+    default: false,
+    label: "Ask again when the waiver changes",
+    description: "Customers who agreed to older waiver wording agree to the new wording at their next booking. Only applies while Terms and waiver is on.",
+    refs: ["RRF-012"],
   },
 ] as const satisfies readonly StudioFeatureDefinition[]

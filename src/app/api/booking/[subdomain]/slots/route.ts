@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { NOT_CANCELLED_BY_STUDIO, PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import {
   getZonedDayRangeUtc,
   isDateOnly,
@@ -19,6 +20,7 @@ import {
   isDateWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
 
@@ -61,6 +63,15 @@ export async function GET(
         headers: { "Cache-Control": "no-store, max-age=0" },
       })
     }
+
+    // Events not also shown on the booking page stay off the timetable (their own link still opens them).
+    const hiddenEventClassTypeIds = classSessionId ? [] : await loadHiddenEventClassTypeIds(studio.id)
+    if (classTypeId && hiddenEventClassTypeIds.includes(classTypeId)) {
+      return NextResponse.json([], {
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      })
+    }
+    const listHiddenClassTypeIds = Array.from(new Set([...hiddenClassTypeIds, ...hiddenEventClassTypeIds]))
 
     if (date && !isDateOnly(date)) {
       return NextResponse.json({ error: "Invalid date. Use YYYY-MM-DD." }, { status: 400 })
@@ -116,6 +127,7 @@ export async function GET(
             id: classSessionId,
             studioId: studio.id,
             startTime: { gte: new Date() },
+            ...NOT_CANCELLED_BY_STUDIO,
             ...(hiddenClassTypeIds.size > 0 ? { classTypeId: { notIn: Array.from(hiddenClassTypeIds) } } : {}),
           },
           include: {
@@ -139,7 +151,7 @@ export async function GET(
             _count: {
               select: {
                 bookings: {
-                  where: { status: { in: ["CONFIRMED", "PENDING"] } },
+                  where: { status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] } },
                 },
                 waitlists: {
                   where: { status: "WAITING" },
@@ -155,11 +167,12 @@ export async function GET(
             startTime: date
               ? { gte: selectedDayRange!.start, lte: selectedDayRange!.end }
               : { gte: new Date() },
+            ...NOT_CANCELLED_BY_STUDIO,
             ...(locationId ? { locationId } : {}),
             ...(classTypeId ? { classTypeId } : {}),
             ...(teacherId ? { teacherId } : {}),
-            ...(hiddenClassTypeIds.size > 0 && !classTypeId
-              ? { classTypeId: { notIn: Array.from(hiddenClassTypeIds) } }
+            ...(listHiddenClassTypeIds.length > 0 && !classTypeId
+              ? { classTypeId: { notIn: listHiddenClassTypeIds } }
               : {}),
           },
           include: {
@@ -183,7 +196,7 @@ export async function GET(
             _count: {
               select: {
                 bookings: {
-                  where: { status: { in: ["CONFIRMED", "PENDING"] } },
+                  where: { status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] } },
                 },
                 waitlists: {
                   where: { status: "WAITING" },

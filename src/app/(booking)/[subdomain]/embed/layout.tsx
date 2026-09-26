@@ -27,9 +27,12 @@ export default function EmbedLayout({
           scrollbar-width: none !important;
           -ms-overflow-style: none !important;
         }
-        body > div,
-        body > div > div,
-        body > div > div > div,
+        /* Pop-ups (dialogs, their backdrop, dropdowns) are rendered straight under <body> and carry
+           data-state: they keep their own panel and backdrop, as on the booking page. Opened as a
+           normal page (not inside an iframe), a see-through pop-up drew over the form behind it. */
+        body > div:not([data-state]),
+        body > div > div:not([data-state]),
+        body > div > div > div:not([data-state]),
         main,
         section,
         article {

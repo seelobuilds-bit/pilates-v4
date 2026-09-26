@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client"
+import { PLACE_HOLDING_BOOKING_STATUSES } from "./class-capacity"
 
 type DbLike = PrismaClient | Prisma.TransactionClient
 
@@ -94,7 +95,7 @@ export async function getClassAvailabilityWithWaitlist(
     dbClient.booking.count({
       where: {
         classSessionId,
-        status: { in: ["CONFIRMED", "PENDING"] },
+        status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] },
       },
     }),
     countActiveWaitlistHolds(dbClient, classSessionId, options),

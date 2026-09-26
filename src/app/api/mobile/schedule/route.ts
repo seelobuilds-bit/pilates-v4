@@ -5,6 +5,7 @@ import { BookingStatus } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { createHash } from "node:crypto"
 import { db } from "@/lib/db"
+import { NOT_CANCELLED_BY_STUDIO } from "@/lib/class-capacity"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getZonedDateFilterRangeUtc, resolveStudioTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
@@ -20,9 +21,15 @@ import {
   getBookingFlowOffers,
   parseStudioBookingFlowConfig,
   resolveBookingFlowOffer,
+  classPlacePriceForDisplay,
   resolveClassBookingFlowForLocation,
   type BookingFlowMode,
 } from "@/lib/booking-flow-config"
+import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
+import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
+import { applyEventToMobileBookingAction } from "@/lib/mobile-event-booking-action"
+import { resolveStandardCreditClassTypes, selectCreditCatalogSessions } from "@/lib/standard-credit-price"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
@@ -69,7 +76,8 @@ function mapSession(session: {
     classType: {
       id: session.classType.id,
       name: session.classType.name,
-      price: session.classType.price,
+      // An event shows its own price.
+      price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
     },
     teacher: {
       id: session.teacherId,
@@ -207,6 +215,8 @@ function resolveClientBookingAction(params: {
   futureMembershipCreditAvailable: boolean
   futureMembershipPlanId: string | null
   providerCheckoutConfigured: boolean
+  isEvent?: boolean
+  eventCreditsCanPay?: boolean
   bookingStatus?: BookingStatus | null
 }) {
   const classStartsInFuture = params.startTime > new Date()
@@ -221,7 +231,7 @@ function resolveClientBookingAction(params: {
   const canBook = classStartsInFuture && remainingSpots > 0 && !hasActiveBooking && (isFreeClass || hasCredits)
   const canCheckoutOnWeb = classStartsInFuture && isPaidClass && remainingSpots > 0 && !hasActiveBooking && !hasCredits
 
-  return {
+  return applyEventToMobileBookingAction({
     availableCredits: params.clientCredits,
     futureMembershipCreditAvailable: params.futureMembershipCreditAvailable,
     futureMembershipPlanId:
@@ -249,7 +259,11 @@ function resolveClientBookingAction(params: {
           : canBook && isFreeClass
             ? "Free class — no credits or card payment needed."
             : null,
-  }
+  }, {
+    isEvent: params.isEvent === true,
+    creditsCanPay: params.eventCreditsCanPay === true,
+    open: classStartsInFuture && remainingSpots > 0 && !hasActiveBooking,
+  })
 }
 
 export async function GET(request: NextRequest) {
@@ -293,10 +307,11 @@ export async function GET(request: NextRequest) {
             lte: to,
           },
           ...(decoded.role === "TEACHER" && decoded.teacherId ? { teacherId: decoded.teacherId } : {}),
+          ...NOT_CANCELLED_BY_STUDIO,
         },
         include: {
           classType: {
-            select: { id: true, name: true, price: true },
+            select: { id: true, name: true, price: true, bookingFlowConfig: true },
           },
           teacher: {
             include: {
@@ -342,6 +357,7 @@ export async function GET(request: NextRequest) {
     const bookingSettings = parseStudioBookingFlowConfig(settings?.bookingFlowConfig).normal
     // Only the client-facing presentation settings travel to the app. Offers
     // and pricing rules stay server-side and are expressed as booking options.
+    const bookingFeatures = await loadBookingPageFeatures(studio.id)
     const mobileBookingSettings = {
       defaultPublicView: bookingSettings.defaultPublicView,
       publicViewToggleEnabled: bookingSettings.publicViewToggleEnabled,
@@ -351,7 +367,15 @@ export async function GET(request: NextRequest) {
       bookingStartDate: bookingSettings.bookingStartDate,
       maxAdvanceBookingDays: bookingSettings.maxAdvanceBookingDays,
       memberMaxAdvanceBookingDays: bookingSettings.memberMaxAdvanceBookingDays,
+      // Sprint switches the apps will follow (the booking page already does).
+      locationFirst: bookingFeatures.locationFirst,
+      scrollToConfirm: bookingFeatures.scrollToConfirm,
+      chooseCredits: bookingFeatures.chooseCredits,
+      addPersonLater: bookingFeatures.addPersonLater,
+      waiver: bookingFeatures.waiver,
     }
+    // Optional location filter for "Choose the location first".
+    const requestedLocationId = request.nextUrl.searchParams.get("locationId")?.trim() || null
 
     if (mode === "catalog") {
       const catalogFrom = new Date()
@@ -369,6 +393,7 @@ export async function GET(request: NextRequest) {
               },
               classType: { isActive: true },
               location: { isActive: true },
+              ...NOT_CANCELLED_BY_STUDIO,
             },
             select: {
               classTypeId: true,
@@ -445,6 +470,18 @@ export async function GET(request: NextRequest) {
           availableProviderRoutes.find((route) => route.locationId === locationId)
         )
 
+      // Credits bought on their own are priced from each location's standard class type (RRF-040),
+      // so the catalogue offers only that class type's packs and memberships there, never events.
+      const catalogLocations = Array.from(
+        new Map(catalogSessions.map((session) => [session.location.id, session.location])).values()
+      )
+      const standardCreditClassTypes = await resolveStandardCreditClassTypes({
+        studioId: studio.id,
+        bookingFlowConfig: settings?.bookingFlowConfig,
+        locations: catalogLocations,
+      })
+      const creditCatalogSessions = selectCreditCatalogSessions(catalogSessions, standardCreditClassTypes)
+
       type CatalogEntry = {
         id: string
         bookingOption: ReturnType<typeof mobileBookingOptions>[number]
@@ -453,7 +490,7 @@ export async function GET(request: NextRequest) {
         requiresProviderCheckout: boolean
       }
       const catalogEntries = new Map<string, CatalogEntry>()
-      for (const session of catalogSessions) {
+      for (const session of creditCatalogSessions) {
         const options = mobileBookingOptions({
           studioConfig: settings?.bookingFlowConfig,
           classSession: session,
@@ -482,7 +519,7 @@ export async function GET(request: NextRequest) {
               existing.classType = {
                 id: session.classType.id,
                 name: session.classType.name,
-                price: session.classType.price,
+                price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
               }
             }
             continue
@@ -494,7 +531,7 @@ export async function GET(request: NextRequest) {
             classType: {
               id: session.classType.id,
               name: session.classType.name,
-              price: session.classType.price,
+              price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
             },
             requiresProviderCheckout: providerCheckoutLocations.has(
               session.location.id
@@ -534,6 +571,9 @@ export async function GET(request: NextRequest) {
     }
 
     if (mode === "all") {
+      // Events show in the app only when also shown on the booking page (left out in the query, so
+      // the row limit is spent on classes the customer can see).
+      const hiddenEventClassTypeIds = await loadHiddenEventClassTypeIds(studio.id)
       const [
         sessions,
         bookings,
@@ -545,10 +585,13 @@ export async function GET(request: NextRequest) {
         db.classSession.findMany({
           where: {
             studioId: studio.id,
+            ...(requestedLocationId ? { locationId: requestedLocationId } : {}),
             startTime: {
               gte: from,
               lte: to,
             },
+            ...NOT_CANCELLED_BY_STUDIO,
+            ...(hiddenEventClassTypeIds.length > 0 ? { classTypeId: { notIn: hiddenEventClassTypeIds } } : {}),
           },
           include: {
             classType: {
@@ -674,8 +717,9 @@ export async function GET(request: NextRequest) {
       // website does: hidden classes/teachers and the advance booking window.
       const items = sessions.filter((session) =>
         !bookingSettings.hiddenClassTypeIds.includes(session.classType.id) &&
+        // Events (hidden ones are left out by the query) are not limited to the booking window.
         !bookingSettings.hiddenTeacherIds.includes(session.teacherId) &&
-        isInstantWithinAdvanceBookingWindow({
+        (classEventSettingsFromConfig(session.classType.bookingFlowConfig).isEvent || isInstantWithinAdvanceBookingWindow({
           instant: session.startTime,
           timeZone: resolveClassSessionTimeZone({
             classSessionTimeZone: session.timezone,
@@ -687,13 +731,18 @@ export async function GET(request: NextRequest) {
             hasActiveMembership: memberships.some((plan) => !plan.locationId || plan.locationId === session.location.id),
           }),
           bookingStartDate: bookingSettings.bookingStartDate,
-        })
+        }))
       ).map((session) => {
         const booking = bookingsBySession.get(session.id)
-        const clientCredits = client.locationScoped
-          ? creditByLocation.get(session.location.id) || 0
-          : client.total
-        const futureMembershipCredit = futureMembershipPlans.find(
+        // An event is sold at its own price only; credits count only when the event allows them.
+        const event = classEventSettingsFromConfig(session.classType.bookingFlowConfig)
+        const creditsBlocked = event.isEvent && !event.creditsCanPay
+        const clientCredits = creditsBlocked
+          ? 0
+          : client.locationScoped
+            ? creditByLocation.get(session.location.id) || 0
+            : client.total
+        const futureMembershipCredit = creditsBlocked ? undefined : futureMembershipPlans.find(
           (plan) =>
             (!client.locationScoped || plan.locationId === session.location.id) &&
             session.startTime >= plan.intervalStart &&
@@ -713,6 +762,7 @@ export async function GET(request: NextRequest) {
             lastName: bookingSettings.hideTeacherNames ? "" : session.teacher.user.lastName,
           },
           remainingSpots,
+          isEvent: event.isEvent,
           availabilityLabel: formatPublicAvailability({
             spotsLeft: remainingSpots,
             capacity: session.capacity,
@@ -733,20 +783,23 @@ export async function GET(request: NextRequest) {
                 introEligible: !previousBooking,
                 customerSavedMethodAvailable:
                   customerSavedMethodAvailableForSession(session),
-              })
+              }).filter((option) => !event.isEvent || option.bookingType === "single")
             : [],
           ...resolveClientBookingAction({
             startTime: session.startTime,
             capacity: session.capacity,
             bookedCount: session._count.bookings,
-            classPrice: session.classType.price,
+            classPrice: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
             clientCredits,
             futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
             futureMembershipPlanId: futureMembershipCredit?.planId || null,
-            providerCheckoutConfigured: providerCheckoutLocations.has(
+            // Events are paid on the web booking page (event price only).
+            providerCheckoutConfigured: !event.isEvent && providerCheckoutLocations.has(
               session.location.id
             ),
             bookingStatus: booking?.status,
+            isEvent: event.isEvent,
+            eventCreditsCanPay: event.creditsCanPay,
           }),
         }
       })
@@ -780,7 +833,7 @@ export async function GET(request: NextRequest) {
           classSession: {
             include: {
               classType: {
-                select: { id: true, name: true, price: true },
+                select: { id: true, name: true, price: true, bookingFlowConfig: true },
               },
               teacher: {
                 include: {

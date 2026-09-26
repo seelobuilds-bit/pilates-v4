@@ -140,6 +140,9 @@ function buildEvidencePdfLines(evidence: unknown, evidenceHash: string): string[
     `Client: ${clientName || stringValue(client.id)}`,
     `Client email: ${stringValue(client.email) || "Not recorded"}`,
     `Signature name: ${stringValue(submission.signatureName) || "Not recorded"}`,
+    ...(stringValue(submission.signatureMethod) === "ACCOUNT_NAME_TICK"
+      ? ["Signature method: ticked to agree; name taken from the customer's account (not typed)"]
+      : []),
     `Submitted at: ${stringValue(submission.submittedAt) || "Not recorded"}`,
     `Signed at: ${stringValue(submission.signedAt) || "Not recorded"}`,
     `Generated at: ${stringValue(root.generatedAt) || "Not recorded"}`,

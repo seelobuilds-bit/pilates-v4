@@ -34,7 +34,30 @@ import {
   decrementClientCredits,
   findAutoRenewPackPlanForCreditBalance,
   getClientCreditBalance,
+  listSpendableClientCreditGrants,
 } from "@/lib/location-scoped-credits"
+import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { classBookingLinkOpensWindow } from "@/lib/class-booking-link"
+import {
+  CREDIT_CHOICE_UNAVAILABLE_MESSAGE,
+  normalizeCreditGrantChoice,
+  pinChosenCreditGrant,
+} from "@/lib/booking-credit-choice"
+import {
+  decideExtraPlace,
+  extraPlaceAttendeeName,
+  loadClientPlacesInClass,
+  nextExtraPlaceSeatNumber,
+  parseExtraPlaceRequest,
+} from "@/lib/booking-extra-place"
+import { waiverBlockForBooking } from "@/lib/studio-waiver"
+import { classEventSettingsFromConfig, eventBookingRuleError, skipsBookingWindow } from "@/lib/class-event-settings"
+import { loadBookingPaidWith } from "@/lib/booking-paid-with"
+
+// Sprint rules (extra place, chosen credits) that stop a booking with a message for the customer.
+class BookingRuleError extends Error {}
+import { normalizePromotionCode, promotionErrorResponse, redeemFreeClassPromotion } from "@/lib/promotions"
+import { normalizeFreeClassVoucherAttemptId, reserveFreeClassVoucherForBooking } from "@/lib/free-class-voucher"
 
 function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
@@ -142,6 +165,39 @@ export async function POST(
     }
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     const shouldUseCredit = useCredit === true
+    const bookingFeatures = await loadBookingPageFeatures(studio.id)
+    const extraPlaceRequest = parseExtraPlaceRequest(body)
+    const chosenCreditGrantId = bookingFeatures.chooseCredits
+      ? normalizeCreditGrantChoice(body?.creditGrantId)
+      : null
+    const windowOpenedByBookingLink = classBookingLinkOpensWindow({
+      studioId: studio.id,
+      classSessionIds,
+      code: body?.bookingLinkCode,
+    })
+    const waiverBlock = await waiverBlockForBooking({ studioId: studio.id, clientId: decoded.clientId })
+    if (waiverBlock) {
+      return NextResponse.json(waiverBlock, { status: 409 })
+    }
+    // A discount code worth the whole class price books the class with no payment.
+    const freeClassPromotionCode = normalizePromotionCode(body?.promotionCode)
+    const freeClassPromotionAttemptId = normalizeFreeClassVoucherAttemptId(body?.promotionAttemptId)
+    if (freeClassPromotionCode && (!freeClassPromotionAttemptId || shouldUseCredit)) {
+      return NextResponse.json(
+        { error: "Apply the discount code again before booking." },
+        { status: 400 }
+      )
+    }
+    // One free-class code use is exactly one place in one class.
+    if (
+      freeClassPromotionCode &&
+      (classSessionQuantities.length !== 1 || classSessionQuantities[0].quantity !== 1)
+    ) {
+      return NextResponse.json(
+        { error: "A free-class code books one place in one class. Please book one class at a time with it.", code: "ONE_PLACE_ONLY" },
+        { status: 400 }
+      )
+    }
     if (
       body.futureMembershipPlanId !== undefined &&
       body.futureMembershipPlanId !== null &&
@@ -199,6 +255,20 @@ export async function POST(
           ? bookingType
           : bookingFlow.defaultMode
 
+      // Events: their own drop-in price only, credits only when the event allows them.
+      const sessionEvents = orderedClassSessions.map((session) => classEventSettingsFromConfig(session.classType.bookingFlowConfig))
+      const eventRuleError = eventBookingRuleError({
+        events: sessionEvents,
+        request: {
+          bookingType: resolvedBookingType,
+          useCredit: shouldUseCredit,
+          creditGrantId: body?.creditGrantId,
+          futureMembershipPlanId: body?.futureMembershipPlanId,
+          addPerson: Boolean(extraPlaceRequest),
+        },
+      })
+      if (eventRuleError) throw new BookingRuleError(eventRuleError)
+
       if (!isBookingTypeAllowed(bookingFlow, resolvedBookingType)) {
         throw new Error("This class does not allow that booking option")
       }
@@ -243,7 +313,20 @@ export async function POST(
         hasActiveMembership,
       })
       const bookingStartDate = getBookingStartDate(studio.appConfig?.bookingFlowConfig)
-      if (orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
+      // A valid waitlist claim for this exact class (for example one joined through an event link)
+      // can be booked even when the class is further ahead than the normal booking window.
+      const waitlistClaimOpensWindow =
+        Boolean(waitlistClaimId) &&
+        classSessionIds.length === 1 &&
+        Boolean(
+          await getValidWaitlistClaim(tx, {
+            waitlistId: String(waitlistClaimId),
+            clientId: decoded.clientId,
+            studioId: studio.id,
+            classSessionId: classSession.id,
+          })
+        )
+      if (!windowOpenedByBookingLink && !waitlistClaimOpensWindow && !skipsBookingWindow(sessionEvents) && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
         instant: session.startTime,
         timeZone: bookingWindowTimeZone,
         maxAdvanceBookingDays,
@@ -383,11 +466,29 @@ export async function POST(
         amount = 0
       }
 
+      const freeClassVoucher =
+        freeClassPromotionCode && freeClassPromotionAttemptId && resolvedBookingType === "single" && !shouldFundWithCredit
+          ? await reserveFreeClassVoucherForBooking(tx, {
+              studio,
+              clientId: decoded.clientId,
+              code: freeClassPromotionCode,
+              attemptId: freeClassPromotionAttemptId,
+              location: classSession.location,
+              classTypeId: classSession.classType.id,
+              seats: orderedClassSessions.map((session, index) => ({
+                classSessionId: session.id,
+                priceMajor: selectedSingleBookingPrices[index] ?? 0,
+                quantity: quantityForSession(session.id),
+              })),
+            })
+          : null
+      const coveredByPromotionCode = Boolean(freeClassVoucher)
+
       // `amount` prices the first class only, so every selected class is checked:
       // a free class listed first must not let a paid class through unpaid.
       const anySelectedClassNeedsPayment =
-        !shouldFundWithCredit && selectedSingleBookingPrices.some((price) => price > 0)
-      if (amount > 0 || anySelectedClassNeedsPayment) {
+        !shouldFundWithCredit && !coveredByPromotionCode && selectedSingleBookingPrices.some((price) => price > 0)
+      if ((amount > 0 && !coveredByPromotionCode) || anySelectedClassNeedsPayment) {
         throw new Error("Payment required")
       }
 
@@ -400,7 +501,31 @@ export async function POST(
         select: { id: true },
       })
 
-      if (existingBooking && !waitlistClaimId && (body.preventDuplicateBooking === true || classSessionIds.length > 1 || totalBookedSeats === 1)) {
+      let extraPlace: { seatNumber: number; attendeeName: string } | null = null
+      if (extraPlaceRequest) {
+        const extraPlaceDecision = decideExtraPlace({
+          enabled: bookingFeatures.addPersonLater,
+          classSessionIds,
+          totalSeats: totalBookedSeats,
+          existingSeatNumbers: await loadClientPlacesInClass(tx, {
+            clientId: decoded.clientId,
+            classSessionId: classSession.id,
+          }),
+          guestName: extraPlaceRequest.guestName,
+        })
+        if (!extraPlaceDecision.ok) throw new BookingRuleError(extraPlaceDecision.error)
+        extraPlace = extraPlaceDecision
+      } else if (existingBooking && waitlistClaimId && bookingFeatures.addPersonLater) {
+        // A booked customer who waited for an extra place gets it as a guest place.
+        extraPlace = {
+          seatNumber: nextExtraPlaceSeatNumber(
+            await loadClientPlacesInClass(tx, { clientId: decoded.clientId, classSessionId: classSession.id })
+          ),
+          attendeeName: extraPlaceAttendeeName(null),
+        }
+      }
+
+      if (existingBooking && !waitlistClaimId && !extraPlace && (body.preventDuplicateBooking === true || classSessionIds.length > 1 || totalBookedSeats === 1)) {
         throw new Error("You have already booked this class")
       }
 
@@ -466,9 +591,9 @@ export async function POST(
               paidAmount: shouldFundWithCredit ? session.classType.price : 0,
               cashPaidAmountMinor: 0,
               bookingGroupId,
-              seatNumber: seatIndex + 1,
-              attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
-              isPrimarySeat: globalSeatIndex === 1,
+              seatNumber: extraPlace ? extraPlace.seatNumber : seatIndex + 1,
+              attendeeName: extraPlace ? extraPlace.attendeeName : seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
+              isPrimarySeat: extraPlace ? false : globalSeatIndex === 1,
             },
             include: {
               client: true,
@@ -497,21 +622,38 @@ export async function POST(
             source: "client_booking",
           })
         } else {
+          const pinnedGrantIds = chosenCreditGrantId
+            ? pinChosenCreditGrant({
+                seatCount: bookings.length,
+                chosenGrantId: chosenCreditGrantId,
+                spendableGrants: await listSpendableClientCreditGrants(tx, {
+                  studio,
+                  studioId: studio.id,
+                  clientId: decoded.clientId,
+                  locationId: classSession.location.id,
+                }),
+              })
+            : null
+          if (chosenCreditGrantId && !pinnedGrantIds) {
+            throw new BookingRuleError(CREDIT_CHOICE_UNAVAILABLE_MESSAGE)
+          }
           const creditDebit = await decrementClientCredits(tx, {
             studio,
             studioId: studio.id,
             clientId: decoded.clientId,
             locationId: classSession.location.id,
-            debits: bookings.map((booking) => ({
+            debits: bookings.map((booking, index) => ({
               ledger: {
                 reason: "booking",
                 source: "client_booking",
                 bookingId: booking.id,
               },
+              grantId: pinnedGrantIds?.[index] || null,
             })),
           })
 
           if (!creditDebit.ok) {
+            if (chosenCreditGrantId) throw new BookingRuleError(CREDIT_CHOICE_UNAVAILABLE_MESSAGE)
             throw new Error("No class credits available")
           }
         }
@@ -524,6 +666,13 @@ export async function POST(
             status: "CLAIMED",
             expiresAt: null,
           },
+        })
+      }
+
+      if (freeClassVoucher) {
+        await redeemFreeClassPromotion(tx, {
+          redemptionId: freeClassVoucher.redemptionId,
+          bookingIds: bookings.map((booking) => booking.id),
         })
       }
 
@@ -588,6 +737,10 @@ export async function POST(
       console.error('[BOOKING] Failed to send booking confirmation:', err)
     }
 
+    const paidWith = bookingFeatures.chooseCredits
+      ? await loadBookingPaidWith(decision.bookingIds || [booking.id]).catch(() => [])
+      : undefined
+
     void scheduleAutomationJobsForBookingsCreated(
       decision.bookingIds || [booking.id]
     ).catch((automationError) => {
@@ -602,6 +755,7 @@ export async function POST(
       status: booking.status,
       requiresPayment: false,
       amount: 0,
+      ...(paidWith ? { paidWith } : {}),
       classDetails: {
         name: booking.classSession.classType.name,
         startTime: booking.classSession.startTime,
@@ -611,6 +765,14 @@ export async function POST(
     })
   } catch (error) {
     console.error("Booking error:", error)
+
+    const promotionError = promotionErrorResponse(error)
+    if (promotionError) {
+      return NextResponse.json(
+        { error: promotionError.error, code: promotionError.code },
+        { status: promotionError.status }
+      )
+    }
 
     const message = error instanceof Error ? error.message : "Failed to create booking"
     if (message === "Payment required") {
@@ -641,7 +803,7 @@ export async function POST(
     ) {
       return NextResponse.json({ error: message }, { status: 400 })
     }
-    if (BOOKING_RULE_ERRORS.has(message)) {
+    if (BOOKING_RULE_ERRORS.has(message) || error instanceof BookingRuleError) {
       return NextResponse.json({ error: message }, { status: 400 })
     }
 

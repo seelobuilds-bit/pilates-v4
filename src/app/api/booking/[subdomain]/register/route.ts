@@ -11,6 +11,15 @@ import {
   createClientCreditSnapshot,
 } from "@/lib/client-credit-snapshot"
 import { privateJson } from "@/lib/private-api-response"
+import { extractFormAuditRequestMeta } from "@/lib/client-form-audit"
+import {
+  getActiveStudioWaiver,
+  loadStudioWaiverSettings,
+  parseWaiverAcceptanceInput,
+  publicWaiverPayload,
+  recordWaiverAcceptance,
+  waiverSignatureFromAccount,
+} from "@/lib/studio-waiver"
 
 export async function POST(
   request: NextRequest,
@@ -66,6 +75,30 @@ export async function POST(
       return NextResponse.json({ error: "An account with this email already exists" }, { status: 400 })
     }
 
+    // Terms and waiver "when creating an account": new customers agree before the account exists.
+    const waiverSettings = await loadStudioWaiverSettings(studio.id)
+    const waiver = waiverSettings.mode === "off" ? null : await getActiveStudioWaiver(db, studio.id)
+    const waiverAcceptance = waiver ? parseWaiverAcceptanceInput(body?.waiverAcceptance) : null
+    const waiverAcceptedCurrentWording = Boolean(
+      waiver &&
+        waiverAcceptance &&
+        waiverAcceptance.templateId === waiver.id &&
+        waiverAcceptance.versionHash === waiver.versionHash
+    )
+    if (waiver && waiverSettings.mode === "signup" && !waiverAcceptedCurrentWording) {
+      const changed = Boolean(waiverAcceptance && waiverAcceptance.versionHash !== waiver.versionHash)
+      return NextResponse.json(
+        {
+          error: changed
+            ? "The waiver has just been updated. Please read the new wording and agree again."
+            : "Please tick the box to agree to the Terms & Conditions and Waiver to create your account.",
+          code: changed ? "WAIVER_CHANGED" : "WAIVER_REQUIRED",
+          waiver: publicWaiverPayload(waiver),
+        },
+        { status: changed ? 409 : 400 }
+      )
+    }
+
     const hashedPassword = await bcrypt.hash(password, 10)
 
     const client = await db.client.create({
@@ -86,6 +119,24 @@ export async function POST(
         studioId: studio.id
       }
     })
+
+    if (waiver && waiverAcceptedCurrentWording) {
+      const { ipAddress, userAgent } = extractFormAuditRequestMeta(request)
+      // If saving the agreement fails, the account still exists and the customer is asked again
+      // before their first booking.
+      await recordWaiverAcceptance({
+        studio: { id: studio.id, name: studio.name, subdomain: studio.subdomain },
+        client,
+        waiver,
+        // Signed with the name on the new account.
+        signatureName: waiverSignatureFromAccount({ firstName: parsedFirstName, lastName: parsedLastName, email: parsedEmail }),
+        source: "booking_signup",
+        ipAddress,
+        userAgent,
+      }).catch((waiverError) => {
+        console.error("Failed to record waiver agreement at sign-up:", waiverError)
+      })
+    }
 
     const token = createClientToken({ clientId: client.id, studioId: studio.id, email: client.email })
     if (!token) {

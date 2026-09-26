@@ -41,6 +41,8 @@ import {
   type CopiedScheduleClass,
 } from "@/lib/schedule-view-memory"
 import { ChevronLeft, ChevronRight, Calendar, Clock, Plus, MapPin, Filter, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle, Copy, ClipboardPaste, CopyPlus } from "lucide-react"
+import { BulkClassCancelDialog, ClassCancelDialog } from "@/components/schedule/class-cancel-dialog"
+import { TimetableEndingBanner } from "@/components/schedule/timetable-ending-banner"
 
 interface Location {
   id: string
@@ -316,6 +318,8 @@ export default function SchedulePage() {
   const [showReassignModal, setShowReassignModal] = useState(false)
   const [reassignTeacherId, setReassignTeacherId] = useState<string>("")
   const [updatingSwapRequestId, setUpdatingSwapRequestId] = useState<string | null>(null)
+  const [cancelClassId, setCancelClassId] = useState<string | null>(null)
+  const [showBulkCancel, setShowBulkCancel] = useState(false)
 
   // Copy & paste
   const [copiedClass, setCopiedClass] = useState<CopiedScheduleClass | null>(null)
@@ -522,43 +526,10 @@ export default function SchedulePage() {
     setSelectMode(false)
   }
   
-  // Bulk delete selected classes
-  const handleBulkDelete = async () => {
+  // Bulk delete selected classes: the in-page box shows the numbers first
+  const handleBulkDelete = () => {
     if (selectedClasses.size === 0) return
-    
-    const hasBookings = filteredClasses
-      .filter(c => selectedClasses.has(c.id))
-      .some(c => c._count.bookings > 0)
-    
-    const confirmMsg = hasBookings
-      ? `Some of the ${selectedClasses.size} selected classes have bookings. Are you sure you want to delete them? Clients will need to be notified.`
-      : `Are you sure you want to delete ${selectedClasses.size} classes? This cannot be undone.`
-    
-    if (!confirm(confirmMsg)) return
-    
-    setBulkActionLoading(true)
-    try {
-      const res = await fetch('/api/studio/schedule', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ classIds: Array.from(selectedClasses) })
-      })
-      
-      if (res.ok) {
-        const data = await res.json()
-        alert(`Successfully deleted ${data.deleted} classes`)
-        setClasses(classes.filter(c => !selectedClasses.has(c.id)))
-        clearSelection()
-      } else {
-        const data = await res.json()
-        alert(data.message || data.error || 'Failed to delete classes')
-      }
-    } catch (error) {
-      console.error('Failed to delete classes:', error)
-      alert('Failed to delete classes')
-    } finally {
-      setBulkActionLoading(false)
-    }
+    setShowBulkCancel(true)
   }
   
   // Bulk reassign selected classes
@@ -844,43 +815,8 @@ export default function SchedulePage() {
     </>
   )
 
-  const handleCancelClass = async (classId: string) => {
-    const selectedClass = classes.find((cls) => cls.id === classId)
-    if (!selectedClass) return
-
-    const hasBookings = selectedClass._count.bookings > 0
-    const confirmMessage = hasBookings
-      ? `Cancel this class and notify ${selectedClass._count.bookings} booked client${selectedClass._count.bookings > 1 ? "s" : ""}?`
-      : "Cancel this class?"
-
-    if (!confirm(confirmMessage)) return
-
-    try {
-      const response = await fetch(`/api/studio/schedule/${classId}`, {
-        method: "DELETE",
-      })
-
-      if (!response.ok) {
-        const errorData = await response.json()
-        alert(errorData.error || "Failed to cancel class")
-        return
-      }
-
-      const data = await response.json()
-      if (typeof data.notifiedClients === "number") {
-        alert(
-          `Class cancelled. ${data.notifiedClients} client(s) notified.${
-            data.creditsNotRestored > 0
-              ? `\n\n${data.creditsNotRestored} credit(s) could not be returned automatically. Open those customers' activity to check and add a credit by hand if needed.`
-              : ""
-          }`
-        )
-      }
-      setClasses((prev) => prev.filter((cls) => cls.id !== classId))
-    } catch (error) {
-      console.error("Failed to cancel class:", error)
-      alert("Failed to cancel class")
-    }
+  const handleCancelClass = (classId: string) => {
+    setCancelClassId(classId)
   }
 
   const handleSwapRequestAction = async (requestId: string, action: "APPROVE" | "DECLINE") => {
@@ -915,6 +851,25 @@ export default function SchedulePage() {
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
+      <ClassCancelDialog
+        open={cancelClassId !== null}
+        seriesApiPath={`/api/studio/schedule/${cancelClassId ?? ""}/series`}
+        onClose={() => setCancelClassId(null)}
+        onCancelled={() => {
+          setCancelClassId(null)
+          void fetchSchedule()
+        }}
+      />
+      <BulkClassCancelDialog
+        open={showBulkCancel}
+        classIds={Array.from(selectedClasses)}
+        onClose={() => setShowBulkCancel(false)}
+        onCancelled={() => {
+          setShowBulkCancel(false)
+          clearSelection()
+          void fetchSchedule()
+        }}
+      />
       <Dialog open={showCopyWeekDialog} onOpenChange={setShowCopyWeekDialog}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -1122,6 +1077,8 @@ export default function SchedulePage() {
           </Link>
         </div>
       </div>
+
+      <TimetableEndingBanner onCopyWeek={openCopyWeekDialog} />
 
       {(copiedClass || pasteNotice) && (
         <Card className="sticky top-2 z-20 mb-4 border-0 border-l-4 border-l-violet-500 bg-violet-50 shadow-md">

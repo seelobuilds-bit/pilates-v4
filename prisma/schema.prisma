@@ -145,6 +145,8 @@ model Studio {
   teachers                     Teacher[]
   clients                      Client[]
   clientNotes                  ClientNote[]
+  inboxConversations           InboxConversation[]
+  inboxConversationNotes       InboxConversationNote[]
   classSessions                ClassSession[]
   bookings                     Booking[]
   payments                     Payment[]
@@ -168,12 +170,15 @@ model Studio {
   clientBookingPlans           ClientBookingPlan[]
   promotions                   Promotion[]
   promotionRedemptions         PromotionRedemption[]
+  specialOffers                SpecialOffer[]
+  specialOfferRedemptions      SpecialOfferRedemption[]
   giftPurchases                GiftPurchase[]
   giftPurchaseEvents           GiftPurchaseEvent[]
 
   // Communication settings
   emailConfig        StudioEmailConfig?
   smsConfig          StudioSmsConfig?
+  textMessages       StudioTextMessage[]
   messages           Message[]
   campaigns          Campaign[]
   campaignDeliveries CampaignDelivery[]
@@ -433,27 +438,69 @@ model StudioEmailConfig {
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 }
 
-// SMS configuration per studio
+// SMS configuration per studio: the studio's own Twilio account (src/lib/texts).
 model StudioSmsConfig {
   id         String  @id @default(cuid())
   provider   String  @default("twilio") // twilio, messagebird, vonage
-  accountSid String? // encrypted
-  authToken  String? // encrypted
-  fromNumber String // sender phone number
+  accountSid String? // Twilio Account SID (an identifier, not a secret)
+  authToken  String? // encrypted "smsenc1" envelope, never plain text
+  fromNumber String // sender: a Twilio number (+447...) or a name of up to 11 letters
 
-  // Verification status
+  // Verification status: set once a test text has been accepted by Twilio
   isVerified Boolean   @default(false)
   verifiedAt DateTime?
 
-  // Usage limits
+  // Usage limits (usage is counted from StudioTextMessage; currentMonthUsage is legacy)
   monthlyLimit      Int @default(1000)
   currentMonthUsage Int @default(0)
+
+  // Filled in when CURRENT connects the account and sends a test text
+  accountLabel   String?
+  accountType    String? // Twilio "Trial" or "Full"
+  connectedAt    DateTime?
+  lastTestAt     DateTime?
+  lastTestTo     String? // masked number
+  lastTestStatus String?
+  lastTestError  String?
+  lastTestSid    String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   studioId String @unique
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+}
+
+// Every text a studio sends or skips, plus STOP/START replies. Written by src/lib/texts;
+// the monthly count and limit are worked out from these rows.
+model StudioTextMessage {
+  id             String    @id @default(cuid())
+  kind           String // BOOKING_CONFIRMATION, CLASS_REMINDER, WAITLIST_SPOT, CLASS_CANCELLED, MARKETING, STAFF, TEST, OPT_OUT, OPT_IN
+  direction      String    @default("OUTBOUND") // OUTBOUND or INBOUND
+  status         String // SENDING, QUEUED, SENT, DELIVERED, UNDELIVERED, FAILED, SKIPPED, INCLUDED, RECEIVED
+  skipReason     String?
+  toNumber       String?
+  fromSender     String?
+  body           String?   @db.Text
+  segments       Int       @default(0)
+  providerSid    String?   @unique
+  errorCode      String?
+  errorMessage   String?
+  dedupeKey      String?
+  clientId       String?
+  bookingId      String?
+  classSessionId String?
+  messageId      String?
+  sentAt         DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@unique([studioId, dedupeKey])
+  @@index([studioId, createdAt])
 }
 
 // Message types
@@ -537,6 +584,56 @@ model Message {
   @@index([studioId, createdAt])
   @@index([studioId, direction, createdAt])
   @@index([threadId])
+}
+
+// Follow-up state for one customer's conversation in the studio inbox (RRF-042).
+// A missing row means nobody is assigned and the state follows the messages.
+// status: "open" | "waiting" (on the customer) | "done". A customer message newer than
+// statusChangedAt reopens the conversation; see src/lib/inbox-follow-up.ts.
+model InboxConversation {
+  id                String    @id @default(cuid())
+  status            String    @default("open")
+  statusChangedAt   DateTime?
+  statusChangedById String?
+  assignedToUserId  String?
+  assignedAt        DateTime?
+  assignedById      String?
+  // Last reply a staff member sent from the studio inbox (any channel).
+  lastReplyAt       DateTime?
+  lastReplyById     String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([studioId, clientId])
+  @@index([studioId, updatedAt])
+  @@index([studioId, assignedToUserId])
+}
+
+// "Replied outside CURRENT" records (phone, own email, in person, social media) so the
+// inbox shows the whole response trail. They count as a studio reply.
+model InboxConversationNote {
+  id            String   @id @default(cuid())
+  kind          String   @default("replied_outside")
+  method        String?
+  body          String   @default("") @db.Text
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([studioId, clientId, createdAt])
+  @@index([studioId, createdAt])
 }
 
 // HQ Communications with Studios
@@ -782,6 +879,8 @@ model Promotion {
   maxRedemptions          Int?
   maxRedemptionsPerClient Int                     @default(1)
   newClientsOnly          Boolean                 @default(false)
+  // A class made free by this code gives the use back when the booking is cancelled in time.
+  releaseOnFreeCancel     Boolean                 @default(true)
   appliesTo               PromotionPurchaseType[] @default([SINGLE, INTRO, PACK, MEMBERSHIP])
   locationIds             String[]                @default([])
   classTypeIds            String[]                @default([])
@@ -831,6 +930,93 @@ model PromotionRedemption {
   @@index([promotionId, status, reservationExpiresAt])
   @@index([promotionId, clientId, status])
   @@index([studioId, createdAt])
+}
+
+enum SpecialOfferAudience {
+  ANYONE
+  RECIPIENTS
+}
+
+// A studio's own offer with its own link (/{subdomain}/offer/{linkToken}). The link shows only
+// this offer: the customer picks a location and a class and pays, and gets credits like a pack.
+model SpecialOffer {
+  id                      String               @id @default(cuid())
+  name                    String
+  description             String?
+  linkToken               String               @unique
+  credits                 Int
+  validityDays            Int?
+  classTypeIds            String[]             @default([])
+  // [{ locationId, amountMinor, currency }]: one price per location, in that location's currency.
+  prices                  Json
+  startsAt                DateTime?
+  endsAt                  DateTime?
+  maxRedemptions          Int?
+  maxRedemptionsPerClient Int                  @default(1)
+  audience                SpecialOfferAudience @default(ANYONE)
+  // With audience RECIPIENTS: customers in these groups may also use the offer.
+  segmentIds              String[]             @default([])
+  endedAt                 DateTime?
+  createdById             String?
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  redemptions SpecialOfferRedemption[]
+  recipients  SpecialOfferRecipient[]
+
+  @@index([studioId, createdAt])
+}
+
+model SpecialOfferRedemption {
+  id                   String                    @id @default(cuid())
+  status               PromotionRedemptionStatus @default(RESERVED)
+  reservationKey       String                    @unique
+  nameSnapshot         String
+  credits              Int
+  amountMinor          Int
+  currency             String
+  locationId           String?
+  reservationExpiresAt DateTime
+  redeemedAt           DateTime?
+  releasedAt           DateTime?
+  metadata             Json?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+
+  offerId String
+  offer   SpecialOffer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  paymentId String?  @unique
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([offerId, status, reservationExpiresAt])
+  @@index([offerId, clientId, status])
+  @@index([studioId, createdAt])
+}
+
+// Who an offer was sent to by a CURRENT email campaign, for offers only those people can use.
+model SpecialOfferRecipient {
+  id         String   @id @default(cuid())
+  campaignId String?
+  createdAt  DateTime @default(now())
+
+  offerId String
+  offer   SpecialOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([offerId, clientId])
+  @@index([clientId])
 }
 
 model CampaignDelivery {
@@ -1512,6 +1698,8 @@ model Client {
   bookings                  Booking[]
   teacherReviews            TeacherReview[]
   messages                  Message[]
+  inboxConversations        InboxConversation[]
+  inboxConversationNotes    InboxConversationNote[]
   payments                  Payment[]
   membershipBillingAttempts MembershipBillingAttempt[]
   stripeCustomers           ClientStripeCustomer[]
@@ -1539,10 +1727,12 @@ model Client {
   formRequests    ClientFormRequest[]
 
   // Waitlist entries
-  waitlists              Waitlist[]
-  bookingPlans           ClientBookingPlan[]
-  membershipArrangements MembershipArrangement[]
-  promotionRedemptions   PromotionRedemption[]
+  waitlists               Waitlist[]
+  bookingPlans            ClientBookingPlan[]
+  membershipArrangements  MembershipArrangement[]
+  promotionRedemptions    PromotionRedemption[]
+  specialOfferRedemptions SpecialOfferRedemption[]
+  specialOfferRecipients  SpecialOfferRecipient[]
 
   // Mobile push devices
   mobilePushDevices MobilePushDevice[]
@@ -1935,6 +2125,30 @@ model MembershipBillingAttempt {
   @@index([clientBookingPlanId, billingPeriodStart])
   @@index([status, scheduledFor])
   @@index([providerBillingAgreementId])
+}
+
+/// One row per payment once CURRENT has emailed its receipt: automatic receipts
+/// go out once, and staff can see when one was last sent. Plain ids, no
+/// relations, so a payment's own rows are never touched by receipt writes.
+model PaymentReceipt {
+  id             String    @id @default(cuid())
+  paymentId      String    @unique
+  studioId       String
+  clientId       String
+  status         String    @default("SENDING")
+  autoSentAt     DateTime?
+  lastSentAt     DateTime?
+  lastSentTo     String?
+  lastSentBy     String?
+  lastMessageId  String?
+  sendCount      Int       @default(0)
+  failedAttempts Int       @default(0)
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([studioId, createdAt])
+  @@index([clientId])
 }
 
 model MobilePushDevice {
@@ -2408,6 +2622,7 @@ model Payment {
   refunds                  PaymentRefund[]
   disputes                 PaymentDispute[]
   promotionRedemption      PromotionRedemption?
+  specialOfferRedemption   SpecialOfferRedemption?
   giftPurchase             GiftPurchase?
   paymentOperations        PaymentOperation[]
   membershipArrangement    MembershipArrangement?

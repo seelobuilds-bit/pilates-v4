@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { buildEventsEmbedCode, buildEventsEmbedUrl } from "@/lib/events-embed-code"
 import { useSession } from "next-auth/react"
 import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
@@ -21,6 +22,8 @@ type BookingFlowStudioState = {
   name: string
   subdomain: string
   bookingFlow: StudioBookingFlowConfig
+  // The saved settings this page started from; saving is refused if they changed elsewhere since.
+  bookingFlowVersion: string | null
   bodyFontKey: EmbedFontKey
   primaryColor: string
   currency: string
@@ -79,6 +82,7 @@ export default function StudioBookingFlowPage() {
         primaryColor: typeof data.primaryColor === "string" ? data.primaryColor : "#e3120b",
         currency: String(data.stripeCurrency || "usd").toLowerCase(),
         bookingFlow: parseStudioBookingFlowConfig(data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG),
+        bookingFlowVersion: typeof data.bookingFlowConfigVersion === "string" ? data.bookingFlowConfigVersion : null,
         bodyFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.bodyFontKey)
           ? data.brandingFoundation.typography.bodyFontKey
           : "inter",
@@ -184,12 +188,15 @@ export default function StudioBookingFlowPage() {
         body: JSON.stringify({
           appConfig: {
             bookingFlowConfig: studio.bookingFlow,
+            bookingFlowConfigVersion: studio.bookingFlowVersion,
           },
         }),
       })
 
       if (!res.ok) {
         const data = await res.json().catch(() => null)
+        // BOOKING_FLOW_CHANGED: saved elsewhere since this page opened (for example the welcome offer
+        // in Marketing > Offers). Nothing was overwritten; the message asks for a reload.
         setMessage({ type: "error", text: data?.error || "Failed to save booking flow." })
         return
       }
@@ -202,6 +209,8 @@ export default function StudioBookingFlowPage() {
               bookingFlow: parseStudioBookingFlowConfig(
                 data.appConfig?.bookingFlowConfig ?? current.bookingFlow
               ),
+              bookingFlowVersion:
+                typeof data.bookingFlowConfigVersion === "string" ? data.bookingFlowConfigVersion : current.bookingFlowVersion,
             }
           : current
       )
@@ -276,6 +285,14 @@ ${buildEmbedResizeScript(iframeId, 960)}`
 ${buildEmbedResizeScript(iframeId, 1100)}`
   }, [studio?.subdomain, vaultEmbedUrl])
 
+  // Events box: the web team pastes this onto the studio's own events page.
+  const eventsEmbedUrl = studio?.subdomain
+    ? buildEventsEmbedUrl({ baseUrl, subdomain: studio.subdomain, fontKey: studio.bodyFontKey })
+    : ""
+  const eventsEmbedCode = studio?.subdomain
+    ? buildEventsEmbedCode({ baseUrl, subdomain: studio.subdomain, fontKey: studio.bodyFontKey })
+    : ""
+
   const copy = async (value: string) => {
     if (!value) return
     await navigator.clipboard.writeText(value)
@@ -338,6 +355,13 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
         </div>
       </div>
 
+      <div className="flex flex-col gap-3 rounded-xl border border-violet-100 bg-violet-50 p-4 text-sm text-violet-900 sm:flex-row sm:items-center sm:justify-between">
+        <p>The intro offer is also shown as the welcome offer in Marketing › Offers, where you can see and change it for each location. Both places change the same setting.</p>
+        <Link href="/studio/marketing?tab=offers&section=welcome" className="shrink-0 font-medium underline">
+          Open Offers
+        </Link>
+      </div>
+
       <StudioBookingFlowEditor
         value={studio.bookingFlow}
         accentColor={studio.primaryColor}
@@ -358,6 +382,7 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
           {([
             ["Public booking page", bookingUrl, null],
             ["Booking embed", bookingEmbedUrl, bookingEmbedCode],
+            ["Events box (all events, for your website's events page)", eventsEmbedUrl, eventsEmbedCode],
             ["Account sign-in embed", accountEmbedUrl, accountEmbedCode],
             ["Vault embed", vaultEmbedUrl, vaultEmbedCode],
           ] as const).map(([label, url, code]) => (

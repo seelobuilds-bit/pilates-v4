@@ -1035,6 +1035,8 @@ export async function abandonProviderCheckoutOperation(input: {
       ? "The secure checkout expired before payment was confirmed."
       : "The customer left the secure checkout before payment was confirmed."
 
+  // Loaded before the transaction so the row lock below is never held while a module loads.
+  const { releaseSpecialOfferHoldsForAbandonedPayment } = await import("@/lib/special-offers")
   const result = await db.$transaction(async (tx) => {
     await tx.$queryRaw(
       Prisma.sql`SELECT id FROM "PaymentOperation" WHERE id = ${input.operationId} FOR UPDATE`
@@ -1132,12 +1134,13 @@ export async function abandonProviderCheckoutOperation(input: {
         failureMessage: errorMessage,
       },
     })
-    // This checkout can no longer be paid, so a discount code held for it goes
-    // back to the customer now instead of when the hold runs out.
+    // This checkout can no longer be paid, so a discount code or special offer
+    // held for it goes back to the customer now instead of when the hold runs out.
     await tx.promotionRedemption.updateMany({
       where: { paymentId, status: "RESERVED" },
       data: { status: "RELEASED", releasedAt: now },
     })
+    await releaseSpecialOfferHoldsForAbandonedPayment(tx, paymentId, now)
     const arrangementStatus = membershipArrangementStatusAfterCheckoutAbandonment({
       operationStatus: "CANCELED",
       lastErrorCode: errorCode,

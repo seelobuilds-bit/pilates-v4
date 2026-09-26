@@ -32,6 +32,8 @@ import {
   type CampaignExclusionOption,
 } from "@/components/studio/campaign-exclusion-picker"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
+import { EmailSalesCard } from "@/components/studio/email-sales-card"
+import { useSpecialOfferLinks } from "@/components/studio/use-special-offer-links"
 import {
   buildMarketingEmailHtml,
   parseMarketingEmailBuilderDocument,
@@ -208,6 +210,7 @@ export default function CampaignDetailPage({
 }: {
   params: Promise<{ campaignId: string }>
 }) {
+  const offerLinks = useSpecialOfferLinks()
   const { campaignId } = use(params)
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null)
   const [locations, setLocations] = useState<LocationOption[]>([])
@@ -849,6 +852,12 @@ export default function CampaignDetailPage({
         </div>
       ) : null}
 
+      {campaign.channel === "EMAIL" && campaign.sentCount > 0 ? (
+        <div className="mb-8">
+          <EmailSalesCard kind="campaign" id={campaign.id} />
+        </div>
+      ) : null}
+
       {cancelFeedback ? (
         <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <p className="font-medium">
@@ -880,6 +889,7 @@ export default function CampaignDetailPage({
                   <MarketingMessageComposer
                     channel="EMAIL"
                     availableVariables={campaignComposerVariables}
+                    offerLinks={offerLinks}
                     availableUrlVariables={campaignComposerUrlVariables}
                     availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     subject={form.subject}
@@ -926,6 +936,7 @@ export default function CampaignDetailPage({
                 <MarketingMessageComposer
                   channel="SMS"
                   availableVariables={campaignComposerVariables}
+                  offerLinks={offerLinks}
                   body={form.body}
                   onBodyChange={(value) => setForm((current) => current ? { ...current, body: value } : current)}
                 />

@@ -2918,3 +2918,59 @@ export async function findAutoRenewPackPlanForCreditBalance(
   // arbitrary findFirst here could charge the wrong provider account or price.
   return candidates.length === 1 ? candidates[0] : null
 }
+
+/**
+ * Every balance that could pay for one booking right now, in the order the automatic rule spends
+ * them (soonest ending first, balances with no end date last). Uses exactly the spending rules, so
+ * the booking page never offers a balance that decrementClientCredits would refuse.
+ */
+export async function listSpendableClientCreditGrants(
+  tx: CreditTx,
+  input: {
+    studio: StudioCreditMode
+    studioId: string
+    clientId: string
+    locationId?: string | null
+  }
+) {
+  const locationScoped = usesLocationScopedCredits(input.studio)
+  if (locationScoped && !input.locationId) return []
+  const now = new Date()
+  const grants = await tx.clientCreditGrant.findMany({
+    where: activeGrantWhere({
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: input.locationId,
+      locationScoped,
+      now,
+    }),
+    orderBy: [{ expiresAt: "asc" }, { grantedAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      kind: true,
+      title: true,
+      remainingCredits: true,
+      expiresAt: true,
+      locationId: true,
+      clientBookingPlanId: true,
+    },
+  })
+  if (grants.length === 0) return []
+  const evidenceByGrantId = await getCreditGrantEligibilitySnapshotMap(
+    tx,
+    grants.map((grant) => grant.id)
+  )
+  return grants.filter((grant) =>
+    creditGrantIsCurrentlySpendable(
+      evidenceByGrantId.get(grant.id),
+      {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        locationId: input.locationId,
+        locationScoped,
+        now,
+      },
+      evidenceByGrantId
+    )
+  )
+}

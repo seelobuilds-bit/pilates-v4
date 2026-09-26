@@ -29,7 +29,7 @@ export async function POST(request: Request) {
         studio: {
           include: {
             emailConfig: true,
-            smsConfig: true,
+            smsConfig: { select: { fromNumber: true } },
           },
         },
         user: {

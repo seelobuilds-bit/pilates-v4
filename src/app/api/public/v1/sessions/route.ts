@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { BookingStatus } from "@prisma/client"
 import { db } from "@/lib/db"
+import { NOT_CANCELLED_BY_STUDIO } from "@/lib/class-capacity"
 import { resolveClassBookingFlow } from "@/lib/booking-flow-config"
 import {
   presentClassTypeName,
@@ -49,6 +50,7 @@ export async function GET(request: NextRequest) {
         ...(classTypeId ? { classTypeId } : {}),
         ...(teacherId ? { teacherId } : {}),
         ...(locationId ? { locationId } : {}),
+        ...NOT_CANCELLED_BY_STUDIO,
       },
       take: limit,
       orderBy: { startTime: "asc" },

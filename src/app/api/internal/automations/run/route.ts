@@ -18,6 +18,17 @@ import {
   inspectProviderSetupAuthorityRecoveryBacklog,
   processDueProviderSetupAuthorityRecovery,
 } from "@/lib/payments/provider-setup-authority-recovery-worker"
+import { processAutomaticPaymentReceipts } from "@/lib/payment-receipts/automatic-receipts"
+
+// Receipt emails for studios with "Email a receipt after every payment" on.
+// Local only (it reads payments and sends email), so it runs whatever the
+// payment-provider rollout state, and a failure never stops the other work.
+function runAutomaticPaymentReceipts(ranAt: Date) {
+  return processAutomaticPaymentReceipts({ now: ranAt }).catch((error) => {
+    console.error("Automatic payment receipts failed:", error)
+    return null
+  })
+}
 
 export async function POST(request: NextRequest) {
   const auth = hasAutomationWorkerAccess(request)
@@ -63,9 +74,11 @@ export async function POST(request: NextRequest) {
         )
       }
       const result = await processDueAutomationJobs(limit)
+      const paymentReceipts = await runAutomaticPaymentReceipts(ranAt)
       return NextResponse.json({
         ok: true,
         ranAt: ranAt.toISOString(),
+        paymentReceipts,
         providerPaymentInfrastructure: {
           enabled: false,
           reason: "PAYMENT_PROVIDER_INFRASTRUCTURE_DISABLED",
@@ -235,6 +248,7 @@ export async function POST(request: NextRequest) {
     const renewalSetupRepair = recurringBillingRun.acquired
       ? recurringBillingRun.value.renewalSetupRepair
       : null
+    const paymentReceipts = await runAutomaticPaymentReceipts(ranAt)
     const providerCallsStarted =
       (membershipRebilling?.providerCallsStarted || 0) +
       (providerNeutralMembershipRebilling?.providerCallsStarted || 0) +
@@ -267,6 +281,7 @@ export async function POST(request: NextRequest) {
       providerSetupAuthorityRecoveryBacklog,
       renewalSetupRepair,
       lapsedMembershipClosure,
+      paymentReceipts,
       ...result,
     })
   } catch (error) {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { releaseFreeClassPromotionForCancelledBooking } from "@/lib/promotions"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
@@ -743,6 +744,7 @@ export async function DELETE(
           expiredCreditReplaced: false,
           directPaymentCreditGranted: false,
           creditNotRestoredReason: null,
+          releasedFreeClassCode: null,
         }
       }
       if (
@@ -814,6 +816,14 @@ export async function DELETE(
         }
       })
 
+      // A class made free by a voucher code gives the code back when cancelled in time (if the code allows it).
+      const freeClassCode = await releaseFreeClassPromotionForCancelledBooking(tx, {
+        studioId: studio.id,
+        bookingId: nextBooking.id,
+        kind: "CLIENT",
+        cancelledInTime: currentOutcome.cancellationType === "FREE",
+      })
+
       let creditRestored = false
       let expiredCreditReplaced = false
       let directPaymentCreditGranted = false
@@ -880,6 +890,7 @@ export async function DELETE(
         expiredCreditReplaced,
         directPaymentCreditGranted,
         creditNotRestoredReason,
+        releasedFreeClassCode: freeClassCode.releasedCodes[0] || null,
       }
     }, { maxWait: 10_000, timeout: 30_000 })
     if (cancellationResult.kind === "PAYMENT_NOT_SETTLED") {
@@ -916,6 +927,9 @@ export async function DELETE(
       refundStatus = "CREDIT_FORFEITED"
       message =
         "Booking cancelled successfully. No credit was restored because the original credit entitlement could not be safely verified."
+    }
+    if (cancellationResult.releasedFreeClassCode) {
+      message = `${message} You can use the code ${cancellationResult.releasedFreeClassCode} again.`
     }
 
     // Send cancellation confirmation email (don't await)
