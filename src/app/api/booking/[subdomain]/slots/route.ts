@@ -20,7 +20,7 @@ import {
   isDateWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
-import { isHiddenFromNormalBooking } from "@/lib/class-event-settings"
+import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
 
@@ -63,6 +63,15 @@ export async function GET(
         headers: { "Cache-Control": "no-store, max-age=0" },
       })
     }
+
+    // Events not also shown on the booking page stay off the timetable (their own link still opens them).
+    const hiddenEventClassTypeIds = classSessionId ? [] : await loadHiddenEventClassTypeIds(studio.id)
+    if (classTypeId && hiddenEventClassTypeIds.includes(classTypeId)) {
+      return NextResponse.json([], {
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      })
+    }
+    const listHiddenClassTypeIds = Array.from(new Set([...hiddenClassTypeIds, ...hiddenEventClassTypeIds]))
 
     if (date && !isDateOnly(date)) {
       return NextResponse.json({ error: "Invalid date. Use YYYY-MM-DD." }, { status: 400 })
@@ -162,8 +171,8 @@ export async function GET(
             ...(locationId ? { locationId } : {}),
             ...(classTypeId ? { classTypeId } : {}),
             ...(teacherId ? { teacherId } : {}),
-            ...(hiddenClassTypeIds.size > 0 && !classTypeId
-              ? { classTypeId: { notIn: Array.from(hiddenClassTypeIds) } }
+            ...(listHiddenClassTypeIds.length > 0 && !classTypeId
+              ? { classTypeId: { notIn: listHiddenClassTypeIds } }
               : {}),
           },
           include: {
@@ -249,13 +258,8 @@ export async function GET(
       }
     }
 
-    // Events not also shown on the booking page stay off the timetable; their own link still opens them.
-    const listedSessions = classSessionId
-      ? sessions
-      : sessions.filter((session) => !isHiddenFromNormalBooking(session.classType.bookingFlowConfig))
-
     return NextResponse.json(
-      listedSessions.map((session) => {
+      sessions.map((session) => {
         const spotsLeft = Math.max(0, session.capacity - session._count.bookings)
         const isFull = spotsLeft <= 0
         return {

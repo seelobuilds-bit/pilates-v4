@@ -25,7 +25,8 @@ import {
   type BookingFlowMode,
 } from "@/lib/booking-flow-config"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
-import { classEventSettingsFromConfig, isHiddenFromNormalBooking } from "@/lib/class-event-settings"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
+import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
@@ -210,6 +211,7 @@ function resolveClientBookingAction(params: {
   futureMembershipCreditAvailable: boolean
   futureMembershipPlanId: string | null
   providerCheckoutConfigured: boolean
+  isEvent?: boolean
   bookingStatus?: BookingStatus | null
 }) {
   const classStartsInFuture = params.startTime > new Date()
@@ -238,7 +240,9 @@ function resolveClientBookingAction(params: {
       canBook && isPaidClass
         ? "Book with 1 credit"
         : canCheckoutOnWeb
-          ? "Book class"
+          ? params.isEvent
+            ? "Book event"
+            : "Book class"
           : canBook
             ? "Book free"
             : null,
@@ -248,7 +252,9 @@ function resolveClientBookingAction(params: {
           ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
           : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
-          ? `${params.clientCredits} credits at this location. Pay for this class or choose a membership or class pack.`
+          ? params.isEvent
+            ? "Events are booked at their own price on the booking page."
+            : `${params.clientCredits} credits at this location. Pay for this class or choose a membership or class pack.`
           : canBook && isFreeClass
             ? "Free class — no credits or card payment needed."
             : null,
@@ -548,6 +554,9 @@ export async function GET(request: NextRequest) {
     }
 
     if (mode === "all") {
+      // Events show in the app only when also shown on the booking page (left out in the query, so
+      // the row limit is spent on classes the customer can see).
+      const hiddenEventClassTypeIds = await loadHiddenEventClassTypeIds(studio.id)
       const [
         sessions,
         bookings,
@@ -565,6 +574,7 @@ export async function GET(request: NextRequest) {
               lte: to,
             },
             ...NOT_CANCELLED_BY_STUDIO,
+            ...(hiddenEventClassTypeIds.length > 0 ? { classTypeId: { notIn: hiddenEventClassTypeIds } } : {}),
           },
           include: {
             classType: {
@@ -690,9 +700,7 @@ export async function GET(request: NextRequest) {
       // website does: hidden classes/teachers and the advance booking window.
       const items = sessions.filter((session) =>
         !bookingSettings.hiddenClassTypeIds.includes(session.classType.id) &&
-        // Events show in the app only when also shown on the booking page; they're not limited
-        // to the booking window.
-        !isHiddenFromNormalBooking(session.classType.bookingFlowConfig) &&
+        // Events (hidden ones are left out by the query) are not limited to the booking window.
         !bookingSettings.hiddenTeacherIds.includes(session.teacherId) &&
         (classEventSettingsFromConfig(session.classType.bookingFlowConfig).isEvent || isInstantWithinAdvanceBookingWindow({
           instant: session.startTime,
@@ -773,6 +781,7 @@ export async function GET(request: NextRequest) {
               session.location.id
             ),
             bookingStatus: booking?.status,
+            isEvent: event.isEvent,
           }),
         }
       })

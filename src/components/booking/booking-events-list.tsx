@@ -10,7 +10,7 @@ export type PublicEvent = {
   id: string
   startTime: string
   endTime: string
-  timezone: string | null
+  timezone: string
   classType: { id: string; name: string; description: string | null; duration: number }
   location: { id: string; name: string; address: string | null; city: string | null }
   price: number
@@ -19,6 +19,12 @@ export type PublicEvent = {
   spotsLeft: number
   isFull: boolean
   canJoinWaitlist: boolean
+}
+
+// The event's own time zone (the API resolves it like the rest of the app). Never UTC: a missing
+// zone falls back to the viewer's own clock.
+function eventTimeZone(event: PublicEvent) {
+  return event.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
 }
 
 function placesLabel(event: PublicEvent) {
@@ -95,7 +101,8 @@ export function BookingEventsList({
       ) : null}
       <div className="space-y-3">
         {events.map((event) => {
-          const timeZone = event.timezone || "UTC"
+          const timeZone = eventTimeZone(event)
+          const whenLabel = formatDateInTimeZone(event.startTime, timeZone, { weekday: "long", day: "numeric", month: "long" })
           return (
             <div key={event.id} className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-1">
@@ -118,6 +125,7 @@ export function BookingEventsList({
               <button
                 type="button"
                 onClick={() => onBook(event)}
+                aria-label={event.isFull ? `Join the waitlist for ${event.classType.name}, ${whenLabel}` : `Book ${event.classType.name}, ${whenLabel}`}
                 className="shrink-0 rounded-xl px-5 py-2.5 text-sm font-semibold"
                 style={buttonStyle}
               >

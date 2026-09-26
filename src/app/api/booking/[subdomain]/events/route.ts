@@ -1,16 +1,15 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { NOT_CANCELLED_BY_STUDIO, PLACE_HOLDING_BOOKING_STATUSES, placesLeft } from "@/lib/class-capacity"
-import {
-  calculateBookingFlowPrice,
-  resolveBookingFlowOffer,
-  resolveClassBookingFlowForLocation,
-} from "@/lib/booking-flow-config"
-import { presentTeacher, resolveBookingFlowPresentationConfig } from "@/lib/booking-flow-presentation"
-import { inferLocationCurrency } from "@/lib/location-currency"
+import { NOT_CANCELLED_BY_STUDIO, PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
+import { resolveBookingFlowPresentationConfig } from "@/lib/booking-flow-presentation"
+import { buildPublicEvent } from "@/lib/public-events"
 import { classEventSettingsFromConfig, EVENTS_LOOKAHEAD_DAYS } from "@/lib/class-event-settings"
 
 export const dynamic = "force-dynamic"
+
+// About 12 months of events. A studio with more than this many upcoming event dates sees the
+// soonest ones and "truncated: true".
+const EVENTS_LIST_LIMIT = 500
 
 // Upcoming events (class types ticked "This is an event") for the studio's events booking box
 // and the "Upcoming events" section of the booking page. Public: no customer details.
@@ -25,11 +24,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       select: {
         id: true,
         timezone: true,
+        country: true,
         stripeCurrency: true,
         appConfig: { select: { bookingFlowConfig: true } },
+        // Same order as checkout, so the list shows the currency checkout charges in.
         stripeAccounts: {
-          where: { disabledAt: null, status: { not: "DISABLED" } },
-          select: { currency: true, locationId: true },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: { currency: true, locationId: true, disabledAt: true, status: true },
         },
       },
     })
@@ -77,57 +78,32 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         },
       },
       orderBy: { startTime: "asc" },
-      take: 100,
+      take: EVENTS_LIST_LIMIT + 1,
     })
+    const truncated = sessions.length > EVENTS_LIST_LIMIT
+    if (truncated) sessions.length = EVENTS_LIST_LIMIT
 
-    const defaultCurrency = (studio.stripeCurrency || "usd").toLowerCase()
-    const accountCurrencyByLocation = new Map(
-      studio.stripeAccounts
-        .filter((account) => account.locationId && account.currency)
-        .map((account) => [account.locationId as string, account.currency.toLowerCase()])
-    )
     const typeById = new Map(eventTypes.map((classType) => [classType.id, classType]))
-
-    const events = sessions.map((session) => {
-      const classType = typeById.get(session.classTypeId)!
-      const flow = resolveClassBookingFlowForLocation({
-        studioConfig: studio.appConfig?.bookingFlowConfig,
-        classOverride: classType.bookingFlowConfig,
-        locationId: session.location.id,
-        locationName: session.location.name,
+    const events = sessions.map((session) =>
+      buildPublicEvent({
+        studio: {
+          timezone: studio.timezone,
+          country: studio.country,
+          stripeCurrency: studio.stripeCurrency,
+          bookingFlowConfig: studio.appConfig?.bookingFlowConfig,
+          stripeAccounts: studio.stripeAccounts,
+        },
+        classType: typeById.get(session.classTypeId)!,
+        session: {
+          ...session,
+          placesTaken: session._count.bookings,
+          waitlistCount: session._count.waitlists,
+        },
+        presentation,
       })
-      const offer = resolveBookingFlowOffer(flow, "single", flow.defaultSelection.mode === "single" ? flow.defaultSelection.offerId : null)
-      const price = calculateBookingFlowPrice({ basePrice: classType.price, bookingType: "single", flow, offerId: offer?.id })
-      const spotsLeft = placesLeft(session.capacity, session._count.bookings)
-      return {
-        id: session.id,
-        startTime: session.startTime,
-        endTime: session.endTime,
-        timezone: session.timezone || session.location.timezone || studio.timezone || null,
-        classType: {
-          id: classType.id,
-          name: classType.name,
-          description: classType.description,
-          duration: classType.duration,
-        },
-        location: {
-          id: session.location.id,
-          name: session.location.name,
-          address: session.location.address,
-          city: session.location.city,
-        },
-        teacher: presentTeacher(session.teacher, presentation).user,
-        price,
-        currency: accountCurrencyByLocation.get(session.location.id) || inferLocationCurrency(session.location, defaultCurrency),
-        capacity: session.capacity,
-        spotsLeft,
-        isFull: spotsLeft <= 0,
-        canJoinWaitlist: spotsLeft <= 0,
-        waitlistCount: session._count.waitlists,
-      }
-    })
+    )
 
-    return NextResponse.json({ events }, { headers: { "Cache-Control": "no-store, max-age=0" } })
+    return NextResponse.json({ events, truncated }, { headers: { "Cache-Control": "no-store, max-age=0" } })
   } catch (error) {
     console.error("Failed to load events:", error)
     return NextResponse.json({ error: "Events could not be loaded" }, { status: 500 })

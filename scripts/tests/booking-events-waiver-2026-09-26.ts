@@ -24,6 +24,8 @@ const events = require("../../src/lib/class-event-settings") as typeof import(".
 const flow = require("../../src/lib/booking-flow-config") as typeof import("../../src/lib/booking-flow-config")
 const embed = require("../../src/lib/events-embed-code") as typeof import("../../src/lib/events-embed-code")
 const waiver = require("../../src/lib/studio-waiver") as typeof import("../../src/lib/studio-waiver")
+const reformed = require("../../src/lib/reformed-booking-flow-config") as typeof import("../../src/lib/reformed-booking-flow-config")
+const publicEvents = require("../../src/lib/public-events") as typeof import("../../src/lib/public-events")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 // ---------------------------------------------------------------------------------------------
@@ -50,6 +52,116 @@ assert.deepEqual(
   "an event with no price override uses the studio's own booking flow (drop-in = class price)"
 )
 assert.equal(flow.parseClassBookingFlowOverride({ event: { isEvent: false } })?.event ?? null, null)
+
+// ---------------------------------------------------------------------------------------------
+// 1b. An event sells at its OWN price (review blocker, 26 Sep): the class type's price, or the class
+// type's own drop-in offer and per-location prices. Never the studio's drop-in or location prices.
+const reformedConfig = reformed.buildReformedBookingFlowConfig()
+const singlePriceAt = (classOverride: unknown, locationName: string, offerId: string | null = null) =>
+  flow.calculateBookingFlowPrice({
+    basePrice: 250,
+    bookingType: "single",
+    flow: flow.resolveClassBookingFlowForLocation({ studioConfig: reformedConfig, classOverride, locationName }),
+    offerId,
+  })
+// The same €250 class type, not an event, takes Reformed's location drop-in (the bug the review found).
+assert.equal(singlePriceAt(null, "Donegal Town"), 21)
+assert.equal(singlePriceAt(null, "Enniskillen"), 17)
+const retreat = { event: { isEvent: true } }
+for (const locationName of ["Donegal Town", "Enniskillen"]) {
+  assert.equal(singlePriceAt(retreat, locationName), 250, `a 250 event is 250 at ${locationName}`)
+  assert.equal(singlePriceAt(retreat, locationName, "single-drop-in"), 250, "the studio's drop-in offer id can't pull in its price")
+  assert.equal(flow.resolveEventSinglePrice({ basePrice: 250, studioConfig: reformedConfig, classOverride: retreat, locationName }), 250)
+  const eventFlow = flow.resolveClassBookingFlowForLocation({ studioConfig: reformedConfig, classOverride: retreat, locationName })
+  assert.deepEqual(eventFlow.enabledModes, ["single"], "drop-in only")
+  assert.equal(eventFlow.singleOffers.length, 1, "one price per event")
+  assert.deepEqual([eventFlow.packOffers.length, eventFlow.subscriptionOffers.length, eventFlow.introOffers.length], [0, 0, 0])
+  assert.equal(eventFlow.maxAdvanceBookingDays, reformedConfig.normal.maxAdvanceBookingDays, "studio settings other than prices stay")
+}
+// The class type's own per-location price is honoured; other locations use its own price.
+const retreatWithLocationPrice = {
+  event: { isEvent: true },
+  locationOverrides: [
+    {
+      locationName: "Enniskillen",
+      singleOffers: [{ id: "retreat-enniskillen", label: "Retreat", description: "", pricingMode: "fixedPrice", fixedPrice: 200, discountPercent: null }],
+    },
+  ],
+}
+assert.equal(singlePriceAt(retreatWithLocationPrice, "Enniskillen"), 200)
+assert.equal(singlePriceAt(retreatWithLocationPrice, "Donegal Town"), 250)
+// The class type's own drop-in offer (for example a fixed price) is used everywhere.
+const retreatFixed = { event: { isEvent: true }, singleOffers: [{ id: "retreat", label: "Retreat", description: "", pricingMode: "fixedPrice", fixedPrice: 300, discountPercent: null }] }
+assert.equal(singlePriceAt(retreatFixed, "Donegal Town"), 300)
+assert.equal(singlePriceAt(retreatFixed, "Enniskillen", "single-drop-in"), 300)
+
+// A studio with the drop-in option switched off can still sell events (review item 2).
+const noDropIns = {
+  ...reformedConfig,
+  normal: {
+    ...reformedConfig.normal,
+    enabledModes: ["recurring", "pack"],
+    defaultMode: "pack",
+    defaultSelection: { mode: "pack", offerId: "pack-5" },
+    singleOffers: [],
+    locationOverrides: [],
+  },
+}
+const noDropInNormalFlow = flow.resolveClassBookingFlowForLocation({ studioConfig: noDropIns, classOverride: null, locationName: "Donegal Town" })
+assert.equal(flow.isBookingTypeAllowed(noDropInNormalFlow, "single"), false, "(normal classes: no drop-in, as the studio set)")
+const noDropInEventFlow = flow.resolveClassBookingFlowForLocation({ studioConfig: noDropIns, classOverride: retreat, locationName: "Donegal Town" })
+assert.equal(flow.isBookingTypeAllowed(noDropInEventFlow, "single"), true, "events are always bookable at their own price")
+assert.equal(flow.calculateBookingFlowPrice({ basePrice: 70, bookingType: "single", flow: noDropInEventFlow }), 70)
+
+// ---------------------------------------------------------------------------------------------
+// 1c. The events list output (the events box and Upcoming events).
+const listed = publicEvents.buildPublicEvent({
+  studio: {
+    timezone: null,
+    country: "IE",
+    stripeCurrency: "eur",
+    bookingFlowConfig: reformedConfig,
+    stripeAccounts: [
+      { locationId: "enniskillen", currency: "gbp", disabledAt: null, status: "ACTIVE" },
+      { locationId: "enniskillen", currency: "eur", disabledAt: null, status: "ACTIVE" },
+    ],
+  },
+  classType: { id: "ct_retreat", name: "Winter Retreat", description: null, duration: 120, price: 250, bookingFlowConfig: retreat },
+  session: {
+    id: "class_1",
+    startTime: new Date("2026-12-06T19:00:00Z"),
+    endTime: new Date("2026-12-06T21:00:00Z"),
+    timezone: null,
+    capacity: 12,
+    placesTaken: 9,
+    waitlistCount: 0,
+    location: { id: "enniskillen", name: "Enniskillen", address: null, city: "Enniskillen", timezone: null },
+    teacher: { id: "t1", user: { firstName: "Aoife", lastName: "Byrne" } },
+  },
+  presentation: { hideTeacherNames: false, hiddenTeacherIds: [] },
+})
+assert.equal(listed.price, 250, "the list shows the event's own price, not the location's £17 drop-in")
+assert.equal(listed.currency, "gbp", "the first active payment account for the location, as checkout picks it")
+assert.equal(listed.timezone, "Europe/Dublin", "an empty studio time zone falls back to the country, never UTC")
+assert.equal(listed.spotsLeft, 3)
+assert.equal(listed.isFull, false)
+const full = publicEvents.buildPublicEvent({
+  studio: { timezone: "Europe/Dublin", country: "IE", stripeCurrency: "eur", bookingFlowConfig: reformedConfig, stripeAccounts: [] },
+  classType: { id: "ct_retreat", name: "Winter Retreat", description: null, duration: 120, price: 250, bookingFlowConfig: retreatWithLocationPrice },
+  session: {
+    id: "class_2",
+    startTime: new Date("2026-07-06T18:00:00Z"),
+    endTime: new Date("2026-07-06T20:00:00Z"),
+    timezone: null,
+    capacity: 10,
+    placesTaken: 11,
+    waitlistCount: 2,
+    location: { id: "donegal", name: "Enniskillen", address: null, city: "Enniskillen", timezone: "Europe/London" },
+    teacher: { id: "t1", user: { firstName: "Aoife", lastName: "Byrne" } },
+  },
+  presentation: { hideTeacherNames: false, hiddenTeacherIds: [] },
+})
+assert.deepEqual([full.price, full.currency, full.timezone, full.spotsLeft, full.isFull, full.canJoinWaitlist], [200, "gbp", "Europe/London", 0, true, true])
 
 // ---------------------------------------------------------------------------------------------
 // 2. What an event can be booked with.
@@ -161,11 +273,18 @@ for (const route of ["src/app/api/mobile/schedule/book/route.ts", "src/app/api/m
   assert.match(read(route), /classEventSettingsFromConfig\([\s\S]{0,80}\)\.isEvent\) \{[\s\S]{0,400}requiresWebCheckout: true/, `${route} sends events to the web event checkout`)
 }
 const mobileSchedule = read("src/app/api/mobile/schedule/route.ts")
-assert.match(mobileSchedule, /!isHiddenFromNormalBooking\(session\.classType\.bookingFlowConfig\)/, "the app schedule follows the booking page tick")
+// Hidden events are left out inside the queries, so a busy day's row limit is spent on real classes.
+assert.match(mobileSchedule, /const hiddenEventClassTypeIds = await loadHiddenEventClassTypeIds\(studio\.id\)/)
+assert.match(mobileSchedule, /\.\.\.\(hiddenEventClassTypeIds\.length > 0 \? \{ classTypeId: \{ notIn: hiddenEventClassTypeIds \} \} : \{\}\),\n\s+\},\n\s+include:/, "the app schedule follows the booking page tick in its query")
+assert.match(mobileSchedule, /params\.isEvent\n\s+\? "Events are booked at their own price on the booking page\."/, "event wording in the app")
 assert.match(mobileSchedule, /const creditsBlocked = event\.isEvent && !event\.creditsCanPay/)
 assert.match(mobileSchedule, /providerCheckoutConfigured: !event\.isEvent &&/)
 assert.match(read("src/app/api/mobile/schedule/[sessionId]/route.ts"), /clientCredits: creditsBlocked \? 0 : clientCredits/)
-assert.match(read("src/app/api/booking/[subdomain]/slots/route.ts"), /sessions\.filter\(\(session\) => !isHiddenFromNormalBooking\(session\.classType\.bookingFlowConfig\)\)/)
+const slotsRoute = read("src/app/api/booking/[subdomain]/slots/route.ts")
+assert.match(slotsRoute, /const hiddenEventClassTypeIds = classSessionId \? \[\] : await loadHiddenEventClassTypeIds\(studio\.id\)/, "a copied link still opens a hidden event")
+assert.match(slotsRoute, /listHiddenClassTypeIds\.length > 0 && !classTypeId\n\s+\? \{ classTypeId: \{ notIn: listHiddenClassTypeIds \} \}/)
+assert.doesNotMatch(slotsRoute, /isHiddenFromNormalBooking/, "no filtering after the row limit")
+assert.match(read("src/lib/class-event-visibility.ts"), /isHiddenFromNormalBooking\(classType\.bookingFlowConfig\)/)
 assert.match(read("src/app/api/booking/[subdomain]/data/route.ts"), /!isHiddenFromNormalBooking\(classType\.bookingFlowConfig\)/)
 assert.match(read("src/lib/standard-credit-price.ts"), /!classEventSettingsFromConfig\(classType\.bookingFlowConfig\)\.isEvent/, "events never set the price of a class credit")
 
@@ -208,5 +327,40 @@ for (const page of ["src/app/(dashboard)/studio/schedule/[classId]/page.tsx", "s
 }
 assert.match(read("src/app/(dashboard)/studio/booking-flow/page.tsx"), /Events box \(all events, for your website's events page\)/)
 assert.match(read("src/app/(dashboard)/studio/settings/page.tsx"), /Events Box Embed Code/)
+
+// ---------------------------------------------------------------------------------------------
+// Review fixes (coordinator, 26 Sep).
+// Waiver record says the name wasn't typed, inside the hashed evidence (version 2).
+const waiverSource = read("src/lib/studio-waiver.ts")
+assert.equal(waiver.WAIVER_SIGNATURE_METHOD, "ACCOUNT_NAME_TICK")
+assert.match(waiverSource, /version: 2,\n\s+source: input\.source,/)
+assert.match(waiverSource, /signatureName: input\.signatureName,\n\s+signatureMethod: WAIVER_SIGNATURE_METHOD,/)
+assert.match(read("src/lib/form-evidence.ts"), /Signature method: ticked to agree; name taken from the customer's account \(not typed\)/)
+// Accessibility: the whole sentence names the tick box; the inline wording takes focus.
+assert.match(panel, /aria-labelledby=\{sentenceId\}/)
+assert.match(panel, /<span id=\{sentenceId\}>/)
+assert.match(panel, /aria-expanded=\{embedded \? open : undefined\}/)
+assert.match(panel, /role="region"/)
+assert.match(panel, /if \(open\) inlinePanelRef\.current\?\.focus\(\)/)
+// Staff can't pay for an event with a credit unless the event allows it.
+const staffBooking = read("src/lib/staff-class-booking.ts")
+assert.match(staffBooking, /if \(mode === "existing_credit" && eventSettings\.isEvent && !eventSettings\.creditsCanPay\) \{\n\s+return \{ kind: "EVENT_NO_CREDITS" \}/)
+assert.match(staffBooking, /EVENT_NO_CREDITS: 400,/)
+// Back from a linked class doesn't reopen it; the events box returns to its list after booking.
+for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(booking)/[subdomain]/embed/page.tsx"]) {
+  const source = read(page)
+  assert.match(source, /if \(dismissedUrlClassSessionIdRef\.current === classSessionIdFromUrl\) return/, `${page} doesn't reopen a class the customer left`)
+  assert.match(source, /if \(step === "checkout" && \(bookingView === "schedule" \|\| eventCheckout\)\) \{\n\s+forgetLinkedClassSession\(\)/)
+}
+assert.match(read("src/app/(booking)/[subdomain]/embed/page.tsx"), /if \(cameFromEventsBox\) return backToEventsBox\(\)/)
+// The events box fits its content (no 720px floor) and each Book button names its event and date.
+assert.doesNotMatch(oneEventCode, /min-height/)
+assert.match(oneEventCode, /if \(height > 0\) setFrameHeight\(Math\.max\(160, Math\.ceil\(height\)\)\)/)
+assert.match(read("src/components/booking/booking-events-list.tsx"), /aria-label=\{event\.isFull \? `Join the waitlist for \$\{event\.classType\.name\}, \$\{whenLabel\}` : `Book \$\{event\.classType\.name\}, \$\{whenLabel\}`\}/)
+assert.doesNotMatch(read("src/components/booking/booking-events-list.tsx"), /"UTC"/, "the list never falls back to UTC")
+// Demo: the class page knows it's an event, so "Copy website code" shows there too.
+assert.match(read("src/app/api/demo/schedule/[classId]/route.ts"), /isEvent: classEventSettingsFromConfig\(classSession\.classType\.bookingFlowConfig\)\.isEvent/)
+// Checkout and the events list use the same currency rule.
+assert.match(paymentRoute, /locationPaymentAccountCurrency\(studio\.stripeAccounts, classSession\.location\.id\)/)
 
 console.log("PASS: booking review round (event ticks, event-only checkout, events box, visibility, one-tick waiver)")

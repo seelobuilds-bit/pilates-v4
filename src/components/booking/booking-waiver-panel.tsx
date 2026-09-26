@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   Dialog,
   DialogContent,
@@ -57,6 +57,20 @@ export function BookingWaiverPanel({
   // Inside a studio's website the booking box is as tall as its content, so a pop-up would open
   // off screen; there the wording opens right under the tick box instead.
   const [embedded] = useState(() => typeof window !== "undefined" && window.parent !== window)
+  const linkRef = useRef<HTMLButtonElement>(null)
+  const inlinePanelRef = useRef<HTMLDivElement>(null)
+  const wasOpenRef = useRef(false)
+  const sentenceId = `${idPrefix}-waiver-sentence`
+  const inlinePanelId = `${idPrefix}-waiver-wording`
+  const inlineTitleId = `${idPrefix}-waiver-wording-title`
+
+  // The inline wording takes focus when it opens and hands it back to the link when it closes.
+  useEffect(() => {
+    if (!embedded) return
+    if (open) inlinePanelRef.current?.focus()
+    else if (wasOpenRef.current) linkRef.current?.focus()
+    wasOpenRef.current = open
+  }, [embedded, open])
   const wording = (
     <div className="whitespace-pre-wrap text-sm leading-relaxed text-gray-700">
       {waiver.content || "Please ask the studio for the full wording before you agree."}
@@ -71,22 +85,34 @@ export function BookingWaiverPanel({
           className="mt-0.5 h-4 w-4 shrink-0"
           checked={agreement.accepted}
           onChange={(event) => onChange({ ...agreement, accepted: event.target.checked })}
+          aria-labelledby={sentenceId}
         />
-        <span>
+        <span id={sentenceId}>
           <label htmlFor={`${idPrefix}-waiver-accept`}>I agree to the </label>
           <button
+            ref={linkRef}
             type="button"
             className="font-semibold underline underline-offset-2"
             style={accentTextStyle}
-            onClick={() => setOpen(true)}
+            onClick={() => setOpen(embedded ? !open : true)}
+            aria-expanded={embedded ? open : undefined}
+            aria-controls={embedded ? inlinePanelId : undefined}
+            aria-haspopup={embedded ? undefined : "dialog"}
           >
             Terms &amp; Conditions and Waiver
           </button>
         </span>
       </div>
       {embedded && open ? (
-        <div role="dialog" aria-label={waiver.title} className="space-y-3 rounded-lg border border-gray-200 bg-white p-4">
-          <p className="font-semibold text-gray-900">{waiver.title}</p>
+        <div
+          ref={inlinePanelRef}
+          id={inlinePanelId}
+          role="region"
+          aria-labelledby={inlineTitleId}
+          tabIndex={-1}
+          className="space-y-3 rounded-lg border border-gray-200 bg-white p-4 outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+        >
+          <p id={inlineTitleId} className="font-semibold text-gray-900">{waiver.title}</p>
           {waiver.description ? <p className="text-sm text-gray-500">{waiver.description}</p> : null}
           {wording}
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>

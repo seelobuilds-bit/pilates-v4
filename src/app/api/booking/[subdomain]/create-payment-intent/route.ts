@@ -14,7 +14,7 @@ import {
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { lockClassSession } from "@/lib/db-locks"
-import { inferLocationCurrency } from "@/lib/location-currency"
+import { inferLocationCurrency, locationPaymentAccountCurrency } from "@/lib/location-currency"
 import {
   expireWaitlistHolds,
   getClassAvailabilityWithWaitlist,
@@ -414,12 +414,7 @@ export async function POST(
     }
 
     const providerEnvironment = paymentProviderRuntimeEnvironment()
-    const locationAccountCurrency = studio.stripeAccounts.find(
-      (account) =>
-        account.locationId === classSession.location.id &&
-        account.disabledAt === null &&
-        account.status !== "DISABLED"
-    )?.currency
+    const locationAccountCurrency = locationPaymentAccountCurrency(studio.stripeAccounts, classSession.location.id)
     const requestedCurrency = normalizeCurrencyCode(
       locationAccountCurrency ||
         inferLocationCurrency(classSession.location, studio.stripeCurrency || "usd")

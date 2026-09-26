@@ -55,6 +55,7 @@ function resolveClientBookingAction(params: {
   futureMembershipCreditAvailable: boolean
   futureMembershipPlanId: string | null
   providerCheckoutConfigured: boolean
+  isEvent?: boolean
   hasActiveBooking: boolean
 }) {
   const isFreeClass = params.classPrice <= 0
@@ -81,7 +82,9 @@ function resolveClientBookingAction(params: {
       canBook && isPaidClass
         ? "Book with 1 credit"
         : canCheckoutOnWeb
-          ? "Book class"
+          ? params.isEvent
+            ? "Book event"
+            : "Book class"
           : canBook
             ? "Book free"
             : null,
@@ -91,7 +94,9 @@ function resolveClientBookingAction(params: {
           ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
           : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
-          ? `${params.clientCredits} credits at this location. Pay for this class or choose a membership or class pack.`
+          ? params.isEvent
+            ? "Events are booked at their own price on the booking page."
+            : `${params.clientCredits} credits at this location. Pay for this class or choose a membership or class pack.`
           : canBook && isFreeClass
             ? "Free class — no credits or card payment needed."
             : null,
@@ -338,6 +343,7 @@ export async function GET(
         futureMembershipCreditAvailable: !creditsBlocked && Boolean(futureMembershipCredit),
         futureMembershipPlanId: creditsBlocked ? null : futureMembershipCredit?.planId || null,
         providerCheckoutConfigured: !event.isEvent && providerCheckoutConfigured,
+        isEvent: event.isEvent,
         hasActiveBooking,
       })
 

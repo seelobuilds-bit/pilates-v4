@@ -907,6 +907,8 @@ export default function BookingPage() {
   const [selectedDate, setSelectedDate] = useState<string>("")
   const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([])
   const slotsRequestIdRef = useRef(0)
+  // A class opened from a link (or Upcoming events) that the customer went Back from: not reopened.
+  const dismissedUrlClassSessionIdRef = useRef<string | null>(null)
   const scheduleSlotsRequestIdRef = useRef(0)
   const authRequestVersionRef = useRef(0)
   const creditPurchaseAttemptIdRef = useRef<string | null>(null)
@@ -1158,6 +1160,7 @@ export default function BookingPage() {
   }, [bookingType, eventCheckout])
 
   function openEventCheckout(eventId: string) {
+    dismissedUrlClassSessionIdRef.current = null
     const url = new URL(window.location.href)
     url.searchParams.set("classSessionId", eventId)
     router.push(`${url.pathname}?${url.searchParams.toString()}`)
@@ -1531,6 +1534,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (!classSessionIdFromUrl || !studioData || selectedSlot?.id === classSessionIdFromUrl) return
+    if (dismissedUrlClassSessionIdRef.current === classSessionIdFromUrl) return
     const classSessionId = classSessionIdFromUrl
 
     let cancelled = false
@@ -1921,6 +1925,17 @@ export default function BookingPage() {
     setStep("checkout")
   }
 
+  // Going Back from a class opened by ?classSessionId= must not reopen it, so the link is dropped.
+  function forgetLinkedClassSession() {
+    if (!classSessionIdFromUrl) return
+    dismissedUrlClassSessionIdRef.current = classSessionIdFromUrl
+    const next = new URLSearchParams(searchParams.toString())
+    next.delete("classSessionId")
+    next.delete("link")
+    const query = next.toString()
+    router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, { scroll: false })
+  }
+
   function handleChromeBack() {
     if (step === "checkout" && checkoutIntent === "credits") {
       setCheckoutIntent("booking")
@@ -1928,7 +1943,8 @@ export default function BookingPage() {
       setStep("location")
       return
     }
-    if (step === "checkout" && bookingView === "schedule") {
+    if (step === "checkout" && (bookingView === "schedule" || eventCheckout)) {
+      forgetLinkedClassSession()
       setSelectedSlot(null)
       setWaitlistIntent(false)
       setStep("location")
