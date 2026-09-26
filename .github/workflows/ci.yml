@@ -125,6 +125,12 @@ jobs:
       - name: Special offer links regression
         run: pnpm test:offers:special-links
 
+      - name: Clarity kept off private link pages regression
+        run: pnpm test:clarity-privacy
+
+      - name: Cron secret constant-time check regression
+        run: pnpm test:cron-auth
+
       - name: Special offer links on the booking page regression
         run: pnpm test:offers:booking-page
 

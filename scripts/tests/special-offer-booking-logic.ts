@@ -177,15 +177,14 @@ assert.match(nextConfig, /\{ key: "Referrer-Policy", value: "strict-origin-when-
 assert.match(nextConfig, /\{ key: "X-Robots-Tag", value: "noindex, nofollow" \}/)
 assert.match(nextConfig, /source: "\/:subdomain\/offer\/:token", headers: offerPageHeaders/)
 assert.match(nextConfig, /source: "\/:subdomain\/book", has: \[\{ type: "query", key: "offer" \}\], headers: offerPageHeaders/)
-// Clarity is skipped on offer pages and on password pages whose returnTo leads to an offer.
-const layoutSource = read("src/app/layout.tsx")
-const clarityScript = eval("`" + (layoutSource.match(/\{`(if\(![\s\S]*?)`\}/)?.[1] ?? "") + "`") as string
-new Function(clarityScript)
-const clarityGuard = eval(clarityScript.match(/^if\(!(\/.*?\/i)\.test\(window\.location\.search\)\)\{\(function\(c,l,a,r,i,t,y\)/)?.[1] ?? "") as RegExp
-assert.equal(clarityGuard.test(`?offer=${token}`), true)
-assert.equal(clarityGuard.test(`?email=a%40b.c&returnTo=%2Freformed%2Foffer%2F${token}`), true)
-assert.equal(clarityGuard.test("?returnTo=%2Freformed%2Fgift%2Fclaim%3Ftoken%3Dabc"), false)
-assert.equal(clarityGuard.test("?coffer=1"), false)
+// Clarity is skipped on offer pages and on password pages whose returnTo leads to an offer (the
+// full list of private pages is tested in clarity-privacy-logic.ts).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const clarityPrivacy = require("../../src/lib/clarity-privacy") as typeof import("../../src/lib/clarity-privacy")
+assert.equal(clarityPrivacy.shouldSkipClarity("/reformed/book", `?offer=${token}`), true)
+assert.equal(clarityPrivacy.shouldSkipClarity("/reformed/forgot-password", `?email=a%40b.c&returnTo=%2Freformed%2Foffer%2F${token}`), true)
+assert.equal(clarityPrivacy.shouldSkipClarity("/reformed/book", "?coffer=1"), false)
+assert.match(read("src/app/layout.tsx"), /\{clarityLoaderScript\("w4af4j7le3"\)\}/)
 // Going back to an offer from the password pages is a full page load, so Clarity isn't running.
 const forgotPage = read("src/app/(booking)/[subdomain]/forgot-password/page.tsx")
 assert.doesNotMatch(forgotPage, /<Link[\s\S]{0,40}href=\{returnTo/)
