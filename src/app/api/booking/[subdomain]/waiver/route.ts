@@ -8,6 +8,7 @@ import {
   parseWaiverAcceptanceInput,
   publicWaiverPayload,
   recordWaiverAcceptance,
+  waiverSignatureFromAccount,
 } from "@/lib/studio-waiver"
 
 export const dynamic = "force-dynamic"
@@ -58,10 +59,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const acceptance = parseWaiverAcceptanceInput(await request.json().catch(() => null))
     if (!acceptance) {
-      return privateJson({ error: "Tick the box and type your full name to agree." }, { status: 400 })
-    }
-    if (!acceptance.signatureName) {
-      return privateJson({ error: "Type your full name to agree." }, { status: 400 })
+      return privateJson({ error: "Tick the box to agree to the Terms & Conditions and Waiver." }, { status: 400 })
     }
 
     const state = await loadClientWaiverState({ studioId: resolved.studio.id, clientId: resolved.client.id })
@@ -87,7 +85,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       studio: resolved.studio,
       client: resolved.client,
       waiver: state.waiver,
-      signatureName: acceptance.signatureName,
+      signatureName: waiverSignatureFromAccount(resolved.client),
       source: "booking_checkout",
       ipAddress,
       userAgent,

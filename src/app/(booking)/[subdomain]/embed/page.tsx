@@ -27,6 +27,8 @@ import {
   type PublicBookingWaiver,
 } from "@/components/booking/booking-waiver-panel"
 import { glideElementIntoView } from "@/lib/booking-glide"
+import { BookingEventsList } from "@/components/booking/booking-events-list"
+import { classEventSettingsFromConfig, creditsMayPayFor } from "@/lib/class-event-settings"
 import {
   readRememberedBookingLocation,
   rememberBookingLocation,
@@ -863,6 +865,8 @@ export default function BookingPage() {
   const providerCheckoutStatus = searchParams.get("provider_checkout_status")
   const providerCheckoutPurpose = searchParams.get("provider_checkout_purpose")
   const locationFromUrl = searchParams.get("location")
+  // Opened from the events box on a studio's website: Back returns to the events list.
+  const cameFromEventsBox = searchParams.get("from") === "events"
   const bookingLinkCodeFromUrl = searchParams.get("link")
 
   const [step, setStep] = useState<Step>("location")
@@ -1052,12 +1056,17 @@ export default function BookingPage() {
     selectedCreditSlots.every(
       (slot) => resolveSlotSingleBookingPrice(slot, studioData) <= 0
     )
+  const eventCreditsAllowed = creditsMayPayFor(
+    selectedCreditSlots.map((slot) => classEventSettingsFromConfig(slot.classType.bookingFlowConfig))
+  )
   const canUseAnyMembershipCredit =
+    eventCreditsAllowed &&
     allSelectedCreditSlotsRequirePayment &&
     !futureMembershipCreditSelection.requiresSeparateBooking &&
     (selectedLocationCredits > 0 || Boolean(selectedFutureMembershipPlan))
   const effectiveUseCredit =
     useCredit &&
+    eventCreditsAllowed &&
     allSelectedCreditSlotsRequirePayment &&
     !futureMembershipCreditSelection.requiresSeparateBooking
 
@@ -1142,6 +1151,30 @@ export default function BookingPage() {
   const bookingFeatures = studioData?.bookingFeatures
   const locationFirstEnabled = bookingFeatures?.locationFirst === true && (studioData?.locations.length || 0) > 1
   const scrollToConfirmEnabled = bookingFeatures?.scrollToConfirm === true
+  // Event-only checkout: the event's own drop-in price (places and discount codes allowed).
+  const eventCheckout =
+    checkoutIntent === "booking" && classEventSettingsFromConfig(selectedSlot?.classType.bookingFlowConfig).isEvent
+  useEffect(() => {
+    if (eventCheckout && bookingType !== "single") setBookingType("single")
+  }, [bookingType, eventCheckout])
+
+  function openEventCheckout(eventId: string) {
+    const url = new URL(window.location.href)
+    url.searchParams.set("classSessionId", eventId)
+    router.push(`${url.pathname}?${url.searchParams.toString()}`)
+  }
+
+  function backToEventsBox() {
+    const next = new URLSearchParams()
+    const font = searchParams.get("font")
+    if (font) next.set("font", font)
+    const eventsSession = searchParams.get("eventsSession")
+    if (eventsSession) next.set("classSessionId", eventsSession)
+    const eventsType = searchParams.get("eventsType")
+    if (eventsType) next.set("classTypeId", eventsType)
+    const query = next.toString()
+    router.push(`/${subdomain}/embed/events${query ? `?${query}` : ""}`)
+  }
 
   // "Choose the location first": open on the location from the link, else the remembered one.
   useEffect(() => {
@@ -3276,7 +3309,7 @@ export default function BookingPage() {
         autoRenewPackEnabled: false,
         packOffers: resolvedBookingFlow.packOffers.map((offer) => ({ ...offer, autoRenewEnabled: false })),
       }
-    : extraPlaceMode
+    : extraPlaceMode || eventCheckout
       ? {
           ...personalCreditBookingFlow,
           enabledModes: personalCreditBookingFlow.enabledModes.filter((mode) => mode === "single"),
@@ -3712,9 +3745,23 @@ export default function BookingPage() {
         selectedClassName={checkoutIntent === "credits" ? "Buy credits" : selectedClass?.name}
         waitlistReservedUntil={waitlistClaim?.expiresAt ? formatTimeInTimeZone(waitlistClaim.expiresAt, resolveSlotTimeZone(waitlistClaim.classSession, studioTimeZone)) : null}
         waitlistError={waitlistClaim ? null : waitlistClaimError}
-        onBack={step !== "location" ? handleChromeBack : null}
+        onBack={step !== "location" ? (cameFromEventsBox && eventCheckout ? backToEventsBox : handleChromeBack) : null}
+        heading={eventCheckout && step === "checkout" ? "Book this event" : undefined}
+        hideSteps={eventCheckout && step === "checkout"}
       >
         {viewToolbar}
+        {step === "location" ? (
+          <div className="mb-6">
+            <BookingEventsList
+              subdomain={subdomain}
+              scope="booking-page"
+              heading="Upcoming events"
+              primaryColor={primaryColor}
+              hideWhenEmpty
+              onBook={(event) => openEventCheckout(event.id)}
+            />
+          </div>
+        ) : null}
         {step !== "checkout" ? (
           bookingView === "schedule" ? (
             scheduleView
@@ -4151,7 +4198,7 @@ export default function BookingPage() {
                 {checkoutWaiver ? (
                   <Card className="border-0 shadow-none bg-transparent">
                     <CardContent className="space-y-3 p-4 sm:p-6">
-                      <p className="text-sm text-gray-600">Before your first booking, please read and agree to the studio&apos;s waiver.</p>
+                      <p className="text-sm text-gray-600">Before your first booking, please agree to the studio&apos;s Terms &amp; Conditions and Waiver.</p>
                       <BookingWaiverPanel
                         waiver={checkoutWaiver}
                         agreement={waiverAgreement}
@@ -4327,7 +4374,7 @@ export default function BookingPage() {
                         <p className="text-sm text-gray-400">
                           {isCreditCheckout
                             ? "This studio needs payments enabled before credits can be purchased online."
-                            : "This studio hasn&apos;t set up payments yet. Your booking will be free."}
+                            : "This studio hasn't set up payments yet. Your booking will be free."}
                         </p>
                       </div>
                     )}

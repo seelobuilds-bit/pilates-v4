@@ -23,8 +23,14 @@ export function BookingFlowChrome({
   waitlistReservedUntil,
   waitlistError,
   onBack,
+  heading,
+  hideSteps = false,
   children,
 }: {
+  /** Replaces "Book a Class" (the event-only checkout says "Book this event"). */
+  heading?: string
+  /** The event-only checkout has no location/class/teacher/time steps. */
+  hideSteps?: boolean
   studioName: string
   step: Step
   selectedLocationName?: string | null
@@ -42,7 +48,7 @@ export function BookingFlowChrome({
         className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pt-8 pb-6 text-center"
         style={{ background: "transparent" }}
       >
-        <h1 className="text-2xl font-bold text-gray-900">Book a Class</h1>
+        <h1 className="text-2xl font-bold text-gray-900">{heading || "Book a Class"}</h1>
         <p className="text-gray-500 mt-1">{studioName}</p>
       </div>
 
@@ -62,7 +68,7 @@ export function BookingFlowChrome({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-center gap-3 pb-6">
+      <div className={`flex flex-wrap items-center justify-center gap-3 pb-6 ${hideSteps ? "hidden" : ""}`}>
         {STEPS.map((s, i) => {
           const Icon = stepIcons[s]
           const isCompleted = i < currentStepIndex

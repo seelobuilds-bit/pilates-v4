@@ -51,6 +51,12 @@ import { normalizeCreditGrantChoice } from "@/lib/booking-credit-choice"
 import { decideExtraPlace, loadClientPlacesInClass, parseExtraPlaceRequest } from "@/lib/booking-extra-place"
 import { waiverBlockForBooking } from "@/lib/studio-waiver"
 import {
+  classEventSettingsFromConfig,
+  creditsMayPayFor,
+  eventBookingRuleError,
+  skipsBookingWindow,
+} from "@/lib/class-event-settings"
+import {
   normalizePromotionCode,
   promotionErrorResponse,
   promotionPurchaseTypeFromBookingType,
@@ -360,6 +366,21 @@ export async function POST(
       classSessionIds,
       code: body?.bookingLinkCode,
     })
+    // Event rules are checked before any payment set-up, and again below once the booking type
+    // has its default (see eventRuleError).
+    const requestedEventRuleError = eventBookingRuleError({
+      events: orderedClassSessions.map((session) => classEventSettingsFromConfig(session.classType.bookingFlowConfig)),
+      request: {
+        bookingType: typeof rawBookingType === "string" ? rawBookingType : "single",
+        useCredit: rawUseCredit === true,
+        creditGrantId: body?.creditGrantId,
+        futureMembershipPlanId: body?.futureMembershipPlanId,
+        addPerson: body?.addPerson === true,
+      },
+    })
+    if (requestedEventRuleError) {
+      return NextResponse.json({ error: requestedEventRuleError, code: "EVENT_RULES" }, { status: 400 })
+    }
 
     let client = decoded
       ? await db.client.findFirst({
@@ -513,6 +534,22 @@ export async function POST(
       locationName: classSession.location.name,
     }), specialOfferCheckout)
     const bookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
+    // Events: their own drop-in price only (several places and discount codes are fine); class
+    // credits only when the event allows them.
+    const sessionEvents = orderedClassSessions.map((session) => classEventSettingsFromConfig(session.classType.bookingFlowConfig))
+    const eventRuleError = eventBookingRuleError({
+      events: sessionEvents,
+      request: {
+        bookingType,
+        useCredit: rawUseCredit === true,
+        creditGrantId: body?.creditGrantId,
+        futureMembershipPlanId: body?.futureMembershipPlanId,
+        addPerson: body?.addPerson === true,
+      },
+    })
+    if (eventRuleError) {
+      return NextResponse.json({ error: eventRuleError, code: "EVENT_RULES" }, { status: 400 })
+    }
     if (!isBookingTypeAllowed(bookingFlow, bookingType)) {
       return NextResponse.json({ error: "This class does not allow that booking option" }, { status: 400 })
     }
@@ -569,7 +606,7 @@ export async function POST(
           classSessionId: classSession.id,
         })
       )
-    if (!windowOpenedByBookingLink && !waitlistClaimOpensWindow && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
+    if (!windowOpenedByBookingLink && !waitlistClaimOpensWindow && !skipsBookingWindow(sessionEvents) && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
       instant: session.startTime,
       timeZone: bookingWindowTimeZone,
       maxAdvanceBookingDays,
@@ -789,7 +826,7 @@ export async function POST(
     })
     const singleSeatPrices = bookingSeatPrices.map((entry) => entry.priceMajor)
     const existingCreditSnapshot =
-      !decoded || (bookingType === "single" && rawUseCredit !== true)
+      !decoded || !creditsMayPayFor(sessionEvents) || (bookingType === "single" && rawUseCredit !== true)
         ? { balance: 0, grantIds: [] as Array<string | null> }
         : await db.$transaction((tx) =>
             resolveExistingCreditFundingSnapshot(tx, {

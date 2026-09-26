@@ -1,3 +1,5 @@
+import { parseClassEventSettings, serializeClassEventSettings, type ClassEventSettings } from "./class-event-settings"
+
 export const BOOKING_FLOW_MODES = ["intro", "single", "recurring", "pack"] as const
 
 export type BookingFlowMode = (typeof BOOKING_FLOW_MODES)[number]
@@ -123,6 +125,8 @@ export type ClassBookingFlowOverride = {
   packOffers?: BookingFlowPackOffer[] | null
   introOffers?: BookingFlowIntroOffer[] | null
   locationOverrides?: BookingFlowLocationOverride[] | null
+  /** Event ticks (see class-event-settings.ts). Not a pricing override. */
+  event?: ClassEventSettings | null
 }
 
 export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
@@ -991,7 +995,19 @@ export function parseClassBookingFlowOverride(value: unknown): ClassBookingFlowO
     locationOverrides: Array.isArray(parsed.locationOverrides)
       ? normalizeLocationOverrides(parsed.locationOverrides)
       : null,
+    event: serializeClassEventSettings(parseClassEventSettings(parsed.event)),
   }
+}
+
+/** Whether a class override changes prices or options (the event ticks alone don't). */
+export function classBookingFlowOverrideHasPricing(override: ClassBookingFlowOverride | null) {
+  if (!override) return false
+  return Object.entries(override).some(([key, entry]) => {
+    if (key === "event") return false
+    if (Array.isArray(entry)) return entry.length > 0
+    if (entry && typeof entry === "object") return Object.keys(entry).length > 0
+    return entry !== null && entry !== undefined
+  })
 }
 
 export function resolveClassBookingFlow(args: {
@@ -1000,7 +1016,7 @@ export function resolveClassBookingFlow(args: {
 }): StudioNormalBookingFlow {
   const studioConfig = parseStudioBookingFlowConfig(args.studioConfig)
   const classOverride = parseClassBookingFlowOverride(args.classOverride)
-  if (!classOverride) {
+  if (!classOverride || !classBookingFlowOverrideHasPricing(classOverride)) {
     return studioConfig.normal
   }
 

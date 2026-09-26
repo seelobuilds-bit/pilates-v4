@@ -25,6 +25,7 @@ import {
   type BookingFlowMode,
 } from "@/lib/booking-flow-config"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { classEventSettingsFromConfig, isHiddenFromNormalBooking } from "@/lib/class-event-settings"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
@@ -689,8 +690,11 @@ export async function GET(request: NextRequest) {
       // website does: hidden classes/teachers and the advance booking window.
       const items = sessions.filter((session) =>
         !bookingSettings.hiddenClassTypeIds.includes(session.classType.id) &&
+        // Events show in the app only when also shown on the booking page; they're not limited
+        // to the booking window.
+        !isHiddenFromNormalBooking(session.classType.bookingFlowConfig) &&
         !bookingSettings.hiddenTeacherIds.includes(session.teacherId) &&
-        isInstantWithinAdvanceBookingWindow({
+        (classEventSettingsFromConfig(session.classType.bookingFlowConfig).isEvent || isInstantWithinAdvanceBookingWindow({
           instant: session.startTime,
           timeZone: resolveClassSessionTimeZone({
             classSessionTimeZone: session.timezone,
@@ -702,13 +706,18 @@ export async function GET(request: NextRequest) {
             hasActiveMembership: memberships.some((plan) => !plan.locationId || plan.locationId === session.location.id),
           }),
           bookingStartDate: bookingSettings.bookingStartDate,
-        })
+        }))
       ).map((session) => {
         const booking = bookingsBySession.get(session.id)
-        const clientCredits = client.locationScoped
-          ? creditByLocation.get(session.location.id) || 0
-          : client.total
-        const futureMembershipCredit = futureMembershipPlans.find(
+        // An event is sold at its own price only; credits count only when the event allows them.
+        const event = classEventSettingsFromConfig(session.classType.bookingFlowConfig)
+        const creditsBlocked = event.isEvent && !event.creditsCanPay
+        const clientCredits = creditsBlocked
+          ? 0
+          : client.locationScoped
+            ? creditByLocation.get(session.location.id) || 0
+            : client.total
+        const futureMembershipCredit = creditsBlocked ? undefined : futureMembershipPlans.find(
           (plan) =>
             (!client.locationScoped || plan.locationId === session.location.id) &&
             session.startTime >= plan.intervalStart &&
@@ -728,6 +737,7 @@ export async function GET(request: NextRequest) {
             lastName: bookingSettings.hideTeacherNames ? "" : session.teacher.user.lastName,
           },
           remainingSpots,
+          isEvent: event.isEvent,
           availabilityLabel: formatPublicAvailability({
             spotsLeft: remainingSpots,
             capacity: session.capacity,
@@ -748,7 +758,7 @@ export async function GET(request: NextRequest) {
                 introEligible: !previousBooking,
                 customerSavedMethodAvailable:
                   customerSavedMethodAvailableForSession(session),
-              })
+              }).filter((option) => !event.isEvent || option.bookingType === "single")
             : [],
           ...resolveClientBookingAction({
             startTime: session.startTime,
@@ -758,7 +768,8 @@ export async function GET(request: NextRequest) {
             clientCredits,
             futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
             futureMembershipPlanId: futureMembershipCredit?.planId || null,
-            providerCheckoutConfigured: providerCheckoutLocations.has(
+            // Events are paid on the web booking page (event price only).
+            providerCheckoutConfigured: !event.isEvent && providerCheckoutLocations.has(
               session.location.id
             ),
             bookingStatus: booking?.status,

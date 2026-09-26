@@ -51,6 +51,7 @@ import {
   parseExtraPlaceRequest,
 } from "@/lib/booking-extra-place"
 import { waiverBlockForBooking } from "@/lib/studio-waiver"
+import { classEventSettingsFromConfig, eventBookingRuleError, skipsBookingWindow } from "@/lib/class-event-settings"
 import { loadBookingPaidWith } from "@/lib/booking-paid-with"
 
 // Sprint rules (extra place, chosen credits) that stop a booking with a message for the customer.
@@ -254,6 +255,20 @@ export async function POST(
           ? bookingType
           : bookingFlow.defaultMode
 
+      // Events: their own drop-in price only, credits only when the event allows them.
+      const sessionEvents = orderedClassSessions.map((session) => classEventSettingsFromConfig(session.classType.bookingFlowConfig))
+      const eventRuleError = eventBookingRuleError({
+        events: sessionEvents,
+        request: {
+          bookingType: resolvedBookingType,
+          useCredit: shouldUseCredit,
+          creditGrantId: body?.creditGrantId,
+          futureMembershipPlanId: body?.futureMembershipPlanId,
+          addPerson: Boolean(extraPlaceRequest),
+        },
+      })
+      if (eventRuleError) throw new BookingRuleError(eventRuleError)
+
       if (!isBookingTypeAllowed(bookingFlow, resolvedBookingType)) {
         throw new Error("This class does not allow that booking option")
       }
@@ -311,7 +326,7 @@ export async function POST(
             classSessionId: classSession.id,
           })
         )
-      if (!windowOpenedByBookingLink && !waitlistClaimOpensWindow && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
+      if (!windowOpenedByBookingLink && !waitlistClaimOpensWindow && !skipsBookingWindow(sessionEvents) && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
         instant: session.startTime,
         timeZone: bookingWindowTimeZone,
         maxAdvanceBookingDays,

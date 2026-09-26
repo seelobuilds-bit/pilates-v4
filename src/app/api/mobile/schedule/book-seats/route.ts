@@ -5,6 +5,7 @@ import { POST as preparePayment } from "@/app/api/booking/[subdomain]/create-pay
 import { mobileClientBookingRequest } from "@/lib/mobile-client-booking-request"
 import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 
 const BOOKING_TYPES = new Set(["single", "intro", "recurring", "pack"])
 
@@ -65,9 +66,22 @@ export async function POST(request: NextRequest) {
   if ("error" in bridge) return NextResponse.json({ error: bridge.error }, { status: bridge.status })
   const session = await db.classSession.findFirst({
     where: { id: body.classSessionId, studioId: bridge.studio.id },
-    select: { locationId: true, classType: { select: { price: true } } },
+    select: { locationId: true, classType: { select: { price: true, bookingFlowConfig: true } } },
   })
   if (!session) return NextResponse.json({ error: "Class not found" }, { status: 404 })
+  // Events are booked on the web event checkout (their own price only), as in the one-place route.
+  if (classEventSettingsFromConfig(session.classType.bookingFlowConfig).isEvent) {
+    const checkoutUrl = new URL(`/${bridge.studio.subdomain}/book`, request.nextUrl.origin)
+    checkoutUrl.searchParams.set("source", "mobile")
+    checkoutUrl.searchParams.set("classSessionId", body.classSessionId)
+    checkoutUrl.searchParams.set("quantity", String(body.quantity))
+    return NextResponse.json({
+      success: false,
+      requiresWebCheckout: true,
+      checkoutUrl: checkoutUrl.toString(),
+      message: "Events are booked at their own price on the booking page.",
+    })
+  }
   const waiverCheckoutUrl = new URL(`/${bridge.studio.subdomain}/book`, request.nextUrl.origin)
   waiverCheckoutUrl.searchParams.set("source", "mobile")
   waiverCheckoutUrl.searchParams.set("classSessionId", body.classSessionId)

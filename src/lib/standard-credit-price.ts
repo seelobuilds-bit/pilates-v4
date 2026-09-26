@@ -6,6 +6,7 @@ import {
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
 import { resolveBookingFlowPresentationConfig } from "@/lib/booking-flow-presentation"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 
 // Credits bought on their own ("Buy credits only", gifts, the apps) are priced from the location's
 // normal class: the price most of that location's upcoming classes cost. They never take the price
@@ -95,7 +96,10 @@ export async function resolveStandardCreditClassTypes(input: {
       _count: { _all: true },
     }),
   ])
-  const visibleTypes = classTypes.filter((classType) => !hidden.has(classType.id))
+  // Events never set the price of an ordinary credit.
+  const visibleTypes = classTypes.filter(
+    (classType) => !hidden.has(classType.id) && !classEventSettingsFromConfig(classType.bookingFlowConfig).isEvent
+  )
   for (const location of input.locations) {
     const counts = new Map(
       sessionCounts

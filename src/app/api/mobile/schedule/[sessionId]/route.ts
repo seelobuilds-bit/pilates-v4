@@ -14,6 +14,7 @@ import {
   paymentLocationScopeKey,
 } from "@/lib/payments/payment-routing"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
@@ -141,6 +142,7 @@ export async function GET(
             description: true,
             duration: true,
             price: true,
+            bookingFlowConfig: true,
           },
         },
         teacher: {
@@ -325,14 +327,17 @@ export async function GET(
             providerRoutes.map(toPaymentRouteCandidate)
           ).length
       )
+      // Events: their own price only (paid on the web booking page); credits only when allowed.
+      const event = classEventSettingsFromConfig(session.classType.bookingFlowConfig)
+      const creditsBlocked = event.isEvent && !event.creditsCanPay
       const bookingAction = resolveClientBookingAction({
         classStartsInFuture,
         remainingSpots,
         classPrice: session.classType.price,
-        clientCredits,
-        futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
-        futureMembershipPlanId: futureMembershipCredit?.planId || null,
-        providerCheckoutConfigured,
+        clientCredits: creditsBlocked ? 0 : clientCredits,
+        futureMembershipCreditAvailable: !creditsBlocked && Boolean(futureMembershipCredit),
+        futureMembershipPlanId: creditsBlocked ? null : futureMembershipCredit?.planId || null,
+        providerCheckoutConfigured: !event.isEvent && providerCheckoutConfigured,
         hasActiveBooking,
       })
 

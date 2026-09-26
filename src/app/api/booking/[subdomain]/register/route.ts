@@ -18,6 +18,7 @@ import {
   parseWaiverAcceptanceInput,
   publicWaiverPayload,
   recordWaiverAcceptance,
+  waiverSignatureFromAccount,
 } from "@/lib/studio-waiver"
 
 export async function POST(
@@ -80,7 +81,7 @@ export async function POST(
     const waiverAcceptance = waiver ? parseWaiverAcceptanceInput(body?.waiverAcceptance) : null
     const waiverAcceptedCurrentWording = Boolean(
       waiver &&
-        waiverAcceptance?.signatureName &&
+        waiverAcceptance &&
         waiverAcceptance.templateId === waiver.id &&
         waiverAcceptance.versionHash === waiver.versionHash
     )
@@ -90,7 +91,7 @@ export async function POST(
         {
           error: changed
             ? "The waiver has just been updated. Please read the new wording and agree again."
-            : "Please read the waiver, tick the box and type your full name to create your account.",
+            : "Please tick the box to agree to the Terms & Conditions and Waiver to create your account.",
           code: changed ? "WAIVER_CHANGED" : "WAIVER_REQUIRED",
           waiver: publicWaiverPayload(waiver),
         },
@@ -119,7 +120,7 @@ export async function POST(
       }
     })
 
-    if (waiver && waiverAcceptance?.signatureName && waiverAcceptedCurrentWording) {
+    if (waiver && waiverAcceptedCurrentWording) {
       const { ipAddress, userAgent } = extractFormAuditRequestMeta(request)
       // If saving the agreement fails, the account still exists and the customer is asked again
       // before their first booking.
@@ -127,7 +128,8 @@ export async function POST(
         studio: { id: studio.id, name: studio.name, subdomain: studio.subdomain },
         client,
         waiver,
-        signatureName: waiverAcceptance.signatureName,
+        // Signed with the name on the new account.
+        signatureName: waiverSignatureFromAccount({ firstName: parsedFirstName, lastName: parsedLastName, email: parsedEmail }),
         source: "booking_signup",
         ipAddress,
         userAgent,

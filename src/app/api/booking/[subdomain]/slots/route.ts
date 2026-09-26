@@ -20,6 +20,7 @@ import {
   isDateWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { isHiddenFromNormalBooking } from "@/lib/class-event-settings"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
 
@@ -248,8 +249,13 @@ export async function GET(
       }
     }
 
+    // Events not also shown on the booking page stay off the timetable; their own link still opens them.
+    const listedSessions = classSessionId
+      ? sessions
+      : sessions.filter((session) => !isHiddenFromNormalBooking(session.classType.bookingFlowConfig))
+
     return NextResponse.json(
-      sessions.map((session) => {
+      listedSessions.map((session) => {
         const spotsLeft = Math.max(0, session.capacity - session._count.bookings)
         const isFull = spotsLeft <= 0
         return {

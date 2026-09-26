@@ -234,9 +234,17 @@ export function parseWaiverAcceptanceInput(value: unknown) {
   if (record.accepted !== true) return null
   const templateId = typeof record.templateId === "string" ? record.templateId.trim() : ""
   const versionHash = typeof record.versionHash === "string" ? record.versionHash.trim() : ""
-  const signatureName = normalizeWaiverSignatureName(record.signatureName)
   if (!templateId || !versionHash) return null
-  return { templateId, versionHash, signatureName }
+  return { templateId, versionHash }
+}
+
+/** Agreements are signed with the customer's account name (no typed name since 26 Sep). */
+export function waiverSignatureFromAccount(input: { firstName?: string | null; lastName?: string | null; email?: string | null }) {
+  return (
+    normalizeWaiverSignatureName([input.firstName, input.lastName].filter(Boolean).join(" ")) ||
+    normalizeWaiverSignatureName(input.email || "") ||
+    "Customer"
+  )
 }
 
 /**

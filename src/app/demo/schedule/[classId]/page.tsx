@@ -43,8 +43,10 @@ import {
   CheckCircle,
   RotateCcw,
   UserX,
-  Link2
+  Link2,
+  Code2
 } from "lucide-react"
+import { buildEventsEmbedCode } from "@/lib/events-embed-code"
 import {
   formatDateInTimeZone,
   formatTimeInTimeZone,
@@ -99,6 +101,7 @@ interface ClassSession {
   timezone?: string | null
   paymentCurrency?: string | null
   bookingLinkPath?: string | null
+  isEvent?: boolean
   capacity: number
   recurringGroupId?: string | null
   classType: { id: string; name: string; price: number }
@@ -491,6 +494,21 @@ export default function ClassSessionDetailPage({
       setBookingLinkNotice(`Booking link copied: ${url}`)
     } catch {
       setBookingLinkNotice(`Copy this booking link: ${url}`)
+    }
+  }
+
+  async function copyWebsiteCode() {
+    if (!classSession || !studioSubdomain) return
+    const code = buildEventsEmbedCode({
+      baseUrl: window.location.origin,
+      subdomain: studioSubdomain,
+      classSessionId: classSession.id,
+    })
+    try {
+      await navigator.clipboard.writeText(code)
+      setBookingLinkNotice("Website code copied. Paste it onto the event's page on your website.")
+    } catch {
+      setBookingLinkNotice(`Copy this website code: ${code}`)
     }
   }
 
@@ -1292,6 +1310,17 @@ export default function ClassSessionDetailPage({
               <Link2 className="h-4 w-4 mr-2" />
               Copy booking link
             </Button>
+            {classSession.isEvent ? (
+              <Button
+                variant="outline"
+                className="w-full sm:w-auto"
+                title="Copy the code for a booking box showing just this event, for your website"
+                onClick={() => void copyWebsiteCode()}
+              >
+                <Code2 className="h-4 w-4 mr-2" />
+                Copy website code
+              </Button>
+            ) : null}
             <Button 
               variant="outline" 
               className="w-full sm:w-auto text-red-600 border-red-200 hover:bg-red-50"
