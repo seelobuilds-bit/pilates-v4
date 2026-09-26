@@ -3,17 +3,23 @@
 import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { ArrowLeft, Filter, Loader2, Plus, Save, Sparkles, Trash2, Users } from "lucide-react"
+import * as SelectPrimitive from "@radix-ui/react-select"
+import { ArrowLeft, Check, Filter, Loader2, Plus, Save, Sparkles, Trash2, Users } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   INTRO_NOT_MOVED_ON_PRESET,
   SEGMENT_PURCHASE_KIND_OPTIONS,
   describePurchaseKind,
+  encodeProductRuleValue,
+  findMatchingProductOption,
+  parseProductRuleValue,
   parsePurchaseRecentValue,
+  segmentProductKey,
+  type SegmentProduct,
 } from "@/lib/segment-purchases"
 
 type SegmentCondition = {
@@ -34,6 +40,14 @@ type LocationOption = {
   id: string
   name: string
   isActive: boolean
+}
+
+type ProductOption = {
+  value: string
+  product: SegmentProduct
+  label: string
+  group: string
+  detail: string | null
 }
 
 type StoredCondition = {
@@ -65,6 +79,7 @@ const fieldOptions = [
   { value: "location", label: "Location they book most" },
   { value: "email_opened", label: "Email Engagement" },
   { value: "status", label: "Account Status" },
+  { value: "purchased_product", label: "Bought a product" },
   { value: "intro_purchase", label: "Intro offer" },
   { value: "bought_since_intro", label: "Bought since their intro" },
   { value: "purchase_recent", label: "Recent purchase" },
@@ -113,6 +128,11 @@ const operatorOptions: Record<string, { value: string; label: string }[]> = {
     { value: "not_opened_recent", label: "Has not opened email in last X days" },
   ],
   status: [{ value: "eq", label: "Is" }],
+  purchased_product: [
+    { value: "ever", label: "At any time" },
+    { value: "within_days", label: "In the last X days" },
+    { value: "never", label: "Never" },
+  ],
   intro_purchase: [
     { value: "ever", label: "Bought it" },
     { value: "never", label: "Never bought it" },
@@ -134,6 +154,8 @@ const operatorOptions: Record<string, { value: string; label: string }[]> = {
 }
 
 const FIELD_HELP: Record<string, string> = {
+  purchased_product:
+    "Pick anything you sell. Only purchases paid through CURRENT count: gifts they received, credits added by staff, renewals and refunded purchases don't, and nor do packs or memberships sold at the desk outside CURRENT or brought over from an older system. To leave out people who already have a membership, add the rule \u201cMembership: Does not have an active membership\u201d.",
   intro_purchase: "Counts intro offers the customer paid for. An intro that has expired still counts.",
   bought_since_intro:
     "Only customers who bought the intro offer. Gifts they received, credits added by staff and refunded purchases don't count.",
@@ -193,9 +215,31 @@ function getValuePlaceholder(condition: SegmentCondition) {
 
 function isConditionComplete(condition: SegmentCondition) {
   if (!condition.field || !condition.operator) return false
+  if (condition.field === "purchased_product") {
+    const rule = parseProductRuleValue(condition.value)
+    return Boolean(rule.product) && (condition.operator !== "within_days" || rule.days != null)
+  }
   if (shouldHideValue(condition)) return true
   if (condition.field === "purchase_recent") return parsePurchaseRecentValue(condition.value).days != null
   return condition.value.trim().length > 0
+}
+
+/** A product in the picker: the name is what shows once chosen; where it is sold only shows in the list. */
+function ProductSelectItem({ value, detail, children }: { value: string; detail: string | null; children: string }) {
+  return (
+    <SelectPrimitive.Item
+      value={value}
+      className="relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none focus:bg-muted focus:text-foreground data-[state=checked]:bg-muted"
+    >
+      <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
+        <SelectPrimitive.ItemIndicator>
+          <Check className="h-4 w-4" />
+        </SelectPrimitive.ItemIndicator>
+      </span>
+      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {detail ? <span className="ml-2 text-xs text-gray-400">{detail}</span> : null}
+    </SelectPrimitive.Item>
+  )
 }
 
 /**
@@ -221,6 +265,26 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
   const [loadingSegment, setLoadingSegment] = useState(mode === "edit")
   const [storedConditions, setStoredConditions] = useState<StoredCondition[] | null>(null)
   const [watchingAutomations, setWatchingAutomations] = useState<Array<{ id: string; name: string }>>([])
+  const [products, setProducts] = useState<ProductOption[]>([])
+  const [productsStatus, setProductsStatus] = useState<"idle" | "loading" | "ready" | "error">("idle")
+  const needsProducts = conditions.some((condition) => condition.field === "purchased_product")
+
+  // The product list is only fetched once a "Bought a product" rule is on screen.
+  useEffect(() => {
+    if (!needsProducts || productsStatus !== "idle") return
+    setProductsStatus("loading")
+    fetch("/api/studio/segments/products")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Products request failed with ${res.status}`)
+        const data = await res.json()
+        setProducts(Array.isArray(data?.products) ? data.products : [])
+        setProductsStatus("ready")
+      })
+      .catch((err) => {
+        console.error("Failed to load products for segment rules", err)
+        setProductsStatus("error")
+      })
+  }, [needsProducts, productsStatus])
 
   useEffect(() => {
     let cancelled = false
@@ -341,7 +405,9 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
           field,
           operator,
           value: hideValue ? null : value,
-          ...(!hideValue && (field === "class_type" || field === "location") && valueLabel ? { valueLabel } : {}),
+          ...(!hideValue && (field === "class_type" || field === "location" || field === "purchased_product") && valueLabel
+            ? { valueLabel }
+            : {}),
         }
       }),
     }),
@@ -357,7 +423,12 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
         if (condition.id !== conditionId) return condition
         const next = { ...condition, ...patch }
         if (patch.field) {
-          next.operator = operatorOptions[patch.field]?.length === 1 ? operatorOptions[patch.field][0].value : ""
+          next.operator =
+            patch.field === "purchased_product"
+              ? "ever"
+              : operatorOptions[patch.field]?.length === 1
+                ? operatorOptions[patch.field][0].value
+                : ""
           next.value = patch.field === "bought_since_intro" ? "pack_or_membership" : patch.field === "purchase_recent" ? "pack_or_membership:30" : ""
           next.valueLabel = undefined
         }
@@ -383,6 +454,23 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
     // A value that is not a known id is a location name typed by hand in an older group.
     const valueLabel = locations.find((location) => location.id === value)?.name ?? value
     updateCondition(conditionId, { value, valueLabel })
+  }
+
+  const updateProductRule = (
+    condition: SegmentCondition,
+    patch: { product?: SegmentProduct; label?: string; days?: number | null; nothingSince?: boolean }
+  ) => {
+    const current = parseProductRuleValue(condition.value)
+    const product = patch.product ?? current.product
+    if (!product) return
+    updateCondition(condition.id, {
+      value: encodeProductRuleValue({
+        product,
+        days: patch.days !== undefined ? patch.days : current.days,
+        nothingSince: patch.nothingSince ?? current.nothingSince,
+      }),
+      valueLabel: patch.label ?? condition.valueLabel,
+    })
   }
 
   const updatePurchaseRecent = (condition: SegmentCondition, patch: { kind?: string; days?: string }) => {
@@ -761,6 +849,63 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                             </SelectContent>
                           </Select>
                         )
+                      ) : condition.field === "purchased_product" ? (
+                        productsStatus === "error" ? (
+                          <div className="flex h-10 items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 text-sm text-red-700">
+                            <span>Couldn&apos;t load products</span>
+                            <button type="button" className="font-semibold underline" onClick={() => setProductsStatus("idle")}>
+                              Try again
+                            </button>
+                          </div>
+                        ) : productsStatus !== "ready" ? (
+                          <Select disabled>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Loading products…" />
+                            </SelectTrigger>
+                            <SelectContent />
+                          </Select>
+                        ) : (
+                          (() => {
+                            const rule = parseProductRuleValue(condition.value)
+                            // A saved rule is a snapshot: find its option by any shared id or name.
+                            const matched = rule.product ? findMatchingProductOption(rule.product, products) : null
+                            const selectedKey = matched?.value ?? (rule.product ? segmentProductKey(rule.product) : "")
+                            const listed = Boolean(matched)
+                            const groups = [...new Set(products.map((option) => option.group))]
+                            return (
+                              <Select
+                                value={selectedKey}
+                                onValueChange={(value) => {
+                                  const option = products.find((item) => item.value === value)
+                                  if (option) updateProductRule(condition, { product: option.product, label: option.label })
+                                }}
+                              >
+                                <SelectTrigger aria-label="Product">
+                                  <SelectValue placeholder="Select a product" />
+                                </SelectTrigger>
+                                <SelectContent className="max-h-80">
+                                  {groups.map((group) => (
+                                    <SelectGroup key={group}>
+                                      <SelectPrimitive.Label className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                        {group}
+                                      </SelectPrimitive.Label>
+                                      {products
+                                        .filter((option) => option.group === group)
+                                        .map((option) => (
+                                          <ProductSelectItem key={option.value} value={option.value} detail={option.detail}>
+                                            {option.label}
+                                          </ProductSelectItem>
+                                        ))}
+                                    </SelectGroup>
+                                  ))}
+                                  {selectedKey && !listed ? (
+                                    <SelectItem value={selectedKey}>{`${condition.valueLabel || rule.product?.n || "Product"} (no longer listed)`}</SelectItem>
+                                  ) : null}
+                                </SelectContent>
+                              </Select>
+                            )
+                          })()
+                        )
                       ) : condition.field === "bought_since_intro" ? (
                         <Select value={condition.value} onValueChange={(value) => updateCondition(condition.id, { value })}>
                           <SelectTrigger aria-label="What counts as buying again">
@@ -814,6 +959,42 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                       )}
                     </div>
                   </div>
+                  {condition.field === "purchased_product" && condition.operator !== "never" ? (
+                    <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
+                      {condition.operator === "within_days" ? (
+                        <div className="flex items-center gap-2 whitespace-nowrap text-sm text-gray-700">
+                          <span>In the last</span>
+                          <Input
+                            inputMode="numeric"
+                            aria-label="Days"
+                            className="w-20"
+                            placeholder="60"
+                            value={parseProductRuleValue(condition.value).days ?? ""}
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/[^0-9]/g, "")
+                              updateProductRule(condition, { days: digits ? Number(digits) : null })
+                            }}
+                            disabled={!parseProductRuleValue(condition.value).product}
+                          />
+                          <span>days</span>
+                        </div>
+                      ) : null}
+                      <label className="flex items-center gap-2 whitespace-nowrap text-sm text-gray-700">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-gray-300 accent-violet-600"
+                          checked={parseProductRuleValue(condition.value).nothingSince}
+                          onChange={(e) => updateProductRule(condition, { nothingSince: e.target.checked })}
+                          disabled={!parseProductRuleValue(condition.value).product}
+                        />
+                        and nothing since
+                      </label>
+                      <p className="basis-full text-xs text-gray-500">
+                        &ldquo;And nothing since&rdquo; means nothing bought after their latest purchase of it. A drop-in or a special offer
+                        counts as buying again.
+                      </p>
+                    </div>
+                  ) : null}
                   {FIELD_HELP[condition.field] ? <p className="mt-2 text-xs text-gray-500">{FIELD_HELP[condition.field]}</p> : null}
                 </div>
               ))}

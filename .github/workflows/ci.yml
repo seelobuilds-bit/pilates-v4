@@ -125,6 +125,12 @@ jobs:
       - name: Special offer links regression
         run: pnpm test:offers:special-links
 
+      - name: Special offer links on the booking page regression
+        run: pnpm test:offers:booking-page
+
+      - name: Welcome offer and Offers page regression
+        run: pnpm test:offers:welcome
+
       - name: Free-class voucher codes regression
         run: pnpm test:offers:free-class-vouchers
 

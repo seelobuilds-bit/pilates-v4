@@ -19,10 +19,17 @@
 import { Prisma } from "@prisma/client"
 import { standalonePaymentRevenue } from "../reporting/standalone-payments"
 import { classifyCustomerPurchase, type CustomerPurchaseKind } from "../segment-purchases"
+import { DEFAULT_EMAIL_SALES_WINDOW_DAYS } from "./email-sales-window"
+
+export {
+  DEFAULT_EMAIL_SALES_WINDOW_DAYS,
+  EMAIL_SALES_MAX_WINDOW_DAYS,
+  EMAIL_SALES_WINDOW_CHOICES,
+  resolveEmailSalesWindowDays,
+} from "./email-sales-window"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const CLIENT_ID_CHUNK_SIZE = 5000
-export const DEFAULT_EMAIL_SALES_WINDOW_DAYS = 7
 
 export type EmailEngagement = {
   /** "campaign:<id>" or "automation:<id>". */

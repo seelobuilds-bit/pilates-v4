@@ -10,7 +10,19 @@
 
 export type SegmentPurchaseCategory = "intro" | "pack" | "membership" | "single"
 
-export type SegmentPurchase = { at: Date; category: SegmentPurchaseCategory }
+export type SegmentPurchase = {
+  at: Date
+  /** Gifts bought for someone else are kept (category "gift") only for the "Bought a product" rule. */
+  category: SegmentPurchaseCategory | "gift"
+  /** Payment (or special-offer redemption) id, so one purchase recorded twice is still one purchase. */
+  id?: string | null
+  /** The offer id from the purchase plan (credit purchases, membership links, gifts). */
+  offerId?: string | null
+  /** The offer name from the purchase plan; book-and-pay purchases only store this. */
+  name?: string | null
+  /** Set when the purchase came through a special offer link. */
+  specialOfferId?: string | null
+}
 
 export type SegmentPurchaseHistory = {
   purchases: readonly SegmentPurchase[]
@@ -19,6 +31,7 @@ export type SegmentPurchaseHistory = {
 
 /** Rule fields that need purchase history loaded. */
 export const SEGMENT_PURCHASE_FIELDS: ReadonlySet<string> = new Set([
+  "purchased_product",
   "intro_purchase",
   "bought_since_intro",
   "purchase_recent",
@@ -78,7 +91,7 @@ export function classifySegmentPurchase(row: Parameters<typeof classifyCustomerP
   return kind === "gift" ? null : kind
 }
 
-function categoriesFor(kind: string): ReadonlySet<SegmentPurchaseCategory> {
+function categoriesFor(kind: string): ReadonlySet<SegmentPurchase["category"]> {
   switch (kind) {
     case "membership":
       return new Set(["membership"])
@@ -116,12 +129,214 @@ export function firstIntroPurchase(history: SegmentPurchaseHistory) {
   )
 }
 
+// --- "Bought a product" ------------------------------------------------------------------------
+//
+// A product is anything the studio sells: an intro offer, a class pack or a
+// membership from the booking flow, a special offer link, a gift voucher or a
+// drop-in class. The rule value is JSON, so ids containing ":" (special-offer
+// pack ids) never need splitting.
+
+export type SegmentProductType = "intro" | "pack" | "membership" | "single" | "special" | "gift"
+
+/**
+ * t = type; id = the special-offer id or the plan's offerId; n = the display name.
+ * ids / ns = every offer id and every name the product has had (a location's own
+ * copy of an offer can keep an older name). Book-and-pay purchases only store the
+ * name, so a purchase WITH an offer id is matched on ids, one without on names.
+ */
+export type SegmentProduct = {
+  t: SegmentProductType
+  id?: string | null
+  n?: string | null
+  ids?: string[]
+  ns?: string[]
+}
+
+export type SegmentProductRuleValue = { product: SegmentProduct | null; days: number | null; nothingSince: boolean }
+
+const PRODUCT_TYPES: ReadonlySet<string> = new Set(["intro", "pack", "membership", "single", "special", "gift"])
+
+/** How "any" products read in a sentence ("Bought a gift voucher"). */
+const GENERIC_PRODUCT_NAMES: Partial<Record<SegmentProductType, string>> = {
+  gift: "a gift voucher",
+  single: "a drop-in class",
+  intro: "an intro offer",
+  pack: "a class pack",
+  membership: "a membership",
+}
+
+export function normalizeProductName(value: string | null | undefined) {
+  return (value || "").trim().replace(/\s+/g, " ").toLowerCase()
+}
+
+function cleanText(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : null
+}
+
+function cleanList(values: unknown, extra: string | null) {
+  const list = Array.isArray(values) ? values.map(cleanText).filter((value): value is string => Boolean(value)) : []
+  if (extra) list.unshift(extra)
+  return [...new Set(list)]
+}
+
+function cleanProduct(input: unknown): SegmentProduct | null {
+  if (!input || typeof input !== "object") return null
+  const record = input as { t?: unknown; id?: unknown; n?: unknown; ids?: unknown; ns?: unknown }
+  if (typeof record.t !== "string" || !PRODUCT_TYPES.has(record.t)) return null
+  const id = cleanText(record.id)
+  const n = cleanText(record.n)
+  if (record.t === "special" && !id) return null
+  const ids = cleanList(record.ids, id)
+  const ns = cleanList(record.ns, n)
+  return {
+    t: record.t as SegmentProductType,
+    id: id || ids[0] || null,
+    n: n || ns[0] || null,
+    ...(ids.length > 0 ? { ids } : {}),
+    ...(ns.length > 0 ? { ns } : {}),
+  }
+}
+
+export function segmentProductIds(product: SegmentProduct) {
+  return cleanList(product.ids, cleanText(product.id))
+}
+
+export function segmentProductNames(product: SegmentProduct) {
+  return cleanList(product.ns, cleanText(product.n)).map(normalizeProductName)
+}
+
+/** Stable identity for a product (the product picker's option value). */
+export function segmentProductKey(product: SegmentProduct) {
+  const ids = segmentProductIds(product).sort()
+  return JSON.stringify({ t: product.t, ids, ns: ids.length > 0 ? [] : [...new Set(segmentProductNames(product))].sort() })
+}
+
+export function encodeProductRuleValue(value: { product: SegmentProduct; days?: number | null; nothingSince?: boolean }) {
+  const product = cleanProduct(value.product)
+  return JSON.stringify({
+    product,
+    days: typeof value.days === "number" && Number.isFinite(value.days) ? Math.max(0, Math.round(value.days)) : null,
+    nothingSince: Boolean(value.nothingSince),
+  })
+}
+
+export function parseProductRuleValue(raw: unknown): SegmentProductRuleValue {
+  const empty: SegmentProductRuleValue = { product: null, days: null, nothingSince: false }
+  if (typeof raw !== "string" || !raw.trim()) return empty
+  try {
+    const parsed = JSON.parse(raw) as { product?: unknown; days?: unknown; nothingSince?: unknown }
+    return {
+      product: cleanProduct(parsed.product),
+      // An empty box is "no number yet", never 0 (0 would mean "today only").
+      days: parsed.days == null || parsed.days === "" ? null : parseDays(parsed.days),
+      nothingSince: parsed.nothingSince === true,
+    }
+  } catch {
+    return empty
+  }
+}
+
+function isGenericProduct(product: SegmentProduct) {
+  return segmentProductIds(product).length === 0 && segmentProductNames(product).length === 0
+}
+
+function sharesId(a: SegmentProduct, b: SegmentProduct) {
+  const ids = new Set(segmentProductIds(a))
+  return segmentProductIds(b).some((id) => ids.has(id))
+}
+
+function sharesName(a: SegmentProduct, b: SegmentProduct) {
+  const names = new Set(segmentProductNames(a))
+  return segmentProductNames(b).some((name) => names.has(name))
+}
+
+/**
+ * The picker option a saved rule belongs to: same type, sharing an id (preferred)
+ * or a name. A saved rule is a snapshot, so it may no longer equal any option exactly.
+ */
+export function findMatchingProductOption<T extends { product: SegmentProduct }>(saved: SegmentProduct, options: readonly T[]): T | null {
+  const sameType = options.filter((option) => option.product.t === saved.t)
+  if (isGenericProduct(saved)) return sameType.find((option) => isGenericProduct(option.product)) || null
+  return sameType.find((option) => sharesId(saved, option.product)) || sameType.find((option) => sharesName(saved, option.product)) || null
+}
+
+/**
+ * A saved rule holds the ids and names its product had when it was saved. Before
+ * matching, it is widened with today's options that share an id or a name with it,
+ * so an offer copied under a new id, or renamed later, still finds every buyer.
+ */
+export function widenSegmentProduct(saved: SegmentProduct, options: readonly SegmentProduct[]): SegmentProduct {
+  if (saved.t === "special" || isGenericProduct(saved)) return saved
+  const ids = new Set(segmentProductIds(saved))
+  const names = new Map<string, string>()
+  for (const name of cleanList(saved.ns, cleanText(saved.n))) names.set(normalizeProductName(name), name)
+  for (const option of options) {
+    if (option.t !== saved.t || isGenericProduct(option)) continue
+    const idOverlap = sharesId(saved, option)
+    if (!idOverlap && !sharesName(saved, option)) continue
+    // A shared id means the same offer: take its ids and names. A shared name alone may be a
+    // different offer that reused the name, so only the name is taken, never its ids.
+    if (idOverlap) for (const id of segmentProductIds(option)) ids.add(id)
+    for (const name of cleanList(option.ns, cleanText(option.n))) {
+      const key = normalizeProductName(name)
+      if (!names.has(key)) names.set(key, name)
+    }
+  }
+  const idList = [...ids]
+  const nameList = [...names.values()]
+  return { ...saved, ...(idList.length > 0 ? { ids: idList } : {}), ...(nameList.length > 0 ? { ns: nameList } : {}) }
+}
+
+/** A purchase with an offer id matches on ids only; one without (book-and-pay) matches on names. */
+function matchesIdsOrNames(purchase: SegmentPurchase, product: SegmentProduct) {
+  const ids = segmentProductIds(product)
+  const names = segmentProductNames(product)
+  if (ids.length === 0 && names.length === 0) return true
+  if (purchase.offerId) return ids.includes(purchase.offerId)
+  return Boolean(purchase.name && names.includes(normalizeProductName(purchase.name)))
+}
+
+export function purchaseMatchesProduct(purchase: SegmentPurchase, product: SegmentProduct) {
+  if (product.t === "special") {
+    return Boolean(purchase.specialOfferId && segmentProductIds(product).includes(purchase.specialOfferId))
+  }
+  if (product.t === "gift") return purchase.category === "gift" && matchesIdsOrNames(purchase, product)
+  if (purchase.category !== product.t) return false
+  // A special offer is its own product, even though it is sold as a class pack.
+  if (purchase.specialOfferId) return false
+  return matchesIdsOrNames(purchase, product)
+}
+
+function matchesProductCondition(history: SegmentPurchaseHistory, operator: string, value: unknown, now: Date) {
+  const { product, days, nothingSince } = parseProductRuleValue(value)
+  if (!product) return false
+  const matches = history.purchases.filter((purchase) => purchaseMatchesProduct(purchase, product))
+  if (operator === "never") return matches.length === 0
+  if (matches.length === 0) return false
+  if (operator === "within_days") {
+    if (days == null || !matches.some((purchase) => daysBetween(purchase.at, now) <= days)) return false
+  } else if (operator !== "ever") {
+    return false
+  }
+  if (!nothingSince) return true
+  // "and nothing since": nothing bought for themselves after their latest purchase of this product.
+  const latest = matches.reduce((best, purchase) => (purchase.at.getTime() > best.at.getTime() ? purchase : best))
+  return !history.purchases.some(
+    (purchase) =>
+      purchase.category !== "gift" &&
+      purchase.at.getTime() > latest.at.getTime() &&
+      !(purchase.id && latest.id && purchase.id === latest.id)
+  )
+}
+
 export function matchesPurchaseCondition(
   history: SegmentPurchaseHistory,
   condition: { field: string; operator: string; value?: string | number | null },
   now: Date
 ): boolean {
   switch (condition.field) {
+    case "purchased_product":
+      return matchesProductCondition(history, condition.operator, condition.value, now)
     case "intro_purchase": {
       const intro = firstIntroPurchase(history)
       if (condition.operator === "ever") return Boolean(intro)
@@ -171,8 +386,24 @@ export function describePurchaseKind(kind: string) {
 }
 
 /** Plain words for a purchase rule, or null when the field is not a purchase rule. */
-export function describePurchaseCondition(condition: { field: string; operator: string; value?: string | number | null }) {
+export function describePurchaseCondition(condition: {
+  field: string
+  operator: string
+  value?: string | number | null
+  valueLabel?: string | null
+}) {
   switch (condition.field) {
+    case "purchased_product": {
+      const { product, days, nothingSince } = parseProductRuleValue(condition.value)
+      const generic =
+        product && segmentProductIds(product).length === 0 && segmentProductNames(product).length === 0
+          ? GENERIC_PRODUCT_NAMES[product.t]
+          : null
+      const name = generic || condition.valueLabel?.trim() || product?.n || "a product"
+      if (condition.operator === "never") return `Never bought ${name}`
+      const when = condition.operator === "within_days" ? ` in the last ${days ?? "?"} days` : ""
+      return `Bought ${name}${when}${nothingSince ? ", and nothing since" : ""}`
+    }
     case "intro_purchase": {
       if (condition.operator === "ever") return "Bought the intro offer"
       if (condition.operator === "never") return "Never bought the intro offer"

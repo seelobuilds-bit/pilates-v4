@@ -15,6 +15,7 @@ import {
 import { summarizeDeliveryMetrics } from "@/lib/marketing/analytics"
 import { describeSwitchOnAudience } from "@/lib/marketing/automation-status"
 import { AutomationStatusChip, AutomationSwitchOnDialog } from "@/components/studio/automation-status-controls"
+import { OffersHub } from "@/components/studio/offers/offers-hub"
 import {
   Mail,
   MessageSquare,
@@ -35,7 +36,6 @@ import {
   Loader2,
   AlertCircle,
   Instagram,
-  Tag,
   Users,
 } from "lucide-react"
 
@@ -168,12 +168,13 @@ interface SegmentSummary {
   description: string | null
   type: "dynamic"
   clientCount: number
+  countFailed?: boolean
   lastCalculated: string | null
   conditions: string[]
 }
 
 // Default automation templates (for new studio)
-const MARKETING_TABS = ["automations", "campaigns", "segments", "templates", "social", "promotions", "offers"]
+const MARKETING_TABS = ["automations", "campaigns", "segments", "templates", "social", "offers"]
 
 const defaultAutomationTemplates = [
   {
@@ -238,6 +239,7 @@ export default function MarketingPage() {
   const [segments, setSegments] = useState<SegmentSummary[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
   const [activeTab, setActiveTab] = useState("automations")
+  const [offerSection, setOfferSection] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [toggling, setToggling] = useState<string | null>(null)
   const [draftAudienceCounts, setDraftAudienceCounts] = useState<Record<string, DraftAudienceCount>>({})
@@ -256,9 +258,15 @@ export default function MarketingPage() {
   // "Back to Templates", "Back to Campaigns" and the redirect after creating an
   // automation all link here with ?tab=. Honour it so people land where they were.
   useEffect(() => {
-    const requestedTab = new URLSearchParams(window.location.search).get("tab")
-    if (requestedTab && MARKETING_TABS.includes(requestedTab)) {
+    const search = new URLSearchParams(window.location.search)
+    const requestedTab = search.get("tab")
+    // Promotions and Offers are one "Offers" tab now; old links open the matching section.
+    if (requestedTab === "promotions") {
+      setActiveTab("offers")
+      setOfferSection("codes")
+    } else if (requestedTab && MARKETING_TABS.includes(requestedTab)) {
       setActiveTab(requestedTab)
+      if (requestedTab === "offers") setOfferSection(search.get("section"))
     }
   }, [])
 
@@ -586,10 +594,6 @@ export default function MarketingPage() {
             <Instagram className="h-4 w-4 mr-2" />
             Social Media
           </TabsTrigger>
-          <TabsTrigger value="promotions" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
-            <Tag className="mr-2 h-4 w-4" />
-            Promotions
-          </TabsTrigger>
           <TabsTrigger value="offers" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
             <Gift className="mr-2 h-4 w-4" />
             Offers
@@ -909,10 +913,26 @@ export default function MarketingPage() {
                         </div>
                       </div>
                         <div className="flex items-center gap-4">
+                          {segment.countFailed ? (
+                            <div className="text-right text-xs text-amber-700">
+                              <p className="font-medium">Couldn&apos;t count this group</p>
+                              <button
+                                type="button"
+                                className="underline"
+                                onClick={(event) => {
+                                  event.preventDefault()
+                                  void fetchData()
+                                }}
+                              >
+                                Try again
+                              </button>
+                            </div>
+                          ) : (
                           <div className="text-right">
                           <p className="text-2xl font-bold text-gray-900">{segment.clientCount}</p>
                           <p className="text-xs text-gray-500">clients</p>
                         </div>
+                          )}
                         <ChevronRight className="h-4 w-4 text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity" />
                       </div>
                     </Link>
@@ -1072,27 +1092,8 @@ export default function MarketingPage() {
             </CardContent>
           </Card>
         </TabsContent>
-        <TabsContent value="promotions">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="font-semibold text-gray-900">Promotions & Discount Codes</h3>
-                <p className="mt-1 text-sm text-gray-500">Create limited codes, share prefilled booking links, and attach offers to campaigns.</p>
-              </div>
-              <Link href="/studio/marketing/promotions"><Button><Tag className="mr-2 h-4 w-4" />Manage promotions</Button></Link>
-            </CardContent>
-          </Card>
-        </TabsContent>
         <TabsContent value="offers">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="font-semibold text-gray-900">Special offers</h3>
-                <p className="mt-1 text-sm text-gray-500">Create an offer with its own link. People who open it see only that offer, pick a location and class, and pay.</p>
-              </div>
-              <Link href="/studio/marketing/offers"><Button><Gift className="mr-2 h-4 w-4" />Manage offers</Button></Link>
-            </CardContent>
-          </Card>
+          <OffersHub key={offerSection || "welcome"} initialSection={offerSection} />
         </TabsContent>
       </Tabs>
     </div>
