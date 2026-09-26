@@ -76,6 +76,7 @@ export function BookingSelectionSteps({
   onPrevDates,
   onNextDates,
   onSelectSlot,
+  fullSlotsUnavailable = false,
 }: {
   step: Step
   locations: LocationOption[]
@@ -100,6 +101,8 @@ export function BookingSelectionSteps({
   onPrevDates: () => void
   onNextDates: () => void
   onSelectSlot: (slot: SlotOption) => void
+  // Special offer links: full classes show as "Full" and can't be picked (no waitlist).
+  fullSlotsUnavailable?: boolean
 }) {
   if (step === "location") {
     return (
@@ -280,8 +283,11 @@ export function BookingSelectionSteps({
                   <button
                     key={slot.id}
                     onClick={() => onSelectSlot(slot)}
+                    disabled={fullSlotsUnavailable && slot.isFull}
                     className={`py-4 px-6 border rounded-2xl transition-all text-center ${
-                      slot.isFull
+                      fullSlotsUnavailable && slot.isFull
+                        ? "border-gray-100 bg-gray-50 opacity-60"
+                        : slot.isFull
                         ? "border-amber-200 bg-amber-50/70 hover:border-amber-300 hover:bg-amber-50"
                         : "border-gray-200 bg-white hover:border-violet-300 hover:bg-violet-50/30"
                     }`}
@@ -299,9 +305,10 @@ export function BookingSelectionSteps({
                         capacity: slot.capacity,
                         display: availabilityDisplay,
                         lowAvailabilityThreshold,
+                        fullLabel: fullSlotsUnavailable ? "Full" : undefined,
                       })}
                     </p>
-                    {slot.isFull ? (
+                    {slot.isFull && !fullSlotsUnavailable ? (
                       <p className="text-xs text-amber-700 mt-1">
                         {slot.waitlistCount ? `${slot.waitlistCount} waiting` : "Join waitlist"}
                       </p>

@@ -113,6 +113,6 @@ assert.match(read("src/lib/class-session-cancellation.ts"), /kind: "CLASS_CANCEL
 assert.match(promotionLib, /input\.kind === "CLIENT" && \(!input\.cancelledInTime \|\| !redemption\.promotion\.releaseOnFreeCancel\)/)
 
 // The staff form shows the option.
-assert.match(read("src/app/(dashboard)/studio/marketing/promotions/page.tsx"), /Give the use back if a free booking is cancelled in time/)
+assert.match(read("src/components/studio/offers/discount-codes-section.tsx"), /Give the use back if a free booking is cancelled in time/)
 
 console.log("Free-class voucher logic passed")

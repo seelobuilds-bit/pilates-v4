@@ -21,6 +21,8 @@ type BookingFlowStudioState = {
   name: string
   subdomain: string
   bookingFlow: StudioBookingFlowConfig
+  // The saved settings this page started from; saving is refused if they changed elsewhere since.
+  bookingFlowVersion: string | null
   bodyFontKey: EmbedFontKey
   primaryColor: string
   currency: string
@@ -79,6 +81,7 @@ export default function StudioBookingFlowPage() {
         primaryColor: typeof data.primaryColor === "string" ? data.primaryColor : "#e3120b",
         currency: String(data.stripeCurrency || "usd").toLowerCase(),
         bookingFlow: parseStudioBookingFlowConfig(data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG),
+        bookingFlowVersion: typeof data.bookingFlowConfigVersion === "string" ? data.bookingFlowConfigVersion : null,
         bodyFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.bodyFontKey)
           ? data.brandingFoundation.typography.bodyFontKey
           : "inter",
@@ -184,12 +187,15 @@ export default function StudioBookingFlowPage() {
         body: JSON.stringify({
           appConfig: {
             bookingFlowConfig: studio.bookingFlow,
+            bookingFlowConfigVersion: studio.bookingFlowVersion,
           },
         }),
       })
 
       if (!res.ok) {
         const data = await res.json().catch(() => null)
+        // BOOKING_FLOW_CHANGED: saved elsewhere since this page opened (for example the welcome offer
+        // in Marketing > Offers). Nothing was overwritten; the message asks for a reload.
         setMessage({ type: "error", text: data?.error || "Failed to save booking flow." })
         return
       }
@@ -202,6 +208,8 @@ export default function StudioBookingFlowPage() {
               bookingFlow: parseStudioBookingFlowConfig(
                 data.appConfig?.bookingFlowConfig ?? current.bookingFlow
               ),
+              bookingFlowVersion:
+                typeof data.bookingFlowConfigVersion === "string" ? data.bookingFlowConfigVersion : current.bookingFlowVersion,
             }
           : current
       )
@@ -336,6 +344,13 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
             Save Booking Flow
           </Button>
         </div>
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-xl border border-violet-100 bg-violet-50 p-4 text-sm text-violet-900 sm:flex-row sm:items-center sm:justify-between">
+        <p>The intro offer is also shown as the welcome offer in Marketing › Offers, where you can see and change it for each location. Both places change the same setting.</p>
+        <Link href="/studio/marketing?tab=offers&section=welcome" className="shrink-0 font-medium underline">
+          Open Offers
+        </Link>
       </div>
 
       <StudioBookingFlowEditor

@@ -18,6 +18,7 @@ import {
   type StudioBookingFlowConfig,
   parseStudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
+import { applyIntroOfferChangeEverywhere } from "@/lib/welcome-offer-config"
 import { Plus, Trash2 } from "lucide-react"
 
 type LocationPriceOption = {
@@ -235,11 +236,10 @@ export function StudioBookingFlowEditor(props: {
     }))
   }
 
+  // Name, credits, days and description also reach each location's saved copy (prices stay per
+  // location), the same as the welcome offer in Marketing > Offers.
   const updateIntroOffer = (offerId: string, patch: Partial<BookingFlowIntroOffer>) => {
-    setNormal((normal) => ({
-      ...normal,
-      introOffers: normal.introOffers.map((offer) => (offer.id === offerId ? { ...offer, ...patch } : offer)),
-    }))
+    setNormal((normal) => applyIntroOfferChangeEverywhere(normal, offerId, patch))
   }
 
   const updateSubscriptionOffer = (offerId: string, patch: Partial<BookingFlowSubscriptionOffer>) => {

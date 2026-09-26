@@ -20,6 +20,19 @@ import { BookingLocationFirstBar, BookingLocationFirstPicker } from "@/component
 import { BookingCreditChooser, type BookingCreditOption } from "@/components/booking/booking-credit-chooser"
 import { BookingExtraPlacePanel } from "@/components/booking/booking-extra-place-panel"
 import {
+  SpecialOfferBanner,
+  SpecialOfferCheckoutNotice,
+  SpecialOfferUnavailable,
+  specialOfferCheckoutNeedsNotice,
+  useSpecialOfferBooking,
+  useSpecialOfferStudioData,
+} from "@/components/booking/special-offer-booking"
+import {
+  filterSpecialOfferSlots,
+  specialOfferPaymentFields,
+  withSpecialOfferReturnTo,
+} from "@/lib/special-offer-flow"
+import {
   BookingWaiverPanel,
   bookingWaiverAcceptancePayload,
   isBookingWaiverAgreementComplete,
@@ -853,7 +866,11 @@ export default function BookingPage() {
   const paymentSuccess = searchParams.get("success") === "true"
   const paymentCanceled = searchParams.get("canceled") === "true"
   const sessionId = searchParams.get("session_id")
-  const classSessionIdFromUrl = searchParams.get("classSessionId")
+  // A special offer link (/{subdomain}/offer/{token}) lands here with ?offer=: the offer is then the
+  // only thing on sale. Codes, a class picked in the link and waitlist claims don't apply, because
+  // they would load the class's own plans and prices instead of the offer's.
+  const offerTokenFromUrl = searchParams.get("offer")?.trim() || null
+  const classSessionIdFromUrl = offerTokenFromUrl ? null : searchParams.get("classSessionId")
   const mobileBookingTypeFromUrl =
     searchParams.get("source") === "mobile" &&
     (["single", "intro", "recurring", "pack"].includes(searchParams.get("bookingType") || ""))
@@ -869,10 +886,10 @@ export default function BookingPage() {
   const mobileAutoRenewFromUrl =
     searchParams.get("source") === "mobile" &&
     searchParams.get("autoRenew") === "true"
-  const waitlistClaimIdFromUrl = searchParams.get("claim")
+  const waitlistClaimIdFromUrl = offerTokenFromUrl ? null : searchParams.get("claim")
   const queryFontParam = searchParams.get("font")
   const trackingCodeFromUrl = normalizeTrackingCode(searchParams.get("sf_track"))
-  const promotionCodeFromUrl = normalizePromotionCodeFromQuery(searchParams.get("promo"))
+  const promotionCodeFromUrl = offerTokenFromUrl ? "" : normalizePromotionCodeFromQuery(searchParams.get("promo"))
   const providerCheckoutId = searchParams.get("provider_checkout_id")
   const providerCheckoutStatus = searchParams.get("provider_checkout_status")
   const providerCheckoutPurpose = searchParams.get("provider_checkout_purpose")
@@ -890,7 +907,7 @@ export default function BookingPage() {
     email: "",
     message: "",
   })
-  const [studioData, setStudioData] = useState<StudioData | null>(null)
+  const [loadedStudioData, setStudioData] = useState<StudioData | null>(null)
   const [loading, setLoading] = useState(true)
   const [slotsLoading, setSlotsLoading] = useState(false)
   const [bookingComplete, setBookingComplete] = useState(false)
@@ -953,6 +970,9 @@ export default function BookingPage() {
   const bookingOptionsRequestRef = useRef(0)
 
   const [client, setClient] = useState<ClientInfo | null>(null)
+  const specialOffer = useSpecialOfferBooking({ subdomain, token: offerTokenFromUrl, clientId: client?.id ?? null })
+  const specialOfferView = specialOffer.view
+  const studioData = useSpecialOfferStudioData(loadedStudioData, specialOffer)
 
   useEffect(() => {
     if (purchaseFor !== "gift") return
@@ -1153,9 +1173,9 @@ export default function BookingPage() {
       remembered: readRememberedBookingLocation(subdomain),
     })
     if (!initialLocationId) return
-    if (initialLocationId === locationFromUrl) rememberBookingLocation(subdomain, initialLocationId)
+    if (initialLocationId === locationFromUrl && !offerTokenFromUrl) rememberBookingLocation(subdomain, initialLocationId)
     setScheduleLocationId(initialLocationId)
-  }, [locationFirstReady, locationFromUrl, studioData, subdomain])
+  }, [locationFirstReady, locationFromUrl, offerTokenFromUrl, studioData, subdomain])
 
   useEffect(() => {
     if ((!bookingComplete && !paymentSuccess) || typeof window === "undefined") return
@@ -1615,7 +1635,7 @@ export default function BookingPage() {
       })
       const data = await res.json()
       if (requestId !== slotsRequestIdRef.current) return
-      setTimeSlots(data)
+      setTimeSlots(specialOfferView ? filterSpecialOfferSlots<TimeSlot>(data, specialOfferView) : data)
     } catch {
       if (requestId !== slotsRequestIdRef.current) return
       setTimeSlots([])
@@ -1641,7 +1661,9 @@ export default function BookingPage() {
       })
       const data = await res.json()
       if (requestId !== scheduleSlotsRequestIdRef.current) return
-      setScheduleSlots(Array.isArray(data) ? data : [])
+      setScheduleSlots(
+        specialOfferView ? filterSpecialOfferSlots<TimeSlot>(data, specialOfferView) : Array.isArray(data) ? data : []
+      )
     } catch {
       if (requestId !== scheduleSlotsRequestIdRef.current) return
       setScheduleSlots([])
@@ -1745,6 +1767,7 @@ export default function BookingPage() {
   }
 
   function selectSlotAndContinue(slot: TimeSlot) {
+    if (specialOffer.active && slot.isFull) return
     pendingGlideRef.current = true
     setCheckoutIntent("booking")
     setSelectedScheduleSlots([])
@@ -1798,12 +1821,18 @@ export default function BookingPage() {
   }
 
   function chooseLocationFirst(location: Location) {
-    rememberBookingLocation(subdomain, location.id)
+    if (!offerTokenFromUrl) rememberBookingLocation(subdomain, location.id)
     setScheduleLocationId(location.id)
     clearScheduleSelection()
   }
 
   function toggleScheduleSlot(slot: TimeSlot) {
+    // An offer books one place in one class, so picking a class goes straight to checkout. A full
+    // class can't be picked on an offer (no waitlist).
+    if (specialOffer.active) {
+      if (!slot.isFull) selectScheduleSlotAndContinue(slot)
+      return
+    }
     if (slot.isFull) {
       selectScheduleSlotAndContinue(slot)
       return
@@ -1889,6 +1918,8 @@ export default function BookingPage() {
   }
 
   function handleChromeBack() {
+    // Leaving the payment step: close its checkout unless a payment is going through right now.
+    if (step === "checkout" && !paymentFormBusy) abandonOpenProviderCheckout()
     if (step === "checkout" && checkoutIntent === "credits") {
       setCheckoutIntent("booking")
       setSelectedSlot(null)
@@ -1949,7 +1980,7 @@ export default function BookingPage() {
       const data = await res.json()
       if (authMode === "login" && data?.requiresPasswordReset && data?.redirectTo) {
         setAuthLoading(false)
-        router.push(data.redirectTo)
+        router.push(offerTokenFromUrl ? withSpecialOfferReturnTo(data.redirectTo, subdomain, offerTokenFromUrl) : data.redirectTo)
         return
       }
       if (typeof data?.token !== "string") throw new Error("Failed to create session")
@@ -2095,6 +2126,44 @@ export default function BookingPage() {
     if (appliedPromotion) promotionAttemptIdRef.current = newPromotionAttemptId()
     resetPaymentIntentForPromotionChange()
   }
+
+  // The checkout on screen, for closing it when the page throws it away (Back, a new selection, a
+  // different account). A closed checkout can't be paid, and it gives back any code or offer it held
+  // straight away instead of after 30 minutes.
+  const providerCheckoutRef = useRef<ProviderCheckoutEnvelope | null>(null)
+  const paymentFormBusyRef = useRef(false)
+  useEffect(() => {
+    providerCheckoutRef.current = providerCheckout
+  }, [providerCheckout])
+  useEffect(() => {
+    paymentFormBusyRef.current = paymentFormBusy
+  }, [paymentFormBusy])
+
+  function abandonOpenProviderCheckout() {
+    const open = providerCheckoutRef.current
+    // Never while a payment is going through: a 3D Secure check or a PayPal or wallet window keeps
+    // the checkout open until the provider captures what the customer approved.
+    if (!open || paymentFormBusyRef.current) return
+    providerCheckoutRef.current = null
+    void abandonProviderCheckout(open).catch(() => undefined)
+  }
+
+  // A checkout belongs to the account that started it. After "Change" or signing in as someone
+  // else, start the payment over so the new account can never pay the previous account's checkout.
+  const checkoutClientIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    const previous = checkoutClientIdRef.current
+    const current = client?.id ?? null
+    checkoutClientIdRef.current = current
+    if (!previous || previous === current) return
+    abandonOpenProviderCheckout()
+    reopenCheckoutOptions()
+    cancelPendingPromotionCheck()
+    setAppliedPromotion(null)
+    setPromotionError(null)
+    promotionAttemptIdRef.current = ""
+    promotionAutoApplyKeyRef.current = ""
+  }, [client?.id])
 
   async function handleChangeCheckoutOption() {
     setChangingCheckoutOption(true)
@@ -2364,6 +2433,9 @@ export default function BookingPage() {
                   paymentAttemptId:
                     bookingPaymentAttemptIdRef.current ||
                     (bookingPaymentAttemptIdRef.current = crypto.randomUUID()),
+                  ...(offerTokenFromUrl && specialOfferView
+                    ? specialOfferPaymentFields({ token: offerTokenFromUrl, view: specialOfferView, classSessionId: selectedSlot!.id })
+                    : {}),
                 }
           )
           }
@@ -2470,6 +2542,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (step !== "checkout") return
+    abandonOpenProviderCheckout()
     paymentIntentRequestVersionRef.current += 1
     paymentIntentCreationInFlightRef.current = false
     setCreatingPaymentIntent(false)
@@ -3286,6 +3359,10 @@ export default function BookingPage() {
     )
   }
 
+  if (specialOffer.unavailableMessage) {
+    return <SpecialOfferUnavailable message={specialOffer.unavailableMessage} subdomain={subdomain} studioName={studioData.name} />
+  }
+
   const primaryColor = resolveStudioPrimaryColor(studioData.primaryColor)
   const studioTimeZone = studioData.timezone || "UTC"
   const paymentFormCurrency = paymentCurrency || selectedDisplayCurrency
@@ -3301,6 +3378,14 @@ export default function BookingPage() {
     borderColor: primaryColor,
     color: "#ffffff",
   } satisfies React.CSSProperties
+  const specialOfferNotice = specialOfferCheckoutNeedsNotice(specialOffer, studioData.stripeEnabled) ? (
+    <SpecialOfferCheckoutNotice
+      specialOffer={specialOffer}
+      paymentsEnabled={studioData.stripeEnabled}
+      primaryButtonStyle={primaryButtonStyle}
+      onUseDifferentAccount={() => void handleLogout()}
+    />
+  ) : null
   const primarySurfaceStyle = {
     backgroundColor: `${primaryColor}14`,
     borderColor: `${primaryColor}55`,
@@ -3684,10 +3769,12 @@ export default function BookingPage() {
                 <button
                   type="button"
                   onClick={() => toggleScheduleSlot(slot)}
-                  disabled={!slot.isFull && !isSelected && !canAdd}
+                  disabled={(specialOffer.active && slot.isFull) || (!slot.isFull && !isSelected && !canAdd)}
                   className={`w-full rounded-2xl border p-4 text-left transition ${
                     isSelected
                       ? "border-gray-900 bg-gray-50"
+                    : specialOffer.active && slot.isFull
+                      ? "border-gray-100 bg-gray-50 opacity-60"
                     : slot.isFull
                       ? "border-amber-200 bg-amber-50 hover:border-amber-300"
                       : !canAdd
@@ -3706,7 +3793,7 @@ export default function BookingPage() {
                             capacity: slot.capacity,
                             display: publicAvailabilityDisplay,
                             lowAvailabilityThreshold,
-                            fullLabel: "Waitlist",
+                            fullLabel: specialOffer.active ? "Full" : "Waitlist",
                           })}
                         </span>
                       </div>
@@ -3718,7 +3805,7 @@ export default function BookingPage() {
                       </p>
                     </div>
                     <span className="rounded-lg px-3 py-2 text-sm font-semibold text-white" style={primaryButtonStyle}>
-                      {slot.isFull ? "Join waitlist" : isSelected ? "Selected" : "Select"}
+                      {slot.isFull ? (specialOffer.active ? "Full" : "Join waitlist") : isSelected ? "Selected" : "Select"}
                     </span>
                   </div>
                 </button>
@@ -3775,6 +3862,12 @@ export default function BookingPage() {
         waitlistError={waitlistClaim ? null : waitlistClaimError}
         onBack={step !== "location" ? handleChromeBack : null}
       >
+        <SpecialOfferBanner
+          specialOffer={specialOffer}
+          selectedLocationId={selectedSlot?.location.id || selectedLocation?.id || (scheduleLocationId !== "all" ? scheduleLocationId : null)}
+          atCheckout={step === "checkout"}
+          primaryColor={primaryColor}
+        />
         {viewToolbar}
         {step !== "checkout" ? (
           bookingView === "schedule" ? (
@@ -3792,7 +3885,7 @@ export default function BookingPage() {
               maxDateOffset={maxDateOffset}
               slotsLoading={slotsLoading}
               timeSlots={timeSlots}
-              formatPrice={formatPrice}
+              formatPrice={specialOffer.active ? () => "Included in the offer" : formatPrice}
               formatSlotTime={(slot) => formatSlotTime(slot, studioTimeZone)}
               getClassPrice={getClassSelectionPrice}
               availabilityDisplay={publicAvailabilityDisplay}
@@ -3804,6 +3897,7 @@ export default function BookingPage() {
               onPrevDates={() => setDateOffset(Math.max(0, dateOffset - 1))}
               onNextDates={() => setDateOffset(Math.min(maxDateOffset, dateOffset + 1))}
               onSelectSlot={selectSlotAndContinue}
+              fullSlotsUnavailable={specialOffer.active}
             />
           )
         ) : null}
@@ -3966,11 +4060,12 @@ export default function BookingPage() {
               onQuantityChange={isCreditCheckout ? setCreditQuantity : setSeatQuantity}
               creditsOnly={isCreditCheckout}
               giftPurchase={isCreditCheckout && purchaseFor === "gift"}
-              hideQuantitySelector={isMultiClassCheckout || extraPlaceMode}
+              hideQuantitySelector={isMultiClassCheckout || extraPlaceMode || specialOffer.active}
+              hideAutoRenew={specialOffer.active}
               reservedClassCount={isMultiClassCheckout ? bookedClassCount : seatQuantity}
               getTotalPrice={(mode, offerId, nextPackSize) => calculateCheckoutPriceFor(mode, offerId, nextPackSize)}
               pricingBreakdown={getCheckoutPricingBreakdown()}
-              promotion={checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit ? undefined : {
+              promotion={specialOffer.active || (checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit) ? undefined : {
                 code: promotionCode,
                 onCodeChange: (code) => {
                   setPromotionCode(code)
@@ -4105,7 +4200,13 @@ export default function BookingPage() {
                       <div className="flex items-center justify-between mb-1">
                         <Label>Password</Label>
                         {authMode === "login" && (
-                          <a href={`/${subdomain}/forgot-password`} className="text-xs hover:underline" style={accentTextStyle}>Forgot password?</a>
+                          <a
+                            href={offerTokenFromUrl ? withSpecialOfferReturnTo(`/${subdomain}/forgot-password`, subdomain, offerTokenFromUrl) : `/${subdomain}/forgot-password`}
+                            className="text-xs hover:underline"
+                            style={accentTextStyle}
+                          >
+                            Forgot password?
+                          </a>
                         )}
                       </div>
                       <Input type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} required />
@@ -4142,7 +4243,11 @@ export default function BookingPage() {
                         </p>
                       )}
                     </div>
-                    <button onClick={handleLogout} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">
+                    <button
+                      onClick={handleLogout}
+                      disabled={paymentFormBusy}
+                      className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 disabled:opacity-40"
+                    >
                       <LogOut className="w-4 h-4" />
                       Change
                     </button>
@@ -4209,7 +4314,7 @@ export default function BookingPage() {
                 )}
 
                 <div ref={confirmAreaRef} className="scroll-mb-6 scroll-mt-4">
-                {checkoutWaiver ? (
+                {specialOfferNotice ? specialOfferNotice : checkoutWaiver ? (
                   <Card className="border-0 shadow-none bg-transparent">
                     <CardContent className="space-y-3 p-4 sm:p-6">
                       <p className="text-sm text-gray-600">Before your first booking, please read and agree to the studio&apos;s waiver.</p>

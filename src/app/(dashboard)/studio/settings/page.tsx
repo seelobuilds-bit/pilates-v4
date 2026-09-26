@@ -560,7 +560,8 @@ export default function SettingsPage() {
           appConfig: {
             ...targetStudio.app,
             featureVisibilityConfig: targetStudio.featureVisibility,
-            bookingFlowConfig: targetStudio.bookingFlow,
+            // Booking flow settings are edited on the Booking flow page and in Marketing > Offers.
+            // Sending this page's copy back would undo changes saved there after this tab opened.
           },
           timeOffPolicy: targetStudio.timeOffPolicy,
         }),

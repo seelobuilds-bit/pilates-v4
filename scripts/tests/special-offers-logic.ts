@@ -22,7 +22,14 @@ const admin = require("../../src/lib/special-offer-admin") as typeof import("../
 const flowConfig = require("../../src/lib/booking-flow-config") as typeof import("../../src/lib/booking-flow-config")
 const returns = require("../../src/lib/gift-claim-return") as typeof import("../../src/lib/gift-claim-return")
 const registry = require("../../src/lib/studio-features/registry") as typeof import("../../src/lib/studio-features/registry")
+const offerFlowLib = require("../../src/lib/special-offer-flow") as typeof import("../../src/lib/special-offer-flow")
 /* eslint-enable @typescript-eslint/no-require-imports */
+
+// The browser-safe parts live in special-offer-flow.ts (the booking page uses them); the server
+// library hands out the very same functions, so the checkout and the page can't disagree.
+assert.equal(offers.buildSpecialOfferPackOffer, offerFlowLib.buildSpecialOfferPackOffer)
+assert.equal(offers.applySpecialOfferToBookingFlow, offerFlowLib.applySpecialOfferToBookingFlow)
+assert.equal(offers.isSpecialOfferLinkToken, offerFlowLib.isSpecialOfferLinkToken)
 
 // Link tokens are long and URL-safe.
 const token = offers.createSpecialOfferLinkToken()
@@ -96,6 +103,17 @@ assert.deepEqual(
   [token]
 )
 assert.deepEqual(offers.extractSpecialOfferLinkTokens(null, "no links here"), [])
+// The booking page address an offer link opens also counts, in text and in HTML.
+const bookToken = "Bk7hjIUKy8uEAq4U3UaqG54o"
+const htmlToken = "Ht7hjIUKy8uEAq4U3UaqG54o"
+assert.deepEqual(
+  offers.extractSpecialOfferLinkTokens(
+    `Book here: https://www.thecurrent.app/reformed/book?offer=${bookToken}`,
+    `<a href="https://www.thecurrent.app/reformed/book?sf_track=abc&amp;offer=${htmlToken}">Claim</a>`,
+    "https://www.thecurrent.app/reformed/book?promo=CODE&discount=Zz7hjIUKy8uEAq4U3UaqG54o&coffer=Yy7hjIUKy8uEAq4U3UaqG54o"
+  ),
+  [bookToken, htmlToken]
+)
 
 // Staff form: prices in each location's currency, at least one location, sensible limits.
 const scope = {

@@ -1,12 +1,12 @@
 "use client"
 
 import { useEffect, useState, use } from "react"
-import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowLeft, Mail, Loader2, CheckCircle } from "lucide-react"
+import { normalizeClientAuthReturnTo } from "@/lib/gift-claim-return"
 
 export default function ClientForgotPasswordPage({
   params
@@ -23,8 +23,9 @@ export default function ClientForgotPasswordPage({
   useEffect(() => {
     const search = new URLSearchParams(window.location.search)
     setEmail(search.get("email") || "")
-    setReturnTo(search.get("returnTo") || "")
-  }, [])
+    // Only a gift claim or special offer on this studio, the same rule the server uses.
+    setReturnTo(normalizeClientAuthReturnTo(search.get("returnTo"), subdomain) || "")
+  }, [subdomain])
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -79,13 +80,14 @@ export default function ClientForgotPasswordPage({
             </Button>
           </CardContent>
           <CardFooter className="justify-center">
-            <Link 
+            {/* A full page load: an offer page must start without Clarity (see layout.tsx). */}
+            <a
               href={returnTo || `/${subdomain}/account`}
               className="text-sm text-violet-600 hover:underline flex items-center gap-2"
             >
               <ArrowLeft className="h-4 w-4" />
               {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : "Back to Gift") : "Back to Login"}
-            </Link>
+            </a>
           </CardFooter>
         </Card>
       </div>
@@ -137,13 +139,14 @@ export default function ClientForgotPasswordPage({
           </form>
         </CardContent>
         <CardFooter className="justify-center">
-          <Link 
+          {/* A full page load: an offer page must start without Clarity (see layout.tsx). */}
+          <a
             href={returnTo || `/${subdomain}/account`}
             className="text-sm text-violet-600 hover:underline flex items-center gap-2"
           >
             <ArrowLeft className="h-4 w-4" />
             {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : "Back to Gift") : "Back to Login"}
-          </Link>
+          </a>
         </CardFooter>
       </Card>
     </div>
