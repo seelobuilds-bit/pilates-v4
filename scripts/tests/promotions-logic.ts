@@ -101,6 +101,24 @@ for (const file of [
   const source = readFileSync(file, "utf8")
   assert.match(source, /effectiveUseCredit\) return/, `${file} should not auto-apply a promotion to credit checkout`)
   assert.match(source, /Turn off class credits before applying a discount code/, `${file} should explain credit/code exclusivity`)
+  // Reformed, 26 Sep 2026: a link code was checked while the plan was still
+  // settling (a returning client's intro fallback priced at 5 x EUR 17 = EUR 85),
+  // and the late answer was shown against the EUR 21 single class as EUR 72.25.
+  assert.match(
+    source,
+    /if \(requestId !== promotionRequestIdRef\.current\) return/,
+    `${file} should ignore a discount answer for a checkout that changed while it was checked`
+  )
+  assert.match(
+    source,
+    /appliedPromotion\.subtotalMinor === checkoutSubtotalMinor\) return/,
+    `${file} should drop a discount worked out on a different checkout amount`
+  )
+  assert.match(
+    source,
+    /appliedPromotion\?\.subtotalMinor === checkoutSubtotalMinor &&/,
+    `${file} should only show a discounted total for the current checkout amount`
+  )
 }
 
 const promotionEditorPage = readFileSync(
