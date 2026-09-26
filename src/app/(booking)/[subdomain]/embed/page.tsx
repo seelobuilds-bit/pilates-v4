@@ -136,6 +136,7 @@ function StripePaymentWrapper({
   currencyCode,
   savedPaymentMethod,
   checkoutIntent,
+  onBusyChange,
 }: {
   clientSecret: string
   publishableKey: string
@@ -152,6 +153,7 @@ function StripePaymentWrapper({
   currencyCode: string
   savedPaymentMethod: SavedPaymentMethod | null
   checkoutIntent: CheckoutIntent
+  onBusyChange?: (busy: boolean) => void
 }) {
   const stripePromise = useMemo(
     () =>
@@ -198,6 +200,7 @@ function StripePaymentWrapper({
         currencyCode={currencyCode}
         savedPaymentMethod={savedPaymentMethod}
         checkoutIntent={checkoutIntent}
+        onBusyChange={onBusyChange}
       />
     </Elements>
   )
@@ -216,6 +219,7 @@ function EmbeddedPaymentForm({
   currencyCode,
   savedPaymentMethod,
   checkoutIntent,
+  onBusyChange,
 }: { 
   subdomain: string
   paymentId: string
@@ -228,10 +232,14 @@ function EmbeddedPaymentForm({
   currencyCode: string
   savedPaymentMethod: SavedPaymentMethod | null
   checkoutIntent: CheckoutIntent
+  onBusyChange?: (busy: boolean) => void
 }) {
   const stripe = useStripe()
   const elements = useElements()
   const [processing, setProcessing] = useState(false)
+  useEffect(() => {
+    onBusyChange?.(processing)
+  }, [onBusyChange, processing])
   const [error, setError] = useState<string | null>(null)
   const savedCardLabel = savedPaymentMethod?.last4
     ? `${savedPaymentMethod.brand ? `${savedPaymentMethod.brand[0].toUpperCase()}${savedPaymentMethod.brand.slice(1)} ` : "Card "}ending ${savedPaymentMethod.last4}`
@@ -921,7 +929,7 @@ export default function BookingPage() {
   const [savedPaymentMethod, setSavedPaymentMethod] = useState<SavedPaymentMethod | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
-  const [providerCheckoutBusy, setProviderCheckoutBusy] = useState(false)
+  const [paymentFormBusy, setPaymentFormBusy] = useState(false)
   const [changingCheckoutOption, setChangingCheckoutOption] = useState(false)
   const [changeCheckoutOptionError, setChangeCheckoutOptionError] = useState<string | null>(null)
   const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
@@ -932,6 +940,9 @@ export default function BookingPage() {
   const [promotionError, setPromotionError] = useState<string | null>(null)
   const promotionAttemptIdRef = useRef("")
   const promotionAutoApplyKeyRef = useRef("")
+  // Set when the customer removes a code that came from their link, so it is
+  // not put straight back; applying a code again clears it.
+  const promotionLinkDismissedRef = useRef(false)
   const promotionRequestIdRef = useRef(0)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const [bookingFontFamily, setBookingFontFamily] = useState(resolveEmbedFontFamily("inter"))
@@ -950,6 +961,7 @@ export default function BookingPage() {
     if (!promotionCodeFromUrl) return
     setPromotionCode(promotionCodeFromUrl)
     promotionAutoApplyKeyRef.current = ""
+    promotionLinkDismissedRef.current = false
   }, [promotionCodeFromUrl])
   const selectedCreditLocationId = selectedPaymentLocationId
   const selectedLocationCredits =
@@ -1923,7 +1935,7 @@ export default function BookingPage() {
     paymentIntentCreationInFlightRef.current = false
     bookingPaymentAttemptIdRef.current = null
     setCreatingPaymentIntent(false)
-    setProviderCheckoutBusy(false)
+    setPaymentFormBusy(false)
     if (appliedPromotion) promotionAttemptIdRef.current = newPromotionAttemptId()
     resetPaymentIntentForPromotionChange()
   }
@@ -1932,6 +1944,8 @@ export default function BookingPage() {
     setChangingCheckoutOption(true)
     setChangeCheckoutOptionError(null)
     try {
+      // The older direct Stripe card form has no checkout to close here; its
+      // unpaid payment is cancelled with Stripe when the next one starts.
       if (providerCheckout) await abandonProviderCheckout(providerCheckout)
       reopenCheckoutOptions()
     } catch (error) {
@@ -1945,6 +1959,7 @@ export default function BookingPage() {
 
   function handleRemovePromotion() {
     cancelPendingPromotionCheck()
+    promotionLinkDismissedRef.current = true
     setAppliedPromotion(null)
     setPromotionError(null)
     promotionAttemptIdRef.current = ""
@@ -2211,6 +2226,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (!promotionCodeFromUrl || !client || step !== "checkout" || appliedPromotion || promotionLoading) return
+    if (promotionLinkDismissedRef.current) return
     if (checkoutIntent === "credits" && purchaseFor === "gift") return
     if (checkoutIntent === "booking" && bookingType === "single" && effectiveUseCredit) return
     const locationId = selectedSlot?.location.id || selectedLocation?.id
@@ -3559,7 +3575,10 @@ export default function BookingPage() {
                   setPromotionCode(code)
                   setPromotionError(null)
                 },
-                onApply: () => void handleApplyPromotion(),
+                onApply: () => {
+                  promotionLinkDismissedRef.current = false
+                  void handleApplyPromotion()
+                },
                 onRemove: handleRemovePromotion,
                 loading: promotionLoading,
                 error: promotionError,
@@ -3579,26 +3598,20 @@ export default function BookingPage() {
 
             {paymentConfigurationLocked ? (
               <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-                {/* The older card form (no provider checkout) cannot be closed
-                    safely from here, so it keeps the finish-or-refresh wording. */}
-                {clientSecret && !providerCheckout ? (
-                  "Your selected option and amount are locked for this payment attempt. Cancel or finish this payment before choosing a different option."
-                ) : (
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <p>Your option and price are locked while you pay. To choose something else, change your option first.</p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0 bg-white"
-                      disabled={changingCheckoutOption || providerCheckoutBusy}
-                      onClick={() => void handleChangeCheckoutOption()}
-                    >
-                      {changingCheckoutOption ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                      Change option
-                    </Button>
-                  </div>
-                )}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p>Your option and price are locked while you pay. To choose something else, change your option first.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0 bg-white"
+                    disabled={changingCheckoutOption || paymentFormBusy}
+                    onClick={() => void handleChangeCheckoutOption()}
+                  >
+                    {changingCheckoutOption ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                    Change option
+                  </Button>
+                </div>
                 {changeCheckoutOptionError ? <p className="mt-2 text-red-700">{changeCheckoutOptionError}</p> : null}
               </div>
             ) : null}
@@ -3879,11 +3892,11 @@ export default function BookingPage() {
                               bookingPaymentAttemptIdRef.current = null
                             }
                             if (appliedPromotion) promotionAttemptIdRef.current = newPromotionAttemptId()
-                            setProviderCheckoutBusy(false)
+                            setPaymentFormBusy(false)
                             setProviderCheckout(null)
                             setPaymentIntentRequested(false)
                           }}
-                          onBusyChange={setProviderCheckoutBusy}
+                          onBusyChange={setPaymentFormBusy}
                         />
                       ) : clientSecret && stripePublishableKey ? (
                         <StripePaymentWrapper
@@ -3902,6 +3915,7 @@ export default function BookingPage() {
                           currencyCode={paymentFormCurrency}
                           savedPaymentMethod={savedPaymentMethod}
                           checkoutIntent={checkoutIntent}
+                          onBusyChange={setPaymentFormBusy}
                         />
                       ) : (
                         <div className="text-center py-4">
