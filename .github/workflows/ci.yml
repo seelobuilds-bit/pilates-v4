@@ -116,6 +116,8 @@ jobs:
         run: pnpm test:booking-sprint
       - name: Booking events and waiver regression
         run: pnpm test:booking-events
+      - name: Pre-release booking fixes regression
+        run: pnpm test:prerelease-booking
       - name: Discount code pricing regression
         run: pnpm test:promotions
 

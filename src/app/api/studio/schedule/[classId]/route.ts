@@ -266,12 +266,28 @@ export async function PATCH(
       }, { status: 400 })
     }
 
+    // A teacher or location from another studio is refused, as when a class is created (security S4).
+    if (teacherId !== undefined && teacherId !== null) {
+      const teacher =
+        typeof teacherId === "string" && teacherId
+          ? await db.teacher.findFirst({ where: { id: teacherId, studioId }, select: { id: true } })
+          : null
+      if (!teacher) {
+        return NextResponse.json({ error: "Teacher not found" }, { status: 400 })
+      }
+    }
+    if (locationId !== undefined && locationId !== null && (typeof locationId !== "string" || !locationId)) {
+      return NextResponse.json({ error: "Location not found" }, { status: 400 })
+    }
     const nextLocation = locationId
       ? await db.location.findFirst({
           where: { id: locationId, studioId },
           select: { timezone: true },
         })
       : null
+    if (locationId && !nextLocation) {
+      return NextResponse.json({ error: "Location not found" }, { status: 400 })
+    }
     const studio = await db.studio.findUnique({
       where: { id: studioId },
       select: { timezone: true, country: true },
