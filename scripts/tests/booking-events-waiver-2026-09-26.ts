@@ -97,6 +97,46 @@ const retreatFixed = { event: { isEvent: true }, singleOffers: [{ id: "retreat",
 assert.equal(singlePriceAt(retreatFixed, "Donegal Town"), 300)
 assert.equal(singlePriceAt(retreatFixed, "Enniskillen", "single-drop-in"), 300)
 
+// Strict price rule (second review): the class type's own FIXED per-location price, else its own
+// FIXED drop-in offer, else the class price. Discount offers never price an event.
+const memberHalfPrice = { id: "member-half", label: "Member -50%", description: "", pricingMode: "discountPercent", fixedPrice: null, discountPercent: 50 }
+const classPriceOffer = { id: "plain", label: "Drop-in", description: "", pricingMode: "classPrice", fixedPrice: null, discountPercent: null }
+const fixed = (id: string, price: number) => ({ id, label: id, description: "", pricingMode: "fixedPrice", fixedPrice: price, discountPercent: null })
+assert.equal(singlePriceAt({ event: { isEvent: true }, singleOffers: [memberHalfPrice, classPriceOffer] }, "Donegal Town"), 250, "a first-listed 50% member offer can't sell a 250 event at 125")
+assert.equal(singlePriceAt({ event: { isEvent: true }, singleOffers: [memberHalfPrice] }, "Donegal Town", "member-half"), 250, "not even when the request names the discount offer")
+assert.equal(singlePriceAt({ event: { isEvent: true }, singleOffers: [memberHalfPrice, fixed("retreat", 300)] }, "Donegal Town"), 300, "its own fixed-price offer")
+assert.equal(
+  singlePriceAt({ event: { isEvent: true }, defaultSelection: { mode: "single", offerId: "early" }, singleOffers: [fixed("late", 320), fixed("early", 280)] }, "Donegal Town"),
+  280,
+  "its chosen fixed offer when it has several"
+)
+assert.equal(
+  singlePriceAt({ event: { isEvent: true }, singleOffers: [fixed("retreat", 300)], locationOverrides: [{ locationName: "Enniskillen", singleOffers: [memberHalfPrice] }] }, "Enniskillen"),
+  300,
+  "a discount-only location offer falls back to the class type's own fixed price"
+)
+assert.deepEqual(
+  flow.resolveEventPricesByLocation({
+    basePrice: 250,
+    studioConfig: reformedConfig,
+    classOverride: retreatWithLocationPrice,
+    locations: [{ id: "d", name: "Donegal Town", currency: "eur" }, { id: "e", name: "Enniskillen", currency: "gbp" }],
+  }).map((entry) => [entry.locationName, entry.price, entry.currency]),
+  [["Donegal Town", 250, "eur"], ["Enniskillen", 200, "gbp"]]
+)
+const format = (amount: number, currency: string) => `${currency === "gbp" ? "£" : "€"}${amount.toFixed(2)}`
+assert.equal(events.describeEventPrices([{ locationName: "Donegal Town", price: 250, currency: "eur" }], format), "Event price: €250.00 per place")
+assert.equal(
+  events.describeEventPrices([{ locationName: "Donegal Town", price: 250, currency: "eur" }, { locationName: "Enniskillen", price: 200, currency: "gbp" }], format),
+  "Event price per place: €250.00 at Donegal Town · £200.00 at Enniskillen"
+)
+assert.equal(events.describeEventPrices([], format), null)
+// The price customers and staff see (app schedule, staff default amount): events their own price,
+// every other class exactly as before (its class price).
+assert.equal(flow.classPlacePriceForDisplay({ classType: { price: 250, bookingFlowConfig: retreatWithLocationPrice }, location: { id: "e", name: "Enniskillen" } }), 200)
+assert.equal(flow.classPlacePriceForDisplay({ classType: { price: 250, bookingFlowConfig: { event: { isEvent: true }, singleOffers: [memberHalfPrice] } }, location: null }), 250)
+assert.equal(flow.classPlacePriceForDisplay({ classType: { price: 34, bookingFlowConfig: { singleOffers: [memberHalfPrice] } }, location: null }), 34, "non-events unchanged")
+
 // A studio with the drop-in option switched off can still sell events (review item 2).
 const noDropIns = {
   ...reformedConfig,
@@ -364,5 +404,34 @@ assert.doesNotMatch(read("src/components/booking/booking-events-list.tsx"), /"UT
 assert.match(read("src/app/api/demo/schedule/[classId]/route.ts"), /isEvent: classEventSettingsFromConfig\(classSession\.classType\.bookingFlowConfig\)\.isEvent/)
 // Checkout and the events list use the same currency rule.
 assert.match(paymentRoute, /locationPaymentAccountCurrency\(studio\.stripeAccounts, classSession\.location\.id\)/)
+
+// Second review (26 Sep).
+// The older hosted checkout charges the plain class price, so it sends events to the booking page.
+const legacyCheckout = read("src/app/api/booking/[subdomain]/checkout/route.ts")
+const legacyEventGuard = legacyCheckout.indexOf("if (classEventSettingsFromConfig(classSession.classType.bookingFlowConfig).isEvent) {")
+assert.ok(legacyEventGuard > 0 && legacyEventGuard < legacyCheckout.indexOf("toMinorCurrencyAmount(classSession.classType.price"), "events are refused before any price is set")
+assert.match(legacyCheckout, /code: "EVENT_CHECKOUT_REQUIRED"/)
+// Buying credits never takes its price from an event.
+const creditPurchase = read("src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts")
+assert.match(creditPurchase, /requestedClassType && !classEventSettingsFromConfig\(requestedClassType\.bookingFlowConfig\)\.isEvent/)
+assert.match(creditPurchase, /code: "EVENT_NOT_A_CREDIT"/)
+assert.doesNotMatch(creditPurchase, /\)\) \|\| requestedClassType\n/, "no fallback to the requested (possibly event) class type")
+// Event prices shown in the app and as the staff default.
+const mobileDetail = read("src/app/api/mobile/schedule/[sessionId]/route.ts")
+assert.equal((mobileSchedule.match(/classPlacePriceForDisplay\(\{ classType: session\.classType, location: session\.location \}\)/g) || []).length, 4)
+assert.equal((mobileDetail.match(/classPlacePriceForDisplay\(\{ classType: session\.classType, location: session\.location \}\)/g) || []).length, 2)
+assert.doesNotMatch(mobileSchedule, /price: session\.classType\.price/)
+assert.equal((staffBooking.match(/classPlacePriceForDisplay\(\{ classType: classSession\.classType, location: classSession\.location \}\)/g) || []).length, 2)
+// The class type page shows the event price next to the ticks.
+for (const page of ["src/app/(dashboard)/studio/classes/[classTypeId]/page.tsx", "src/app/demo/classes/[classTypeId]/page.tsx"]) {
+  assert.match(read(page), /<ClassEventSettingsFields value=\{eventSettings\} onChange=\{setEventSettings\} prices=\{eventPrices\} \/>/, `${page} shows the event price`)
+}
+// The browser's own Back leaves a linked checkout too.
+for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(booking)/[subdomain]/embed/page.tsx"]) {
+  assert.match(read(page), /if \(!previous \|\| classSessionIdFromUrl \|\| selectedSlot\?\.id !== previous \|\| step !== "checkout"\) return/, `${page} handles the browser's Back`)
+}
+// The hidden-events list is remembered briefly per studio and forgotten when a class type is saved.
+assert.match(read("src/lib/class-event-visibility.ts"), /const HIDDEN_EVENTS_CACHE_MS = 30_000/)
+assert.match(read("src/app/api/studio/class-types/[classTypeId]/route.ts"), /forgetHiddenEventClassTypeIds\(session\.user\.studioId\)/)
 
 console.log("PASS: booking review round (event ticks, event-only checkout, events box, visibility, one-tick waiver)")

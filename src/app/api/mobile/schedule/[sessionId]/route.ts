@@ -1,5 +1,5 @@
 import { BookingStatus } from "@prisma/client"
-import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
+import { classPlacePriceForDisplay, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import { formatPublicAvailability } from "@/lib/public-booking-availability"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
@@ -255,7 +255,8 @@ export async function GET(
           name: session.classType.name,
           description: session.classType.description,
           duration: session.classType.duration,
-          price: session.classType.price,
+          // An event shows its own price.
+          price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
         },
         teacher: {
           id: session.teacher.id,
@@ -338,7 +339,7 @@ export async function GET(
       const bookingAction = resolveClientBookingAction({
         classStartsInFuture,
         remainingSpots,
-        classPrice: session.classType.price,
+        classPrice: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
         clientCredits: creditsBlocked ? 0 : clientCredits,
         futureMembershipCreditAvailable: !creditsBlocked && Boolean(futureMembershipCredit),
         futureMembershipPlanId: creditsBlocked ? null : futureMembershipCredit?.planId || null,

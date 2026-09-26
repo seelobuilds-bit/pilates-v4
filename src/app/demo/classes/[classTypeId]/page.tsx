@@ -23,6 +23,7 @@ import {
   classBookingFlowOverrideHasPricing,
   parseClassBookingFlowOverride,
   parseStudioBookingFlowConfig,
+  resolveEventPricesByLocation,
 } from "@/lib/booking-flow-config"
 import { ClassEventSettingsFields } from "@/components/demo/class-event-settings-fields"
 import { NOT_AN_EVENT, classEventSettingsFromConfig, serializeClassEventSettings, type ClassEventSettings } from "@/lib/class-event-settings"
@@ -361,6 +362,15 @@ export default function EditClassTypePage({
 
   const activeLocations = locations.filter(l => l.isActive)
   const allLocationsSelected = selectedLocations.length === 0 || selectedLocations.length === activeLocations.length
+  // The event price customers pay at each location this class runs at (as the unsaved form stands).
+  const eventPrices = eventSettings.isEvent
+    ? resolveEventPricesByLocation({
+        basePrice: Number(formData.price || 0),
+        studioConfig: studioBookingFlow,
+        classOverride: useBookingFlowOverride ? bookingFlowOverride : null,
+        locations: allLocationsSelected ? activeLocations : activeLocations.filter((location) => selectedLocations.includes(location.id)),
+      }).map((entry) => ({ locationName: entry.locationName, price: entry.price, currency: entry.currency || currency }))
+    : []
   const safeStats = stats || emptyClassTypeStats
   const hasClassReportData =
     safeStats.totalBookings > 0 ||
@@ -548,7 +558,7 @@ export default function EditClassTypePage({
                     </div>
                   </div>
 
-                  <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} />
+                  <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
 
                   {/* Active Status */}
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-4 bg-gray-50 rounded-lg">

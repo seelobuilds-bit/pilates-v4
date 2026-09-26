@@ -11,6 +11,7 @@ import { scheduleAutomationJobsForBookingsCreated } from "@/lib/automation-jobs"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { decrementClientCredits } from "@/lib/location-scoped-credits"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
+import { classPlacePriceForDisplay } from "@/lib/booking-flow-config"
 import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
 import {
@@ -214,7 +215,11 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
     currency: studio.stripeCurrency,
   })
   const seatQuantity = normalizeSeatQuantity(input.body.quantity)
-  const amountMajor = normalizeAmount(input.body.amount, (classSession.classType.price || 0) * seatQuantity)
+  // Staff's default amount is what a customer would pay: an event's own price, otherwise the class price.
+  const amountMajor = normalizeAmount(
+    input.body.amount,
+    (classPlacePriceForDisplay({ classType: classSession.classType, location: classSession.location }) || 0) * seatQuantity
+  )
   const requestedCurrency = typeof input.body.currency === "string" ? input.body.currency : null
   const currency = normalizeCurrencyCode(
     mode === "existing_card"
@@ -382,7 +387,7 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
       mode === "existing_comp"
         ? 0
         : mode === "existing_credit"
-          ? classSession.classType.price || 0
+          ? classPlacePriceForDisplay({ classType: classSession.classType, location: classSession.location }) || 0
           : amountMajor / seatQuantity
     const bookings = []
     for (let seatIndex = 0; seatIndex < seatQuantity; seatIndex += 1) {

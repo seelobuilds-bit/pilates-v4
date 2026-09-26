@@ -895,6 +895,7 @@ export default function BookingPage() {
   const slotsRequestIdRef = useRef(0)
   // A class opened from a link (or Upcoming events) that the customer went Back from: not reopened.
   const dismissedUrlClassSessionIdRef = useRef<string | null>(null)
+  const previousUrlClassSessionIdRef = useRef<string | null>(null)
   const scheduleSlotsRequestIdRef = useRef(0)
   const authRequestVersionRef = useRef(0)
   const creditPurchaseAttemptIdRef = useRef<string | null>(null)
@@ -1503,6 +1504,17 @@ export default function BookingPage() {
     }
     setUseCredit(false)
   }, [bookingType, canUseAnyMembershipCredit, selectedFutureMembershipPlan, selectedLocationCredits, selectedScheduleSlots.length, selectedScheduleQuantities, seatQuantity])
+
+  // The browser's own Back after opening a class by ?classSessionId= (for example an event from
+  // Upcoming events) removes it from the address: leave that checkout too, like the page's Back.
+  useEffect(() => {
+    const previous = previousUrlClassSessionIdRef.current
+    previousUrlClassSessionIdRef.current = classSessionIdFromUrl
+    if (!previous || classSessionIdFromUrl || selectedSlot?.id !== previous || step !== "checkout") return
+    setSelectedSlot(null)
+    setWaitlistIntent(false)
+    setStep("location")
+  }, [classSessionIdFromUrl, selectedSlot?.id, step])
 
   useEffect(() => {
     if (!classSessionIdFromUrl || !studioData || selectedSlot?.id === classSessionIdFromUrl) return

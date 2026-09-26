@@ -82,6 +82,7 @@ import { inferLocationCurrency } from "@/lib/location-currency"
 import { buildPaymentOperationKey } from "@/lib/payments/payment-operations"
 import { createProviderCheckoutEnvelopeFromState } from "@/lib/payments/provider-checkout-service"
 import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-service"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { resolveStandardCreditClassTypes } from "@/lib/standard-credit-price"
 
 class CreditPurchaseAttemptMismatchError extends Error {}
@@ -352,13 +353,24 @@ export async function POST(
         locations: [location],
       })
     ).get(location.id)
+    // An event never prices an ordinary credit (a €10 workshop must not sell €10 credits).
+    const requestedCreditClassType =
+      requestedClassType && !classEventSettingsFromConfig(requestedClassType.bookingFlowConfig).isEvent
+        ? requestedClassType
+        : null
     const classType =
-      standardCreditClassTypeId && standardCreditClassTypeId !== requestedClassType?.id
+      standardCreditClassTypeId && standardCreditClassTypeId !== requestedCreditClassType?.id
         ? (await db.classType.findFirst({
             where: { id: standardCreditClassTypeId, studioId: studio.id, isActive: true },
             select: { id: true, name: true, price: true, bookingFlowConfig: true },
-          })) || requestedClassType
-        : requestedClassType
+          })) || requestedCreditClassType
+        : requestedCreditClassType
+    if (!classType && requestedClassType) {
+      return NextResponse.json(
+        { error: "Class credits can't be bought for an event. Choose one of the studio's classes to buy credits.", code: "EVENT_NOT_A_CREDIT" },
+        { status: 400 }
+      )
+    }
     if (!classType) {
       return NextResponse.json({ error: "Credit type not found" }, { status: 404 })
     }

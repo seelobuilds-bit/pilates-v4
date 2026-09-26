@@ -1,6 +1,7 @@
 "use client"
 
-import type { ClassEventSettings } from "@/lib/class-event-settings"
+import { describeEventPrices, type ClassEventSettings, type EventPriceAtLocation } from "@/lib/class-event-settings"
+import { formatCurrency } from "@/lib/utils"
 
 type Tick = {
   key: keyof ClassEventSettings
@@ -30,10 +31,14 @@ const TICKS: Tick[] = [
 export function ClassEventSettingsFields({
   value,
   onChange,
+  prices = [],
 }: {
   value: ClassEventSettings
   onChange: (next: ClassEventSettings) => void
+  /** The event price at each location this class runs at (the class type's own prices). */
+  prices?: readonly EventPriceAtLocation[]
 }) {
+  const priceSummary = value.isEvent ? describeEventPrices(prices, formatCurrency) : null
   return (
     <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-4">
       <p className="font-medium text-gray-900">Events</p>
@@ -68,6 +73,14 @@ export function ClassEventSettingsFields({
           </label>
         )
       })}
+      {priceSummary ? (
+        <p className="rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700">
+          <span className="font-medium text-gray-900">{priceSummary}</span>
+          <span className="block text-gray-500">
+            What customers pay for this event: its own price, not your drop-in or membership prices.
+          </span>
+        </p>
+      ) : null}
     </div>
   )
 }

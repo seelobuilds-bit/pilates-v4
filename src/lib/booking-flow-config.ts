@@ -1133,11 +1133,25 @@ export const EVENT_SINGLE_OFFER: BookingFlowSingleOffer = {
   discountPercent: null,
 }
 
+function eventFixedPriceOffer(offers: BookingFlowSingleOffer[] | null | undefined, preferredOfferId: string | null) {
+  const fixed = (offers || []).filter(
+    (offer) =>
+      offer.pricingMode === "fixedPrice" &&
+      typeof offer.fixedPrice === "number" &&
+      Number.isFinite(offer.fixedPrice) &&
+      offer.fixedPrice >= 0
+  )
+  return fixed.find((offer) => offer.id === preferredOfferId) || fixed[0] || null
+}
+
 /**
  * The booking flow for a class ticked "This is an event" (Charlie, 26 Sep): drop-in only, at the
- * event's own price. That is the class type's price, or the class type's OWN drop-in offers and
- * per-location prices when it has them. The studio's single offers and studio location prices
- * never apply, and neither do the studio's enabled modes (an event is always bookable).
+ * event's own price, one price per event and location:
+ *   1. the class type's own fixed price for this location, else
+ *   2. the class type's own fixed-price drop-in offer, else
+ *   3. the class type's price.
+ * Discount offers ("Member -50%") never price an event, and the studio's single offers, location
+ * prices and enabled modes never apply (an event is always bookable).
  */
 export function resolveEventBookingFlow(args: {
   studioConfig: unknown
@@ -1148,26 +1162,18 @@ export function resolveEventBookingFlow(args: {
   const studio = parseStudioBookingFlowConfig(args.studioConfig).normal
   const classOverride = parseClassBookingFlowOverride(args.classOverride)
   const classLocation = findLocationOverride(classOverride?.locationOverrides, args)
-  const ownOffers =
-    classLocation?.singleOffers && classLocation.singleOffers.length > 0
-      ? classLocation.singleOffers
-      : classOverride?.singleOffers && classOverride.singleOffers.length > 0
-        ? classOverride.singleOffers
-        : [EVENT_SINGLE_OFFER]
-  // One price per event (and location): the class type's chosen drop-in offer, else its first. With
-  // a single offer, whatever offer id a request sends, every route charges this same price.
-  const preferredOfferId =
-    classLocation?.defaultSelection?.mode === "single"
-      ? classLocation.defaultSelection.offerId
-      : classOverride?.defaultSelection?.mode === "single"
-        ? classOverride.defaultSelection.offerId
-        : null
-  const singleOffers = [ownOffers.find((offer) => offer.id === preferredOfferId) || ownOffers[0]]
+  const preferredOfferId = (selection: BookingFlowDefaultSelection | null | undefined) =>
+    selection?.mode === "single" ? selection.offerId : null
+  const offer =
+    eventFixedPriceOffer(classLocation?.singleOffers, preferredOfferId(classLocation?.defaultSelection)) ||
+    eventFixedPriceOffer(classOverride?.singleOffers, preferredOfferId(classOverride?.defaultSelection)) ||
+    EVENT_SINGLE_OFFER
+  const singleOffers = [offer]
   return {
     ...studio,
     enabledModes: ["single"],
     defaultMode: "single",
-    defaultSelection: { mode: "single", offerId: singleOffers[0].id },
+    defaultSelection: { mode: "single", offerId: offer.id },
     packSizes: [],
     packDiscountPercentBySize: {},
     autoRenewPackEnabled: false,
@@ -1177,6 +1183,45 @@ export function resolveEventBookingFlow(args: {
     introOffers: [],
     locationOverrides: [],
   }
+}
+
+/**
+ * The price of one place that customers and staff see for a class: an event's own price (which
+ * never depends on the studio's prices), otherwise the class type's price as before.
+ */
+export function classPlacePriceForDisplay(input: {
+  classType: { price: number; bookingFlowConfig?: unknown }
+  location?: { id?: string | null; name?: string | null } | null
+}) {
+  if (!parseClassBookingFlowOverride(input.classType.bookingFlowConfig)?.event?.isEvent) return input.classType.price
+  return resolveEventSinglePrice({
+    basePrice: input.classType.price,
+    studioConfig: null,
+    classOverride: input.classType.bookingFlowConfig,
+    locationId: input.location?.id,
+    locationName: input.location?.name,
+  })
+}
+
+/** What one place at an event costs at each location (shown next to the event ticks). */
+export function resolveEventPricesByLocation(args: {
+  basePrice: number
+  studioConfig: unknown
+  classOverride?: unknown
+  locations: readonly { id: string; name: string; currency?: string | null }[]
+}) {
+  return args.locations.map((location) => ({
+    locationId: location.id,
+    locationName: location.name,
+    currency: location.currency || null,
+    price: resolveEventSinglePrice({
+      basePrice: args.basePrice,
+      studioConfig: args.studioConfig,
+      classOverride: args.classOverride,
+      locationId: location.id,
+      locationName: location.name,
+    }),
+  }))
 }
 
 /** The price of one place at an event at this location (the same rule the checkout charges). */

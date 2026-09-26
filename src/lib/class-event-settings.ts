@@ -100,6 +100,19 @@ export function skipsBookingWindow(events: readonly ClassEventSettings[]) {
 
 export const EVENTS_LOOKAHEAD_DAYS = 366
 
+export type EventPriceAtLocation = { locationName: string; price: number; currency: string }
+
+/** "Event price: €70.00 per place", or one price per location when they differ (class type page). */
+export function describeEventPrices(
+  prices: readonly EventPriceAtLocation[],
+  format: (amount: number, currency: string) => string
+) {
+  if (prices.length === 0) return null
+  const labels = prices.map((entry) => format(entry.price, entry.currency))
+  if (labels.every((label) => label === labels[0])) return `Event price: ${labels[0]} per place`
+  return `Event price per place: ${prices.map((entry, index) => `${labels[index]} at ${entry.locationName}`).join(" · ")}`
+}
+
 /** The price line shown under an event's name in the events box and at the event checkout. */
 export function eventPriceLine(formattedPrice: string) {
   return `Event · ${formattedPrice} per place`

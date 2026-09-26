@@ -21,6 +21,7 @@ import {
   getBookingFlowOffers,
   parseStudioBookingFlowConfig,
   resolveBookingFlowOffer,
+  classPlacePriceForDisplay,
   resolveClassBookingFlowForLocation,
   type BookingFlowMode,
 } from "@/lib/booking-flow-config"
@@ -73,7 +74,8 @@ function mapSession(session: {
     classType: {
       id: session.classType.id,
       name: session.classType.name,
-      price: session.classType.price,
+      // An event shows its own price.
+      price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
     },
     teacher: {
       id: session.teacherId,
@@ -306,7 +308,7 @@ export async function GET(request: NextRequest) {
         },
         include: {
           classType: {
-            select: { id: true, name: true, price: true },
+            select: { id: true, name: true, price: true, bookingFlowConfig: true },
           },
           teacher: {
             include: {
@@ -502,7 +504,7 @@ export async function GET(request: NextRequest) {
               existing.classType = {
                 id: session.classType.id,
                 name: session.classType.name,
-                price: session.classType.price,
+                price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
               }
             }
             continue
@@ -514,7 +516,7 @@ export async function GET(request: NextRequest) {
             classType: {
               id: session.classType.id,
               name: session.classType.name,
-              price: session.classType.price,
+              price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
             },
             requiresProviderCheckout: providerCheckoutLocations.has(
               session.location.id
@@ -772,7 +774,7 @@ export async function GET(request: NextRequest) {
             startTime: session.startTime,
             capacity: session.capacity,
             bookedCount: session._count.bookings,
-            classPrice: session.classType.price,
+            classPrice: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
             clientCredits,
             futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
             futureMembershipPlanId: futureMembershipCredit?.planId || null,
@@ -815,7 +817,7 @@ export async function GET(request: NextRequest) {
           classSession: {
             include: {
               classType: {
-                select: { id: true, name: true, price: true },
+                select: { id: true, name: true, price: true, bookingFlowConfig: true },
               },
               teacher: {
                 include: {
