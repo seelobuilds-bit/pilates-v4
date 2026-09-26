@@ -47,9 +47,9 @@ assert.deepEqual(eventOnly?.event, { isEvent: true, showOnBookingPage: false, cr
 assert.equal(flow.classBookingFlowOverrideHasPricing(eventOnly), false)
 assert.equal(flow.classBookingFlowOverrideHasPricing(flow.parseClassBookingFlowOverride({ event: { isEvent: true }, singleOffers: [{ id: "drop", label: "Drop-in", price: 70 }] })), true)
 assert.deepEqual(
-  flow.resolveClassBookingFlow({ studioConfig: null, classOverride: { event: { isEvent: true } } }),
-  flow.resolveClassBookingFlow({ studioConfig: null, classOverride: null }),
-  "an event with no price override uses the studio's own booking flow (drop-in = class price)"
+  flow.resolveClassBookingFlow({ studioConfig: null, classOverride: { event: { isEvent: true } } }).singleOffers,
+  [flow.EVENT_SINGLE_OFFER],
+  "an event with no price override of its own is sold at its class price (not the studio's drop-in offers)"
 )
 assert.equal(flow.parseClassBookingFlowOverride({ event: { isEvent: false } })?.event ?? null, null)
 
@@ -78,6 +78,8 @@ for (const locationName of ["Donegal Town", "Enniskillen"]) {
   assert.deepEqual([eventFlow.packOffers.length, eventFlow.subscriptionOffers.length, eventFlow.introOffers.length], [0, 0, 0])
   assert.equal(eventFlow.maxAdvanceBookingDays, reformedConfig.normal.maxAdvanceBookingDays, "studio settings other than prices stay")
 }
+// Without a location (the public API) an event is still drop-in only at its own price.
+assert.deepEqual(flow.resolveClassBookingFlow({ studioConfig: reformedConfig, classOverride: retreat }).enabledModes, ["single"])
 // The class type's own per-location price is honoured; other locations use its own price.
 const retreatWithLocationPrice = {
   event: { isEvent: true },

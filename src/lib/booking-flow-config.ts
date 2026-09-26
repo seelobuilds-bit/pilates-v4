@@ -1016,6 +1016,7 @@ export function resolveClassBookingFlow(args: {
 }): StudioNormalBookingFlow {
   const studioConfig = parseStudioBookingFlowConfig(args.studioConfig)
   const classOverride = parseClassBookingFlowOverride(args.classOverride)
+  if (classOverride?.event?.isEvent) return resolveEventBookingFlow(args)
   if (!classOverride || !classBookingFlowOverrideHasPricing(classOverride)) {
     return studioConfig.normal
   }
