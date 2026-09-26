@@ -22,7 +22,14 @@ const admin = require("../../src/lib/special-offer-admin") as typeof import("../
 const flowConfig = require("../../src/lib/booking-flow-config") as typeof import("../../src/lib/booking-flow-config")
 const returns = require("../../src/lib/gift-claim-return") as typeof import("../../src/lib/gift-claim-return")
 const registry = require("../../src/lib/studio-features/registry") as typeof import("../../src/lib/studio-features/registry")
+const offerFlowLib = require("../../src/lib/special-offer-flow") as typeof import("../../src/lib/special-offer-flow")
 /* eslint-enable @typescript-eslint/no-require-imports */
+
+// The browser-safe parts live in special-offer-flow.ts (the booking page uses them); the server
+// library hands out the very same functions, so the checkout and the page can't disagree.
+assert.equal(offers.buildSpecialOfferPackOffer, offerFlowLib.buildSpecialOfferPackOffer)
+assert.equal(offers.applySpecialOfferToBookingFlow, offerFlowLib.applySpecialOfferToBookingFlow)
+assert.equal(offers.isSpecialOfferLinkToken, offerFlowLib.isSpecialOfferLinkToken)
 
 // Link tokens are long and URL-safe.
 const token = offers.createSpecialOfferLinkToken()

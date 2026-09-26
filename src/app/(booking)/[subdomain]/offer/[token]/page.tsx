@@ -1,4 +1,5 @@
-import OfferPageClient from "./offer-page-client"
+import { redirect } from "next/navigation"
+import { buildSpecialOfferBookingPath } from "@/lib/special-offer-flow"
 
 export const metadata = {
   title: "Special offer",
@@ -8,12 +9,13 @@ export const metadata = {
 
 export const dynamic = "force-dynamic"
 
-// A special offer link: shows only the studio's offer, then location, class and payment.
+// A special offer link opens the normal booking page in offer mode: the customer picks a location
+// and a class as usual, and the offer is the only thing on sale at checkout.
 export default async function SpecialOfferPage({
   params,
 }: {
   params: Promise<{ subdomain: string; token: string }>
 }) {
   const { subdomain, token } = await params
-  return <OfferPageClient subdomain={subdomain} token={token} />
+  redirect(buildSpecialOfferBookingPath(subdomain, token))
 }

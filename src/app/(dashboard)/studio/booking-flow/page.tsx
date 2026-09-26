@@ -338,6 +338,13 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
         </div>
       </div>
 
+      <div className="flex flex-col gap-3 rounded-xl border border-violet-100 bg-violet-50 p-4 text-sm text-violet-900 sm:flex-row sm:items-center sm:justify-between">
+        <p>The intro offer is also shown as the welcome offer in Marketing › Offers, where you can see and change it for each location. Both places change the same setting.</p>
+        <Link href="/studio/marketing?tab=offers&section=welcome" className="shrink-0 font-medium underline">
+          Open Offers
+        </Link>
+      </div>
+
       <StudioBookingFlowEditor
         value={studio.bookingFlow}
         accentColor={studio.primaryColor}

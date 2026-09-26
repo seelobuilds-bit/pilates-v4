@@ -3,10 +3,29 @@ import { Prisma } from "@prisma/client"
 import { db } from "./db"
 import { normalizeCurrencyCode, toMajorCurrencyAmount } from "./currency-minor-units"
 import { inferLocationCurrency } from "./location-currency"
-import type { BookingFlowPackOffer, StudioNormalBookingFlow } from "./booking-flow-config"
+import type { StudioNormalBookingFlow } from "./booking-flow-config"
 import { evaluateStoredSegment } from "./segments"
 import { formatCurrency } from "./utils"
 import { isStudioFeatureOn } from "./studio-features/store"
+import {
+  SPECIAL_OFFER_PACK_ID_PREFIX,
+  applySpecialOfferToBookingFlow,
+  buildSpecialOfferPackOffer,
+  buildSpecialOfferPath,
+  isSpecialOfferLinkToken,
+  isSpecialOfferPackId,
+  type SpecialOfferPrice,
+} from "./special-offer-flow"
+
+export {
+  SPECIAL_OFFER_PACK_ID_PREFIX,
+  applySpecialOfferToBookingFlow,
+  buildSpecialOfferPackOffer,
+  buildSpecialOfferPath,
+  isSpecialOfferLinkToken,
+  isSpecialOfferPackId,
+  type SpecialOfferPrice,
+}
 
 // Special offer links: a studio's own offer (for example "4 classes for €60, valid 35 days") with its
 // own link. Customers who open the link see only that offer, pick a location and a class, and pay.
@@ -14,11 +33,9 @@ import { isStudioFeatureOn } from "./studio-features/store"
 // price is always the server's and credits are granted exactly once by the usual settlement.
 
 export const SPECIAL_OFFER_RESERVATION_MINUTES = 30
-export const SPECIAL_OFFER_PACK_ID_PREFIX = "special-offer:"
 export const SPECIAL_OFFER_MAX_CREDITS = 100
 export const SPECIAL_OFFER_MAX_VALIDITY_DAYS = 730
 
-export type SpecialOfferPrice = { locationId: string; amountMinor: number; currency: string }
 export type SpecialOfferAudienceValue = "ANYONE" | "RECIPIENTS"
 export type SpecialOfferState = "SCHEDULED" | "LIVE" | "ENDED"
 
@@ -68,18 +85,6 @@ export function isMissingSpecialOfferTable(error: unknown) {
 
 export function createSpecialOfferLinkToken() {
   return randomBytes(18).toString("base64url")
-}
-
-export function isSpecialOfferLinkToken(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(value)
-}
-
-export function isSpecialOfferPackId(value: unknown) {
-  return typeof value === "string" && value.startsWith(SPECIAL_OFFER_PACK_ID_PREFIX)
-}
-
-export function buildSpecialOfferPath(subdomain: string, linkToken: string) {
-  return `/${encodeURIComponent(subdomain)}/offer/${encodeURIComponent(linkToken)}`
 }
 
 export function parseSpecialOfferPrices(value: unknown): SpecialOfferPrice[] {
@@ -171,42 +176,6 @@ export async function clientCanUseSpecialOffer(
     if (evaluated.clients.some((entry) => entry.id === clientId)) return true
   }
   return false
-}
-
-export function buildSpecialOfferPackOffer(
-  offer: Pick<SpecialOfferRecord, "id" | "name" | "description" | "credits" | "validityDays">,
-  price: SpecialOfferPrice
-): BookingFlowPackOffer {
-  return {
-    id: `${SPECIAL_OFFER_PACK_ID_PREFIX}${offer.id}`,
-    label: offer.name,
-    description: offer.description || "",
-    packSize: offer.credits,
-    discountPercent: 0,
-    autoRenewEnabled: false,
-    fixedPrice: toMajorCurrencyAmount(price.amountMinor, price.currency),
-    expiresAfterDays: offer.validityDays ?? null,
-  }
-}
-
-/** The class's own booking flow reduced to the one offer, so every price helper downstream sees only it. */
-export function applySpecialOfferToBookingFlow(
-  flow: StudioNormalBookingFlow,
-  packOffer: BookingFlowPackOffer
-): StudioNormalBookingFlow {
-  return {
-    ...flow,
-    enabledModes: ["pack"],
-    defaultMode: "pack",
-    defaultSelection: { mode: "pack", offerId: packOffer.id },
-    packSizes: [packOffer.packSize],
-    packDiscountPercentBySize: {},
-    autoRenewPackEnabled: false,
-    packOffers: [packOffer],
-    introOffers: [],
-    subscriptionOffers: [],
-    locationOverrides: [],
-  }
 }
 
 export function resolveStudioLocationCurrency(

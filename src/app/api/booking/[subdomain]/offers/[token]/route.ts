@@ -24,8 +24,8 @@ export const dynamic = "force-dynamic"
 const PRIVATE_NO_STORE = { "Cache-Control": "private, no-store" }
 const NOT_FOUND = "This offer link isn't valid. Check the link or ask the studio."
 
-// What the public offer page needs: this one offer, the locations that sell it, and (when the
-// customer is signed in) whether they can use it. Nothing else about the studio's offers or switches.
+// What the booking page needs on an offer link: this one offer, the locations that sell it, and (when
+// the customer is signed in) whether they can use it. Nothing else about the studio's offers or switches.
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string; token: string }> }
@@ -128,6 +128,7 @@ export async function GET(
     return NextResponse.json(
       {
         offer: {
+          id: offer.id,
           name: offer.name,
           description: offer.description,
           credits: offer.credits,
