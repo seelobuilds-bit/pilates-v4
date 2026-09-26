@@ -3815,6 +3815,7 @@ export default function BookingPage() {
         <SpecialOfferBanner
           specialOffer={specialOffer}
           selectedLocationId={selectedSlot?.location.id || selectedLocation?.id || (scheduleLocationId !== "all" ? scheduleLocationId : null)}
+          atCheckout={step === "checkout"}
           primaryColor={primaryColor}
         />
         {viewToolbar}

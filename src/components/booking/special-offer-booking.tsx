@@ -156,10 +156,12 @@ export function useSpecialOfferStudioData<T extends Parameters<typeof applySpeci
 export function SpecialOfferBanner({
   specialOffer,
   selectedLocationId,
+  atCheckout,
   primaryColor,
 }: {
   specialOffer: SpecialOfferBooking
   selectedLocationId?: string | null
+  atCheckout?: boolean
   primaryColor: string
 }) {
   const data = specialOffer.data
@@ -179,7 +181,7 @@ export function SpecialOfferBanner({
             {price ? ` · ${price}` : ""}
           </p>
           <p className="mt-1 text-sm text-gray-600">
-            {describeSpecialOfferTerms(data.offer)}. Pick your first class below.
+            {describeSpecialOfferTerms(data.offer)}.{atCheckout ? "" : " Pick your first class below."}
           </p>
           {data.offer.description ? <p className="mt-1 text-sm text-gray-500">{data.offer.description}</p> : null}
         </div>
