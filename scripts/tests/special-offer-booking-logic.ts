@@ -99,7 +99,8 @@ assert.deepEqual(offerStudio.bookingFeatures, { locationFirst: true, chooseCredi
 assert.equal(studio.bookingFeatures?.chooseCredits, true, "the loaded data is left as it was")
 assert.equal(flow.applySpecialOfferToStudioData(studio, { ...offer, classTypeIds: [] }).classTypes.length, 3, "no classes named means every class")
 
-// Timetable: other locations, other classes and full classes (no waitlist on an offer) drop out.
+// Timetable: other locations and other classes drop out. Full classes stay, with no waitlist: the
+// page shows them greyed out as "Full" and they can't be picked.
 const slot = (id: string, locationId: string, classTypeId: string, isFull = false) => ({
   id,
   isFull,
@@ -111,7 +112,8 @@ const slots = flow.filterSpecialOfferSlots<ReturnType<typeof slot>>(
   [slot("a", "donegal", "beginner"), slot("b", "sligo", "beginner"), slot("c", "donegal", "private"), slot("d", "enniskillen", "mat", true), slot("e", "enniskillen", "mat")],
   offer
 )
-assert.deepEqual(slots.map((entry) => entry.id), ["a", "e"])
+assert.deepEqual(slots.map((entry) => entry.id), ["a", "d", "e"])
+assert.equal(slots.find((entry) => entry.id === "d")?.isFull, true)
 assert.ok(slots.every((entry) => entry.canJoinWaitlist === false && entry.classType.bookingFlowConfig === undefined))
 assert.deepEqual(flow.filterSpecialOfferSlots({ error: "nope" }, offer), [])
 
@@ -173,7 +175,14 @@ assert.match(page, /const studioData = useSpecialOfferStudioData\(loadedStudioDa
 assert.match(page, /if \(initialLocationId === locationFromUrl && !offerTokenFromUrl\) rememberBookingLocation/)
 assert.match(page, /if \(!offerTokenFromUrl\) rememberBookingLocation\(subdomain, location\.id\)/)
 assert.equal((page.match(/filterSpecialOfferSlots<TimeSlot>\(data, specialOfferView\)/g) || []).length, 2, "guided and timetable views")
-assert.match(page, /if \(slot\.isFull \|\| specialOffer\.active\) \{/, "one class at a time")
+assert.match(page, /if \(specialOffer\.active\) \{\s*if \(!slot\.isFull\) selectScheduleSlotAndContinue\(slot\)\s*return\s*\}/, "one class at a time, never a full one")
+assert.match(page, /function selectSlotAndContinue\(slot: TimeSlot\) \{\s*if \(specialOffer\.active && slot\.isFull\) return/)
+assert.match(page, /disabled=\{\(specialOffer\.active && slot\.isFull\) \|\|/)
+assert.match(page, /fullLabel: specialOffer\.active \? "Full" : "Waitlist"/)
+assert.match(page, /fullSlotsUnavailable=\{specialOffer\.active\}/)
+const steps = read("src/components/booking/booking-selection-steps.tsx")
+assert.match(steps, /disabled=\{fullSlotsUnavailable && slot\.isFull\}/)
+assert.match(steps, /\{slot\.isFull && !fullSlotsUnavailable \? \(/, "no 'Join waitlist' on an offer")
 assert.match(page, /specialOfferPaymentFields\(\{ token: offerTokenFromUrl, view: specialOfferView, classSessionId: selectedSlot!\.id \}\)/)
 assert.match(page, /promotion=\{specialOffer\.active \|\| /, "no code box")
 assert.match(page, /hideQuantitySelector=\{isMultiClassCheckout \|\| extraPlaceMode \|\| specialOffer\.active\}/)

@@ -1766,6 +1766,7 @@ export default function BookingPage() {
   }
 
   function selectSlotAndContinue(slot: TimeSlot) {
+    if (specialOffer.active && slot.isFull) return
     pendingGlideRef.current = true
     setCheckoutIntent("booking")
     setSelectedScheduleSlots([])
@@ -1825,8 +1826,13 @@ export default function BookingPage() {
   }
 
   function toggleScheduleSlot(slot: TimeSlot) {
-    // An offer books one place in one class, so picking a class goes straight to checkout.
-    if (slot.isFull || specialOffer.active) {
+    // An offer books one place in one class, so picking a class goes straight to checkout. A full
+    // class can't be picked on an offer (no waitlist).
+    if (specialOffer.active) {
+      if (!slot.isFull) selectScheduleSlotAndContinue(slot)
+      return
+    }
+    if (slot.isFull) {
       selectScheduleSlotAndContinue(slot)
       return
     }
@@ -3721,10 +3727,12 @@ export default function BookingPage() {
                 <button
                   type="button"
                   onClick={() => toggleScheduleSlot(slot)}
-                  disabled={!slot.isFull && !isSelected && !canAdd}
+                  disabled={(specialOffer.active && slot.isFull) || (!slot.isFull && !isSelected && !canAdd)}
                   className={`w-full rounded-2xl border p-4 text-left transition ${
                     isSelected
                       ? "border-gray-900 bg-gray-50"
+                    : specialOffer.active && slot.isFull
+                      ? "border-gray-100 bg-gray-50 opacity-60"
                     : slot.isFull
                       ? "border-amber-200 bg-amber-50 hover:border-amber-300"
                       : !canAdd
@@ -3743,7 +3751,7 @@ export default function BookingPage() {
                             capacity: slot.capacity,
                             display: publicAvailabilityDisplay,
                             lowAvailabilityThreshold,
-                            fullLabel: "Waitlist",
+                            fullLabel: specialOffer.active ? "Full" : "Waitlist",
                           })}
                         </span>
                       </div>
@@ -3755,7 +3763,7 @@ export default function BookingPage() {
                       </p>
                     </div>
                     <span className="rounded-lg px-3 py-2 text-sm font-semibold text-white" style={primaryButtonStyle}>
-                      {slot.isFull ? "Join waitlist" : isSelected ? "Selected" : "Select"}
+                      {slot.isFull ? (specialOffer.active ? "Full" : "Join waitlist") : isSelected ? "Selected" : "Select"}
                     </span>
                   </div>
                 </button>
@@ -3847,6 +3855,7 @@ export default function BookingPage() {
               onPrevDates={() => setDateOffset(Math.max(0, dateOffset - 1))}
               onNextDates={() => setDateOffset(Math.min(maxDateOffset, dateOffset + 1))}
               onSelectSlot={selectSlotAndContinue}
+              fullSlotsUnavailable={specialOffer.active}
             />
           )
         ) : null}

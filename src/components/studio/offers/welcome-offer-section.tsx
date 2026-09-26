@@ -118,17 +118,24 @@ export function WelcomeOfferSection() {
     setMessage(null)
     try {
       // Start from what's saved now, so a change made on the Booking flow page meanwhile isn't lost.
-      const latestRes = await fetch("/api/studio/settings", { cache: "no-store" })
-      if (!latestRes.ok) throw new Error("The welcome offer could not be saved. Please try again.")
-      const latest = await latestRes.json()
-      const next = applyWelcomeOfferEdits(latest.appConfig?.bookingFlowConfig, edits)
-      const response = await fetch("/api/studio/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ appConfig: { bookingFlowConfig: next } }),
-      })
-      const data = await response.json().catch(() => null)
-      if (!response.ok) throw new Error(data?.error || "The welcome offer could not be saved. Please try again.")
+      // If it's saved again between reading and writing, the server refuses; read again and retry.
+      let response: Response | null = null
+      let data: { error?: string; code?: string; appConfig?: { bookingFlowConfig?: unknown } } | null = null
+      let next: StudioBookingFlowConfig | null = null
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const latestRes = await fetch("/api/studio/settings", { cache: "no-store" })
+        if (!latestRes.ok) throw new Error("The welcome offer could not be saved. Please try again.")
+        const latest = await latestRes.json()
+        next = applyWelcomeOfferEdits(latest.appConfig?.bookingFlowConfig, edits)
+        response = await fetch("/api/studio/settings", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ appConfig: { bookingFlowConfig: next, bookingFlowConfigVersion: latest.bookingFlowConfigVersion } }),
+        })
+        data = await response.json().catch(() => null)
+        if (response.status !== 409 || data?.code !== "BOOKING_FLOW_CHANGED") break
+      }
+      if (!response?.ok) throw new Error(data?.error || "The welcome offer could not be saved. Please try again.")
       setSaved(parseStudioBookingFlowConfig(data?.appConfig?.bookingFlowConfig ?? next))
       setEdits([])
       setMessage({ type: "success", text: "Welcome offer saved." })

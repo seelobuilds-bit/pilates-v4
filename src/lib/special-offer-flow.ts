@@ -150,8 +150,8 @@ type OfferSlotShape = {
 }
 
 /**
- * Classes a customer can pick on an offer link: at a location that sells it, of a class the offer
- * covers, and not full (an offer can't join a waitlist).
+ * Classes shown on an offer link: at a location that sells it and of a class the offer covers. Full
+ * classes stay on the timetable, shown as "Full" and not selectable: an offer can't join a waitlist.
  */
 export function filterSpecialOfferSlots<T extends OfferSlotShape>(slots: unknown, view: SpecialOfferBookingView): T[] {
   if (!Array.isArray(slots)) return []
@@ -160,8 +160,7 @@ export function filterSpecialOfferSlots<T extends OfferSlotShape>(slots: unknown
   return (slots as T[])
     .filter((slot) =>
       pricedLocationIds.has(slot.location?.id) &&
-      (classTypeIds.size === 0 || classTypeIds.has(slot.classType?.id)) &&
-      !slot.isFull
+      (classTypeIds.size === 0 || classTypeIds.has(slot.classType?.id))
     )
     .map((slot) => ({
       ...slot,

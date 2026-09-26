@@ -20,6 +20,7 @@ Module._resolveFilename = function resolveFilename(request: string, parent: unkn
 /* eslint-disable @typescript-eslint/no-require-imports */
 const welcome = require("../../src/lib/welcome-offer-config") as typeof import("../../src/lib/welcome-offer-config")
 const flowConfig = require("../../src/lib/booking-flow-config") as typeof import("../../src/lib/booking-flow-config")
+const version = require("../../src/lib/booking-flow-config-version") as typeof import("../../src/lib/booking-flow-config-version")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 // Money and day boxes behave like the Booking flow editor's.
@@ -135,7 +136,37 @@ assert.match(hub, /href="\/studio\/gifts"/)
 // The Booking flow page points to the new place, and the welcome offer saves the same setting.
 assert.match(read("src/app/(dashboard)/studio/booking-flow/page.tsx"), /href="\/studio\/marketing\?tab=offers&section=welcome"/)
 const section = read("src/components/studio/offers/welcome-offer-section.tsx")
-assert.match(section, /body: JSON\.stringify\(\{ appConfig: \{ bookingFlowConfig: next \} \}\)/)
-assert.match(section, /const next = applyWelcomeOfferEdits\(latest\.appConfig\?\.bookingFlowConfig, edits\)/)
+assert.match(section, /body: JSON\.stringify\(\{ appConfig: \{ bookingFlowConfig: next, bookingFlowConfigVersion:/)
+assert.match(section, /next = applyWelcomeOfferEdits\(latest\.appConfig\?\.bookingFlowConfig, edits\)/)
+
+// Saving from one page never overwrites a change saved from the other one since it was opened.
+const stored = { normal: { introOffers: [{ id: "intro-1", fixedPrice: 60 }], maxAdvanceBookingDays: 14 }, vault: { enabled: false } }
+const sameReordered = { vault: { enabled: false }, normal: { maxAdvanceBookingDays: 14, introOffers: [{ fixedPrice: 60, id: "intro-1" }] } }
+assert.equal(version.bookingFlowConfigVersion(stored), version.bookingFlowConfigVersion(sameReordered), "key order doesn't matter")
+assert.equal(version.bookingFlowConfigVersion({ a: 1, b: undefined }), version.bookingFlowConfigVersion({ a: 1 }), "as stored in JSON")
+assert.equal(version.bookingFlowConfigVersion(null), version.bookingFlowConfigVersion(undefined))
+assert.notEqual(
+  version.bookingFlowConfigVersion(stored),
+  version.bookingFlowConfigVersion({ ...stored, normal: { ...stored.normal, maxAdvanceBookingDays: 21 } })
+)
+const loaded = version.bookingFlowConfigVersion(stored)
+assert.equal(version.bookingFlowConfigChangedSince(loaded, sameReordered), false)
+assert.equal(version.bookingFlowConfigChangedSince(loaded, { ...stored, normal: { ...stored.normal, maxAdvanceBookingDays: 21 } }), true)
+assert.equal(version.bookingFlowConfigChangedSince(undefined, { anything: true }), false, "callers that send no version are unchanged")
+const settingsRoute = read("src/app/api/studio/settings/route.ts")
+assert.match(settingsRoute, /bookingFlowConfigVersion: bookingFlowConfigVersion\(studio\.appConfig\?\.bookingFlowConfig\)/, "GET tells the page what it loaded")
+assert.match(
+  settingsRoute,
+  /bookingFlowConfigChangedSince\(appConfig\?\.bookingFlowConfigVersion, currentStudio\.appConfig\?\.bookingFlowConfig\)[\s\S]{0,200}code: "BOOKING_FLOW_CHANGED" \},\s*\{ status: 409 \}/
+)
+assert.ok(
+  settingsRoute.indexOf('code: "BOOKING_FLOW_CHANGED"') < settingsRoute.indexOf("const studio = await db.studio.update("),
+  "the check runs before anything is written"
+)
+assert.match(version.BOOKING_FLOW_CHANGED_MESSAGE, /changed somewhere else\. Reload to see the latest\./)
+const bookingFlowPage = read("src/app/(dashboard)/studio/booking-flow/page.tsx")
+assert.match(bookingFlowPage, /bookingFlowConfigVersion: studio\.bookingFlowVersion,/)
+assert.match(section, /bookingFlowConfigVersion: latest\.bookingFlowConfigVersion/)
+assert.match(section, /if \(response\.status !== 409 \|\| data\?\.code !== "BOOKING_FLOW_CHANGED"\) break/)
 
 console.log("Welcome offer and Offers page logic passed")
