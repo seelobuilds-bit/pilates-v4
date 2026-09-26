@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type React from "react"
 import { Loader2, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -73,11 +73,21 @@ export function useSpecialOfferBooking({
   const [view, setView] = useState<{ key: string; value: SpecialOfferBookingView } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [checkedFor, setCheckedFor] = useState<string | null>(null)
+  // Checking again after sign-in can fail on a bad connection: that shouldn't replace the whole
+  // page with an error, so checkout offers "Try again" instead.
+  const [recheckFailed, setRecheckFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const loadedRef = useRef(false)
   const viewerKey = clientId || ""
 
   useEffect(() => {
     if (!token) return
     let active = true
+    const failed = (message: string, offerGone = false) => {
+      if (!active) return
+      if (loadedRef.current && !offerGone) setRecheckFailed(true)
+      else setError(message)
+    }
     fetch(`/api/booking/${subdomain}/offers/${encodeURIComponent(token)}`, {
       headers: storedClientAuthHeaders(subdomain),
       cache: "no-store",
@@ -86,25 +96,25 @@ export function useSpecialOfferBooking({
         const body = await response.json().catch(() => ({}))
         if (!active) return
         if (!response.ok || !body?.offer?.id) {
-          setError(typeof body?.error === "string" ? body.error : LOAD_ERROR)
+          failed(typeof body?.error === "string" ? body.error : LOAD_ERROR, response.status === 404)
           return
         }
         const next = body as PublicSpecialOffer
         const key = JSON.stringify([next.offer.id, next.offer.credits, next.offer.validityDays, next.offer.classTypeIds, next.locations])
+        loadedRef.current = true
         setData(next)
         setView((current) => (current?.key === key ? current : { key, value: toBookingView(next) }))
         setError(null)
+        setRecheckFailed(false)
       })
-      .catch(() => {
-        if (active) setError(LOAD_ERROR)
-      })
+      .catch(() => failed(LOAD_ERROR))
       .finally(() => {
         if (active) setCheckedFor(viewerKey)
       })
     return () => {
       active = false
     }
-  }, [subdomain, token, viewerKey])
+  }, [subdomain, token, viewerKey, attempt])
 
   // The offer's link is in this page's address; keep it out of requests to other sites.
   useEffect(() => {
@@ -133,7 +143,13 @@ export function useSpecialOfferBooking({
     view: view?.value ?? null,
     error,
     unavailableMessage,
-    viewerChecked: Boolean(data) && checkedFor === viewerKey,
+    viewerChecked: Boolean(data) && checkedFor === viewerKey && !recheckFailed,
+    recheckFailed,
+    retryCheck: () => {
+      setRecheckFailed(false)
+      setCheckedFor(null)
+      setAttempt((value) => value + 1)
+    },
   }
 }
 
@@ -219,6 +235,18 @@ export function SpecialOfferCheckoutNotice({
       <Card className="border border-amber-200 bg-amber-50 shadow-none">
         <CardContent className="p-4 text-sm text-amber-900">
           This offer can&apos;t be bought online right now. Please contact the studio.
+        </CardContent>
+      </Card>
+    )
+  }
+  if (specialOffer.recheckFailed) {
+    return (
+      <Card className="border border-amber-200 bg-amber-50 shadow-none">
+        <CardContent className="space-y-3 p-4">
+          <p className="text-sm text-amber-900">We couldn&apos;t check the offer for your account. Please try again.</p>
+          <Button type="button" variant="outline" className="w-full bg-white" onClick={specialOffer.retryCheck}>
+            Try again
+          </Button>
         </CardContent>
       </Card>
     )

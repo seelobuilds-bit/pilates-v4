@@ -1132,12 +1132,14 @@ export async function abandonProviderCheckoutOperation(input: {
         failureMessage: errorMessage,
       },
     })
-    // This checkout can no longer be paid, so a discount code held for it goes
-    // back to the customer now instead of when the hold runs out.
+    // This checkout can no longer be paid, so a discount code or special offer
+    // held for it goes back to the customer now instead of when the hold runs out.
     await tx.promotionRedemption.updateMany({
       where: { paymentId, status: "RESERVED" },
       data: { status: "RELEASED", releasedAt: now },
     })
+    const { releaseSpecialOfferHoldsForAbandonedPayment } = await import("@/lib/special-offers")
+    await releaseSpecialOfferHoldsForAbandonedPayment(tx, paymentId, now)
     const arrangementStatus = membershipArrangementStatusAfterCheckoutAbandonment({
       operationStatus: "CANCELED",
       lastErrorCode: errorCode,

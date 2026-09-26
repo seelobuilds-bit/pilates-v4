@@ -9,13 +9,15 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowLeft, Lock, Loader2, CheckCircle, AlertCircle } from "lucide-react"
 import { storeClientToken } from "@/lib/client-browser-session"
+import { normalizeClientAuthReturnTo } from "@/lib/gift-claim-return"
 
 function ResetPasswordForm({ subdomain }: { subdomain: string }) {
   const searchParams = useSearchParams()
   const router = useRouter()
   const token = searchParams.get("token")
   const mode = searchParams.get("mode")
-  const returnTo = searchParams.get("returnTo") || ""
+  // Only a gift claim or special offer on this studio, the same rule the server uses.
+  const returnTo = normalizeClientAuthReturnTo(searchParams.get("returnTo"), subdomain) || ""
   const isSetup = mode === "setup"
   
   const [password, setPassword] = useState("")

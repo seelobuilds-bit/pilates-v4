@@ -866,7 +866,11 @@ export default function BookingPage() {
   const paymentSuccess = searchParams.get("success") === "true"
   const paymentCanceled = searchParams.get("canceled") === "true"
   const sessionId = searchParams.get("session_id")
-  const classSessionIdFromUrl = searchParams.get("classSessionId")
+  // A special offer link (/{subdomain}/offer/{token}) lands here with ?offer=: the offer is then the
+  // only thing on sale. Codes, a class picked in the link and waitlist claims don't apply, because
+  // they would load the class's own plans and prices instead of the offer's.
+  const offerTokenFromUrl = searchParams.get("offer")?.trim() || null
+  const classSessionIdFromUrl = offerTokenFromUrl ? null : searchParams.get("classSessionId")
   const mobileBookingTypeFromUrl =
     searchParams.get("source") === "mobile" &&
     (["single", "intro", "recurring", "pack"].includes(searchParams.get("bookingType") || ""))
@@ -882,12 +886,9 @@ export default function BookingPage() {
   const mobileAutoRenewFromUrl =
     searchParams.get("source") === "mobile" &&
     searchParams.get("autoRenew") === "true"
-  const waitlistClaimIdFromUrl = searchParams.get("claim")
+  const waitlistClaimIdFromUrl = offerTokenFromUrl ? null : searchParams.get("claim")
   const queryFontParam = searchParams.get("font")
   const trackingCodeFromUrl = normalizeTrackingCode(searchParams.get("sf_track"))
-  // A special offer link (/{subdomain}/offer/{token}) lands here with ?offer=: the offer is then the
-  // only thing on sale, so codes from the link don't apply.
-  const offerTokenFromUrl = searchParams.get("offer")?.trim() || null
   const promotionCodeFromUrl = offerTokenFromUrl ? "" : normalizePromotionCodeFromQuery(searchParams.get("promo"))
   const providerCheckoutId = searchParams.get("provider_checkout_id")
   const providerCheckoutStatus = searchParams.get("provider_checkout_status")
@@ -1917,6 +1918,8 @@ export default function BookingPage() {
   }
 
   function handleChromeBack() {
+    // Leaving the payment step: close its checkout unless a payment is going through right now.
+    if (step === "checkout" && !paymentFormBusy) abandonOpenProviderCheckout()
     if (step === "checkout" && checkoutIntent === "credits") {
       setCheckoutIntent("booking")
       setSelectedSlot(null)
@@ -2123,6 +2126,38 @@ export default function BookingPage() {
     if (appliedPromotion) promotionAttemptIdRef.current = newPromotionAttemptId()
     resetPaymentIntentForPromotionChange()
   }
+
+  // The checkout on screen, for closing it when the page throws it away (Back, a new selection, a
+  // different account). A closed checkout can't be paid, and it gives back any code or offer it held
+  // straight away instead of after 30 minutes.
+  const providerCheckoutRef = useRef<ProviderCheckoutEnvelope | null>(null)
+  useEffect(() => {
+    providerCheckoutRef.current = providerCheckout
+  }, [providerCheckout])
+
+  function abandonOpenProviderCheckout() {
+    const open = providerCheckoutRef.current
+    if (!open) return
+    providerCheckoutRef.current = null
+    void abandonProviderCheckout(open).catch(() => undefined)
+  }
+
+  // A checkout belongs to the account that started it. After "Change" or signing in as someone
+  // else, start the payment over so the new account can never pay the previous account's checkout.
+  const checkoutClientIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    const previous = checkoutClientIdRef.current
+    const current = client?.id ?? null
+    checkoutClientIdRef.current = current
+    if (!previous || previous === current) return
+    abandonOpenProviderCheckout()
+    reopenCheckoutOptions()
+    cancelPendingPromotionCheck()
+    setAppliedPromotion(null)
+    setPromotionError(null)
+    promotionAttemptIdRef.current = ""
+    promotionAutoApplyKeyRef.current = ""
+  }, [client?.id])
 
   async function handleChangeCheckoutOption() {
     setChangingCheckoutOption(true)
@@ -2501,6 +2536,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (step !== "checkout") return
+    abandonOpenProviderCheckout()
     paymentIntentRequestVersionRef.current += 1
     paymentIntentCreationInFlightRef.current = false
     setCreatingPaymentIntent(false)
@@ -4019,6 +4055,7 @@ export default function BookingPage() {
               creditsOnly={isCreditCheckout}
               giftPurchase={isCreditCheckout && purchaseFor === "gift"}
               hideQuantitySelector={isMultiClassCheckout || extraPlaceMode || specialOffer.active}
+              hideAutoRenew={specialOffer.active}
               reservedClassCount={isMultiClassCheckout ? bookedClassCount : seatQuantity}
               getTotalPrice={(mode, offerId, nextPackSize) => calculateCheckoutPriceFor(mode, offerId, nextPackSize)}
               pricingBreakdown={getCheckoutPricingBreakdown()}

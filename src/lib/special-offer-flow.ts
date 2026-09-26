@@ -38,8 +38,19 @@ export function buildSpecialOfferPath(subdomain: string, linkToken: string) {
   return `/${encodeURIComponent(subdomain)}/offer/${encodeURIComponent(linkToken)}`
 }
 
-export function buildSpecialOfferBookingPath(subdomain: string, linkToken: string) {
-  return `/${encodeURIComponent(subdomain)}/book?offer=${encodeURIComponent(linkToken)}`
+/** The booking page an offer link opens. Other parameters from the link (sf_track, utm_*, location) are kept. */
+export function buildSpecialOfferBookingPath(
+  subdomain: string,
+  linkToken: string,
+  extra: Record<string, string | string[] | undefined> = {}
+) {
+  const query = new URLSearchParams()
+  query.set("offer", linkToken)
+  for (const [key, value] of Object.entries(extra)) {
+    if (key === "offer" || value === undefined) continue
+    for (const entry of Array.isArray(value) ? value : [value]) query.append(key, entry)
+  }
+  return `/${encodeURIComponent(subdomain)}/book?${query.toString()}`
 }
 
 export function buildSpecialOfferPackOffer(offer: SpecialOfferFlowOffer, price: SpecialOfferPrice): BookingFlowPackOffer {

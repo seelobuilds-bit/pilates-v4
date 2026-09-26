@@ -39,6 +39,11 @@ const offer = {
 // Links: the old /offer/ path, and the booking page it opens.
 assert.equal(flow.buildSpecialOfferPath("reformed", token), `/reformed/offer/${token}`)
 assert.equal(flow.buildSpecialOfferBookingPath("reformed", token), `/reformed/book?offer=${token}`)
+// Anything else in the link comes along; a second offer= can't replace the link's own.
+assert.equal(
+  flow.buildSpecialOfferBookingPath("reformed", token, { sf_track: "abc123def", utm_source: ["email", "sms"], offer: "other", location: "donegal", empty: undefined }),
+  `/reformed/book?offer=${token}&sf_track=abc123def&utm_source=email&utm_source=sms&location=donegal`
+)
 assert.equal(flow.specialOfferPackId("offer_1"), "special-offer:offer_1")
 assert.equal(flow.isSpecialOfferPackId("special-offer:offer_1"), true)
 assert.equal(flow.isSpecialOfferPackId("pack-5"), false)
@@ -161,15 +166,40 @@ const flowSource = read("src/lib/special-offer-flow.ts")
 assert.doesNotMatch(flowSource, /from "\.\/db"|node:crypto|from "@prisma\/client"/)
 assert.match(read("src/lib/special-offers.ts"), /from "\.\/special-offer-flow"/)
 
-// The old link redirects into the booking page, and the public API names the offer's id.
+// The old link redirects into the booking page with its other parameters, and the public API
+// names the offer's id.
 const offerPage = read("src/app/(booking)/[subdomain]/offer/[token]/page.tsx")
-assert.match(offerPage, /redirect\(buildSpecialOfferBookingPath\(subdomain, token\)\)/)
-assert.match(offerPage, /referrer: "no-referrer"/)
+assert.match(offerPage, /redirect\(buildSpecialOfferBookingPath\(subdomain, token, await searchParams\)\)/)
+// The token stays private: the server sends no-referrer and noindex for both addresses (the redirect
+// page never renders, so page metadata can't do it), and Clarity isn't loaded on offer pages.
+const nextConfig = read("next.config.ts")
+assert.match(nextConfig, /\{ key: "Referrer-Policy", value: "no-referrer" \}/)
+assert.match(nextConfig, /\{ key: "X-Robots-Tag", value: "noindex, nofollow" \}/)
+assert.match(nextConfig, /source: "\/:subdomain\/offer\/:token", headers: offerPageHeaders/)
+assert.match(nextConfig, /source: "\/:subdomain\/book", has: \[\{ type: "query", key: "offer" \}\], headers: offerPageHeaders/)
+assert.match(read("src/app/layout.tsx"), /if\(!\/\[\?&\]offer=\/\.test\(window\.location\.search\)\)\{\(function\(c,l,a,r,i,t,y\)/)
+// Forgot and reset password only link back to a gift or offer on this studio, as the server does.
+for (const passwordPage of ["src/app/(booking)/[subdomain]/forgot-password/page.tsx", "src/app/(booking)/[subdomain]/reset-password/page.tsx"]) {
+  assert.match(read(passwordPage), /normalizeClientAuthReturnTo\((search|searchParams)\.get\("returnTo"\), subdomain\) \|\| ""/, passwordPage)
+}
 assert.match(read("src/app/api/booking/[subdomain]/offers/[token]/route.ts"), /offer: \{\s*id: offer\.id,/)
 
 // Booking page wiring.
 const page = read("src/app/(booking)/[subdomain]/book/page.tsx")
 assert.match(page, /const offerTokenFromUrl = searchParams\.get\("offer"\)/)
+// A class or waitlist claim in the link would bring the class's own plans back: ignored on offers.
+assert.match(page, /const classSessionIdFromUrl = offerTokenFromUrl \? null : searchParams\.get\("classSessionId"\)/)
+assert.match(page, /const waitlistClaimIdFromUrl = offerTokenFromUrl \? null : searchParams\.get\("claim"\)/)
+assert.ok(page.indexOf("const offerTokenFromUrl =") < page.indexOf("const classSessionIdFromUrl ="))
+// A checkout the page throws away is closed (Back, a new selection), and switching account starts
+// the payment over so account B can never pay account A's checkout.
+assert.match(page, /if \(step === "checkout" && !paymentFormBusy\) abandonOpenProviderCheckout\(\)/)
+assert.match(page, /if \(step !== "checkout"\) return\s*abandonOpenProviderCheckout\(\)\s*paymentIntentRequestVersionRef\.current \+= 1/)
+assert.match(
+  page,
+  /const checkoutClientIdRef = useRef<string \| null>\(null\)\s*useEffect\(\(\) => \{[\s\S]{0,260}if \(!previous \|\| previous === current\) return\s*abandonOpenProviderCheckout\(\)\s*reopenCheckoutOptions\(\)[\s\S]{0,200}setAppliedPromotion\(null\)[\s\S]{0,160}\}, \[client\?\.id\]\)/
+)
+assert.match(page, /hideAutoRenew=\{specialOffer\.active\}/)
 assert.match(page, /const promotionCodeFromUrl = offerTokenFromUrl \? "" :/, "a ?promo code never applies on an offer link")
 assert.match(page, /const studioData = useSpecialOfferStudioData\(loadedStudioData, specialOffer\)/)
 assert.match(page, /if \(initialLocationId === locationFromUrl && !offerTokenFromUrl\) rememberBookingLocation/)
@@ -197,5 +227,28 @@ const component = read("src/components/booking/special-offer-booking.tsx")
 assert.match(component, /if \(!paymentsEnabled \|\| !specialOffer\.viewerChecked\) return true/, "no free Confirm path and no payment before the account is checked")
 assert.match(component, /Use a different account/)
 assert.match(component, /meta\.content = "no-referrer"/)
+// A failed re-check after sign-in offers "Try again" instead of replacing the page.
+assert.match(component, /if \(loadedRef\.current && !offerGone\) setRecheckFailed\(true\)/)
+assert.match(component, /We couldn&apos;t check the offer for your account\. Please try again\./)
+assert.match(component, /viewerChecked: Boolean\(data\) && checkedFor === viewerKey && !recheckFailed/)
+
+// Checkout wording: no auto-renew row on an offer, and a space before "Book as normal".
+const panel = read("src/components/booking/booking-checkout-panel.tsx")
+assert.match(panel, /\{hideAutoRenew \? null : \(/)
+assert.match(panel, /: ""\}\s*\{" "\}Book as normal after this/)
+
+// Server: a new offer checkout first closes the customer's own unfinished ones for that offer, and an
+// abandoned checkout gives its offer hold back straight away.
+const offerLib = read("src/lib/special-offers.ts")
+assert.ok(
+  offerLib.indexOf("await releaseClientOpenCheckoutsForSpecialOffer({ offer: checkout.offer, clientId: input.clientId, reservationKey })") <
+    offerLib.indexOf("return reserveSpecialOfferForCheckout({\n    offerId: checkout.offer.id,")
+)
+assert.match(offerLib, /if \(intentStatus !== "canceled"\) return/, "a Stripe card payment is only let go once Stripe confirms the cancel")
+assert.match(
+  read("src/lib/payments/payment-operation-service.ts"),
+  /await tx\.promotionRedemption\.updateMany\(\{\s*where: \{ paymentId, status: "RESERVED" \},[\s\S]{0,120}\}\)\s*const \{ releaseSpecialOfferHoldsForAbandonedPayment \} = await import\("@\/lib\/special-offers"\)\s*await releaseSpecialOfferHoldsForAbandonedPayment\(tx, paymentId, now\)/
+)
+assert.match(offerLib, /export async function releaseSpecialOfferHoldsForAbandonedPayment[\s\S]{0,200}if \(!\(await specialOfferTablesReady\(tx\)\)\) return/, "safe before the SQL is applied")
 
 console.log("Special offer booking page logic passed")

@@ -103,6 +103,17 @@ assert.deepEqual(
   [token]
 )
 assert.deepEqual(offers.extractSpecialOfferLinkTokens(null, "no links here"), [])
+// The booking page address an offer link opens also counts, in text and in HTML.
+const bookToken = "Bk7hjIUKy8uEAq4U3UaqG54o"
+const htmlToken = "Ht7hjIUKy8uEAq4U3UaqG54o"
+assert.deepEqual(
+  offers.extractSpecialOfferLinkTokens(
+    `Book here: https://www.thecurrent.app/reformed/book?offer=${bookToken}`,
+    `<a href="https://www.thecurrent.app/reformed/book?sf_track=abc&amp;offer=${htmlToken}">Claim</a>`,
+    "https://www.thecurrent.app/reformed/book?promo=CODE&discount=Zz7hjIUKy8uEAq4U3UaqG54o&coffer=Yy7hjIUKy8uEAq4U3UaqG54o"
+  ),
+  [bookToken, htmlToken]
+)
 
 // Staff form: prices in each location's currency, at least one location, sensible limits.
 const scope = {

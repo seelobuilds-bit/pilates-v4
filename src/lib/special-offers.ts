@@ -7,6 +7,7 @@ import type { StudioNormalBookingFlow } from "./booking-flow-config"
 import { evaluateStoredSegment } from "./segments"
 import { formatCurrency } from "./utils"
 import { isStudioFeatureOn } from "./studio-features/store"
+import { cancelStripePaymentIntent, type StripeCardPayment } from "./promotions"
 import {
   SPECIAL_OFFER_PACK_ID_PREFIX,
   applySpecialOfferToBookingFlow,
@@ -311,11 +312,14 @@ export async function reserveSpecialOfferForBookingCheckout(
   ) {
     throw new SpecialOfferError("PRICE_CHANGED", "The offer price changed. Refresh the offer page and try again.", 409)
   }
+  const reservationKey = `special-offer:${input.studioId}:${input.clientId}:${input.paymentAttemptId}`
+  // Going Back, refreshing or picking another class leaves the last checkout open; close it first.
+  await releaseClientOpenCheckoutsForSpecialOffer({ offer: checkout.offer, clientId: input.clientId, reservationKey })
   return reserveSpecialOfferForCheckout({
     offerId: checkout.offer.id,
     studioId: input.studioId,
     clientId: input.clientId,
-    reservationKey: `special-offer:${input.studioId}:${input.clientId}:${input.paymentAttemptId}`,
+    reservationKey,
     amountMinor: input.amountMinor,
     currency: input.currency,
     locationId: input.locationId,
@@ -483,6 +487,164 @@ export async function releaseSpecialOfferReservation(redemptionId: string | null
   })
 }
 
+type OfferOpenCheckoutHold =
+  | { redemptionId: string; operationId: string }
+  | { redemptionId: string; paymentId: string }
+
+/** The client's own unpaid checkouts still holding this offer (not counting the one being started). */
+async function findClientOpenOfferCheckoutHolds(input: {
+  offerId: string
+  clientId: string
+  now: Date
+  exceptReservationKey: string
+}): Promise<OfferOpenCheckoutHold[]> {
+  const holds = await db.specialOfferRedemption.findMany({
+    where: {
+      offerId: input.offerId,
+      clientId: input.clientId,
+      status: "RESERVED",
+      reservationExpiresAt: { gt: input.now },
+      paymentId: { not: null },
+      reservationKey: { not: input.exceptReservationKey },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, paymentId: true },
+  })
+  if (holds.length === 0) return []
+  const paymentIds = holds.map((hold) => hold.paymentId as string)
+  const [operations, payments] = await Promise.all([
+    db.paymentOperation.findMany({
+      where: { type: "CREATE_PAYMENT", paymentId: { in: paymentIds } },
+      select: { id: true, paymentId: true, status: true },
+    }),
+    db.payment.findMany({
+      where: { id: { in: paymentIds } },
+      select: { id: true, status: true, stripePaymentIntentId: true },
+    }),
+  ])
+  const operationByPaymentId = new Map(operations.map((operation) => [operation.paymentId, operation]))
+  const paymentById = new Map(payments.map((payment) => [payment.id, payment]))
+  return holds.flatMap((hold): OfferOpenCheckoutHold[] => {
+    const paymentId = hold.paymentId as string
+    const operation = operationByPaymentId.get(paymentId)
+    if (operation) {
+      return operation.status === "REQUIRES_ACTION" ? [{ redemptionId: hold.id, operationId: operation.id }] : []
+    }
+    // The older direct Stripe card form: a declined card leaves the PaymentIntent open, so FAILED
+    // is still unfinished here and is cancelled with Stripe first.
+    const payment = paymentById.get(paymentId)
+    return payment?.stripePaymentIntentId && (payment.status === "PENDING" || payment.status === "FAILED")
+      ? [{ redemptionId: hold.id, paymentId }]
+      : []
+  })
+}
+
+/**
+ * Before a client starts a new checkout for an offer, close their own unfinished ones for it (the
+ * customer went Back, refreshed, or picked another class), so the old hold doesn't block them with
+ * "You've already started paying" for 30 minutes. Mirrors releaseClientOpenCheckoutsForPromotion:
+ * a Stripe card payment is only let go once Stripe confirms it is cancelled; a provider checkout is
+ * abandoned. Only as many as needed to make room are closed, oldest first.
+ */
+export async function releaseClientOpenCheckoutsForSpecialOffer(
+  input: {
+    offer: Pick<SpecialOfferRecord, "id" | "maxRedemptions" | "maxRedemptionsPerClient">
+    clientId: string
+    reservationKey: string
+  },
+  // Tests replace the outside calls; the app always uses the real ones.
+  options: {
+    cancelStripePaymentIntent?: (payment: StripeCardPayment) => Promise<string | null>
+    abandonProviderCheckout?: (operationId: string) => Promise<unknown>
+  } = {}
+) {
+  const now = new Date()
+  const holds = await findClientOpenOfferCheckoutHolds({
+    offerId: input.offer.id,
+    clientId: input.clientId,
+    now,
+    exceptReservationKey: input.reservationKey,
+  })
+  if (holds.length === 0) return
+  const [total, clientUses] = await Promise.all([
+    countSpecialOfferUses(db, input.offer.id, now),
+    countSpecialOfferUses(db, input.offer.id, now, input.clientId),
+  ])
+  const needed = Math.max(
+    clientUses - Math.max(1, input.offer.maxRedemptionsPerClient) + 1,
+    input.offer.maxRedemptions === null ? 0 : total - input.offer.maxRedemptions + 1,
+    0
+  )
+  if (needed === 0) return
+  const abandonProviderCheckout =
+    options.abandonProviderCheckout ??
+    (async (operationId: string) => {
+      const { abandonProviderCheckoutOperation } = await import("./payments/payment-operation-service")
+      return abandonProviderCheckoutOperation({ operationId })
+    })
+  for (const hold of holds.slice(0, needed)) {
+    // Tidying an old checkout must never stop the new one: if it can't be closed, its hold stays
+    // and the offer's limits decide as before.
+    try {
+      if ("operationId" in hold) {
+        await abandonProviderCheckout(hold.operationId)
+        await db.specialOfferRedemption.updateMany({
+          where: { id: hold.redemptionId, status: "RESERVED", payment: { is: { status: "FAILED" } } },
+          data: { status: "RELEASED", releasedAt: new Date() },
+        })
+      } else {
+        await closeOfferStripeCardCheckout(hold, options.cancelStripePaymentIntent ?? cancelStripePaymentIntent)
+      }
+    } catch (error) {
+      console.error("Could not close an unfinished checkout holding a special offer:", error)
+    }
+  }
+}
+
+async function closeOfferStripeCardCheckout(
+  hold: { redemptionId: string; paymentId: string },
+  cancelIntent: (payment: StripeCardPayment) => Promise<string | null>
+) {
+  const payment = await db.payment.findUnique({
+    where: { id: hold.paymentId },
+    select: {
+      id: true,
+      status: true,
+      stripePaymentIntentId: true,
+      stripeProcessor: true,
+      stripeConnectedAccountId: true,
+      studio: { select: { stripeAccountId: true } },
+    },
+  })
+  if (!payment?.stripePaymentIntentId || (payment.status !== "PENDING" && payment.status !== "FAILED")) return
+  const intentStatus = await cancelIntent({ ...payment, stripePaymentIntentId: payment.stripePaymentIntentId })
+  if (intentStatus !== "canceled") return
+  const now = new Date()
+  await db.$transaction([
+    db.payment.updateMany({
+      where: { id: payment.id, status: "PENDING" },
+      data: { status: "FAILED", failureMessage: "The customer started a new checkout before paying this one." },
+    }),
+    db.specialOfferRedemption.updateMany({
+      where: { id: hold.redemptionId, status: "RESERVED" },
+      data: { status: "RELEASED", releasedAt: now },
+    }),
+  ])
+}
+
+/** A checkout that can no longer be paid gives its offer hold back straight away (not after 30 minutes). */
+export async function releaseSpecialOfferHoldsForAbandonedPayment(
+  tx: Prisma.TransactionClient,
+  paymentId: string,
+  now = new Date()
+) {
+  if (!(await specialOfferTablesReady(tx))) return
+  await tx.specialOfferRedemption.updateMany({
+    where: { paymentId, status: "RESERVED" },
+    data: { status: "RELEASED", releasedAt: now },
+  })
+}
+
 let specialOfferTablesKnownReady = false
 
 // Settlement and refunds run for every payment, so they check the table exists before touching it:
@@ -554,7 +716,10 @@ export async function releaseSpecialOfferForFullyRefundedPayment(tx: Prisma.Tran
 // ---------------------------------------------------------------------------
 // Campaign links: who an offer was sent to.
 
-const OFFER_LINK_PATTERN = /\/offer\/([A-Za-z0-9_-]{16,64})(?=[^A-Za-z0-9_-]|$)/g
+// Both addresses of an offer: the link the studio copies (/{subdomain}/offer/{token}) and the booking
+// page it opens (/{subdomain}/book?offer={token}), which a studio may copy from the address bar.
+// In HTML the "&" before offer= is written "&amp;".
+const OFFER_LINK_PATTERN = /(?:\/offer\/|[?&]offer=|&amp;offer=)([A-Za-z0-9_-]{16,64})(?=[^A-Za-z0-9_-]|$)/g
 
 /** Offer link tokens found in a campaign's text or HTML. */
 export function extractSpecialOfferLinkTokens(...contents: Array<string | null | undefined>) {

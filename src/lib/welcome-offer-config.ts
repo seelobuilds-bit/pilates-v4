@@ -52,17 +52,13 @@ function setLocationOverride(
   updater: (override: BookingFlowLocationOverride) => BookingFlowLocationOverride
 ): StudioNormalBookingFlow {
   const existing = findLocationOverride(normal, location)
-  // A location's first override starts as a copy of the studio's options, as in the Booking flow editor.
+  // A location's first entry holds only its welcome offer price. Copying every plan (as the Booking
+  // flow editor does for its own location prices) would stop later studio-wide changes to packs and
+  // memberships from reaching that location.
   const base: BookingFlowLocationOverride = existing || {
     locationId: location.id,
     locationName: location.name,
-    enabledModes: normal.enabledModes,
-    defaultMode: normal.defaultMode,
-    defaultSelection: normal.defaultSelection,
     introOffers: normal.introOffers,
-    singleOffers: normal.singleOffers,
-    subscriptionOffers: normal.subscriptionOffers,
-    packOffers: normal.packOffers,
   }
   const next = updater({ ...base, locationId: location.id, locationName: location.name })
   return {
@@ -82,11 +78,25 @@ export function applyWelcomeOfferEdit(config: unknown, edit: WelcomeOfferEdit): 
   if (!normal.introOffers.some((offer) => offer.id === edit.offerId)) return parsed
   // Not parsed again here: a half-typed name stays as typed. The server parses on save.
   if (edit.kind === "offer") {
+    // A location's saved copy of the offer wins over the studio's, so the name, classes, days and
+    // description go into every copy too; each location keeps its own price.
+    const everywhere = { ...edit.patch }
+    delete everywhere.fixedPrice
     return {
       ...parsed,
       normal: {
         ...normal,
         introOffers: normal.introOffers.map((offer) => (offer.id === edit.offerId ? { ...offer, ...edit.patch } : offer)),
+        locationOverrides: normal.locationOverrides?.map((override) =>
+          override.introOffers?.some((offer) => offer.id === edit.offerId)
+            ? {
+                ...override,
+                introOffers: override.introOffers.map((offer) =>
+                  offer.id === edit.offerId ? { ...offer, ...everywhere } : offer
+                ),
+              }
+            : override
+        ),
       },
     }
   }
@@ -100,6 +110,19 @@ export function applyWelcomeOfferEdit(config: unknown, edit: WelcomeOfferEdit): 
       }),
     })),
   }
+}
+
+/** Edits for a welcome offer that no longer exists (removed on the Booking flow page meanwhile). */
+export function welcomeOfferEditsForMissingOffers(config: unknown, edits: WelcomeOfferEdit[]) {
+  const ids = new Set(parseStudioBookingFlowConfig(config).normal.introOffers.map((offer) => offer.id))
+  return edits.filter((edit) => !ids.has(edit.offerId))
+}
+
+/** Whether first-timers can buy a welcome offer anywhere (the intro offer is switched on somewhere). */
+export function welcomeOfferOnSaleAnywhere(config: unknown, locations: WelcomeOfferLocation[]) {
+  const parsed = parseStudioBookingFlowConfig(config)
+  if (locations.length === 0) return parsed.normal.enabledModes.includes("intro") && parsed.normal.introOffers.length > 0
+  return summarizeWelcomeOffers(parsed, locations).some((summary) => summary.onSale)
 }
 
 /** Replays edits made on the page onto the latest saved settings, so nothing else saved meanwhile is lost. */

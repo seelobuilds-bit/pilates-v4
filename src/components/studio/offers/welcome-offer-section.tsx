@@ -17,6 +17,8 @@ import {
   parseMoneyInput,
   parseOptionalDaysInput,
   summarizeWelcomeOffers,
+  welcomeOfferEditsForMissingOffers,
+  welcomeOfferOnSaleAnywhere,
   type WelcomeOfferEdit,
   type WelcomeOfferLocation,
 } from "@/lib/welcome-offer-config"
@@ -126,6 +128,14 @@ export function WelcomeOfferSection() {
         const latestRes = await fetch("/api/studio/settings", { cache: "no-store" })
         if (!latestRes.ok) throw new Error("The welcome offer could not be saved. Please try again.")
         const latest = await latestRes.json()
+        // Changes to a welcome offer that was removed on the Booking flow page meanwhile can't be
+        // saved: show the latest settings and say so, rather than dropping them quietly.
+        const lost = welcomeOfferEditsForMissingOffers(latest.appConfig?.bookingFlowConfig, edits)
+        if (lost.length > 0) {
+          setSaved(parseStudioBookingFlowConfig(latest.appConfig?.bookingFlowConfig))
+          setEdits((current) => current.filter((edit) => !lost.includes(edit)))
+          throw new Error("That welcome offer was removed on the Booking flow page, so your changes to it weren't saved. The latest settings are shown now.")
+        }
         next = applyWelcomeOfferEdits(latest.appConfig?.bookingFlowConfig, edits)
         response = await fetch("/api/studio/settings", {
           method: "PATCH",
@@ -148,6 +158,8 @@ export function WelcomeOfferSection() {
 
   const offers = current?.normal.introOffers || []
   const disabled = readOnly || saving
+  // The settings always hold at least one intro offer, so "switched off" is the real empty state.
+  const onSaleAnywhere = current ? welcomeOfferOnSaleAnywhere(current, locations) : true
 
   return (
     <div className="space-y-6">
@@ -179,7 +191,14 @@ export function WelcomeOfferSection() {
           </CardContent>
         </Card>
       ) : (
-        offers.map((offer) => (
+        <>
+        {!onSaleAnywhere ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="welcome-offer-off">
+            The welcome offer is switched off, so first-timers don&apos;t see it at checkout. Switch it on in{" "}
+            <Link href="/studio/booking-flow" className="font-medium underline">Booking flow</Link> (Intro offer).
+          </div>
+        ) : null}
+        {offers.map((offer) => (
           <Card key={offer.id} className="border-0 shadow-sm" data-testid="welcome-offer-card">
             <CardContent className="space-y-6 p-5 sm:p-6">
               <div className="flex items-start gap-3">
@@ -309,7 +328,8 @@ export function WelcomeOfferSection() {
               ) : null}
             </CardContent>
           </Card>
-        ))
+        ))}
+        </>
       )}
 
       <p className="text-sm text-gray-500">

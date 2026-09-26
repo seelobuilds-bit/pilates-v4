@@ -246,7 +246,7 @@ async function findClientOpenCheckoutHolds(
   })
 }
 
-type StripeCardPayment = {
+export type StripeCardPayment = {
   stripePaymentIntentId: string
   stripeProcessor: string
   stripeConnectedAccountId: string | null
@@ -255,7 +255,7 @@ type StripeCardPayment = {
 
 // Asks Stripe to cancel the PaymentIntent and returns its status afterwards
 // ("canceled" when it can no longer be paid), or null if Stripe can't say.
-async function cancelStripePaymentIntent(payment: StripeCardPayment): Promise<string | null> {
+export async function cancelStripePaymentIntent(payment: StripeCardPayment): Promise<string | null> {
   const { getStripeRequestOptions, getStripeRuntime } = await import("./stripe-payment-processor")
   const runtime = getStripeRuntime(
     payment.stripeProcessor,

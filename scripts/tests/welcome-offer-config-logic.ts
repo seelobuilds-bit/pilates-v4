@@ -80,7 +80,30 @@ assert.equal(renamed.normal.introOffers[0].packSize, 4)
 assert.equal(renamed.normal.introOffers[0].expiresAfterDays, 45)
 // Everything else is exactly what the settings parser gives back for the saved settings.
 const reparsed = flowConfig.parseStudioBookingFlowConfig(reformed)
-assert.deepEqual({ ...renamed.normal, introOffers: [] }, { ...reparsed.normal, introOffers: [] }, "only the intro offer changes")
+assert.deepEqual(
+  { ...renamed.normal, introOffers: [], locationOverrides: [] },
+  { ...reparsed.normal, introOffers: [], locationOverrides: [] },
+  "only the intro offer changes"
+)
+// Reformed's locations each keep their own copy of the offer (Donegal Town by id, Enniskillen by
+// name). A change "everywhere" reaches those copies too, and each keeps its own price.
+for (const [locationId, locationName, price] of [["donegal", "Donegal Town", 60], ["enniskillen", "Enniskillen", 50]] as const) {
+  const flow = flowConfig.resolveClassBookingFlowForLocation({ studioConfig: renamed, locationId, locationName })
+  const offer = flow.introOffers.find((entry) => entry.id === "intro-1")
+  assert.deepEqual(
+    [offer?.label, offer?.packSize, offer?.expiresAfterDays, offer?.fixedPrice],
+    ["Welcome offer", 4, 45, price],
+    `${locationName} sells the renamed offer at its own price`
+  )
+}
+const describedEverywhere = welcome.applyWelcomeOfferEdit(reformed, { kind: "offer", offerId: "intro-1", patch: { description: "New here? Start with 3 classes." } })
+assert.ok(describedEverywhere.normal.locationOverrides?.every((override) => override.introOffers?.[0]?.description === "New here? Start with 3 classes."))
+// The studio-wide price only changes locations without their own price.
+const studioPrice = welcome.applyWelcomeOfferEdit(reformed, { kind: "offer", offerId: "intro-1", patch: { fixedPrice: 70 } })
+assert.deepEqual(
+  welcome.summarizeWelcomeOffers(studioPrice, reformedLocations).map((entry) => entry.offers[0]?.fixedPrice),
+  [60, 50, 70]
+)
 assert.deepEqual(welcome.applyWelcomeOfferEdit(reformed, { kind: "offer", offerId: "missing", patch: { label: "x" } }), reparsed)
 // A half-typed name stays as typed until it's saved.
 assert.equal(welcome.applyWelcomeOfferEdit(reformed, { kind: "offer", offerId: "intro-1", patch: { label: "" } }).normal.introOffers[0].label, "")
@@ -99,13 +122,36 @@ const sligoPrice = welcome.applyWelcomeOfferEdit(reformed, { kind: "locationPric
 const sligoOverride = welcome.findLocationOverride(sligoPrice.normal, { id: "sligo", name: "Sligo" })
 assert.ok(sligoOverride)
 assert.equal(sligoOverride.locationId, "sligo")
-assert.deepEqual(sligoOverride.enabledModes, reparsed.normal.enabledModes)
-assert.deepEqual(sligoOverride.packOffers, reparsed.normal.packOffers)
+// Only the welcome offer is added for that location: copying every plan would stop later
+// studio-wide pack or membership changes from reaching it.
+assert.deepEqual(Object.keys(sligoOverride).sort(), ["introOffers", "locationId", "locationName"])
+const packPriceChanged = flowConfig.parseStudioBookingFlowConfig({
+  ...sligoPrice,
+  normal: { ...sligoPrice.normal, packOffers: sligoPrice.normal.packOffers.map((offer) => ({ ...offer, fixedPrice: 99 })) },
+})
+const sligoPacks = flowConfig.resolveClassBookingFlowForLocation({ studioConfig: packPriceChanged, locationId: "sligo", locationName: "Sligo" })
+assert.ok(sligoPacks.packOffers.length > 0 && sligoPacks.packOffers.every((offer) => offer.fixedPrice === 99), "studio-wide pack prices still reach Sligo")
+assert.deepEqual(sligoPacks.enabledModes, reparsed.normal.enabledModes, "Sligo sells what the studio sells")
 const sligoFlow = flowConfig.resolveClassBookingFlowForLocation({ studioConfig: sligoPrice, locationId: "sligo", locationName: "Sligo" })
 assert.equal(flowConfig.calculateBookingFlowPrice({ basePrice: 20, bookingType: "intro", flow: sligoFlow, offerId: "intro-1" }), 58)
 // Clearing it goes back to the studio price.
 const sligoCleared = welcome.applyWelcomeOfferEdit(sligoPrice, { kind: "locationPrice", location: { id: "sligo", name: "Sligo" }, offerId: "intro-1", fixedPrice: null })
 assert.equal(welcome.summarizeWelcomeOffers(sligoCleared, reformedLocations)[2].offers[0].locationFixedPrice, null)
+
+// Changes to an offer removed on the Booking flow page meanwhile are reported, not dropped quietly.
+assert.deepEqual(
+  welcome.welcomeOfferEditsForMissingOffers(reformed, [
+    { kind: "offer", offerId: "intro-1", patch: { label: "x" } },
+    { kind: "offer", offerId: "removed", patch: { label: "y" } },
+  ]).map((edit) => edit.offerId),
+  ["removed"]
+)
+assert.match(read("src/components/studio/offers/welcome-offer-section.tsx"), /That welcome offer was removed on the Booking flow page, so your changes to it weren't saved\./)
+// The settings always hold an intro offer, so the real empty state is "switched off".
+assert.equal(welcome.welcomeOfferOnSaleAnywhere(reformed, reformedLocations), true)
+const introOff = flowConfig.parseStudioBookingFlowConfig({ normal: { enabledModes: ["single", "pack"], introOffers: [intro] } })
+assert.equal(welcome.welcomeOfferOnSaleAnywhere(introOff, reformedLocations), false)
+assert.match(read("src/components/studio/offers/welcome-offer-section.tsx"), /The welcome offer is switched off, so first-timers don&apos;t see it at checkout\./)
 
 // Saving replays the page's changes onto the latest saved settings: a change made on the Booking
 // flow page in the meantime survives.
@@ -164,6 +210,12 @@ assert.ok(
   "the check runs before anything is written"
 )
 assert.match(version.BOOKING_FLOW_CHANGED_MESSAGE, /changed somewhere else\. Reload to see the latest\./)
+// The Settings page never edits the booking flow, so it no longer sends its (possibly old) copy back,
+// and the API leaves the saved settings alone when a save doesn't include them.
+const settingsPage = read("src/app/(dashboard)/studio/settings/page.tsx")
+assert.doesNotMatch(settingsPage, /bookingFlowConfig: targetStudio\.bookingFlow/)
+assert.match(settingsRoute, /appConfig\?\.bookingFlowConfig === undefined\s*\? undefined/)
+assert.match(settingsRoute, /\.\.\.\(nextBookingFlowConfig !== undefined && \{ bookingFlowConfig: nextBookingFlowConfig \}\)/)
 const bookingFlowPage = read("src/app/(dashboard)/studio/booking-flow/page.tsx")
 assert.match(bookingFlowPage, /bookingFlowConfigVersion: studio\.bookingFlowVersion,/)
 assert.match(section, /bookingFlowConfigVersion: latest\.bookingFlowConfigVersion/)
