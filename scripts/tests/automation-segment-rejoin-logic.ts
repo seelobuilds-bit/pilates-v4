@@ -9,7 +9,7 @@ import {
   stripAutomationBodyMarkers,
   withAutomationBodyMarkers,
 } from "../../src/lib/automation-metadata"
-import { pickFirstTimeSegmentJoiners } from "../../src/lib/automation-job-logic"
+import { pickFirstTimeSegmentJoiners, runDueAutomationJobs, type AutomationJobRunResult } from "../../src/lib/automation-job-logic"
 
 const readSource = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8")
 
@@ -56,7 +56,7 @@ assert.match(
 )
 assert.match(
   jobs,
-  /job\.trigger === "SEGMENT_JOINED" && !\(await clientIsInAnyAutomationSegment\(job\.automation, job\.clientId\)\)/,
+  /stillInGroup = await clientIsInAnyAutomationSegment\(job\.automation, job\.clientId\)[\s\S]{0,200}\} catch[\s\S]{0,300}if \(!stillInGroup\) \{\s*await markJob\(job\.id, \{\s*status: "SKIPPED",\s*skippedReason: "Client left the segment"/,
   "someone who left the group before the email was due is skipped"
 )
 const rebaseline = jobs.slice(
@@ -97,4 +97,86 @@ for (const page of [
   assert.match(source, /useState\(false\)[\s\S]*repeatOnRejoin/, `${page} starts with it off`)
 }
 
-console.log("Automation segment rejoin logic passed")
+// --- one job whose group can't be checked never holds up the rest of the run ---------------------
+const sendsFrom = sliceBetween(jobs, "async function sendAutomationJob", "export async function processAutomationJobById")
+assert.match(
+  sendsFrom,
+  /if \(job\.trigger === "SEGMENT_JOINED"\) \{\s*let stillInGroup: boolean\s*try \{\s*stillInGroup = await clientIsInAnyAutomationSegment\(job\.automation, job\.clientId\)\s*\} catch \(error\) \{\s*console\.error\([^\n]*\)\s*return releaseAutomationJobAfterError\(job\.id, error\)/,
+  "a group check that throws is logged and the job put back for a retry"
+)
+const release = sliceBetween(jobs, "async function releaseAutomationJobAfterError", "async function sendAutomationJob")
+assert.match(release, /where: \{ id: jobId, status: "PROCESSING" \}/, "only a job this run still holds is put back")
+assert.match(release, /\{ status: "PENDING", error: message, processedAt: null \}/, "retried on the next run")
+assert.match(release, /\{ status: "FAILED", error: message, processedAt: new Date\(\) \}/, "failed once it has used all its attempts")
+const worker = sliceBetween(jobs, "export async function processDueAutomationJobs", "\n}\n")
+assert.match(worker, /runDueAutomationJobs\(\{[\s\S]*send: sendAutomationJob,[\s\S]*onError:[\s\S]*releaseAutomationJobAfterError\(jobId, error\)/, "the worker sends through the guarded run")
+assert.doesNotMatch(worker, /await sendAutomationJob\(/, "no unguarded send left in the worker")
+
+function sliceBetween(source: string, start: string, end: string) {
+  const from = source.indexOf(start)
+  assert.ok(from >= 0, `${start} not found`)
+  const to = source.indexOf(end, from + start.length)
+  return source.slice(from, to < 0 ? undefined : to)
+}
+
+async function checkOneBadJobDoesNotStopTheRun() {
+  const attempted: string[] = []
+  const putBack: string[] = []
+  const counts = await runDueAutomationJobs({
+    jobIds: ["reformed-welcome", "intro-group-follow-up", "riverflow-reminder", "birthday"],
+    send: async (jobId) => {
+      attempted.push(jobId)
+      if (jobId === "intro-group-follow-up") throw new Error("Couldn't read the product list")
+      return { handled: true, status: "sent" }
+    },
+    onError: async (jobId, error) => {
+      putBack.push(`${jobId}: ${(error as Error).message}`)
+      return { handled: true, status: "retry" }
+    },
+  })
+  assert.deepEqual(attempted, ["reformed-welcome", "intro-group-follow-up", "riverflow-reminder", "birthday"], "jobs after the bad one are still tried")
+  assert.deepEqual(putBack, ["intro-group-follow-up: Couldn't read the product list"], "only the bad job is put back, with its reason")
+  assert.deepEqual(counts, { processed: 4, sent: 3, skipped: 1, failed: 0 }, "every other job still goes out")
+
+  // Even if putting the job back fails too (say the database blips), the run carries on.
+  const quiet = console.error
+  console.error = () => {}
+  const stillRuns = await runDueAutomationJobs({
+    jobIds: ["a", "b", "c"],
+    send: async (jobId): Promise<AutomationJobRunResult> => {
+      if (jobId === "b") throw new Error("group check failed")
+      return { handled: true, status: jobId === "c" ? "skipped" : "sent" }
+    },
+    onError: async () => {
+      throw new Error("database unavailable")
+    },
+  }).finally(() => {
+    console.error = quiet
+  })
+  assert.deepEqual(stillRuns, { processed: 3, sent: 1, skipped: 1, failed: 1 })
+
+  // A job another run already took (not handled) is not counted.
+  const notHeld = await runDueAutomationJobs({
+    jobIds: ["a", "b"],
+    send: async (jobId) => (jobId === "a" ? { handled: false, status: "already-claimed" } : { handled: true, status: "sent" }),
+    onError: async () => ({ handled: true, status: "retry" }),
+  })
+  assert.deepEqual(notHeld, { processed: 2, sent: 1, skipped: 0, failed: 0 })
+
+  // The time budget still stops a run early; what's left goes out next time.
+  let calls = 0
+  const outOfTime = await runDueAutomationJobs({
+    jobIds: ["a", "b", "c"],
+    send: async () => ({ handled: true, status: "sent" }),
+    onError: async () => ({ handled: true, status: "retry" }),
+    outOfTime: () => ++calls > 2,
+  })
+  assert.deepEqual(outOfTime, { processed: 2, sent: 2, skipped: 0, failed: 0 })
+}
+
+checkOneBadJobDoesNotStopTheRun()
+  .then(() => console.log("Automation segment rejoin logic passed"))
+  .catch((error) => {
+    console.error(error)
+    process.exit(1)
+  })
