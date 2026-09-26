@@ -119,6 +119,40 @@ for (const file of [
     /appliedPromotion\?\.subtotalMinor === checkoutSubtotalMinor &&/,
     `${file} should only show a discounted total for the current checkout amount`
   )
+  // Reformed, 26 Sep 2026: the option chooser locks at the payment step and
+  // the only way out was a refresh, which left the code held as "used".
+  assert.match(source, /\n\s*Change option\n\s*<\/Button>/, `${file} should offer a way out of the locked payment step`)
+  assert.match(
+    source,
+    /if \(providerCheckout\) await abandonProviderCheckout\(providerCheckout\)/,
+    `${file} should close the checkout before unlocking the options`
+  )
+  assert.match(
+    source,
+    /if \(appliedPromotion\) promotionAttemptIdRef\.current = newPromotionAttemptId\(\)/,
+    `${file} should take a fresh code hold after a cancelled checkout gave the old one back`
+  )
+}
+
+// Leaving a checkout gives its code back, and a new checkout replaces the
+// same client's unfinished ones (scripts/tests/promotion-open-checkout-holds-postgres-e2e.ts).
+const operationService = readFileSync("src/lib/payments/payment-operation-service.ts", "utf8")
+assert.match(
+  operationService,
+  /promotionRedemption\.updateMany\(\{\s*where: \{ paymentId, status: "RESERVED" \},\s*data: \{ status: "RELEASED", releasedAt: now \},/,
+  "an abandoned checkout should release its discount code hold"
+)
+for (const route of [
+  "src/app/api/booking/[subdomain]/create-payment-intent/route.ts",
+  "src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts",
+]) {
+  const source = readFileSync(route, "utf8")
+  assert.ok(
+    source.indexOf("await releaseClientOpenCheckoutsForPromotion(") > 0 &&
+      source.indexOf("await releaseClientOpenCheckoutsForPromotion(") <
+        source.indexOf("await reservePromotionForCheckout("),
+    `${route} should replace the client's unfinished checkouts before holding the code`
+  )
 }
 
 const promotionEditorPage = readFileSync(

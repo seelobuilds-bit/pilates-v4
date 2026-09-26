@@ -48,6 +48,7 @@ import {
   normalizePromotionCode,
   promotionErrorResponse,
   promotionPurchaseTypeFromBookingType,
+  releaseClientOpenCheckoutsForPromotion,
   releasePromotionReservation,
   reservePromotionForCheckout,
 } from "@/lib/promotions"
@@ -644,9 +645,16 @@ export async function POST(
     const currency = normalizeCurrencyCode(paymentRoute?.currency || requestedCurrency)
     const reservePromotion = async (subtotalMinor: number) => {
       if (!promotionCode || !promotionAttemptId) return null
+      const reservationKey = `booking-promo:${studio.id}:${client.id}:${promotionAttemptId}`
+      await releaseClientOpenCheckoutsForPromotion({
+        studioId: studio.id,
+        clientId: client.id,
+        code: promotionCode,
+        reservationKey,
+      })
       const reservation = await reservePromotionForCheckout({
         code: promotionCode,
-        reservationKey: `booking-promo:${studio.id}:${client.id}:${promotionAttemptId}`,
+        reservationKey,
         studioId: studio.id,
         clientId: client.id,
         bookingType: promotionPurchaseTypeFromBookingType(bookingType),

@@ -70,6 +70,11 @@ function normalizePromotionCodeFromQuery(value: string | null) {
   return /^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code) ? code : ""
 }
 
+function newPromotionAttemptId() {
+  return globalThis.crypto?.randomUUID?.().replace(/-/g, "") ||
+    `${Date.now()}${Math.random().toString(36).slice(2)}`
+}
+
 function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
   return storedClientAuthHeaders(subdomain)
 }
@@ -979,6 +984,9 @@ export default function BookingPage() {
   const [savedPaymentMethod, setSavedPaymentMethod] = useState<SavedPaymentMethod | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
+  const [providerCheckoutBusy, setProviderCheckoutBusy] = useState(false)
+  const [changingCheckoutOption, setChangingCheckoutOption] = useState(false)
+  const [changeCheckoutOptionError, setChangeCheckoutOptionError] = useState<string | null>(null)
   const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
   const [paymentIntentRetryKey, setPaymentIntentRetryKey] = useState(0)
   const [promotionCode, setPromotionCode] = useState(promotionCodeFromUrl)
@@ -996,6 +1004,10 @@ export default function BookingPage() {
   const selectedDisplayCurrency = resolveDisplayCurrency(studioData, selectedPaymentLocationId)
   const paymentConfigurationLocked =
     paymentIntentRequested && !paymentError
+
+  useEffect(() => {
+    if (!paymentConfigurationLocked) setChangeCheckoutOptionError(null)
+  }, [paymentConfigurationLocked])
 
   useEffect(() => {
     if (!promotionCodeFromUrl) return
@@ -1942,8 +1954,7 @@ export default function BookingPage() {
       }
       setPromotionCode(promotion.code)
       setAppliedPromotion({ ...promotion, subtotalMinor })
-      promotionAttemptIdRef.current = globalThis.crypto?.randomUUID?.().replace(/-/g, "") ||
-        `${Date.now()}${Math.random().toString(36).slice(2)}`
+      promotionAttemptIdRef.current = newPromotionAttemptId()
       resetPaymentIntentForPromotionChange()
     } catch (error) {
       if (requestId !== promotionRequestIdRef.current) return
@@ -1952,6 +1963,34 @@ export default function BookingPage() {
       setPromotionError(error instanceof Error ? error.message : "This discount code could not be applied.")
     } finally {
       if (requestId === promotionRequestIdRef.current) setPromotionLoading(false)
+    }
+  }
+
+  // Leave the payment step without paying so a different option can be
+  // chosen. A cancelled checkout gives its discount code hold back, so the
+  // next payment needs a fresh hold for the code.
+  function reopenCheckoutOptions() {
+    paymentIntentRequestVersionRef.current += 1
+    paymentIntentCreationInFlightRef.current = false
+    bookingPaymentAttemptIdRef.current = null
+    setCreatingPaymentIntent(false)
+    setProviderCheckoutBusy(false)
+    if (appliedPromotion) promotionAttemptIdRef.current = newPromotionAttemptId()
+    resetPaymentIntentForPromotionChange()
+  }
+
+  async function handleChangeCheckoutOption() {
+    setChangingCheckoutOption(true)
+    setChangeCheckoutOptionError(null)
+    try {
+      if (providerCheckout) await abandonProviderCheckout(providerCheckout)
+      reopenCheckoutOptions()
+    } catch (error) {
+      setChangeCheckoutOptionError(
+        error instanceof Error ? error.message : "This payment could not be cancelled. Please try again."
+      )
+    } finally {
+      setChangingCheckoutOption(false)
     }
   }
 
@@ -3601,7 +3640,27 @@ export default function BookingPage() {
 
             {paymentConfigurationLocked ? (
               <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-                Your selected option and amount are locked for this payment attempt. Cancel or finish this payment before choosing a different option.
+                {/* The older card form (no provider checkout) cannot be closed
+                    safely from here, so it keeps the finish-or-refresh wording. */}
+                {clientSecret && !providerCheckout ? (
+                  "Your selected option and amount are locked for this payment attempt. Cancel or finish this payment before choosing a different option."
+                ) : (
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p>Your option and price are locked while you pay. To choose something else, change your option first.</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0 bg-white"
+                      disabled={changingCheckoutOption || providerCheckoutBusy}
+                      onClick={() => void handleChangeCheckoutOption()}
+                    >
+                      {changingCheckoutOption ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      Change option
+                    </Button>
+                  </div>
+                )}
+                {changeCheckoutOptionError ? <p className="mt-2 text-red-700">{changeCheckoutOptionError}</p> : null}
               </div>
             ) : null}
 
@@ -3880,9 +3939,12 @@ export default function BookingPage() {
                             } else {
                               bookingPaymentAttemptIdRef.current = null
                             }
+                            if (appliedPromotion) promotionAttemptIdRef.current = newPromotionAttemptId()
+                            setProviderCheckoutBusy(false)
                             setProviderCheckout(null)
                             setPaymentIntentRequested(false)
                           }}
+                          onBusyChange={setProviderCheckoutBusy}
                         />
                       ) : clientSecret && stripePublishableKey ? (
                         <StripePaymentWrapper

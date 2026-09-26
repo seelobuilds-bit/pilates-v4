@@ -1553,14 +1553,21 @@ export function ProviderEmbeddedCheckout({
   checkout,
   onCancel,
   onRestart,
+  onBusyChange,
 }: {
   checkout: ProviderCheckoutEnvelope
   onCancel?(): void
   onRestart?(): void
+  // Tells the page while a payment is being submitted or closed, so it does
+  // not offer to leave the checkout in the middle of it.
+  onBusyChange?(busy: boolean): void
 }) {
   const presentation = checkout.presentation
   const [processing, setProcessing] = useState(false)
   const [abandoning, setAbandoning] = useState(false)
+  useEffect(() => {
+    onBusyChange?.(processing || abandoning)
+  }, [abandoning, onBusyChange, processing])
   const [error, setError] = useState("")
   const [restartRequired, setRestartRequired] = useState(false)
   const onError = useCallback((message: string) => setError(message), [])
