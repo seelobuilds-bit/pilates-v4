@@ -37,6 +37,7 @@ import {
   pickFirstTimeSegmentJoiners,
   planBulkAutomationJobReconcile,
   resolveClientInactivity,
+  runDueAutomationJobs,
   shouldCancelPendingAutomationJobForBooking,
   shouldCancelPendingAutomationJobForReply,
 } from "./automation-job-logic"
@@ -2587,6 +2588,25 @@ async function markJob(jobId: string, data: Partial<AutomationJob>) {
   })
 }
 
+/**
+ * A claimed job that failed before its message was sent goes back to PENDING
+ * for the next run, or FAILED once it has used all its attempts: the same as a
+ * failed send. Jobs this run no longer holds are left alone.
+ */
+async function releaseAutomationJobAfterError(jobId: string, error: unknown) {
+  const message = error instanceof Error ? error.message : "Automation job failed"
+  const job = await db.automationJob.findUnique({ where: { id: jobId }, select: { attempts: true } })
+  const shouldRetry = (job?.attempts ?? MAX_AUTOMATION_JOB_ATTEMPTS) < MAX_AUTOMATION_JOB_ATTEMPTS
+  const released = await db.automationJob.updateMany({
+    where: { id: jobId, status: "PROCESSING" },
+    data: shouldRetry
+      ? { status: "PENDING", error: message, processedAt: null }
+      : { status: "FAILED", error: message, processedAt: new Date() },
+  })
+  if (released.count === 0) return { handled: false, status: "not-held" as const }
+  return shouldRetry ? { handled: true, status: "retry" as const } : { handled: true, status: "failed" as const }
+}
+
 async function sendAutomationJob(jobId: string) {
   const claim = await db.automationJob.updateMany({
     where: { id: jobId, status: "PENDING" },
@@ -2718,14 +2738,24 @@ async function sendAutomationJob(jobId: string) {
   }
 
   // "Joins a group": someone who has left the group (for example by buying the
-  // pack a group was waiting for) is not sent the rest of the sequence.
-  if (job.trigger === "SEGMENT_JOINED" && !(await clientIsInAnyAutomationSegment(job.automation, job.clientId))) {
-    await markJob(job.id, {
-      status: "SKIPPED",
-      skippedReason: "Client left the segment",
-      processedAt: new Date(),
-    })
-    return { handled: true, status: "skipped" as const }
+  // pack a group was waiting for) is not sent the rest of the sequence. If the
+  // group can't be checked right now, the job is retried like a failed send.
+  if (job.trigger === "SEGMENT_JOINED") {
+    let stillInGroup: boolean
+    try {
+      stillInGroup = await clientIsInAnyAutomationSegment(job.automation, job.clientId)
+    } catch (error) {
+      console.error(`[automation] group check failed for job ${job.id}`, error)
+      return releaseAutomationJobAfterError(job.id, error)
+    }
+    if (!stillInGroup) {
+      await markJob(job.id, {
+        status: "SKIPPED",
+        skippedReason: "Client left the segment",
+        processedAt: new Date(),
+      })
+      return { handled: true, status: "skipped" as const }
+    }
   }
 
   if (job.trigger === "SIGNUP_NO_BOOKING" && (await clientHasAnyBooking(job.studioId, job.clientId))) {
@@ -3131,28 +3161,15 @@ export async function processDueAutomationJobs(limit = 100) {
     limit,
   })
 
-  let processed = 0
-  let sent = 0
-  let skipped = 0
-  let failed = 0
+  const counts = await runDueAutomationJobs({
+    jobIds: dueJobIds,
+    send: sendAutomationJob,
+    onError: (jobId, error) => {
+      console.error(`[automation] job ${jobId} failed before sending`, error)
+      return releaseAutomationJobAfterError(jobId, error)
+    },
+    outOfTime: () => Date.now() - startedAt >= DUE_JOBS_RUN_BUDGET_MS,
+  })
 
-  for (const jobId of dueJobIds) {
-    // Stop with time to spare rather than be cut off mid-send; the rest is
-    // still due and goes out on the next run.
-    if (Date.now() - startedAt >= DUE_JOBS_RUN_BUDGET_MS) break
-    processed += 1
-    const result = await sendAutomationJob(jobId)
-    if (!result.handled) continue
-    if (result.status === "sent") sent += 1
-    else if (result.status === "failed") failed += 1
-    else skipped += 1
-  }
-
-  return {
-    recovered,
-    processed,
-    sent,
-    skipped,
-    failed,
-  }
+  return { recovered, ...counts }
 }

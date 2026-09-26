@@ -217,6 +217,8 @@
     "qa:app-store-readiness-report": "node scripts/app-store-readiness-report.mjs",
     "seed:app-store:reformed-review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/seed-reformed-apple-review.ts",
     "test:public-request-security": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/public-request-security-logic.ts",
+    "test:cron-auth": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/cron-auth-logic.ts",
+    "test:clarity-privacy": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/clarity-privacy-logic.ts",
     "test:cron-inventory": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/cron-inventory-logic.ts",
     "test:sql-rollout-coverage": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/sql-rollout-coverage-logic.ts",
     "test:smoke": "node scripts/tests/smoke-routes.mjs",
@@ -371,6 +373,7 @@
     "test:studio-texts": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-texts-logic.ts",
     "test:booking-sprint": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-sprint-2026-09-25-logic.ts",
     "test:booking-events": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-events-waiver-2026-09-26.ts",
+    "test:prerelease-booking": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/prerelease-booking-fixes-2026-09-26.ts",
     "test:feature-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/feature-gate-matrix-logic.ts",
     "test:mobile-invoice-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-invoice-gates-logic.ts",
     "test:multi-stripe-routing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/multi-stripe-routing-logic.ts"

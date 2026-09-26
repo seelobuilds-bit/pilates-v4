@@ -28,6 +28,8 @@ import {
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
+import { applyEventToMobileBookingAction } from "@/lib/mobile-event-booking-action"
+import { resolveStandardCreditClassTypes, selectCreditCatalogSessions } from "@/lib/standard-credit-price"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
@@ -214,6 +216,7 @@ function resolveClientBookingAction(params: {
   futureMembershipPlanId: string | null
   providerCheckoutConfigured: boolean
   isEvent?: boolean
+  eventCreditsCanPay?: boolean
   bookingStatus?: BookingStatus | null
 }) {
   const classStartsInFuture = params.startTime > new Date()
@@ -228,7 +231,7 @@ function resolveClientBookingAction(params: {
   const canBook = classStartsInFuture && remainingSpots > 0 && !hasActiveBooking && (isFreeClass || hasCredits)
   const canCheckoutOnWeb = classStartsInFuture && isPaidClass && remainingSpots > 0 && !hasActiveBooking && !hasCredits
 
-  return {
+  return applyEventToMobileBookingAction({
     availableCredits: params.clientCredits,
     futureMembershipCreditAvailable: params.futureMembershipCreditAvailable,
     futureMembershipPlanId:
@@ -242,9 +245,7 @@ function resolveClientBookingAction(params: {
       canBook && isPaidClass
         ? "Book with 1 credit"
         : canCheckoutOnWeb
-          ? params.isEvent
-            ? "Book event"
-            : "Book class"
+          ? "Book class"
           : canBook
             ? "Book free"
             : null,
@@ -254,13 +255,15 @@ function resolveClientBookingAction(params: {
           ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
           : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
-          ? params.isEvent
-            ? "Events are booked at their own price on the booking page."
-            : `${params.clientCredits} credits at this location. Pay for this class or choose a membership or class pack.`
+          ? `${params.clientCredits} credits at this location. Pay for this class or choose a membership or class pack.`
           : canBook && isFreeClass
             ? "Free class — no credits or card payment needed."
             : null,
-  }
+  }, {
+    isEvent: params.isEvent === true,
+    creditsCanPay: params.eventCreditsCanPay === true,
+    open: classStartsInFuture && remainingSpots > 0 && !hasActiveBooking,
+  })
 }
 
 export async function GET(request: NextRequest) {
@@ -467,6 +470,18 @@ export async function GET(request: NextRequest) {
           availableProviderRoutes.find((route) => route.locationId === locationId)
         )
 
+      // Credits bought on their own are priced from each location's standard class type (RRF-040),
+      // so the catalogue offers only that class type's packs and memberships there, never events.
+      const catalogLocations = Array.from(
+        new Map(catalogSessions.map((session) => [session.location.id, session.location])).values()
+      )
+      const standardCreditClassTypes = await resolveStandardCreditClassTypes({
+        studioId: studio.id,
+        bookingFlowConfig: settings?.bookingFlowConfig,
+        locations: catalogLocations,
+      })
+      const creditCatalogSessions = selectCreditCatalogSessions(catalogSessions, standardCreditClassTypes)
+
       type CatalogEntry = {
         id: string
         bookingOption: ReturnType<typeof mobileBookingOptions>[number]
@@ -475,7 +490,7 @@ export async function GET(request: NextRequest) {
         requiresProviderCheckout: boolean
       }
       const catalogEntries = new Map<string, CatalogEntry>()
-      for (const session of catalogSessions) {
+      for (const session of creditCatalogSessions) {
         const options = mobileBookingOptions({
           studioConfig: settings?.bookingFlowConfig,
           classSession: session,
@@ -784,6 +799,7 @@ export async function GET(request: NextRequest) {
             ),
             bookingStatus: booking?.status,
             isEvent: event.isEvent,
+            eventCreditsCanPay: event.creditsCanPay,
           }),
         }
       })

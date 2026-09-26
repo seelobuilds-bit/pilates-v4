@@ -42,6 +42,28 @@ export function pickStandardCreditClassType(candidates: readonly CreditPriceCand
   return atStandardPrice[0]?.classTypeId || null
 }
 
+/**
+ * The app's "buy credits" catalogue offers what create-credit-purchase-intent sells: at each
+ * location only its standard class type (so the price shown is the price charged, with no
+ * CREDIT_OFFER_CHANGED refresh loop), and never an event. A location with no standard class type
+ * (or none in the catalogue) keeps every non-event class type, as before.
+ */
+export function selectCreditCatalogSessions<
+  T extends { location: { id: string }; classType: { id: string; bookingFlowConfig?: unknown } },
+>(sessions: readonly T[], standardByLocation: ReadonlyMap<string, string>): T[] {
+  const nonEvents = sessions.filter((session) => !classEventSettingsFromConfig(session.classType.bookingFlowConfig).isEvent)
+  const locationsWithStandard = new Set(
+    nonEvents
+      .filter((session) => standardByLocation.get(session.location.id) === session.classType.id)
+      .map((session) => session.location.id)
+  )
+  return nonEvents.filter(
+    (session) =>
+      !locationsWithStandard.has(session.location.id) ||
+      session.classType.id === standardByLocation.get(session.location.id)
+  )
+}
+
 type PricedClassType = { id: string; price: number; bookingFlowConfig: unknown }
 
 function singleBookingPrice(input: {
