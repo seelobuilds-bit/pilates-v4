@@ -12,6 +12,7 @@ import {
 } from "../../src/lib/marketing/email-sales"
 import { getStudioFeatureDefinition } from "../../src/lib/studio-features/registry"
 import { classifyCustomerPurchase } from "../../src/lib/segment-purchases"
+import { EMAIL_SALES_WINDOW_CHOICES, resolveEmailSalesWindowDays } from "../../src/lib/marketing/email-sales-window"
 
 const readSource = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8")
 const DAY = 24 * 60 * 60 * 1000
@@ -116,6 +117,22 @@ assert.equal(emailSaleValue(100, { kind: "membership_arrangement", action: "COLL
 assert.equal(emailSaleValue(100, { kind: "membership_arrangement", action: "RESTART_MEMBERSHIP" }), 100)
 assert.equal(emailSaleValue(45, null), 45)
 
+// --- the card's 7 / 14 / 30 day picker (view only) ------------------------------------------------
+assert.deepEqual([...EMAIL_SALES_WINDOW_CHOICES], [7, 14, 30])
+assert.equal(resolveEmailSalesWindowDays(null, 7), 7, "no choice: the studio's setting")
+assert.equal(resolveEmailSalesWindowDays("", 10), 10)
+assert.equal(resolveEmailSalesWindowDays("30", 7), 30)
+assert.equal(resolveEmailSalesWindowDays("14", 7), 14)
+assert.equal(resolveEmailSalesWindowDays("90", 7), 30, "never more than 30 days")
+assert.equal(resolveEmailSalesWindowDays("0", 7), 1, "never less than 1 day")
+assert.equal(resolveEmailSalesWindowDays("abc", 7), 7, "unreadable choices fall back to the setting")
+{
+  const engagements = [engaged(winback, "ava", 0)]
+  const purchases = [bought("day-10", "ava", 10, 30)]
+  assert.equal(summarizeEmailSales({ emailKey: winback, engagements, purchases, windowDays: 7 }).purchaseCount, 0)
+  assert.equal(summarizeEmailSales({ emailKey: winback, engagements, purchases, windowDays: 14 }).purchaseCount, 1, "14 days picks up a purchase on day 10")
+}
+
 // --- the per-studio window switch is live and defaults to 7 days --------------------------------
 const feature = getStudioFeatureDefinition("marketing.salesAttributionDays")
 assert.ok(feature && feature.type === "number")
@@ -135,10 +152,14 @@ for (const [file, kind] of [
 ] as const) {
   const route = readSource(file)
   assert.match(route, /getStudioFeatureValue\(studioId, "marketing\.salesAttributionDays"\)/, `${file} uses the studio's window`)
+  assert.match(route, /resolveEmailSalesWindowDays\(\s*request\.nextUrl\.searchParams\.get\("days"\)/, `${file} accepts the card's ?days= choice`)
   assert.match(route, new RegExp(`kind: "${kind}"`), `${file} loads ${kind} sales`)
   assert.match(route, /where: \{ id: \w+, studioId \}/, `${file} only reads this studio's email`)
 }
 const card = readSource("src/components/studio/email-sales-card.tsx")
 assert.match(card, /A sale counts when someone buys within \$\{days\}/, "the page explains in one sentence how sales are counted")
+assert.match(card, /EMAIL_SALES_WINDOW_CHOICES/, "the card offers 7, 14 and 30 days")
+assert.match(card, /\?days=\$\{chosenDays\}/, "a picked number is sent as ?days=")
+assert.doesNotMatch(card, /^import (?!type )[^\n]*from "@\/lib\/marketing\/email-sales"$/m, "the card never imports the database loader")
 
 console.log("Email sales attribution logic passed")

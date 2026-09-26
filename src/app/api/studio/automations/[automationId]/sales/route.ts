@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
-import { loadEmailSales } from "@/lib/marketing/email-sales"
+import { loadEmailSales, resolveEmailSalesWindowDays } from "@/lib/marketing/email-sales"
 import { getStudioFeatureValue } from "@/lib/studio-features/store"
 
 // GET - Purchases that followed this automation's emails (see src/lib/marketing/email-sales.ts for how they are counted).
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ automationId: string }> }
 ) {
   try {
@@ -26,7 +26,11 @@ export async function GET(
       return NextResponse.json({ error: "Automation not found" }, { status: 404 })
     }
 
-    const windowDays = await getStudioFeatureValue(studioId, "marketing.salesAttributionDays")
+    // ?days= only changes what is shown (the card's 7 / 14 / 30 picker); the studio's switch is the default.
+    const windowDays = resolveEmailSalesWindowDays(
+      request.nextUrl.searchParams.get("days"),
+      await getStudioFeatureValue(studioId, "marketing.salesAttributionDays")
+    )
     const sales = await loadEmailSales({ studioId, kind: "automation", id: automation.id, windowDays })
     return NextResponse.json({ sales })
   } catch (error) {

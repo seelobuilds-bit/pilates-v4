@@ -4,7 +4,7 @@ import { getClientCreditSummaries } from "@/lib/location-scoped-credits"
 import {
   ACTIVE_MEMBERSHIP_PLAN_STATUSES,
   SEGMENT_PURCHASE_FIELDS,
-  classifySegmentPurchase,
+  classifyCustomerPurchase,
   describePurchaseCondition,
   matchesPurchaseCondition,
   type SegmentPurchase,
@@ -523,6 +523,7 @@ export function describeSegmentCondition(condition: SegmentCondition) {
 }
 
 type SegmentPaymentRow = {
+  id: string
   clientId: string
   at: Date
   status: string
@@ -531,6 +532,44 @@ type SegmentPaymentRow = {
   kind: string | null
   purchaseKind: string | null
   action: string | null
+  offerId: string | null
+  name: string | null
+  giftOfferId: string | null
+  giftOfferLabel: string | null
+}
+
+type SegmentSpecialOfferRow = {
+  id: string
+  clientId: string
+  offerId: string
+  paymentId: string | null
+  nameSnapshot: string
+  redeemedAt: Date | null
+  createdAt: Date
+}
+
+// Special offer links arrive with prisma/sql/add_special_offers_and_free_voucher_option.sql; until
+// then there is simply nothing to read. (Kept local: special-offers.ts imports this module.)
+function isMissingTable(error: unknown) {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false
+  if (error.code === "P2021") return true
+  return error.code === "P2010" && (error.meta as { code?: string } | undefined)?.code === "42P01"
+}
+
+async function loadRedeemedSpecialOffers(studioId: string, clientIds?: string[]): Promise<SegmentSpecialOfferRow[]> {
+  try {
+    return await db.specialOfferRedemption.findMany({
+      where: {
+        studioId,
+        status: "REDEEMED",
+        ...(clientIds && clientIds.length > 0 ? { clientId: { in: clientIds } } : {}),
+      },
+      select: { id: true, clientId: true, offerId: true, paymentId: true, nameSnapshot: true, redeemedAt: true, createdAt: true },
+    })
+  } catch (error) {
+    if (isMissingTable(error)) return []
+    throw error
+  }
 }
 
 /**
@@ -539,21 +578,27 @@ type SegmentPaymentRow = {
  */
 async function loadSegmentPurchaseHistories(studioId: string, clientIds?: string[]) {
   const clientFilter =
-    clientIds && clientIds.length > 0 ? Prisma.sql`AND "clientId" IN (${Prisma.join(clientIds)})` : Prisma.empty
-  const [payments, memberships] = await Promise.all([
+    clientIds && clientIds.length > 0 ? Prisma.sql`AND p."clientId" IN (${Prisma.join(clientIds)})` : Prisma.empty
+  const [payments, memberships, specialOffers] = await Promise.all([
     db.$queryRaw<SegmentPaymentRow[]>`
-      SELECT "clientId",
-             COALESCE("settledAt", "createdAt") AS "at",
-             "status"::text AS "status",
-             "origin"::text AS "origin",
-             "bookingSettlementPlan"->>'bookingType' AS "bookingType",
-             "bookingSettlementPlan"->>'kind' AS "kind",
-             "bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
-             "bookingSettlementPlan"->>'action' AS "action"
-      FROM "Payment"
-      WHERE "studioId" = ${studioId}
-        AND "status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
-        AND "bookingSettlementPlan" IS NOT NULL
+      SELECT p."id",
+             p."clientId",
+             COALESCE(p."settledAt", p."createdAt") AS "at",
+             p."status"::text AS "status",
+             p."origin"::text AS "origin",
+             p."bookingSettlementPlan"->>'bookingType' AS "bookingType",
+             p."bookingSettlementPlan"->>'kind' AS "kind",
+             p."bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
+             p."bookingSettlementPlan"->>'action' AS "action",
+             p."bookingSettlementPlan"->>'offerId' AS "offerId",
+             COALESCE(p."bookingSettlementPlan"->'benefit'->>'title', p."bookingSettlementPlan"->>'offerLabel') AS "name",
+             g."offerId" AS "giftOfferId",
+             g."offerLabel" AS "giftOfferLabel"
+      FROM "Payment" p
+      LEFT JOIN "GiftPurchase" g ON g."paymentId" = p."id"
+      WHERE p."studioId" = ${studioId}
+        AND p."status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
+        AND (p."bookingSettlementPlan" IS NOT NULL OR p."origin"::text = 'GIFT')
         ${clientFilter}
     `,
     db.clientBookingPlan.findMany({
@@ -566,15 +611,39 @@ async function loadSegmentPurchaseHistories(studioId: string, clientIds?: string
       select: { clientId: true },
       distinct: ["clientId"],
     }),
+    loadRedeemedSpecialOffers(studioId, clientIds),
   ])
 
+  const redemptionByPayment = new Map(specialOffers.filter((row) => row.paymentId).map((row) => [row.paymentId as string, row]))
   const purchasesByClient = new Map<string, SegmentPurchase[]>()
+  const add = (clientId: string, purchase: SegmentPurchase) => {
+    const list = purchasesByClient.get(clientId) || []
+    list.push(purchase)
+    purchasesByClient.set(clientId, list)
+  }
   for (const row of payments) {
-    const category = classifySegmentPurchase(row)
+    const category = classifyCustomerPurchase(row)
     if (!category) continue
-    const list = purchasesByClient.get(row.clientId) || []
-    list.push({ at: new Date(row.at), category })
-    purchasesByClient.set(row.clientId, list)
+    const redemption = redemptionByPayment.get(row.id)
+    add(row.clientId, {
+      at: new Date(row.at),
+      category,
+      id: row.id,
+      offerId: category === "gift" ? row.giftOfferId || row.offerId : row.offerId,
+      name: category === "gift" ? row.giftOfferLabel || row.name : redemption?.nameSnapshot || row.name,
+      specialOfferId: redemption?.offerId || null,
+    })
+  }
+  // A special offer taken without a card payment (a free-class voucher offer) is still taking the offer.
+  for (const row of specialOffers) {
+    if (row.paymentId) continue
+    add(row.clientId, {
+      at: row.redeemedAt || row.createdAt,
+      category: "pack",
+      id: row.id,
+      name: row.nameSnapshot,
+      specialOfferId: row.offerId,
+    })
   }
   const withMembership = new Set(memberships.map((row) => row.clientId))
   return (clientId: string): SegmentPurchaseHistory => ({

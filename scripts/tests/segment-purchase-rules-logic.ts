@@ -17,7 +17,23 @@ Module._resolveFilename = function resolveFilename(request: string, parent: unkn
   return originalResolveFilename.call(this, resolvedRequest, parent, isMain, options)
 }
 
-type PaymentRow = { clientId: string; at: Date; status: string; origin: string | null; bookingType: string | null; kind: string | null; purchaseKind: string | null; action?: string | null }
+type PaymentRow = {
+  id?: string
+  clientId: string
+  at: Date
+  status: string
+  origin: string | null
+  bookingType: string | null
+  kind: string | null
+  purchaseKind: string | null
+  action?: string | null
+  offerId?: string | null
+  name?: string | null
+  giftOfferId?: string | null
+  giftOfferLabel?: string | null
+}
+type RedemptionRow = { id: string; clientId: string; offerId: string; paymentId: string | null; nameSnapshot: string; redeemedAt: Date | null; createdAt: Date }
+let fixtureRedemptions: RedemptionRow[] = []
 let fixtureClients: unknown[] = []
 let fixturePayments: PaymentRow[] = []
 let fixtureMembers: Array<{ clientId: string }> = []
@@ -26,10 +42,13 @@ const dbStub = {
   client: { findMany: async () => fixtureClients },
   studio: { findUnique: async () => null },
   clientBookingPlan: { findMany: async () => fixtureMembers },
+  specialOfferRedemption: { findMany: async () => fixtureRedemptions },
   $queryRaw: async () => {
     purchaseQueries += 1
     // The real query only returns counted statuses with a purchase plan.
-    return fixturePayments.filter((row) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(row.status))
+    return fixturePayments
+      .filter((row) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(row.status))
+      .map((row, index) => ({ id: row.id || `pay_${index}`, ...row }))
   },
 }
 const dbModulePath = require.resolve(join(root, "src", "lib", "db"))
@@ -132,6 +151,76 @@ assert.equal(matchesLocationValue(donegal, ""), false)
 assert.equal(matchesLocationValue({ preferredLocationId: null, preferredLocationName: null }, "Donegal Town"), false)
 
 // --- end to end through the real evaluator --------------------------------------------------------
+// --- "Bought a product" -------------------------------------------------------------------------
+{
+  const { encodeProductRuleValue, parseProductRuleValue, segmentProductKey, purchaseMatchesProduct, describePurchaseCondition } = purchases
+  const welcomeBack = { t: "special" as const, id: "special-offer:ckwelcome01", n: "Welcome back: 4 classes" }
+  const encoded = encodeProductRuleValue({ product: welcomeBack, days: 60, nothingSince: true })
+  assert.deepEqual(parseProductRuleValue(encoded), { product: welcomeBack, days: 60, nothingSince: true }, "ids containing ':' survive the round trip")
+  assert.deepEqual(parseProductRuleValue("not json"), { product: null, days: null, nothingSince: false })
+  assert.deepEqual(parseProductRuleValue(JSON.stringify({ product: { t: "special" } })).product, null, "a special offer needs its id")
+  assert.equal(segmentProductKey({ t: "pack", id: "pack-10", n: "10 Class Pack" }), segmentProductKey({ t: "pack", id: "pack-10", n: "Ten classes" }), "the id is the identity")
+  assert.equal(segmentProductKey({ t: "pack", n: " 10  Class Pack " }), segmentProductKey({ t: "pack", n: "10 class pack" }), "names are compared loosely")
+
+  const at = ago(10)
+  const pack10 = { t: "pack" as const, id: "pack-10", n: "10 Class Pack" }
+  assert.equal(purchaseMatchesProduct({ at, category: "pack", offerId: "pack-10" }, pack10), true, "credit purchase: by offer id")
+  assert.equal(purchaseMatchesProduct({ at, category: "pack", name: "10 class pack" }, pack10), true, "book-and-pay: by name only")
+  assert.equal(purchaseMatchesProduct({ at, category: "pack", name: "5 Class Pack" }, pack10), false)
+  assert.equal(purchaseMatchesProduct({ at, category: "membership", name: "10 Class Pack" }, pack10), false, "the type must match")
+  assert.equal(purchaseMatchesProduct({ at, category: "pack", name: "10 Class Pack", specialOfferId: "x" }, pack10), false, "a special offer is its own product")
+  assert.equal(purchaseMatchesProduct({ at, category: "pack", specialOfferId: welcomeBack.id }, welcomeBack), true)
+  assert.equal(purchaseMatchesProduct({ at, category: "gift", offerId: "pack-20" }, { t: "gift" }), true, "any gift voucher")
+  assert.equal(purchaseMatchesProduct({ at, category: "gift", offerId: "pack-20" }, { t: "gift", id: "pack-5" }), false)
+  assert.equal(purchaseMatchesProduct({ at, category: "pack", offerId: "pack-20" }, { t: "gift" }), false, "buying the pack yourself is not a gift")
+  assert.equal(purchaseMatchesProduct({ at, category: "single" }, { t: "single" }), true, "any drop-in class")
+
+  const rule = (
+    operator: string,
+    days: number | null,
+    nothingSince: boolean,
+    product: import("../../src/lib/segment-purchases").SegmentProduct = welcomeBack
+  ) => ({
+    field: "purchased_product",
+    operator,
+    value: encodeProductRuleValue({ product, days, nothingSince }),
+  })
+  const history = (list: Array<Partial<import("../../src/lib/segment-purchases").SegmentPurchase> & { days: number }>) => ({
+    purchases: list.map(({ days, ...rest }) => ({ category: "pack" as const, ...rest, at: ago(days) })),
+    hasActiveMembership: false,
+  })
+  const tookOffer = history([{ days: 40, id: "p1", specialOfferId: welcomeBack.id }])
+  const tookOfferThenPack = history([{ days: 40, id: "p1", specialOfferId: welcomeBack.id }, { days: 5, id: "p2", offerId: "pack-10" }])
+  const tookOfferTwice = history([{ days: 90, id: "p0", specialOfferId: welcomeBack.id }, { days: 50, id: "p2", offerId: "pack-10" }, { days: 20, id: "p3", specialOfferId: welcomeBack.id }])
+  const twinRecords = history([{ days: 30, id: "p1", specialOfferId: welcomeBack.id }, { days: 29.99, id: "p1", offerId: "special-offer:ckwelcome01" }])
+  const giftAfter = history([{ days: 40, id: "p1", specialOfferId: welcomeBack.id }, { days: 3, id: "g1", category: "gift" }])
+  const nothing = history([])
+
+  const m = purchases.matchesPurchaseCondition
+  assert.equal(m(tookOffer, rule("ever", null, false), now), true)
+  assert.equal(m(nothing, rule("ever", null, false), now), false)
+  assert.equal(m(nothing, rule("never", null, true), now), true, "never bought it")
+  assert.equal(m(tookOffer, rule("never", null, false), now), false)
+  assert.equal(m(tookOffer, rule("within_days", 60, false), now), true, "bought in the last 60 days")
+  assert.equal(m(tookOffer, rule("within_days", 30, false), now), false)
+  assert.equal(m(tookOffer, rule("within_days", null, false), now), false, "a days rule without days never matches")
+  assert.equal(m(tookOffer, rule("ever", null, true), now), true, "bought it and nothing since")
+  assert.equal(m(tookOfferThenPack, rule("ever", null, true), now), false, "a later purchase of anything takes them out")
+  assert.equal(m(tookOfferTwice, rule("ever", null, true), now), true, "anchored on their LATEST purchase of the product")
+  assert.equal(m(twinRecords, rule("ever", null, true), now), true, "the same payment recorded twice is one purchase")
+  assert.equal(m(giftAfter, rule("ever", null, true), now), true, "a gift bought for someone else is not buying again")
+  assert.equal(m(tookOfferThenPack, rule("within_days", 60, true), now), false)
+
+  assert.equal(
+    describePurchaseCondition({ ...rule("within_days", 60, true), valueLabel: "Welcome back: 4 classes" }),
+    "Bought Welcome back: 4 classes in the last 60 days, and nothing since"
+  )
+  assert.equal(describePurchaseCondition({ ...rule("never", null, false), valueLabel: "10 Class Pack" }), "Never bought 10 Class Pack")
+  assert.equal(describePurchaseCondition({ ...rule("ever", null, false, { t: "gift" }), valueLabel: "Any gift voucher" }), "Bought a gift voucher")
+  assert.equal(describePurchaseCondition({ ...rule("never", null, false, { t: "single" }), valueLabel: "Any drop-in class" }), "Never bought a drop-in class")
+  assert.equal(describeSegmentCondition({ ...rule("ever", null, false), valueLabel: "Welcome back: 4 classes" }), "Bought Welcome back: 4 classes")
+}
+
 async function main() {
   const client = (id: string) => ({
     id, firstName: id, lastName: "Test", email: `${id}@example.com`, phone: null, credits: 0, isActive: true,
@@ -159,6 +248,33 @@ async function main() {
   const afterPurchase = await evaluateSegmentRulesForStudio("studio_1", purchases.INTRO_NOT_MOVED_ON_PRESET.rules)
   assert.deepEqual(afterPurchase.clients.map((row) => row.id), [], "people drop out as soon as they buy a pack")
 
+  // "Bought a product" through the real evaluator: book-and-pay by name, credit purchase by id,
+  // special offers via their redemption, gifts from the gift purchase, refunds excluded.
+  fixtureClients = [client("bookedByName"), client("creditById"), client("offerTaker"), client("offerThenPack"), client("giver"), client("refunded")]
+  fixturePayments = [
+    pay("bookedByName", 20, "pack", { id: "b1", name: "10 Class Pack" }),
+    pay("creditById", 15, "pack", { id: "c1", kind: "credit_purchase", offerId: "pack-10", name: "10 Class Pack" }),
+    pay("offerTaker", 25, "pack", { id: "o1", offerId: "special-offer:ckwelcome01", name: "Welcome back: 4 classes" }),
+    pay("offerThenPack", 40, "pack", { id: "o2", offerId: "special-offer:ckwelcome01" }),
+    pay("offerThenPack", 4, "pack", { id: "o3", name: "5 Class Pack" }),
+    pay("giver", 8, null, { id: "g1", origin: "GIFT", giftOfferId: "pack-20", giftOfferLabel: "20 Class Pack" }),
+    pay("refunded", 5, "pack", { id: "r1", name: "10 Class Pack", status: "REFUNDED" }),
+  ]
+  fixtureRedemptions = [
+    { id: "red1", clientId: "offerTaker", offerId: "special-offer:ckwelcome01", paymentId: "o1", nameSnapshot: "Welcome back: 4 classes", redeemedAt: ago(25), createdAt: ago(25) },
+    { id: "red2", clientId: "offerThenPack", offerId: "special-offer:ckwelcome01", paymentId: "o2", nameSnapshot: "Welcome back: 4 classes", redeemedAt: ago(40), createdAt: ago(40) },
+  ]
+  const productRule = (product: import("../../src/lib/segment-purchases").SegmentProduct, operator = "ever", days: number | null = null, nothingSince = false) => ({
+    operator: "AND" as const,
+    conditions: [{ field: "purchased_product", operator, value: purchases.encodeProductRuleValue({ product, days, nothingSince }) }],
+  })
+  const ids = async (rules: ReturnType<typeof productRule>) => (await evaluateSegmentRulesForStudio("studio_1", rules)).clients.map((row) => row.id).sort()
+  assert.deepEqual(await ids(productRule({ t: "pack", id: "pack-10", n: "10 Class Pack" })), ["bookedByName", "creditById"], "by name and by id; refunds excluded")
+  assert.deepEqual(await ids(productRule({ t: "special", id: "special-offer:ckwelcome01", n: "Welcome back: 4 classes" })), ["offerTaker", "offerThenPack"])
+  assert.deepEqual(await ids(productRule({ t: "special", id: "special-offer:ckwelcome01" }, "within_days", 60, true)), ["offerTaker"], "and nothing since")
+  assert.deepEqual(await ids(productRule({ t: "gift" })), ["giver"], "gift vouchers bought")
+  assert.deepEqual(await ids(productRule({ t: "gift", id: "pack-20" })), ["giver"])
+
   const before = purchaseQueries
   await evaluateSegmentRulesForStudio("studio_1", { operator: "AND", conditions: [{ field: "total_bookings", operator: "gte", value: 0 }] })
   assert.equal(purchaseQueries, before, "groups without purchase rules never load purchases")
@@ -172,6 +288,16 @@ async function main() {
     "the new rules and 'start afresh' for watching automations are saved in one transaction"
   )
   assert.match(readSource("src/lib/segments.ts"), /'action' AS "action"/, "purchase rules see the membership link's action")
+  const productsRoute = readSource("src/app/api/studio/segments/products/route.ts")
+  assert.match(productsRoute, /session\.user\.role !== "OWNER"/, "the product list is owner-only")
+  assert.match(productsRoute, /requireStudioFeatureGate\(session\.user\.studioId, "marketingEnabled", "Marketing"\)/)
+  const catalogue = readSource("src/lib/segment-products.ts")
+  assert.match(catalogue, /resolveClassBookingFlowForLocation\(/, "the list includes per-location and class-type offers")
+  assert.match(catalogue, /db\.specialOffer\.findMany/, "special offers are listed")
+  assert.match(catalogue, /db\.giftPurchase\.findMany/, "gift vouchers are listed")
+  assert.match(catalogue, /No longer on sale, or renamed/, "names from paid history can still be picked")
+  const purchasesSource = readSource("src/lib/segment-purchases.ts")
+  assert.doesNotMatch(purchasesSource.slice(purchasesSource.indexOf('// --- "Bought a product"')), /split\(/, "product keys are never split on ':'")
   assert.match(segmentRoute, /canReachMarketingClient\("EMAIL", client\)/, "'can be emailed' only counts people who said yes")
   const form = readSource("src/components/studio/segment-form.tsx")
   assert.match(form, /fetch\("\/api\/studio\/locations"\)/, "location is picked from the studio's own list")
