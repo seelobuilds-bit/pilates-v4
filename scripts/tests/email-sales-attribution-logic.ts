@@ -160,6 +160,8 @@ const card = readSource("src/components/studio/email-sales-card.tsx")
 assert.match(card, /A sale counts when someone buys within \$\{days\}/, "the page explains in one sentence how sales are counted")
 assert.match(card, /EMAIL_SALES_WINDOW_CHOICES/, "the card offers 7, 14 and 30 days")
 assert.match(card, /\?days=\$\{chosenDays\}/, "a picked number is sent as ?days=")
+assert.match(card, /const days = chosenDays \?\? sales\?\.windowDays \?\? 7/, "the picker shows the picked number while the new numbers load")
+assert.match(card, /\[kind, id, chosenDays, reloadKey\]/, "every pick (and Try again) reloads, even after an error")
 assert.doesNotMatch(card, /^import (?!type )[^\n]*from "@\/lib\/marketing\/email-sales"$/m, "the card never imports the database loader")
 
 console.log("Email sales attribution logic passed")

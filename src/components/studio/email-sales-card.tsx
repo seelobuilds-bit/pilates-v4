@@ -28,6 +28,8 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
   const [chosenDays, setChosenDays] = useState<number | null>(null)
   const [studioDays, setStudioDays] = useState<number | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  // Bumped on every pick, so picking the same number again after a failed load retries.
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -55,9 +57,10 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
     return () => {
       cancelled = true
     }
-  }, [kind, id, chosenDays])
+  }, [kind, id, chosenDays, reloadKey])
 
-  const days = sales?.windowDays ?? chosenDays ?? 7
+  // The picker shows what was picked straight away, while the new numbers load.
+  const days = chosenDays ?? sales?.windowDays ?? 7
   const dayChoices = [...new Set<number>([...EMAIL_SALES_WINDOW_CHOICES, ...(studioDays ? [studioDays] : [])])].sort((a, b) => a - b)
   const explanation = `A sale counts when someone buys within ${days} ${days === 1 ? "day" : "days"} of opening or clicking this email. Refunds are taken off. If two emails could claim the same sale, the most recent one gets it, so no sale is counted twice.`
 
@@ -71,7 +74,13 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
           </div>
           <div className="flex items-center gap-2 text-xs text-gray-500">
             <span>Within</span>
-            <Select value={String(days)} onValueChange={(value) => setChosenDays(Number(value))}>
+            <Select
+              value={String(days)}
+              onValueChange={(value) => {
+                setChosenDays(Number(value))
+                setReloadKey((key) => key + 1)
+              }}
+            >
               <SelectTrigger className="h-8 w-[104px] bg-white text-xs" aria-label="Days after opening or clicking">
                 <SelectValue />
               </SelectTrigger>
@@ -93,7 +102,12 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
             <Loader2 className="h-4 w-4 animate-spin" /> Working out sales…
           </div>
         ) : status === "error" || !sales ? (
-          <p className="text-sm text-red-600">Sales couldn&apos;t be loaded. Refresh the page to try again.</p>
+          <p className="text-sm text-red-600">
+            Sales couldn&apos;t be loaded.{" "}
+            <button type="button" className="font-semibold underline" onClick={() => setReloadKey((key) => key + 1)} disabled={refreshing}>
+              Try again
+            </button>
+          </p>
         ) : (
           <>
             <div className="flex flex-wrap gap-2 text-sm">

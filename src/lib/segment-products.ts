@@ -1,10 +1,15 @@
 // The product list for the "Bought a product" group rule: everything a studio
 // sells, plus names found in its paid history so renamed or retired products
 // can still be picked. Modelled on loadStudioMembershipCatalogue.
+//
+// One option can stand for several ids and names: the same offer copied into a
+// location's own settings keeps its id but may keep an older name, and
+// book-and-pay purchases only store the name. Every id and name merged into an
+// option is saved in the rule, so no buyer is missed.
 
-import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getBookingFlowOffers, resolveClassBookingFlowForLocation, type BookingFlowMode } from "@/lib/booking-flow-config"
+import { isMissingSpecialOfferTable } from "@/lib/special-offers"
 import {
   classifyCustomerPurchase,
   normalizeProductName,
@@ -37,13 +42,160 @@ const MODES: Array<[BookingFlowMode, SegmentProductType]> = [
   ["recurring", "membership"],
 ]
 
-function isMissingTable(error: unknown) {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false
-  if (error.code === "P2021") return true
-  return error.code === "P2010" && (error.meta as { code?: string } | undefined)?.code === "42P01"
+type Draft = {
+  type: SegmentProductType
+  label: string
+  ids: Set<string>
+  names: Map<string, string>
+  places: Set<string>
+  note: string | null
 }
 
-type Draft = { product: SegmentProduct; label: string; places: Set<string>; note: string | null }
+type HistoryRow = {
+  bookingType: string | null
+  kind: string | null
+  purchaseKind: string | null
+  action: string | null
+  offerId: string | null
+  name: string | null
+}
+
+export type SegmentProductCatalogueSource = {
+  bookingFlowConfig: unknown
+  locations: Array<{ id: string; name: string }>
+  classOverrides: unknown[]
+  specialOffers: Array<{ id: string; name: string; ended: boolean }>
+  gifts: Array<{ offerId: string; offerLabel: string }>
+  history: HistoryRow[]
+}
+
+/** Pure: build the picker options from what the studio sells and what it has sold. */
+export function buildSegmentProductOptions(source: SegmentProductCatalogueSource): SegmentProductOption[] {
+  const drafts: Draft[] = []
+  const findDraft = (type: SegmentProductType, id: string | null, name: string | null) => {
+    const key = normalizeProductName(name)
+    return drafts.find((draft) => draft.type === type && ((id && draft.ids.has(id)) || (key && draft.names.has(key))))
+  }
+  const addName = (draft: Draft, name: string | null) => {
+    const key = normalizeProductName(name)
+    if (key && name && !draft.names.has(key)) draft.names.set(key, name.trim())
+  }
+
+  // 1. The booking-flow catalogue: every location, with and without each class type's own override.
+  const classOverrides: unknown[] = [null, ...source.classOverrides]
+  const locations = source.locations.length > 0 ? source.locations : [{ id: "", name: "" }]
+  for (const location of locations) {
+    for (const classOverride of classOverrides) {
+      const flow = resolveClassBookingFlowForLocation({
+        studioConfig: source.bookingFlowConfig,
+        classOverride,
+        locationId: location.id || null,
+        locationName: location.name || null,
+      })
+      for (const [mode, type] of MODES) {
+        if (!flow.enabledModes.includes(mode)) continue
+        for (const offer of getBookingFlowOffers(flow, mode)) {
+          if (!offer?.id || !offer.label) continue
+          const existing = findDraft(type, offer.id, offer.label)
+          if (existing) {
+            existing.ids.add(offer.id)
+            addName(existing, offer.label)
+            if (location.name) existing.places.add(location.name)
+            continue
+          }
+          const draft: Draft = { type, label: offer.label, ids: new Set([offer.id]), names: new Map(), places: new Set(), note: null }
+          addName(draft, offer.label)
+          if (location.name) draft.places.add(location.name)
+          drafts.push(draft)
+        }
+      }
+    }
+  }
+
+  // 2. Special offer links. Their names are theirs: history names that match one are not packs.
+  const specialOfferNames = new Set(source.specialOffers.map((offer) => normalizeProductName(offer.name)))
+  for (const offer of source.specialOffers) {
+    const draft: Draft = {
+      type: "special",
+      label: offer.name,
+      ids: new Set([offer.id]),
+      names: new Map(),
+      places: new Set(),
+      note: offer.ended ? "Ended" : "Special offer link",
+    }
+    addName(draft, offer.name)
+    drafts.push(draft)
+  }
+
+  // 3. Gift vouchers (any, and each gifted offer bought so far) and drop-in classes.
+  drafts.push({ type: "gift", label: "Any gift voucher", ids: new Set(), names: new Map(), places: new Set(), note: "Bought as a gift for someone" })
+  for (const gift of source.gifts) {
+    if (!gift.offerId) continue
+    const existing = drafts.find((draft) => draft.type === "gift" && draft.ids.has(gift.offerId))
+    if (existing) {
+      addName(existing, gift.offerLabel)
+      continue
+    }
+    const draft: Draft = { type: "gift", label: `Gift voucher: ${gift.offerLabel}`, ids: new Set([gift.offerId]), names: new Map(), places: new Set(), note: null }
+    addName(draft, gift.offerLabel)
+    drafts.push(draft)
+  }
+  drafts.push({ type: "single", label: "Any drop-in class", ids: new Set(), names: new Map(), places: new Set(), note: "A single class bought on its own" })
+
+  // 4. Names from paid history, so renamed or retired products can still be picked.
+  for (const row of source.history) {
+    const kind = classifyCustomerPurchase({ status: "SUCCEEDED", ...row })
+    if (!kind || kind === "gift" || kind === "single") continue
+    if (row.offerId?.startsWith("special-offer:")) continue
+    const name = row.name?.trim() || null
+    if (name && specialOfferNames.has(normalizeProductName(name))) continue
+    if (!name && !row.offerId) continue
+    const existing = findDraft(kind, row.offerId, name)
+    if (existing) {
+      // A book-and-pay purchase and a credit purchase of the same offer: one product, every id and name kept.
+      if (row.offerId) existing.ids.add(row.offerId)
+      addName(existing, name)
+      continue
+    }
+    const draft: Draft = {
+      type: kind,
+      label: name || row.offerId || "Product",
+      ids: new Set(row.offerId ? [row.offerId] : []),
+      names: new Map(),
+      places: new Set(),
+      note: "No longer on sale, or renamed",
+    }
+    addName(draft, name)
+    drafts.push(draft)
+  }
+
+  return drafts
+    .sort(
+      (left, right) =>
+        GROUPS[left.type].order - GROUPS[right.type].order || left.label.localeCompare(right.label, undefined, { numeric: true })
+    )
+    .map((draft) => {
+      const ids = [...draft.ids]
+      const ns = [...draft.names.values()]
+      const product: SegmentProduct = {
+        t: draft.type,
+        id: ids[0] || null,
+        n: draft.label.startsWith("Gift voucher: ") ? ns[0] || null : draft.label,
+        ...(ids.length > 0 ? { ids } : {}),
+        ...(ns.length > 0 ? { ns } : {}),
+      }
+      if (ids.length === 0 && ns.length === 0) {
+        product.n = null
+      }
+      return {
+        value: segmentProductKey(product),
+        product,
+        label: draft.label,
+        group: GROUPS[draft.type].title,
+        detail: draft.note || (draft.places.size > 0 ? [...draft.places].join(", ") : null),
+      }
+    })
+}
 
 export async function loadSegmentProductCatalogue(studioId: string): Promise<SegmentProductOption[]> {
   const studio = await db.studio.findUnique({
@@ -56,46 +208,9 @@ export async function loadSegmentProductCatalogue(studioId: string): Promise<Seg
   })
   if (!studio) return []
 
-  const drafts: Draft[] = []
-  const findDraft = (type: SegmentProductType, id: string | null, name: string | null) =>
-    drafts.find(
-      (draft) =>
-        draft.product.t === type &&
-        ((id && draft.product.id === id) || (name && normalizeProductName(draft.label) === normalizeProductName(name)))
-    )
-
-  // 1. The booking-flow catalogue: every location, with and without each class type's own override.
-  const classOverrides: Array<unknown> = [null, ...studio.classTypes.map((classType) => classType.bookingFlowConfig)]
-  const locations = studio.locations.length > 0 ? studio.locations : [{ id: "", name: "" }]
-  for (const location of locations) {
-    for (const classOverride of classOverrides) {
-      const flow = resolveClassBookingFlowForLocation({
-        studioConfig: studio.appConfig?.bookingFlowConfig,
-        classOverride,
-        locationId: location.id || null,
-        locationName: location.name || null,
-      })
-      for (const [mode, type] of MODES) {
-        if (!flow.enabledModes.includes(mode)) continue
-        for (const offer of getBookingFlowOffers(flow, mode)) {
-          if (!offer?.id || !offer.label) continue
-          const existing = findDraft(type, offer.id, offer.label)
-          if (existing) {
-            if (location.name) existing.places.add(location.name)
-            continue
-          }
-          drafts.push({
-            product: { t: type, id: offer.id, n: offer.label },
-            label: offer.label,
-            places: new Set(location.name ? [location.name] : []),
-            note: null,
-          })
-        }
-      }
-    }
-  }
-
-  // 2. Special offer links (the table arrives with the special-offers SQL).
+  // Special offer links (the tables arrive with the special-offers SQL).
+  let specialOffers: SegmentProductCatalogueSource["specialOffers"] = []
+  let specialOfferTablesReady = true
   try {
     const offers = await db.specialOffer.findMany({
       where: { studioId },
@@ -103,74 +218,62 @@ export async function loadSegmentProductCatalogue(studioId: string): Promise<Seg
       select: { id: true, name: true, endedAt: true, endsAt: true },
     })
     const now = Date.now()
-    for (const offer of offers) {
-      const ended = Boolean(offer.endedAt || (offer.endsAt && offer.endsAt.getTime() < now))
-      drafts.push({ product: { t: "special", id: offer.id, n: offer.name }, label: offer.name, places: new Set(), note: ended ? "Ended" : "Special offer link" })
-    }
+    specialOffers = offers.map((offer) => ({
+      id: offer.id,
+      name: offer.name,
+      ended: Boolean(offer.endedAt || (offer.endsAt && offer.endsAt.getTime() < now)),
+    }))
   } catch (error) {
-    if (!isMissingTable(error)) throw error
+    if (!isMissingSpecialOfferTable(error)) throw error
+    specialOfferTablesReady = false
   }
 
-  // 3. Gift vouchers (any, and each gifted offer bought so far) and drop-in classes.
-  drafts.push({ product: { t: "gift" }, label: "Any gift voucher", places: new Set(), note: "Bought as a gift for someone" })
   const gifts = await db.giftPurchase.findMany({
     where: { studioId, status: { notIn: ["REFUNDED", "VOID", "PENDING_PAYMENT"] } },
     distinct: ["offerId"],
+    orderBy: { offerId: "asc" },
     select: { offerId: true, offerLabel: true },
   })
-  for (const gift of gifts) {
-    if (!gift.offerId || findDraft("gift", gift.offerId, null)) continue
-    drafts.push({ product: { t: "gift", id: gift.offerId, n: gift.offerLabel }, label: `Gift voucher: ${gift.offerLabel}`, places: new Set(), note: null })
-  }
-  drafts.push({ product: { t: "single" }, label: "Any drop-in class", places: new Set(), note: "A single class bought on its own" })
 
-  // 4. Names from paid history, so renamed or retired products can still be picked.
-  const history = await db.$queryRaw<
-    Array<{ bookingType: string | null; kind: string | null; purchaseKind: string | null; action: string | null; offerId: string | null; name: string | null }>
-  >`
-    SELECT DISTINCT
-           "bookingSettlementPlan"->>'bookingType' AS "bookingType",
-           "bookingSettlementPlan"->>'kind' AS "kind",
-           "bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
-           "bookingSettlementPlan"->>'action' AS "action",
-           "bookingSettlementPlan"->>'offerId' AS "offerId",
-           COALESCE("bookingSettlementPlan"->'benefit'->>'title', "bookingSettlementPlan"->>'offerLabel') AS "name"
-    FROM "Payment"
-    WHERE "studioId" = ${studioId}
-      AND "status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
-      AND "bookingSettlementPlan" IS NOT NULL
-  `
-  for (const row of history) {
-    const kind = classifyCustomerPurchase({ status: "SUCCEEDED", ...row })
-    if (!kind || kind === "gift" || kind === "single") continue
-    if (row.offerId?.startsWith("special-offer:")) continue
-    const name = row.name?.trim() || null
-    if (!name && !row.offerId) continue
-    const existing = findDraft(kind, row.offerId, name)
-    if (existing) {
-      // A book-and-pay purchase and a credit purchase of the same offer: one product, matched by id and name.
-      if (!existing.product.id && row.offerId) existing.product = { ...existing.product, id: row.offerId }
-      continue
-    }
-    drafts.push({
-      product: { t: kind, id: row.offerId || null, n: name },
-      label: name || row.offerId || "Product",
-      places: new Set(),
-      note: "No longer on sale, or renamed",
-    })
-  }
+  // Paid history, leaving out special offer purchases (book-and-pay plans carry no offer id,
+  // only the offer's name, which would otherwise look like a retired class pack).
+  const history = specialOfferTablesReady
+    ? await db.$queryRaw<HistoryRow[]>`
+        SELECT DISTINCT
+               p."bookingSettlementPlan"->>'bookingType' AS "bookingType",
+               p."bookingSettlementPlan"->>'kind' AS "kind",
+               p."bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
+               p."bookingSettlementPlan"->>'action' AS "action",
+               p."bookingSettlementPlan"->>'offerId' AS "offerId",
+               COALESCE(p."bookingSettlementPlan"->'benefit'->>'title', p."bookingSettlementPlan"->>'offerLabel') AS "name"
+        FROM "Payment" p
+        WHERE p."studioId" = ${studioId}
+          AND p."status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
+          AND p."bookingSettlementPlan" IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM "SpecialOfferRedemption" r WHERE r."paymentId" = p."id")
+        ORDER BY "bookingType", "kind", "offerId", "name"
+      `
+    : await db.$queryRaw<HistoryRow[]>`
+        SELECT DISTINCT
+               p."bookingSettlementPlan"->>'bookingType' AS "bookingType",
+               p."bookingSettlementPlan"->>'kind' AS "kind",
+               p."bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
+               p."bookingSettlementPlan"->>'action' AS "action",
+               p."bookingSettlementPlan"->>'offerId' AS "offerId",
+               COALESCE(p."bookingSettlementPlan"->'benefit'->>'title', p."bookingSettlementPlan"->>'offerLabel') AS "name"
+        FROM "Payment" p
+        WHERE p."studioId" = ${studioId}
+          AND p."status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
+          AND p."bookingSettlementPlan" IS NOT NULL
+        ORDER BY "bookingType", "kind", "offerId", "name"
+      `
 
-  return drafts
-    .sort(
-      (left, right) =>
-        GROUPS[left.product.t].order - GROUPS[right.product.t].order ||
-        left.label.localeCompare(right.label, undefined, { numeric: true })
-    )
-    .map((draft) => ({
-      value: segmentProductKey(draft.product),
-      product: draft.product,
-      label: draft.label,
-      group: GROUPS[draft.product.t].title,
-      detail: draft.note || (draft.places.size > 0 ? [...draft.places].join(", ") : null),
-    }))
+  return buildSegmentProductOptions({
+    bookingFlowConfig: studio.appConfig?.bookingFlowConfig,
+    locations: studio.locations,
+    classOverrides: studio.classTypes.map((classType) => classType.bookingFlowConfig),
+    specialOffers,
+    gifts,
+    history,
+  })
 }

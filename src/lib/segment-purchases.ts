@@ -138,8 +138,19 @@ export function firstIntroPurchase(history: SegmentPurchaseHistory) {
 
 export type SegmentProductType = "intro" | "pack" | "membership" | "single" | "special" | "gift"
 
-/** t = type; id = the special-offer id or the plan's offerId; n = the name (book-and-pay purchases only store the name). */
-export type SegmentProduct = { t: SegmentProductType; id?: string | null; n?: string | null }
+/**
+ * t = type; id = the special-offer id or the plan's offerId; n = the display name.
+ * ids / ns = every offer id and every name the product has had (a location's own
+ * copy of an offer can keep an older name). Book-and-pay purchases only store the
+ * name, so a purchase WITH an offer id is matched on ids, one without on names.
+ */
+export type SegmentProduct = {
+  t: SegmentProductType
+  id?: string | null
+  n?: string | null
+  ids?: string[]
+  ns?: string[]
+}
 
 export type SegmentProductRuleValue = { product: SegmentProduct | null; days: number | null; nothingSince: boolean }
 
@@ -158,19 +169,46 @@ export function normalizeProductName(value: string | null | undefined) {
   return (value || "").trim().replace(/\s+/g, " ").toLowerCase()
 }
 
+function cleanText(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : null
+}
+
+function cleanList(values: unknown, extra: string | null) {
+  const list = Array.isArray(values) ? values.map(cleanText).filter((value): value is string => Boolean(value)) : []
+  if (extra) list.unshift(extra)
+  return [...new Set(list)]
+}
+
 function cleanProduct(input: unknown): SegmentProduct | null {
   if (!input || typeof input !== "object") return null
-  const record = input as { t?: unknown; id?: unknown; n?: unknown }
+  const record = input as { t?: unknown; id?: unknown; n?: unknown; ids?: unknown; ns?: unknown }
   if (typeof record.t !== "string" || !PRODUCT_TYPES.has(record.t)) return null
-  const id = typeof record.id === "string" && record.id.trim() ? record.id.trim() : null
-  const n = typeof record.n === "string" && record.n.trim() ? record.n.trim() : null
+  const id = cleanText(record.id)
+  const n = cleanText(record.n)
   if (record.t === "special" && !id) return null
-  return { t: record.t as SegmentProductType, id, n }
+  const ids = cleanList(record.ids, id)
+  const ns = cleanList(record.ns, n)
+  return {
+    t: record.t as SegmentProductType,
+    id: id || ids[0] || null,
+    n: n || ns[0] || null,
+    ...(ids.length > 0 ? { ids } : {}),
+    ...(ns.length > 0 ? { ns } : {}),
+  }
+}
+
+export function segmentProductIds(product: SegmentProduct) {
+  return cleanList(product.ids, cleanText(product.id))
+}
+
+export function segmentProductNames(product: SegmentProduct) {
+  return cleanList(product.ns, cleanText(product.n)).map(normalizeProductName)
 }
 
 /** Stable identity for a product (the product picker's option value). */
 export function segmentProductKey(product: SegmentProduct) {
-  return JSON.stringify({ t: product.t, id: product.id || null, n: product.id ? null : normalizeProductName(product.n) || null })
+  const ids = segmentProductIds(product).sort()
+  return JSON.stringify({ t: product.t, ids, ns: ids.length > 0 ? [] : [...new Set(segmentProductNames(product))].sort() })
 }
 
 export function encodeProductRuleValue(value: { product: SegmentProduct; days?: number | null; nothingSince?: boolean }) {
@@ -189,7 +227,8 @@ export function parseProductRuleValue(raw: unknown): SegmentProductRuleValue {
     const parsed = JSON.parse(raw) as { product?: unknown; days?: unknown; nothingSince?: unknown }
     return {
       product: cleanProduct(parsed.product),
-      days: parseDays(parsed.days),
+      // An empty box is "no number yet", never 0 (0 would mean "today only").
+      days: parsed.days == null || parsed.days === "" ? null : parseDays(parsed.days),
       nothingSince: parsed.nothingSince === true,
     }
   } catch {
@@ -197,24 +236,24 @@ export function parseProductRuleValue(raw: unknown): SegmentProductRuleValue {
   }
 }
 
+/** A purchase with an offer id matches on ids only; one without (book-and-pay) matches on names. */
+function matchesIdsOrNames(purchase: SegmentPurchase, product: SegmentProduct) {
+  const ids = segmentProductIds(product)
+  const names = segmentProductNames(product)
+  if (ids.length === 0 && names.length === 0) return true
+  if (purchase.offerId) return ids.includes(purchase.offerId)
+  return Boolean(purchase.name && names.includes(normalizeProductName(purchase.name)))
+}
+
 export function purchaseMatchesProduct(purchase: SegmentPurchase, product: SegmentProduct) {
-  if (product.t === "special") return Boolean(purchase.specialOfferId && purchase.specialOfferId === product.id)
-  if (product.t === "gift") {
-    if (purchase.category !== "gift") return false
-    if (!product.id && !product.n) return true
-    return Boolean(
-      (product.id && purchase.offerId === product.id) ||
-        (product.n && normalizeProductName(purchase.name) === normalizeProductName(product.n))
-    )
+  if (product.t === "special") {
+    return Boolean(purchase.specialOfferId && segmentProductIds(product).includes(purchase.specialOfferId))
   }
+  if (product.t === "gift") return purchase.category === "gift" && matchesIdsOrNames(purchase, product)
   if (purchase.category !== product.t) return false
   // A special offer is its own product, even though it is sold as a class pack.
   if (purchase.specialOfferId) return false
-  if (!product.id && !product.n) return true
-  return Boolean(
-    (product.id && purchase.offerId === product.id) ||
-      (product.n && purchase.name && normalizeProductName(purchase.name) === normalizeProductName(product.n))
-  )
+  return matchesIdsOrNames(purchase, product)
 }
 
 function matchesProductCondition(history: SegmentPurchaseHistory, operator: string, value: unknown, now: Date) {
@@ -305,7 +344,10 @@ export function describePurchaseCondition(condition: {
   switch (condition.field) {
     case "purchased_product": {
       const { product, days, nothingSince } = parseProductRuleValue(condition.value)
-      const generic = product && !product.id && !product.n ? GENERIC_PRODUCT_NAMES[product.t] : null
+      const generic =
+        product && segmentProductIds(product).length === 0 && segmentProductNames(product).length === 0
+          ? GENERIC_PRODUCT_NAMES[product.t]
+          : null
       const name = generic || condition.valueLabel?.trim() || product?.n || "a product"
       if (condition.operator === "never") return `Never bought ${name}`
       const when = condition.operator === "within_days" ? ` in the last ${days ?? "?"} days` : ""

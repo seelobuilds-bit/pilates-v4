@@ -154,7 +154,7 @@ const operatorOptions: Record<string, { value: string; label: string }[]> = {
 
 const FIELD_HELP: Record<string, string> = {
   purchased_product:
-    "Pick anything you sell. Only purchases the customer paid for count: gifts they received, credits added by staff, renewals and refunded purchases don't.",
+    "Pick anything you sell. Only purchases paid through CURRENT count: gifts they received, credits added by staff, renewals and refunded purchases don't, and nor do packs or memberships sold at the desk outside CURRENT or brought over from an older system. To leave out people who already have a membership, add the rule \u201cMembership: Does not have an active membership\u201d.",
   intro_purchase: "Counts intro offers the customer paid for. An intro that has expired still counts.",
   bought_since_intro:
     "Only customers who bought the intro offer. Gifts they received, credits added by staff and refunded purchases don't count.",
@@ -849,10 +849,17 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                           </Select>
                         )
                       ) : condition.field === "purchased_product" ? (
-                        productsStatus !== "ready" ? (
+                        productsStatus === "error" ? (
+                          <div className="flex h-10 items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 text-sm text-red-700">
+                            <span>Couldn&apos;t load products</span>
+                            <button type="button" className="font-semibold underline" onClick={() => setProductsStatus("idle")}>
+                              Try again
+                            </button>
+                          </div>
+                        ) : productsStatus !== "ready" ? (
                           <Select disabled>
                             <SelectTrigger>
-                              <SelectValue placeholder={productsStatus === "error" ? "Couldn't load products" : "Loading products…"} />
+                              <SelectValue placeholder="Loading products…" />
                             </SelectTrigger>
                             <SelectContent />
                           </Select>
@@ -876,7 +883,9 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                                 <SelectContent className="max-h-80">
                                   {groups.map((group) => (
                                     <SelectGroup key={group}>
-                                      <div className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{group}</div>
+                                      <SelectPrimitive.Label className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                        {group}
+                                      </SelectPrimitive.Label>
                                       {products
                                         .filter((option) => option.group === group)
                                         .map((option) => (
@@ -948,9 +957,9 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                     </div>
                   </div>
                   {condition.field === "purchased_product" && condition.operator !== "never" ? (
-                    <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
                       {condition.operator === "within_days" ? (
-                        <div className="flex items-center gap-2 text-sm text-gray-700">
+                        <div className="flex items-center gap-2 whitespace-nowrap text-sm text-gray-700">
                           <span>In the last</span>
                           <Input
                             inputMode="numeric"
@@ -967,7 +976,7 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                           <span>days</span>
                         </div>
                       ) : null}
-                      <label className="flex items-center gap-2 text-sm text-gray-700">
+                      <label className="flex items-center gap-2 whitespace-nowrap text-sm text-gray-700">
                         <input
                           type="checkbox"
                           className="h-4 w-4 rounded border-gray-300 accent-violet-600"
@@ -976,8 +985,11 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                           disabled={!parseProductRuleValue(condition.value).product}
                         />
                         and nothing since
-                        <span className="text-xs text-gray-400">(nothing else bought after their latest purchase of it)</span>
                       </label>
+                      <p className="basis-full text-xs text-gray-500">
+                        &ldquo;And nothing since&rdquo; means nothing bought after their latest purchase of it. A drop-in or a special offer
+                        counts as buying again.
+                      </p>
                     </div>
                   ) : null}
                   {FIELD_HELP[condition.field] ? <p className="mt-2 text-xs text-gray-500">{FIELD_HELP[condition.field]}</p> : null}

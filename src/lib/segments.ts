@@ -549,25 +549,22 @@ type SegmentSpecialOfferRow = {
 }
 
 // Special offer links arrive with prisma/sql/add_special_offers_and_free_voucher_option.sql; until
-// then there is simply nothing to read. (Kept local: special-offers.ts imports this module.)
-function isMissingTable(error: unknown) {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false
-  if (error.code === "P2021") return true
-  return error.code === "P2010" && (error.meta as { code?: string } | undefined)?.code === "42P01"
-}
-
+// then there is simply nothing to read. Only groups with a "Bought a product" rule read them.
 async function loadRedeemedSpecialOffers(studioId: string, clientIds?: string[]): Promise<SegmentSpecialOfferRow[]> {
+  // Loaded on demand: special-offers.ts itself imports this module.
+  const { isMissingSpecialOfferTable } = await import("./special-offers")
   try {
     return await db.specialOfferRedemption.findMany({
       where: {
         studioId,
         status: "REDEEMED",
+        paymentId: { not: null },
         ...(clientIds && clientIds.length > 0 ? { clientId: { in: clientIds } } : {}),
       },
       select: { id: true, clientId: true, offerId: true, paymentId: true, nameSnapshot: true, redeemedAt: true, createdAt: true },
     })
   } catch (error) {
-    if (isMissingTable(error)) return []
+    if (isMissingSpecialOfferTable(error)) return []
     throw error
   }
 }
@@ -576,7 +573,7 @@ async function loadRedeemedSpecialOffers(studioId: string, clientIds?: string[])
  * Purchase history per client, only loaded when a group uses a purchase rule.
  * Reads just the few plan fields that say what was bought, not whole plans.
  */
-async function loadSegmentPurchaseHistories(studioId: string, clientIds?: string[]) {
+async function loadSegmentPurchaseHistories(studioId: string, clientIds: string[] | undefined, options: { specialOffers: boolean }) {
   const clientFilter =
     clientIds && clientIds.length > 0 ? Prisma.sql`AND p."clientId" IN (${Prisma.join(clientIds)})` : Prisma.empty
   const [payments, memberships, specialOffers] = await Promise.all([
@@ -611,7 +608,7 @@ async function loadSegmentPurchaseHistories(studioId: string, clientIds?: string
       select: { clientId: true },
       distinct: ["clientId"],
     }),
-    loadRedeemedSpecialOffers(studioId, clientIds),
+    options.specialOffers ? loadRedeemedSpecialOffers(studioId, clientIds) : Promise.resolve([] as SegmentSpecialOfferRow[]),
   ])
 
   const redemptionByPayment = new Map(specialOffers.filter((row) => row.paymentId).map((row) => [row.paymentId as string, row]))
@@ -634,17 +631,6 @@ async function loadSegmentPurchaseHistories(studioId: string, clientIds?: string
       specialOfferId: redemption?.offerId || null,
     })
   }
-  // A special offer taken without a card payment (a free-class voucher offer) is still taking the offer.
-  for (const row of specialOffers) {
-    if (row.paymentId) continue
-    add(row.clientId, {
-      at: row.redeemedAt || row.createdAt,
-      category: "pack",
-      id: row.id,
-      name: row.nameSnapshot,
-      specialOfferId: row.offerId,
-    })
-  }
   const withMembership = new Set(memberships.map((row) => row.clientId))
   return (clientId: string): SegmentPurchaseHistory => ({
     purchases: purchasesByClient.get(clientId) || [],
@@ -656,13 +642,16 @@ export async function evaluateSegmentRulesForStudio(studioId: string, rawRules: 
   const rules = coerceSegmentRules(rawRules)
   const now = new Date()
   const usesPurchases = rules.conditions.some((condition) => SEGMENT_PURCHASE_FIELDS.has(condition.field))
+  const usesProducts = rules.conditions.some((condition) => condition.field === "purchased_product")
   const [clients, studio, purchasesFor] = await Promise.all([
     loadSegmentClientRecords(studioId, options?.clientIds),
     db.studio.findUnique({
       where: { id: studioId },
       select: { locationScopedCreditsEnabled: true },
     }),
-    usesPurchases ? loadSegmentPurchaseHistories(studioId, options?.clientIds) : Promise.resolve(null),
+    usesPurchases
+      ? loadSegmentPurchaseHistories(studioId, options?.clientIds, { specialOffers: usesProducts })
+      : Promise.resolve(null),
   ])
   const creditSummaries = studio
     ? await getClientCreditSummaries(db, {
