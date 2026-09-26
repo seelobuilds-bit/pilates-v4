@@ -153,9 +153,10 @@ assert.equal(waiver.normalizeWaiverMode("signup"), "signup")
 assert.equal(waiver.normalizeWaiverMode("sometimes"), "off")
 assert.equal(waiver.normalizeWaiverSignatureName("  Aoife   Byrne "), "Aoife Byrne")
 assert.equal(waiver.normalizeWaiverSignatureName("A"), null)
-assert.deepEqual(waiver.parseWaiverAcceptanceInput({ accepted: true, templateId: "t1", versionHash: "h1", signatureName: "Aoife Byrne" }), { templateId: "t1", versionHash: "h1", signatureName: "Aoife Byrne" })
-assert.equal(waiver.parseWaiverAcceptanceInput({ accepted: false, templateId: "t1", versionHash: "h1", signatureName: "Aoife Byrne" }), null, "the box must be ticked")
-assert.equal(waiver.parseWaiverAcceptanceInput({ accepted: true, templateId: "t1", signatureName: "Aoife Byrne" }), null)
+// One tick since the review round (26 Sep): no typed name; the account name is the signature.
+assert.deepEqual(waiver.parseWaiverAcceptanceInput({ accepted: true, templateId: "t1", versionHash: "h1" }), { templateId: "t1", versionHash: "h1" })
+assert.equal(waiver.parseWaiverAcceptanceInput({ accepted: false, templateId: "t1", versionHash: "h1" }), null, "the box must be ticked")
+assert.equal(waiver.parseWaiverAcceptanceInput({ accepted: true, templateId: "t1" }), null)
 const answers = waiver.buildWaiverAgreementAnswers(
   { version: 1, fields: [{ id: "agree", label: "I agree", type: "checkbox" }, { id: "sig", label: "Signature", type: "signature" }, { id: "when", label: "Date", type: "signed_date" }, { id: "contact", label: "Emergency contact", type: "text" }] },
   "Aoife Byrne",
@@ -266,12 +267,12 @@ const bookRoute = read("src/app/api/booking/[subdomain]/book/route.ts")
 const paymentRoute = read("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
 for (const [name, source] of [["book", bookRoute], ["create-payment-intent", paymentRoute]] as const) {
   assert.match(source, /waiverBlockForBooking\(/, `${name} checks the waiver`)
-  assert.match(source, /!windowOpenedByBookingLink && !waitlistClaimOpensWindow && orderedClassSessions\.some/, `${name} lets only a signed link or a claim for that class open the booking window`)
+  assert.match(source, /!windowOpenedByBookingLink && !waitlistClaimOpensWindow && !skipsBookingWindow\(sessionEvents\) && orderedClassSessions\.some/, `${name} lets only a signed link, a claim for that class or an event open the booking window`)
   assert.match(source, /getValidWaitlistClaim\(/, `${name} checks the claim belongs to this customer and class`)
   assert.match(source, /decideExtraPlace\(/, `${name} applies the extra place rules`)
   assert.match(source, /!(extraPlace|additionalPlace) && \(body\.preventDuplicateBooking === true/, `${name} still blocks accidental double bookings`)
 }
-assert.match(read("src/app/api/booking/[subdomain]/waitlist/route.ts"), /windowOpenedByBookingLink && !isInstantWithinAdvanceBookingWindow/)
+assert.match(read("src/app/api/booking/[subdomain]/waitlist/route.ts"), /windowOpenedByBookingLink && !isEventClass && !isInstantWithinAdvanceBookingWindow/)
 assert.match(read("src/app/api/mobile/schedule/book/route.ts"), /waiverBlockForBooking\(/)
 assert.match(read("src/app/api/booking/[subdomain]/register/route.ts"), /waiverSettings\.mode === "signup" && !waiverAcceptedCurrentWording/)
 assert.match(read("src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts"), /resolveStandardCreditClassTypes\(/)
@@ -314,6 +315,6 @@ const paymentSource = read("src/app/api/booking/[subdomain]/create-payment-inten
 const guardIndex = paymentSource.indexOf('if (!decoded && (rawUseCredit === true || body?.creditGrantId || body?.addPerson === true))')
 assert.ok(guardIndex > 0, "credits, a chosen balance and extra places need a signed-in customer")
 assert.ok(guardIndex < paymentSource.indexOf("let client = decoded"), "the guard runs before any customer is looked up by email")
-assert.match(paymentSource, /const existingCreditSnapshot =\n\s+!decoded \|\| \(bookingType === "single" && rawUseCredit !== true\)/, "packs bought by guests never use existing credits either")
+assert.match(paymentSource, /const existingCreditSnapshot =\n\s+!decoded \|\| !creditsMayPayFor\(sessionEvents\) \|\| \(bookingType === "single" && rawUseCredit !== true\)/, "packs bought by guests never use existing credits either")
 
 console.log("PASS: booking page sprint (location first, Confirm in view, choose credits, add a person, event links, waiver, credit price, every paid place)")

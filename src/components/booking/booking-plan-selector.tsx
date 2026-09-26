@@ -20,6 +20,7 @@ import {
   calculateSubscriptionSavingPercent,
   formatSavingLabel,
 } from "@/lib/booking-flow-savings"
+import { eventPriceLine } from "@/lib/class-event-settings"
 import { Calendar, RefreshCw, Sparkles } from "lucide-react"
 
 type ChooseArgs = {
@@ -41,6 +42,7 @@ export function BookingPlanSelector({
   creditsOnly = false,
   reservedClassCount = 1,
   getTotalPrice,
+  eventName = null,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -54,6 +56,8 @@ export function BookingPlanSelector({
   creditsOnly?: boolean
   reservedClassCount?: number
   getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
+  /** Event checkout: the single price is shown as the event itself, not "Drop-in Class". */
+  eventName?: string | null
 }) {
   const [expandedMode, setExpandedMode] = useState<BookingFlowMode | null>(null)
   const singleOffers = flow.singleOffers
@@ -165,11 +169,14 @@ export function BookingPlanSelector({
   const isMultiClassSelection = !creditsOnly && reservedClassCount > 1
   const displayPrice = (mode: BookingFlowMode, offerId: string | null, fallback: number, packSize?: number) =>
     formatPrice(getTotalPrice ? getTotalPrice(mode, offerId, packSize) : fallback)
+  const showAsEvent = Boolean(eventName) && !creditsOnly && !hasUsableBookingCredits
   const singleHeadline =
     creditsOnly
       ? "Class Credits"
       : hasUsableBookingCredits
         ? "Use Credits"
+      : showAsEvent
+        ? (eventName as string)
       : isMultiClassSelection
         ? "Drop-in Classes"
       : normalizedSingleOffer?.pricingMode === "classPrice" &&
@@ -182,6 +189,8 @@ export function BookingPlanSelector({
       ? "Choose one or more class credits to use later."
       : hasUsableBookingCredits
         ? "Apply your available credits to this booking."
+      : showAsEvent
+        ? eventPriceLine(formatPrice(selectedSinglePrice))
       : isMultiClassSelection
         ? "Pay for just these classes"
       : normalizedSingleOffer?.pricingMode === "classPrice" &&

@@ -9,6 +9,7 @@ import { resolveBookingCancellationRefund } from "@/lib/booking-cancellation-sum
 import { lockClassSession } from "@/lib/db-locks"
 import type { BookingStatus } from "@prisma/client"
 import { buildClassBookingLinkPath, signClassBookingLink } from "@/lib/class-booking-link"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
@@ -204,6 +205,8 @@ export async function GET(
       paymentCurrency: paymentCurrency || studio?.stripeCurrency || null,
       ...buildScheduleClientAlertCounts(classSession.bookings),
       // "Copy booking link": opens this class for anyone, even beyond the normal booking window.
+      // Events get a "Copy website code" button for the studio's events page.
+      isEvent: classEventSettingsFromConfig(classSession.classType.bookingFlowConfig).isEvent,
       bookingLinkPath: studio?.subdomain
         ? buildClassBookingLinkPath({
             subdomain: studio.subdomain,

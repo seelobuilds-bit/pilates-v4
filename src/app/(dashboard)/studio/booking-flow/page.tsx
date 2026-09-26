@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { buildEventsEmbedCode, buildEventsEmbedUrl } from "@/lib/events-embed-code"
 import { useSession } from "next-auth/react"
 import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
@@ -284,6 +285,14 @@ ${buildEmbedResizeScript(iframeId, 960)}`
 ${buildEmbedResizeScript(iframeId, 1100)}`
   }, [studio?.subdomain, vaultEmbedUrl])
 
+  // Events box: the web team pastes this onto the studio's own events page.
+  const eventsEmbedUrl = studio?.subdomain
+    ? buildEventsEmbedUrl({ baseUrl, subdomain: studio.subdomain, fontKey: studio.bodyFontKey })
+    : ""
+  const eventsEmbedCode = studio?.subdomain
+    ? buildEventsEmbedCode({ baseUrl, subdomain: studio.subdomain, fontKey: studio.bodyFontKey })
+    : ""
+
   const copy = async (value: string) => {
     if (!value) return
     await navigator.clipboard.writeText(value)
@@ -373,6 +382,7 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
           {([
             ["Public booking page", bookingUrl, null],
             ["Booking embed", bookingEmbedUrl, bookingEmbedCode],
+            ["Events box (all events, for your website's events page)", eventsEmbedUrl, eventsEmbedCode],
             ["Account sign-in embed", accountEmbedUrl, accountEmbedCode],
             ["Vault embed", vaultEmbedUrl, vaultEmbedCode],
           ] as const).map(([label, url, code]) => (

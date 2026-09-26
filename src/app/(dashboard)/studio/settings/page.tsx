@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
+import { buildEventsEmbedCode } from "@/lib/events-embed-code"
 import { useSession } from "next-auth/react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -795,6 +796,10 @@ export default function SettingsPage() {
 </script>`
     : (loading ? "Loading..." : "Please log out and log back in to refresh your session")
 
+  const eventsEmbedCode = studio?.subdomain
+    ? buildEventsEmbedCode({ baseUrl, subdomain: studio.subdomain, fontKey: embedFont })
+    : ""
+
   const authEmbedCode = studio?.subdomain
     ? `<iframe id="sf-account-embed-${studio.subdomain}" src="${baseUrl}/${studio.subdomain}/embed/account${embedFont !== "inter" ? `?font=${encodeURIComponent(embedFont)}` : ""}" width="100%" style="display:block;width:100%;height:980px;min-height:980px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allow="payment" allowtransparency="true"></iframe>
 <script>
@@ -1370,6 +1375,25 @@ export default function SettingsPage() {
                 variant="outline"
                 onClick={() => {
                   if (studio?.subdomain) navigator.clipboard.writeText(bookingEmbedCode)
+                }}
+              >
+                Copy Code
+              </Button>
+            </div>
+            <div className="space-y-2 border-t border-gray-100 pt-4">
+              <Label>Events Box Embed Code</Label>
+              <p className="text-xs text-gray-500">
+                For your website&apos;s events page: lists every upcoming event (class types ticked &quot;This is an event&quot;) with booking inside the box.
+              </p>
+              <textarea
+                readOnly
+                className="w-full h-24 p-3 text-sm font-mono bg-gray-50 border rounded-lg resize-none"
+                value={eventsEmbedCode}
+              />
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (studio?.subdomain) navigator.clipboard.writeText(eventsEmbedCode)
                 }}
               >
                 Copy Code

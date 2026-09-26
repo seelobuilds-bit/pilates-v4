@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { waiverBlockForBooking } from "@/lib/studio-waiver"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import type Stripe from "stripe"
 import { db } from "@/lib/db"
@@ -2125,6 +2126,20 @@ export async function POST(request: NextRequest) {
 
     if (!classSession) {
       return NextResponse.json({ error: "Class session not found" }, { status: 404 })
+    }
+
+    // Events are booked on the web event checkout (their own price only; credits only when the
+    // event allows them), which the app already opens for web payments.
+    if (classEventSettingsFromConfig(classSession.classType.bookingFlowConfig).isEvent) {
+      const checkoutUrl = new URL(`/${encodeURIComponent(studio.subdomain)}/book`, request.nextUrl.origin)
+      checkoutUrl.searchParams.set("source", "mobile")
+      checkoutUrl.searchParams.set("classSessionId", classSessionId)
+      return NextResponse.json({
+        success: false,
+        requiresWebCheckout: true,
+        checkoutUrl: checkoutUrl.toString(),
+        message: "Events are booked at their own price on the booking page.",
+      })
     }
 
     if (classSession.startTime < new Date()) {

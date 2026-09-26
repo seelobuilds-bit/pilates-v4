@@ -23,6 +23,7 @@ import { providerAccountSupportsCustomerSavedMethodCheckout } from "@/lib/paymen
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { getActiveStudioWaiver, publicWaiverPayload } from "@/lib/studio-waiver"
 import { resolveStandardCreditClassTypes } from "@/lib/standard-credit-price"
+import { isHiddenFromNormalBooking } from "@/lib/class-event-settings"
 
 export const dynamic = "force-dynamic"
 
@@ -230,7 +231,7 @@ export async function GET(
       giftCreditConfig: parseGiftCreditConfig(studio.appConfig?.giftCreditConfig),
       locations: studio.locations,
       classTypes: studio.classTypes
-        .filter((classType) => !hiddenClassTypeIds.has(classType.id))
+        .filter((classType) => !hiddenClassTypeIds.has(classType.id) && !isHiddenFromNormalBooking(classType.bookingFlowConfig))
         .map((classType) => presentClassTypeName(classType, presentation)),
       teachers: studio.teachers
         .filter((teacher) => !hiddenTeacherIds.has(teacher.id))

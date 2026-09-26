@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { waiverBlockForBooking } from "@/lib/studio-waiver"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
@@ -107,6 +108,21 @@ export async function POST(
 
     if (!classSession) {
       return NextResponse.json({ error: "Class not found" }, { status: 404 })
+    }
+
+    // This older checkout charges the plain class price, so events (their own price, event rules)
+    // are only booked on the booking page's event checkout, as in the app routes.
+    if (classEventSettingsFromConfig(classSession.classType.bookingFlowConfig).isEvent) {
+      const checkoutUrl = new URL(`/${encodeURIComponent(studio.subdomain)}/book`, request.nextUrl.origin)
+      checkoutUrl.searchParams.set("classSessionId", classSession.id)
+      return NextResponse.json(
+        {
+          error: "Events are booked on the booking page at their own price.",
+          code: "EVENT_CHECKOUT_REQUIRED",
+          checkoutUrl: checkoutUrl.toString(),
+        },
+        { status: 409 }
+      )
     }
 
     // This endpoint is the historical Stripe Checkout path. Once any

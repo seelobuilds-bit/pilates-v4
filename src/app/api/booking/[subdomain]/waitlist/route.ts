@@ -20,6 +20,7 @@ import {
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { privateJson } from "@/lib/private-api-response"
 import { verifyClassBookingLink } from "@/lib/class-booking-link"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 
 async function notifyPromotedWaitlistClient(args: {
   subdomain: string
@@ -173,7 +174,9 @@ export async function POST(
         classSessionId: classSession.id,
         code: body?.bookingLinkCode,
       })
-      if (!windowOpenedByBookingLink && !isInstantWithinAdvanceBookingWindow({
+      // Events can be booked (and waitlisted) as far ahead as they are scheduled.
+      const isEventClass = classEventSettingsFromConfig(classSession.classType.bookingFlowConfig).isEvent
+      if (!windowOpenedByBookingLink && !isEventClass && !isInstantWithinAdvanceBookingWindow({
         instant: classSession.startTime,
         timeZone: bookingWindowTimeZone,
         maxAdvanceBookingDays,

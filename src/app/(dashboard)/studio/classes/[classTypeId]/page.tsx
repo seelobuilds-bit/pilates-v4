@@ -18,9 +18,13 @@ import {
   type ClassBookingFlowOverride,
   type StudioBookingFlowConfig,
   DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
+  classBookingFlowOverrideHasPricing,
   parseClassBookingFlowOverride,
   parseStudioBookingFlowConfig,
+  resolveEventPricesByLocation,
 } from "@/lib/booking-flow-config"
+import { ClassEventSettingsFields } from "@/components/studio/class-event-settings-fields"
+import { NOT_AN_EVENT, classEventSettingsFromConfig, serializeClassEventSettings, type ClassEventSettings } from "@/lib/class-event-settings"
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { 
   ArrowLeft, 
@@ -116,6 +120,7 @@ export default function EditClassTypePage({
   )
   const [useBookingFlowOverride, setUseBookingFlowOverride] = useState(false)
   const [bookingFlowOverride, setBookingFlowOverride] = useState<ClassBookingFlowOverride | null>(null)
+  const [eventSettings, setEventSettings] = useState<ClassEventSettings>(NOT_AN_EVENT)
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -172,8 +177,9 @@ export default function EditClassTypePage({
         const classCurrency = typeof data.currency === "string" ? data.currency.toLowerCase() : "usd"
         setCurrency(classCurrency)
         const parsedClassBookingFlow = parseClassBookingFlowOverride(data.bookingFlowConfig)
-        setUseBookingFlowOverride(Boolean(parsedClassBookingFlow))
+        setUseBookingFlowOverride(classBookingFlowOverrideHasPricing(parsedClassBookingFlow))
         setBookingFlowOverride(parsedClassBookingFlow)
+        setEventSettings(classEventSettingsFromConfig(data.bookingFlowConfig))
         
         const paymentRoutesData = paymentRoutesRes.ok ? await paymentRoutesRes.json() : null
         const currencyByLocationId = new Map<string, string>()
@@ -244,7 +250,12 @@ export default function EditClassTypePage({
           price: parseFloat(formData.price),
           isActive: formData.isActive,
           locationIds: selectedLocations.length === locations.filter(l => l.isActive).length ? [] : selectedLocations,
-          bookingFlowConfig: useBookingFlowOverride ? bookingFlowOverride : null,
+          bookingFlowConfig:
+            useBookingFlowOverride
+              ? { ...bookingFlowOverride, event: serializeClassEventSettings(eventSettings) }
+              : eventSettings.isEvent
+                ? { event: serializeClassEventSettings(eventSettings) }
+                : null,
         })
       })
 
@@ -349,6 +360,15 @@ export default function EditClassTypePage({
 
   const activeLocations = locations.filter(l => l.isActive)
   const allLocationsSelected = selectedLocations.length === 0 || selectedLocations.length === activeLocations.length
+  // The event price customers pay at each location this class runs at (as the unsaved form stands).
+  const eventPrices = eventSettings.isEvent
+    ? resolveEventPricesByLocation({
+        basePrice: Number(formData.price || 0),
+        studioConfig: studioBookingFlow,
+        classOverride: useBookingFlowOverride ? bookingFlowOverride : null,
+        locations: allLocationsSelected ? activeLocations : activeLocations.filter((location) => selectedLocations.includes(location.id)),
+      }).map((entry) => ({ locationName: entry.locationName, price: entry.price, currency: entry.currency || currency }))
+    : []
   const safeStats = stats || emptyClassTypeStats
   const hasClassReportData =
     safeStats.totalBookings > 0 ||
@@ -535,6 +555,8 @@ export default function EditClassTypePage({
                       </div>
                     </div>
                   </div>
+
+                  <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
 
                   {/* Active Status */}
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-4 bg-gray-50 rounded-lg">

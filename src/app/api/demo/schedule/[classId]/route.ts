@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getDemoStudioId } from "@/lib/demo-studio"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 
 export async function GET(
   _request: NextRequest,
@@ -44,7 +45,11 @@ export async function GET(
     return NextResponse.json({ error: "Class not found" }, { status: 404 })
   }
 
-  return NextResponse.json(classSession)
+  // Events show "Copy website code" in the demo too.
+  return NextResponse.json({
+    ...classSession,
+    isEvent: classEventSettingsFromConfig(classSession.classType.bookingFlowConfig).isEvent,
+  })
 }
 
 export async function PATCH() {

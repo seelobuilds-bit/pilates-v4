@@ -1,3 +1,5 @@
+import { parseClassEventSettings, serializeClassEventSettings, type ClassEventSettings } from "./class-event-settings"
+
 export const BOOKING_FLOW_MODES = ["intro", "single", "recurring", "pack"] as const
 
 export type BookingFlowMode = (typeof BOOKING_FLOW_MODES)[number]
@@ -123,6 +125,8 @@ export type ClassBookingFlowOverride = {
   packOffers?: BookingFlowPackOffer[] | null
   introOffers?: BookingFlowIntroOffer[] | null
   locationOverrides?: BookingFlowLocationOverride[] | null
+  /** Event ticks (see class-event-settings.ts). Not a pricing override. */
+  event?: ClassEventSettings | null
 }
 
 export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
@@ -991,7 +995,19 @@ export function parseClassBookingFlowOverride(value: unknown): ClassBookingFlowO
     locationOverrides: Array.isArray(parsed.locationOverrides)
       ? normalizeLocationOverrides(parsed.locationOverrides)
       : null,
+    event: serializeClassEventSettings(parseClassEventSettings(parsed.event)),
   }
+}
+
+/** Whether a class override changes prices or options (the event ticks alone don't). */
+export function classBookingFlowOverrideHasPricing(override: ClassBookingFlowOverride | null) {
+  if (!override) return false
+  return Object.entries(override).some(([key, entry]) => {
+    if (key === "event") return false
+    if (Array.isArray(entry)) return entry.length > 0
+    if (entry && typeof entry === "object") return Object.keys(entry).length > 0
+    return entry !== null && entry !== undefined
+  })
 }
 
 export function resolveClassBookingFlow(args: {
@@ -1000,7 +1016,8 @@ export function resolveClassBookingFlow(args: {
 }): StudioNormalBookingFlow {
   const studioConfig = parseStudioBookingFlowConfig(args.studioConfig)
   const classOverride = parseClassBookingFlowOverride(args.classOverride)
-  if (!classOverride) {
+  if (classOverride?.event?.isEvent) return resolveEventBookingFlow(args)
+  if (!classOverride || !classBookingFlowOverrideHasPricing(classOverride)) {
     return studioConfig.normal
   }
 
@@ -1092,23 +1109,153 @@ export function resolveClassBookingFlow(args: {
   }
 }
 
+function findLocationOverride(
+  overrides: BookingFlowLocationOverride[] | null | undefined,
+  location: { locationId?: string | null; locationName?: string | null }
+) {
+  const locationId = normalizeOptionalText(location.locationId)
+  const locationName = normalizeOptionalText(location.locationName)?.toLowerCase()
+  if (!locationId && !locationName) return null
+  return (overrides || []).find((entry) => {
+    const overrideLocationId = normalizeOptionalText(entry.locationId)
+    const overrideLocationName = normalizeOptionalText(entry.locationName)?.toLowerCase()
+    return (locationId && overrideLocationId === locationId) || (locationName && overrideLocationName === locationName)
+  }) || null
+}
+
+/** An event's one price option when the class type sets no drop-in offer of its own: the class price. */
+export const EVENT_SINGLE_OFFER: BookingFlowSingleOffer = {
+  id: "event-place",
+  label: "Event",
+  description: "One place at this event.",
+  pricingMode: "classPrice",
+  fixedPrice: null,
+  discountPercent: null,
+}
+
+function eventFixedPriceOffer(offers: BookingFlowSingleOffer[] | null | undefined, preferredOfferId: string | null) {
+  const fixed = (offers || []).filter(
+    (offer) =>
+      offer.pricingMode === "fixedPrice" &&
+      typeof offer.fixedPrice === "number" &&
+      Number.isFinite(offer.fixedPrice) &&
+      offer.fixedPrice >= 0
+  )
+  return fixed.find((offer) => offer.id === preferredOfferId) || fixed[0] || null
+}
+
+/**
+ * The booking flow for a class ticked "This is an event" (Charlie, 26 Sep): drop-in only, at the
+ * event's own price, one price per event and location:
+ *   1. the class type's own fixed price for this location, else
+ *   2. the class type's own fixed-price drop-in offer, else
+ *   3. the class type's price.
+ * Discount offers ("Member -50%") never price an event, and the studio's single offers, location
+ * prices and enabled modes never apply (an event is always bookable).
+ */
+export function resolveEventBookingFlow(args: {
+  studioConfig: unknown
+  classOverride?: unknown
+  locationId?: string | null
+  locationName?: string | null
+}): StudioNormalBookingFlow {
+  const studio = parseStudioBookingFlowConfig(args.studioConfig).normal
+  const classOverride = parseClassBookingFlowOverride(args.classOverride)
+  const classLocation = findLocationOverride(classOverride?.locationOverrides, args)
+  const preferredOfferId = (selection: BookingFlowDefaultSelection | null | undefined) =>
+    selection?.mode === "single" ? selection.offerId : null
+  const offer =
+    eventFixedPriceOffer(classLocation?.singleOffers, preferredOfferId(classLocation?.defaultSelection)) ||
+    eventFixedPriceOffer(classOverride?.singleOffers, preferredOfferId(classOverride?.defaultSelection)) ||
+    EVENT_SINGLE_OFFER
+  const singleOffers = [offer]
+  return {
+    ...studio,
+    enabledModes: ["single"],
+    defaultMode: "single",
+    defaultSelection: { mode: "single", offerId: offer.id },
+    packSizes: [],
+    packDiscountPercentBySize: {},
+    autoRenewPackEnabled: false,
+    singleOffers,
+    subscriptionOffers: [],
+    packOffers: [],
+    introOffers: [],
+    locationOverrides: [],
+  }
+}
+
+/**
+ * The price of one place that customers and staff see for a class: an event's own price (which
+ * never depends on the studio's prices), otherwise the class type's price as before.
+ */
+export function classPlacePriceForDisplay(input: {
+  classType: { price: number; bookingFlowConfig?: unknown }
+  location?: { id?: string | null; name?: string | null } | null
+}) {
+  if (!parseClassBookingFlowOverride(input.classType.bookingFlowConfig)?.event?.isEvent) return input.classType.price
+  return resolveEventSinglePrice({
+    basePrice: input.classType.price,
+    studioConfig: null,
+    classOverride: input.classType.bookingFlowConfig,
+    locationId: input.location?.id,
+    locationName: input.location?.name,
+  })
+}
+
+/** What one place at an event costs at each location (shown next to the event ticks). */
+export function resolveEventPricesByLocation(args: {
+  basePrice: number
+  studioConfig: unknown
+  classOverride?: unknown
+  locations: readonly { id: string; name: string; currency?: string | null }[]
+}) {
+  return args.locations.map((location) => ({
+    locationId: location.id,
+    locationName: location.name,
+    currency: location.currency || null,
+    price: resolveEventSinglePrice({
+      basePrice: args.basePrice,
+      studioConfig: args.studioConfig,
+      classOverride: args.classOverride,
+      locationId: location.id,
+      locationName: location.name,
+    }),
+  }))
+}
+
+/** The price of one place at an event at this location (the same rule the checkout charges). */
+export function resolveEventSinglePrice(args: {
+  basePrice: number
+  studioConfig: unknown
+  classOverride?: unknown
+  locationId?: string | null
+  locationName?: string | null
+  offerId?: string | null
+}) {
+  return calculateBookingFlowPrice({
+    basePrice: args.basePrice,
+    bookingType: "single",
+    flow: resolveEventBookingFlow(args),
+    offerId: args.offerId,
+  })
+}
+
+/**
+ * The booking flow for a class at a location. Events get their own drop-in-only flow, so every
+ * page and route that prices a class (web, embed, events box, app, payments) agrees on it.
+ */
 export function resolveClassBookingFlowForLocation(args: {
   studioConfig: unknown
   classOverride?: unknown
   locationId?: string | null
   locationName?: string | null
 }): StudioNormalBookingFlow {
+  if (parseClassBookingFlowOverride(args.classOverride)?.event?.isEvent) {
+    return resolveEventBookingFlow(args)
+  }
   const base = resolveClassBookingFlow(args)
-  const locationId = normalizeOptionalText(args.locationId)
-  const locationName = normalizeOptionalText(args.locationName)?.toLowerCase()
-  if (!locationId && !locationName) return base
-
-  const override = (base.locationOverrides || []).find((entry) => {
-    const overrideLocationId = normalizeOptionalText(entry.locationId)
-    const overrideLocationName = normalizeOptionalText(entry.locationName)?.toLowerCase()
-    return (locationId && overrideLocationId === locationId) || (locationName && overrideLocationName === locationName)
-  })
-
+  const override = findLocationOverride(base.locationOverrides, args)
   return override ? mergeLocationOverride(base, override) : base
 }
 

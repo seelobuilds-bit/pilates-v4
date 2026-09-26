@@ -10,6 +10,8 @@ import { lockClassSession } from "@/lib/db-locks"
 import { scheduleAutomationJobsForBookingsCreated } from "@/lib/automation-jobs"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { decrementClientCredits } from "@/lib/location-scoped-credits"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
+import { classPlacePriceForDisplay } from "@/lib/booking-flow-config"
 import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
 import {
@@ -124,6 +126,7 @@ type StaffBookingResult =
         | "NO_CREDITS"
         | "PAYMENT_FAILED"
         | "CLASS_CANCELLED_DURING_PAYMENT"
+        | "EVENT_NO_CREDITS"
       message?: string
     }
 
@@ -166,6 +169,11 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
   if (classSession.startTime < new Date()) {
     return { kind: "PAST_CLASS", message: "Cannot add bookings to a past class" }
   }
+  // Events take class credits only when their class type allows it ("Class credits can pay").
+  const eventSettings = classEventSettingsFromConfig(classSession.classType.bookingFlowConfig)
+  if (mode === "existing_credit" && eventSettings.isEvent && !eventSettings.creditsCanPay) {
+    return { kind: "EVENT_NO_CREDITS" }
+  }
 
   const studio = await db.studio.findUnique({
     where: { id: input.studioId },
@@ -207,7 +215,11 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
     currency: studio.stripeCurrency,
   })
   const seatQuantity = normalizeSeatQuantity(input.body.quantity)
-  const amountMajor = normalizeAmount(input.body.amount, (classSession.classType.price || 0) * seatQuantity)
+  // Staff's default amount is what a customer would pay: an event's own price, otherwise the class price.
+  const amountMajor = normalizeAmount(
+    input.body.amount,
+    (classPlacePriceForDisplay({ classType: classSession.classType, location: classSession.location }) || 0) * seatQuantity
+  )
   const requestedCurrency = typeof input.body.currency === "string" ? input.body.currency : null
   const currency = normalizeCurrencyCode(
     mode === "existing_card"
@@ -375,7 +387,7 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
       mode === "existing_comp"
         ? 0
         : mode === "existing_credit"
-          ? classSession.classType.price || 0
+          ? classPlacePriceForDisplay({ classType: classSession.classType, location: classSession.location }) || 0
           : amountMajor / seatQuantity
     const bookings = []
     for (let seatIndex = 0; seatIndex < seatQuantity; seatIndex += 1) {
@@ -671,6 +683,7 @@ export function staffBookingErrorResponse(result: Exclude<StaffBookingResult, { 
     CLIENT_EXISTS: 409,
     DUPLICATE: 409,
     NO_CREDITS: 400,
+    EVENT_NO_CREDITS: 400,
     PAYMENT_FAILED: 400,
     CLASS_CANCELLED_DURING_PAYMENT: 409,
   }
@@ -687,6 +700,8 @@ export function staffBookingErrorResponse(result: Exclude<StaffBookingResult, { 
     CLIENT_EXISTS: "A client with that email already exists",
     DUPLICATE: "This client is already booked into the class",
     NO_CREDITS: "No class credits available for this location",
+    EVENT_NO_CREDITS:
+      "Class credits can't pay for this event. Charge the event price, or tick \"Class credits can pay for this event\" on its class type.",
     PAYMENT_FAILED: fallback,
     CLASS_CANCELLED_DURING_PAYMENT: fallback,
   }

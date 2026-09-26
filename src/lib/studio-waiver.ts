@@ -234,9 +234,20 @@ export function parseWaiverAcceptanceInput(value: unknown) {
   if (record.accepted !== true) return null
   const templateId = typeof record.templateId === "string" ? record.templateId.trim() : ""
   const versionHash = typeof record.versionHash === "string" ? record.versionHash.trim() : ""
-  const signatureName = normalizeWaiverSignatureName(record.signatureName)
   if (!templateId || !versionHash) return null
-  return { templateId, versionHash, signatureName }
+  return { templateId, versionHash }
+}
+
+/** How booking-page agreements are signed, kept inside the hashed evidence. */
+export const WAIVER_SIGNATURE_METHOD = "ACCOUNT_NAME_TICK"
+
+/** Agreements are signed with the customer's account name (no typed name since 26 Sep). */
+export function waiverSignatureFromAccount(input: { firstName?: string | null; lastName?: string | null; email?: string | null }) {
+  return (
+    normalizeWaiverSignatureName([input.firstName, input.lastName].filter(Boolean).join(" ")) ||
+    normalizeWaiverSignatureName(input.email || "") ||
+    "Customer"
+  )
 }
 
 /**
@@ -256,7 +267,8 @@ export async function recordWaiverAcceptance(input: {
   const answers = buildWaiverAgreementAnswers(input.waiver.schemaJson, input.signatureName, acceptedAt)
   const token = randomUUID()
   const evidenceBase = {
-    version: 1,
+    // Version 2 (26 Sep 2026): one tick box, signed with the account name (nothing typed).
+    version: 2,
     source: input.source,
     templateId: input.waiver.id,
     studio: { id: input.studio.id, name: input.studio.name, subdomain: input.studio.subdomain },
@@ -279,6 +291,7 @@ export async function recordWaiverAcceptance(input: {
     submission: {
       answers,
       signatureName: input.signatureName,
+      signatureMethod: WAIVER_SIGNATURE_METHOD,
       submittedAt: acceptedAt.toISOString(),
       signedAt: acceptedAt.toISOString(),
       ipAddress: input.ipAddress,
