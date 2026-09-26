@@ -99,3 +99,8 @@ export function skipsBookingWindow(events: readonly ClassEventSettings[]) {
 }
 
 export const EVENTS_LOOKAHEAD_DAYS = 366
+
+/** The price line shown under an event's name in the events box and at the event checkout. */
+export function eventPriceLine(formattedPrice: string) {
+  return `Event · ${formattedPrice} per place`
+}

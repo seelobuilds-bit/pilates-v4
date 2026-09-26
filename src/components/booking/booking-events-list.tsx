@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { CalendarDays, Clock, MapPin } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
 import { formatDateInTimeZone, formatTimeInTimeZone } from "@/lib/timezone"
+import { eventPriceLine } from "@/lib/class-event-settings"
 
 export type PublicEvent = {
   id: string
@@ -110,7 +111,7 @@ export function BookingEventsList({
                   {event.location.name}
                 </p>
                 <p className="text-sm">
-                  <span className="font-semibold text-gray-900">{formatCurrency(event.price, event.currency)}</span>
+                  <span className="font-semibold text-gray-900">{eventPriceLine(formatCurrency(event.price, event.currency))}</span>
                   <span className={event.isFull ? "text-amber-700" : "text-emerald-700"}> · {placesLabel(event)}</span>
                 </p>
               </div>

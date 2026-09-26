@@ -98,6 +98,14 @@ assert.equal(events.isHiddenFromNormalBooking({ event: { isEvent: true, showOnBo
 assert.equal(events.isHiddenFromNormalBooking(null), false)
 assert.ok(events.EVENTS_LOOKAHEAD_DAYS >= 365, "about 12 months of events")
 
+// The event checkout and the events box name the event, never "Drop-in Class" (coordinator, 26 Sep).
+assert.equal(events.eventPriceLine("€70.00"), "Event · €70.00 per place")
+const planSelector = read("src/components/booking/booking-plan-selector.tsx")
+assert.match(planSelector, /: showAsEvent\n\s+\? \(eventName as string\)/)
+assert.match(planSelector, /: showAsEvent\n\s+\? eventPriceLine\(formatPrice\(selectedSinglePrice\)\)/)
+assert.match(read("src/components/booking/booking-checkout-panel.tsx"), /eventName=\{eventName\}/)
+assert.match(read("src/components/booking/booking-events-list.tsx"), /eventPriceLine\(formatCurrency\(event\.price, event\.currency\)\)/)
+
 // ---------------------------------------------------------------------------------------------
 // 4. Events box code.
 assert.equal(embed.buildEventsEmbedUrl({ baseUrl: "https://thecurrent.app", subdomain: "riverflow" }), "https://thecurrent.app/riverflow/embed/events")
@@ -176,6 +184,7 @@ for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(boo
     "eventCreditsAllowed &&",
     'heading={eventCheckout && step === "checkout" ? "Book this event" : undefined}',
     "Terms &amp; Conditions and Waiver",
+    "eventName={eventCheckout ? selectedClass?.name : null}",
   ]) {
     assert.ok(source.includes(hook), `${page} includes ${hook}`)
   }

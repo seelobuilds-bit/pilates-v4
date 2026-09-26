@@ -2736,7 +2736,7 @@ export default function BookingPage() {
         }]
         if (paidSpotCount > 0) {
           breakdown.push({
-            label: "Remaining drop-in classes",
+            label: eventCheckout ? "Remaining event places" : "Remaining drop-in classes",
             detail: `${paidSpotCount} selected spot${paidSpotCount === 1 ? "" : "s"} charged at single-class price`,
             amount: formatPrice(paidAmount),
           })
@@ -2744,7 +2744,7 @@ export default function BookingPage() {
         return breakdown
       }
       return [{
-        label: "Drop-in classes",
+        label: eventCheckout ? "Event places" : "Drop-in classes",
         detail: `${selectedSeatCount} selected spot${selectedSeatCount === 1 ? "" : "s"}`,
         amount: formatPrice(singlePrices.reduce((sum, price) => sum + price, 0)),
       }]
@@ -3877,6 +3877,7 @@ export default function BookingPage() {
               accentBadgeStyle={accentBadgeStyle}
               primaryColor={primaryColor}
               hasUsableBookingCredits={canUseAnyMembershipCredit}
+              eventName={eventCheckout ? selectedClass?.name : null}
               accentTextStyle={accentTextStyle}
               onChoose={({ mode, offerId, packSize: nextPackSize }) => {
                 setBookingType(mode)
