@@ -83,6 +83,11 @@ async function testMiddlewareBehaviour() {
     ["POST", "/api/auth/signout"],
     ["POST", "/api/monitoring/frontend-error"],
     ["POST", "/api/site-access/unlock"],
+    // Sprint release (26 Sep 2026): the waiver a member agrees to, pausing their own membership,
+    // and signing up at checkout.
+    ["POST", "/api/booking/reformed/waiver"],
+    ["POST", "/api/booking/reformed/membership-pause"],
+    ["POST", "/api/booking/reformed/register"],
   ]
   for (const [method, url] of memberAndPublicWrites) {
     const result = await callMiddleware(method, url, demo)
@@ -104,6 +109,14 @@ async function testMiddlewareBehaviour() {
     ["POST", "/api/payments/checkouts-admin"],
     ["POST", "/api/demo-bookings"],
     ["POST", "/api/formsx/lookalike"],
+    // Sprint release (26 Sep 2026): studio offers, studio texts, automation test sends and HQ text setup.
+    ["POST", "/api/studio/offers"],
+    ["PATCH", "/api/studio/offers/offer_1"],
+    ["PATCH", "/api/studio/texts"],
+    ["POST", "/api/studio/automations/test-send"],
+    ["PUT", "/api/hq/studios/studio_1/texts"],
+    ["DELETE", "/api/hq/studios/studio_1/texts"],
+    ["POST", "/api/hq/studios/studio_1/texts/test"],
   ]
   for (const [method, url] of demoAccountWrites) {
     const result = await callMiddleware(method, url, demo)
@@ -218,6 +231,7 @@ const MEMBER_AND_PUBLIC_SOURCES = [
   "src/app/membership",
   "src/app/forms",
   "src/app/review",
+  "src/app/receipts",
   "src/app/book-demo",
   "src/app/price-comparison",
   "src/app/data-deletion",

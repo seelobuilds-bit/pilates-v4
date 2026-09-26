@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { runTextSweeps } from "@/lib/texts/automatic"
+import { isCronSecretAuthorization } from "@/lib/cron-auth"
 
 // Every minute: booking confirmation and class reminder texts for studios with texts on.
 // Studios with "Text messages" off are never looked at beyond one settings query.
@@ -8,9 +9,7 @@ import { runTextSweeps } from "@/lib/texts/automatic"
 export const maxDuration = 60
 
 function isAuthorizedCronRequest(request: NextRequest) {
-  const cronSecret = process.env.CRON_SECRET
-  if (!cronSecret) return false
-  return request.headers.get("authorization") === `Bearer ${cronSecret}`
+  return isCronSecretAuthorization(request.headers.get("authorization"), process.env.CRON_SECRET)
 }
 
 export async function GET(request: NextRequest) {
