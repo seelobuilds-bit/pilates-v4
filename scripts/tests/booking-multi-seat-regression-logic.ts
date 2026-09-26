@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { formatPublicAvailability } from "../../src/lib/public-booking-availability"
 
 const repoRoot = process.cwd()
 
@@ -305,6 +306,28 @@ assert.match(
   bookingSelectionSteps,
   /formatPublicAvailability\(\{[\s\S]*spotsLeft: slot\.spotsLeft[\s\S]*capacity: slot\.capacity[\s\S]*display: availabilityDisplay/,
   "booking flow slot cards should use the configured availability formatter with exact seat counts",
+)
+// RRF-050: the formatter must give each studio the rule it agreed (checked live 25 Sep 2026).
+// Reformed shows exact places; Riverflow shows "Available" until 2 or fewer places are left.
+assert.equal(
+  formatPublicAvailability({ spotsLeft: 6, capacity: 10, display: "exact", lowAvailabilityThreshold: 2 }),
+  "6/10 spots left",
+  "Reformed (exact) should show the exact seats left against capacity",
+)
+assert.equal(
+  formatPublicAvailability({ spotsLeft: 2, capacity: 10, display: "exact", lowAvailabilityThreshold: 2 }),
+  "2/10 spots left",
+  "Reformed (exact) should keep exact counts when nearly full",
+)
+assert.equal(
+  formatPublicAvailability({ spotsLeft: 3, capacity: 10, display: "low_only", lowAvailabilityThreshold: 2 }),
+  "Available",
+  "Riverflow (low only, 2) should not show counts above its threshold",
+)
+assert.equal(
+  formatPublicAvailability({ spotsLeft: 2, capacity: 10, display: "low_only", lowAvailabilityThreshold: 2 }),
+  "2 spots remaining",
+  "Riverflow (low only, 2) should show the count at its threshold",
 )
 assert.match(
   teacherSchedulePage,

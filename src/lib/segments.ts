@@ -1,6 +1,18 @@
-import { BookingStatus, type Segment } from "@prisma/client"
+import { BookingStatus, Prisma, type Segment } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getClientCreditSummaries } from "@/lib/location-scoped-credits"
+import {
+  ACTIVE_MEMBERSHIP_PLAN_STATUSES,
+  SEGMENT_PURCHASE_FIELDS,
+  classifyCustomerPurchase,
+  encodeProductRuleValue,
+  parseProductRuleValue,
+  widenSegmentProduct,
+  describePurchaseCondition,
+  matchesPurchaseCondition,
+  type SegmentPurchase,
+  type SegmentPurchaseHistory,
+} from "@/lib/segment-purchases"
 
 const ACTIVE_SEGMENT_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 
@@ -31,6 +43,8 @@ type SegmentSnapshot = {
   phone: string | null
   credits: number
   isActive: boolean
+  marketingEmailOptIn: boolean
+  marketingSmsOptIn: boolean
   createdAt: Date
   birthday: Date | null
   totalBookings: number
@@ -52,6 +66,8 @@ export type SegmentClientSummary = {
   phone: string | null
   credits: number
   isActive: boolean
+  marketingEmailOptIn: boolean
+  marketingSmsOptIn: boolean
   createdAt: string
   totalBookings: number
   lastBookingAt: string | null
@@ -63,6 +79,8 @@ export type SegmentSummary = {
   description: string | null
   type: "dynamic"
   clientCount: number
+  /** True when this group couldn't be counted just now (its clientCount is then 0). */
+  countFailed?: boolean
   lastCalculated: string | null
   conditions: string[]
 }
@@ -279,6 +297,8 @@ function loadSegmentClientRecords(studioId: string, clientIds?: string[]) {
       phone: true,
       credits: true,
       isActive: true,
+      marketingEmailOptIn: true,
+      marketingSmsOptIn: true,
       createdAt: true,
       birthday: true,
       bookings: {
@@ -360,6 +380,8 @@ function buildSegmentSnapshot(client: SegmentClientRecord, now: Date): SegmentSn
     phone: client.phone,
     credits: client.credits,
     isActive: client.isActive,
+    marketingEmailOptIn: client.marketingEmailOptIn,
+    marketingSmsOptIn: client.marketingSmsOptIn,
     createdAt: client.createdAt,
     birthday: client.birthday,
     totalBookings: client.bookings.length,
@@ -374,8 +396,32 @@ function buildSegmentSnapshot(client: SegmentClientRecord, now: Date): SegmentSn
   }
 }
 
-function matchesCondition(snapshot: SegmentSnapshot, condition: SegmentCondition, now: Date) {
+/**
+ * A `location` rule stores the location's id (picked from the list) or, for
+ * older groups, a typed name. Ids match exactly; typed names ignore case.
+ */
+export function matchesLocationValue(
+  snapshot: { preferredLocationId: string | null; preferredLocationName: string | null },
+  rawValue: unknown
+) {
+  const value = rawValue == null ? "" : String(rawValue).trim()
+  if (!value) return false
+  if (snapshot.preferredLocationId && snapshot.preferredLocationId === value) return true
+  return Boolean(snapshot.preferredLocationName && snapshot.preferredLocationName.trim().toLowerCase() === value.toLowerCase())
+}
+
+const NO_PURCHASES: SegmentPurchaseHistory = { purchases: [], hasActiveMembership: false }
+
+function matchesCondition(
+  snapshot: SegmentSnapshot,
+  condition: SegmentCondition,
+  now: Date,
+  purchases: SegmentPurchaseHistory = NO_PURCHASES
+) {
   const rawValue = condition.value
+  if (SEGMENT_PURCHASE_FIELDS.has(condition.field)) {
+    return matchesPurchaseCondition(purchases, condition, now)
+  }
   switch (condition.field) {
     case "bookingsLast30Days":
       return matchesNumericValue(snapshot.bookingsLast30Days, condition.operator, rawValue)
@@ -406,9 +452,8 @@ function matchesCondition(snapshot: SegmentSnapshot, condition: SegmentCondition
     case "class_type":
       return matchesClassTypeCondition(snapshot, condition.operator, rawValue)
     case "location": {
-      const normalizedValue = String(rawValue || "").trim().toLowerCase()
-      if (!normalizedValue) return false
-      const matches = snapshot.preferredLocationId === normalizedValue || snapshot.preferredLocationName?.toLowerCase() === normalizedValue
+      if (!String(rawValue ?? "").trim()) return false
+      const matches = matchesLocationValue(snapshot, rawValue)
       if (condition.operator === "eq") return matches
       if (condition.operator === "neq") return !matches
       return false
@@ -437,6 +482,8 @@ function matchesCondition(snapshot: SegmentSnapshot, condition: SegmentCondition
 }
 
 export function describeSegmentCondition(condition: SegmentCondition) {
+  const purchaseDescription = describePurchaseCondition(condition)
+  if (purchaseDescription) return purchaseDescription
   const storedValueLabel = typeof condition.valueLabel === "string" ? condition.valueLabel.trim() : ""
   const displayValue =
     storedValueLabel ||
@@ -451,7 +498,7 @@ export function describeSegmentCondition(condition: SegmentCondition) {
     credits: "Credits",
     birthday_month: "Birthday month",
     class_type: "Class type",
-    location: "Preferred location",
+    location: "Location they book most",
     email_opened: "Email engagement",
     status: "Status",
   }
@@ -480,15 +527,168 @@ export function describeSegmentCondition(condition: SegmentCondition) {
   return `${fieldLabel} ${operatorLabel}${valueLabel}`.trim()
 }
 
+type SegmentPaymentRow = {
+  id: string
+  clientId: string
+  at: Date
+  status: string
+  origin: string | null
+  bookingType: string | null
+  kind: string | null
+  purchaseKind: string | null
+  action: string | null
+  offerId: string | null
+  name: string | null
+  giftOfferId: string | null
+  giftOfferLabel: string | null
+}
+
+type SegmentSpecialOfferRow = {
+  id: string
+  clientId: string
+  offerId: string
+  paymentId: string | null
+  nameSnapshot: string
+  redeemedAt: Date | null
+  createdAt: Date
+}
+
+// Special offer links arrive with prisma/sql/add_special_offers_and_free_voucher_option.sql; until
+// then there is simply nothing to read. Only groups with a "Bought a product" rule read them.
+async function loadRedeemedSpecialOffers(studioId: string, clientIds?: string[]): Promise<SegmentSpecialOfferRow[]> {
+  // Loaded on demand: special-offers.ts itself imports this module.
+  const { isMissingSpecialOfferTable } = await import("./special-offers")
+  try {
+    return await db.specialOfferRedemption.findMany({
+      where: {
+        studioId,
+        status: "REDEEMED",
+        paymentId: { not: null },
+        ...(clientIds && clientIds.length > 0 ? { clientId: { in: clientIds } } : {}),
+      },
+      select: { id: true, clientId: true, offerId: true, paymentId: true, nameSnapshot: true, redeemedAt: true, createdAt: true },
+    })
+  } catch (error) {
+    if (isMissingSpecialOfferTable(error)) return []
+    throw error
+  }
+}
+
+/**
+ * Purchase history per client, only loaded when a group uses a purchase rule.
+ * Reads just the few plan fields that say what was bought, not whole plans.
+ */
+async function loadSegmentPurchaseHistories(studioId: string, clientIds: string[] | undefined, options: { specialOffers: boolean }) {
+  const clientFilter =
+    clientIds && clientIds.length > 0 ? Prisma.sql`AND p."clientId" IN (${Prisma.join(clientIds)})` : Prisma.empty
+  const [payments, memberships, specialOffers] = await Promise.all([
+    db.$queryRaw<SegmentPaymentRow[]>`
+      SELECT p."id",
+             p."clientId",
+             COALESCE(p."settledAt", p."createdAt") AS "at",
+             p."status"::text AS "status",
+             p."origin"::text AS "origin",
+             p."bookingSettlementPlan"->>'bookingType' AS "bookingType",
+             p."bookingSettlementPlan"->>'kind' AS "kind",
+             p."bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
+             p."bookingSettlementPlan"->>'action' AS "action",
+             p."bookingSettlementPlan"->>'offerId' AS "offerId",
+             COALESCE(p."bookingSettlementPlan"->'benefit'->>'title', p."bookingSettlementPlan"->>'offerLabel') AS "name",
+             g."offerId" AS "giftOfferId",
+             g."offerLabel" AS "giftOfferLabel"
+      FROM "Payment" p
+      LEFT JOIN "GiftPurchase" g ON g."paymentId" = p."id"
+      WHERE p."studioId" = ${studioId}
+        AND p."status"::text IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
+        AND (p."bookingSettlementPlan" IS NOT NULL OR p."origin"::text = 'GIFT')
+        ${clientFilter}
+    `,
+    db.clientBookingPlan.findMany({
+      where: {
+        studioId,
+        kind: "MEMBERSHIP",
+        status: { in: [...ACTIVE_MEMBERSHIP_PLAN_STATUSES] },
+        ...(clientIds && clientIds.length > 0 ? { clientId: { in: clientIds } } : {}),
+      },
+      select: { clientId: true },
+      distinct: ["clientId"],
+    }),
+    options.specialOffers ? loadRedeemedSpecialOffers(studioId, clientIds) : Promise.resolve([] as SegmentSpecialOfferRow[]),
+  ])
+
+  const redemptionByPayment = new Map(specialOffers.filter((row) => row.paymentId).map((row) => [row.paymentId as string, row]))
+  const purchasesByClient = new Map<string, SegmentPurchase[]>()
+  const add = (clientId: string, purchase: SegmentPurchase) => {
+    const list = purchasesByClient.get(clientId) || []
+    list.push(purchase)
+    purchasesByClient.set(clientId, list)
+  }
+  for (const row of payments) {
+    const category = classifyCustomerPurchase(row)
+    if (!category) continue
+    const redemption = redemptionByPayment.get(row.id)
+    add(row.clientId, {
+      at: new Date(row.at),
+      category,
+      id: row.id,
+      offerId: category === "gift" ? row.giftOfferId || row.offerId : row.offerId,
+      name: category === "gift" ? row.giftOfferLabel || row.name : redemption?.nameSnapshot || row.name,
+      specialOfferId: redemption?.offerId || null,
+    })
+  }
+  const withMembership = new Set(memberships.map((row) => row.clientId))
+  return (clientId: string): SegmentPurchaseHistory => ({
+    purchases: purchasesByClient.get(clientId) || [],
+    hasActiveMembership: withMembership.has(clientId),
+  })
+}
+
+/**
+ * "Bought a product" rules hold the ids and names the product had when the group
+ * was saved. Match them against today's offers too, so a product copied under a
+ * new id or renamed later still finds its buyers. If today's offers can't be read
+ * the check fails rather than quietly using the saved rule: a narrower rule would
+ * move people in and out of groups and set off (or cancel) automatic emails.
+ * Callers already log and retry on their next pass.
+ */
+async function widenProductRules(studioId: string, rules: SegmentRules): Promise<SegmentRules> {
+  if (!rules.conditions.some((condition) => condition.field === "purchased_product")) return rules
+  // Loaded on demand: segment-products.ts imports special-offers.ts, which imports this module.
+  const { loadSegmentOfferProducts } = await import("./segment-products")
+  const products = await loadSegmentOfferProducts(studioId)
+  return {
+    ...rules,
+    conditions: rules.conditions.map((condition) => {
+      if (condition.field !== "purchased_product") return condition
+      const saved = parseProductRuleValue(condition.value)
+      if (!saved.product) return condition
+      return {
+        ...condition,
+        value: encodeProductRuleValue({
+          product: widenSegmentProduct(saved.product, products),
+          days: saved.days,
+          nothingSince: saved.nothingSince,
+        }),
+      }
+    }),
+  }
+}
+
 export async function evaluateSegmentRulesForStudio(studioId: string, rawRules: unknown, options?: { clientIds?: string[] }) {
   const rules = coerceSegmentRules(rawRules)
   const now = new Date()
-  const [clients, studio] = await Promise.all([
+  const usesPurchases = rules.conditions.some((condition) => SEGMENT_PURCHASE_FIELDS.has(condition.field))
+  const usesProducts = rules.conditions.some((condition) => condition.field === "purchased_product")
+  const [clients, studio, purchasesFor, matchRules] = await Promise.all([
     loadSegmentClientRecords(studioId, options?.clientIds),
     db.studio.findUnique({
       where: { id: studioId },
       select: { locationScopedCreditsEnabled: true },
     }),
+    usesPurchases
+      ? loadSegmentPurchaseHistories(studioId, options?.clientIds, { specialOffers: usesProducts })
+      : Promise.resolve(null),
+    usesProducts ? widenProductRules(studioId, rules) : Promise.resolve(rules),
   ])
   const creditSummaries = studio
     ? await getClientCreditSummaries(db, {
@@ -507,11 +707,12 @@ export async function evaluateSegmentRulesForStudio(studioId: string, rawRules: 
     )
   )
   const matches = snapshots.filter((snapshot) => {
-    if (rules.conditions.length === 0) {
+    if (matchRules.conditions.length === 0) {
       return true
     }
-    const results = rules.conditions.map((condition) => matchesCondition(snapshot, condition, now))
-    return rules.operator === "OR" ? results.some(Boolean) : results.every(Boolean)
+    const purchases = purchasesFor ? purchasesFor(snapshot.clientId) : NO_PURCHASES
+    const results = matchRules.conditions.map((condition) => matchesCondition(snapshot, condition, now, purchases))
+    return matchRules.operator === "OR" ? results.some(Boolean) : results.every(Boolean)
   })
 
   return {
@@ -524,6 +725,8 @@ export async function evaluateSegmentRulesForStudio(studioId: string, rawRules: 
       phone: snapshot.phone,
       credits: snapshot.credits,
       isActive: snapshot.isActive,
+      marketingEmailOptIn: snapshot.marketingEmailOptIn,
+      marketingSmsOptIn: snapshot.marketingSmsOptIn,
       createdAt: snapshot.createdAt.toISOString(),
       totalBookings: snapshot.totalBookings,
       lastBookingAt: snapshot.lastBookingAt ? snapshot.lastBookingAt.toISOString() : null,
@@ -541,20 +744,32 @@ export async function getSegmentSummaries(studioId: string): Promise<SegmentSumm
     orderBy: { createdAt: "desc" },
   })
 
-  const summaries = await Promise.all(
-    segments.map(async (segment) => {
-      const evaluated = await evaluateStoredSegment(segment)
+  // One group that can't be counted (for example while today's products can't be read)
+  // is marked on its own card; it never empties the whole list.
+  const results = await Promise.allSettled(segments.map((segment) => evaluateStoredSegment(segment)))
+  return segments.map((segment, index) => {
+    const result = results[index]
+    if (result.status === "rejected") {
+      console.error(`[segments] could not count segment ${segment.id}`, result.reason)
       return {
         id: segment.id,
         name: segment.name,
         description: segment.description,
         type: "dynamic" as const,
-        clientCount: evaluated.clients.length,
-        lastCalculated: new Date().toISOString(),
-        conditions: evaluated.rules.conditions.map(describeSegmentCondition),
+        clientCount: 0,
+        countFailed: true,
+        lastCalculated: null,
+        conditions: coerceSegmentRules(segment.rules).conditions.map(describeSegmentCondition),
       }
-    })
-  )
-
-  return summaries
+    }
+    return {
+      id: segment.id,
+      name: segment.name,
+      description: segment.description,
+      type: "dynamic" as const,
+      clientCount: result.value.clients.length,
+      lastCalculated: new Date().toISOString(),
+      conditions: result.value.rules.conditions.map(describeSegmentCondition),
+    }
+  })
 }

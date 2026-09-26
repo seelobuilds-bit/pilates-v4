@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
+import { useSpecialOfferLinks } from "@/components/studio/use-special-offer-links"
 import {
   CampaignExclusionPicker,
   type CampaignExclusionOption,
@@ -100,6 +101,7 @@ type StudioSettingsResponse = {
 }
 
 export default function NewCampaignPage() {
+  const offerLinks = useSpecialOfferLinks()
   const router = useRouter()
   const searchParams = useSearchParams()
   const preselectedSegment = searchParams.get("segment")
@@ -767,6 +769,7 @@ export default function NewCampaignPage() {
                   <MarketingMessageComposer
                     channel="EMAIL"
                     availableVariables={visibleCampaignComposerVariables}
+                    offerLinks={offerLinks}
                     availableUrlVariables={campaignComposerUrlVariables}
                     availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     subject={campaign.emailSubject}
@@ -845,6 +848,7 @@ export default function NewCampaignPage() {
                   <MarketingMessageComposer
                     channel="SMS"
                     availableVariables={visibleCampaignComposerVariables}
+                    offerLinks={offerLinks}
                     body={campaign.smsBody}
                     onBodyChange={(value) => {
                       setCampaign((current) => ({ ...current, smsBody: value }))

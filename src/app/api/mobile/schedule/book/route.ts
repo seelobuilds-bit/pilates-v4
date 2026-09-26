@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
+import { waiverBlockForBooking } from "@/lib/studio-waiver"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import type Stripe from "stripe"
 import { db } from "@/lib/db"
@@ -13,6 +15,7 @@ import {
 } from "@/lib/client-booking-plans"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { lockClassSession } from "@/lib/db-locks"
+import { PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
@@ -1227,14 +1230,17 @@ async function tryBookPaidClassWithSavedCard({
   const reservation = await db.$transaction(async (tx) => {
     await lockClassSession(tx, classSession.id)
 
-    const activeBookingCount = await tx.booking.count({
-      where: {
-        classSessionId: classSession.id,
-        status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
-      },
-    })
+    const [activeBookingCount, lockedSession] = await Promise.all([
+      tx.booking.count({
+        where: {
+          classSessionId: classSession.id,
+          status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] },
+        },
+      }),
+      tx.classSession.findUnique({ where: { id: classSession.id }, select: { capacity: true } }),
+    ])
 
-    if (activeBookingCount >= classSession.capacity) {
+    if (!lockedSession || activeBookingCount >= lockedSession.capacity) {
       return { kind: "FULL" as const }
     }
 
@@ -2043,6 +2049,22 @@ export async function POST(request: NextRequest) {
 
     const clientId = decoded.clientId || decoded.sub
 
+    // Terms and waiver: the app has no agreement screen yet, so a customer who still has to agree
+    // is sent to the booking page for this class (the app already opens web checkout links).
+    const waiverBlock = await waiverBlockForBooking({ studioId: studio.id, clientId })
+    if (waiverBlock) {
+      const checkoutUrl = new URL(`/${encodeURIComponent(studio.subdomain)}/book`, request.nextUrl.origin)
+      checkoutUrl.searchParams.set("source", "mobile")
+      checkoutUrl.searchParams.set("classSessionId", classSessionId)
+      return NextResponse.json({
+        success: false,
+        requiresWebCheckout: true,
+        checkoutUrl: checkoutUrl.toString(),
+        error: waiverBlock.error,
+        code: waiverBlock.code,
+      })
+    }
+
     const client = await db.client.findFirst({
       where: {
         id: clientId,
@@ -2093,7 +2115,7 @@ export async function POST(request: NextRequest) {
             bookings: {
               where: {
                 status: {
-                  in: ["PENDING", "CONFIRMED", "COMPLETED"],
+                  in: [...PLACE_HOLDING_BOOKING_STATUSES],
                 },
               },
             },
@@ -2104,6 +2126,20 @@ export async function POST(request: NextRequest) {
 
     if (!classSession) {
       return NextResponse.json({ error: "Class session not found" }, { status: 404 })
+    }
+
+    // Events are booked on the web event checkout (their own price only; credits only when the
+    // event allows them), which the app already opens for web payments.
+    if (classEventSettingsFromConfig(classSession.classType.bookingFlowConfig).isEvent) {
+      const checkoutUrl = new URL(`/${encodeURIComponent(studio.subdomain)}/book`, request.nextUrl.origin)
+      checkoutUrl.searchParams.set("source", "mobile")
+      checkoutUrl.searchParams.set("classSessionId", classSessionId)
+      return NextResponse.json({
+        success: false,
+        requiresWebCheckout: true,
+        checkoutUrl: checkoutUrl.toString(),
+        message: "Events are booked at their own price on the booking page.",
+      })
     }
 
     if (classSession.startTime < new Date()) {
@@ -2481,14 +2517,17 @@ export async function POST(request: NextRequest) {
     const bookingDecision = await db.$transaction(async (tx) => {
       await lockClassSession(tx, classSession.id)
 
-      const activeBookingCount = await tx.booking.count({
-        where: {
-          classSessionId: classSession.id,
-          status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
-        },
-      })
+      const [activeBookingCount, lockedSession] = await Promise.all([
+        tx.booking.count({
+          where: {
+            classSessionId: classSession.id,
+            status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] },
+          },
+        }),
+        tx.classSession.findUnique({ where: { id: classSession.id }, select: { capacity: true } }),
+      ])
 
-      if (activeBookingCount >= classSession.capacity) {
+      if (!lockedSession || activeBookingCount >= lockedSession.capacity) {
         return { kind: "FULL" as const }
       }
 

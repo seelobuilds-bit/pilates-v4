@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { StudioFeaturesPanel } from "@/components/hq/studio-features-panel"
+import { StudioTextsPanel } from "@/components/hq/studio-texts-panel"
 import {
   Dialog,
   DialogContent,
@@ -524,20 +525,9 @@ export default function StudioDetailPage({
         setEmailConfig(emailData.config)
       }
 
-      const res = await fetch(`/api/hq/studios/${studioId}/communications`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ smsConfig }),
-      })
-      
-      if (res.ok) {
-        // Refetch to get updated masked values
-        await fetchCommunicationSettings()
-        setEmailMessage({ type: "success", text: "Communication settings saved successfully!" })
-      } else {
-        const data = await res.json()
-        throw new Error(data.error || "Failed to save settings")
-      }
+      // Text messages save from their own box (StudioTextsPanel).
+      await fetchCommunicationSettings()
+      setEmailMessage({ type: "success", text: "Communication settings saved successfully!" })
     } catch (error) {
       console.error("Error saving settings:", error)
       const message = error instanceof Error ? error.message : "Failed to save settings"
@@ -1453,159 +1443,8 @@ export default function StudioDetailPage({
             </CardContent>
           </Card>
 
-          {/* SMS Configuration */}
-          <Card className="border-0 shadow-sm">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
-                    <Phone className="h-5 w-5 text-emerald-600" />
-                  </div>
-                  <div>
-                    <CardTitle>SMS Configuration</CardTitle>
-                    <CardDescription>Setup SMS sending for reminders and communications</CardDescription>
-                  </div>
-                </div>
-                {smsConfig.isVerified ? (
-                  <Badge className="bg-emerald-100 text-emerald-700">
-                    <CheckCircle className="h-3 w-3 mr-1" />
-                    Verified
-                  </Badge>
-                ) : smsConfig.fromNumber ? (
-                  <Badge className="bg-amber-100 text-amber-700">
-                    <AlertCircle className="h-3 w-3 mr-1" />
-                    Pending Verification
-                  </Badge>
-                ) : null}
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>SMS Provider</Label>
-                  <Select
-                    value={smsConfig.provider}
-                    onValueChange={(value) => setSmsConfig({ ...smsConfig, provider: value })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="twilio">Twilio (Recommended)</SelectItem>
-                      <SelectItem value="messagebird">MessageBird</SelectItem>
-                      <SelectItem value="vonage">Vonage (Nexmo)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>From Phone Number</Label>
-                  <Input
-                    placeholder="+1234567890"
-                    value={smsConfig.fromNumber}
-                    onChange={(e) => setSmsConfig({ ...smsConfig, fromNumber: e.target.value })}
-                  />
-                  <p className="text-xs text-gray-500">Must be a verified number from your provider</p>
-                </div>
-              </div>
-
-              {/* Provider-specific setup instructions */}
-              {smsConfig.provider === "twilio" && (
-                <div className="p-4 bg-red-50 rounded-lg border border-red-100">
-                  <p className="text-sm font-medium text-red-800 mb-2">📱 Twilio Setup</p>
-                  <ol className="text-sm text-red-700 space-y-1 list-decimal list-inside">
-                    <li>Go to <span className="font-mono">twilio.com</span> and create an account</li>
-                    <li>Buy a phone number (or use trial number)</li>
-                    <li>Find Account SID and Auth Token on the Console Dashboard</li>
-                    <li>Enter credentials below</li>
-                  </ol>
-                  <p className="text-xs text-red-600 mt-2">Trial: Free with +$15 credit • Paid: ~$0.0075/SMS</p>
-                </div>
-              )}
-
-              {smsConfig.provider === "messagebird" && (
-                <div className="p-4 bg-sky-50 rounded-lg border border-sky-100">
-                  <p className="text-sm font-medium text-sky-800 mb-2">📱 MessageBird Setup</p>
-                  <ol className="text-sm text-sky-700 space-y-1 list-decimal list-inside">
-                    <li>Go to <span className="font-mono">messagebird.com</span> and create an account</li>
-                    <li>Buy a virtual number</li>
-                    <li>Get API key from Dashboard → Developers → API access</li>
-                    <li>Enter credentials below</li>
-                  </ol>
-                </div>
-              )}
-
-              {smsConfig.provider === "vonage" && (
-                <div className="p-4 bg-purple-50 rounded-lg border border-purple-100">
-                  <p className="text-sm font-medium text-purple-800 mb-2">📱 Vonage Setup</p>
-                  <ol className="text-sm text-purple-700 space-y-1 list-decimal list-inside">
-                    <li>Go to <span className="font-mono">vonage.com</span> and create an account</li>
-                    <li>Buy a virtual number</li>
-                    <li>Get API Key and Secret from Dashboard</li>
-                    <li>Enter credentials below</li>
-                  </ol>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>{smsConfig.provider === "twilio" ? "Account SID" : "API Key"}</Label>
-                  <Input
-                    type="password"
-                    placeholder={smsConfig.provider === "twilio" ? "ACxxxxxxxxxxxxxxxx" : "Enter API key"}
-                    value={smsConfig.accountSid}
-                    onChange={(e) => setSmsConfig({ ...smsConfig, accountSid: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>{smsConfig.provider === "twilio" ? "Auth Token" : "API Secret"}</Label>
-                  <Input
-                    type="password"
-                    placeholder="Enter auth token"
-                    value={smsConfig.authToken}
-                    onChange={(e) => setSmsConfig({ ...smsConfig, authToken: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="p-4 bg-gray-50 rounded-lg space-y-4">
-                <p className="text-sm font-medium text-gray-700">Usage Limits</p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label>Monthly SMS Limit</Label>
-                    <Input
-                      type="number"
-                      value={smsConfig.monthlyLimit}
-                      onChange={(e) => setSmsConfig({ ...smsConfig, monthlyLimit: parseInt(e.target.value) || 1000 })}
-                    />
-                    <p className="text-xs text-gray-500">Maximum SMS messages per month</p>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Current Month Usage</Label>
-                    <div className="p-3 bg-white rounded border">
-                      <p className="text-lg font-semibold text-gray-900">
-                        {smsConfig.currentMonthUsage} / {smsConfig.monthlyLimit}
-                      </p>
-                      <div className="mt-2 w-full bg-gray-200 rounded-full h-2">
-                        <div 
-                          className="bg-emerald-500 h-2 rounded-full transition-all"
-                          style={{ width: `${Math.min((smsConfig.currentMonthUsage / smsConfig.monthlyLimit) * 100, 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm">
-                  Send Test SMS
-                </Button>
-                <Button variant="outline" size="sm">
-                  Verify Number
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+          {/* Text messages: the studio's own Twilio account */}
+          <StudioTextsPanel studioId={studioId} />
         </TabsContent>
 
         {/* Usage Tab */}

@@ -1,7 +1,7 @@
 import { Resend } from "resend"
 import { db } from "@/lib/db"
 import { SystemEmailType } from "@prisma/client"
-import { sendSMS } from "@/lib/communications"
+import { isWaitlistTextReady, sendWaitlistPlaceText } from "@/lib/texts/automatic"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { formatDateInTimeZone, formatTimeInTimeZone } from "@/lib/timezone"
 import {
@@ -890,7 +890,10 @@ export async function sendWaitlistNotificationEmail(params: {
   const normalizedClientEmail = clientEmail.trim()
   const normalizedClientPhone = clientPhone?.trim() || null
   const shouldSendEmail = waitlistEmailEnabled && normalizedClientEmail.length > 0
-  const shouldSendSms = waitlistSmsEnabled && Boolean(normalizedClientPhone)
+  // Texts now follow CURRENT's "Waitlist place texts" switch and the studio's own Twilio account;
+  // the old studio setting still counts so a studio with texts off behaves exactly as before.
+  const waitlistTextReady = normalizedClientPhone ? await isWaitlistTextReady(studioId).catch(() => false) : false
+  const shouldSendSms = (waitlistSmsEnabled || waitlistTextReady) && Boolean(normalizedClientPhone)
   const shouldSendChat = waitlistChatEnabled && Boolean(clientId)
   const branding: EmailBranding = studio ? toEmailBranding(studio) : { studioName }
   const theme = resolveEmailTheme(branding)
@@ -951,12 +954,17 @@ export async function sendWaitlistNotificationEmail(params: {
   }
 
   if (shouldSendSms && normalizedClientPhone) {
-    await sendSMS(studioId, {
-      to: normalizedClientPhone,
-      from: studio?.smsConfig?.fromNumber || undefined,
-      body: claimMessage,
+    await sendWaitlistPlaceText({
+      studioId,
+      studioName: effectiveStudioName,
       clientId,
-      toName: clientName,
+      phone: normalizedClientPhone,
+      firstName: clientName,
+      className,
+      locationName,
+      startTime,
+      timeZone,
+      claimUrl,
     }).catch((error) => {
       console.error("Failed to send waitlist SMS:", error)
     })

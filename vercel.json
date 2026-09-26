@@ -32,6 +32,10 @@
     {
       "path": "/api/cron/provider-webhooks",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/texts",
+      "schedule": "* * * * *"
     }
   ]
 }

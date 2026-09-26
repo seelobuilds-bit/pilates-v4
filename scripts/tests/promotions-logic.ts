@@ -166,7 +166,7 @@ for (const route of [
 }
 
 const promotionEditorPage = readFileSync(
-  "src/app/(dashboard)/studio/marketing/promotions/page.tsx",
+  "src/components/studio/offers/discount-codes-section.tsx",
   "utf8"
 )
 assert.match(promotionEditorPage, />Edit\s*</, "existing discount codes should expose an edit action")

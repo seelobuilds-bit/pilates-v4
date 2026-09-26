@@ -5,6 +5,7 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { lockClassSession } from "@/lib/db-locks"
+import { PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { normalizeCurrencyCode, toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import {
   getStripeRequestOptions,
@@ -580,7 +581,7 @@ export async function POST(request: NextRequest) {
       const activeBookingCount = await tx.booking.count({
         where: {
           classSessionId: classSession.id,
-          status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+          status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] },
         },
       })
 

@@ -16,6 +16,7 @@ import {
 } from "@/lib/stripe-payment-processor"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
+import { NOT_CANCELLED_BY_STUDIO, PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { restoreVariantStock, type StockReservation } from "@/lib/store/inventory-reservations"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
 import {
@@ -678,7 +679,7 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, context:
     const activeBookingsCount = await tx.booking.count({
       where: {
         classSessionId,
-        status: { in: ["CONFIRMED", "PENDING"] },
+        status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] },
       },
     })
     if (activeBookingsCount >= classSession.capacity) return reserveRollback("FULL")
@@ -1710,7 +1711,7 @@ async function recoverSucceededBookingPaymentIntent(
     const activeBookingsCount = await tx.booking.count({
       where: {
         classSessionId,
-        status: { in: ["CONFIRMED", "PENDING"] },
+        status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] },
       },
     })
     if (activeBookingsCount + seatQuantity > classSession.capacity) {
@@ -2255,6 +2256,7 @@ async function handleClassBookingSubscriptionInvoicePayment(
       teacherId,
       locationId,
       startTime: { gte: now },
+      ...NOT_CANCELLED_BY_STUDIO,
     },
     orderBy: { startTime: "asc" },
     take: 24,
@@ -2475,11 +2477,16 @@ async function handleClassBookingSubscriptionInvoicePayment(
     const activeBookingsCount = await tx.booking.count({
       where: {
         classSessionId: targetSession.id,
-        status: { in: ["CONFIRMED", "PENDING"] },
+        status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] },
       },
     })
+    // Read the size again under the class lock: it may have been lowered since the class was picked.
+    const lockedSession = await tx.classSession.findUnique({
+      where: { id: targetSession.id },
+      select: { capacity: true },
+    })
 
-    if (activeBookingsCount >= targetSession.capacity) {
+    if (!lockedSession || activeBookingsCount >= lockedSession.capacity) {
       return grantFallbackCredit("class_full")
     }
 

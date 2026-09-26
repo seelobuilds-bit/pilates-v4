@@ -6,6 +6,7 @@ import { buildClassTypeEntityResponse } from "@/lib/reporting/entity-response"
 import { loadClassTypeEntityReport } from "@/lib/reporting/entity-loaders"
 import { getSession } from "@/lib/session"
 import { sanitizeClassBookingFlowOverrideInput } from "@/lib/booking-flow-config"
+import { forgetHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
 
 const ACTIVE_BOOKING_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] as const
 
@@ -191,6 +192,8 @@ export async function PATCH(
     if (classType.count === 0) {
       return NextResponse.json({ error: "Class type not found" }, { status: 404 })
     }
+    // The event ticks may have changed which classes the timetable leaves out.
+    forgetHiddenEventClassTypeIds(session.user.studioId)
 
     return NextResponse.json({ success: true })
   } catch (error) {

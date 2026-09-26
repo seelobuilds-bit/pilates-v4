@@ -40,6 +40,7 @@ import { isProviderPaymentMethodRecoveryPurpose } from "./provider-payment-metho
 import { paymentProviderAccountHasUsableCredential } from "./payment-routing"
 import { normalizePaymentCurrency, assertMinorAmount } from "./provider-types"
 import { boundedRecurringBillingProviderCallBudget } from "./recurring-billing-provider-call-budget"
+import { replacingLinkHoldsRenewalWhere } from "./membership-arrangement-renewal-guard"
 import { isBackupStripeRequestedForStudio } from "../stripe-payment-processor"
 import {
   clearProviderSettlementRetryRequired,
@@ -4464,6 +4465,10 @@ export async function processDueProviderNeutralMembershipRebilling(
             kind: "MEMBERSHIP",
             autoRenew: true,
             status: { in: ["pending_payment", "billing"] },
+            // While a payment link that replaces this membership is being
+            // paid (or was paid and awaits a check), its own retry waits, so
+            // the member can't pay twice.
+            sourceMembershipArrangements: { none: replacingLinkHoldsRenewalWhere },
           },
           studio: studioScope,
         },
@@ -4496,6 +4501,7 @@ export async function processDueProviderNeutralMembershipRebilling(
               autoRenew: true,
               status: "active",
               nextChargeAt: { gte: initialDueCutoff, lte: now },
+              sourceMembershipArrangements: { none: replacingLinkHoldsRenewalWhere },
             },
           },
         },

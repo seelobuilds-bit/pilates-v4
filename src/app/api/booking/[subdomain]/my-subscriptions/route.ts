@@ -11,6 +11,9 @@ import {
   STRIPE_PROCESSOR_PRIMARY,
 } from "@/lib/stripe-payment-processor"
 import { resolveMembershipCreditProjection } from "./membership-credit-projection"
+import { resolveMembershipPauseStatus, resolveRestartPeriodEnd } from "@/lib/membership-pause-state"
+import { countBookingsBeyondRestartPeriod, studioCanTakeRenewalPayments } from "@/lib/membership-pause-actions"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { creditGrantPaymentEligibilityWhere } from "@/lib/location-scoped-credits"
 import { privateJson } from "@/lib/private-api-response"
 import { resolveSingleProviderBillingAuthority } from "@/lib/payments/provider-billing-authority"
@@ -466,9 +469,46 @@ export async function GET(
               })
             : 0
 
+        // Pause state for the member's plan card; "Restart now" needs a saved card
+        // set up for renewals and the studio's renewals running.
+        const membershipPauseStatus = resolveMembershipPauseStatus(plan, now)
+        const restartPeriodEnd =
+          membershipPauseStatus.state === "in_progress"
+            ? resolveRestartPeriodEnd({
+                restartAt: now,
+                billingInterval: plan.billingInterval,
+                billingIntervalCount: plan.billingIntervalCount,
+              })
+            : null
+        const restartPreview =
+          membershipPauseStatus.state === "in_progress"
+            ? {
+                available:
+                  studioCanTakeRenewalPayments(studio) &&
+                  (await db.providerBillingAgreement.count({
+                    where: { clientBookingPlanId: plan.id, status: "ACTIVE", billingMode: "CURRENT_SCHEDULED" },
+                  })) === 1,
+                amount: plan.pricePerCycle,
+                currency: plan.currency,
+                credits: plan.creditsPerInterval,
+                periodStart: now.toISOString(),
+                periodEnd: restartPeriodEnd?.toISOString() || null,
+                laterBookings: restartPeriodEnd
+                  ? await countBookingsBeyondRestartPeriod({
+                      studioId: studio.id,
+                      clientId: client.id,
+                      planId: plan.id,
+                      restartPeriodEnd,
+                    })
+                  : 0,
+              }
+            : null
+
         return {
           ...plan,
           membershipPause: readMembershipPauseState(plan.metadata),
+          membershipPauseStatus,
+          restartPreview,
           remainingCredits:
             plan.kind === "PACK"
               ? packRemainingCredits?._sum.remainingCredits ?? 0
@@ -588,10 +628,15 @@ export async function GET(
       })
     )
 
+    const memberCanEndPauseEarly = bookingPlansWithReservations.some((plan) => plan.kind === "MEMBERSHIP")
+      ? await isStudioFeatureOn(studio.id, "memberships.memberEndsPauseEarly")
+      : false
+
     return privateJson({
       subscriptions: subscriptionsWithRecovery,
       bundleSubscriptions: bundleSubscriptionsWithRecovery,
       bookingPlans: bookingPlansWithReservations,
+      memberCanEndPauseEarly,
     })
   } catch (error) {
     console.error("Failed to fetch subscriptions:", error)

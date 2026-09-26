@@ -90,7 +90,17 @@ export function appendMarketingOptOut(params: {
   htmlBody?: string | null
   optOutUrl: string | null
   channel: "EMAIL" | "SMS"
+  /** The studio's own last line for marketing texts (src/lib/texts), e.g. "Reply STOP to opt out". */
+  smsFooter?: string | null
 }) {
+  if (params.channel === "SMS" && typeof params.smsFooter === "string") {
+    const body = params.body.trim()
+    return {
+      body: params.smsFooter && !body.endsWith(params.smsFooter) ? `${body}\n${params.smsFooter}` : body,
+      htmlBody: params.htmlBody || null,
+    }
+  }
+
   if (!params.optOutUrl) {
     return {
       body: params.body,

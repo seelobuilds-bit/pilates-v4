@@ -7,9 +7,8 @@ export const textsFeatures = [
     type: "boolean",
     default: false,
     label: "Text messages",
-    description: "Send text messages from this studio's own Twilio account. Nothing is sent until the account is connected on the Communications tab.",
+    description: "Send text messages from this studio's own Twilio account. Nothing is sent until the account is connected and has passed a test text on the Communications tab.",
     refs: ["TASK-FE19068A"],
-    planned: true,
   },
   {
     key: "texts.bookingConfirmations",
@@ -19,7 +18,6 @@ export const textsFeatures = [
     label: "Booking confirmation texts",
     description: "Text the customer when a booking is confirmed.",
     refs: ["TASK-FE19068A"],
-    planned: true,
   },
   {
     key: "texts.classReminders",
@@ -29,7 +27,18 @@ export const textsFeatures = [
     label: "Class reminder texts",
     description: "Text the customer before a class they are booked into.",
     refs: ["TASK-FE19068A"],
-    planned: true,
+  },
+  {
+    key: "texts.reminderHoursBefore",
+    area: "texts",
+    type: "number",
+    default: 24,
+    min: 1,
+    max: 72,
+    unit: "hours",
+    label: "Reminder: hours before class",
+    description: "How long before the class the reminder text goes. The studio can also change this on its SMS templates page.",
+    refs: ["TASK-FE19068A"],
   },
   {
     key: "texts.waitlistSpots",
@@ -39,7 +48,6 @@ export const textsFeatures = [
     label: "Waitlist place texts",
     description: "Text customers on a waitlist when a place opens up.",
     refs: ["TASK-FE19068A"],
-    planned: true,
   },
   {
     key: "texts.classCancelled",
@@ -49,7 +57,6 @@ export const textsFeatures = [
     label: "Cancelled class texts",
     description: "Text booked customers when the studio cancels a class.",
     refs: ["TASK-FE19068A"],
-    planned: true,
   },
   {
     key: "texts.marketing",
@@ -59,6 +66,16 @@ export const textsFeatures = [
     label: "Marketing texts",
     description: "Text campaigns and automations to customers who agreed to marketing texts. Every marketing text says how to stop them.",
     refs: ["TASK-FE19068A"],
-    planned: true,
+  },
+  {
+    key: "texts.optOutWording",
+    area: "texts",
+    type: "text",
+    default: "Reply STOP to opt out",
+    maxLength: 40,
+    placeholder: "Reply STOP to opt out",
+    label: "Opt-out line on marketing texts",
+    description: "The last line of every marketing text. Texts sent from a sender name get a short opt-out link instead, because nobody can reply to a name.",
+    refs: ["TASK-FE19068A"],
   },
 ] as const satisfies readonly StudioFeatureDefinition[]
