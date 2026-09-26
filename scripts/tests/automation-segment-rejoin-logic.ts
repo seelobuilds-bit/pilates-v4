@@ -71,6 +71,11 @@ assert.match(rebaseline, /for \(const automation of automations\) \{\s*try \{/, 
 assert.doesNotMatch(jobs, /export async function resetSegmentJoinedBaseline/, "no separate delete-then-reset step")
 const syncedAtGuard = jobs.slice(jobs.indexOf("async function syncSegmentJoinedForClient"), jobs.indexOf("export async function syncSegmentJoinedAutomations"))
 assert.match(syncedAtGuard, /if \(!automation\.segmentSyncedAt\) continue/, "per-client joins wait while an automation is starting afresh")
+assert.match(
+  syncedAtGuard,
+  /for \(const automation of automations\) \{[\s\S]*try \{[\s\S]*evaluateSegmentJoinedMembers\(automation, \[clientId\]\)[\s\S]*\} catch \(error\) \{\s*console\.error\([\s\S]*\}\s*\}\s*return total/,
+  "one failing automation is logged and the customer's other 'joins a group' automations still run"
+)
 assert.match(jobs, /sweepSegmentJoinedAutomation\(automation, \{ baseline: !automation\.segmentSyncedAt \}\)/, "the worker re-baselines an automation that is starting afresh")
 
 const patchRoute = readSource("src/app/api/studio/automations/[automationId]/route.ts")

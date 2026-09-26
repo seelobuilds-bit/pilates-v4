@@ -79,6 +79,8 @@ export type SegmentSummary = {
   description: string | null
   type: "dynamic"
   clientCount: number
+  /** True when this group couldn't be counted just now (its clientCount is then 0). */
+  countFailed?: boolean
   lastCalculated: string | null
   conditions: string[]
 }
@@ -742,20 +744,32 @@ export async function getSegmentSummaries(studioId: string): Promise<SegmentSumm
     orderBy: { createdAt: "desc" },
   })
 
-  const summaries = await Promise.all(
-    segments.map(async (segment) => {
-      const evaluated = await evaluateStoredSegment(segment)
+  // One group that can't be counted (for example while today's products can't be read)
+  // is marked on its own card; it never empties the whole list.
+  const results = await Promise.allSettled(segments.map((segment) => evaluateStoredSegment(segment)))
+  return segments.map((segment, index) => {
+    const result = results[index]
+    if (result.status === "rejected") {
+      console.error(`[segments] could not count segment ${segment.id}`, result.reason)
       return {
         id: segment.id,
         name: segment.name,
         description: segment.description,
         type: "dynamic" as const,
-        clientCount: evaluated.clients.length,
-        lastCalculated: new Date().toISOString(),
-        conditions: evaluated.rules.conditions.map(describeSegmentCondition),
+        clientCount: 0,
+        countFailed: true,
+        lastCalculated: null,
+        conditions: coerceSegmentRules(segment.rules).conditions.map(describeSegmentCondition),
       }
-    })
-  )
-
-  return summaries
+    }
+    return {
+      id: segment.id,
+      name: segment.name,
+      description: segment.description,
+      type: "dynamic" as const,
+      clientCount: result.value.clients.length,
+      lastCalculated: new Date().toISOString(),
+      conditions: result.value.rules.conditions.map(describeSegmentCondition),
+    }
+  })
 }

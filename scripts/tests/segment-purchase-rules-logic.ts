@@ -45,6 +45,7 @@ let fixtureSpecialOffers: Array<{ id: string; name: string; endedAt: Date | null
 let fixtureHistory: unknown[] = []
 let historyQueries = 0
 let catalogueFails = false
+let fixtureSegments: Array<{ id: string; name: string; description: string | null; rules: string; studioId: string }> = []
 const dbStub = {
   client: { findMany: async () => fixtureClients },
   studio: {
@@ -55,6 +56,7 @@ const dbStub = {
     },
   },
   specialOffer: { findMany: async () => fixtureSpecialOffers },
+  segment: { findMany: async () => fixtureSegments },
   giftPurchase: { findMany: async () => [] },
   clientBookingPlan: { findMany: async () => fixtureMembers },
   specialOfferRedemption: {
@@ -80,7 +82,7 @@ const dbModulePath = require.resolve(join(root, "src", "lib", "db"))
 require.cache[dbModulePath] = { id: dbModulePath, filename: dbModulePath, loaded: true, exports: { db: dbStub } } as unknown as NodeJS.Module
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { evaluateSegmentRulesForStudio, describeSegmentCondition, matchesLocationValue } =
+const { evaluateSegmentRulesForStudio, describeSegmentCondition, matchesLocationValue, getSegmentSummaries } =
   require("../../src/lib/segments") as typeof import("../../src/lib/segments")
 const purchases = require("../../src/lib/segment-purchases") as typeof import("../../src/lib/segment-purchases")
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -396,7 +398,23 @@ async function main() {
   productsModule.clearSegmentOfferProductsCache()
   catalogueFails = true
   await assert.rejects(() => evaluateSegmentRulesForStudio("studio_1", productRule(savedCaseA, "never")), /catalogue unavailable/)
+  // The groups list: one group that can't be counted is marked on its own; the rest still count.
+  productsModule.clearSegmentOfferProductsCache()
+  fixtureSegments = [
+    { id: "seg_product", name: "Welcome back buyers", description: null, studioId: "studio_1", rules: JSON.stringify(productRule(savedCaseA)) },
+    { id: "seg_plain", name: "Everyone", description: null, studioId: "studio_1", rules: JSON.stringify({ operator: "AND", conditions: [] }) },
+  ]
+  const summaries = await getSegmentSummaries("studio_1")
+  assert.equal(summaries.length, 2, "a failing group never empties the list")
+  const failed = summaries.find((summary) => summary.id === "seg_product")
+  assert.equal(failed?.countFailed, true, "the group that couldn't be counted is marked")
+  assert.equal(failed?.clientCount, 0)
+  assert.deepEqual(failed?.conditions, ["Bought 10 Class Pack"], "its rules still read in plain words")
+  const counted = summaries.find((summary) => summary.id === "seg_plain")
+  assert.equal(counted?.countFailed, undefined)
+  assert.equal(counted?.clientCount, fixtureClients.length, "other groups are still counted")
   catalogueFails = false
+  fixtureSegments = []
   fixtureCatalogueStudio = null
   productsModule.clearSegmentOfferProductsCache()
 
@@ -514,6 +532,8 @@ async function main() {
   assert.doesNotMatch(catalogue, /specialOfferNames/, "no name filter that could hide a real retired product")
   assert.match(readSource("src/components/studio/segment-form.tsx"), /findMatchingProductOption\(rule\.product, products\)/, "the editor finds a saved rule's option by shared id or name")
   assert.match(readSource("src/lib/segments.ts"), /widenProductRules\(studioId, rules\)/, "saved product rules are widened with today's products")
+  assert.match(readSource("src/lib/segments.ts"), /Promise\.allSettled\(segments\.map/, "the groups list counts each group on its own")
+  assert.match(readSource("src/app/(dashboard)/studio/marketing/page.tsx"), /Couldn&apos;t count this group/, "the Groups tab says which group couldn't be counted")
   assert.match(catalogue, /ORDER BY "bookingType", "kind", "offerId", "name"/, "the history list is read in a fixed order")
   assert.match(catalogue, /import \{ isMissingSpecialOfferTable \} from "@\/lib\/special-offers"/, "one shared missing-table check")
   assert.match(readSource("src/lib/segments.ts"), /await import\("\.\/special-offers"\)/, "segments reuse the same check")
