@@ -35,41 +35,47 @@ export function unansweredSignupWaiverFields(template: { schema: { fields: Clien
   return template.schema.fields.filter((field) => !AUTO_ANSWERED_FIELD_TYPES.has(field.type))
 }
 
-type SignupWaiverPayloadInput = {
-  title: string
-  content: string
-  // Editing keeps everything else about the existing waiver unless its questions are replaced.
-  existing?: Pick<
-    ClientFormTemplateRecord,
-    "description" | "contactName" | "contactEmail" | "contactPhone" | "profileVisible" | "schema"
-  > | null
-  replaceFields?: boolean
-}
+const signupWaiverSchema = () => ({
+  version: 1,
+  fields: SIGNUP_WAIVER_FIELDS.map((field) => ({ ...field, options: [...(field.options || [])] })),
+})
 
-/** The form-template payload for a sign-up waiver: a published, required waiver with auto-filled questions. */
-export function buildSignupWaiverPayload({ title, content, existing, replaceFields = true }: SignupWaiverPayloadInput) {
-  const keepExistingFields = Boolean(existing && !replaceFields && existing.schema.fields.length > 0)
+export type SignupWaiverMode = "off" | "signup" | "firstBooking"
+
+/** New sign-up waiver: a published, required waiver whose questions the tick box fills in. */
+export function buildSignupWaiverPayload({ title, content }: { title: string; content: string }) {
   return {
     title: title.trim(),
-    description: existing?.description?.trim() || "",
+    description: "",
     content: content.trim(),
-    contactName: existing?.contactName?.trim() || "",
-    contactEmail: existing?.contactEmail?.trim() || "",
-    contactPhone: existing?.contactPhone?.trim() || "",
+    contactName: "",
+    contactEmail: "",
+    contactPhone: "",
     type: "WAIVER" as const,
     status: "PUBLISHED" as const,
     isRequired: true,
-    profileVisible: existing?.profileVisible ?? true,
-    schema: {
-      version: 1,
-      fields: (keepExistingFields ? existing!.schema.fields : SIGNUP_WAIVER_FIELDS).map((field) => ({
-        id: field.id,
-        label: field.label,
-        type: field.type,
-        required: Boolean(field.required),
-        helpText: field.helpText || "",
-        options: field.options || [],
-      })),
-    },
+    profileVisible: true,
+    schema: signupWaiverSchema(),
+  }
+}
+
+/**
+ * Editing the sign-up waiver sends only what the simple form changes (the edit route keeps every
+ * field it isn't sent), so it can't overwrite settings changed elsewhere. Its questions are
+ * replaced only when the owner chose the automatic signature and date.
+ */
+export function buildSignupWaiverEditPayload({
+  title,
+  content,
+  replaceFields,
+}: {
+  title: string
+  content: string
+  replaceFields: boolean
+}) {
+  return {
+    title: title.trim(),
+    content: content.trim(),
+    ...(replaceFields ? { schema: signupWaiverSchema() } : {}),
   }
 }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   SIGNUP_WAIVER_FIELDS,
+  buildSignupWaiverEditPayload,
   buildSignupWaiverPayload,
   pickSignupWaiverTemplate,
   unansweredSignupWaiverFields,
@@ -69,22 +70,16 @@ assert.equal(created.isRequired, true)
 assert.equal(created.profileVisible, true)
 assert.deepEqual(created.schema.fields.map((field) => field.type), ["signature", "signed_date"])
 
-const existing = {
-  description: "Kept",
-  contactName: "Front desk",
-  contactEmail: "desk@example.com",
-  contactPhone: "",
-  profileVisible: false,
-  schema: { version: 1, fields: [{ id: "name", label: "Full legal name", type: "text" as const, required: true }] },
-}
-const kept = buildSignupWaiverPayload({ title: "T", content: "New wording", existing, replaceFields: false })
-assert.equal(kept.description, "Kept")
-assert.equal(kept.contactName, "Front desk")
-assert.equal(kept.profileVisible, false)
-assert.deepEqual(kept.schema.fields.map((field) => field.label), ["Full legal name"], "editing keeps the waiver's own questions")
-const replaced = buildSignupWaiverPayload({ title: "T", content: "New wording", existing, replaceFields: true })
-assert.deepEqual(replaced.schema.fields.map((field) => field.type), ["signature", "signed_date"])
-assert.equal(replaced.contactName, "Front desk", "replacing questions keeps the rest of the waiver")
+// Editing sends only what the simple form changes, so nothing set elsewhere is overwritten
+// (the edit route keeps every field it isn't sent).
+assert.deepEqual(
+  buildSignupWaiverEditPayload({ title: " T ", content: " New wording ", replaceFields: false }),
+  { title: "T", content: "New wording" },
+  "editing keeps the waiver's own questions and settings"
+)
+const replaced = buildSignupWaiverEditPayload({ title: "T", content: "New wording", replaceFields: true })
+assert.deepEqual(Object.keys(replaced).sort(), ["content", "schema", "title"])
+assert.deepEqual(replaced.schema?.fields.map((field) => field.type), ["signature", "signed_date"])
 
 // --- Wiring guards: the settings page and the booking page agree ----------------------------------
 const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8")
@@ -99,6 +94,13 @@ assert.match(server, /field\.type === "checkbox"[\s\S]*field\.type === "signatur
 const panel = read("src/components/clients/client-forms-panel.tsx")
 assert.match(panel, /pickSignupWaiverTemplate\(templates\)/)
 assert.match(panel, /buildSignupWaiverPayload\(\{/)
+assert.match(panel, /buildSignupWaiverEditPayload\(\{/)
 assert.match(panel, /Used at sign-up/)
+// A failed load must never offer "Add sign-up waiver" (a second waiver would replace the one in use).
+assert.match(panel, /canManageTemplates && templatesLoaded \?/)
+// The forms list says whether (and when) the waiver is switched on.
+const formsRoute = read("src/app/api/studio/forms/route.ts")
+assert.match(formsRoute, /getStudioFeatureValue\(access\.studioId, "booking\.waiver"\)/)
+assert.match(formsRoute, /signupWaiverMode,/)
 
 console.log("Sign-up waiver logic: ok")

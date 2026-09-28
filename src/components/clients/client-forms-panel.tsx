@@ -32,9 +32,11 @@ import {
 } from "@/components/clients/client-forms-shared"
 import {
   SIGNUP_WAIVER_DEFAULT_TITLE,
+  buildSignupWaiverEditPayload,
   buildSignupWaiverPayload,
   pickSignupWaiverTemplate,
   unansweredSignupWaiverFields,
+  type SignupWaiverMode,
 } from "@/lib/signup-waiver"
 import { cn } from "@/lib/utils"
 import { ClipboardList, FilePenLine, FileSignature, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react"
@@ -215,6 +217,10 @@ export function ClientFormsPanel({
   const [signupDraft, setSignupDraft] = useState({ title: "", content: "", replaceFields: true })
   const [savingSignup, setSavingSignup] = useState(false)
   const [signupError, setSignupError] = useState<string | null>(null)
+  // The sign-up waiver section only shows after a successful load, so a failed load can never
+  // offer "Add sign-up waiver" (a second waiver would silently replace the one in use).
+  const [templatesLoaded, setTemplatesLoaded] = useState(false)
+  const [signupWaiverMode, setSignupWaiverMode] = useState<SignupWaiverMode | null>(null)
 
   const [dialogBrandVariables, setDialogBrandVariables] = useState<CSSProperties | undefined>(undefined)
 
@@ -257,7 +263,14 @@ export function ClientFormsPanel({
       const data = await response.json()
       setTemplates(Array.isArray(data.templates) ? data.templates : [])
       setAvailableTemplates(Array.isArray(data.availableTemplates) ? data.availableTemplates : [])
+      setSignupWaiverMode(
+        data.signupWaiverMode === "signup" || data.signupWaiverMode === "firstBooking" || data.signupWaiverMode === "off"
+          ? data.signupWaiverMode
+          : null
+      )
+      setTemplatesLoaded(true)
     } catch (fetchError) {
+      setTemplatesLoaded(false)
       console.error("Failed to load client forms:", fetchError)
       setError("We couldn't load forms for this client right now.")
     } finally {
@@ -319,12 +332,13 @@ export function ClientFormsPanel({
     }
     // Editing keeps the waiver's own questions unless it has ones the tick box can't answer
     // and the owner chose to replace them with the automatic signature and date.
-    const payload = buildSignupWaiverPayload({
-      title: signupDraft.title,
-      content: signupDraft.content,
-      existing: signupWaiver,
-      replaceFields: signupWaiver ? signupWaiverUnanswered.length > 0 && signupDraft.replaceFields : true,
-    })
+    const payload = signupWaiver
+      ? buildSignupWaiverEditPayload({
+          title: signupDraft.title,
+          content: signupDraft.content,
+          replaceFields: signupWaiverUnanswered.length > 0 && signupDraft.replaceFields,
+        })
+      : buildSignupWaiverPayload({ title: signupDraft.title, content: signupDraft.content })
 
     setSavingSignup(true)
     setSignupError(null)
@@ -610,7 +624,7 @@ export function ClientFormsPanel({
           <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>
         ) : null}
 
-        {canManageTemplates && !loading ? (
+        {canManageTemplates && templatesLoaded ? (
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4" data-testid="signup-waiver-section">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
@@ -627,7 +641,11 @@ export function ClientFormsPanel({
                   </p>
                 )}
                 <p className="mt-1 text-xs text-slate-500">
-                  It shows at sign-up once CURRENT has switched the sign-up waiver on for your studio.
+                  {signupWaiverMode === "signup"
+                    ? "Switched on: new customers are asked when they create an account."
+                    : signupWaiverMode === "firstBooking"
+                      ? "Switched on: new customers are asked before their first booking."
+                      : "Not switched on yet. CURRENT switches it on for your studio."}
                 </p>
                 {signupWaiverUnanswered.length > 0 ? (
                   <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -691,7 +709,7 @@ export function ClientFormsPanel({
                           </Badge>
                           {signupWaiver?.id === template.id ? (
                             <Badge variant="secondary" className="bg-emerald-100 text-emerald-700">
-                              Used at sign-up
+                              {signupWaiverMode === "firstBooking" ? "Used before first booking" : "Used at sign-up"}
                             </Badge>
                           ) : null}
                         </>
@@ -1229,6 +1247,9 @@ export function ClientFormsPanel({
             <DialogDescription>
               New customers tick one box, &ldquo;I agree to the Terms &amp; Conditions and Waiver&rdquo;. Tapping the words
               shows this wording. Their account name and the date are saved as their signature.
+              {signupWaiver
+                ? " Saving a change counts as a new version: people who already agreed show as having agreed to an earlier version."
+                : null}
             </DialogDescription>
           </DialogHeader>
 
@@ -1255,6 +1276,12 @@ export function ClientFormsPanel({
                 rows={14}
               />
             </div>
+            {signupWaiver?.description ? (
+              <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-600">
+                Customers also see this short description under the title: &ldquo;{signupWaiver.description}&rdquo;. You
+                can change it with Edit Template.
+              </p>
+            ) : null}
             {signupWaiver && signupWaiverUnanswered.length > 0 ? (
               <div className="flex items-start justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
                 <div>
@@ -1265,6 +1292,7 @@ export function ClientFormsPanel({
                   </p>
                 </div>
                 <Switch
+                  aria-label="Use the automatic signature and date"
                   checked={signupDraft.replaceFields}
                   onCheckedChange={(checked) => setSignupDraft((current) => ({ ...current, replaceFields: checked }))}
                 />
