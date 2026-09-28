@@ -189,8 +189,15 @@ assert.match(
   /ownerSettledStripeRefundOperationKey[\s\S]*finalizeSucceededBookingCancellationRefund/,
   "a settled Stripe refund must immediately finalize its exact linked booking"
 )
+// The route reads Stripe through the shared snapshot helper (also used by the
+// abandoned-checkout clean-up script).
+assert.match(routeSource, /retrieveStripePaymentIntentSnapshot\(payment\)/)
+const snapshotSource = readFileSync(
+  path.join(process.cwd(), "src/lib/stripe-payment-intent-snapshot.ts"),
+  "utf8"
+)
 assert.match(
-  routeSource,
+  snapshotSource,
   /paymentIntent\.status !== "succeeded"[\s\S]*chargeId: null[\s\S]*amountRefunded: 0[\s\S]*hasRefundInFlight: false/,
   "incomplete Stripe attempts must return provider status without requiring a captured charge"
 )

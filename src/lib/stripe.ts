@@ -1,5 +1,7 @@
 import Stripe from "stripe"
 
+export const STRIPE_API_VERSION = "2025-12-15.clover" as const
+
 // Only initialize Stripe if key is available
 let stripeInstance: Stripe | null = null
 let backupStripeInstance: Stripe | null = null
@@ -11,7 +13,7 @@ export function getStripe(): Stripe {
   
   if (!stripeInstance) {
     stripeInstance = new Stripe(process.env.STRIPE_SECRET_KEY, {
-      apiVersion: "2025-12-15.clover",
+      apiVersion: STRIPE_API_VERSION,
       typescript: true,
     })
   }
@@ -26,7 +28,7 @@ export function getBackupStripe(): Stripe {
 
   if (!backupStripeInstance) {
     backupStripeInstance = new Stripe(process.env.STRIPE_BACKUP_SECRET_KEY, {
-      apiVersion: "2025-12-15.clover",
+      apiVersion: STRIPE_API_VERSION,
       typescript: true,
     })
   }
