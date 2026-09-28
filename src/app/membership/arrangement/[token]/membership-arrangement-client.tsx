@@ -1,7 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { CheckCircle2, Clock3, CreditCard, Loader2, MapPin, ShieldCheck } from "lucide-react"
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import { CheckCircle2, Clock3, CreditCard, Link2, Loader2, MapPin, ReceiptText, ShieldCheck } from "lucide-react"
 import { ProviderEmbeddedCheckout, type ProviderCheckoutEnvelope } from "@/components/payments/provider-embedded-checkout"
 import {
   ProviderPaymentMethodSetup,
@@ -15,6 +15,7 @@ import {
 } from "@/lib/payments/provider-customer-saved-method-consent"
 import { PROVIDER_RECURRING_CONSENT_TEXT, PROVIDER_RECURRING_CONSENT_VERSION } from "@/lib/payments/provider-recurring-consent"
 import { membershipArrangementCheckoutAccess } from "@/lib/payments/membership-arrangement-checkout-access"
+import type { MembershipArrangementPageState } from "@/lib/payments/membership-arrangement-page-state"
 
 type PublicArrangement = {
   id: string
@@ -42,6 +43,11 @@ type PublicArrangement = {
   paymentOperationStatus: string | null
   resultPlanStatus: string | null
   paymentMethodSetupRequired: boolean
+  pageState: MembershipArrangementPageState
+  paidAt: string | null
+  paidAmountMinor: number | null
+  receiptPath: string | null
+  newerLinkPaid: boolean
 }
 
 function money(minor: number, currency: string) {
@@ -110,6 +116,7 @@ export default function MembershipArrangementClient({ token }: { token: string }
       })
     : "CLOSED"
   const paymentNeedsCustomer =
+    arrangement?.pageState === "resume" &&
     checkoutAccess === "RESUME_CUSTOMER_ACTION" &&
     !arrangement?.paymentMethodSetupRequired
   const paymentReturn = useMemo(() => {
@@ -288,59 +295,112 @@ export default function MembershipArrangementClient({ token }: { token: string }
     </div>
   }
 
-  if (
-    arrangement.status === "COMPLETED" &&
-    (arrangement.paymentStatus === "REFUNDED" ||
-      arrangement.resultPlanStatus === "cancelled")
-  ) {
-    return <div className="flex min-h-screen items-center justify-center bg-stone-50 p-6">
-      <div className="w-full max-w-lg rounded-3xl border bg-white p-8 text-center shadow-sm">
-        <ShieldCheck className="mx-auto mb-4 h-12 w-12 text-stone-500" />
-        <h1 className="text-2xl font-semibold">This membership link is closed</h1>
-        <p className="mt-3 text-stone-600">
-          {arrangement.paymentStatus === "REFUNDED"
-            ? "The payment made through this link has been refunded and the membership is no longer active."
-            : "This membership is no longer active."} No further payment can be taken through this link. Contact {arrangement.studio.name} if you need a new membership link.
-        </p>
-      </div>
+  const studioName = arrangement.studio.name
+  const paidLine = arrangement.paidAt && arrangement.paidAmountMinor !== null
+    ? `You paid ${money(arrangement.paidAmountMinor, arrangement.currency)} on ${date(arrangement.paidAt)}.`
+    : null
+  const receiptLink = arrangement.receiptPath ? <a
+    href={arrangement.receiptPath}
+    target="_blank"
+    rel="noopener noreferrer"
+    className="mt-5 inline-flex items-center gap-2 rounded-xl border border-stone-300 px-4 py-2 text-sm font-medium text-stone-800 hover:bg-stone-50"
+  >
+    <ReceiptText className="h-4 w-4" /> View receipt
+  </a> : null
+
+  const stateScreen = (icon: ReactNode, title: string, body: ReactNode, extra?: ReactNode) => <div className="flex min-h-screen items-center justify-center bg-stone-50 p-6">
+    <div className="w-full max-w-lg rounded-3xl border bg-white p-8 text-center shadow-sm">
+      {icon}
+      <h1 className="text-2xl font-semibold">{title}</h1>
+      <div className="mt-3 space-y-2 text-stone-600">{body}</div>
+      {extra}
     </div>
+  </div>
+
+  if (arrangement.pageState === "closed") {
+    return stateScreen(
+      <ShieldCheck className="mx-auto mb-4 h-12 w-12 text-stone-500" />,
+      "This membership link is closed",
+      <p>
+        {arrangement.paymentStatus === "REFUNDED"
+          ? "The payment made through this link has been refunded and the membership is no longer active."
+          : "This membership is no longer active."} No further payment can be taken through this link. Contact {studioName} if you need a new membership link.
+      </p>
+    )
   }
 
-  if (arrangement.status === "COMPLETED") {
-    return <div className="flex min-h-screen items-center justify-center bg-stone-50 p-6">
-      <div className="w-full max-w-lg rounded-3xl border bg-white p-8 text-center shadow-sm">
-        <CheckCircle2 className="mx-auto mb-4 h-12 w-12 text-emerald-600" />
-        <h1 className="text-2xl font-semibold">All sorted, {arrangement.clientFirstName}</h1>
-        <p className="mt-3 text-stone-600">
+  if (arrangement.pageState === "paid") {
+    return stateScreen(
+      <CheckCircle2 className="mx-auto mb-4 h-12 w-12 text-emerald-600" />,
+      `All sorted, ${arrangement.clientFirstName}`,
+      <>
+        {paidLine ? <p>{paidLine}</p> : null}
+        <p>
           {recurring
             ? `Your ${arrangement.offerLabel} is active. Your next payment is ${money(arrangement.membershipAmountMinor, arrangement.currency)} on ${date(arrangement.nextChargeAt)}.`
             : "Your payment has been received and your existing membership details were not changed."}
         </p>
-      </div>
-    </div>
+        <p className="text-sm text-stone-500">There is nothing more to pay on this link.</p>
+      </>,
+      receiptLink
+    )
   }
 
-  if (["EXPIRED", "CANCELLED"].includes(arrangement.status)) {
-    return <div className="flex min-h-screen items-center justify-center bg-stone-50 p-6">
-      <div className="max-w-md rounded-2xl border bg-white p-8 text-center shadow-sm">
-        <Clock3 className="mx-auto mb-4 h-9 w-9 text-stone-400" />
-        <h1 className="text-xl font-semibold">This link has expired</h1>
-        <p className="mt-2 text-sm text-stone-600">Ask {arrangement.studio.name} for a fresh membership link. No payment was taken through this link.</p>
-      </div>
-    </div>
+  if (arrangement.pageState === "review") {
+    return stateScreen(
+      <ShieldCheck className="mx-auto mb-4 h-12 w-12 text-amber-600" />,
+      "Your payment is safe",
+      <>
+        {paidLine ? <p>{paidLine}</p> : null}
+        <p>Future membership payments need a quick check by {studioName}. Please do not pay again. {studioName} will finish this for you.</p>
+      </>,
+      receiptLink
+    )
   }
 
-  if (arrangement.status === "MANUAL_REVIEW") {
-    return <div className="flex min-h-screen items-center justify-center bg-stone-50 p-6">
-      <div className="w-full max-w-lg rounded-3xl border bg-white p-8 text-center shadow-sm">
-        <ShieldCheck className="mx-auto mb-4 h-12 w-12 text-amber-600" />
-        <h1 className="text-2xl font-semibold">Your payment is safe</h1>
-        <p className="mt-3 text-stone-600">
-          The payment was received, but future membership billing needs a studio check. Please do not pay again. {arrangement.studio.name} will finish this for you.
-        </p>
-      </div>
-    </div>
+  if (arrangement.pageState === "replaced") {
+    return stateScreen(
+      <Link2 className="mx-auto mb-4 h-10 w-10 text-stone-400" />,
+      arrangement.newerLinkPaid ? "You're all sorted" : "There's a newer link",
+      arrangement.newerLinkPaid
+        ? <p>You already paid using a newer link from {studioName}. There is nothing to pay here.</p>
+        : <p>{studioName} sent you a newer link for this membership. Please use the most recent one. No payment was taken through this link.</p>
+    )
   }
+
+  if (arrangement.pageState === "already_member") {
+    return stateScreen(
+      <CheckCircle2 className="mx-auto mb-4 h-12 w-12 text-emerald-600" />,
+      "You already have this membership",
+      <p>It&apos;s already on your account, so there is nothing to pay here. No payment was taken through this link. If that doesn&apos;t look right, contact {studioName}.</p>
+    )
+  }
+
+  if (arrangement.pageState === "membership_changed") {
+    return stateScreen(
+      <Clock3 className="mx-auto mb-4 h-9 w-9 text-stone-400" />,
+      "This link is out of date",
+      <p>Your membership changed after this link was made, so it can&apos;t be used. No payment was taken. Ask {studioName} for a new link.</p>
+    )
+  }
+
+  if (arrangement.pageState === "expired") {
+    return stateScreen(
+      <Clock3 className="mx-auto mb-4 h-9 w-9 text-stone-400" />,
+      "This link has expired",
+      <p>No payment was taken through this link. Ask {studioName} for a new one.</p>
+    )
+  }
+
+  if (arrangement.pageState === "cancelled") {
+    return stateScreen(
+      <Clock3 className="mx-auto mb-4 h-9 w-9 text-stone-400" />,
+      "This link is no longer active",
+      <p>No payment was taken through this link. Ask {studioName} if you need a new one.</p>
+    )
+  }
+
+  const payable = arrangement.pageState === "ready" || arrangement.pageState === "resume"
 
   return <main className="min-h-screen bg-stone-50 px-4 py-8 sm:py-14">
     <div className="mx-auto max-w-xl space-y-5">
@@ -371,11 +431,11 @@ export default function MembershipArrangementClient({ token }: { token: string }
           </div>
         </div>
 
-        {backdatedPeriod ? <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        {backdatedPeriod && payable ? <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
           This payment covers the membership period that began on {date(arrangement.startsAt)}. Paying today does not move the next payment date of {date(arrangement.nextChargeAt)}.
         </div> : null}
 
-        {arrangement.historicAmountMinor > 0 ? <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm">
+        {arrangement.historicAmountMinor > 0 && payable ? <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm">
           <div className="flex justify-between gap-3 font-medium">
             <span>Previous membership amount</span>
             <span>{money(arrangement.historicAmountMinor, arrangement.currency)}</span>
@@ -387,13 +447,18 @@ export default function MembershipArrangementClient({ token }: { token: string }
           Your class credits for this period are already on your account, so this payment will not add them a second time.
         </div> : null}
 
-        <div className="mt-6 flex items-end justify-between border-t border-stone-200 pt-5">
+        {payable ? <div className="mt-6 flex items-end justify-between border-t border-stone-200 pt-5">
           <span className="text-sm text-stone-600">Due today</span>
           <strong className="text-2xl">{money(arrangement.totalAmountMinor, arrangement.currency)}</strong>
-        </div>
+        </div> : arrangement.pageState === "paid_setup_needed" ? <div className="mt-6 flex items-center justify-between gap-3 border-t border-stone-200 pt-5">
+          <span className="flex items-center gap-2 text-sm font-medium text-emerald-700"><CheckCircle2 className="h-5 w-5" />{paidLine || "Payment received."}</span>
+          {arrangement.receiptPath ? <a href={arrangement.receiptPath} target="_blank" rel="noopener noreferrer" className="text-sm text-stone-600 underline">Receipt</a> : null}
+        </div> : <div className="mt-6 flex items-center gap-2 border-t border-stone-200 pt-5 text-sm text-stone-600">
+          <Loader2 className="h-4 w-4 animate-spin" />We&apos;re confirming your payment. Please don&apos;t pay again. This page updates by itself.
+        </div>}
       </section>
 
-      {recurring && !checkout && !methodSetup ? <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+      {recurring && payable && !checkout && !methodSetup ? <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
         <div className="text-sm leading-6 text-stone-700">
           <p className="font-semibold text-stone-950">Future payments are included</p>
           <p>By continuing, you confirm: {PROVIDER_RECURRING_CONSENT_TEXT}</p>
@@ -403,7 +468,7 @@ export default function MembershipArrangementClient({ token }: { token: string }
         </p>
       </section> : null}
 
-      {!recurring && !checkout ? <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+      {!recurring && payable && !checkout ? <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
         <div className="text-sm leading-6 text-stone-700">
           <p className="font-semibold text-stone-950">Card saved for faster checkout</p>
           <p>By continuing, you confirm: {PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT}</p>
@@ -412,10 +477,11 @@ export default function MembershipArrangementClient({ token }: { token: string }
 
       {arrangement.paymentMethodSetupRequired ? <section className="rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm">
         <CheckCircle2 className="mb-3 h-9 w-9 text-emerald-600" />
-        <h2 className="text-lg font-semibold">Payment received — one last secure step</h2>
+        <h2 className="text-lg font-semibold">Payment received: one last step</h2>
         <p className="mt-2 text-sm text-stone-600">
-          Authorise the card for future renewals. This does not make another charge.
+          Authorise your card for future renewals. This does not charge you again.
         </p>
+        <p className="mt-2 text-xs text-stone-500">By authorising, you confirm: {PROVIDER_RECURRING_CONSENT_TEXT}</p>
         {methodSetup ? <div className="mt-5">
           <ProviderPaymentMethodSetup
             state={methodSetup}
@@ -449,9 +515,7 @@ export default function MembershipArrangementClient({ token }: { token: string }
       </section> : paymentNeedsCustomer ? <Button className="h-13 w-full rounded-2xl text-base" disabled={starting} onClick={() => void start()}>
         {starting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <CreditCard className="mr-2 h-5 w-5" />}
         Continue secure payment
-      </Button> : checkoutAccess === "WAIT_FOR_REVIEW" ? <div className="flex items-center justify-center rounded-2xl border bg-white p-5 text-sm text-stone-600 shadow-sm">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin" />Confirming the payment. Please do not pay again…
-      </div> : <Button className="h-13 w-full rounded-2xl text-base" disabled={starting} onClick={() => void start()}>
+      </Button> : arrangement.pageState !== "ready" ? null : <Button className="h-13 w-full rounded-2xl text-base" disabled={starting} onClick={() => void start()}>
         {starting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <CreditCard className="mr-2 h-5 w-5" />}
         {recurring ? "Authorise and continue" : `Save card and pay ${money(arrangement.totalAmountMinor, arrangement.currency)}`}
       </Button>}

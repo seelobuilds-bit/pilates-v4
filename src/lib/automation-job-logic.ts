@@ -282,3 +282,57 @@ export function pickDueAutomationJobIds(params: { urgent: string[]; backlog: str
   const backlog = params.backlog.slice(0, limit - urgent.length)
   return [...urgent, ...backlog]
 }
+
+/**
+ * "Joins a group" without "send again if they rejoin": keep only the joiners who
+ * have never been sent (or queued for) this automation before.
+ */
+export function pickFirstTimeSegmentJoiners<T extends { clientId: string }>(
+  joined: readonly T[],
+  alreadyContactedClientIds: readonly string[]
+): T[] {
+  const contacted = new Set(alreadyContactedClientIds)
+  return joined.filter((entry) => !contacted.has(entry.clientId))
+}
+
+export type AutomationJobRunResult = { handled: boolean; status: string }
+
+/**
+ * Send each due job in turn. A job that throws before it is sent (for example a
+ * group whose product list can't be read) goes to onError, which puts it back for
+ * a retry, and never stops the rest of the run: every other studio's emails
+ * still go out.
+ */
+export async function runDueAutomationJobs(params: {
+  jobIds: readonly string[]
+  send: (jobId: string) => Promise<AutomationJobRunResult>
+  onError: (jobId: string, error: unknown) => Promise<AutomationJobRunResult>
+  outOfTime?: () => boolean
+}) {
+  let processed = 0
+  let sent = 0
+  let skipped = 0
+  let failed = 0
+
+  for (const jobId of params.jobIds) {
+    // Stop with time to spare rather than be cut off mid-send; the rest is
+    // still due and goes out on the next run.
+    if (params.outOfTime?.()) break
+    processed += 1
+    let result: AutomationJobRunResult
+    try {
+      result = await params.send(jobId)
+    } catch (error) {
+      result = await params.onError(jobId, error).catch((releaseError: unknown) => {
+        console.error(`[automation] could not put job ${jobId} back for a retry`, releaseError)
+        return { handled: true, status: "failed" }
+      })
+    }
+    if (!result.handled) continue
+    if (result.status === "sent") sent += 1
+    else if (result.status === "failed") failed += 1
+    else skipped += 1
+  }
+
+  return { processed, sent, skipped, failed }
+}

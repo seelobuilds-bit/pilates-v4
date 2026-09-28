@@ -5,6 +5,14 @@ import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import { describeAutomaticMessage } from "@/lib/inbox-follow-up-logic"
+import {
+  isInboxFollowUpEnabled,
+  loadInboxConversationNotes,
+  loadInboxFollowUpConversations,
+  loadInboxPulse,
+  recordInboxStaffReplyIfEnabled,
+} from "@/lib/inbox-follow-up"
 
 const THREAD_MESSAGE_LIMIT = 100
 
@@ -23,6 +31,12 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url)
     const clientId = searchParams.get("clientId")
+    const followUpEnabled = await isInboxFollowUpEnabled(studioId)
+
+    // Cheap check the inbox makes every few seconds; it reloads the list only when this changes.
+    if (searchParams.get("pulse") === "1") {
+      return NextResponse.json({ pulse: followUpEnabled ? await loadInboxPulse(studioId) : null })
+    }
 
     if (clientId) {
       const client = await db.client.findFirst({
@@ -62,14 +76,37 @@ export async function GET(request: NextRequest) {
             toName: true,
             createdAt: true,
             sentAt: true,
+            fromAddress: followUpEnabled,
+            campaignId: followUpEnabled,
+            automationId: followUpEnabled,
           },
         }),
         markInboundMessagesOpened({ studioId, clientId }),
       ])
-      
+
+      if (followUpEnabled) {
+        const notes = await loadInboxConversationNotes(studioId, clientId)
+        return NextResponse.json({
+          client,
+          messages: messages.reverse().map(({ fromAddress, campaignId, automationId, ...message }) => ({
+            ...message,
+            automaticLabel: describeAutomaticMessage({ ...message, fromAddress, campaignId, automationId }),
+          })),
+          notes,
+        })
+      }
+
       return NextResponse.json({
         client,
         messages: messages.reverse(),
+      })
+    }
+
+    if (followUpEnabled) {
+      const { conversations, team, schemaReady } = await loadInboxFollowUpConversations(studioId)
+      return NextResponse.json({
+        conversations,
+        followUp: { enabled: true, schemaReady, team, viewerUserId: session.user.id ?? null },
       })
     }
 
@@ -194,6 +231,9 @@ export async function POST(request: NextRequest) {
     if (!result.success) {
       return NextResponse.json({ error: result.error }, { status: 500 })
     }
+
+    // One-to-one reply: counts in "Needs a reply". Never fails a message that has gone out.
+    await recordInboxStaffReplyIfEnabled({ studioId, clientId: client.id, userId: session.user.id ?? null })
 
     return NextResponse.json({ 
       success: true, 

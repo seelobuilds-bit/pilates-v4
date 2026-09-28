@@ -15,6 +15,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import { SegmentTargetPicker } from "@/components/studio/segment-target-picker"
+import { AutomationTestSend } from "@/components/studio/automation-test-send"
+import { EmailSalesCard } from "@/components/studio/email-sales-card"
+import { AutomationStatusBanner, AutomationSwitchOnDialog } from "@/components/studio/automation-status-controls"
+import { describeSwitchOnAudience, isAutomationOn } from "@/lib/marketing/automation-status"
 import {
   DELAY_UNIT_OPTIONS,
   DelayUnit,
@@ -183,6 +187,7 @@ export default function AutomationConfigPage({
   const [reviewRequestFrequency, setReviewRequestFrequency] = useState(5)
   const [stopOnBooking, setStopOnBooking] = useState(true)
   const [stopOnReply, setStopOnReply] = useState(false)
+  const [repeatOnRejoin, setRepeatOnRejoin] = useState(false)
   const [locationId, setLocationId] = useState<string>("all")
   const [segmentIds, setSegmentIds] = useState<string[]>([])
   const [formTemplateId, setFormTemplateId] = useState<string>("none")
@@ -195,6 +200,9 @@ export default function AutomationConfigPage({
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [switching, setSwitching] = useState(false)
+  const [confirmSwitchOn, setConfirmSwitchOn] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [performance, setPerformance] = useState<{
     channel: "EMAIL" | "SMS"
@@ -238,6 +246,7 @@ export default function AutomationConfigPage({
         setReviewRequestFrequency((automation as AutomationResponse & { reviewRequestFrequency?: number | null }).reviewRequestFrequency ?? 5)
         setStopOnBooking(Boolean(automation.stopOnBooking))
         setStopOnReply(Boolean(automation.stopOnReply))
+        setRepeatOnRejoin(Boolean((automation as AutomationResponse & { repeatOnRejoin?: boolean }).repeatOnRejoin))
         setLocationId(automation.locationId ?? "all")
         setSegmentIds(
           Array.isArray(automation.segments) && automation.segments.length > 0
@@ -405,16 +414,25 @@ export default function AutomationConfigPage({
   if (stopOnReply) stopRules.push("replies")
   const stopRuleSummary = stopRules.length > 0 ? `Stops when client ${stopRules.join(" or ")}` : "No stop rules"
 
+  // What is saved as the email's HTML, and what a test sends: the same thing.
+  const stepHtmlBody = (step: StepForm) =>
+    step.channel === "EMAIL"
+      ? step.emailMode === "html"
+        ? step.htmlBody
+        : step.htmlBody || buildMarketingEmailHtml({ subject: step.subject, preheader: step.preheader, body: step.body, branding })
+      : null
+  const triggerDaysValue =
+    trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING"
+      ? triggerDays
+      : trigger === "SIGNUP_NO_BOOKING"
+        ? signupWaitDays
+        : undefined
+
+  // On/off is never part of a save: only "Switch on" and "Switch off" change it.
   const buildPayload = () => ({
     name: name.trim(),
     trigger,
-    status,
-    triggerDays:
-      trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING"
-        ? triggerDays
-        : trigger === "SIGNUP_NO_BOOKING"
-          ? signupWaitDays
-          : undefined,
+    triggerDays: triggerDaysValue,
     reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
     reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
     locationId: locationId === "all" ? null : locationId,
@@ -422,6 +440,7 @@ export default function AutomationConfigPage({
       formTemplateId: formTemplateId === "none" ? null : formTemplateId,
       stopOnBooking,
     stopOnReply,
+    repeatOnRejoin: trigger === "SEGMENT_JOINED" && repeatOnRejoin,
     replaceAllSteps: true,
     steps: steps.map((step, index) => ({
         id: step.id || `step-${index + 1}`,
@@ -429,25 +448,18 @@ export default function AutomationConfigPage({
         channel: step.channel,
         subject: step.channel === "EMAIL" ? step.subject.trim() : null,
         body: step.body,
-        htmlBody:
-          step.channel === "EMAIL"
-            ? step.emailMode === "html"
-              ? step.htmlBody
-              : step.htmlBody || buildMarketingEmailHtml({ subject: step.subject, preheader: step.preheader, body: step.body, branding })
-            : null,
+        htmlBody: stepHtmlBody(step),
         delayMinutes: toDelayMinutes(step.delayValue, step.delayUnit),
       })),
   })
 
-  const handleSave = async () => {
+  const saveForm = async () => {
     if (!canSave) {
       setError("Complete all required fields before saving")
-      return
+      return false
     }
 
-    setSaving(true)
     setError(null)
-
     try {
       const res = await fetch(`/api/studio/automations/${automationId}`, {
         method: "PATCH",
@@ -458,15 +470,66 @@ export default function AutomationConfigPage({
       if (!res.ok) {
         const data = await res.json().catch(() => null)
         setError(data?.error || "Failed to save automation")
-        return
+        return false
       }
-
-      router.push("/studio/marketing?tab=automations")
+      return true
     } catch (err) {
       console.error("Failed to save automation", err)
       setError("Failed to save automation")
+      return false
+    }
+  }
+
+  const handleSave = async () => {
+    setSaving(true)
+    try {
+      if (await saveForm()) router.push("/studio/marketing?tab=automations")
     } finally {
       setSaving(false)
+    }
+  }
+
+  // Switching on saves what is on screen first, so customers get exactly what was tested.
+  const handleSwitchOn = async () => {
+    setSwitching(true)
+    setNotice(null)
+    try {
+      if (!(await saveForm())) return
+      const res = await fetch(`/api/studio/automations/${automationId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "activate" }),
+      })
+      if (!res.ok) {
+        setError("Your changes were saved, but the automation could not be switched on. Try again.")
+        return
+      }
+      setStatus("ACTIVE")
+      setNotice("Switched on. It is now sending to customers.")
+    } finally {
+      setSwitching(false)
+      setConfirmSwitchOn(false)
+    }
+  }
+
+  const handleSwitchOff = async () => {
+    setSwitching(true)
+    setNotice(null)
+    setError(null)
+    try {
+      const res = await fetch(`/api/studio/automations/${automationId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "pause" }),
+      })
+      if (!res.ok) {
+        setError("The automation could not be switched off. Try again.")
+        return
+      }
+      setStatus("PAUSED")
+      setNotice("Switched off. Nobody receives this email now, and anything waiting to send was cancelled.")
+    } finally {
+      setSwitching(false)
     }
   }
 
@@ -513,6 +576,33 @@ export default function AutomationConfigPage({
       </div>
 
       <div className="max-w-[1600px] space-y-6">
+        <AutomationStatusBanner
+          status={status}
+          busy={switching}
+          onSwitchOn={() => {
+            if (!canSave) {
+              setError("Complete all required fields before switching this on")
+              return
+            }
+            setConfirmSwitchOn(true)
+          }}
+          onSwitchOff={handleSwitchOff}
+        />
+        {notice ? <p className="text-sm text-emerald-700" role="status">{notice}</p> : null}
+        <AutomationSwitchOnDialog
+          open={confirmSwitchOn}
+          name={name.trim()}
+          audience={describeSwitchOnAudience({
+            trigger,
+            triggerDays: triggerDaysValue,
+            reminderHours,
+            hasSegments: segmentIds.length > 0,
+          })}
+          busy={switching}
+          confirmLabel="Save and switch on"
+          onCancel={() => setConfirmSwitchOn(false)}
+          onConfirm={() => void handleSwitchOn()}
+        />
         {performance && performance.channel === "EMAIL" && performance.totalSent > 0 ? (
           <>
             <AutomationPerformanceCards
@@ -522,6 +612,7 @@ export default function AutomationConfigPage({
               totalClicked={performance.totalClicked}
             />
             <EmailLinkClicksCard rows={performance.linkClicks} />
+            <EmailSalesCard kind="automation" id={automationId} />
           </>
         ) : null}
         <Card className="border-0 shadow-sm">
@@ -536,7 +627,7 @@ export default function AutomationConfigPage({
               <Input id="automation-name" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label>Trigger</Label>
                 <Select value={trigger} onValueChange={(value) => setTrigger(value as (typeof TRIGGERS)[number]["value"])}>
@@ -549,21 +640,6 @@ export default function AutomationConfigPage({
                         {option.label}
                       </SelectItem>
                     ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Status</Label>
-                <Select value={status} onValueChange={(value) => setStatus(value as "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED")}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="DRAFT">Draft</SelectItem>
-                    <SelectItem value="ACTIVE">Active</SelectItem>
-                    <SelectItem value="PAUSED">Paused</SelectItem>
-                    <SelectItem value="ARCHIVED">Archived</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -618,7 +694,8 @@ export default function AutomationConfigPage({
                   <p className="text-sm font-semibold text-sky-900">Trigger setting</p>
                   <p className="text-xs text-sky-700">
                     Choose the segment to watch. The sequence starts when a client newly matches it. People already in
-                    the segment when you switch this on are not emailed. Segments are re-checked every 10 minutes.
+                    the segment when you switch this on are not emailed, and editing the segment&apos;s rules never emails
+                    everyone who suddenly matches. Segments are re-checked every 10 minutes.
                   </p>
                 </div>
                 <SegmentTargetPicker
@@ -632,6 +709,17 @@ export default function AutomationConfigPage({
                   variant="compact"
                 />
                 {needsSegment && <p className="text-xs font-medium text-red-600">Choose at least one segment to save.</p>}
+                <div className="flex flex-col gap-3 rounded-lg border border-sky-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-sky-900">Send again if they leave the group and later rejoin</p>
+                    <p className="text-xs text-sky-700">
+                      {repeatOnRejoin
+                        ? "On: someone who leaves the group and joins again gets this again."
+                        : "Off: each person gets this once, even if they leave the group and join again."}
+                    </p>
+                  </div>
+                  <Switch checked={repeatOnRejoin} onCheckedChange={setRepeatOnRejoin} aria-label="Send again if they leave the group and later rejoin" />
+                </div>
               </div>
             )}
 
@@ -883,6 +971,17 @@ export default function AutomationConfigPage({
                         {describeUnsupportedAutomationVariables(unsupportedVariablesByStep.get(step.id) || [])}
                       </p>
                     )}
+                    <AutomationTestSend
+                      trigger={trigger}
+                      channel={step.channel}
+                      subject={step.subject}
+                      body={step.body}
+                      getHtmlBody={() => stepHtmlBody(step)}
+                      triggerDays={triggerDaysValue}
+                      segmentIds={segmentIds}
+                      formTemplateId={formTemplateId === "none" ? null : formTemplateId}
+                      locationId={locationId === "all" ? null : locationId}
+                    />
                   </div>
                 </div>
               ))}
@@ -907,12 +1006,17 @@ export default function AutomationConfigPage({
             <Link href="/studio/marketing?tab=automations">
               <Button variant="outline" className="w-full sm:w-auto">Cancel</Button>
             </Link>
-            <Button onClick={handleSave} disabled={saving || !canSave} className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+            <Button onClick={handleSave} disabled={saving || switching || !canSave} className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
               {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save Changes
+              {isAutomationOn(status) ? "Save changes" : "Save changes (stays off)"}
             </Button>
           </div>
         </div>
+        <p className="text-right text-xs text-gray-500">
+          {isAutomationOn(status)
+            ? "Saving keeps it on."
+            : "Saving never switches it on. Use Switch on at the top when you are ready."}
+        </p>
       </div>
     </div>
   )

@@ -9,6 +9,11 @@ import { isDemoStudioId } from "@/lib/demo-studio"
 import { revalidatePath } from "next/cache"
 import { sanitizeStudioBookingFlowConfigInput } from "@/lib/booking-flow-config"
 import {
+  BOOKING_FLOW_CHANGED_MESSAGE,
+  bookingFlowConfigChangedSince,
+  bookingFlowConfigVersion,
+} from "@/lib/booking-flow-config-version"
+import {
   DEFAULT_STUDIO_FEATURE_VISIBILITY,
   preserveHqOnlyFeatureVisibility,
   resolveStudioFeatureVisibilityConfig,
@@ -164,6 +169,7 @@ export async function GET() {
       ...studio,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,
+      bookingFlowConfigVersion: bookingFlowConfigVersion(studio.appConfig?.bookingFlowConfig),
       timeOffPolicy: {
         annualLeaveWeeks: policy.annualLeaveWeeks,
         paidSickDaysPerYear: policy.paidSickDaysPerYear,
@@ -369,6 +375,17 @@ export async function PATCH(request: NextRequest) {
             requestedFeatureVisibilityConfig,
             currentStudio.appConfig?.featureVisibilityConfig
           )
+    // A page that loaded the booking flow settings sends back their fingerprint; if they were saved
+    // from somewhere else since (Booking flow page or Marketing > Offers), don't overwrite that.
+    if (
+      appConfig?.bookingFlowConfig !== undefined &&
+      bookingFlowConfigChangedSince(appConfig?.bookingFlowConfigVersion, currentStudio.appConfig?.bookingFlowConfig)
+    ) {
+      return NextResponse.json(
+        { error: BOOKING_FLOW_CHANGED_MESSAGE, code: "BOOKING_FLOW_CHANGED" },
+        { status: 409 }
+      )
+    }
     let nextBookingFlowConfig: ReturnType<typeof sanitizeStudioBookingFlowConfigInput> | undefined
     const nextGiftCreditConfig =
       appConfig?.giftCreditConfig === undefined
@@ -667,6 +684,8 @@ export async function PATCH(request: NextRequest) {
       appConfig: mergedAppConfig,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,
+      // As stored: JSON drops undefined values, so fingerprint the JSON form.
+      bookingFlowConfigVersion: bookingFlowConfigVersion(JSON.parse(JSON.stringify(mergedAppConfig.bookingFlowConfig ?? null))),
       timeOffPolicy: {
         annualLeaveWeeks: effectivePolicy.annualLeaveWeeks,
         paidSickDaysPerYear: effectivePolicy.paidSickDaysPerYear,

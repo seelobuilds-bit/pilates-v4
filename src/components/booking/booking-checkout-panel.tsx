@@ -84,10 +84,12 @@ export function BookingCheckoutPanel({
   creditsOnly = false,
   giftPurchase = false,
   hideQuantitySelector = false,
+  hideAutoRenew = false,
   reservedClassCount,
   getTotalPrice,
   pricingBreakdown,
   promotion,
+  eventName = null,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -121,10 +123,13 @@ export function BookingCheckoutPanel({
   creditsOnly?: boolean
   giftPurchase?: boolean
   hideQuantitySelector?: boolean
+  // Special offers never renew, so the "Auto-renew pack: Disabled" row is only noise there.
+  hideAutoRenew?: boolean
   reservedClassCount?: number
   getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
   pricingBreakdown?: PricingBreakdownItem[]
   promotion?: PromotionCheckout
+  eventName?: string | null
 }) {
   const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow })
   const selectedSubscriptionSaving = selectedSubscriptionOffer
@@ -189,6 +194,7 @@ export function BookingCheckoutPanel({
           creditsOnly={creditsOnly}
           reservedClassCount={reservedClassCount}
           getTotalPrice={getTotalPrice}
+          eventName={eventName}
         />
 
         {creditsOnly && bookingType === "single" ? (
@@ -302,6 +308,7 @@ export function BookingCheckoutPanel({
                   : " at a fixed pack price."}
               </p>
             </div>
+            {hideAutoRenew ? null : (
             <div className="flex flex-col gap-3 rounded-lg border bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-2 sm:items-center">
                 <RefreshCw className="h-4 w-4 text-gray-400" />
@@ -323,14 +330,15 @@ export function BookingCheckoutPanel({
                 </Badge>
               )}
             </div>
-            <p className="mt-3 text-xs text-gray-500">
+            )}
+            <p className={`${hideAutoRenew ? "" : "mt-3 "}text-xs text-gray-500`}>
               {creditsOnly
                 ? `All ${selectedPackOffer.packSize} credit${selectedPackOffer.packSize === 1 ? "" : "s"} will be added to your account for future bookings.`
                 : `${bookedCreditCount} class${bookedCreditCount === 1 ? " will" : "es will"} be booked now, and the remaining ${remainingPackCredits} credit${remainingPackCredits === 1 ? "" : "s"} will be added to your account for future bookings.`}
               {selectedPackOffer.expiresAfterDays
                 ? ` Pack credits expire after ${selectedPackOffer.expiresAfterDays} day${selectedPackOffer.expiresAfterDays === 1 ? "" : "s"}.`
                 : ""}
-              Book as normal after this and your credits will apply automatically when you choose to use one.
+              {" "}Book as normal after this and your credits will apply automatically when you choose to use one.
             </p>
           </div>
         ) : null}

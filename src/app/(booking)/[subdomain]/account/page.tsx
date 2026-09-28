@@ -1,6 +1,13 @@
 "use client"
 
 import { useState, useEffect, useRef, useMemo, useCallback } from "react"
+import {
+  BookingWaiverPanel,
+  bookingWaiverAcceptancePayload,
+  isBookingWaiverAgreementComplete,
+  type BookingWaiverAgreement,
+  type PublicBookingWaiver,
+} from "@/components/booking/booking-waiver-panel"
 import Image from "next/image"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
@@ -41,6 +48,8 @@ import {
   storedClientAuthHeaders,
 } from "@/lib/client-browser-session"
 import { ClientPasswordSettings } from "@/components/booking/client-password-settings"
+import { ClientReceiptsPanel } from "@/components/booking/client-receipts-panel"
+import { MembershipPauseRestart } from "@/components/booking/membership-pause-restart"
 import { 
   Calendar, 
   MapPin, 
@@ -70,7 +79,8 @@ import {
   Users,
   Wallet,
   Send,
-  RefreshCw
+  RefreshCw,
+  Receipt
 } from "lucide-react"
 
 type RevolutCardSubmit = NonNullable<
@@ -1685,6 +1695,10 @@ interface Booking {
   membershipCreditIntervalEnd?: string | null
   canCancel?: boolean
   cancellationInfo?: string
+  // 25 Sep sprint: guest places, "Add a person" and which balance paid.
+  attendeeName?: string | null
+  paidWith?: { title: string; places: number } | null
+  canAddPerson?: boolean
   cancellationPolicy?: {
     type: "FREE" | "LATE" | "NO_REFUND"
     lateFeePercent: number
@@ -1781,6 +1795,18 @@ interface BookingPlan {
     periodOffset: number
     reason?: string | null
   } | null
+  membershipPauseStatus?:
+    | { state: "none" }
+    | { state: "scheduled" | "in_progress"; intervalStart: string; intervalEnd: string }
+  restartPreview?: {
+    available: boolean
+    amount: number | null
+    currency: string
+    credits: number | null
+    periodStart: string
+    periodEnd: string | null
+    laterBookings?: number
+  } | null
   classTypeName?: string | null
   teacherName?: string | null
   locationName?: string | null
@@ -1855,6 +1881,8 @@ interface Studio {
   name: string
   primaryColor: string
   bookingFontKey?: string | null
+  bookingFeatures?: { waiver?: "off" | "signup" | "firstBooking" }
+  waiver?: PublicBookingWaiver | null
   stripeCurrency?: string
   hasStore?: boolean
   hasVault?: boolean
@@ -1896,6 +1924,7 @@ export default function AccountPage() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [bundleSubscriptions, setBundleSubscriptions] = useState<VaultBundleSubscription[]>([])
   const [bookingPlans, setBookingPlans] = useState<BookingPlan[]>([])
+  const [memberCanEndPauseEarly, setMemberCanEndPauseEarly] = useState(false)
   const [enrolledCourses, setEnrolledCourses] = useState<Course[]>([])
   const [availablePlans, setAvailablePlans] = useState<SubscriptionPlan[]>([])
   const [orders, setOrders] = useState<Order[]>([])
@@ -1907,6 +1936,7 @@ export default function AccountPage() {
   
   // Auth state
   const [authMode, setAuthMode] = useState<"login" | "register">("login")
+  const [signupWaiverAgreement, setSignupWaiverAgreement] = useState<BookingWaiverAgreement>({ accepted: false, signatureName: "" })
   const [authForm, setAuthForm] = useState({
     email: "",
     password: "",
@@ -2012,6 +2042,7 @@ export default function AccountPage() {
 
   useEffect(() => {
     if (searchParams.get("tab") === "subscriptions") setActiveTab("subscriptions")
+    if (searchParams.get("tab") === "receipts") setActiveTab("receipts")
   }, [searchParams])
 
   useEffect(() => {
@@ -2295,6 +2326,7 @@ export default function AccountPage() {
           setSubscriptions(data.subscriptions || [])
           setBundleSubscriptions(data.bundleSubscriptions || [])
           setBookingPlans(data.bookingPlans || [])
+          setMemberCanEndPauseEarly(data.memberCanEndPauseEarly === true)
         }
 
         if (coursesRes.status === "fulfilled" && coursesRes.value.ok) {
@@ -2335,15 +2367,27 @@ export default function AccountPage() {
       : `/api/booking/${subdomain}/register`
 
     try {
+      const signupWaiver = studio?.bookingFeatures?.waiver === "signup" ? studio.waiver || null : null
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(authForm)
+        body: JSON.stringify(
+          authMode === "register" && signupWaiver
+            ? { ...authForm, waiverAcceptance: bookingWaiverAcceptancePayload(signupWaiver, signupWaiverAgreement) }
+            : authForm
+        )
       })
       const data = await res.json().catch(() => null)
 
       if (!res.ok) {
-        throw new Error(data.error || "Authentication failed")
+        if ((data?.code === "WAIVER_CHANGED" || data?.code === "WAIVER_REQUIRED") && data.waiver) {
+          // Show the waiver the server asked for, even if this page loaded before it was switched on.
+          setStudio((current) =>
+            current ? { ...current, waiver: data.waiver, bookingFeatures: { ...(current.bookingFeatures || {}), waiver: "signup" } } : current
+          )
+          setSignupWaiverAgreement((current) => ({ ...current, accepted: false }))
+        }
+        throw new Error(data?.error || "Authentication failed")
       }
 
       if (authMode === "login" && data?.requiresPasswordReset && data?.redirectTo) {
@@ -3197,11 +3241,25 @@ export default function AccountPage() {
                     </a>
                   )}
                 </div>
+                {authMode === "register" && studio?.bookingFeatures?.waiver === "signup" && studio.waiver ? (
+                  <BookingWaiverPanel
+                    waiver={studio.waiver}
+                    agreement={signupWaiverAgreement}
+                    onChange={setSignupWaiverAgreement}
+                    idPrefix="account-signup"
+                  />
+                ) : null}
                 <Button
                   type="submit"
                   className="w-full h-11 text-base font-medium"
                   style={{ backgroundColor: primaryColor }}
-                  disabled={authLoading}
+                  disabled={
+                    authLoading ||
+                    (authMode === "register" &&
+                      studio?.bookingFeatures?.waiver === "signup" &&
+                      Boolean(studio.waiver) &&
+                      !isBookingWaiverAgreementComplete(signupWaiverAgreement))
+                  }
                 >
                   {authLoading ? (
                     <Loader2 className="h-5 w-5 animate-spin" />
@@ -3502,6 +3560,10 @@ export default function AccountPage() {
               <Crown className="h-4 w-4" />
               <span>Plans</span>
             </TabsTrigger>
+            <TabsTrigger value="receipts" className="min-h-10 shrink-0 gap-2 px-3 text-xs sm:text-sm">
+              <Receipt className="h-4 w-4" />
+              <span>Receipts</span>
+            </TabsTrigger>
             {studio.hasStore && (
               <TabsTrigger value="orders" className="min-h-10 shrink-0 gap-2 px-3 text-xs sm:text-sm">
                 <ShoppingBag className="h-4 w-4" />
@@ -3581,6 +3643,21 @@ export default function AccountPage() {
                                 {booking.classSession.teacher.user.firstName}
                               </span>
                             </div>
+                            {booking.attendeeName || booking.paidWith ? (
+                              <p className="mt-1 text-xs text-gray-500">
+                                {booking.attendeeName ? <span className="font-medium text-gray-700">Place for {booking.attendeeName}</span> : null}
+                                {booking.attendeeName && booking.paidWith ? " · " : null}
+                                {booking.paidWith ? `Paid with ${booking.paidWith.title}` : null}
+                              </p>
+                            ) : null}
+                            {booking.canAddPerson ? (
+                              <Link
+                                href={`/${subdomain}/book?classSessionId=${encodeURIComponent(booking.classSession.id)}`}
+                                className="mt-2 inline-flex items-center rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-800 hover:border-gray-300"
+                              >
+                                + Add a person
+                              </Link>
+                            ) : null}
                           </div>
                         </div>
                         <div className="flex items-center justify-between gap-3 w-full sm:w-auto sm:justify-start">
@@ -3864,6 +3941,8 @@ export default function AccountPage() {
                           "manual_review",
                         ].includes(plan.status) ? (
                           <Badge className="bg-amber-100 text-amber-800 border-0">Payment Action Required</Badge>
+                        ) : memberCanEndPauseEarly && plan.membershipPauseStatus?.state === "in_progress" ? (
+                          <Badge className="bg-teal-100 text-teal-800 border-0">Paused</Badge>
                         ) : plan.status === "cancelled" || plan.status === "ending" ? (
                           <Badge className="bg-amber-100 text-amber-800 border-0">Cancels Soon</Badge>
                         ) : (
@@ -3931,6 +4010,21 @@ export default function AccountPage() {
                           </span>
                         ) : null}
                       </div>
+
+                      {plan.kind === "MEMBERSHIP" ? (
+                        <MembershipPauseRestart
+                          subdomain={subdomain}
+                          planId={plan.id}
+                          planTitle={plan.title}
+                          pauseStatus={plan.membershipPauseStatus}
+                          restartPreview={plan.restartPreview}
+                          canEndPauseEarly={memberCanEndPauseEarly}
+                          pricePerCycle={plan.pricePerCycle ?? null}
+                          currency={plan.currency}
+                          primaryColor={primaryColor}
+                          onChanged={() => fetchData()}
+                        />
+                      ) : null}
 
                       {[
                         "payment_method_required",
@@ -4312,6 +4406,11 @@ export default function AccountPage() {
                 </Card>
               )}
             </div>
+          </TabsContent>
+
+          {/* Receipts Tab */}
+          <TabsContent value="receipts">
+            {activeTab === "receipts" ? <ClientReceiptsPanel subdomain={subdomain} primaryColor={primaryColor} /> : null}
           </TabsContent>
 
           {/* Orders Tab */}

@@ -9,6 +9,7 @@ import {
   reverseClientCreditDebitForBooking,
 } from "@/lib/location-scoped-credits"
 import { finalizeSucceededBookingCancellationRefund } from "@/lib/refunded-booking-cancellation"
+import { releaseFreeClassPromotionForCancelledBooking } from "@/lib/promotions"
 
 const CANCELLABLE_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
@@ -240,6 +241,13 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
           ? `${booking.notes}\n[${cancelledAt.toISOString()}] ${cancellationReason}`
           : `[${cancelledAt.toISOString()}] ${cancellationReason}`,
       },
+    })
+    // Staff removals always give a free-class voucher code back, like they give credits back.
+    await releaseFreeClassPromotionForCancelledBooking(tx, {
+      studioId: input.studioId,
+      bookingId: booking.id,
+      kind: "STAFF",
+      cancelledInTime: true,
     })
 
     return {

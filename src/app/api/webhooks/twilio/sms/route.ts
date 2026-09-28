@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { validateRequest } from "twilio"
 import { db } from "@/lib/db"
 import { cancelPendingAutomationJobsForReply } from "@/lib/automation-jobs"
+import { applyTextReplyKeyword, findStudioClientsByTextNumber, verifyStudioTwilioRequest } from "@/lib/texts/inbound"
+import { maskTextNumber } from "@/lib/texts/phone-numbers"
 
 const SMS_OPT_OUT_KEYWORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"])
 
@@ -125,8 +127,84 @@ async function resolveInboundSmsClient(from: string, to: string) {
   }
 }
 
+// Replies to a studio's own Twilio number: the number's reply address is set to
+// /api/webhooks/twilio/sms?studio=<id> when CURRENT connects it (src/lib/texts/account.ts).
+async function handleStudioInboundSms(request: NextRequest, studioId: string, formData: FormData) {
+  const form: Record<string, string> = {}
+  for (const [key, value] of formData.entries()) form[key] = String(value)
+  const verified = await verifyStudioTwilioRequest({
+    studioId,
+    signature: request.headers.get("x-twilio-signature"),
+    requestUrl: request.url,
+    kind: "inbound",
+    form,
+  })
+  if (!verified) return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
+
+  const from = (form.From || "").trim()
+  const to = (form.To || "").trim()
+  const body = (form.Body || "").trim()
+  const messageSid = (form.MessageSid || form.SmsSid || "").trim()
+  if (!from || !body) return twiml()
+
+  // STOP and START change marketing consent even when the number matches no single customer.
+  await applyTextReplyKeyword({ studioId, from, body, messageSid: messageSid || null })
+
+  const clients = await findStudioClientsByTextNumber(studioId, from)
+  if (clients.length !== 1) {
+    console.log("[Twilio SMS] Studio reply could not be matched to a single client", { studioId, from: maskTextNumber(from), matches: clients.length })
+    return twiml()
+  }
+  const client = clients[0]
+  const previous = await db.message.findFirst({
+    where: { studioId, clientId: client.id, channel: "SMS", direction: "OUTBOUND" },
+    orderBy: [{ sentAt: "desc" }, { createdAt: "desc" }],
+    select: { id: true },
+  })
+  const existing = messageSid
+    ? await db.message.findFirst({ where: { externalId: messageSid, channel: "SMS", direction: "INBOUND" }, select: { id: true } })
+    : null
+  if (!existing) {
+    await db.message.create({
+      data: {
+        channel: "SMS",
+        direction: "INBOUND",
+        status: "DELIVERED",
+        body,
+        fromAddress: from,
+        toAddress: to || "unknown",
+        fromName: `${client.firstName} ${client.lastName}`.trim(),
+        threadId: `s_${studioId}_c_${client.id}`,
+        replyToId: previous?.id || null,
+        externalId: messageSid || null,
+        sentAt: new Date(),
+        deliveredAt: new Date(),
+        studioId,
+        clientId: client.id,
+      },
+    })
+  }
+
+  try {
+    await cancelPendingAutomationJobsForReply({
+      studioId,
+      clientId: client.id,
+      replyToJobId: null,
+      reason: "Stopped because client replied by SMS",
+    })
+  } catch (error) {
+    console.error("[Twilio SMS] Failed to cancel pending automation jobs after reply:", error)
+  }
+  return twiml()
+}
+
 export async function POST(request: NextRequest) {
   const formData = await request.formData()
+  const studioId = request.nextUrl.searchParams.get("studio")?.trim() || ""
+  if (studioId) {
+    if (!/^[a-z0-9_]{10,64}$/i.test(studioId)) return NextResponse.json({ error: "Unknown studio" }, { status: 404 })
+    return handleStudioInboundSms(request, studioId, formData)
+  }
   const validation = await validateTwilioWebhook(request, formData)
   if (!validation.ok) return validation.response
 

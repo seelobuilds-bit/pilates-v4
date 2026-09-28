@@ -7,6 +7,7 @@ import { getSession } from "@/lib/session"
 import { resyncClientBirthdayAutomationJobs } from "@/lib/automation-jobs"
 import { marketingConsentUpdateData } from "@/lib/marketing/consent"
 import { buildClientContactUpdate } from "@/lib/client-contact-update"
+import { loadStaffClientWaiverStatus } from "@/lib/studio-waiver"
 
 function parseOptionalBirthday(value: unknown, fallback: Date | null) {
   if (value === undefined) return fallback
@@ -36,8 +37,8 @@ export async function GET(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
-    return NextResponse.json(
-      buildClientEntityResponse({
+    return NextResponse.json({
+      ...buildClientEntityResponse({
         client: clientReport.client,
         bookings: clientReport.bookings,
         stats: clientReport.stats,
@@ -45,8 +46,10 @@ export async function GET(
         notes: clientReport.notes,
         legacyStaffNotes: clientReport.legacyStaffNotes,
         commerce: clientReport.commerce,
-      })
-    )
+      }),
+      // Terms and waiver: accepted / not yet, when the studio has a required waiver.
+      waiverStatus: await loadStaffClientWaiverStatus({ studioId: context.studioId, clientId }),
+    })
   } catch (error) {
     console.error("Error fetching client:", error)
     return NextResponse.json({ error: "Failed to fetch client" }, { status: 500 })

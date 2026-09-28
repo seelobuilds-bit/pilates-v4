@@ -19,6 +19,7 @@ export type PromotionAdminFields = {
   maxRedemptions: number | null
   maxRedemptionsPerClient: number
   newClientsOnly: boolean
+  releaseOnFreeCancel: boolean
   appliesTo: PromotionPurchaseType[]
   locationIds: string[]
   classTypeIds: string[]
@@ -128,6 +129,8 @@ export function parsePromotionAdminFields(body: Record<string, unknown>): Promot
     maxRedemptions,
     maxRedemptionsPerClient,
     newClientsOnly: body.newClientsOnly === true,
+    // Only matters when the code makes a drop-in class free; on unless the studio turns it off.
+    releaseOnFreeCancel: body.releaseOnFreeCancel !== false,
     appliesTo,
     locationIds: normalizedStringIds(body.locationIds),
     classTypeIds: normalizedStringIds(body.classTypeIds),

@@ -6,7 +6,10 @@ import { cancelClassSessionsForStudio } from "@/lib/class-session-cancellation"
 import { resolveLocationTimeZone } from "@/lib/timezone"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 import { resolveBookingCancellationRefund } from "@/lib/booking-cancellation-summary"
+import { lockClassSession } from "@/lib/db-locks"
 import type { BookingStatus } from "@prisma/client"
+import { buildClassBookingLinkPath, signClassBookingLink } from "@/lib/class-booking-link"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
@@ -95,6 +98,7 @@ export async function GET(
       where: { id: studioId },
       select: {
         id: true,
+        subdomain: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
@@ -200,6 +204,16 @@ export async function GET(
       })),
       paymentCurrency: paymentCurrency || studio?.stripeCurrency || null,
       ...buildScheduleClientAlertCounts(classSession.bookings),
+      // "Copy booking link": opens this class for anyone, even beyond the normal booking window.
+      // Events get a "Copy website code" button for the studio's events page.
+      isEvent: classEventSettingsFromConfig(classSession.classType.bookingFlowConfig).isEvent,
+      bookingLinkPath: studio?.subdomain
+        ? buildClassBookingLinkPath({
+            subdomain: studio.subdomain,
+            classSessionId: classSession.id,
+            code: signClassBookingLink({ studioId, classSessionId: classSession.id }),
+          })
+        : null,
     },
     { headers: { "Cache-Control": "private, no-store, max-age=0" } }
   )
@@ -252,12 +266,28 @@ export async function PATCH(
       }, { status: 400 })
     }
 
+    // A teacher or location from another studio is refused, as when a class is created (security S4).
+    if (teacherId !== undefined && teacherId !== null) {
+      const teacher =
+        typeof teacherId === "string" && teacherId
+          ? await db.teacher.findFirst({ where: { id: teacherId, studioId }, select: { id: true } })
+          : null
+      if (!teacher) {
+        return NextResponse.json({ error: "Teacher not found" }, { status: 400 })
+      }
+    }
+    if (locationId !== undefined && locationId !== null && (typeof locationId !== "string" || !locationId)) {
+      return NextResponse.json({ error: "Location not found" }, { status: 400 })
+    }
     const nextLocation = locationId
       ? await db.location.findFirst({
           where: { id: locationId, studioId },
           select: { timezone: true },
         })
       : null
+    if (locationId && !nextLocation) {
+      return NextResponse.json({ error: "Location not found" }, { status: 400 })
+    }
     const studio = await db.studio.findUnique({
       where: { id: studioId },
       select: { timezone: true, country: true },
@@ -269,30 +299,48 @@ export async function PATCH(
       country: studio?.country,
     })
 
-    const updated = await db.classSession.update({
-      where: { id: classId },
-      data: {
-        startTime: startTime ? new Date(startTime) : undefined,
-        endTime: endTime ? new Date(endTime) : undefined,
-        capacity,
-        teacherId,
-        locationId,
-        timezone: nextTimeZone,
-      },
-      include: {
-        classType: true,
-        teacher: {
-          include: {
-            user: {
-              select: { firstName: true, lastName: true }
-            }
-          }
-        },
-        location: true
+    // Count again while holding the class, the same lock every booking takes, so a
+    // booking made while this page was open cannot end up over the new size.
+    const outcome = await db.$transaction(async (tx) => {
+      await lockClassSession(tx, classId)
+      if (typeof capacity === "number") {
+        const placesTaken = await tx.booking.count({
+          where: { classSessionId: classId, status: { in: OCCUPIED_BOOKING_STATUSES } },
+        })
+        if (capacity < placesTaken) return { kind: "BELOW_BOOKINGS" as const, placesTaken }
       }
+      const updated = await tx.classSession.update({
+        where: { id: classId },
+        data: {
+          startTime: startTime ? new Date(startTime) : undefined,
+          endTime: endTime ? new Date(endTime) : undefined,
+          capacity,
+          teacherId,
+          locationId,
+          timezone: nextTimeZone,
+        },
+        include: {
+          classType: true,
+          teacher: {
+            include: {
+              user: {
+                select: { firstName: true, lastName: true }
+              }
+            }
+          },
+          location: true
+        }
+      })
+      return { kind: "UPDATED" as const, updated }
     })
 
-    return NextResponse.json(updated)
+    if (outcome.kind === "BELOW_BOOKINGS") {
+      return NextResponse.json({
+        error: `Cannot reduce capacity below current bookings (${outcome.placesTaken})`
+      }, { status: 400 })
+    }
+
+    return NextResponse.json(outcome.updated)
   } catch (error) {
     console.error("Failed to update class session:", error)
     return NextResponse.json({ error: "Failed to update class session" }, { status: 500 })

@@ -158,6 +158,10 @@ export default function TeacherSchedulePage() {
   const [loading, setLoading] = useState(true)
   const [viewMode, setViewMode] = useState<"calendar" | "list">("calendar")
   const [searchQuery, setSearchQuery] = useState("")
+  // "Instructors see their own classes first" (Features & rules). Off: every class, as before.
+  const [ownClassesFirst, setOwnClassesFirst] = useState(false)
+  const [classView, setClassView] = useState<"mine" | "all">("all")
+  const [viewStorageKey, setViewStorageKey] = useState<string | null>(null)
   
   // Block time modal state
   const [showBlockModal, setShowBlockModal] = useState(false)
@@ -172,6 +176,39 @@ export default function TeacherSchedulePage() {
   
   // Delete confirmation
   const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    fetch("/api/teacher/schedule/view-settings", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((settings: { ownClassesFirst?: boolean; teacherId?: string } | null) => {
+        if (cancelled || !settings?.ownClassesFirst || !settings.teacherId) return
+        const storageKey = `current.teacherSchedule.view.${settings.teacherId}`
+        let remembered: string | null = null
+        try {
+          remembered = window.localStorage.getItem(storageKey)
+        } catch {
+          remembered = null
+        }
+        setViewStorageKey(storageKey)
+        setOwnClassesFirst(true)
+        setClassView(remembered === "all" ? "all" : "mine")
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const chooseClassView = (next: "mine" | "all") => {
+    setClassView(next)
+    if (!viewStorageKey) return
+    try {
+      window.localStorage.setItem(viewStorageKey, next)
+    } catch {
+      // The choice still applies until the page is reloaded.
+    }
+  }
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -257,11 +294,17 @@ export default function TeacherSchedulePage() {
     })
   }, [weekDates])
 
+  const showingOwnClasses = ownClassesFirst && classView === "mine"
+  const scopedClasses = useMemo(
+    () => (showingOwnClasses ? classes.filter((cls) => cls.canManageClass) : classes),
+    [classes, showingOwnClasses]
+  )
+
   const filteredClasses = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase()
-    if (!normalizedQuery) return classes
+    if (!normalizedQuery) return scopedClasses
 
-    return classes.filter((cls) => {
+    return scopedClasses.filter((cls) => {
       const dateText = formatSessionDateLabel(cls).toLowerCase()
       return (
         cls.classType.name.toLowerCase().includes(normalizedQuery) ||
@@ -270,7 +313,7 @@ export default function TeacherSchedulePage() {
         dateText.includes(normalizedQuery)
       )
     })
-  }, [classes, searchQuery])
+  }, [scopedClasses, searchQuery])
 
   const listFilteredClasses = useMemo(
     () =>
@@ -471,9 +514,39 @@ export default function TeacherSchedulePage() {
     <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
       {/* Header */}
       <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Studio Schedule</h1>
-          <p className="mt-1 hidden text-gray-500 sm:block">View every instructor&apos;s classes; manage your own</p>
+        <div className="space-y-2">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">Studio Schedule</h1>
+            <p className="mt-1 hidden text-gray-500 sm:block">
+              {showingOwnClasses
+                ? "Your classes. Switch to All classes to see the whole studio."
+                : "View every instructor's classes; manage your own"}
+            </p>
+          </div>
+          {ownClassesFirst && (
+            <div className="inline-flex rounded-lg border bg-white p-1" role="group" aria-label="Which classes to show">
+              <Button
+                type="button"
+                size="sm"
+                variant={classView === "mine" ? "default" : "ghost"}
+                className={classView === "mine" ? "bg-violet-600 hover:bg-violet-700" : "text-gray-600"}
+                aria-pressed={classView === "mine"}
+                onClick={() => chooseClassView("mine")}
+              >
+                My classes
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={classView === "all" ? "default" : "ghost"}
+                className={classView === "all" ? "bg-violet-600 hover:bg-violet-700" : "text-gray-600"}
+                aria-pressed={classView === "all"}
+                onClick={() => chooseClassView("all")}
+              >
+                All classes
+              </Button>
+            </div>
+          )}
         </div>
         <Button 
           onClick={openBlockModal}
@@ -495,9 +568,9 @@ export default function TeacherSchedulePage() {
             <div className="min-w-0 text-center">
               <p className="font-semibold text-gray-900">{formatDateRange()}</p>
               <p className="text-xs text-gray-500">
-                {classes.length} classes · {classes.reduce((sum, c) => sum + c._count.bookings, 0)} bookings ·{" "}
-                {classes.length > 0
-                  ? Math.round(classes.reduce((sum, c) => sum + (c._count.bookings / c.capacity) * 100, 0) / classes.length)
+                {scopedClasses.length} classes · {scopedClasses.reduce((sum, c) => sum + c._count.bookings, 0)} bookings ·{" "}
+                {scopedClasses.length > 0
+                  ? Math.round(scopedClasses.reduce((sum, c) => sum + (c._count.bookings / c.capacity) * 100, 0) / scopedClasses.length)
                   : 0}
                 % fill
               </p>
@@ -706,7 +779,12 @@ export default function TeacherSchedulePage() {
             </div>
           ) : (
             <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-5 text-center text-sm text-gray-500">
-              No classes scheduled for this day.
+              {showingOwnClasses ? "You have no classes on this day." : "No classes scheduled for this day."}
+              {showingOwnClasses && (
+                <button type="button" className="mt-2 block w-full font-medium text-violet-700" onClick={() => chooseClassView("all")}>
+                  Show all classes
+                </button>
+              )}
             </div>
           )}
         </CardContent>
@@ -725,7 +803,14 @@ export default function TeacherSchedulePage() {
                 <div className="space-y-3">
                   {listFilteredClasses.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-5 text-sm text-gray-500">
-                      No classes match your filters this week.
+                      {showingOwnClasses && !searchQuery.trim()
+                        ? "You have no classes this week."
+                        : "No classes match your filters this week."}
+                      {showingOwnClasses && (
+                        <button type="button" className="ml-2 font-medium text-violet-700" onClick={() => chooseClassView("all")}>
+                          Show all classes
+                        </button>
+                      )}
                     </div>
                   ) : (
                     listFilteredClasses.map((cls) => (

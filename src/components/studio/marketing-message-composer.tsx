@@ -8,6 +8,7 @@ import {
   Code2,
   Copy,
   Eye,
+  Gift,
   Image as ImageIcon,
   Loader2,
   Mail,
@@ -64,7 +65,11 @@ export type MarketingMessageComposerProps = {
   availableVariables?: readonly string[]
   availableUrlVariables?: readonly string[]
   availablePresets?: readonly MarketingEmailPresetKey[]
+  // Special offer links the studio can insert (Marketing > Offers). Each is one full https link.
+  offerLinks?: readonly MarketingOfferLink[]
 }
+
+export type MarketingOfferLink = { label: string; url: string }
 
 const VARIABLES = ["{firstName}", "{lastName}", "{studioName}", "{bookingLink}", "{reviewLink}", "{className}", "{date}", "{time}"]
 const URL_VARIABLES = ["{bookingLink}", "{reviewLink}"]
@@ -101,6 +106,7 @@ export function MarketingMessageComposer({
   availableVariables = VARIABLES,
   availableUrlVariables = URL_VARIABLES,
   availablePresets = PRESETS.map((preset) => preset.key),
+  offerLinks = [],
 }: MarketingMessageComposerProps) {
   const isEmail = channel === "EMAIL"
   const lastGeneratedHtmlRef = useRef<string | null>(null)
@@ -216,6 +222,7 @@ export function MarketingMessageComposer({
             maxLength={320}
           />
           <VariableToolbar variables={availableVariables} onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
+          <OfferLinkToolbar offers={offerLinks} onInsert={(url) => onBodyChange(`${body}${body && !/\s$/.test(body) ? " " : ""}${url}`)} />
         </div>
 
         <div className="rounded-2xl border border-gray-200 bg-gray-950 p-4">
@@ -226,6 +233,9 @@ export function MarketingMessageComposer({
           <div className="rounded-[1.4rem] rounded-bl-md bg-blue-500 p-3 text-sm leading-relaxed text-white">
             {smsPreview}
           </div>
+          <p className="mt-3 text-xs leading-relaxed text-gray-400">
+            Every marketing text ends with your opt-out line, such as &ldquo;Reply STOP to opt out&rdquo;, and only goes to customers who agreed to marketing texts.
+          </p>
         </div>
       </div>
     )
@@ -406,6 +416,7 @@ export function MarketingMessageComposer({
                     branding={branding}
                     variables={availableVariables}
                     urlVariables={availableUrlVariables}
+                    offerLinks={offerLinks}
                     onChange={(patch) => {
                       const blocks = builder.blocks.map((item) => (item.id === block.id ? { ...item, ...patch } : item))
                       persistBuilder({ ...builder, blocks })
@@ -439,6 +450,7 @@ export function MarketingMessageComposer({
                 className="font-mono text-sm"
               />
               <VariableToolbar variables={availableVariables} onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
+              <OfferLinkToolbar offers={offerLinks} onInsert={(url) => onBodyChange(`${body}${body && !/\s$/.test(body) ? "\n" : ""}${url}`)} />
             </TabsContent>
 
             <TabsContent value="html" className="mt-0 space-y-3 rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
@@ -509,6 +521,7 @@ function BuilderBlockEditor({
   branding,
   variables,
   urlVariables,
+  offerLinks,
   onChange,
   onDuplicate,
   onRemove,
@@ -521,6 +534,7 @@ function BuilderBlockEditor({
   branding?: MarketingPreviewBranding | null
   variables: readonly string[]
   urlVariables: readonly string[]
+  offerLinks: readonly MarketingOfferLink[]
   onChange: (patch: Partial<MarketingEmailBuilderBlock>) => void
   onDuplicate: () => void
   onRemove: () => void
@@ -748,6 +762,18 @@ function BuilderBlockEditor({
               ))}
             </div>
           ) : null}
+          <OfferLinkToolbar
+            offers={offerLinks}
+            compact
+            onInsert={(url) => {
+              if (block.type === "button") {
+                onChange({ url })
+                return
+              }
+              const content = block.content || ""
+              onChange({ content: `${content}${content && !/\s$/.test(content) ? " " : ""}${url}` })
+            }}
+          />
         </div>
       )}
     </div>
@@ -798,6 +824,41 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
       <div className="grid grid-cols-[42px_minmax(0,1fr)] gap-2">
         <Input type="color" value={value} onChange={(event) => onChange(event.target.value)} className="h-10 p-1" />
         <Input value={value} onChange={(event) => onChange(event.target.value)} className="font-mono text-xs" />
+      </div>
+    </div>
+  )
+}
+
+function OfferLinkToolbar({
+  offers,
+  onInsert,
+  compact = false,
+}: {
+  offers: readonly MarketingOfferLink[]
+  onInsert: (url: string) => void
+  compact?: boolean
+}) {
+  if (offers.length === 0) return null
+  return (
+    <div className={`rounded-xl bg-violet-50 p-3 ${compact ? "mt-2" : ""}`}>
+      <p className="mb-2 flex items-center gap-1 text-xs font-medium text-violet-800">
+        <Gift className="h-3.5 w-3.5" />
+        Insert offer link
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {offers.map((offer) => (
+          <Button
+            key={offer.url}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 bg-white px-2 text-xs"
+            title={offer.url}
+            onClick={() => onInsert(offer.url)}
+          >
+            {offer.label}
+          </Button>
+        ))}
       </div>
     </div>
   )

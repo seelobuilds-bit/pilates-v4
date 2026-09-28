@@ -3,7 +3,7 @@
 import { use, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, Filter, Loader2, Mail, MessageSquare, Search, Send, Trash2, Users } from "lucide-react"
+import { ArrowLeft, Filter, Loader2, Mail, MessageSquare, Pencil, Search, Send, Trash2, Users } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -155,6 +155,12 @@ export default function SegmentDetailPage({
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row">
+            <Link href={`/studio/marketing/segments/${segment.id}/edit`}>
+              <Button variant="outline" className="w-full sm:w-auto">
+                <Pencil className="mr-2 h-4 w-4" />
+                Edit Segment
+              </Button>
+            </Link>
             <Link href={`/studio/marketing/campaigns/new?segment=${segment.id}`}>
               <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
                 <Send className="mr-2 h-4 w-4" />
@@ -181,8 +187,9 @@ export default function SegmentDetailPage({
             <div className="flex items-center gap-2">
               <Mail className="h-4 w-4 text-emerald-600" />
               <div>
-                <p className="text-xs text-gray-500">Email Reachable</p>
+                <p className="text-xs text-gray-500">Can be emailed</p>
                 <p className="text-2xl font-bold text-gray-900">{stats?.emailReachable ?? 0}</p>
+                <p className="text-[11px] text-gray-400">said yes to marketing emails</p>
               </div>
             </div>
           </CardContent>
@@ -192,8 +199,9 @@ export default function SegmentDetailPage({
             <div className="flex items-center gap-2">
               <MessageSquare className="h-4 w-4 text-blue-600" />
               <div>
-                <p className="text-xs text-gray-500">SMS Reachable</p>
+                <p className="text-xs text-gray-500">Can be texted</p>
                 <p className="text-2xl font-bold text-gray-900">{stats?.smsReachable ?? 0}</p>
+                <p className="text-[11px] text-gray-400">said yes to marketing texts</p>
               </div>
             </div>
           </CardContent>

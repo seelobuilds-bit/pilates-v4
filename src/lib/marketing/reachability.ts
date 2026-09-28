@@ -1,3 +1,5 @@
+import { normalizeTextNumber, studioUsesUkIrishNumbers } from "../texts/phone-numbers"
+
 export type MarketingChannel = "EMAIL" | "SMS"
 
 type MarketingPhoneCountry = "IE" | "UK" | "US"
@@ -31,6 +33,11 @@ export function normalizeMarketingRecipientAddress(
 ) {
   const trimmed = value?.trim() || ""
   if (channel === "EMAIL") return trimmed.toLowerCase()
+
+  // UK and Irish mobiles however they were typed, whatever the studio's country (a studio with
+  // a location on each side of the border has both). See src/lib/texts/phone-numbers.ts.
+  const mobile = normalizeTextNumber(trimmed, { nationalFormats: studioUsesUkIrishNumbers(country) })
+  if (mobile.ok) return mobile.e164
 
   if (!trimmed || !/^[+\d\s().\-/]+$/.test(trimmed)) return ""
   if (trimmed.includes("+") && !trimmed.startsWith("+")) return ""

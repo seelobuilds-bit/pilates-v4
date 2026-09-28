@@ -14,7 +14,7 @@ import {
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { lockClassSession } from "@/lib/db-locks"
-import { inferLocationCurrency } from "@/lib/location-currency"
+import { inferLocationCurrency, locationPaymentAccountCurrency } from "@/lib/location-currency"
 import {
   expireWaitlistHolds,
   getClassAvailabilityWithWaitlist,
@@ -41,13 +41,26 @@ import {
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import {
   buildBookingSettlementPlan,
+  ChosenCreditGrantUnavailableError,
   hashBookingSettlementPlan,
   resolveExistingCreditFundingSnapshot,
 } from "@/lib/booking-payment-settlement"
+import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { classBookingLinkOpensWindow } from "@/lib/class-booking-link"
+import { normalizeCreditGrantChoice } from "@/lib/booking-credit-choice"
+import { decideExtraPlace, loadClientPlacesInClass, parseExtraPlaceRequest } from "@/lib/booking-extra-place"
+import { waiverBlockForBooking } from "@/lib/studio-waiver"
+import {
+  classEventSettingsFromConfig,
+  creditsMayPayFor,
+  eventBookingRuleError,
+  skipsBookingWindow,
+} from "@/lib/class-event-settings"
 import {
   normalizePromotionCode,
   promotionErrorResponse,
   promotionPurchaseTypeFromBookingType,
+  releaseClientOpenCheckoutsForPromotion,
   releasePromotionReservation,
   reservePromotionForCheckout,
 } from "@/lib/promotions"
@@ -69,6 +82,15 @@ import {
   isProviderCustomerSavedMethodConsentRequest,
 } from "@/lib/payments/provider-customer-saved-method-consent"
 import { prepareProviderCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method"
+import {
+  applySpecialOfferCheckoutToFlow,
+  attachSpecialOfferRedemptionToPayment,
+  prepareSpecialOfferBookingCheckout,
+  readSpecialOfferCheckoutToken,
+  releaseSpecialOfferReservation,
+  reserveSpecialOfferForBookingCheckout,
+  specialOfferErrorResponse,
+} from "@/lib/special-offers"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -140,6 +162,7 @@ export async function POST(
   { params }: { params: Promise<{ subdomain: string }> }
 ) {
   let promotionRedemptionId: string | null = null
+  let specialOfferRedemptionId: string | null = null
   try {
     const { subdomain } = await params
     const body = await request.json()
@@ -158,6 +181,8 @@ export async function POST(
     } = body
     const promotionCode = normalizePromotionCode(body?.promotionCode)
     const promotionAttemptId = normalizePromotionAttemptId(body?.promotionAttemptId)
+    // Special offer links (/{subdomain}/offer/{token}) sell only the studio's offer.
+    const specialOfferToken = readSpecialOfferCheckoutToken(body)
     const paymentAttemptId = normalizePaymentAttemptId(body?.paymentAttemptId)
     const customerSavedMethodConsentRequested =
       body?.customerSavedMethodConsent !== undefined &&
@@ -323,6 +348,39 @@ export async function POST(
     const quantityForSession = (sessionId: string) =>
       classSessionQuantities.find((entry) => entry.classSessionId === sessionId)?.quantity || seatQuantity
     const totalBookedSeats = classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0)
+    // The email-only guest checkout can only pay by card. Using a customer's credits, choosing which
+    // balance pays or adding a place to their booking needs that customer signed in.
+    if (!decoded && (rawUseCredit === true || body?.creditGrantId || body?.addPerson === true)) {
+      return NextResponse.json(
+        { error: "Please sign in to use your class credits or change your booking.", code: "CLIENT_SESSION_REQUIRED" },
+        { status: 401 }
+      )
+    }
+    const bookingFeatures = await loadBookingPageFeatures(studio.id)
+    const extraPlaceRequest = parseExtraPlaceRequest(body)
+    const chosenCreditGrantId = bookingFeatures.chooseCredits
+      ? normalizeCreditGrantChoice(body?.creditGrantId)
+      : null
+    const windowOpenedByBookingLink = classBookingLinkOpensWindow({
+      studioId: studio.id,
+      classSessionIds,
+      code: body?.bookingLinkCode,
+    })
+    // Event rules are checked before any payment set-up, and again below once the booking type
+    // has its default (see eventRuleError).
+    const requestedEventRuleError = eventBookingRuleError({
+      events: orderedClassSessions.map((session) => classEventSettingsFromConfig(session.classType.bookingFlowConfig)),
+      request: {
+        bookingType: typeof rawBookingType === "string" ? rawBookingType : "single",
+        useCredit: rawUseCredit === true,
+        creditGrantId: body?.creditGrantId,
+        futureMembershipPlanId: body?.futureMembershipPlanId,
+        addPerson: body?.addPerson === true,
+      },
+    })
+    if (requestedEventRuleError) {
+      return NextResponse.json({ error: requestedEventRuleError, code: "EVENT_RULES" }, { status: 400 })
+    }
 
     let client = decoded
       ? await db.client.findFirst({
@@ -356,12 +414,7 @@ export async function POST(
     }
 
     const providerEnvironment = paymentProviderRuntimeEnvironment()
-    const locationAccountCurrency = studio.stripeAccounts.find(
-      (account) =>
-        account.locationId === classSession.location.id &&
-        account.disabledAt === null &&
-        account.status !== "DISABLED"
-    )?.currency
+    const locationAccountCurrency = locationPaymentAccountCurrency(studio.stripeAccounts, classSession.location.id)
     const requestedCurrency = normalizeCurrencyCode(
       locationAccountCurrency ||
         inferLocationCurrency(classSession.location, studio.stripeCurrency || "usd")
@@ -457,13 +510,41 @@ export async function POST(
       }
     }
 
-    const bookingFlow = resolveClassBookingFlowForLocation({
+    const specialOfferCheckout = specialOfferToken
+      ? await prepareSpecialOfferBookingCheckout({
+          token: specialOfferToken,
+          studio,
+          signedInClientId: decoded?.clientId,
+          classSession,
+          currency: requestedCurrency,
+          totalBookedSeats,
+          hasWaitlistClaim: Boolean(waitlistClaimId),
+          hasPromotionCode: Boolean(promotionCode),
+        })
+      : null
+    const bookingFlow = applySpecialOfferCheckoutToFlow(resolveClassBookingFlowForLocation({
       studioConfig: studio.appConfig?.bookingFlowConfig,
       classOverride: classSession.classType.bookingFlowConfig,
       locationId: classSession.location.id,
       locationName: classSession.location.name,
-    })
+    }), specialOfferCheckout)
     const bookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
+    // Events: their own drop-in price only (several places and discount codes are fine); class
+    // credits only when the event allows them.
+    const sessionEvents = orderedClassSessions.map((session) => classEventSettingsFromConfig(session.classType.bookingFlowConfig))
+    const eventRuleError = eventBookingRuleError({
+      events: sessionEvents,
+      request: {
+        bookingType,
+        useCredit: rawUseCredit === true,
+        creditGrantId: body?.creditGrantId,
+        futureMembershipPlanId: body?.futureMembershipPlanId,
+        addPerson: body?.addPerson === true,
+      },
+    })
+    if (eventRuleError) {
+      return NextResponse.json({ error: eventRuleError, code: "EVENT_RULES" }, { status: 400 })
+    }
     if (!isBookingTypeAllowed(bookingFlow, bookingType)) {
       return NextResponse.json({ error: "This class does not allow that booking option" }, { status: 400 })
     }
@@ -507,7 +588,20 @@ export async function POST(
       hasActiveMembership,
     })
     const bookingStartDate = getBookingStartDate(studio.appConfig?.bookingFlowConfig)
-    if (orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
+    // A valid waitlist claim for this exact class (for example one joined through an event link)
+    // can be paid for even when the class is further ahead than the normal booking window.
+    const waitlistClaimOpensWindow =
+      Boolean(client && waitlistClaimId) &&
+      !isMultiSessionCheckout &&
+      Boolean(
+        await getValidWaitlistClaim(db, {
+          waitlistId: String(waitlistClaimId),
+          clientId: client!.id,
+          studioId: studio.id,
+          classSessionId: classSession.id,
+        })
+      )
+    if (!windowOpenedByBookingLink && !waitlistClaimOpensWindow && !skipsBookingWindow(sessionEvents) && orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
       instant: session.startTime,
       timeZone: bookingWindowTimeZone,
       maxAdvanceBookingDays,
@@ -534,6 +628,11 @@ export async function POST(
       })
     }
 
+    const waiverBlock = await waiverBlockForBooking({ studioId: studio.id, clientId: client.id })
+    if (waiverBlock) {
+      return NextResponse.json(waiverBlock, { status: 409 })
+    }
+
     const existingBooking = await db.booking.findFirst({
       where: {
         clientId: client.id,
@@ -543,7 +642,32 @@ export async function POST(
       select: { id: true },
     })
 
-    if (existingBooking && !waitlistClaimId && (body.preventDuplicateBooking === true || isMultiSessionCheckout || seatQuantity === 1)) {
+    // "Add a person": one extra single-class place for a customer who is already booked. Payment
+    // completion checks the place again and numbers it after their existing places.
+    let additionalPlace: { guestName: string | null } | null = null
+    if (extraPlaceRequest) {
+      if (bookingType !== "single") {
+        return NextResponse.json({ error: "An extra place is booked as a single class" }, { status: 400 })
+      }
+      const extraPlaceDecision = decideExtraPlace({
+        enabled: bookingFeatures.addPersonLater,
+        classSessionIds,
+        totalSeats: totalBookedSeats,
+        existingSeatNumbers: await loadClientPlacesInClass(db, {
+          clientId: client.id,
+          classSessionId: classSession.id,
+        }),
+        guestName: extraPlaceRequest.guestName,
+      })
+      if (!extraPlaceDecision.ok) {
+        return NextResponse.json({ error: extraPlaceDecision.error }, { status: 400 })
+      }
+      additionalPlace = { guestName: extraPlaceRequest.guestName }
+    } else if (existingBooking && waitlistClaimId && bookingFeatures.addPersonLater && bookingType === "single") {
+      additionalPlace = { guestName: null }
+    }
+
+    if (existingBooking && !waitlistClaimId && !additionalPlace && (body.preventDuplicateBooking === true || isMultiSessionCheckout || seatQuantity === 1)) {
       return NextResponse.json({ error: "You have already booked one of these classes" }, { status: 400 })
     }
 
@@ -644,9 +768,16 @@ export async function POST(
     const currency = normalizeCurrencyCode(paymentRoute?.currency || requestedCurrency)
     const reservePromotion = async (subtotalMinor: number) => {
       if (!promotionCode || !promotionAttemptId) return null
+      const reservationKey = `booking-promo:${studio.id}:${client.id}:${promotionAttemptId}`
+      await releaseClientOpenCheckoutsForPromotion({
+        studioId: studio.id,
+        clientId: client.id,
+        code: promotionCode,
+        reservationKey,
+      })
       const reservation = await reservePromotionForCheckout({
         code: promotionCode,
-        reservationKey: `booking-promo:${studio.id}:${client.id}:${promotionAttemptId}`,
+        reservationKey,
         studioId: studio.id,
         clientId: client.id,
         bookingType: promotionPurchaseTypeFromBookingType(bookingType),
@@ -690,7 +821,7 @@ export async function POST(
     })
     const singleSeatPrices = bookingSeatPrices.map((entry) => entry.priceMajor)
     const existingCreditSnapshot =
-      bookingType === "single" && rawUseCredit !== true
+      !decoded || !creditsMayPayFor(sessionEvents) || (bookingType === "single" && rawUseCredit !== true)
         ? { balance: 0, grantIds: [] as Array<string | null> }
         : await db.$transaction((tx) =>
             resolveExistingCreditFundingSnapshot(tx, {
@@ -699,8 +830,15 @@ export async function POST(
               clientId: client.id,
               locationId: classSession.location.id,
               maxCredits: singleSeatPrices.length,
+              preferredGrantId: chosenCreditGrantId,
             })
-          )
+          ).catch((error) => {
+            if (error instanceof ChosenCreditGrantUnavailableError) return error
+            throw error
+          })
+    if (existingCreditSnapshot instanceof ChosenCreditGrantUnavailableError) {
+      return NextResponse.json({ error: existingCreditSnapshot.message }, { status: 400 })
+    }
     const existingCreditBalance = existingCreditSnapshot.balance
     const existingCreditGrantIds = existingCreditSnapshot.grantIds
     const existingCreditsAppliedFor = (includedCredits: number) =>
@@ -1125,6 +1263,18 @@ export async function POST(
       )
     }
     const promotion = await reservePromotion(subtotalMinor)
+    const specialOfferReservation = specialOfferCheckout
+      ? await reserveSpecialOfferForBookingCheckout(specialOfferCheckout, {
+          studioId: studio.id,
+          clientId: client.id,
+          paymentAttemptId,
+          amountMinor: subtotalMinor,
+          currency,
+          locationId: classSession.location.id,
+          classSessionIds,
+        })
+      : null
+    specialOfferRedemptionId = specialOfferReservation?.redemptionId ?? null
     const amountMinor = promotion?.finalAmountMinor ?? subtotalMinor
     const baseTotalAmountMinor = toMinorCurrencyAmount(baseTotalAmount, currency)
     const cashAllocationDiscountMinor = promotion
@@ -1197,6 +1347,7 @@ export async function POST(
       })),
       waitlistClaimId: validWaitlistClaimId,
       introEligibilityRequired: bookingType === "intro",
+      ...(additionalPlace ? { additionalPlace } : {}),
       benefit:
         bookingType === "single"
           ? null
@@ -1447,6 +1598,14 @@ export async function POST(
             customerSavedMethods?.providerCustomerRefId,
         },
       })
+      if (specialOfferRedemptionId) {
+        await attachSpecialOfferRedemptionToPayment(db, {
+          redemptionId: specialOfferRedemptionId,
+          paymentId: checkoutResult.paymentId,
+          studioId: studio.id,
+          clientId: client.id,
+        })
+      }
       return NextResponse.json({
         checkout: checkoutResult.checkout,
         paymentId: checkoutResult.paymentId,
@@ -1549,6 +1708,14 @@ export async function POST(
         })
         if (attached.count !== 1) throw new Error("Discount reservation could not be attached to payment")
       }
+      if (specialOfferRedemptionId) {
+        await attachSpecialOfferRedemptionToPayment(tx, {
+          redemptionId: specialOfferRedemptionId,
+          paymentId: createdPayment.id,
+          studioId: studio.id,
+          clientId: client.id,
+        })
+      }
       return createdPayment
     })
 
@@ -1571,7 +1738,17 @@ export async function POST(
     await releasePromotionReservation(promotionRedemptionId).catch((releaseError) => {
       console.error("Failed to release discount reservation:", releaseError)
     })
+    await releaseSpecialOfferReservation(specialOfferRedemptionId).catch((releaseError) => {
+      console.error("Failed to release special offer reservation:", releaseError)
+    })
     console.error("Error creating payment intent:", error)
+    const specialOfferError = specialOfferErrorResponse(error)
+    if (specialOfferError) {
+      return NextResponse.json(
+        { error: specialOfferError.error, code: specialOfferError.code },
+        { status: specialOfferError.status }
+      )
+    }
     const promotionError = promotionErrorResponse(error)
     if (promotionError) {
       return NextResponse.json(

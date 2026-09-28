@@ -456,12 +456,18 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
         <div>
           <h4 className="mb-3 text-sm font-semibold text-gray-900">Recent links</h4>
           <div className="space-y-2">
-            {data.arrangements.length === 0 ? <p className="rounded-xl border border-dashed p-5 text-center text-sm text-gray-500">No membership links created yet.</p> : data.arrangements.map((item) => <div key={item.id} className="rounded-xl border border-gray-100 p-3 text-sm">
-              <div className="flex items-start justify-between gap-2"><span className="font-medium">{item.offerLabel}</span><Badge variant={item.status === "COMPLETED" ? "success" : "secondary"}>{item.status.toLowerCase().replaceAll("_", " ")}</Badge></div>
-              <p className="mt-1 text-gray-500">{money(item.totalAmountMinor, item.currency)} • {new Date(item.createdAt).toLocaleDateString()}</p>
-              {["READY", "OPENED"].includes(item.status) ? <Button type="button" size="sm" variant="ghost" className="mt-2 h-7 px-2 text-xs text-red-700 hover:text-red-800" onClick={() => void cancelLink(item.id)}><Ban className="mr-1 h-3 w-3" /> Cancel unused link</Button> : null}
+            {data.arrangements.length === 0 ? <p className="rounded-xl border border-dashed p-5 text-center text-sm text-gray-500">No membership links created yet.</p> : data.arrangements.map((item) => {
+              // An unused link past its expiry date is expired, even if nobody has opened it since.
+              const expired = ["READY", "OPENED"].includes(item.status) && new Date(item.expiresAt).getTime() <= Date.now()
+              const label = expired ? "expired" : item.status === "COMPLETED" ? "paid" : item.status.toLowerCase().replaceAll("_", " ")
+              return <div key={item.id} className="rounded-xl border border-gray-100 p-3 text-sm">
+              <div className="flex items-start justify-between gap-2"><span className="font-medium">{item.offerLabel}</span><Badge variant={item.status === "COMPLETED" ? "success" : "secondary"}>{label}</Badge></div>
+              <p className="mt-1 text-gray-500">{money(item.totalAmountMinor, item.currency)} • {new Date(item.createdAt).toLocaleDateString()}{expired ? "" : ["READY", "OPENED"].includes(item.status) ? ` • expires ${new Date(item.expiresAt).toLocaleDateString()}` : ""}</p>
+              {["READY", "OPENED"].includes(item.status) && !expired ? <Button type="button" size="sm" variant="ghost" className="mt-2 h-7 px-2 text-xs text-red-700 hover:text-red-800" onClick={() => void cancelLink(item.id)}><Ban className="mr-1 h-3 w-3" /> Cancel unused link</Button> : null}
               {item.status === "MANUAL_REVIEW" ? <p className="mt-2 text-xs text-amber-700">Payment is recorded, but future billing needs review. Do not send another link or charge again.</p> : null}
-            </div>)}
+              {item.status === "PROCESSING" ? <p className="mt-2 text-xs text-gray-600">The member is paying or has paid; the page shows them any step left. Do not send another link.</p> : null}
+            </div>
+            })}
           </div>
         </div>
       </div> : null}

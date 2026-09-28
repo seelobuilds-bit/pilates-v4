@@ -13,6 +13,8 @@ import {
   getStudioOutboundCommunicationLock,
   isLockedStudioEmailRecipientAllowed,
 } from "@/lib/studio-outbound-communications"
+import { TEXT_SKIP_LABELS, type TextKind } from "@/lib/texts/logic"
+import { linkTextToMessage, sendStudioText } from "@/lib/texts/send"
 
 /**
  * Communications Service
@@ -38,8 +40,16 @@ export interface SendSMSParams {
   to: string
   toName?: string
   body: string
+  /** Ignored for studio texts: they always come from the studio's own sender. */
   from?: string
   clientId?: string
+  /** Studio texts only. Staff messages by default; campaigns and automations say MARKETING. */
+  kind?: Extract<TextKind, "STAFF" | "MARKETING">
+  dedupeKey?: string
+  /** An inbox message the caller already created for this text. */
+  messageId?: string
+  /** Studio texts only: false when the caller keeps its own inbox record. */
+  recordInInbox?: boolean
 }
 
 export interface SendEmailParams {
@@ -71,11 +81,72 @@ export function getServiceStatus() {
   }
 }
 
+export type SendSMSResult = {
+  success: boolean
+  messageId?: string
+  error?: string
+  /** Nothing was sent and nothing should retry: texts off, no usable number, no consent, limit. */
+  skipped?: boolean
+  /** A studio text that failed or may already have gone: retrying could send it twice. */
+  final?: boolean
+}
+
+// Studio texts go only through the studio's own Twilio account (src/lib/texts). There is no
+// fallback to a shared account: a studio without a connected, tested account sends nothing.
+async function sendStudioSMS(studioId: string, smsParams: SendSMSParams, messageBody: string): Promise<SendSMSResult> {
+  const result = await sendStudioText({
+    studioId,
+    kind: smsParams.kind ?? "STAFF",
+    to: smsParams.to,
+    body: messageBody,
+    clientId: smsParams.clientId || null,
+    dedupeKey: smsParams.dedupeKey || null,
+    messageId: smsParams.messageId || null,
+  })
+
+  if (result.outcome === "not_sent") {
+    if (result.reason === "locked") {
+      console.warn("[SMS BLOCKED BY STUDIO OUTBOUND COMMUNICATION LOCK]", { studioId })
+      return { success: true, messageId: createBlockedOutboundMessageId("sms") }
+    }
+    return { success: false, skipped: true, error: result.message }
+  }
+  if (result.outcome === "duplicate") {
+    // An earlier attempt under the same key: only report "sent" when it really was.
+    if (result.previous === "sent") return { success: true }
+    if (result.previous === "skipped") return { success: false, skipped: true, error: result.error || "Not sent" }
+    return { success: false, final: true, error: result.error || "Text not sent" }
+  }
+  if (result.outcome === "skipped") return { success: false, skipped: true, error: TEXT_SKIP_LABELS[result.reason] }
+  if (result.outcome === "failed") return { success: false, final: true, error: result.error }
+
+  if (smsParams.clientId && smsParams.recordInInbox !== false && !smsParams.messageId) {
+    const message = await db.message.create({
+      data: {
+        channel: "SMS",
+        direction: "OUTBOUND",
+        status: "SENT",
+        body: result.body,
+        fromAddress: result.from,
+        toAddress: result.to,
+        toName: smsParams.toName || null,
+        threadId: `s_${studioId}_c_${smsParams.clientId}`,
+        externalId: result.providerSid,
+        sentAt: new Date(),
+        studioId,
+        clientId: smsParams.clientId,
+      },
+    })
+    await linkTextToMessage(result.textId, message.id)
+  }
+  return { success: true, messageId: result.providerSid }
+}
+
 // Send SMS - supports both HQ/sales (no studioId) and studio-to-client (with studioId)
 export async function sendSMS(
   studioIdOrParams: string | (SendSMSParams & { message?: string }),
   params?: SendSMSParams
-): Promise<{ success: boolean; messageId?: string; error?: string }> {
+): Promise<SendSMSResult> {
   // Handle both calling patterns
   let studioId: string | undefined
   let smsParams: SendSMSParams & { message?: string }
@@ -90,20 +161,9 @@ export async function sendSMS(
   // Support legacy 'message' field
   const messageBody = smsParams.body || smsParams.message || ""
 
-  if (studioId) {
-    const communicationLock = await getStudioOutboundCommunicationLock(studioId)
+  if (studioId) return sendStudioSMS(studioId, smsParams, messageBody)
 
-    if (communicationLock.locked) {
-      console.warn("[SMS BLOCKED BY STUDIO OUTBOUND COMMUNICATION LOCK]", {
-        studioId,
-        subdomain: communicationLock.subdomain,
-        reason: communicationLock.reason,
-        to: smsParams.to,
-      })
-      return { success: true, messageId: createBlockedOutboundMessageId("sms") }
-    }
-  }
-
+  // HQ / sales texts (no studio) use CURRENT's own Twilio settings, as before.
   if (!twilioClient) {
     if (process.env.NODE_ENV === "production") {
       return { success: false, error: "SMS provider is not configured" }
@@ -119,25 +179,6 @@ export async function sendSMS(
       from: smsParams.from || process.env.TWILIO_PHONE_NUMBER,
       body: messageBody,
     })
-
-    // Store message in database if studio context
-    if (studioId && smsParams.clientId) {
-      await db.message.create({
-        data: {
-          channel: "SMS",
-          direction: "OUTBOUND",
-          status: "SENT",
-          body: messageBody,
-          fromAddress: smsParams.from || process.env.TWILIO_PHONE_NUMBER || "unknown",
-          toAddress: smsParams.to,
-          toName: smsParams.toName || null,
-          externalId: message.sid,
-          sentAt: new Date(),
-          studioId,
-          clientId: smsParams.clientId
-        }
-      })
-    }
 
     return { success: true, messageId: message.sid }
   } catch (error: unknown) {

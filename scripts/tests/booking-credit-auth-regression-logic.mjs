@@ -36,7 +36,8 @@ for (const [label, relativePath] of bookingPages) {
   assert.ok(clientPublication > passwordResetGuard, `${label} should redirect before publishing the client`)
   assert.match(
     authentication.slice(passwordResetGuard, clientPublication),
-    /router\.push\(data\.redirectTo\)[\s\S]*return/,
+    // An offer link adds "come back to the offer" to the same reset address.
+    /router\.push\([^\n]*\bdata\.redirectTo\b[^\n]*\)\s*return/,
     `${label} should follow the password-reset redirect instead of treating it as a completed login`,
   )
   assert.match(

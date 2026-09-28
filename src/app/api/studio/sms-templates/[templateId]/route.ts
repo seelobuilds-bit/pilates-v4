@@ -30,6 +30,12 @@ export async function PATCH(
 
     const body = await request.json()
     const { body: smsBody, isEnabled } = body
+    if (smsBody !== undefined && (typeof smsBody !== "string" || !smsBody.trim() || smsBody.length > 480)) {
+      return NextResponse.json({ error: "Text wording must be between 1 and 480 characters." }, { status: 400 })
+    }
+    if (isEnabled !== undefined && typeof isEnabled !== "boolean") {
+      return NextResponse.json({ error: "Invalid on/off value." }, { status: 400 })
+    }
 
     const updated = await db.systemSmsTemplate.update({
       where: { id: templateId },

@@ -110,6 +110,44 @@ jobs:
       - name: Studio feature switches regression
         run: pnpm test:studio-features
 
+      - name: Studio text messages regression
+        run: pnpm test:studio-texts
+      - name: Booking page sprint regression
+        run: pnpm test:booking-sprint
+      - name: Booking events and waiver regression
+        run: pnpm test:booking-events
+      - name: Pre-release booking fixes regression
+        run: pnpm test:prerelease-booking
+      - name: Discount code pricing regression
+        run: pnpm test:promotions
+
+      - name: Free class booking regression
+        run: pnpm test:booking:free-class
+
+      - name: Special offer links regression
+        run: pnpm test:offers:special-links
+
+      - name: Clarity kept off private link pages regression
+        run: pnpm test:clarity-privacy
+
+      - name: Cron secret constant-time check regression
+        run: pnpm test:cron-auth
+
+      - name: Special offer links on the booking page regression
+        run: pnpm test:offers:booking-page
+
+      - name: Welcome offer and Offers page regression
+        run: pnpm test:offers:welcome
+
+      - name: Free-class voucher codes regression
+        run: pnpm test:offers:free-class-vouchers
+
+      - name: Code and offer limits regression
+        run: pnpm test:offers:limits
+
+      - name: Promo code report regression
+        run: pnpm test:reporting:promo-codes
+
       - name: Currency minor-unit regression
         run: pnpm test:currency
 
@@ -139,11 +177,29 @@ jobs:
       - name: Cancellation policy regression
         run: pnpm test:cancellation:policy
 
+      - name: Cancellation credit funding regression
+        run: pnpm test:cancellation:credit-funding
+
+      - name: Customer cancellation safety regression
+        run: pnpm test:cancellation:safety
+
+      - name: Multi-place booking regression
+        run: pnpm test:booking:multi-seat
+
+      - name: Studio agreed booking rules regression
+        run: pnpm test:studio-rules
+
       - name: Schedule timezone regression
         run: pnpm test:schedule:timezone
 
       - name: Schedule copy and week memory regression
         run: pnpm test:schedule:copy-and-week-memory
+
+      - name: Timetable series regression
+        run: pnpm test:timetable:series
+
+      - name: Class capacity regression
+        run: pnpm test:booking:class-capacity
 
       - name: Client activity stream regression
         run: pnpm test:clients:activity-stream
@@ -153,6 +209,12 @@ jobs:
 
       - name: Lapsed membership closure regression
         run: pnpm test:membership:lapse-closure
+
+      - name: Membership pause, retry and payment link regression
+        run: pnpm test:membership:pause-retry-links
+
+      - name: Payment receipts regression
+        run: pnpm test:payments:receipts
 
       - name: Dashboard freshness regression
         run: pnpm test:dashboard:freshness
@@ -183,6 +245,9 @@ jobs:
 
       - name: Reporting revenue summary regression
         run: pnpm test:reporting:revenue-summary
+
+      - name: Accountant export regression
+        run: pnpm test:reporting:accountant-export
 
       - name: Reporting drilldown aggregation regression
         run: pnpm test:reporting:drilldown-aggregation
@@ -271,6 +336,18 @@ jobs:
       - name: Email link click tracking regression
         run: pnpm test:marketing:email-link-clicks
 
+      - name: Automation test send regression
+        run: pnpm test:marketing:automation-test-send
+
+      - name: Customer group purchase rules regression
+        run: pnpm test:marketing:segment-purchases
+
+      - name: Sales after email regression
+        run: pnpm test:marketing:email-sales
+
+      - name: Joins-a-group send once regression
+        run: pnpm test:marketing:segment-rejoin
+
       - name: Reporting social regression
         run: pnpm test:reporting:social
 
@@ -300,6 +377,9 @@ jobs:
 
       - name: Inbox conversation regression
         run: pnpm test:inbox:conversations
+
+      - name: Inbox follow-up regression
+        run: pnpm test:inbox:follow-up
 
       - name: Support conversation regression
         run: pnpm test:support-conversations
