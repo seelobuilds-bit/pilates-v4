@@ -9,6 +9,7 @@ import {
   type BuildClientActivityStreamInput,
 } from "../../src/lib/client-activity-stream"
 import { resolveBookingCancellationRefund } from "../../src/lib/booking-cancellation-summary"
+import { ABANDONED_CHECKOUT_FAILURE_MESSAGE } from "../../src/lib/abandoned-checkout-payments"
 
 const DUBLIN = "Europe/Dublin"
 
@@ -363,6 +364,29 @@ function run() {
   )
   assert.equal(failed[0].title, "Payment failed: Reformed Membership- 8 Classes")
   assert.equal(failed[0].headline, "€99.00 was not taken · Your card has insufficient funds.")
+
+  // A checkout the customer abandoned (closed by the clean-up script) is not an event.
+  const abandoned = buildClientActivityStream(
+    input({
+      payments: [
+        {
+          id: "pay_4",
+          amountMinor: 6000,
+          currency: "eur",
+          status: "FAILED",
+          origin: "BOOKING",
+          collectionMethod: "ONLINE",
+          description: "Reformer Beginner - Intro Offer",
+          failureMessage: ABANDONED_CHECKOUT_FAILURE_MESSAGE,
+          createdAt: new Date("2026-07-17T22:40:33.000Z"),
+          settledAt: null,
+          initiatedByName: null,
+          bookingIds: [],
+        },
+      ],
+    })
+  )
+  assert.equal(abandoned.length, 0)
 
   // --- Studio adjustments, expiry and LegitFit history each read plainly ------------------
   const credits = buildClientActivityStream(

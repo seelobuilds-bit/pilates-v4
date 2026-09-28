@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { ABANDONED_CHECKOUT_FAILURE_MESSAGE } from "@/lib/abandoned-checkout-payments"
 import { buildClassTypeEntityStats } from "@/lib/reporting/class-type-entity"
 import { buildClientEntityStats, mapClientCommunications } from "@/lib/reporting/client-entity"
 import { buildLocationEntityStats } from "@/lib/reporting/location-entity"
@@ -476,6 +477,18 @@ export async function loadClientEntityReport(args: {
           { bookings: { some: {} } },
           { stripePaymentIntentId: { not: null } },
           { providerTransactionId: { not: null } },
+        ],
+        // Checkouts closed as abandoned took no money; they are not history.
+        // Spelled out with an explicit null branch so FAILED rows without a
+        // message are not dropped by SQL NULL comparison.
+        AND: [
+          {
+            OR: [
+              { status: { not: "FAILED" } },
+              { failureMessage: null },
+              { failureMessage: { not: ABANDONED_CHECKOUT_FAILURE_MESSAGE } },
+            ],
+          },
         ],
       },
       select: {
