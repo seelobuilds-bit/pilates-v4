@@ -30,6 +30,12 @@ import {
   type ClientFormFieldType,
   type ClientFormTemplateRecord,
 } from "@/components/clients/client-forms-shared"
+import {
+  SIGNUP_WAIVER_DEFAULT_TITLE,
+  buildSignupWaiverPayload,
+  pickSignupWaiverTemplate,
+  unansweredSignupWaiverFields,
+} from "@/lib/signup-waiver"
 import { cn } from "@/lib/utils"
 import { ClipboardList, FilePenLine, FileSignature, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react"
 
@@ -205,8 +211,22 @@ export function ClientFormsPanel({
   const [savingSubmission, setSavingSubmission] = useState(false)
   const [savingRequest, setSavingRequest] = useState(false)
   const [copiedRequestId, setCopiedRequestId] = useState<string | null>(null)
+  const [signupDialogOpen, setSignupDialogOpen] = useState(false)
+  const [signupDraft, setSignupDraft] = useState({ title: "", content: "", replaceFields: true })
+  const [savingSignup, setSavingSignup] = useState(false)
+  const [signupError, setSignupError] = useState<string | null>(null)
 
   const [dialogBrandVariables, setDialogBrandVariables] = useState<CSSProperties | undefined>(undefined)
+
+  // The one waiver new customers agree to with the booking page's tick box (studio settings only).
+  const signupWaiver = useMemo(
+    () => (isStudioScope ? pickSignupWaiverTemplate(templates) : null),
+    [isStudioScope, templates]
+  )
+  const signupWaiverUnanswered = useMemo(
+    () => (signupWaiver ? unansweredSignupWaiverFields(signupWaiver) : []),
+    [signupWaiver]
+  )
 
   const activeSubmissionTemplate = useMemo(
     () => templates.find((template) => template.id === activeSubmissionTemplateId) || null,
@@ -280,6 +300,60 @@ export function ClientFormsPanel({
     setEditingTemplateId(template.id)
     setTemplateDraft(buildTemplateState(template))
     setTemplateDialogOpen(true)
+  }
+
+  function openSignupWaiverDialog() {
+    setSignupError(null)
+    setSignupDraft({
+      title: signupWaiver?.title || SIGNUP_WAIVER_DEFAULT_TITLE,
+      content: signupWaiver?.content || "",
+      replaceFields: true,
+    })
+    setSignupDialogOpen(true)
+  }
+
+  async function handleSaveSignupWaiver() {
+    if (!signupDraft.title.trim() || !signupDraft.content.trim()) {
+      setSignupError("Add a title and the wording customers agree to.")
+      return
+    }
+    // Editing keeps the waiver's own questions unless it has ones the tick box can't answer
+    // and the owner chose to replace them with the automatic signature and date.
+    const payload = buildSignupWaiverPayload({
+      title: signupDraft.title,
+      content: signupDraft.content,
+      existing: signupWaiver,
+      replaceFields: signupWaiver ? signupWaiverUnanswered.length > 0 && signupDraft.replaceFields : true,
+    })
+
+    setSavingSignup(true)
+    setSignupError(null)
+    try {
+      const response = await fetch(
+        signupWaiver ? `${endpointBase}/forms/${signupWaiver.id}` : `${endpointBase}/forms`,
+        {
+          method: signupWaiver ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      )
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        throw new Error(data?.error || "Failed to save the sign-up waiver")
+      }
+      const saved = (await response.json()) as ClientFormTemplateRecord
+      setTemplates((current) =>
+        current.some((template) => template.id === saved.id)
+          ? current.map((template) => (template.id === saved.id ? saved : template))
+          : [saved, ...current]
+      )
+      setSignupDialogOpen(false)
+    } catch (saveError) {
+      console.error("Failed to save sign-up waiver:", saveError)
+      setSignupError(saveError instanceof Error ? saveError.message : "Failed to save the sign-up waiver")
+    } finally {
+      setSavingSignup(false)
+    }
   }
 
   function openSubmissionDialog(template: ClientFormTemplateRecord) {
@@ -536,6 +610,54 @@ export function ClientFormsPanel({
           <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>
         ) : null}
 
+        {canManageTemplates && !loading ? (
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4" data-testid="signup-waiver-section">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-gray-900">Sign-up waiver</p>
+                {signupWaiver ? (
+                  <p className="mt-1 text-sm text-slate-600">
+                    New customers tick &ldquo;I agree to the Terms &amp; Conditions and Waiver&rdquo;. Tapping the words shows{" "}
+                    <span className="font-medium text-slate-900">{signupWaiver.title}</span>.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-sm text-slate-600">
+                    Add your terms and waiver wording. New customers tick one box to agree to it when they sign up, and
+                    their name and the date are saved as their signature.
+                  </p>
+                )}
+                <p className="mt-1 text-xs text-slate-500">
+                  It shows at sign-up once CURRENT has switched the sign-up waiver on for your studio.
+                </p>
+                {signupWaiverUnanswered.length > 0 ? (
+                  <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    This waiver also asks {signupWaiverUnanswered.map((field) => `“${field.label}”`).join(", ")}, which the
+                    tick box can&apos;t answer, so it&apos;s left blank for every customer. Use Edit wording to replace it with
+                    the automatic signature and date.
+                  </p>
+                ) : null}
+              </div>
+              {signupWaiver ? (
+                <Button type="button" size="sm" variant="outline" onClick={openSignupWaiverDialog}>
+                  <FilePenLine className="mr-2 h-4 w-4" />
+                  Edit wording
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="hover:opacity-95"
+                  style={brandSolidStyle}
+                  onClick={openSignupWaiverDialog}
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add sign-up waiver
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : null}
+
         {loading ? (
           <div className="flex items-center gap-2 text-sm text-gray-500">
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -563,9 +685,16 @@ export function ClientFormsPanel({
                         {formatClientFormTypeLabel(template.type)}
                       </Badge>
                       {isStudioScope ? (
-                        <Badge variant="secondary" style={brandSoftStyle}>
-                          {formatClientFormStatusLabel(template.status)}
-                        </Badge>
+                        <>
+                          <Badge variant="secondary" style={brandSoftStyle}>
+                            {formatClientFormStatusLabel(template.status)}
+                          </Badge>
+                          {signupWaiver?.id === template.id ? (
+                            <Badge variant="secondary" className="bg-emerald-100 text-emerald-700">
+                              Used at sign-up
+                            </Badge>
+                          ) : null}
+                        </>
                       ) : (
                         <Badge
                           variant="secondary"
@@ -1088,6 +1217,78 @@ export function ClientFormsPanel({
                 <ClipboardList className="mr-2 h-4 w-4" />
               )}
               {editingTemplateId ? "Save Live Template" : "Create Template"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={signupDialogOpen} onOpenChange={setSignupDialogOpen}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" style={dialogBrandVariables}>
+          <DialogHeader>
+            <DialogTitle>{signupWaiver ? "Edit sign-up waiver" : "Add sign-up waiver"}</DialogTitle>
+            <DialogDescription>
+              New customers tick one box, &ldquo;I agree to the Terms &amp; Conditions and Waiver&rdquo;. Tapping the words
+              shows this wording. Their account name and the date are saved as their signature.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {signupError ? (
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{signupError}</p>
+            ) : null}
+            <div className="space-y-2">
+              <Label htmlFor="signup-waiver-title">Title</Label>
+              <Input
+                id="signup-waiver-title"
+                value={signupDraft.title}
+                onChange={(event) => setSignupDraft((current) => ({ ...current, title: event.target.value }))}
+                placeholder={SIGNUP_WAIVER_DEFAULT_TITLE}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="signup-waiver-content">Wording customers agree to</Label>
+              <Textarea
+                id="signup-waiver-content"
+                value={signupDraft.content}
+                onChange={(event) => setSignupDraft((current) => ({ ...current, content: event.target.value }))}
+                placeholder="Paste your terms and conditions and waiver here."
+                rows={14}
+              />
+            </div>
+            {signupWaiver && signupWaiverUnanswered.length > 0 ? (
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-amber-900">Use the automatic signature and date</p>
+                  <p className="text-xs text-amber-800">
+                    Replaces {signupWaiverUnanswered.map((field) => `“${field.label}”`).join(", ")}, which the tick box
+                    can&apos;t answer. Recommended.
+                  </p>
+                </div>
+                <Switch
+                  checked={signupDraft.replaceFields}
+                  onCheckedChange={(checked) => setSignupDraft((current) => ({ ...current, replaceFields: checked }))}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setSignupDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="hover:opacity-95"
+              style={brandSolidStyle}
+              disabled={savingSignup}
+              onClick={() => void handleSaveSignupWaiver()}
+            >
+              {savingSignup ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <FileSignature className="mr-2 h-4 w-4" />
+              )}
+              Save sign-up waiver
             </Button>
           </DialogFooter>
         </DialogContent>
