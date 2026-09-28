@@ -7,6 +7,7 @@ import {
   extensionTemplates,
   findTimetableEndings,
   planSeriesExtension,
+  planWeeklySeriesLinks,
   relationToViewedClass,
   selectSeriesClassIds,
   seriesKindFor,
@@ -287,6 +288,81 @@ function run() {
   // Once the last class has happened there is nothing left to warn about.
   assert.equal(findTimetableEndings({ classes: endingClasses, now: new Date("2026-11-04T09:00:00.000Z"), warnWeeks: 4 }).locations.length, 0)
 
+  // --- Linking weekly classes into one series -----------------------------------------
+  let nextGroup = 0
+  const createGroupId = () => `new_${++nextGroup}`
+  const tuesdaysFrom = (dates: string[], overrides: Partial<SeriesCandidateClass> = {}) =>
+    dates.map((date) => localClass({ id: `${overrides.id ?? "tue"}_${date}`, date, ...overrides }))
+  // Twelve imported Tuesdays at 07:00, across the clock change on 25 Oct: one weekly class, one new series.
+  const imported = tuesdaysFrom(["2026-10-06", "2026-10-13", "2026-10-20", "2026-10-27", "2026-11-03", "2026-11-10"])
+  const importedPlan = planWeeklySeriesLinks({ classes: imported, groupSizes: new Map(), createGroupId })
+  assert.equal(importedPlan.slots.length, 1, "07:00 stays the same weekly class after the clocks go back")
+  assert.equal(importedPlan.slots[0].newSeries, true)
+  assert.equal(importedPlan.links.length, 6)
+  assert.ok(importedPlan.links.every((link) => link.toGroupId === "new_1" && link.fromGroupId === null))
+
+  // Tommy's own series in the slot: the unlinked weeks and a Copy week copy (a series of one) join it.
+  const tommySeries = tuesdaysFrom(["2027-01-05", "2027-01-12", "2027-01-19"], { id: "tommy", recurringGroupId: "tommy_series" })
+  const copyOfOne = localClass({ id: "copy_17_nov", date: "2026-11-17", recurringGroupId: "orphan_copy" })
+  const joinPlan = planWeeklySeriesLinks({
+    classes: [...imported, copyOfOne, ...tommySeries],
+    groupSizes: new Map([["tommy_series", 40], ["orphan_copy", 1]]),
+    createGroupId,
+  })
+  assert.equal(joinPlan.slots[0].newSeries, false)
+  assert.equal(joinPlan.slots[0].targetGroupId, "tommy_series")
+  assert.equal(joinPlan.links.length, 7, "six unlinked weeks and the copy join; Tommy's classes are not touched")
+  assert.ok(joinPlan.links.every((link) => link.toGroupId === "tommy_series"))
+  assert.ok(!joinPlan.links.some((link) => link.classId.startsWith("tommy")))
+  assert.deepEqual(joinPlan.links.find((link) => link.classId === "copy_17_nov"), {
+    classId: "copy_17_nov",
+    fromGroupId: "orphan_copy",
+    toGroupId: "tommy_series",
+    slotKey: joinPlan.slots[0].key,
+  })
+
+  // Nothing to do once a slot is one series.
+  const settled = planWeeklySeriesLinks({ classes: tommySeries, groupSizes: new Map([["tommy_series", 40]]), createGroupId })
+  assert.equal(settled.links.length, 0)
+  assert.equal(settled.slots[0].skipped, null)
+
+  // Fewer than three classes is not clearly weekly; two series in one slot is not clear either.
+  const pair = planWeeklySeriesLinks({ classes: tuesdaysFrom(["2026-10-06", "2026-10-13"]), groupSizes: new Map(), createGroupId })
+  assert.equal(pair.links.length, 0)
+  assert.equal(pair.slots[0].skipped, "too_few")
+  const twoSeries = planWeeklySeriesLinks({
+    classes: [
+      ...tuesdaysFrom(["2026-10-06", "2026-10-13"], { id: "a", recurringGroupId: "series_one" }),
+      ...tuesdaysFrom(["2026-10-20", "2026-10-27"], { id: "b", recurringGroupId: "series_two" }),
+      localClass({ id: "loose", date: "2026-11-03" }),
+    ],
+    groupSizes: new Map([["series_one", 2], ["series_two", 2]]),
+    createGroupId,
+  })
+  assert.equal(twoSeries.links.length, 0)
+  assert.equal(twoSeries.slots[0].skipped, "several_series")
+
+  // Another class type or room at the same time is a different weekly class.
+  const mixed = planWeeklySeriesLinks({
+    classes: [
+      ...tuesdaysFrom(["2026-10-06", "2026-10-13", "2026-10-20"]),
+      ...tuesdaysFrom(["2026-10-06", "2026-10-13", "2026-10-20"], { id: "athletic", classTypeId: "type_athletic" }),
+      ...tuesdaysFrom(["2026-10-06", "2026-10-13", "2026-10-20"], { id: "donegal", locationId: "loc_donegal", timeZone: DUBLIN }),
+    ],
+    groupSizes: new Map(),
+    createGroupId,
+  })
+  assert.equal(mixed.slots.length, 3)
+  assert.equal(new Set(mixed.links.map((link) => link.toGroupId)).size, 3)
+
+  // A cover week (another instructor) is the same weekly class and is linked with it.
+  const withCover = planWeeklySeriesLinks({
+    classes: [...tuesdaysFrom(["2026-10-06", "2026-10-13", "2026-10-20"]), localClass({ id: "cover_27", date: "2026-10-27", teacherId: "teacher_beth" })],
+    groupSizes: new Map(),
+    createGroupId,
+  })
+  assert.equal(withCover.links.length, 4)
+
   assert.equal(describeWeekdays([2]), "Tuesdays")
   assert.equal(describeWeekdays([4, 2]), "Tuesdays and Thursdays")
   assert.equal(describeWeekdays([0, 1, 5]), "Mondays, Fridays and Sundays")
@@ -330,6 +406,29 @@ function run() {
   assert.match(seriesServer, /cancelled: true \}\)/, "a cancelled class on screen is marked so it is never a pattern")
   assert.match(seriesServer, /classes were cancelled, then something went wrong/, "a part-way failure says what already happened")
   assert.match(seriesServer, /_count: \{ select: \{ bookings: true, reviews: true, automationJobs: true, swapRequests: true \} \}/, "the box knows which classes stay in the history")
+  // Linking only ever writes the link, and every tool that adds classes links them into their weekly class.
+  const linksServer = read("src/lib/class-series-links.ts")
+  assert.equal((linksServer.match(/data:/g) ?? []).length, 1, "linking writes one thing")
+  assert.match(linksServer, /data: \{ recurringGroupId: batch\.to \}/)
+  assert.match(linksServer, /recurringGroupId: batch\.from,\s*startTime: \{ gt: now \},\s*\.\.\.notCancelled/, "a class only moves if its link is unchanged, it is upcoming and not cancelled")
+  assert.match(seriesServer, /linkWeeklyClassSlots\(tx, studioId, weeklySlotsOfClasses\(plan\.toCreate\), now\)/, "Extend links the weeks already there")
+  const copyWeekRoute = read("src/app/api/studio/schedule/copy-week/route.ts")
+  assert.match(copyWeekRoute, /createMany[\s\S]{0,400}linkWeeklyClassSlots\(tx, studioId, weeklySlotsOfClasses\(toCreate\)\)/, "Copy week links copies in the same transaction")
+  assert.match(copyWeekRoute, /slotSeries \|\| cls\.recurringGroupId \|\| crypto\.randomUUID\(\)/, "a copy joins the series already running in its slot first")
+  assert.match(seriesServer, /inputs\.seriesGroupId \|\|\s*\(await findSeriesInWeeklySlots\(db, studioId, templateSlots, now\)\)/, "an unlinked weekly class extends into the series already in its slot")
+  assert.match(scheduleRoute, /findSeriesInWeeklySlots\(db, studioId, createdSlots\)/, "Make recurring joins the series already in the slot")
+  assert.match(scheduleRoute, /createMany[\s\S]{0,900}linkWeeklyClassSlots\(tx, studioId, createdSlots\)/)
+  const newClassPage = read("src/app/(dashboard)/studio/schedule/new/page.tsx")
+  for (const page of [classPage, newClassPage]) {
+    assert.match(page, /<RecurringResultNotice/, "skipped weeks are shown")
+    assert.match(page, /recurringSkippedWeeks\(data\)/)
+  }
+  assert.match(classPage, /if \(skipped\.length === 0\) \{\s*setTimeout/, "the page only moves on by itself when nothing was skipped")
+  const linkScript = read("scripts/link-weekly-class-series.ts")
+  assert.match(linkScript, /SET TRANSACTION READ ONLY/, "the dry run cannot write")
+  assert.match(linkScript, /--apply needs --expect/)
+  assert.match(linkScript, /row\.recurringGroupId !== link\.fromGroupId/, "apply stops if a class changed since the dry run")
+
   const cancelBox = read("src/components/schedule/class-cancel-dialog.tsx")
   assert.doesNotMatch(cancelBox, /Nothing was changed|simply be removed/, "never promise nothing changed or that classes are simply removed")
 

@@ -395,6 +395,123 @@ export function findTimetableEndings(input: {
   return { weekly, locations }
 }
 
+// ---------- Linking weekly classes into one series ----------
+
+export interface SeriesLinkCandidate {
+  id: string
+  startTime: Date
+  timeZone: string
+  classTypeId: string
+  locationId: string
+  recurringGroupId: string | null
+}
+
+export interface WeeklySlotRef {
+  weekday: number
+  localTime: string
+  classTypeId: string
+  locationId: string
+}
+
+export interface WeeklySlotLinkPlan extends WeeklySlotRef {
+  key: string
+  classCount: number
+  targetGroupId: string | null
+  newSeries: boolean
+  linkIds: string[]
+  skipped: "too_few" | "several_series" | null
+}
+
+export interface WeeklyClassLink {
+  classId: string
+  fromGroupId: string | null
+  toGroupId: string
+  slotKey: string
+}
+
+// A series needs at least two classes. A group of one (a Copy week copy of an unlinked
+// class) is not a series yet, so it can be folded into the weekly class it belongs to.
+export const ESTABLISHED_SERIES_MIN_CLASSES = 2
+
+export function weeklySlotKey(slot: WeeklySlotRef) {
+  return [slot.weekday, slot.localTime, slot.classTypeId, slot.locationId].join("|")
+}
+
+export function weeklySlotRefOf(cls: { startTime: Date; timeZone: string; classTypeId: string; locationId: string }): WeeklySlotRef {
+  const slot = weeklySlotOf(cls)
+  return { weekday: slot.weekday, localTime: slot.localTime, classTypeId: cls.classTypeId, locationId: cls.locationId }
+}
+
+/**
+ * Which classes to link so each clearly weekly class is one series. A weekly class is
+ * the same weekday, local start time, class and room (the instructor can differ, so a
+ * cover week stays part of it), with at least REGULAR_WEEKLY_CLASS_MIN_CLASSES classes.
+ * Its classes join the one series already in the slot, or a new one when there is none.
+ * A slot holding two or more real series is left alone, and so is a class already in a
+ * real series. Only the link is planned: nothing else about a class ever changes.
+ * `classes` should be the upcoming, not cancelled classes; `groupSizes` counts every
+ * not-cancelled class in each group, past ones included.
+ */
+export function planWeeklySeriesLinks(input: {
+  classes: readonly SeriesLinkCandidate[]
+  groupSizes: ReadonlyMap<string, number>
+  createGroupId: () => string
+  minClasses?: number
+}) {
+  const minClasses = input.minClasses ?? REGULAR_WEEKLY_CLASS_MIN_CLASSES
+  const isEstablished = (groupId: string | null): groupId is string =>
+    Boolean(groupId) && (input.groupSizes.get(groupId as string) ?? 0) >= ESTABLISHED_SERIES_MIN_CLASSES
+
+  const bySlot = new Map<string, { ref: WeeklySlotRef; classes: SeriesLinkCandidate[] }>()
+  for (const cls of input.classes) {
+    const ref = weeklySlotRefOf(cls)
+    const key = weeklySlotKey(ref)
+    const entry = bySlot.get(key) ?? { ref, classes: [] }
+    entry.classes.push(cls)
+    bySlot.set(key, entry)
+  }
+
+  const slots: WeeklySlotLinkPlan[] = []
+  const links: WeeklyClassLink[] = []
+  const ordered = [...bySlot.entries()].sort(
+    ([, a], [, b]) =>
+      a.ref.locationId.localeCompare(b.ref.locationId) ||
+      ((a.ref.weekday + 6) % 7) - ((b.ref.weekday + 6) % 7) ||
+      a.ref.localTime.localeCompare(b.ref.localTime) ||
+      a.ref.classTypeId.localeCompare(b.ref.classTypeId)
+  )
+  for (const [key, { ref, classes }] of ordered) {
+    classes.sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
+    const established = [...new Set(classes.map((cls) => cls.recurringGroupId).filter(isEstablished))]
+    const loose = classes.filter((cls) => !isEstablished(cls.recurringGroupId))
+    const plan: WeeklySlotLinkPlan = {
+      ...ref,
+      key,
+      classCount: classes.length,
+      targetGroupId: established.length === 1 ? established[0] : null,
+      newSeries: false,
+      linkIds: [],
+      skipped: null,
+    }
+    if (classes.length < minClasses) plan.skipped = "too_few"
+    else if (established.length > 1) plan.skipped = "several_series"
+    if (plan.skipped || loose.length === 0) {
+      slots.push(plan)
+      continue
+    }
+    if (!plan.targetGroupId) {
+      plan.targetGroupId = input.createGroupId()
+      plan.newSeries = true
+    }
+    for (const cls of loose) {
+      plan.linkIds.push(cls.id)
+      links.push({ classId: cls.id, fromGroupId: cls.recurringGroupId, toGroupId: plan.targetGroupId, slotKey: key })
+    }
+    slots.push(plan)
+  }
+  return { slots, links }
+}
+
 // ---------- Words ----------
 
 const WEEKDAY_PLURALS = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"]

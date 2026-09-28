@@ -186,6 +186,7 @@
     "test:clients:activity-stream": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-activity-stream-logic.ts",
     "test:schedule:copy-and-week-memory": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/schedule-copy-and-week-memory-logic.ts",
     "test:timetable:series": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/timetable-series-logic.ts",
+    "timetable:link-weekly-series": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/link-weekly-class-series.ts",
     "test:booking:class-capacity": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/class-capacity-logic.ts",
     "test:client-profile:communications": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-profile-communications-logic.ts",
     "test:client-profile:commerce": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-profile-commerce-logic.ts",

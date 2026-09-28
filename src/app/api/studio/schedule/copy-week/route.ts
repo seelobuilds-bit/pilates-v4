@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import crypto from "crypto"
+import { findSeriesBySlot, linkWeeklyClassSlots, weeklySlotsOfClasses } from "@/lib/class-series-links"
+import { weeklySlotKey, weeklySlotRefOf } from "@/lib/class-series"
 import { db } from "@/lib/db"
+import { PRISMA_TRANSACTION_OPTIONS } from "@/lib/db-runtime-config"
 import { getSession } from "@/lib/session"
 import {
   getZonedDayRangeUtc,
@@ -118,24 +121,26 @@ export async function POST(request: NextRequest) {
       }),
     ])
 
+    const sourceClasses = sourceSessions.map((cls) => ({
+      id: cls.id,
+      classTypeId: cls.classTypeId,
+      teacherId: cls.teacherId,
+      locationId: cls.locationId,
+      capacity: cls.capacity,
+      startTime: cls.startTime,
+      endTime: cls.endTime,
+      timeZone: resolveClassSessionTimeZone({
+        classSessionTimeZone: cls.timezone,
+        locationTimeZone: cls.location?.timezone,
+        studioTimeZone,
+      }),
+      recurringGroupId: cls.recurringGroupId,
+    }))
+
     const { toCreate, skipped } = planWeekCopy({
       sourceWeekStart: sourceMonday,
       targetWeekStarts,
-      sourceClasses: sourceSessions.map((cls) => ({
-        id: cls.id,
-        classTypeId: cls.classTypeId,
-        teacherId: cls.teacherId,
-        locationId: cls.locationId,
-        capacity: cls.capacity,
-        startTime: cls.startTime,
-        endTime: cls.endTime,
-        timeZone: resolveClassSessionTimeZone({
-          classSessionTimeZone: cls.timezone,
-          locationTimeZone: cls.location?.timezone,
-          studioTimeZone,
-        }),
-        recurringGroupId: cls.recurringGroupId,
-      })),
+      sourceClasses,
       existingClasses,
       blockedTimes,
     })
@@ -171,9 +176,13 @@ export async function POST(request: NextRequest) {
     }
 
     // One series per copied slot, so "reassign all" and "cancel all future" work on the copies.
+    // A copy keeps the local day and time, so it lands in the same weekly class as its source:
+    // it joins the series already running there, else the source's own group, else a new one.
+    const seriesBySlot = await findSeriesBySlot(db, studioId, weeklySlotsOfClasses(sourceClasses))
     const groupIdBySource = new Map<string, string>()
-    for (const cls of sourceSessions) {
-      groupIdBySource.set(cls.id, cls.recurringGroupId || crypto.randomUUID())
+    for (const cls of sourceClasses) {
+      const slotSeries = seriesBySlot.get(weeklySlotKey(weeklySlotRefOf(cls)))
+      groupIdBySource.set(cls.id, slotSeries || cls.recurringGroupId || crypto.randomUUID())
     }
 
     const rows = toCreate.map((cls) => ({
@@ -188,12 +197,16 @@ export async function POST(request: NextRequest) {
       recurringGroupId: groupIdBySource.get(cls.sourceClassId) ?? null,
     }))
 
-    const chunks: Array<typeof rows> = []
-    for (let index = 0; index < rows.length; index += CREATE_CHUNK_SIZE) {
-      chunks.push(rows.slice(index, index + CREATE_CHUNK_SIZE))
-    }
-    const results = await db.$transaction(chunks.map((chunk) => db.classSession.createMany({ data: chunk })))
-    const created = results.reduce((total, result) => total + result.count, 0)
+    const created = await db.$transaction(async (tx) => {
+      let count = 0
+      for (let index = 0; index < rows.length; index += CREATE_CHUNK_SIZE) {
+        count += (await tx.classSession.createMany({ data: rows.slice(index, index + CREATE_CHUNK_SIZE) })).count
+      }
+      // Link the unlinked weeks beside the copies into the same weekly class too
+      // (same day, time, class and room), so a copy is never a series of one.
+      await linkWeeklyClassSlots(tx, studioId, weeklySlotsOfClasses(toCreate))
+      return count
+    }, PRISMA_TRANSACTION_OPTIONS)
 
     return NextResponse.json({ success: true, created, ...summary })
   } catch (error) {
