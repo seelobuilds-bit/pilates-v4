@@ -22,6 +22,7 @@ import { ArrowLeft, Calendar, Clock, Repeat, Info } from "lucide-react"
 import { formatTimeZoneAbbreviation, getDatePartsInTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 import { parseDateKey } from "@/lib/schedule-view-memory"
 import { useScheduleReturnHref } from "@/lib/use-schedule-return-href"
+import { RecurringResultNotice, recurringSkippedWeeks, type RecurringSkippedWeek } from "@/components/schedule/recurring-result-notice"
 
 interface ClassType {
   id: string
@@ -91,6 +92,7 @@ export default function NewSchedulePage() {
   const [selectedDays, setSelectedDays] = useState<number[]>([])
   const [endDate, setEndDate] = useState("")
   const [createdCount, setCreatedCount] = useState<number | null>(null)
+  const [skippedWeeks, setSkippedWeeks] = useState<RecurringSkippedWeek[]>([])
   const [dateTimeDialogOpen, setDateTimeDialogOpen] = useState(false)
   const [pickerDate, setPickerDate] = useState("")
   const [pickerHour, setPickerHour] = useState("07")
@@ -256,6 +258,7 @@ export default function NewSchedulePage() {
     e.preventDefault()
     setLoading(true)
     setCreatedCount(null)
+    setSkippedWeeks([])
 
     try {
       const startTime = zonedDateTimeToUtc({
@@ -295,7 +298,12 @@ export default function NewSchedulePage() {
 
       if (res.ok) {
         const data = await res.json()
-        if (data.count && data.count > 1) {
+        const skipped = recurringSkippedWeeks(data)
+        if (skipped.length > 0) {
+          // Weeks that clashed with another class stay on screen until the owner has read them.
+          setCreatedCount(data.count || 0)
+          setSkippedWeeks(skipped)
+        } else if (data.count && data.count > 1) {
           setCreatedCount(data.count)
           // Show success briefly then redirect
           setTimeout(() => {
@@ -336,11 +344,13 @@ export default function NewSchedulePage() {
 
       {/* Success Message */}
       {createdCount !== null && (
-        <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
-          <p className="text-emerald-800 font-medium">
-            ✓ Successfully created {createdCount} class{createdCount > 1 ? "es" : ""}!
-          </p>
-          <p className="text-emerald-600 text-sm mt-1">Redirecting to schedule...</p>
+        <div className="mb-6 max-w-2xl">
+          <RecurringResultNotice
+            created={createdCount}
+            skipped={skippedWeeks}
+            timeZone={selectedLocationTimeZone}
+            scheduleHref={scheduleHref}
+          />
         </div>
       )}
 

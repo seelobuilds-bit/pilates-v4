@@ -15,6 +15,7 @@ import type { BookingCancellationRefundStatus } from "@/lib/booking-cancellation
 import { useScheduleReturnHref } from "@/lib/use-schedule-return-href"
 import { ClassCancelDialog } from "@/components/schedule/class-cancel-dialog"
 import { ClassSeriesCard } from "@/components/schedule/class-series-card"
+import { RecurringResultNotice, recurringSkippedWeeks, type RecurringSkippedWeek } from "@/components/schedule/recurring-result-notice"
 import { 
   ArrowLeft, 
   Calendar, 
@@ -231,6 +232,8 @@ export default function ClassSessionDetailPage({
   const [recurringEndDate, setRecurringEndDate] = useState("")
   const [creatingRecurring, setCreatingRecurring] = useState(false)
   const [recurringCreatedCount, setRecurringCreatedCount] = useState<number | null>(null)
+  const [recurringSkipped, setRecurringSkipped] = useState<RecurringSkippedWeek[]>([])
+  const [recurringTimeZone, setRecurringTimeZone] = useState("")
 
   // Message all state
   const [showMessageModal, setShowMessageModal] = useState(false)
@@ -421,6 +424,7 @@ export default function ClassSessionDetailPage({
     
     setCreatingRecurring(true)
     setRecurringCreatedCount(null)
+    setRecurringSkipped([])
     
     try {
       const effectiveTimeZone =
@@ -457,10 +461,16 @@ export default function ClassSessionDetailPage({
       
       if (res.ok) {
         const data = await res.json()
+        const skipped = recurringSkippedWeeks(data)
         setRecurringCreatedCount(data.count || 0)
-        setTimeout(() => {
-          router.push(scheduleHref)
-        }, 2000)
+        setRecurringSkipped(skipped)
+        setRecurringTimeZone(effectiveTimeZone)
+        // Weeks that clashed with another class stay on screen until the owner has read them.
+        if (skipped.length === 0) {
+          setTimeout(() => {
+            router.push(scheduleHref)
+          }, 2000)
+        }
       } else {
         const data = await res.json()
         alert(data.error || "Failed to create recurring classes")
@@ -1427,11 +1437,13 @@ export default function ClassSessionDetailPage({
             <CardContent className="p-6">
               {/* Success Message */}
               {recurringCreatedCount !== null && (
-                <div className="mb-4 p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
-                  <p className="text-emerald-800 font-medium">
-                    ✓ Successfully created {recurringCreatedCount} additional class{recurringCreatedCount > 1 ? "es" : ""}!
-                  </p>
-                  <p className="text-emerald-600 text-sm mt-1">Redirecting to schedule...</p>
+                <div className="mb-4">
+                  <RecurringResultNotice
+                    created={recurringCreatedCount}
+                    skipped={recurringSkipped}
+                    timeZone={recurringTimeZone || studioTimeZone}
+                    scheduleHref={scheduleHref}
+                  />
                 </div>
               )}
 
