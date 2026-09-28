@@ -27,14 +27,25 @@ export function isAbandonedPaymentIntentStatus(status: string | null | undefined
   return ABANDONED_PAYMENT_INTENT_STATUSES.has(String(status || ""))
 }
 
+// Vault subscription checkouts are never closed: the Vault finalizer refuses a
+// FAILED payment, so if the customer later paid that same PaymentIntent the
+// money could not be recorded against it.
+export const VAULT_SUBSCRIPTION_INTENT_TYPE = "vault_subscription"
+
+export function isVaultSubscriptionIntent(metadataType: string | null | undefined) {
+  return metadataType === VAULT_SUBSCRIPTION_INTENT_TYPE
+}
+
 export function classifyPendingStripePayment(provider: {
   status: string
   amountReceived: number
+  metadataType?: string | null
 }): PendingStripePaymentOutcome {
   if (provider.status === "succeeded") return "SUCCEEDED_UNRECORDED"
   if (
     isAbandonedPaymentIntentStatus(provider.status) &&
-    provider.amountReceived === 0
+    provider.amountReceived === 0 &&
+    !isVaultSubscriptionIntent(provider.metadataType)
   ) {
     return "ABANDONED"
   }

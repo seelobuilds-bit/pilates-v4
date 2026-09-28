@@ -69,7 +69,7 @@ assert.match(
 
 assert.match(
   pageSource,
-  /\.filter\(\(payment\) => !merchPaymentIds\.has\(payment\.id\)[ )&]/,
+  /\.filter\(\(payment\) => !merchPaymentIds\.has\(payment\.id\)\)/,
   "store order payments should not appear a second time as generic payment rows",
 )
 

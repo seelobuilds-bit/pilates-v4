@@ -7,6 +7,7 @@ import {
   ABANDONED_CHECKOUT_MIN_AGE_MS,
   classifyPendingStripePayment,
   isPastAbandonedCheckoutGrace,
+  isVaultSubscriptionIntent,
   type PendingStripePaymentOutcome,
 } from "../src/lib/abandoned-checkout-payments"
 import { STRIPE_API_VERSION } from "../src/lib/stripe"
@@ -28,7 +29,9 @@ import { retrieveStripePaymentIntentSnapshot } from "../src/lib/stripe-payment-i
 // still PENDING, older than 48 hours, has no bookings/credits/orders attached,
 // and Stripe still says no money was taken. It never grants credits, creates
 // bookings, refunds, or changes anything in Stripe. Succeeded-but-unrecorded
-// payments are only listed, for a person to decide.
+// payments are only listed, for a person to decide, and so are Vault
+// subscription checkouts (the Vault finalizer cannot record a late payment
+// against a FAILED row).
 //
 // Run against production with production env injected (nothing written to disk):
 //   vercel env run -e production -- pnpm payments:abandoned-checkouts --out <dir>
@@ -248,6 +251,7 @@ const candidateSelect = {
   merchOrder: { select: { id: true } },
   giftPurchase: { select: { id: true } },
   promotionRedemption: { select: { id: true } },
+  specialOfferRedemption: { select: { id: true } },
   membershipArrangement: { select: { id: true } },
   _count: {
     select: {
@@ -271,6 +275,7 @@ function linkedRecordCount(payment: Candidate) {
       payment.merchOrder,
       payment.giftPurchase,
       payment.promotionRedemption,
+      payment.specialOfferRedemption,
       payment.membershipArrangement,
     ].filter(Boolean).length
   )
@@ -329,6 +334,8 @@ function toRow(
         check.provider.amountRefunded > 0
           ? `Charged, and Stripe shows ${check.provider.amountRefunded} refunded`
           : "Charged in Stripe but never recorded in CURRENT; needs a person"
+    } else if (isVaultSubscriptionIntent(check.provider.metadataType)) {
+      reason = "Vault subscription checkout; never closed automatically, needs a person"
     } else {
       reason = `Stripe status ${check.provider.status}; needs a person`
     }

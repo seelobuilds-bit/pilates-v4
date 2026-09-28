@@ -6,6 +6,12 @@ import {
 } from "./stripe-payment-processor"
 import { requirePinnedPaymentRefundScope } from "./stripe-refunds"
 
+export type StripePaymentIntentSnapshot = OwnerUnsettledProviderPayment & {
+  // PaymentIntent metadata "type" (for example "vault_subscription"), so the
+  // clean-up script can leave checkouts it must never close alone.
+  metadataType: string | null
+}
+
 // Reads a legacy Stripe payment's live PaymentIntent state from the processor
 // and account the Payment is pinned to. Shared by the staff client page's
 // provider check and the abandoned-checkout clean-up script so both read Stripe
@@ -19,7 +25,7 @@ export async function retrieveStripePaymentIntentSnapshot(
   // Offline scripts may read through a restricted read-only key for the same
   // pinned account instead of the app's configured secret key.
   runtimeOverride?: Pick<StripeRuntime, "stripe" | "connectedAccountId">
-): Promise<OwnerUnsettledProviderPayment> {
+): Promise<StripePaymentIntentSnapshot> {
   const scope = requirePinnedPaymentRefundScope(payment)
   const runtime = runtimeOverride ?? getStripeRuntime(scope.processor, scope.accountScopeId)
   if (!payment.stripePaymentIntentId) {
@@ -43,9 +49,10 @@ export async function retrieveStripePaymentIntentSnapshot(
         }
       : null
   const expandedAmountRefunded = expandedCharge?.amount_refunded
+  const metadataType = typeof paymentIntent.metadata?.type === "string" ? paymentIntent.metadata.type : null
 
   if (paymentIntent.status !== "succeeded") {
-    return {
+    const snapshot = {
       id: paymentIntent.id,
       status: paymentIntent.status,
       amount: paymentIntent.amount,
@@ -55,6 +62,7 @@ export async function retrieveStripePaymentIntentSnapshot(
       amountRefunded: 0,
       hasRefundInFlight: false,
     } satisfies OwnerUnsettledProviderPayment
+    return { ...snapshot, metadataType }
   }
 
   if (
@@ -78,7 +86,7 @@ export async function retrieveStripePaymentIntentSnapshot(
     throw new Error("Stripe refund history exceeded the safe review limit")
   }
 
-  return {
+  const snapshot = {
     id: paymentIntent.id,
     status: paymentIntent.status,
     amount: paymentIntent.amount,
@@ -90,4 +98,5 @@ export async function retrieveStripePaymentIntentSnapshot(
       refund.status === "pending" || refund.status === "requires_action"
     ),
   } satisfies OwnerUnsettledProviderPayment
+  return { ...snapshot, metadataType }
 }
