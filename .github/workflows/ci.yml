@@ -165,6 +165,9 @@ jobs:
       - name: Abandoned checkout clean-up regression
         run: pnpm test:payments:abandoned-checkouts
 
+      - name: Sign-up waiver regression
+        run: pnpm test:signup-waiver
+
       - name: Booking credit authentication regression
         run: node scripts/tests/booking-credit-auth-regression-logic.mjs
 

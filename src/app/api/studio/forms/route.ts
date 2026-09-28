@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import { getStudioFeatureValue } from "@/lib/studio-features/store"
 import { normalizeFormSchema } from "@/components/clients/client-forms-shared"
 
 type FormType = "WAIVER" | "HEALTH_AND_SAFETY" | "ONBOARDING" | "COMPLIANCE" | "CUSTOM"
@@ -71,8 +72,12 @@ export async function GET() {
       orderBy: [{ updatedAt: "desc" }],
     })
 
+    // When new customers are asked to agree to the sign-up waiver (off / signup / firstBooking).
+    const signupWaiverMode = await getStudioFeatureValue(access.studioId, "booking.waiver")
+
     return NextResponse.json({
       templates: templates.map(serializeTemplate),
+      signupWaiverMode,
     })
   } catch (error) {
     console.error("Failed to load studio forms:", error)
