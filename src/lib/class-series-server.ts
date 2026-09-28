@@ -19,6 +19,7 @@ import {
   weekdayOfDateKey,
   weeklySlotOf,
 } from "@/lib/class-series"
+import { findSeriesInWeeklySlots, linkWeeklyClassSlots, weeklySlotsOfClasses } from "@/lib/class-series-links"
 import { db } from "@/lib/db"
 import { PRISMA_TRANSACTION_OPTIONS } from "@/lib/db-runtime-config"
 import { diffDateKeysInDays, shiftDateKey } from "@/lib/schedule-week-copy"
@@ -371,8 +372,8 @@ async function loadExtensionInputs(studioId: string, classId: string, untilDate:
     throw new ClassSeriesError("You can extend up to two years ahead at a time.")
   }
   const teacherNames = new Map(context.members.map((member) => [member.teacherId, member.teacherName]))
-  const recurringGroupId = context.kind === "series" ? context.viewed.recurringGroupId : latestRegular.recurringGroupId
-  return { templates, untilDate, teacherNames, recurringGroupId }
+  const seriesGroupId = context.kind === "series" ? context.viewed.recurringGroupId : null
+  return { templates, untilDate, teacherNames, seriesGroupId, latestGroupId: latestRegular.recurringGroupId }
 }
 
 type ExtensionInputs = Awaited<ReturnType<typeof loadExtensionInputs>>
@@ -438,7 +439,19 @@ export async function previewClassSeriesExtension(studioId: string, classId: str
  */
 export async function extendClassSeries(studioId: string, classId: string, untilDate: unknown, now = new Date()) {
   const inputs = await loadExtensionInputs(studioId, classId, untilDate, now)
-  const groupId = inputs.recurringGroupId || crypto.randomUUID()
+  // A linked series keeps its link. A weekly class that isn't linked joins the series
+  // already running in its slot, if there is one, so it never ends up beside a second one.
+  const templateSlots = inputs.templates.map((template) => ({
+    weekday: weekdayOfDateKey(template.localDate),
+    localTime: template.localTime,
+    classTypeId: template.classTypeId,
+    locationId: template.locationId,
+  }))
+  const groupId =
+    inputs.seriesGroupId ||
+    (await findSeriesInWeeklySlots(db, studioId, templateSlots, now)) ||
+    inputs.latestGroupId ||
+    crypto.randomUUID()
   const outcome = await db.$transaction(async (tx) => {
     // The ::text cast matters: Prisma cannot read the bare "void" result and would throw.
     await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`class-series-extend:${studioId}`}))::text AS "lockAcquired"`)
@@ -459,6 +472,9 @@ export async function extendClassSeries(studioId: string, classId: string, until
     for (let index = 0; index < rows.length; index += CREATE_CHUNK_SIZE) {
       created += (await tx.classSession.createMany({ data: rows.slice(index, index + CREATE_CHUNK_SIZE) })).count
     }
+    // The weeks already on the timetable join the same series as the new ones,
+    // so a class brought over unlinked becomes one series once it is extended.
+    await linkWeeklyClassSlots(tx, studioId, weeklySlotsOfClasses(plan.toCreate), now)
     return { plan, created }
   }, PRISMA_TRANSACTION_OPTIONS)
   if (outcome.created === 0) {

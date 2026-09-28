@@ -5,6 +5,8 @@ import crypto from "crypto"
 import { buildStudioScheduleWhere, fetchStudioScheduleClasses } from "@/lib/studio-read-models"
 import type { BookingStatus } from "@prisma/client"
 import { cancelClassSessionsForStudio } from "@/lib/class-session-cancellation"
+import { findSeriesInWeeklySlots, linkWeeklyClassSlots, weeklySlotsOfClasses } from "@/lib/class-series-links"
+import { PRISMA_TRANSACTION_OPTIONS } from "@/lib/db-runtime-config"
 import {
   getDatePartsInTimeZone,
   resolveLocationTimeZone,
@@ -175,8 +177,8 @@ export async function POST(request: NextRequest) {
     if (recurring && recurring.days && recurring.days.length > 0 && recurring.endDate) {
       const { days, endDate: recurringEndDate, time, duration, skipFirst } = recurring
       
-      // Generate a unique group ID for this recurring series
-      const recurringGroupId = crypto.randomUUID()
+      // A new group ID for this recurring series, unless the weekly class already has one (below)
+      let recurringGroupId: string = crypto.randomUUID()
       
       // Generate all dates for the recurring series
       const { date: recurringStartDate } = getDatePartsInTimeZone(new Date(startTime), effectiveTimeZone)
@@ -273,9 +275,15 @@ export async function POST(request: NextRequest) {
       
       // Create all valid classes in a transaction
       if (validClasses.length > 0) {
-        await db.classSession.createMany({
-          data: validClasses
-        })
+        const studioId = session.user.studioId
+        const createdSlots = weeklySlotsOfClasses(validClasses.map((cls) => ({ ...cls, timeZone: cls.timezone })))
+        // When this weekly class (same day, time, class and room) is already a series,
+        // the new classes join it instead of starting a second one beside it.
+        const existingSeriesId = await findSeriesInWeeklySlots(db, studioId, createdSlots)
+        if (existingSeriesId) {
+          recurringGroupId = existingSeriesId
+          for (const cls of validClasses) cls.recurringGroupId = existingSeriesId
+        }
 
         // "Make recurring" on an existing class: that class is the first of the series,
         // so cancelling or extending the series later includes it. Only when it really is
@@ -283,23 +291,31 @@ export async function POST(request: NextRequest) {
         const sourceLocal = getDatePartsInTimeZone(new Date(startTime), recurring.timeZone || effectiveTimeZone)
         const sourceWeekday = new Date(`${sourceLocal.date}T12:00:00.000Z`).getUTCDay()
         const patternTime = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`
-        if (
+        const linkSourceClass =
           skipFirst &&
           typeof recurring.sourceClassId === "string" &&
           recurring.sourceClassId &&
           days.includes(sourceWeekday) &&
           sourceLocal.time === patternTime
-        ) {
-          await db.classSession.updateMany({
-            where: {
-              id: recurring.sourceClassId,
-              studioId: session.user.studioId,
-              recurringGroupId: null,
-              OR: [{ notes: null }, { NOT: { notes: { contains: CANCELLED_CLASS_AUDIT_MARKER } } }],
-            },
-            data: { recurringGroupId },
+
+        await db.$transaction(async (tx) => {
+          await tx.classSession.createMany({
+            data: validClasses
           })
-        }
+          if (linkSourceClass) {
+            await tx.classSession.updateMany({
+              where: {
+                id: recurring.sourceClassId,
+                studioId,
+                recurringGroupId: null,
+                OR: [{ notes: null }, { NOT: { notes: { contains: CANCELLED_CLASS_AUDIT_MARKER } } }],
+              },
+              data: { recurringGroupId },
+            })
+          }
+          // Classes already in these weekly slots that were never linked join the series too.
+          await linkWeeklyClassSlots(tx, studioId, createdSlots)
+        }, PRISMA_TRANSACTION_OPTIONS)
 
         const response: {
           success: boolean
