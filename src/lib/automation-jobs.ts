@@ -41,6 +41,7 @@ import {
   shouldCancelPendingAutomationJobForBooking,
   shouldCancelPendingAutomationJobForReply,
 } from "./automation-job-logic"
+import { cleanAppBaseUrl, getAppBaseUrl } from "@/lib/studio-links"
 
 export {
   getAutomationSegmentTargets,
@@ -563,7 +564,7 @@ function getQstashConfig() {
   const baseUrl =
     process.env.AUTOMATION_BASE_URL?.trim() ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
-    process.env.NEXTAUTH_URL?.trim() ||
+    cleanAppBaseUrl(process.env.NEXTAUTH_URL) ||
     ""
 
   if (!baseUrl) return null
@@ -2786,11 +2787,7 @@ async function sendAutomationJob(jobId: string) {
   }
 
   const vars = JSON.parse(job.templateVars || "{}") as TemplateVars
-  const formsBaseUrl =
-    process.env.NEXTAUTH_URL?.trim() ||
-    process.env.AUTOMATION_BASE_URL?.trim() ||
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
-    "https://www.thecurrent.app"
+  const formsBaseUrl = getAppBaseUrl()
   const existingMessage = await db.message.findFirst({
     where: {
       studioId: job.studioId,

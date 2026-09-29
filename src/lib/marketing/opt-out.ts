@@ -1,4 +1,5 @@
 import { sign, verify } from "jsonwebtoken"
+import { cleanAppBaseUrl, getAppBaseUrl } from "../studio-links"
 
 export type MarketingOptOutChannel = "EMAIL" | "SMS" | "ALL"
 
@@ -76,13 +77,9 @@ export function buildMarketingOptOutUrl(params: {
   })
   if (!token) return null
 
-  const baseUrl =
-    params.baseUrl?.trim() ||
-    process.env.NEXTAUTH_URL?.trim() ||
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
-    "https://www.thecurrent.app"
+  const baseUrl = cleanAppBaseUrl(params.baseUrl) || getAppBaseUrl()
 
-  return `${baseUrl.replace(/\/$/, "")}/api/marketing/opt-out?token=${encodeURIComponent(token)}`
+  return `${baseUrl}/api/marketing/opt-out?token=${encodeURIComponent(token)}`
 }
 
 export function appendMarketingOptOut(params: {

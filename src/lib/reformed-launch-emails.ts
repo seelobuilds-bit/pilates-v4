@@ -6,6 +6,7 @@ import {
 } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendStudioEmail, sendStudioEmailToClient } from "@/lib/email"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 export const REFORMED_LAUNCH_SUBDOMAIN = "reformed"
 export const LAUNCH_LINK_TTL_HOURS = 30 * 24
@@ -270,7 +271,7 @@ export async function recordTestSend(args: {
   const audience = run.audience as LaunchAudience
   const token = randomBytes(32).toString("hex")
   const setupUrl = buildSetupUrl({
-    baseUrl: process.env.NEXTAUTH_URL || "http://localhost:3000",
+    baseUrl: getAppBaseUrl(),
     subdomain: run.studioSubdomain,
     audience,
     token,
@@ -286,8 +287,8 @@ export async function recordTestSend(args: {
       studioName: "Reformed",
       dashboardUrl:
         audience === "CLIENT"
-          ? `${(process.env.NEXTAUTH_URL || "http://localhost:3000").replace(/\/$/, "")}/${run.studioSubdomain}/account`
-          : `${(process.env.NEXTAUTH_URL || "http://localhost:3000").replace(/\/$/, "")}/teacher`,
+          ? `${getAppBaseUrl()}/${run.studioSubdomain}/account`
+          : `${getAppBaseUrl()}/teacher`,
     }
   )
 
@@ -415,7 +416,7 @@ async function issueSetupLinkAndMaybeSend(args: {
   const token = randomBytes(32).toString("hex")
   const expiresAt = new Date(Date.now() + LAUNCH_LINK_TTL_HOURS * 60 * 60 * 1000)
   const setupUrl = buildSetupUrl({
-    baseUrl: process.env.NEXTAUTH_URL || "http://localhost:3000",
+    baseUrl: getAppBaseUrl(),
     subdomain: args.run.studioSubdomain,
     audience: args.audience,
     token,
@@ -444,8 +445,8 @@ async function issueSetupLinkAndMaybeSend(args: {
       studioName: "Reformed",
       dashboardUrl:
         args.audience === "CLIENT"
-          ? `${(process.env.NEXTAUTH_URL || "http://localhost:3000").replace(/\/$/, "")}/${args.run.studioSubdomain}/account`
-          : `${(process.env.NEXTAUTH_URL || "http://localhost:3000").replace(/\/$/, "")}/teacher`,
+          ? `${getAppBaseUrl()}/${args.run.studioSubdomain}/account`
+          : `${getAppBaseUrl()}/teacher`,
     }
   )
 

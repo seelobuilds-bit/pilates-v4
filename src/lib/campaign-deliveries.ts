@@ -16,6 +16,7 @@ import {
   renderCampaignDelivery,
   sendCampaignDelivery,
 } from "@/lib/campaign-delivery-rendering"
+import { cleanAppBaseUrl } from "@/lib/studio-links"
 
 const MAX_CAMPAIGN_DELIVERY_ATTEMPTS = 5
 const STALE_CAMPAIGN_DELIVERY_MS = 15 * 60 * 1000
@@ -70,7 +71,7 @@ function getQstashConfig() {
   const baseUrl =
     process.env.AUTOMATION_BASE_URL?.trim() ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
-    process.env.NEXTAUTH_URL?.trim() ||
+    cleanAppBaseUrl(process.env.NEXTAUTH_URL) ||
     ""
 
   if (!token || !workerSecret || !baseUrl) return null
