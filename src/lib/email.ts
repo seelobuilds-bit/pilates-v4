@@ -945,12 +945,36 @@ export async function sendWaitlistNotificationEmail(params: {
   let emailResult: SendEmailResult = { success: !shouldSendEmail }
 
   if (shouldSendEmail) {
-    emailResult = await sendStudioEmail(studioId, {
+    // The studio's own Waitlist Spot Available template, as edited under Message
+    // Templates. A template without the claim link can't do the job, so the
+    // built-in version below goes instead (as it does when the template is off).
+    emailResult = await sendSystemTemplateEmail({
+      studioId,
+      templateType: "WAITLIST_NOTIFICATION",
       to: normalizedClientEmail,
-      subject: `Spot Available: ${className} - ${dateStr}`,
-      html,
-      text: claimMessage,
+      requiredVariables: ["claimUrl"],
+      variables: {
+        firstName: clientName,
+        lastName: "",
+        className,
+        date: dateStr,
+        time: timeStr,
+        locationName,
+        teacherName,
+        claimUrl,
+        position: String(position),
+        studioName: effectiveStudioName,
+      },
     })
+
+    if (!emailResult.success) {
+      emailResult = await sendStudioEmail(studioId, {
+        to: normalizedClientEmail,
+        subject: `Spot Available: ${className} - ${dateStr}`,
+        html,
+        text: claimMessage,
+      })
+    }
   }
 
   if (shouldSendSms && normalizedClientPhone) {
