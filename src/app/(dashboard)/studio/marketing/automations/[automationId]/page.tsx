@@ -17,6 +17,7 @@ import { MarketingMessageComposer } from "@/components/studio/marketing-message-
 import { SegmentTargetPicker } from "@/components/studio/segment-target-picker"
 import { AutomationTestSend } from "@/components/studio/automation-test-send"
 import { EmailSalesCard } from "@/components/studio/email-sales-card"
+import { EmailRecipientsCard } from "@/components/studio/email-recipients-card"
 import { AutomationStatusBanner, AutomationSwitchOnDialog } from "@/components/studio/automation-status-controls"
 import { describeSwitchOnAudience, isAutomationOn } from "@/lib/marketing/automation-status"
 import {
@@ -613,6 +614,7 @@ export default function AutomationConfigPage({
             />
             <EmailLinkClicksCard rows={performance.linkClicks} />
             <EmailSalesCard kind="automation" id={automationId} />
+            <EmailRecipientsCard kind="automation" id={automationId} name={name} />
           </>
         ) : null}
         <Card className="border-0 shadow-sm">

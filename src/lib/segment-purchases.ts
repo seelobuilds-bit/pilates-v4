@@ -22,6 +22,8 @@ export type SegmentPurchase = {
   name?: string | null
   /** Set when the purchase came through a special offer link. */
   specialOfferId?: string | null
+  /** Class packs only: when every credit was used and the last class booked with it had started. */
+  finishedAt?: Date | null
 }
 
 export type SegmentPurchaseHistory = {
@@ -32,11 +34,15 @@ export type SegmentPurchaseHistory = {
 /** Rule fields that need purchase history loaded. */
 export const SEGMENT_PURCHASE_FIELDS: ReadonlySet<string> = new Set([
   "purchased_product",
+  "used_up_product",
   "intro_purchase",
   "bought_since_intro",
   "purchase_recent",
   "active_membership",
 ])
+
+/** Rule fields whose value is a product (and so are widened with today's products). */
+export const SEGMENT_PRODUCT_FIELDS: ReadonlySet<string> = new Set(["purchased_product", "used_up_product"])
 
 /** Membership plan states that still give the customer a membership today. */
 export const ACTIVE_MEMBERSHIP_PLAN_STATUSES = ["active", "ending"] as const
@@ -329,6 +335,33 @@ function matchesProductCondition(history: SegmentPurchaseHistory, operator: stri
   )
 }
 
+/**
+ * "Used up a product": they bought it and have used every credit it gave, with the last class
+ * already started. within_days = finished in the last N days (the right rule for a "joins a group"
+ * email); ever = finished at any time. "and nothing since" = nothing bought after that purchase.
+ */
+function matchesUsedUpCondition(history: SegmentPurchaseHistory, operator: string, value: unknown, now: Date) {
+  const { product, days, nothingSince } = parseProductRuleValue(value)
+  if (!product) return false
+  const finished = history.purchases.filter(
+    (purchase) => purchase.finishedAt && purchaseMatchesProduct(purchase, product)
+  )
+  if (finished.length === 0) return false
+  if (operator === "within_days") {
+    if (days == null || !finished.some((purchase) => daysBetween(purchase.finishedAt as Date, now) <= days)) return false
+  } else if (operator !== "ever") {
+    return false
+  }
+  if (!nothingSince) return true
+  const latest = finished.reduce((best, purchase) => (purchase.at.getTime() > best.at.getTime() ? purchase : best))
+  return !history.purchases.some(
+    (purchase) =>
+      purchase.category !== "gift" &&
+      purchase.at.getTime() > latest.at.getTime() &&
+      !(purchase.id && latest.id && purchase.id === latest.id)
+  )
+}
+
 export function matchesPurchaseCondition(
   history: SegmentPurchaseHistory,
   condition: { field: string; operator: string; value?: string | number | null },
@@ -337,6 +370,8 @@ export function matchesPurchaseCondition(
   switch (condition.field) {
     case "purchased_product":
       return matchesProductCondition(history, condition.operator, condition.value, now)
+    case "used_up_product":
+      return matchesUsedUpCondition(history, condition.operator, condition.value, now)
     case "intro_purchase": {
       const intro = firstIntroPurchase(history)
       if (condition.operator === "ever") return Boolean(intro)
@@ -404,6 +439,16 @@ export function describePurchaseCondition(condition: {
       const when = condition.operator === "within_days" ? ` in the last ${days ?? "?"} days` : ""
       return `Bought ${name}${when}${nothingSince ? ", and nothing since" : ""}`
     }
+    case "used_up_product": {
+      const { product, days, nothingSince } = parseProductRuleValue(condition.value)
+      const generic =
+        product && segmentProductIds(product).length === 0 && segmentProductNames(product).length === 0
+          ? GENERIC_PRODUCT_NAMES[product.t]
+          : null
+      const name = generic || condition.valueLabel?.trim() || product?.n || "a product"
+      const when = condition.operator === "within_days" ? ` in the last ${days ?? "?"} days` : ""
+      return `Used up ${name}${when}${nothingSince ? ", and bought nothing since" : ""}`
+    }
     case "intro_purchase": {
       if (condition.operator === "ever") return "Bought the intro offer"
       if (condition.operator === "never") return "Never bought the intro offer"
@@ -428,6 +473,19 @@ export function describePurchaseCondition(condition: {
     default:
       return null
   }
+}
+
+/** Ready-made group: finished the intro offer this week, has no credits left and bought nothing since. */
+export const FINISHED_INTRO_PRESET = {
+  name: "Just finished their intro offer",
+  description: "Used their last intro offer class in the last 7 days, has no credits left and hasn't bought anything since. Pair it with a \u201cJoins a group\u201d automatic email to send the next offer.",
+  rules: {
+    operator: "AND" as const,
+    conditions: [
+      { field: "used_up_product", operator: "within_days", value: encodeProductRuleValue({ product: { t: "intro" }, days: 7, nothingSince: true }) },
+      { field: "credits", operator: "lte", value: "0" },
+    ],
+  },
 }
 
 /** The ready-made group on the new-group screen. */

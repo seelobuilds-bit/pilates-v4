@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getClientCreditSummaries } from "@/lib/location-scoped-credits"
 import {
   ACTIVE_MEMBERSHIP_PLAN_STATUSES,
+  SEGMENT_PRODUCT_FIELDS,
   SEGMENT_PURCHASE_FIELDS,
   classifyCustomerPurchase,
   encodeProductRuleValue,
@@ -13,6 +14,14 @@ import {
   type SegmentPurchase,
   type SegmentPurchaseHistory,
 } from "@/lib/segment-purchases"
+import {
+  EMAIL_ACTIVITY_FIELD,
+  describeEmailActivityCondition,
+  emailActivitySourceKey,
+  matchesEmailActivityCondition,
+  parseEmailActivityValue,
+} from "@/lib/segment-email-activity"
+import type { EmailRecipientRow } from "@/lib/marketing/email-recipients-logic"
 
 const ACTIVE_SEGMENT_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 
@@ -412,15 +421,25 @@ export function matchesLocationValue(
 
 const NO_PURCHASES: SegmentPurchaseHistory = { purchases: [], hasActiveMembership: false }
 
+/** Per email (see emailActivitySourceKey): who was sent it and what they did, by client id. */
+type EmailActivityLookup = Map<string, Map<string, EmailRecipientRow>>
+const NO_EMAIL_ACTIVITY: EmailActivityLookup = new Map()
+
 function matchesCondition(
   snapshot: SegmentSnapshot,
   condition: SegmentCondition,
   now: Date,
-  purchases: SegmentPurchaseHistory = NO_PURCHASES
+  purchases: SegmentPurchaseHistory = NO_PURCHASES,
+  emailActivity: EmailActivityLookup = NO_EMAIL_ACTIVITY
 ) {
   const rawValue = condition.value
   if (SEGMENT_PURCHASE_FIELDS.has(condition.field)) {
     return matchesPurchaseCondition(purchases, condition, now)
+  }
+  if (condition.field === EMAIL_ACTIVITY_FIELD) {
+    const source = parseEmailActivityValue(rawValue)
+    if (!source) return false
+    return matchesEmailActivityCondition(emailActivity.get(emailActivitySourceKey(source))?.get(snapshot.clientId), condition.operator)
   }
   switch (condition.field) {
     case "bookingsLast30Days":
@@ -484,6 +503,7 @@ function matchesCondition(
 export function describeSegmentCondition(condition: SegmentCondition) {
   const purchaseDescription = describePurchaseCondition(condition)
   if (purchaseDescription) return purchaseDescription
+  if (condition.field === EMAIL_ACTIVITY_FIELD) return describeEmailActivityCondition(condition)
   const storedValueLabel = typeof condition.valueLabel === "string" ? condition.valueLabel.trim() : ""
   const displayValue =
     storedValueLabel ||
@@ -578,10 +598,50 @@ async function loadRedeemedSpecialOffers(studioId: string, clientIds?: string[])
  * Purchase history per client, only loaded when a group uses a purchase rule.
  * Reads just the few plan fields that say what was bought, not whole plans.
  */
-async function loadSegmentPurchaseHistories(studioId: string, clientIds: string[] | undefined, options: { specialOffers: boolean }) {
+type SegmentUsedUpRow = { paymentId: string; usedUp: boolean; lastClassAt: Date | null; lastDebitAt: Date | null; hasFutureClass: boolean }
+
+/**
+ * When each class pack purchase was used up: every credit it gave is used (the grant is USED) and
+ * the last class booked with it has started. A pack whose last class is still ahead is not
+ * finished yet. Credits taken off by staff without a class count from when they were taken off.
+ * Only read for "Used up a product" rules.
+ */
+async function loadPurchaseFinishTimes(studioId: string, clientIds: string[] | undefined, now: Date) {
+  const clientFilter =
+    clientIds && clientIds.length > 0 ? Prisma.sql`AND g."clientId" IN (${Prisma.join(clientIds)})` : Prisma.empty
+  const rows = await db.$queryRaw<SegmentUsedUpRow[]>`
+    SELECT g."paymentId" AS "paymentId",
+           bool_and(g."status"::text = 'USED') AS "usedUp",
+           MAX(cs."startTime") AS "lastClassAt",
+           MAX(l."createdAt") AS "lastDebitAt",
+           COALESCE(bool_or(cs."startTime" > ${now}), false) AS "hasFutureClass"
+    FROM "ClientCreditGrant" g
+    LEFT JOIN "ClientCreditLedger" l ON l."clientCreditGrantId" = g."id" AND l."delta" < 0
+    LEFT JOIN "Booking" b ON b."id" = l."bookingId" AND b."status"::text IN ('CONFIRMED', 'COMPLETED', 'NO_SHOW')
+    LEFT JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
+    WHERE g."studioId" = ${studioId}
+      AND g."paymentId" IS NOT NULL
+      AND g."kind"::text = 'PACK'
+      ${clientFilter}
+    GROUP BY g."paymentId"
+  `
+  const finishedAt = new Map<string, Date>()
+  for (const row of rows) {
+    if (!row.usedUp || row.hasFutureClass) continue
+    const at = row.lastClassAt || row.lastDebitAt
+    if (at) finishedAt.set(row.paymentId, new Date(at))
+  }
+  return finishedAt
+}
+
+async function loadSegmentPurchaseHistories(
+  studioId: string,
+  clientIds: string[] | undefined,
+  options: { specialOffers: boolean; usedUp?: boolean; now?: Date }
+) {
   const clientFilter =
     clientIds && clientIds.length > 0 ? Prisma.sql`AND p."clientId" IN (${Prisma.join(clientIds)})` : Prisma.empty
-  const [payments, memberships, specialOffers] = await Promise.all([
+  const [payments, memberships, specialOffers, finishedAtByPayment] = await Promise.all([
     db.$queryRaw<SegmentPaymentRow[]>`
       SELECT p."id",
              p."clientId",
@@ -614,6 +674,7 @@ async function loadSegmentPurchaseHistories(studioId: string, clientIds: string[
       distinct: ["clientId"],
     }),
     options.specialOffers ? loadRedeemedSpecialOffers(studioId, clientIds) : Promise.resolve([] as SegmentSpecialOfferRow[]),
+    options.usedUp ? loadPurchaseFinishTimes(studioId, clientIds, options.now || new Date()) : Promise.resolve(new Map<string, Date>()),
   ])
 
   const redemptionByPayment = new Map(specialOffers.filter((row) => row.paymentId).map((row) => [row.paymentId as string, row]))
@@ -634,6 +695,7 @@ async function loadSegmentPurchaseHistories(studioId: string, clientIds: string[
       offerId: category === "gift" ? row.giftOfferId || row.offerId : row.offerId,
       name: category === "gift" ? row.giftOfferLabel || row.name : redemption?.nameSnapshot || row.name,
       specialOfferId: redemption?.offerId || null,
+      finishedAt: finishedAtByPayment.get(row.id) || null,
     })
   }
   const withMembership = new Set(memberships.map((row) => row.clientId))
@@ -652,14 +714,14 @@ async function loadSegmentPurchaseHistories(studioId: string, clientIds: string[
  * Callers already log and retry on their next pass.
  */
 async function widenProductRules(studioId: string, rules: SegmentRules): Promise<SegmentRules> {
-  if (!rules.conditions.some((condition) => condition.field === "purchased_product")) return rules
+  if (!rules.conditions.some((condition) => SEGMENT_PRODUCT_FIELDS.has(condition.field))) return rules
   // Loaded on demand: segment-products.ts imports special-offers.ts, which imports this module.
   const { loadSegmentOfferProducts } = await import("./segment-products")
   const products = await loadSegmentOfferProducts(studioId)
   return {
     ...rules,
     conditions: rules.conditions.map((condition) => {
-      if (condition.field !== "purchased_product") return condition
+      if (!SEGMENT_PRODUCT_FIELDS.has(condition.field)) return condition
       const saved = parseProductRuleValue(condition.value)
       if (!saved.product) return condition
       return {
@@ -674,21 +736,47 @@ async function widenProductRules(studioId: string, rules: SegmentRules): Promise
   }
 }
 
+/**
+ * "Email results" rules: each campaign or automation email a rule points at is loaded once. The
+ * loader only reads this studio's emails, so a rule pointing at another studio's email (or a
+ * deleted one) matches nobody.
+ */
+async function loadEmailActivityLookup(studioId: string, rules: SegmentRules, clientIds?: string[]): Promise<EmailActivityLookup> {
+  const sources = new Map<string, NonNullable<ReturnType<typeof parseEmailActivityValue>>>()
+  for (const condition of rules.conditions) {
+    if (condition.field !== EMAIL_ACTIVITY_FIELD) continue
+    const source = parseEmailActivityValue(condition.value)
+    if (source) sources.set(emailActivitySourceKey(source), source)
+  }
+  if (sources.size === 0) return NO_EMAIL_ACTIVITY
+  // Loaded on demand, like the purchase rules, so groups without this rule never touch it.
+  const { loadEmailRecipients } = await import("./marketing/email-recipients")
+  const lookup: EmailActivityLookup = new Map()
+  for (const [key, source] of sources) {
+    const rows = await loadEmailRecipients({ studioId, kind: source.kind, id: source.id, bookedDays: source.days, clientIds })
+    lookup.set(key, new Map(rows.map((row) => [row.clientId, row])))
+  }
+  return lookup
+}
+
 export async function evaluateSegmentRulesForStudio(studioId: string, rawRules: unknown, options?: { clientIds?: string[] }) {
   const rules = coerceSegmentRules(rawRules)
   const now = new Date()
   const usesPurchases = rules.conditions.some((condition) => SEGMENT_PURCHASE_FIELDS.has(condition.field))
-  const usesProducts = rules.conditions.some((condition) => condition.field === "purchased_product")
-  const [clients, studio, purchasesFor, matchRules] = await Promise.all([
+  const usesProducts = rules.conditions.some((condition) => SEGMENT_PRODUCT_FIELDS.has(condition.field))
+  const usesUsedUp = rules.conditions.some((condition) => condition.field === "used_up_product")
+  const usesEmailActivity = rules.conditions.some((condition) => condition.field === EMAIL_ACTIVITY_FIELD)
+  const [clients, studio, purchasesFor, matchRules, emailActivity] = await Promise.all([
     loadSegmentClientRecords(studioId, options?.clientIds),
     db.studio.findUnique({
       where: { id: studioId },
       select: { locationScopedCreditsEnabled: true },
     }),
     usesPurchases
-      ? loadSegmentPurchaseHistories(studioId, options?.clientIds, { specialOffers: usesProducts })
+      ? loadSegmentPurchaseHistories(studioId, options?.clientIds, { specialOffers: usesProducts, usedUp: usesUsedUp, now })
       : Promise.resolve(null),
     usesProducts ? widenProductRules(studioId, rules) : Promise.resolve(rules),
+    usesEmailActivity ? loadEmailActivityLookup(studioId, rules, options?.clientIds) : Promise.resolve(NO_EMAIL_ACTIVITY),
   ])
   const creditSummaries = studio
     ? await getClientCreditSummaries(db, {
@@ -711,7 +799,7 @@ export async function evaluateSegmentRulesForStudio(studioId: string, rawRules: 
       return true
     }
     const purchases = purchasesFor ? purchasesFor(snapshot.clientId) : NO_PURCHASES
-    const results = matchRules.conditions.map((condition) => matchesCondition(snapshot, condition, now, purchases))
+    const results = matchRules.conditions.map((condition) => matchesCondition(snapshot, condition, now, purchases, emailActivity))
     return matchRules.operator === "OR" ? results.some(Boolean) : results.every(Boolean)
   })
 

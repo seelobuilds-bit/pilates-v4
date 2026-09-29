@@ -344,6 +344,8 @@ jobs:
 
       - name: Customer group purchase rules regression
         run: pnpm test:marketing:segment-purchases
+      - name: Marketing email results logic
+        run: pnpm test:marketing:email-results
 
       - name: Sales after email regression
         run: pnpm test:marketing:email-sales
