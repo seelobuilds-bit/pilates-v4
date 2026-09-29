@@ -7,6 +7,11 @@ import {
   toWebsiteAnalyticsRangePayload,
 } from "./payload"
 import { resolveWebsiteAnalyticsRange } from "./reporting"
+import { normalizeWebsiteUrl } from "./ingest"
+import { clearWebsiteTrackConfigCache } from "./record"
+import { resolveStudioTimeZone } from "@/lib/timezone"
+
+export class WebsiteConfigInputError extends Error {}
 
 export async function buildWebsiteAnalyticsResponse(args: {
   studioId: string
@@ -34,11 +39,16 @@ export async function buildWebsiteAnalyticsResponse(args: {
       return NextResponse.json({ config })
     }
 
+    const studio = await db.studio.findUnique({
+      where: { id: studioId },
+      select: { timezone: true, country: true },
+    })
     const analytics = await fetchWebsiteAnalyticsSnapshot({
       studioId,
       startDate,
       endDate,
       period,
+      timeZone: resolveStudioTimeZone({ studioTimeZone: studio?.timezone, country: studio?.country }),
     })
 
     return NextResponse.json({
@@ -75,10 +85,20 @@ export async function upsertWebsiteAnalyticsConfig(args: {
     conversionGoals,
   } = body
 
-  return db.websiteAnalyticsConfig.upsert({
+  // Stored as https://host so the tracker can tell the studio's own site from copies of it.
+  let cleanWebsiteUrl: string | null | undefined = undefined
+  if (websiteUrl !== undefined) {
+    const raw = typeof websiteUrl === "string" ? websiteUrl.trim() : ""
+    cleanWebsiteUrl = raw ? normalizeWebsiteUrl(raw) : null
+    if (raw && !cleanWebsiteUrl) {
+      throw new WebsiteConfigInputError("Enter your website address, for example https://yourstudio.com")
+    }
+  }
+
+  const config = await db.websiteAnalyticsConfig.upsert({
     where: { studioId },
     update: {
-      ...(websiteUrl !== undefined && { websiteUrl: websiteUrl as string | null }),
+      ...(cleanWebsiteUrl !== undefined && { websiteUrl: cleanWebsiteUrl }),
       ...(platform !== undefined && { platform: platform as string | null }),
       ...(isEnabled !== undefined && { isEnabled: Boolean(isEnabled) }),
       ...(trackPageViews !== undefined && { trackPageViews: Boolean(trackPageViews) }),
@@ -90,8 +110,10 @@ export async function upsertWebsiteAnalyticsConfig(args: {
     },
     create: {
       studioId,
-      ...(websiteUrl !== undefined && { websiteUrl: websiteUrl as string | null }),
+      ...(cleanWebsiteUrl !== undefined && { websiteUrl: cleanWebsiteUrl }),
       ...(platform !== undefined && { platform: platform as string | null }),
     },
   })
+  clearWebsiteTrackConfigCache()
+  return config
 }

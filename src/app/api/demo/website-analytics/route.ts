@@ -3,6 +3,7 @@ import { getDemoStudioId } from "@/lib/demo-studio"
 import {
   buildWebsiteAnalyticsResponse,
   upsertWebsiteAnalyticsConfig,
+  WebsiteConfigInputError,
 } from "@/lib/website-analytics/response"
 
 // GET - Fetch website analytics config and data
@@ -35,14 +36,10 @@ export async function PATCH(request: NextRequest) {
     })
     return NextResponse.json(config)
   } catch (error) {
+    if (error instanceof WebsiteConfigInputError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     console.error("Failed to update website analytics config:", error)
     return NextResponse.json({ error: "Failed to update config" }, { status: 500 })
   }
 }
-
-
-
-
-
-
-

@@ -263,14 +263,17 @@ async function runExtendedSurfaceChecks(ownerCookie) {
           ? ((toNumber(overview?.totalConversions) / toNumber(overview?.uniqueVisitors)) * 100).toFixed(1)
           : "0"
       const avgPagesExpected =
-        toNumber(overview?.uniqueVisitors) > 0
-          ? (toNumber(overview?.totalPageViews) / toNumber(overview?.uniqueVisitors)).toFixed(1)
+        toNumber(overview?.visits) > 0
+          ? (toNumber(overview?.totalPageViews) / toNumber(overview?.visits)).toFixed(1)
           : "0"
 
       const websiteErrors = []
       if (!isNonNegativeNumber(overview?.totalPageViews)) websiteErrors.push("overview.totalPageViews invalid")
       if (!isNonNegativeNumber(overview?.uniqueVisitors)) websiteErrors.push("overview.uniqueVisitors invalid")
       if (!isNonNegativeNumber(overview?.totalConversions)) websiteErrors.push("overview.totalConversions invalid")
+      if (!isNonNegativeNumber(overview?.visits)) websiteErrors.push("overview.visits invalid")
+      if (toNumber(overview?.bookedVisitors) > toNumber(overview?.uniqueVisitors))
+        websiteErrors.push("overview.bookedVisitors exceeds uniqueVisitors")
       if (!approxEqual(overview?.conversionRate, conversionRateExpected, 0.01)) {
         websiteErrors.push(
           `overview.conversionRate mismatch (${overview?.conversionRate} vs expected ${conversionRateExpected})`

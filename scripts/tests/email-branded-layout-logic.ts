@@ -71,7 +71,7 @@ assert.match(String(cancelledByStudio?.body), /class credit has been returned/, 
 assert.match(String(templates.getDefaultSystemEmailTemplate("CLASS_CANCELLED_BY_CLIENT")?.htmlBody), /\{\{refundMessage\}\}/, "member cancellations say what happened to the credit or money")
 
 // --- recognising an untouched original design ----------------------------------------------
-for (const original of [...legacy.LEGACY_SYSTEM_EMAIL_TEMPLATES, ...legacy.LEGACY_STUDIO_SETUP_EMAIL_TEMPLATES]) {
+for (const original of [...legacy.LEGACY_SYSTEM_EMAIL_TEMPLATES, ...legacy.LEGACY_STUDIO_SETUP_EMAIL_TEMPLATES, ...legacy.EARLIER_BRANDED_EMAIL_TEMPLATES]) {
   assert.ok(templates.isUntouchedLegacySystemEmailHtml(original.type, original.htmlBody), `${original.type} original design is recognised`)
   assert.ok(templates.isUntouchedLegacySystemEmailHtml(original.type, original.htmlBody.replace(/\n/g, "\r\n  ")), "whitespace differences do not matter")
 }
@@ -84,11 +84,28 @@ assert.equal(keptSubject.template.subject, "See you on the reformer", "a subject
 assert.ok(!layout.isFullHtmlDocument(keptSubject.template.htmlBody), "the untouched design moves to the new look")
 assert.equal(templates.upgradeLegacySystemEmailTemplate(templates.DEFAULT_SYSTEM_EMAIL_TEMPLATES[0]).changed, false, "a template already in the new look is left alone")
 
+// --- the waitlist email --------------------------------------------------------------
+const waitlistDefault = templates.getDefaultSystemEmailTemplate("WAITLIST_NOTIFICATION")!
+for (const field of [waitlistDefault.htmlBody, waitlistDefault.body]) {
+  assert.match(field, /\{\{claimUrl\}\}/, "the waitlist email links to booking the spot")
+  assert.match(field, /\{\{position\}\}/, "the waitlist email says where the customer was on the waitlist")
+}
+assert.match(waitlistDefault.subject, /\{\{date\}\}/, "the waitlist subject says which day, for customers waiting on several classes")
+const earlierWaitlist = legacy.EARLIER_BRANDED_EMAIL_TEMPLATES.find((entry) => entry.type === "WAITLIST_NOTIFICATION")!
+const followsDefault = templates.upgradeLegacySystemEmailTemplate({ ...earlierWaitlist, name: "Waitlist Spot Available" })
+assert.equal(followsDefault.changed, true, "an untouched copy of the earlier waitlist email follows the new default")
+assert.equal(followsDefault.template.subject, waitlistDefault.subject)
+assert.equal(followsDefault.template.htmlBody, waitlistDefault.htmlBody)
+const studioWaitlist = { ...earlierWaitlist, htmlBody: earlierWaitlist.htmlBody.replace("A spot is now free", "Good news, a reformer is free") }
+assert.equal(templates.upgradeLegacySystemEmailTemplate(studioWaitlist).changed, false, "a waitlist email the studio edited is kept as written")
+assert.equal(templates.upgradeLegacySystemEmailTemplate(waitlistDefault).changed, false, "the new waitlist default is left alone")
+
 // --- wiring ---------------------------------------------------------------------------
 const email = readSource("src/lib/email.ts")
 assert.match(email, /ensureBrandedEmailHtml\(html, await loadStudioEmailBranding\(studioId\)/, "every email leaving the main sender gets the branded look")
 assert.doesNotMatch(email, /linear-gradient\(135deg, #e3120b/, "no hand-built red header designs remain in the sender")
 assert.match(email, /requiredVariables: creditReturned \? \["refundMessage"\] : \[\]/, "an old cancellation template that cannot mention a returned credit is skipped")
+assert.match(email, /templateType: "WAITLIST_NOTIFICATION",\s+to: normalizedClientEmail,\s+requiredVariables: \["claimUrl"\]/, "the waitlist email is the studio's own template, unless it has lost the claim link")
 assert.match(readSource("src/lib/communications.ts"), /ensureBrandedEmailHtml\(/, "the second sending path is branded too")
 assert.match(readSource("src/lib/studio-setup.ts"), /DEFAULT_SYSTEM_EMAIL_TEMPLATES/, "new studios are seeded from the one shared list")
 assert.match(readSource("src/app/api/studio/email-templates/route.ts"), /upgradeLegacySystemEmailTemplate\(stored\)/, "the settings screen upgrades untouched originals")

@@ -1712,7 +1712,8 @@ export default function SettingsPage() {
               <div>
                 <h3 className="text-sm font-semibold text-gray-900">Waitlist Notifications</h3>
                 <p className="text-xs text-gray-500 mt-1">
-                  Choose which channels notify the next client when a spot opens. Email uses your studio branding and links directly to the claim flow.
+                  Choose how everyone on the waitlist is told when a spot opens. The email is your Waitlist Spot Available template in{" "}
+                  <Link href="/studio/settings/emails" className="underline">Message Templates</Link> and links straight to booking the spot.
                 </p>
               </div>
               <div className="grid gap-3 sm:grid-cols-3">

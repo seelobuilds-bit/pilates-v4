@@ -75,6 +75,7 @@ import { buildStripePaymentReturnUrl } from "@/lib/stripe-payment-return"
 import { formatPublicAvailability } from "@/lib/public-booking-availability"
 import { PROVIDER_RECURRING_CONSENT_VERSION } from "@/lib/payments/provider-recurring-consent"
 import { PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION } from "@/lib/payments/provider-customer-saved-method-consent"
+import { useWebsiteVisitLink } from "@/lib/website-analytics/use-website-visit-link"
 import {
   clearExpiredClientSession,
   clearStoredClientToken,
@@ -980,6 +981,8 @@ export default function BookingPage() {
   const [client, setClient] = useState<ClientInfo | null>(null)
   const specialOffer = useSpecialOfferBooking({ subdomain, token: offerTokenFromUrl, clientId: client?.id ?? null })
   const specialOfferView = specialOffer.view
+  // Credits bookings to the studio-website visit whose link opened this page (Website report).
+  useWebsiteVisitLink({ subdomain, clientId: client?.id })
   const studioData = useSpecialOfferStudioData(loadedStudioData, specialOffer)
   // "Buy without picking a class" offer links go straight to paying for the offer.
   const offerCreditsOnly = Boolean(specialOffer.active && specialOfferView?.creditsOnly)

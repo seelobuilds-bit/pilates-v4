@@ -63,6 +63,7 @@ import { buildStripePaymentReturnUrl } from "@/lib/stripe-payment-return"
 import { formatPublicAvailability } from "@/lib/public-booking-availability"
 import { PROVIDER_RECURRING_CONSENT_VERSION } from "@/lib/payments/provider-recurring-consent"
 import { PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION } from "@/lib/payments/provider-customer-saved-method-consent"
+import { useWebsiteVisitLink } from "@/lib/website-analytics/use-website-visit-link"
 import {
   clearExpiredClientSession,
   clearStoredClientToken,
@@ -957,6 +958,8 @@ export default function BookingPage() {
     if (autoRenew) setAutoRenew(false)
   }, [autoRenew, bookingType, purchaseFor])
   const [embedClientToken, setEmbedClientToken] = useState<string | null>(null)
+  // Credits bookings to the studio-website visit around this booking box (Website report).
+  useWebsiteVisitLink({ subdomain, clientId: client?.id, authToken: embedClientToken })
   const [authMode, setAuthMode] = useState<"login" | "register">("login")
   const [authForm, setAuthForm] = useState({
     email: "",
