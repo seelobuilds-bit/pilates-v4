@@ -62,7 +62,7 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
   // The picker shows what was picked straight away, while the new numbers load.
   const days = chosenDays ?? sales?.windowDays ?? 7
   const dayChoices = [...new Set<number>([...EMAIL_SALES_WINDOW_CHOICES, ...(studioDays ? [studioDays] : [])])].sort((a, b) => a - b)
-  const explanation = `A sale counts when someone buys within ${days} ${days === 1 ? "day" : "days"} of opening or clicking this email. Refunds are taken off. If two emails could claim the same sale, the most recent one gets it, so no sale is counted twice.`
+  const explanation = `A sale counts when someone uses this email's offer or code, or buys within ${days} ${days === 1 ? "day" : "days"} of clicking a link in it. Opening the email is not enough, and opt-out clicks don't count. Refunds are taken off. If two emails could claim the same sale, the one clicked most recently gets it, so no sale is counted twice.`
 
   return (
     <Card className="border-0 shadow-sm" data-testid="email-sales-card">
@@ -81,7 +81,7 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
                 setReloadKey((key) => key + 1)
               }}
             >
-              <SelectTrigger className="h-8 w-[104px] bg-white text-xs" aria-label="Days after opening or clicking">
+              <SelectTrigger className="h-8 w-[104px] bg-white text-xs" aria-label="Days after clicking">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -92,7 +92,7 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
                 ))}
               </SelectContent>
             </Select>
-            <span>of opening or clicking</span>
+            <span>of clicking</span>
           </div>
         </div>
 
@@ -123,7 +123,7 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
                   : "No sales value yet"}
               </span>
               <span className="rounded-full bg-gray-100 px-3 py-1 text-gray-500">
-                {sales.engagedPeople} opened or clicked
+                {sales.engagedPeople} clicked
               </span>
             </div>
 
@@ -136,7 +136,7 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
                       <th className="px-3 py-2 font-medium">Bought</th>
                       <th className="px-3 py-2 text-right font-medium">Value</th>
                       <th className="px-3 py-2 font-medium">When</th>
-                      <th className="px-3 py-2 font-medium">After they</th>
+                      <th className="px-3 py-2 font-medium">From the email</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -153,10 +153,10 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
                         <td className="px-3 py-2">
                           <span
                             className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                              row.engagement === "clicked" ? "bg-teal-50 text-teal-700" : "bg-gray-100 text-gray-600"
+                              row.engagement === "offer" ? "bg-violet-50 text-violet-700" : "bg-teal-50 text-teal-700"
                             }`}
                           >
-                            {row.engagement === "clicked" ? "clicked" : "opened"}
+                            {row.engagement === "offer" ? "used its offer or code" : "clicked"}
                           </span>
                         </td>
                       </tr>
@@ -166,7 +166,7 @@ export function EmailSalesCard({ kind, id }: { kind: "campaign" | "automation"; 
               </div>
             ) : (
               <p className="text-sm text-gray-500">
-                No purchases yet from people who opened or clicked this email.
+                No purchases from this email yet.
               </p>
             )}
           </>

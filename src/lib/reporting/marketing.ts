@@ -1,7 +1,7 @@
 import { db } from "../db"
 import { isAttendedBookingStatus } from "./attendance"
 import { ratioPercentage } from "./metrics"
-import { loadCampaignOfferBookings } from "./campaign-offer-bookings-query"
+import { emailKeyOf, loadBookingsFromEmails, type BookedFromEmail, type EmailCopy } from "../marketing/email-attribution"
 
 type MessageLike = {
   channel: string | null
@@ -26,7 +26,6 @@ type CampaignBucket = {
   sent: number
   opened: number
   clicked: number
-  firstSentAtByClientId: Map<string, Date>
 }
 
 type MarketingInsightType = "info" | "positive" | "warning"
@@ -64,8 +63,8 @@ export function buildMarketingInsights({
       type: (bookingsFromEmail > 0 ? "positive" : "info") as MarketingInsightType,
       message:
         bookingsFromEmail > 0
-          ? `${bookingsFromEmail} email recipients booked at least once in this period.`
-          : "No email recipients have booked in this period yet.",
+          ? `${bookingsFromEmail} people booked from an email in this period.`
+          : "Nobody has booked from an email in this period yet.",
     },
     {
       type: (noShowRate <= previousNoShowRate ? "positive" : "warning") as MarketingInsightType,
@@ -77,12 +76,12 @@ export function buildMarketingInsights({
 export function buildCampaignRows({
   campaignBuckets,
   campaignNameById,
-  offerBookingsByCampaignId,
+  bookedFromEmails,
 }: {
   campaignBuckets: Map<string, CampaignBucket>
   campaignNameById: Map<string, string>
-  // Only campaigns that carried an offer or discount code; the rest show no bookings figure.
-  offerBookingsByCampaignId: Map<string, number>
+  // Keyed "campaign:<id>": the bookings made from each email (email-attribution.ts).
+  bookedFromEmails: Map<string, BookedFromEmail>
 }) {
   return Array.from(campaignBuckets.entries())
     .map(([campaignId, bucket]) => ({
@@ -91,15 +90,23 @@ export function buildCampaignRows({
       sent: bucket.sent,
       opened: bucket.opened,
       clicked: bucket.clicked,
-      bookings: offerBookingsByCampaignId.get(campaignId) ?? null,
+      bookings: bookedFromEmails.get(`campaign:${campaignId}`)?.bookingIds.size ?? 0,
     }))
     .sort((a, b) => b.sent - a.sent || a.name.localeCompare(b.name))
     .slice(0, 10)
 }
 
+/** People who booked from any of these emails. */
+export function peopleBookedFrom(bookedFromEmails: Map<string, BookedFromEmail>, emailKeys: Iterable<string>) {
+  const people = new Set<string>()
+  for (const emailKey of emailKeys) {
+    for (const clientId of bookedFromEmails.get(emailKey)?.clientIds || []) people.add(clientId)
+  }
+  return people.size
+}
+
 export async function buildMarketingSummary({
   studioId,
-  startDate,
   reportEndDate,
   periodMessages,
   previousPeriodMessages,
@@ -109,7 +116,6 @@ export async function buildMarketingSummary({
   previousBookings,
 }: {
   studioId: string
-  startDate: Date
   reportEndDate: Date
   periodMessages: MessageLike[]
   previousPeriodMessages: MessageLike[]
@@ -140,14 +146,6 @@ export async function buildMarketingSummary({
   const previousEmailOpenRate = ratioPercentage(previousOpenedEmails, previousEmailsSent, 1)
   const previousEmailClickRate = ratioPercentage(previousClickedEmails, previousEmailsSent, 1)
 
-  const emailRecipientClientIds = Array.from(
-    new Set(
-      periodEmailMessages
-        .map((message) => message.clientId)
-        .filter((clientId): clientId is string => Boolean(clientId))
-    )
-  )
-
   const campaignIds = Array.from(
     new Set(
       periodEmailMessages
@@ -162,39 +160,17 @@ export async function buildMarketingSummary({
   ).length
 
   const winbackAutomationIds = new Set(winbackAutomations.map((automation) => automation.id))
-  const winbackClientIds = Array.from(
-    new Set(
-      periodMessages
-        .filter((message) => message.automationId && winbackAutomationIds.has(message.automationId))
-        .map((message) => message.clientId)
-        .filter((clientId): clientId is string => Boolean(clientId))
-    )
-  )
 
-  const [bookingsByEmailRecipient, campaignDefinitions, winbackRecoveredClients] = await Promise.all([
-    emailRecipientClientIds.length
-      ? db.booking.groupBy({
-          by: ["clientId"],
-          where: {
-            studioId,
-            clientId: {
-              in: emailRecipientClientIds,
-            },
-            status: {
-              in: ["CONFIRMED", "COMPLETED", "NO_SHOW"],
-            },
-            classSession: {
-              startTime: {
-                gte: startDate,
-                lt: reportEndDate,
-              },
-            },
-          },
-          _count: {
-            clientId: true,
-          },
-        })
-      : Promise.resolve([]),
+  // Every campaign or automation message sent in the period, by any channel: bookings made from them
+  // up to the end of the period (email-attribution.ts has the rule).
+  const copies: EmailCopy[] = []
+  for (const message of periodMessages) {
+    const emailKey = emailKeyOf(message)
+    if (emailKey && message.clientId) copies.push({ emailKey, clientId: message.clientId, sentAt: message.createdAt })
+  }
+
+  const [bookedFromEmails, campaignDefinitions] = await Promise.all([
+    loadBookingsFromEmails({ studioId, copies, until: reportEndDate }),
     campaignIds.length
       ? db.campaign.findMany({
           where: {
@@ -206,33 +182,7 @@ export async function buildMarketingSummary({
           select: {
             id: true,
             name: true,
-            body: true,
-            htmlBody: true,
-            promotionId: true,
           },
-        })
-      : Promise.resolve([]),
-    winbackClientIds.length
-      ? db.booking.findMany({
-          where: {
-            studioId,
-            clientId: {
-              in: winbackClientIds,
-            },
-            status: {
-              in: ["CONFIRMED", "COMPLETED", "NO_SHOW"],
-            },
-            classSession: {
-              startTime: {
-                gte: startDate,
-                lt: reportEndDate,
-              },
-            },
-          },
-          select: {
-            clientId: true,
-          },
-          distinct: ["clientId"],
         })
       : Promise.resolve([]),
   ])
@@ -244,7 +194,6 @@ export async function buildMarketingSummary({
       sent: 0,
       opened: 0,
       clicked: 0,
-      firstSentAtByClientId: new Map<string, Date>(),
     }
     existing.sent += 1
     if (message.openedAt || message.status === "OPENED" || message.status === "CLICKED") {
@@ -253,32 +202,22 @@ export async function buildMarketingSummary({
     if (message.clickedAt || message.status === "CLICKED") {
       existing.clicked += 1
     }
-    if (message.clientId) {
-      const firstSentAt = existing.firstSentAtByClientId.get(message.clientId)
-      if (!firstSentAt || message.createdAt.getTime() < firstSentAt.getTime()) {
-        existing.firstSentAtByClientId.set(message.clientId, message.createdAt)
-      }
-    }
     campaignBuckets.set(message.campaignId, existing)
   }
 
   const campaignNameById = new Map(campaignDefinitions.map((campaign) => [campaign.id, campaign.name]))
-  const offerBookingsByCampaignId = await loadCampaignOfferBookings({
-    studioId,
-    reportEndDate,
-    campaigns: campaignDefinitions,
-    firstSentAtByCampaignId: new Map(
-      Array.from(campaignBuckets.entries()).map(([campaignId, bucket]) => [campaignId, bucket.firstSentAtByClientId])
-    ),
-  })
   const campaignRows = buildCampaignRows({
     campaignBuckets,
     campaignNameById,
-    offerBookingsByCampaignId,
+    bookedFromEmails,
   })
 
-  const bookingsFromEmail = bookingsByEmailRecipient.length
-  const winbackSuccess = winbackRecoveredClients.length
+  const emailKeys = new Set(periodEmailMessages.map(emailKeyOf).filter((key): key is string => Boolean(key)))
+  const bookingsFromEmail = peopleBookedFrom(bookedFromEmails, emailKeys)
+  const winbackSuccess = peopleBookedFrom(
+    bookedFromEmails,
+    Array.from(winbackAutomationIds, (automationId) => `automation:${automationId}`)
+  )
 
   const attendedBookingsThisPeriod = bookings.filter((booking) => isAttendedBookingStatus(booking.status))
   const attendedBookingsPreviousPeriod = previousBookings.filter((booking) => isAttendedBookingStatus(booking.status))
