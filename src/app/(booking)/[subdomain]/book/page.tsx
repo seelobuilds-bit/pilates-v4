@@ -734,6 +734,7 @@ interface ClientInfo {
     locationName: string | null
   }>
   hasPreviousBooking?: boolean
+  introEligible?: boolean
 }
 
 function resolveFutureMembershipCreditPlan(client: ClientInfo | null, slot: TimeSlot | null, locationId?: string | null) {
@@ -1382,8 +1383,8 @@ export default function BookingPage() {
         classOverride: selectedClass?.bookingFlowConfig,
         locationId: selectedLocation?.id,
         locationName: selectedLocation?.name,
-      }), { introEligible: client?.hasPreviousBooking !== true }),
-    [client?.hasPreviousBooking, selectedClass?.bookingFlowConfig, selectedLocation?.id, selectedLocation?.name, studioData?.bookingFlowConfig]
+      }), { introEligible: typeof client?.introEligible === "boolean" ? client.introEligible : client?.hasPreviousBooking !== true }),
+    [client?.hasPreviousBooking, client?.introEligible, selectedClass?.bookingFlowConfig, selectedLocation?.id, selectedLocation?.name, studioData?.bookingFlowConfig]
   )
 
   const selectedBookingOffer = useMemo(

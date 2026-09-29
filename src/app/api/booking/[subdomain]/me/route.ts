@@ -8,6 +8,7 @@ import {
 } from "@/lib/client-credit-snapshot"
 import { privateJson } from "@/lib/private-api-response"
 import { listAvailableFutureMembershipCreditPlans } from "@/lib/client-booking-plans"
+import { isClientIntroEligible, loadIntroOfferEligibility } from "@/lib/intro-offer-eligibility"
 
 export async function GET(
   request: NextRequest,
@@ -54,7 +55,7 @@ export async function GET(
       clientId: client.id,
     })
     const creditSnapshot = createClientCreditSnapshot(creditSummary)
-    const [activeMemberships, futureMembershipCreditPlans, previousBooking] =
+    const [activeMemberships, futureMembershipCreditPlans, previousBooking, introEligible] =
       await Promise.all([
         db.clientBookingPlan.findMany({
           where: {
@@ -85,6 +86,9 @@ export async function GET(
           },
           select: { id: true },
         }),
+        loadIntroOfferEligibility(db, studio.id).then((rule) =>
+          isClientIntroEligible(db, { studioId: studio.id, clientId: client.id, rule })
+        ),
       ])
 
     return privateJson({
@@ -96,6 +100,8 @@ export async function GET(
       marketingEmailOptIn: client.marketingEmailOptIn,
       marketingSmsOptIn: client.marketingSmsOptIn,
       hasPreviousBooking: Boolean(previousBooking),
+      // Whether the intro offer is on offer to them (the studio's Welcome offer rule).
+      introEligible,
       ...clientCreditResponseFields(creditSnapshot),
       activeMemberships,
       futureMembershipCreditPlans: futureMembershipCreditPlans.map((plan) => ({

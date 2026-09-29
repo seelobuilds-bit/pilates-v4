@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { isClientIntroEligible, loadIntroOfferEligibility } from "@/lib/intro-offer-eligibility"
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import {
@@ -1506,30 +1507,14 @@ export async function finalizeGenericCreditCheckout(
       Prisma.sql`SELECT id FROM "Client" WHERE id = ${plan.clientId} AND "studioId" = ${plan.studioId} FOR UPDATE`
     )
     if (plan.bookingType === "intro") {
-      const [previousBooking, previousIntroGrant] = await Promise.all([
-        tx.booking.findFirst({
-          where: {
-            clientId: plan.clientId,
-            studioId: plan.studioId,
-            status: { not: "CANCELLED" },
-          },
-          select: { id: true },
-        }),
-        tx.clientCreditGrant.findFirst({
-          where: {
-            clientId: plan.clientId,
-            studioId: plan.studioId,
-            OR: [
-              { paymentId: null },
-              { paymentId: { not: operation.payment.id } },
-            ],
-            kind: ClientCreditGrantKind.PACK,
-            metadata: { path: ["bookingType"], equals: "intro" },
-          },
-          select: { id: true },
-        }),
-      ])
-      if (previousBooking || previousIntroGrant) {
+      const introRule = await loadIntroOfferEligibility(tx, plan.studioId)
+      const eligible = await isClientIntroEligible(tx, {
+        studioId: plan.studioId,
+        clientId: plan.clientId,
+        rule: introRule,
+        excludePaymentId: operation.payment.id,
+      })
+      if (!eligible) {
         throw new ProviderCreditFinalizationError(
           "ENTITLEMENT_REPLAY_MISMATCH",
           "Introductory credit eligibility changed before payment settled"

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { isClientIntroEligible, loadIntroOfferEligibility } from "@/lib/intro-offer-eligibility"
 import { randomUUID } from "node:crypto"
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
@@ -809,16 +810,8 @@ export async function POST(
       }
 
       if (bookingType === "intro") {
-        const previousBooking = await tx.booking.findFirst({
-          where: {
-            clientId,
-            studioId: studio.id,
-            status: { not: "CANCELLED" },
-          },
-          select: { id: true },
-        })
-
-        if (previousBooking) {
+        const introRule = await loadIntroOfferEligibility(tx, studio.id)
+        if (!(await isClientIntroEligible(tx, { studioId: studio.id, clientId, rule: introRule, excludePaymentId: payment.id }))) {
           return reserveRollback("INTRO_INELIGIBLE")
         }
       }

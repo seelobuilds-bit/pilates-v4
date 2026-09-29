@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { getIntroOfferEligibility, introIneligibleMessage, isClientIntroEligible } from "@/lib/intro-offer-eligibility"
 import { ClientCreditGrantKind, Prisma, type PaymentOrigin } from "@prisma/client"
 import { db } from "@/lib/db"
 import { resolveCreditPurchaseClientIdentity } from "@/lib/credit-purchase-client-auth"
@@ -433,34 +434,9 @@ export async function POST(
     }
 
     if (bookingType === "intro") {
-      const [previousBooking, previousIntroGrant] = await Promise.all([
-        db.booking.findFirst({
-          where: {
-            clientId: client.id,
-            studioId: studio.id,
-            status: { not: "CANCELLED" },
-          },
-          select: { id: true },
-        }),
-        db.clientCreditGrant.findFirst({
-          where: {
-            clientId: client.id,
-            studioId: studio.id,
-            kind: ClientCreditGrantKind.PACK,
-            metadata: {
-              path: ["bookingType"],
-              equals: "intro",
-            },
-          },
-          select: { id: true },
-        }).catch(() => null),
-      ])
-
-      if (previousBooking || previousIntroGrant) {
-        return NextResponse.json(
-          { error: "Sorry, intro offers are only available before your first booking." },
-          { status: 400 }
-        )
+      const introRule = getIntroOfferEligibility(studio.appConfig?.bookingFlowConfig)
+      if (!(await isClientIntroEligible(db, { studioId: studio.id, clientId: client.id, rule: introRule }))) {
+        return NextResponse.json({ error: introIneligibleMessage(introRule) }, { status: 400 })
       }
     }
 
