@@ -345,7 +345,7 @@ for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(boo
     'if (eventCheckout && bookingType !== "single") setBookingType("single")',
     ": extraPlaceMode || eventCheckout",
     "eventCreditsAllowed &&",
-    'heading={eventCheckout && step === "checkout" ? "Book this event" : undefined}',
+    'heading={eventCheckout && step === "checkout" ? "Book this event" :',
     "Terms &amp; Conditions and Waiver",
     "eventName={eventCheckout ? selectedClass?.name : null}",
   ]) {

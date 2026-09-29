@@ -584,6 +584,8 @@ model Message {
   @@index([studioId, createdAt])
   @@index([studioId, direction, createdAt])
   @@index([threadId])
+  @@index([campaignId])
+  @@index([automationId, createdAt])
 }
 
 // Follow-up state for one customer's conversation in the studio inbox (RRF-042).
@@ -836,6 +838,12 @@ model Campaign {
   promotionId String?
   promotion   Promotion? @relation(fields: [promotionId], references: [id], onDelete: SetNull)
 
+  // A/B test (email only): half the recipients get version B, picked at random when the campaign is queued.
+  abTestEnabled    Boolean @default(false)
+  variantBSubject  String?
+  variantBBody     String? @db.Text
+  variantBHtmlBody String? @db.Text
+
   messages   Message[]
   deliveries CampaignDelivery[]
 
@@ -954,6 +962,8 @@ model SpecialOffer {
   maxRedemptions          Int?
   maxRedemptionsPerClient Int                  @default(1)
   audience                SpecialOfferAudience @default(ANYONE)
+  // True: the link sells the credits straight away (no class picked); they are booked later.
+  creditsOnly             Boolean              @default(false)
   // With audience RECIPIENTS: customers in these groups may also use the offer.
   segmentIds              String[]             @default([])
   endedAt                 DateTime?
@@ -1051,6 +1061,8 @@ model CampaignDelivery {
   htmlBody       String? @db.Text
   skippedReason  String?
   error          String? @db.Text
+  // "A" or "B" when the campaign is an A/B test; null otherwise.
+  variant        String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1102,6 +1114,7 @@ enum AutomationTrigger {
   MEMBERSHIP_EXPIRING // Membership about to expire
   SIGNUP_NO_BOOKING // Signed up X days ago and still has no booking
   SEGMENT_JOINED // Client newly matches one of the automation's target segments
+  CREDITS_LOW // Credits left from a class pack drop to the automation's threshold after a booking
 }
 
 model Automation {
@@ -1122,6 +1135,7 @@ model Automation {
   reminderHours          Int? // for CLASS_REMINDER - hours before class
   reviewRequestFrequency Int? // for REVIEW_REQUEST - send after every X completed classes
   segmentSyncedAt        DateTime? // for SEGMENT_JOINED - last full membership sweep
+  creditsThreshold       Int? // for CREDITS_LOW - send when credits left are at or below this
 
   // Stats
   totalSent      Int @default(0)
@@ -1225,6 +1239,8 @@ model AutomationJob {
   skippedReason             String?
   error                     String?             @db.Text
   stopOnBooking             Boolean             @default(false)
+  // "A" or "B" when the step is an A/B test; the Message sent for this job has replyToId = job id.
+  variant                   String?
   createdAt                 DateTime            @default(now())
   updatedAt                 DateTime            @updatedAt
 
@@ -1262,6 +1278,8 @@ model AutomationStep {
   body         String         @db.Text
   htmlBody     String?        @db.Text
   delayMinutes Int            @default(0)
+  // A/B test for an email step: { subject, body, htmlBody } sent to half the people instead.
+  variantB     Json?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 

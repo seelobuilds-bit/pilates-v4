@@ -350,6 +350,8 @@
     "test:marketing:email-link-clicks": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/email-link-clicks-logic.ts",
     "test:marketing:automation-test-send": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-test-send-logic.ts",
     "test:marketing:segment-purchases": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/segment-purchase-rules-logic.ts",
+    "test:marketing:email-results": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-email-results-logic.ts",
+    "test:marketing:upgrade-2026-09-29": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-upgrade-2026-09-29-logic.ts",
     "test:marketing:email-sales": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/email-sales-attribution-logic.ts",
     "test:marketing:segment-rejoin": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-segment-rejoin-logic.ts",
     "test:automation:bulk-sync": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-bulk-sync-logic.ts",

@@ -134,6 +134,8 @@ export async function GET(
           credits: offer.credits,
           validityDays: offer.validityDays,
           classTypeIds: offer.classTypeIds,
+          // Bought without picking a class: the page goes from location straight to payment.
+          creditsOnly: Boolean(offer.creditsOnly),
           sentToOnly: offer.audience === "RECIPIENTS",
           state,
           stateMessage,

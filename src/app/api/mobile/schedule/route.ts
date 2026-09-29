@@ -1,4 +1,5 @@
 import { privateJson } from "@/lib/private-api-response"
+import { isClientIntroEligible, loadIntroOfferEligibility } from "@/lib/intro-offer-eligibility"
 import { getEffectiveMaxAdvanceBookingDays, isInstantWithinAdvanceBookingWindow } from "@/lib/booking-window"
 import { formatPublicAvailability } from "@/lib/public-booking-availability"
 import { BookingStatus } from "@prisma/client"
@@ -382,7 +383,7 @@ export async function GET(request: NextRequest) {
       const catalogTo = new Date(catalogFrom)
       catalogTo.setDate(catalogTo.getDate() + 120)
 
-      const [catalogSessions, providerRoutes, previousBooking] =
+      const [catalogSessions, providerRoutes, introEligible] =
         await Promise.all([
           db.classSession.findMany({
             where: {
@@ -422,14 +423,9 @@ export async function GET(request: NextRequest) {
             },
             include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
           }),
-          db.booking.findFirst({
-            where: {
-              studioId: studio.id,
-              clientId,
-              status: { not: "CANCELLED" },
-            },
-            select: { id: true },
-          }),
+          loadIntroOfferEligibility(db, studio.id).then((rule) =>
+            isClientIntroEligible(db, { studioId: studio.id, clientId, rule })
+          ),
         ])
 
       const bookingFlowConfig = parseStudioBookingFlowConfig(
@@ -495,7 +491,7 @@ export async function GET(request: NextRequest) {
           studioConfig: settings?.bookingFlowConfig,
           classSession: session,
           currency: currencyForLocation(session.location.id),
-          introEligible: !previousBooking,
+          introEligible,
           customerSavedMethodAvailable:
             customerSavedMethodAvailableForLocation(session.location.id),
         }).filter((option) => option.bookingType !== "single")
@@ -580,7 +576,7 @@ export async function GET(request: NextRequest) {
         client,
         futureMembershipPlans,
         providerRoutes,
-        previousBooking,
+        introEligible,
       ] = await Promise.all([
         db.classSession.findMany({
           where: {
@@ -663,14 +659,9 @@ export async function GET(request: NextRequest) {
           },
           include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
         }),
-        db.booking.findFirst({
-          where: {
-            studioId: studio.id,
-            clientId,
-            status: { not: "CANCELLED" },
-          },
-          select: { id: true },
-        }),
+        loadIntroOfferEligibility(db, studio.id).then((rule) =>
+          isClientIntroEligible(db, { studioId: studio.id, clientId, rule })
+        ),
       ])
 
       const memberships = await db.clientBookingPlan.findMany({
@@ -780,7 +771,7 @@ export async function GET(request: NextRequest) {
                 classSession: session,
                 currency: bookingCurrency,
                 availableCredits: clientCredits,
-                introEligible: !previousBooking,
+                introEligible,
                 customerSavedMethodAvailable:
                   customerSavedMethodAvailableForSession(session),
               }).filter((option) => !event.isEvent || option.bookingType === "single")

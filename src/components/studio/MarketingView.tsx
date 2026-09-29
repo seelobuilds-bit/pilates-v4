@@ -103,6 +103,7 @@ export function MarketingView({
       case "BOOKING_CONFIRMED": return "Booking Confirmed"
       case "BOOKING_CANCELLED": return "Booking Cancelled"
       case "MEMBERSHIP_EXPIRING": return "Membership Expiring"
+      case "CREDITS_LOW": return "Class Pack Running Low"
       default: return trigger
     }
   }

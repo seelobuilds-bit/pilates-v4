@@ -773,72 +773,6 @@ export default function TeacherDetailPage({
                 </CardContent>
               </Card>
 
-              <Card className="border-0 shadow-sm lg:col-span-2">
-                <CardContent className="p-6">
-                  <div className="mb-4 flex items-center gap-2">
-                    <AlertCircle className="h-5 w-5 text-gray-400" />
-                    <div>
-                      <h3 className="font-semibold text-gray-900">Review Moderation</h3>
-                      <p className="text-sm text-gray-500">
-                        Lower-rated reviews stay here until you approve or reject them.
-                      </p>
-                    </div>
-                  </div>
-
-                  {pendingReviews.length > 0 ? (
-                    <div className="space-y-4">
-                      {pendingReviews.map((review) => (
-                        <div key={review.id} className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-                          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-medium text-gray-900">{review.clientName}</span>
-                                <Badge className="bg-amber-100 text-amber-700">Pending</Badge>
-                              </div>
-                              <p className="mt-1 text-sm text-gray-500">
-                                {review.className} • {review.date}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-0.5">
-                              {[...Array(5)].map((_, index) => (
-                                <Star
-                                  key={`${review.id}-${index}`}
-                                  className={`h-4 w-4 ${index < review.rating ? "fill-amber-400 text-amber-400" : "text-gray-200"}`}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                          <p className="text-sm text-gray-700">{review.comment}</p>
-                          <div className="mt-4 flex flex-wrap gap-2">
-                            <Button
-                              size="sm"
-                              onClick={() => handleModerateReview(review.id, "approve")}
-                              disabled={moderatingReviewId === review.id}
-                              className="bg-emerald-600 hover:bg-emerald-700"
-                            >
-                              {moderatingReviewId === review.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                              Approve and publish
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleModerateReview(review.id, "reject")}
-                              disabled={moderatingReviewId === review.id}
-                            >
-                              Reject
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500">
-                      No reviews are waiting for moderation right now.
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
               {/* Monthly Classes Chart */}
               <Card className="border-0 shadow-sm lg:col-span-2">
                 <CardContent className="p-6">
@@ -890,6 +824,72 @@ export default function TeacherDetailPage({
               </CardContent>
             </Card>
           )}
+          {/* Reviews waiting for approval always show, whatever period is picked above. */}
+          <Card className="border-0 shadow-sm" data-testid="review-moderation">
+            <CardContent className="p-6">
+              <div className="mb-4 flex items-center gap-2">
+                <AlertCircle className="h-5 w-5 text-gray-400" />
+                <div>
+                  <h3 className="font-semibold text-gray-900">Review Moderation</h3>
+                  <p className="text-sm text-gray-500">
+                    Lower-rated reviews stay here until you approve or reject them.
+                  </p>
+                </div>
+              </div>
+
+              {pendingReviews.length > 0 ? (
+                <div className="space-y-4">
+                  {pendingReviews.map((review) => (
+                    <div key={review.id} className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+                      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-gray-900">{review.clientName}</span>
+                            <Badge className="bg-amber-100 text-amber-700">Pending</Badge>
+                          </div>
+                          <p className="mt-1 text-sm text-gray-500">
+                            {review.className} • {review.date}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-0.5">
+                          {[...Array(5)].map((_, index) => (
+                            <Star
+                              key={`${review.id}-${index}`}
+                              className={`h-4 w-4 ${index < review.rating ? "fill-amber-400 text-amber-400" : "text-gray-200"}`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-sm text-gray-700">{review.comment}</p>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => handleModerateReview(review.id, "approve")}
+                          disabled={moderatingReviewId === review.id}
+                          className="bg-emerald-600 hover:bg-emerald-700"
+                        >
+                          {moderatingReviewId === review.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                          Approve and publish
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleModerateReview(review.id, "reject")}
+                          disabled={moderatingReviewId === review.id}
+                        >
+                          Reject
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500">
+                  No reviews are waiting for moderation right now.
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Schedule Tab */}

@@ -21,6 +21,8 @@ export type SpecialOfferFlowOffer = {
   description: string | null
   credits: number
   validityDays: number | null
+  /** Bought without picking a class: the booking page goes straight to paying for it. */
+  creditsOnly?: boolean
 }
 
 export function isSpecialOfferLinkToken(value: unknown): value is string {

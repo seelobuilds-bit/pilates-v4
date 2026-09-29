@@ -5,9 +5,15 @@ export function createTeacherReviewToken() {
   return randomBytes(24).toString("hex")
 }
 
+/** The customer's review page. Same base address as every other link in automation emails. */
 export function buildTeacherReviewLink(token: string) {
-  const baseUrl = (process.env.NEXTAUTH_URL || "http://localhost:3000").replace(/\/$/, "")
-  return `${baseUrl}/review/${token}`
+  const baseUrl = (
+    process.env.NEXTAUTH_URL?.trim() ||
+    process.env.AUTOMATION_BASE_URL?.trim() ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
+    "https://www.thecurrent.app"
+  ).replace(/\/$/, "")
+  return `${baseUrl}/review/${encodeURIComponent(token)}`
 }
 
 export function resolveTeacherReviewStatus(params: {

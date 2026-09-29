@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Plus,
   Star,
+  Ticket,
   Trash2,
   UserPlus,
   Users,
@@ -30,6 +31,14 @@ import { Switch } from "@/components/ui/switch"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import { SegmentTargetPicker } from "@/components/studio/segment-target-picker"
 import { AutomationTestSend } from "@/components/studio/automation-test-send"
+import {
+  AbTestVersionB,
+  emailVersionFromSaved,
+  emailVersionHtml,
+  emailVersionIsComplete,
+  type EmailVersionForm,
+} from "@/components/studio/ab-test-version-b"
+import { useSpecialOfferLinks } from "@/components/studio/use-special-offer-links"
 import { AutomationSwitchOnDialog } from "@/components/studio/automation-status-controls"
 import {
   DELAY_UNIT_OPTIONS,
@@ -47,6 +56,16 @@ import {
   getAutomationVariableTokens,
 } from "@/lib/marketing/automation-variables"
 import { describeSwitchOnAudience } from "@/lib/marketing/automation-status"
+
+// Triggers whose emails stop when the customer books (the same list the automation worker uses).
+const STOP_ON_BOOKING_TRIGGER_VALUES: readonly string[] = [
+  "WELCOME",
+  "CLIENT_INACTIVE",
+  "BIRTHDAY",
+  "MEMBERSHIP_EXPIRING",
+  "BOOKING_CANCELLED",
+  "SEGMENT_JOINED",
+]
 
 const TRIGGERS = [
   {
@@ -126,6 +145,13 @@ const TRIGGERS = [
     icon: CalendarClock,
     badgeClass: "bg-indigo-100 text-indigo-700",
   },
+  {
+    value: "CREDITS_LOW",
+    label: "Class Pack Running Low",
+    description: "Nudge clients to top up when their class pack is nearly used",
+    icon: Ticket,
+    badgeClass: "bg-emerald-100 text-emerald-700",
+  },
 ] as const
 
 type TriggerValue = (typeof TRIGGERS)[number]["value"]
@@ -141,6 +167,9 @@ type StepForm = {
   body: string
   htmlBody: string
   emailMode: "builder" | "plain" | "html"
+  // A/B test: version B of this email, sent to half the people.
+  abEnabled?: boolean
+  versionB?: EmailVersionForm | null
 }
 
 type Location = {
@@ -207,6 +236,8 @@ export default function NewAutomationPage() {
   const [signupWaitDays, setSignupWaitDays] = useState(3)
   const [reminderHours, setReminderHours] = useState(24)
   const [reviewRequestFrequency, setReviewRequestFrequency] = useState(5)
+  const [creditsThreshold, setCreditsThreshold] = useState(1)
+  const offerLinks = useSpecialOfferLinks()
   const [stopOnBooking, setStopOnBooking] = useState(true)
   const [stopOnReply, setStopOnReply] = useState(false)
   const [repeatOnRejoin, setRepeatOnRejoin] = useState(false)
@@ -323,7 +354,12 @@ export default function NewAutomationPage() {
       new Map(
         steps.map((step) => [
           step.id,
-          findUnsupportedAutomationVariables(trigger, [step.subject, step.body, step.htmlBody]),
+          findUnsupportedAutomationVariables(trigger, [
+            step.subject,
+            step.body,
+            step.htmlBody,
+            ...(step.abEnabled && step.versionB ? [step.versionB.subject, step.versionB.body, step.versionB.htmlBody] : []),
+          ]),
         ])
       ),
     [steps, trigger]
@@ -339,6 +375,7 @@ export default function NewAutomationPage() {
     steps.every((step) => {
       if (!step.body.trim()) return false
       if (step.channel === "EMAIL" && !step.subject.trim()) return false
+      if (step.channel === "EMAIL" && step.abEnabled && !emailVersionIsComplete(step.versionB)) return false
       if (step.delayValue <= 0) return false
       return true
     })
@@ -350,6 +387,9 @@ export default function NewAutomationPage() {
   steps.forEach((step, index) => {
     const label = `Step ${index + 1}`
     if (step.channel === "EMAIL" && !step.subject.trim()) missingItems.push(`${label}: add a subject line`)
+    if (step.channel === "EMAIL" && step.abEnabled && !emailVersionIsComplete(step.versionB)) {
+      missingItems.push(`${label}: give version B a subject and a message, or switch the A/B test off`)
+    }
     if (!step.body.trim()) missingItems.push(`${label}: add some message content`)
     if (step.delayValue <= 0) missingItems.push(`${label}: set when it sends`)
     if ((unsupportedVariablesByStep.get(step.id) || []).length > 0) {
@@ -358,7 +398,7 @@ export default function NewAutomationPage() {
   })
 
   const stopRules: string[] = []
-  if (stopOnBooking) stopRules.push("books")
+  if (stopOnBooking && STOP_ON_BOOKING_TRIGGER_VALUES.includes(trigger)) stopRules.push("books")
   if (stopOnReply) stopRules.push("replies")
   const stopRuleSummary = stopRules.length > 0 ? `Stops when client ${stopRules.join(" or ")}` : "No stop rules"
 
@@ -392,6 +432,7 @@ export default function NewAutomationPage() {
         triggerDays: triggerDaysValue,
         reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
         reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
+        creditsThreshold: trigger === "CREDITS_LOW" ? creditsThreshold : undefined,
         locationId: locationId === "all" ? null : locationId,
         segmentIds,
         formTemplateId: formTemplateId === "none" ? null : formTemplateId,
@@ -406,6 +447,10 @@ export default function NewAutomationPage() {
           body: step.body,
           htmlBody: stepHtmlBody(step),
           delayMinutes: toDelayMinutes(step.delayValue, step.delayUnit),
+          variantB:
+            step.channel === "EMAIL" && step.abEnabled && step.versionB
+              ? { subject: step.versionB.subject.trim(), body: step.versionB.body, htmlBody: emailVersionHtml(step.versionB, branding) }
+              : null,
         })),
       }
 
@@ -610,16 +655,44 @@ export default function NewAutomationPage() {
               </div>
             )}
 
+            {trigger === "CREDITS_LOW" && (
+              <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-emerald-900">Trigger setting</p>
+                  <p className="text-xs text-emerald-700">
+                    Sends after a booking with a class pack leaves the customer with this many credits or fewer, counting
+                    all their credits. Once per pack, and not sent if they have bought more credits by the time it is due.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="credits-threshold">Credits left</Label>
+                  <Input
+                    id="credits-threshold"
+                    type="number"
+                    value={creditsThreshold}
+                    onChange={(e) => setCreditsThreshold(Math.min(20, Math.max(0, Math.floor(Number(e.target.value || 0)))))}
+                    min={0}
+                    max={20}
+                    className="w-full max-w-[220px] bg-white"
+                  />
+                  <p className="text-xs text-emerald-700">
+                    Example: 1 sends when they book the second-to-last class of their pack. You can use {"{creditsLeft}"},{" "}
+                    {"{packName}"} and {"{packExpiryDate}"} in the message.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {trigger === "REVIEW_REQUEST" && (
               <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
                 <div>
                   <p className="text-sm font-semibold text-amber-900">Trigger setting</p>
                   <p className="text-xs text-amber-700">
-                    Choose the completed-class milestone that should request a teacher review.
+                    Asks for a review of the teacher after a class marked as attended. Only classes from the last few days count, so switching this on never emails anyone about old classes.
                   </p>
                 </div>
                 <div className="space-y-2">
-                  <Label>Send after every X completed classes</Label>
+                  <Label>Send after every X attended classes</Label>
                   <Input
                     type="number"
                     value={reviewRequestFrequency}
@@ -629,7 +702,7 @@ export default function NewAutomationPage() {
                     className="w-full max-w-[220px] bg-white"
                   />
                   <p className="text-xs text-amber-700">
-                    Example: setting this to 5 sends after a client&apos;s 5th, 10th, 15th class and so on.
+                    Example: 5 sends after a client&apos;s 5th, 10th, 15th class and so on, about that class&apos;s teacher. Set 1 to ask after every class. The review link is added to the email automatically if you don&apos;t place {"{reviewLink}"} yourself.
                   </p>
                 </div>
               </div>
@@ -695,6 +768,8 @@ export default function NewAutomationPage() {
                 <Badge className="border-0 bg-white/80 text-emerald-800">{stopRuleSummary}</Badge>
               </div>
 
+              {/* Emails about a booking (reminders, follow-ups, review requests, running low) never stop on a booking. */}
+              {STOP_ON_BOOKING_TRIGGER_VALUES.includes(trigger) ? (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-sm font-medium text-emerald-900">Stop if client books</p>
@@ -704,6 +779,7 @@ export default function NewAutomationPage() {
                 </div>
                 <Switch checked={stopOnBooking} onCheckedChange={setStopOnBooking} />
               </div>
+              ) : null}
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -822,6 +898,7 @@ export default function NewAutomationPage() {
                       availableVariables={availableVariables}
                       availableUrlVariables={availableUrlVariables}
                       availablePresets={availablePresets}
+                      offerLinks={offerLinks}
                       onSubjectChange={(value) => updateStep(step.id, { subject: value })}
                       onBodyChange={(value) => updateStep(step.id, { body: value })}
                       onHtmlBodyChange={(value) => updateStep(step.id, { htmlBody: value })}
@@ -843,6 +920,50 @@ export default function NewAutomationPage() {
                       formTemplateId={formTemplateId === "none" ? null : formTemplateId}
                       locationId={locationId === "all" ? null : locationId}
                     />
+                    {step.channel === "EMAIL" ? (
+                      <AbTestVersionB
+                        idPrefix={step.id}
+                        enabled={Boolean(step.abEnabled)}
+                        version={step.versionB}
+                        onEnabledChange={(enabled) =>
+                          updateStep(step.id, {
+                            abEnabled: enabled,
+                            // Version B starts as a copy of version A, ready to change.
+                            ...(enabled && !step.versionB
+                              ? {
+                                  versionB: {
+                                    subject: step.subject,
+                                    preheader: step.preheader,
+                                    body: step.body,
+                                    htmlBody: step.htmlBody,
+                                    emailMode: step.emailMode,
+                                  },
+                                }
+                              : {}),
+                          })
+                        }
+                        onChange={(versionB) => updateStep(step.id, { versionB })}
+                        branding={branding}
+                        availableVariables={availableVariables}
+                        availableUrlVariables={availableUrlVariables}
+                        availablePresets={availablePresets}
+                        offerLinks={offerLinks}
+                      >
+                        {step.abEnabled && step.versionB ? (
+                          <AutomationTestSend
+                            trigger={trigger}
+                            channel="EMAIL"
+                            subject={step.versionB.subject}
+                            body={step.versionB.body}
+                            getHtmlBody={() => (step.versionB ? emailVersionHtml(step.versionB, branding) : null)}
+                            triggerDays={triggerDaysValue}
+                            segmentIds={segmentIds}
+                            formTemplateId={formTemplateId === "none" ? null : formTemplateId}
+                            locationId={locationId === "all" ? null : locationId}
+                          />
+                        ) : null}
+                      </AbTestVersionB>
+                    ) : null}
                   </div>
                 </div>
               ))}
@@ -894,6 +1015,7 @@ export default function NewAutomationPage() {
             trigger,
             triggerDays: triggerDaysValue,
             reminderHours,
+            creditsThreshold,
             hasSegments: segmentIds.length > 0,
           })}
           busy={saving}

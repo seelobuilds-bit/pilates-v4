@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { isClientIntroEligible, loadIntroOfferEligibility } from "@/lib/intro-offer-eligibility"
 import { waiverBlockForBooking } from "@/lib/studio-waiver"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
@@ -2146,13 +2147,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Cannot book a class in the past" }, { status: 400 })
     }
 
-    const previousBooking = await db.booking.findFirst({
-      where: {
-        studioId: studio.id,
-        clientId: client.id,
-        status: { not: "CANCELLED" },
-      },
-      select: { id: true },
+    const introEligible = await isClientIntroEligible(db, {
+      studioId: studio.id,
+      clientId: client.id,
+      rule: await loadIntroOfferEligibility(db, studio.id),
     })
 
     const providerEnvironment = paymentProviderRuntimeEnvironment()
@@ -2219,7 +2217,7 @@ export async function POST(request: NextRequest) {
         rawAutoRenew: body?.autoRenew,
         genericCurrency,
         skipLegacyPaymentRoute: providerPaymentNotExpected,
-        introEligible: !previousBooking,
+        introEligible,
       })
     } catch (error) {
       return NextResponse.json(
