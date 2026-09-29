@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { FlowTriggerType, Prisma, SocialPlatform } from "@prisma/client"
 import { db } from "@/lib/db"
+import { answerAutoStoryReply } from "@/lib/instagram-stories/replies"
 import { scheduleInstagramFollowUpsForEvent } from "@/lib/social/follow-ups"
 import { getProviderConfig } from "@/lib/social/oauth"
 import { sendLiveSocialMessage } from "@/lib/social/live-messaging"
@@ -18,7 +19,7 @@ type InstagramWebhookPayload = {
         mid?: string
         text?: string
         attachments?: Array<{ type?: string; payload?: { url?: string } }>
-        reply_to?: { mid?: string }
+        reply_to?: { mid?: string; story?: { id?: string; url?: string } }
       }
       reaction?: { emoji?: string }
       referral?: { source?: string; type?: string; ad_id?: string }
@@ -50,6 +51,7 @@ type NormalizedInstagramEvent = {
   createdAt: Date
   shouldCreateInboundMessage: boolean
   postId: string | null
+  storyId?: string | null
 }
 
 function normalizeKeyword(keyword: string) {
@@ -171,6 +173,7 @@ function normalizeMessagingEvent(entryId: string | undefined, messaging: Instagr
       createdAt,
       shouldCreateInboundMessage: true,
       postId: null,
+      storyId: String(messaging.message.reply_to?.story?.id || "").trim() || null,
     } satisfies NormalizedInstagramEvent
   }
 
@@ -524,6 +527,22 @@ export async function processInstagramWebhookPayload(payload: InstagramWebhookPa
 
     const inboundMessageResult = await createInboundMessageIfNeeded(account.id, event)
     if (inboundMessageResult.duplicate) {
+      continue
+    }
+
+    // A reply to one of CURRENT's auto stories (words or just an emoji) gets that class's booking link instead of a flow.
+    if (
+      event.storyId &&
+      (event.triggerType === FlowTriggerType.STORY_REPLY || event.triggerType === FlowTriggerType.STORY_REACTION) &&
+      (await answerAutoStoryReply({ account, storyId: event.storyId, platformUserId: event.platformUserId, platformUsername: event.platformUsername }))
+    ) {
+      results.push({
+        accountPlatformUserId: event.accountPlatformUserId,
+        platformUserId: event.platformUserId,
+        triggerType: event.triggerType,
+        matchedFlowId: null,
+        responseSent: true,
+      })
       continue
     }
 

@@ -729,6 +729,20 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_instagram_auto_stories.sql",
+    probes: [
+      { kind: "table", table: "InstagramStorySettings" },
+      { kind: "table", table: "InstagramStoryRule" },
+      { kind: "table", table: "InstagramStoryPost" },
+      { kind: "table", table: "InstagramStoryReply" },
+      { kind: "index", name: "InstagramStorySettings_studioId_key" },
+      { kind: "index", name: "InstagramStoryPost_classSessionId_key" },
+      { kind: "index", name: "InstagramStoryPost_shortCode_key" },
+      { kind: "index", name: "InstagramStoryReply_postId_platformUserId_key" },
+      { kind: "constraint", name: "InstagramStoryReply_postId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_membership_arrangements.sql",
     probes: [
       { kind: "enum", name: "MembershipArrangementStatus" },

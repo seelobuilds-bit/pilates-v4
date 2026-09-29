@@ -1,0 +1,222 @@
+import { EMBED_FONT_OPTIONS } from "../embed-fonts"
+import {
+  printedShortLink,
+  spotsLeftLabel,
+  storyCallToActionCopy,
+  storyDateLabel,
+  storyTimeLabel,
+  usesUsDateStyle,
+  type StoryCallToAction,
+  type StoryDesignStyle,
+} from "./logic"
+
+// Everything one story picture needs, worked out once and saved with the post, so the picture
+// Instagram fetched can be drawn again later exactly as it was (the log shows it).
+
+export type StoryFont = { family: string; sourceUrl: string | null }
+
+export type StoryDesign = {
+  version: 1
+  style: StoryDesignStyle
+  studioName: string
+  logoUrl: string | null
+  colors: { background: string; text: string; muted: string; accent: string; accentText: string; decoration: string }
+  fonts: { display: StoryFont; body: StoryFont }
+  headline: string
+  className: string
+  dateLabel: string
+  timeLabel: string
+  teacherName: string | null
+  locationName: string | null
+  spotsLeft: number
+  spotsLabel: string
+  callToAction: StoryCallToAction
+  cta: { lead: string; link: string | null; linkLead: string | null }
+}
+
+export type StoryBrandSource = {
+  name: string
+  country?: string | null
+  primaryColor?: string | null
+  logoUrl?: string | null
+  brandingConfig?: {
+    primaryColor?: string | null
+    canvasColor?: string | null
+    textPrimary?: string | null
+    logoUrl?: string | null
+  } | null
+  typographyConfig?: {
+    displayFontKey?: string | null
+    bodyFontKey?: string | null
+    displayFontFamily?: string | null
+    bodyFontFamily?: string | null
+    displayFontSourceUrl?: string | null
+    bodyFontSourceUrl?: string | null
+  } | null
+}
+
+const DEFAULT_PRIMARY = "#e3120b"
+const WHITE = "#ffffff"
+const INK = "#141414"
+
+type Rgb = [number, number, number]
+
+export function parseHexColor(value: string | null | undefined): Rgb | null {
+  const hex = String(value || "").trim().replace(/^#/, "")
+  const full = /^[0-9a-f]{3}$/i.test(hex) ? hex.split("").map((c) => c + c).join("") : hex
+  if (!/^[0-9a-f]{6}$/i.test(full)) return null
+  return [0, 2, 4].map((index) => parseInt(full.slice(index, index + 2), 16)) as Rgb
+}
+
+function toHex(rgb: Rgb) {
+  return `#${rgb.map((part) => Math.round(Math.min(255, Math.max(0, part))).toString(16).padStart(2, "0")).join("")}`
+}
+
+/** Blend two colours: amount 0 = a, 1 = b. */
+export function mixColors(a: string, b: string, amount: number) {
+  const left = parseHexColor(a) || [0, 0, 0]
+  const right = parseHexColor(b) || [0, 0, 0]
+  return toHex(left.map((part, index) => part + (right[index] - part) * amount) as Rgb)
+}
+
+export function relativeLuminance(color: string) {
+  const rgb = parseHexColor(color) || [0, 0, 0]
+  const [r, g, b] = rgb.map((part) => {
+    const value = part / 255
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+export function contrastRatio(a: string, b: string) {
+  const [light, dark] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x)
+  return (light + 0.05) / (dark + 0.05)
+}
+
+/** White or near-black, whichever reads better on the background. */
+export function readableTextOn(background: string) {
+  return contrastRatio(WHITE, background) >= contrastRatio(INK, background) ? WHITE : INK
+}
+
+/** Darken (or lighten) a colour until it reads on the background, for accents on light designs. */
+function ensureContrast(color: string, background: string, minimum: number) {
+  let result = color
+  const target = relativeLuminance(background) > 0.4 ? INK : WHITE
+  for (let step = 0; step < 10 && contrastRatio(result, background) < minimum; step += 1) {
+    result = mixColors(result, target, 0.2)
+  }
+  return result
+}
+
+export function buildStoryColors(style: StoryDesignStyle, brand: StoryBrandSource) {
+  const primary = parseHexColor(brand.brandingConfig?.primaryColor) ? brand.brandingConfig!.primaryColor! : parseHexColor(brand.primaryColor) ? brand.primaryColor! : DEFAULT_PRIMARY
+  if (style === "BRAND") {
+    const background = primary
+    // Story text is large, so white is kept on mid-tone brand colours (a sage green) down to a 3.2 contrast.
+    const text = contrastRatio(WHITE, background) >= 3.2 ? WHITE : readableTextOn(background)
+    return {
+      background,
+      text,
+      muted: mixColors(text, background, 0.28),
+      accent: text,
+      accentText: background,
+      decoration: mixColors(background, text, 0.07),
+    }
+  }
+  const canvas = brand.brandingConfig?.canvasColor
+  const background = parseHexColor(canvas) && relativeLuminance(canvas!) > 0.6 ? canvas! : mixColors(primary, WHITE, 0.92)
+  const storedText = brand.brandingConfig?.textPrimary
+  const text = parseHexColor(storedText) && contrastRatio(storedText!, background) >= 7 ? storedText! : INK
+  const accent = ensureContrast(primary, background, 3)
+  return {
+    background,
+    text,
+    muted: mixColors(text, background, 0.35),
+    accent,
+    accentText: readableTextOn(accent),
+    decoration: mixColors(background, accent, 0.09),
+  }
+}
+
+// Fonts that are not on Google Fonts get the closest Google font, so every studio has a real typeface.
+const NON_GOOGLE_FONT_FALLBACK: Record<string, string> = {
+  inter: "Inter",
+  system: "Inter",
+  clean: "Inter",
+  classic: "Gelasio",
+  mono: "Inconsolata",
+}
+
+export function googleFamilyForFontKey(key: string | null | undefined) {
+  const option = EMBED_FONT_OPTIONS.find((item) => item.key === key)
+  if (!option) return null
+  if ("googleHref" in option && option.googleHref) {
+    const match = option.googleHref.match(/family=([^:&]+)/)
+    if (match) return decodeURIComponent(match[1].replace(/\+/g, " "))
+  }
+  return NON_GOOGLE_FONT_FALLBACK[option.key] || null
+}
+
+function resolveStoryFont(key: string | null | undefined, family: string | null | undefined, sourceUrl: string | null | undefined, fallback: string): StoryFont {
+  const customSource = sourceUrl && /\.(ttf|otf|woff)(\?|$)/i.test(sourceUrl) ? sourceUrl : null
+  if (customSource && family?.trim()) return { family: family.trim(), sourceUrl: customSource }
+  return { family: googleFamilyForFontKey(key) || family?.trim() || fallback, sourceUrl: null }
+}
+
+export function buildStoryFonts(brand: StoryBrandSource) {
+  const typography = brand.typographyConfig
+  return {
+    display: resolveStoryFont(typography?.displayFontKey || "instrument-serif", typography?.displayFontFamily, typography?.displayFontSourceUrl, "Instrument Serif"),
+    body: resolveStoryFont(typography?.bodyFontKey || "dm-sans", typography?.bodyFontFamily, typography?.bodyFontSourceUrl, "DM Sans"),
+  }
+}
+
+export function buildStoryDesign(params: {
+  style: StoryDesignStyle
+  callToAction: StoryCallToAction
+  headline: string
+  brand: StoryBrandSource
+  timeZone: string
+  appBaseUrl: string
+  shortCode: string
+  classInfo: {
+    name: string
+    startTime: Date
+    capacity: number
+    booked: number
+    teacherFirstName: string | null
+    locationName: string | null
+    showLocation: boolean
+  }
+}): StoryDesign {
+  const spotsLeft = Math.max(0, params.classInfo.capacity - params.classInfo.booked)
+  const usStyle = usesUsDateStyle(params.brand.country)
+  return {
+    version: 1,
+    style: params.style,
+    studioName: params.brand.name,
+    logoUrl: params.brand.brandingConfig?.logoUrl || params.brand.logoUrl || null,
+    colors: buildStoryColors(params.style, params.brand),
+    fonts: buildStoryFonts(params.brand),
+    headline: params.headline,
+    className: params.classInfo.name.replace(/\s+/g, " ").trim().slice(0, 60),
+    dateLabel: storyDateLabel(params.classInfo.startTime, params.timeZone, usStyle),
+    timeLabel: storyTimeLabel(params.classInfo.startTime, params.timeZone),
+    teacherName: params.classInfo.teacherFirstName?.trim() || null,
+    locationName: params.classInfo.showLocation ? params.classInfo.locationName?.trim() || null : null,
+    spotsLeft,
+    spotsLabel: spotsLeftLabel(spotsLeft),
+    callToAction: params.callToAction,
+    cta: storyCallToActionCopy(params.callToAction, printedShortLink(params.appBaseUrl, params.shortCode)),
+  }
+}
+
+/** Class names come in every length: pick a size that keeps them to about three lines. */
+export function classNameFontSize(name: string) {
+  const length = name.length
+  if (length <= 10) return 150
+  if (length <= 16) return 128
+  if (length <= 24) return 108
+  if (length <= 36) return 92
+  return 78
+}

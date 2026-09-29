@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { GrowthAcademyBookingPanel } from "@/components/social/growth-academy-booking-panel"
+import { InstagramAutoStories } from "@/components/social/instagram-auto-stories"
 import { SocialOauthFeedback } from "@/components/social/social-oauth-feedback"
 import { SocialConnectionOverview } from "@/components/social/social-connection-overview"
 import { GrowthAcademySupportPanel } from "@/components/social/growth-academy-support-panel"
@@ -811,6 +812,10 @@ export default function SocialMediaPage() {
             <Target className="h-4 w-4 mr-2" />
             Tracking
           </TabsTrigger>
+          <TabsTrigger value="auto-stories" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+            <Instagram className="h-4 w-4 mr-2" />
+            Auto stories
+          </TabsTrigger>
         </TabsList>
 
         {/* ==================== TRAINING TAB ==================== */}
@@ -1533,6 +1538,11 @@ export default function SocialMediaPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* ==================== AUTO STORIES TAB ==================== */}
+        <TabsContent value="auto-stories" className="space-y-6">
+          <InstagramAutoStories onConnectInstagram={() => setActiveTab("tools")} />
         </TabsContent>
 
         {/* ==================== TRACKING TAB ==================== */}

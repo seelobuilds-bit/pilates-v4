@@ -10,6 +10,10 @@ Apply to staging, then production, before or together with the matching release.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_special_offers_and_free_voucher_option.sql` - new `SpecialOffer`, `SpecialOfferRedemption` and `SpecialOfferRecipient` tables for special offer links (RLS on, anon/authenticated revoked), the `SpecialOfferAudience` enum, and `Promotion.releaseOnFreeCancel` (default true). **Apply before the offers/vouchers release:** the app reads the new Promotion column whenever a discount code is used.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_payment_receipts.sql` - new `PaymentReceipt` table for payment receipts (RLS on, anon/authenticated revoked, no foreign keys). Until it exists no automatic receipt emails are sent and staff resends are not recorded; viewing receipts works without it.
 
+## Pending: Instagram auto stories (29 September 2026)
+Apply to staging, then production, BEFORE merging the auto stories release. Additive and safe to run twice.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_instagram_auto_stories.sql` - new `InstagramStorySettings`, `InstagramStoryRule`, `InstagramStoryPost` and `InstagramStoryReply` tables (RLS on, anon/authenticated revoked). The Auto stories tab, `/api/cron/instagram-stories` and the Instagram webhook (story replies) read them. If code lands first nothing breaks (the tab says "almost ready", the job and webhook skip), but apply before merging. Nothing posts until CURRENT turns on `instagram.autoStories` for a studio and the owner turns stories on.
+
 ## Applied to production
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave2_client_notes_and_cancellation_window.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave3_booking_flow_config.sql`
