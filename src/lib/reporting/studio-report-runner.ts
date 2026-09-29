@@ -129,7 +129,6 @@ export async function runStudioReport(args: {
       }
     : await buildMarketingSummary({
         studioId,
-        startDate,
         reportEndDate,
         periodMessages,
         previousPeriodMessages,

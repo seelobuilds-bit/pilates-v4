@@ -299,6 +299,8 @@ jobs:
 
       - name: Campaign conversion regression
         run: pnpm test:marketing:campaign-conversions
+      - name: Booked-from-email rule regression
+        run: pnpm test:marketing:email-attribution
 
       - name: Marketing templates regression
         run: pnpm test:marketing:templates
