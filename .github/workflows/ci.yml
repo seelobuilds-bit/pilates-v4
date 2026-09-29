@@ -237,6 +237,9 @@ jobs:
       - name: Waitlist notification regression
         run: pnpm test:waitlist:notifications
 
+      - name: App web address stays clean
+        run: pnpm test:app-base-url
+
       - name: Reporting date-range regression
         run: pnpm test:reporting:date-range
 

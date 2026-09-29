@@ -25,6 +25,7 @@ import {
   legacyStudioStripeInfrastructureRetiredResponse,
   legacyStudioStripeInfrastructureEnabled,
 } from "@/lib/payments/legacy-studio-stripe-infrastructure"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 // POST - Create a checkout session for booking
 export async function POST(
@@ -267,7 +268,7 @@ export async function POST(
     }
 
     // Create checkout session
-    const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3000"
+    const baseUrl = getAppBaseUrl(request.nextUrl.origin)
     const checkoutSession = await stripe.checkout.sessions.create({
       mode: "payment",
       customer: stripeCustomerId,

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
+import { getAppBaseUrl } from "../studio-links"
 
 // A receipt opens from a private link (like a card provider's own receipt
 // link), so it works straight from the email without logging in. The link
@@ -46,6 +47,5 @@ export function paymentReceiptPath(paymentId: string) {
 
 /** Full link for emails; pages inside the app use the path. */
 export function paymentReceiptUrl(paymentId: string) {
-  const base = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
-  return `${base}${paymentReceiptPath(paymentId)}`
+  return `${getAppBaseUrl()}${paymentReceiptPath(paymentId)}`
 }

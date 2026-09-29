@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { buildSocialAccountScope } from "@/lib/social/access"
 import { getSession } from "@/lib/session"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 const publicAccountSelect = {
   id: true,
@@ -208,7 +209,7 @@ export async function POST(request: NextRequest) {
       where: { id: session.user.studioId }
     })
 
-    const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3000"
+    const baseUrl = getAppBaseUrl(request.nextUrl.origin)
     const code = `flow_${flow.id.slice(-8)}_${Date.now().toString(36)}`
     
     const params = new URLSearchParams({
