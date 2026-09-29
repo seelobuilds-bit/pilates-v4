@@ -181,8 +181,8 @@ const operatorOptions: Record<string, { value: string; label: string }[]> = {
       not_opened: "Didn't open it",
       clicked: "Clicked a link in it",
       not_clicked: "Didn't click a link",
-      booked: "Booked a class after it",
-      not_booked: "Didn't book after it",
+      booked: "Booked from it",
+      not_booked: "Didn't book from it",
     }[operator.value],
   })),
 }
@@ -198,7 +198,7 @@ const FIELD_HELP: Record<string, string> = {
   used_up_product:
     "Finished means every credit from that purchase is used and the last class booked with it has happened. Add \u201cCredits Balance: Less than or equal to 0\u201d to leave out people who still have other credits.",
   [EMAIL_ACTIVITY_FIELD]:
-    "Only people who were sent that email can match. \u201cBooked\u201d means a class booked within the number of days after their email. Opens and clicks are counted from 21 September 2026, when tracking started.",
+    "Only people who were sent that email can match. \u201cBooked from it\u201d means they used its offer or discount code, or clicked a link in it and booked within 7 days. Opening alone doesn\u2019t count. Opens and clicks are counted from 21 September 2026, when tracking started.",
 }
 
 const monthOptions = [
@@ -593,18 +593,12 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
     const id = rest.join(":")
     if ((kind !== "campaign" && kind !== "automation") || !id) return
     const list = kind === "campaign" ? emailSources.campaigns : emailSources.automations
-    const days = parseEmailActivityValue(condition.value)?.days
     updateCondition(condition.id, {
-      value: encodeEmailActivityValue({ kind, id, days }),
+      value: encodeEmailActivityValue({ kind, id }),
       valueLabel: list.find((item) => item.id === id)?.name || condition.valueLabel,
     })
   }
 
-  const updateEmailActivityDays = (condition: SegmentCondition, digits: string) => {
-    const current = parseEmailActivityValue(condition.value)
-    if (!current) return
-    updateCondition(condition.id, { value: encodeEmailActivityValue({ ...current, days: digits ? Number(digits) : null }) })
-  }
 
   const addCondition = () => {
     setConditions((prev) => [...prev, createCondition()])
@@ -1166,20 +1160,6 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                       )}
                     </div>
                   </div>
-                  {condition.field === EMAIL_ACTIVITY_FIELD && (condition.operator === "booked" || condition.operator === "not_booked") ? (
-                    <div className="mt-3 flex items-center gap-2 whitespace-nowrap text-sm text-gray-700">
-                      <span>Within</span>
-                      <Input
-                        inputMode="numeric"
-                        aria-label="Days after the email"
-                        className="w-20"
-                        value={parseEmailActivityValue(condition.value)?.days ?? ""}
-                        onChange={(e) => updateEmailActivityDays(condition, e.target.value.replace(/[^0-9]/g, ""))}
-                        disabled={!parseEmailActivityValue(condition.value)}
-                      />
-                      <span>days of their email</span>
-                    </div>
-                  ) : null}
                   {PRODUCT_FIELDS.has(condition.field) && condition.operator !== "never" ? (
                     <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
                       {condition.operator === "within_days" ? (

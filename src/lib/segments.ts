@@ -753,7 +753,7 @@ async function loadEmailActivityLookup(studioId: string, rules: SegmentRules, cl
   const { loadEmailRecipients } = await import("./marketing/email-recipients")
   const lookup: EmailActivityLookup = new Map()
   for (const [key, source] of sources) {
-    const rows = await loadEmailRecipients({ studioId, kind: source.kind, id: source.id, bookedDays: source.days, clientIds })
+    const rows = await loadEmailRecipients({ studioId, kind: source.kind, id: source.id, clientIds })
     lookup.set(key, new Map(rows.map((row) => [row.clientId, row])))
   }
   return lookup

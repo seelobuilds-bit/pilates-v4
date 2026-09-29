@@ -24,7 +24,8 @@ let fixtureClients: unknown[] = []
 let fixtureDeliveries: Array<Record<string, unknown>> = []
 let fixtureMessages: Array<Record<string, unknown>> = []
 let fixtureJobs: Array<{ id: string; variant: string | null; clientId: string }> = []
-let fixtureBookings: Array<{ clientId: string; createdAt: Date; status: string }> = []
+let fixtureBookings: Array<{ id: string; clientId: string; createdAt: Date; status: string }> = []
+let fixtureClicks: Array<Record<string, unknown>> = []
 let fixturePayments: Array<Record<string, unknown>> = []
 let fixtureFinishRows: Array<Record<string, unknown>> = []
 const seen = { deliveryWhere: null as Where | null, messageWhere: null as Where | null, finishQueries: 0 }
@@ -57,15 +58,24 @@ const dbStub = {
     },
   },
   automationJob: { findMany: async () => fixtureJobs.filter((job) => job.variant) },
+  // The shared "booked from this email" rule reads clicks, the email's offers and bookings.
+  emailLinkClick: {
+    findMany: async (args: { where: { clientId: { in?: string[] } } }) =>
+      fixtureClicks.filter((row) => !args.where.clientId.in || args.where.clientId.in.includes(row.clientId as string)),
+  },
+  campaign: { findMany: async () => [] },
+  automation: { findMany: async () => [] },
+  promotion: { findMany: async () => [] },
   booking: {
-    findMany: async (args: { where: { clientId: { in: string[] }; status: { in: string[] }; createdAt: { gte: Date; lt: Date } } }) =>
-      fixtureBookings.filter(
-        (row) =>
-          args.where.clientId.in.includes(row.clientId) &&
-          args.where.status.in.includes(row.status) &&
-          row.createdAt >= args.where.createdAt.gte &&
-          row.createdAt < args.where.createdAt.lt
-      ),
+    findMany: async (args: { where: { id?: { in: string[] }; clientId?: { in: string[] }; status?: { in: string[] }; createdAt?: { gte: Date; lt: Date } } }) =>
+      fixtureBookings.filter((row) => {
+        if (args.where.id) return args.where.id.in.includes(row.id)
+        return (
+          (!args.where.clientId || args.where.clientId.in.includes(row.clientId)) &&
+          (!args.where.status || args.where.status.in.includes(row.status)) &&
+          (!args.where.createdAt || (row.createdAt >= args.where.createdAt.gte && row.createdAt < args.where.createdAt.lt))
+        )
+      }),
   },
   $queryRaw: async (strings: TemplateStringsArray) => {
     if (strings.join("").includes("bool_and")) {
@@ -109,24 +119,21 @@ const rows = logic.summarizeEmailRecipients(
     send("twice", 30),
     send("twice", 5, { openedAt: ago(4), name: "Newest Name" }),
   ],
-  [
-    { clientId: "booker", createdAt: ago(8) },
-    { clientId: "late", createdAt: ago(1) },
-    { clientId: "early", createdAt: ago(12) },
-    { clientId: "twice", createdAt: ago(3) },
-  ],
-  7
+  // When each person booked from the email, by the shared rule (worked out by its loader).
+  new Map([
+    ["booker", ago(8)],
+    ["twice", ago(3)],
+  ])
 )
 const byId = new Map(rows.map((row) => [row.clientId, row]))
 assert.equal(rows.length, 7, "a copy that was never sent leaves the person out")
 assert.ok(!byId.has("unsent"))
 assert.ok(byId.get("clicker")?.openedAt, "a click proves an open")
-assert.ok(byId.get("booker")?.bookedAt, "booked 2 days after the email counts")
-assert.equal(byId.get("late")?.bookedAt, null, "booked 9 days after a 7-day window does not count")
-assert.equal(byId.get("early")?.bookedAt, null, "a booking before the email does not count")
+assert.ok(byId.get("booker")?.bookedAt, "booked from the email")
+assert.equal(byId.get("late")?.bookedAt, null)
 assert.equal(byId.get("twice")?.emails, 2, "an automation can send twice; still one row")
 assert.equal(byId.get("twice")?.name, "Newest Name", "the latest copy's name shows")
-assert.ok(byId.get("twice")?.bookedAt, "booked within the window of the second email")
+assert.ok(byId.get("twice")?.bookedAt)
 
 const counts = logic.countEmailRecipientsByFilter(rows)
 assert.equal(counts.all, 7)
@@ -139,8 +146,7 @@ assert.equal(counts.not_booked, 4)
 assert.equal(counts.bounced, 1)
 assert.equal(logic.parseEmailRecipientFilter("clicked"), "clicked")
 assert.equal(logic.parseEmailRecipientFilter("drop table"), "all")
-assert.equal(logic.clampBookedDays("0"), 7)
-assert.equal(logic.clampBookedDays(500), 90)
+assert.equal(logic.EMAIL_RECIPIENT_BOOKED_DAYS, 7, "the same 7 days as every other email result")
 
 // --- A/B results --------------------------------------------------------------------------------
 const abRows = logic.summarizeEmailRecipients(
@@ -149,7 +155,7 @@ const abRows = logic.summarizeEmailRecipients(
     send("a2", 3, { variant: "A" }),
     send("b1", 3, { variant: "B", openedAt: ago(2), clickedAt: ago(2) }),
   ],
-  [{ clientId: "b1", createdAt: ago(1) }]
+  new Map([["b1", ago(1)]])
 )
 const [resultA, resultB] = logic.summarizeEmailVariants(abRows)
 assert.deepEqual(resultA, { variant: "A", sent: 2, opened: 1, clicked: 0, booked: 0, bounced: 0 })
@@ -166,11 +172,10 @@ assert.ok(line.startsWith("\"'=HYPERLINK(\"\"x\"\")\""), "a formula is defused a
 assert.ok(line.includes("\"a,b@example.test\""), "commas are quoted")
 
 // --- the "Email results" rule ------------------------------------------------------------------
-const value = activity.encodeEmailActivityValue({ kind: "campaign", id: "camp_1", days: 14 })
-assert.deepEqual(activity.parseEmailActivityValue(value), { kind: "campaign", id: "camp_1", days: 14 })
+const value = activity.encodeEmailActivityValue({ kind: "campaign", id: "camp_1" })
+assert.deepEqual(activity.parseEmailActivityValue(value), { kind: "campaign", id: "camp_1" })
 assert.equal(activity.parseEmailActivityValue("{\"k\":\"sms\",\"id\":\"x\"}"), null)
 assert.equal(activity.parseEmailActivityValue("not json"), null)
-assert.equal(activity.parseEmailActivityValue(activity.encodeEmailActivityValue({ kind: "automation", id: "a" }))?.days, 7)
 assert.equal(activity.emailActivityOperatorForFilter("all"), "received")
 assert.equal(activity.emailActivityOperatorForFilter("bounced"), null)
 assert.equal(activity.matchesEmailActivityCondition(undefined, "not_opened"), false, "someone never sent the email matches nothing")
@@ -183,7 +188,7 @@ assert.equal(
 )
 assert.equal(
   describeSegmentCondition({ field: "email_activity", operator: "booked", value: activity.encodeEmailActivityValue({ kind: "automation", id: "a1" }), valueLabel: "Win back" }),
-  "Booked a class within 7 days of the automatic email \"Win back\""
+  "Booked from the automatic email \"Win back\""
 )
 
 const client = (id: string) => ({
@@ -205,13 +210,19 @@ const client = (id: string) => ({
 async function main() {
   fixtureClients = ["c_open", "c_quiet", "c_other", "c_bounce"].map(client)
   fixtureDeliveries = [
-    { studioId: "studio_1", campaignId: "camp_1", clientId: "c_open", toAddress: "o@x", status: "OPENED", sentAt: ago(5), openedAt: ago(4), clickedAt: null, bouncedAt: null, failedAt: null, variant: null, client: { firstName: "O", lastName: "P" } },
+    { studioId: "studio_1", campaignId: "camp_1", clientId: "c_open", toAddress: "o@x", status: "CLICKED", sentAt: ago(5), openedAt: ago(4), clickedAt: ago(4), bouncedAt: null, failedAt: null, variant: null, client: { firstName: "O", lastName: "P" } },
     { studioId: "studio_1", campaignId: "camp_1", clientId: "c_quiet", toAddress: "q@x", status: "DELIVERED", sentAt: ago(5), openedAt: null, clickedAt: null, bouncedAt: null, failedAt: null, variant: null, client: null },
     { studioId: "studio_1", campaignId: "camp_1", clientId: "c_bounce", toAddress: "b@x", status: "BOUNCED", sentAt: ago(5), openedAt: null, clickedAt: null, bouncedAt: ago(5), failedAt: null, variant: null, client: null },
     // Another studio's campaign with the same id must never leak in.
     { studioId: "studio_2", campaignId: "camp_1", clientId: "c_other", toAddress: "x@x", status: "OPENED", sentAt: ago(5), openedAt: ago(4), clickedAt: null, bouncedAt: null, failedAt: null, variant: null, client: null },
   ]
-  fixtureBookings = [{ clientId: "c_quiet", createdAt: ago(3), status: "CONFIRMED" }]
+  // c_open clicked and booked a day later: booked from the email. c_quiet booked too, but never
+  // clicked or used the email's offer, so by the shared rule that booking isn't from the email.
+  fixtureClicks = [{ campaignId: "camp_1", automationId: null, clientId: "c_open", messageId: "m_open", link: "https://studio.example/book", clickedAt: ago(4) }]
+  fixtureBookings = [
+    { id: "b_open", clientId: "c_open", createdAt: ago(3), status: "CONFIRMED" },
+    { id: "b_quiet", clientId: "c_quiet", createdAt: ago(3), status: "CONFIRMED" },
+  ]
 
   const rule = (operator: string) => ({ operator: "AND", conditions: [{ field: "email_activity", operator, value }] })
   const ids = async (operator: string, clientIds?: string[]) =>
@@ -219,8 +230,8 @@ async function main() {
   assert.deepEqual(await ids("opened"), ["c_open"])
   assert.deepEqual(await ids("not_opened"), ["c_quiet"], "bounced and never-sent people are left out")
   assert.deepEqual(await ids("received"), ["c_bounce", "c_open", "c_quiet"])
-  assert.deepEqual(await ids("booked"), ["c_quiet"])
-  assert.deepEqual(await ids("not_booked"), ["c_open"])
+  assert.deepEqual(await ids("booked"), ["c_open"], "clicked, then booked within 7 days")
+  assert.deepEqual(await ids("not_booked"), ["c_quiet"], "a booking without a click or the email's offer doesn't count")
   assert.deepEqual(await ids("opened", ["c_quiet"]), [], "a single-customer check only reads that customer")
   assert.deepEqual((seen.deliveryWhere?.clientId as { in: string[] }).in, ["c_quiet"])
 

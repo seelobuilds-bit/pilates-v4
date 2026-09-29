@@ -328,6 +328,7 @@
     "test:marketing:editor": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-editor-logic.ts",
     "test:marketing:campaign-delivery-rendering": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/campaign-delivery-rendering-logic.ts",
     "test:marketing:campaign-conversions": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/campaign-conversion-logic.ts",
+    "test:marketing:email-attribution": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/email-attribution-logic.ts",
     "test:marketing:templates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-templates-logic.ts",
     "test:marketing:test-send": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-test-send-logic.ts",
     "test:offers:open-checkout-holds:postgres": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/special-offer-open-checkout-holds-postgres-e2e.ts",

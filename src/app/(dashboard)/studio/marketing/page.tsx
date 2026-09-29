@@ -119,7 +119,7 @@ function CampaignRowStats({ campaign }: { campaign: Campaign }) {
       {campaign.conversion ? (
         <span
           className="text-xs text-gray-500"
-          title={`Booked a class within ${campaign.conversion.windowDays} days of getting this ${isEmail ? "email" : "text"}`}
+          title={`Booked from this ${isEmail ? "email" : "text"}: used its offer or code, or clicked a link in it and booked within ${campaign.conversion.windowDays} days`}
         >
           {campaign.conversion.booked} of {campaign.conversion.recipients} booked
         </span>

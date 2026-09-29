@@ -1,10 +1,10 @@
 // The "Email results" group rule: people who opened, didn't open, clicked, didn't click, booked
-// after or didn't book after one particular campaign or automation email. Browser-safe, so the
+// from or didn't book from one particular campaign or automation email ("booked from" is the shared
+// rule in marketing/email-attribution.ts). Browser-safe, so the
 // group form can use it; segments.ts loads the rows (src/lib/marketing/email-recipients.ts).
 
 import {
-  EMAIL_RECIPIENT_DEFAULT_BOOKED_DAYS,
-  clampBookedDays,
+  EMAIL_RECIPIENT_BOOKED_DAYS,
   matchesEmailRecipientFilter,
   type EmailRecipientFilter,
   type EmailRecipientRow,
@@ -19,13 +19,13 @@ export const EMAIL_ACTIVITY_OPERATORS = [
   { value: "not_opened", label: "didn't open" },
   { value: "clicked", label: "clicked a link in" },
   { value: "not_clicked", label: "didn't click" },
-  { value: "booked", label: "booked a class after" },
-  { value: "not_booked", label: "didn't book after" },
+  { value: "booked", label: "booked from" },
+  { value: "not_booked", label: "didn't book from" },
 ] as const
 
 export type EmailActivityOperator = (typeof EMAIL_ACTIVITY_OPERATORS)[number]["value"]
 
-export type EmailActivityRuleValue = { kind: EmailSourceKind; id: string; days: number }
+export type EmailActivityRuleValue = { kind: EmailSourceKind; id: string }
 
 const RECIPIENT_FILTER_BY_OPERATOR: Record<EmailActivityOperator, EmailRecipientFilter> = {
   received: "all",
@@ -48,18 +48,18 @@ export function emailActivityOperatorForFilter(filter: EmailRecipientFilter): Em
   return filter
 }
 
-export function encodeEmailActivityValue(value: { kind: EmailSourceKind; id: string; days?: number | null }) {
-  return JSON.stringify({ k: value.kind, id: value.id, days: clampBookedDays(value.days ?? EMAIL_RECIPIENT_DEFAULT_BOOKED_DAYS) })
+export function encodeEmailActivityValue(value: { kind: EmailSourceKind; id: string }) {
+  return JSON.stringify({ k: value.kind, id: value.id })
 }
 
 export function parseEmailActivityValue(raw: unknown): EmailActivityRuleValue | null {
   if (typeof raw !== "string" || !raw.trim()) return null
   try {
-    const parsed = JSON.parse(raw) as { k?: unknown; id?: unknown; days?: unknown }
+    const parsed = JSON.parse(raw) as { k?: unknown; id?: unknown }
     const kind = parsed.k === "campaign" || parsed.k === "automation" ? parsed.k : null
     const id = typeof parsed.id === "string" && parsed.id.trim() ? parsed.id.trim() : null
     if (!kind || !id) return null
-    return { kind, id, days: clampBookedDays(parsed.days) }
+    return { kind, id }
   } catch {
     return null
   }
@@ -71,12 +71,11 @@ export function matchesEmailActivityCondition(row: EmailRecipientRow | undefined
   return matchesEmailRecipientFilter(row, RECIPIENT_FILTER_BY_OPERATOR[operator])
 }
 
-/** Plain words: 'Opened the campaign "Summer Sale"', 'Didn't book within 7 days of the automatic email "Win back"'. */
+/** Plain words: 'Opened the campaign "Summer Sale"', 'Was sent the automatic email "Win back" and didn't book from it'. */
 export function describeEmailActivityCondition(condition: { operator: string; value?: string | number | null; valueLabel?: string | null }) {
   const value = parseEmailActivityValue(typeof condition.value === "string" ? condition.value : null)
   const noun = value?.kind === "automation" ? "the automatic email" : "the campaign"
   const name = condition.valueLabel?.trim() ? `${noun} "${condition.valueLabel.trim()}"` : noun
-  const days = value?.days ?? EMAIL_RECIPIENT_DEFAULT_BOOKED_DAYS
   switch (condition.operator) {
     case "received":
       return `Was sent ${name}`
@@ -89,9 +88,9 @@ export function describeEmailActivityCondition(condition: { operator: string; va
     case "not_clicked":
       return `Was sent ${name} and didn't click`
     case "booked":
-      return `Booked a class within ${days} days of ${name}`
+      return `Booked from ${name}`
     case "not_booked":
-      return `Was sent ${name} and didn't book within ${days} days`
+      return `Was sent ${name} and didn't book from it`
     default:
       return `Email results for ${name}`
   }
@@ -99,5 +98,8 @@ export function describeEmailActivityCondition(condition: { operator: string; va
 
 /** Key for loading each email's rows once per evaluation. */
 export function emailActivitySourceKey(value: EmailActivityRuleValue) {
-  return `${value.kind}:${value.id}:${value.days}`
+  return `${value.kind}:${value.id}`
 }
+
+/** "Booked from" means: used the email's offer or code, or clicked a link in it and booked within this many days. */
+export const EMAIL_ACTIVITY_BOOKED_DAYS = EMAIL_RECIPIENT_BOOKED_DAYS

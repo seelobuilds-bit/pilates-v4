@@ -65,7 +65,7 @@ const bought = (id: string, clientId: string, days: number, value: number, curre
   assert.deepEqual(forWinback.rows.map((row) => row.purchaseId), ["p2"], "after it, the more recent email gets it")
   assert.equal(forSummer.purchaseCount + forWinback.purchaseCount, purchases.length, "each purchase is counted once in total")
   assert.equal(forWinback.rows[0].engagement, "clicked", "the list shows they clicked")
-  assert.equal(forSummer.rows[0].engagement, "opened")
+  assert.equal(forSummer.rows[0].engagement, "clicked")
 }
 
 // --- refunds, currencies and totals ---------------------------------------------------------------
@@ -117,6 +117,29 @@ assert.equal(emailSaleValue(100, { kind: "membership_arrangement", action: "COLL
 assert.equal(emailSaleValue(100, { kind: "membership_arrangement", action: "RESTART_MEMBERSHIP" }), 100)
 assert.equal(emailSaleValue(45, null), 45)
 
+// --- a purchase made with the email's own offer or code is always its sale -----------------------
+{
+  const engagements = [engaged(summer, "ava", 0), engaged(winback, "ava", 5)]
+  const purchases = [bought("with-offer", "ava", 6, 60), bought("clicked-only", "ava", 6.5, 20), bought("offer-refunded", "ava", 7, 0)]
+  const forSummer = summarizeEmailSales({
+    emailKey: summer,
+    engagements,
+    purchases,
+    windowDays: 7,
+    offerPurchaseIds: new Set(["with-offer", "offer-refunded"]),
+  })
+  assert.deepEqual(forSummer.rows.map((row) => [row.purchaseId, row.engagement]), [["with-offer", "offer"]], "its offer wins even though another email was clicked later")
+  const forWinback = summarizeEmailSales({
+    emailKey: winback,
+    engagements,
+    purchases,
+    windowDays: 7,
+    otherOfferPurchaseIds: new Set(["with-offer", "offer-refunded"]),
+  })
+  assert.deepEqual(forWinback.rows.map((row) => row.purchaseId), ["clicked-only"], "the later click cannot take a sale made with another email's offer")
+  assert.equal(forSummer.purchaseCount + forWinback.purchaseCount, 2, "each sale counted once")
+}
+
 // --- the card's 7 / 14 / 30 day picker (view only) ------------------------------------------------
 assert.deepEqual([...EMAIL_SALES_WINDOW_CHOICES], [7, 14, 30])
 assert.equal(resolveEmailSalesWindowDays(null, 7), 7, "no choice: the studio's setting")
@@ -157,7 +180,8 @@ for (const [file, kind] of [
   assert.match(route, /where: \{ id: \w+, studioId \}/, `${file} only reads this studio's email`)
 }
 const card = readSource("src/components/studio/email-sales-card.tsx")
-assert.match(card, /A sale counts when someone buys within \$\{days\}/, "the page explains in one sentence how sales are counted")
+assert.match(card, /A sale counts when someone uses this email's offer or code, or buys within \$\{days\}/, "the page explains how sales are counted")
+assert.doesNotMatch(card, /opening or clicking/, "opening an email is no longer enough")
 assert.match(card, /EMAIL_SALES_WINDOW_CHOICES/, "the card offers 7, 14 and 30 days")
 assert.match(card, /\?days=\$\{chosenDays\}/, "a picked number is sent as ?days=")
 assert.match(card, /const days = chosenDays \?\? sales\?\.windowDays \?\? 7/, "the picker shows the picked number while the new numbers load")

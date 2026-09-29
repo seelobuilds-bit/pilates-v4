@@ -2,7 +2,7 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import {
-  EMAIL_RECIPIENT_DEFAULT_BOOKED_DAYS,
+  EMAIL_RECIPIENT_BOOKED_DAYS,
   countEmailRecipientsByFilter,
   emailRecipientsToCsv,
   matchesEmailRecipientFilter,
@@ -56,7 +56,7 @@ export function respondWithEmailRecipients(request: NextRequest, input: { name: 
     total: matching.length,
     offset,
     pageSize: PAGE_SIZE,
-    bookedDays: EMAIL_RECIPIENT_DEFAULT_BOOKED_DAYS,
+    bookedDays: EMAIL_RECIPIENT_BOOKED_DAYS,
     variants: hasVariants ? summarizeEmailVariants(input.rows) : null,
     rows: matching.slice(offset, offset + PAGE_SIZE).map((row) => ({
       clientId: row.clientId,

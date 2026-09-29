@@ -2,19 +2,14 @@
 // in email-recipients-logic.ts, which is also what the "Email results" group rule uses.
 
 import { db } from "@/lib/db"
+import { loadBookingsFromEmails, type EmailCopy } from "./email-attribution"
 import {
-  EMAIL_RECIPIENT_BOOKING_STATUSES,
-  clampBookedDays,
   parseEmailVariant,
   summarizeEmailRecipients,
-  type EmailRecipientBooking,
   type EmailRecipientRow,
   type EmailRecipientSend,
   type EmailSourceKind,
 } from "./email-recipients-logic"
-
-const DAY_MS = 24 * 60 * 60 * 1000
-const CLIENT_ID_CHUNK_SIZE = 5000
 
 function fullName(firstName?: string | null, lastName?: string | null) {
   return `${firstName || ""} ${lastName || ""}`.trim()
@@ -108,26 +103,25 @@ async function loadAutomationSends(studioId: string, automationId: string, clien
   })
 }
 
-async function loadBookingsAfter(studioId: string, sends: readonly EmailRecipientSend[], bookedDays: number) {
-  const sentTimes = sends.map((send) => send.sentAt?.getTime()).filter((time): time is number => typeof time === "number")
-  if (sentTimes.length === 0) return []
-  const from = new Date(Math.min(...sentTimes))
-  const to = new Date(Math.max(...sentTimes) + bookedDays * DAY_MS)
-  const clientIds = [...new Set(sends.map((send) => send.clientId))]
-  const bookings: EmailRecipientBooking[] = []
-  for (let index = 0; index < clientIds.length; index += CLIENT_ID_CHUNK_SIZE) {
-    const rows = await db.booking.findMany({
-      where: {
-        studioId,
-        clientId: { in: clientIds.slice(index, index + CLIENT_ID_CHUNK_SIZE) },
-        status: { in: [...EMAIL_RECIPIENT_BOOKING_STATUSES] },
-        createdAt: { gte: from, lt: to },
-      },
-      select: { clientId: true, createdAt: true },
-    })
-    bookings.push(...rows)
+/**
+ * When each person first booked from this email, by the shared "booked from this email" rule: they
+ * used its offer or code, or clicked a link in it and booked within 7 days of the click.
+ */
+async function loadBookedAtByClient(studioId: string, emailKey: string, sends: readonly EmailRecipientSend[]) {
+  const copies: EmailCopy[] = sends.flatMap((send) => (send.sentAt ? [{ emailKey, clientId: send.clientId, sentAt: send.sentAt }] : []))
+  if (copies.length === 0) return new Map<string, Date>()
+  const booked = (await loadBookingsFromEmails({ studioId, copies, until: new Date() })).get(emailKey)
+  if (!booked || booked.bookingIds.size === 0) return new Map<string, Date>()
+  const bookings = await db.booking.findMany({
+    where: { studioId, id: { in: Array.from(booked.bookingIds) } },
+    select: { clientId: true, createdAt: true },
+  })
+  const bookedAt = new Map<string, Date>()
+  for (const booking of bookings) {
+    const current = bookedAt.get(booking.clientId)
+    if (!current || booking.createdAt < current) bookedAt.set(booking.clientId, booking.createdAt)
   }
-  return bookings
+  return bookedAt
 }
 
 /**
@@ -138,17 +132,15 @@ export async function loadEmailRecipients(input: {
   studioId: string
   kind: EmailSourceKind
   id: string
-  bookedDays?: number
   clientIds?: readonly string[]
 }): Promise<EmailRecipientRow[]> {
   if (input.clientIds && input.clientIds.length === 0) return []
-  const bookedDays = clampBookedDays(input.bookedDays)
   const sends =
     input.kind === "campaign"
       ? await loadCampaignSends(input.studioId, input.id, input.clientIds)
       : await loadAutomationSends(input.studioId, input.id, input.clientIds)
-  const bookings = await loadBookingsAfter(input.studioId, sends, bookedDays)
-  return summarizeEmailRecipients(sends, bookings, bookedDays)
+  const bookedAt = await loadBookedAtByClient(input.studioId, `${input.kind}:${input.id}`, sends)
+  return summarizeEmailRecipients(sends, bookedAt)
 }
 
 /** Campaigns and automations a group rule can point at: every email one this studio has. */

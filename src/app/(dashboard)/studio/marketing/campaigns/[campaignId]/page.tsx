@@ -869,7 +869,7 @@ export default function CampaignDetailPage({
         )}
         <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Send className="h-5 w-5 text-amber-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.failedCount}</p><p className="text-xs text-gray-500">Failed{campaign.channel === "EMAIL" && campaign.skippedCount > 0 ? ` · ${campaign.skippedCount} skipped` : ""}</p></div></div></CardContent></Card>
         {campaign.conversion ? (
-          <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Calendar className="h-5 w-5 text-emerald-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.conversion.booked} of {campaign.conversion.recipients}</p><p className="text-xs text-gray-500">Booked · within {campaign.conversion.windowDays} days of this {campaign.channel === "EMAIL" ? "email" : "text"}</p></div></div></CardContent></Card>
+          <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Calendar className="h-5 w-5 text-emerald-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.conversion.booked} of {campaign.conversion.recipients}</p><p className="text-xs text-gray-500" title={`Used its offer or code, or clicked a link in it and booked within ${campaign.conversion.windowDays} days`}>Booked from this {campaign.channel === "EMAIL" ? "email" : "text"}</p></div></div></CardContent></Card>
         ) : null}
       </div>
 

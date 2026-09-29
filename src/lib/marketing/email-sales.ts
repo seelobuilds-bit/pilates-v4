@@ -1,11 +1,12 @@
-// "Sales after this email": who bought what, and its value after refunds,
-// within N days of opening or clicking a campaign or automation email.
+// "Sales after this email": who bought what, and its value after refunds, from a
+// campaign or automation email (the rule in email-attribution.ts).
 //
 // Counting rules (shown to studios in one sentence on the page):
-// - a purchase counts when it happens within the window after the customer
-//   first opened or clicked that email;
+// - a purchase counts when the customer used that email's offer or code, or
+//   bought within the window after clicking a link in it (opt-out clicks and
+//   email scanners are not clicks; opening is not enough);
 // - refunds are taken off, and fully refunded purchases drop out;
-// - if two emails could claim the same purchase, the most recently opened or
+// - if two emails could claim the same purchase by a click, the most recently
 //   clicked one gets it, so a purchase is never counted twice;
 // - only purchases the customer chose to make count, decided by the same
 //   classifier as customer groups (classifyCustomerPurchase): booking offers,
@@ -20,6 +21,7 @@ import { Prisma } from "@prisma/client"
 import { standalonePaymentRevenue } from "../reporting/standalone-payments"
 import { classifyCustomerPurchase, type CustomerPurchaseKind } from "../segment-purchases"
 import { DEFAULT_EMAIL_SALES_WINDOW_DAYS } from "./email-sales-window"
+import { loadEmailOfferUses, loadRealEmailClicks, type EmailCopy } from "./email-attribution"
 
 export {
   DEFAULT_EMAIL_SALES_WINDOW_DAYS,
@@ -35,7 +37,7 @@ export type EmailEngagement = {
   /** "campaign:<id>" or "automation:<id>". */
   emailKey: string
   clientId: string
-  /** First open or click of this copy of the email. */
+  /** A click on a link in this email. */
   engagedAt: Date
   clickedAt: Date | null
 }
@@ -58,7 +60,8 @@ export type EmailSaleRow = {
   currency: string
   value: number
   at: string
-  engagement: "clicked" | "opened"
+  /** Used the email's offer or code, or bought after clicking it. */
+  engagement: "clicked" | "offer"
 }
 
 export type EmailSalesSummary = {
@@ -74,7 +77,7 @@ export function emailSalesKey(kind: "campaign" | "automation", id: string) {
   return `${kind}:${id}`
 }
 
-/** Which email (if any) each purchase is credited to: the most recent qualifying open or click. */
+/** Which email (if any) each purchase is credited to: the most recent qualifying click. */
 export function attributeEmailSales(input: {
   engagements: readonly EmailEngagement[]
   purchases: readonly EmailSalePurchase[]
@@ -120,8 +123,17 @@ export function summarizeEmailSales(input: {
   purchases: readonly EmailSalePurchase[]
   windowDays: number
   clientNames?: ReadonlyMap<string, string>
+  /** Purchases made with this email's own offer or code: always this email's, whatever the window. */
+  offerPurchaseIds?: ReadonlySet<string>
+  /** Purchases made with another email's offer or code: that email's, never this one's. */
+  otherOfferPurchaseIds?: ReadonlySet<string>
 }): EmailSalesSummary {
-  const credited = attributeEmailSales(input)
+  const offerPurchaseIds = input.offerPurchaseIds || new Set<string>()
+  const otherOfferPurchaseIds = input.otherOfferPurchaseIds || new Set<string>()
+  const credited = attributeEmailSales({
+    ...input,
+    purchases: input.purchases.filter((purchase) => !offerPurchaseIds.has(purchase.id) && !otherOfferPurchaseIds.has(purchase.id)),
+  })
   const engagedPeople = new Set(
     input.engagements.filter((engagement) => engagement.emailKey === input.emailKey).map((engagement) => engagement.clientId)
   ).size
@@ -129,8 +141,9 @@ export function summarizeEmailSales(input: {
   const rows: EmailSaleRow[] = []
   const totals = new Map<string, number>()
   for (const purchase of input.purchases) {
+    const viaOffer = offerPurchaseIds.has(purchase.id) && purchase.value > 0
     const engagement = credited.get(purchase.id)
-    if (!engagement || engagement.emailKey !== input.emailKey) continue
+    if (!viaOffer && (!engagement || engagement.emailKey !== input.emailKey)) continue
     const currency = purchase.currency.toUpperCase()
     rows.push({
       purchaseId: purchase.id,
@@ -140,8 +153,7 @@ export function summarizeEmailSales(input: {
       currency,
       value: roundMoney(purchase.value),
       at: purchase.at.toISOString(),
-      engagement:
-        engagement.clickedAt && engagement.clickedAt.getTime() <= purchase.at.getTime() ? "clicked" : "opened",
+      engagement: viaOffer ? "offer" : "clicked",
     })
     totals.set(currency, (totals.get(currency) || 0) + purchase.value)
   }
@@ -210,15 +222,49 @@ function chunk<T>(values: readonly T[], size: number) {
   return chunks
 }
 
-function firstEngagement(openedAt: Date | null, clickedAt: Date | null) {
-  if (openedAt && clickedAt) return openedAt.getTime() <= clickedAt.getTime() ? openedAt : clickedAt
-  return openedAt || clickedAt
-}
+const PAYMENT_SELECT = {
+  id: true,
+  clientId: true,
+  amount: true,
+  currency: true,
+  status: true,
+  refundedAmount: true,
+  description: true,
+  origin: true,
+  createdAt: true,
+  settledAt: true,
+  bookingSettlementPlan: true,
+  refunds: { select: { amountMinor: true, status: true } },
+} satisfies Prisma.PaymentSelect
 
-function engagedBetween(start: Date, end: Date) {
-  return {
-    OR: [{ openedAt: { gte: start, lt: end } }, { openedAt: null, clickedAt: { gte: start, lt: end } }],
-  }
+type PaymentRow = Prisma.PaymentGetPayload<{ select: typeof PAYMENT_SELECT }>
+
+/** Purchases the customer chose to make: by these people in a time range, or these payments. */
+async function loadPurchaseRows(
+  db: typeof import("@/lib/db").db,
+  studioId: string,
+  scope: { clientIds: string[]; start: Date; end: Date } | { paymentIds: string[] }
+) {
+  return db.payment.findMany({
+    where: {
+      studioId,
+      status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] },
+      // A purchase plan marks a purchase the customer made; renewals have none. Gifts bought count too.
+      AND: [
+        { OR: [{ bookingSettlementPlan: { not: Prisma.DbNull } }, { origin: "GIFT" }] },
+        "paymentIds" in scope
+          ? { id: { in: scope.paymentIds } }
+          : {
+              clientId: { in: scope.clientIds },
+              OR: [
+                { settledAt: { gte: scope.start, lt: scope.end } },
+                { settledAt: null, createdAt: { gte: scope.start, lt: scope.end } },
+              ],
+            },
+      ],
+    },
+    select: PAYMENT_SELECT,
+  })
 }
 
 export async function loadEmailSales(input: {
@@ -231,148 +277,118 @@ export async function loadEmailSales(input: {
   const windowDays = Math.max(1, Math.round(input.windowDays || DEFAULT_EMAIL_SALES_WINDOW_DAYS))
   const emailKey = emailSalesKey(input.kind, input.id)
   const empty: EmailSalesSummary = { windowDays, engagedPeople: 0, buyers: 0, purchaseCount: 0, totals: [], rows: [] }
+  const now = new Date()
 
-  const targetRows =
+  const sentRows =
     input.kind === "campaign"
       ? await db.campaignDelivery.findMany({
-          where: { studioId: input.studioId, campaignId: input.id, OR: [{ openedAt: { not: null } }, { clickedAt: { not: null } }] },
-          select: { clientId: true, openedAt: true, clickedAt: true },
+          where: { studioId: input.studioId, campaignId: input.id, sentAt: { not: null } },
+          select: { clientId: true, sentAt: true },
         })
       : await db.message.findMany({
-          where: {
-            studioId: input.studioId,
-            automationId: input.id,
-            channel: "EMAIL",
-            direction: "OUTBOUND",
-            clientId: { not: null },
-            OR: [{ openedAt: { not: null } }, { clickedAt: { not: null } }],
-          },
-          select: { clientId: true, openedAt: true, clickedAt: true },
+          where: { studioId: input.studioId, automationId: input.id, channel: "EMAIL", direction: "OUTBOUND", clientId: { not: null } },
+          select: { clientId: true, createdAt: true },
         })
-
-  const target: EmailEngagement[] = []
-  for (const row of targetRows) {
-    const engagedAt = firstEngagement(row.openedAt, row.clickedAt)
-    if (!row.clientId || !engagedAt) continue
-    target.push({ emailKey, clientId: row.clientId, engagedAt, clickedAt: row.clickedAt })
+  const copies: EmailCopy[] = []
+  for (const row of sentRows) {
+    const sentAt = "sentAt" in row ? row.sentAt : row.createdAt
+    if (row.clientId && sentAt) copies.push({ emailKey, clientId: row.clientId, sentAt })
   }
-  if (target.length === 0) return empty
+  if (copies.length === 0) return empty
+  const earliestSent = new Date(Math.min(...copies.map((copy) => copy.sentAt.getTime())))
 
-  const clientIds = [...new Set(target.map((engagement) => engagement.clientId))]
+  const [clicks, offerUses] = await Promise.all([
+    loadRealEmailClicks({ studioId: input.studioId, emailKeys: [emailKey], from: earliestSent, until: now }),
+    loadEmailOfferUses({ studioId: input.studioId, copies, until: now }),
+  ])
+  const target: EmailEngagement[] = clicks.map((click) => ({
+    emailKey,
+    clientId: click.clientId,
+    engagedAt: click.clickedAt,
+    clickedAt: click.clickedAt,
+  }))
+  const offerPaymentIds = [...new Set(offerUses.map((use) => use.paymentId).filter((id): id is string => Boolean(id)))]
+  if (target.length === 0 && offerPaymentIds.length === 0) return empty
+
+  const clickerIds = [...new Set(target.map((engagement) => engagement.clientId))]
   let earliest = Number.POSITIVE_INFINITY
   let latest = Number.NEGATIVE_INFINITY
   for (const engagement of target) {
     earliest = Math.min(earliest, engagement.engagedAt.getTime())
     latest = Math.max(latest, engagement.engagedAt.getTime())
   }
-  const purchaseStart = new Date(earliest)
-  const purchaseEnd = new Date(latest + windowDays * DAY_MS)
-  // Another email can only win a purchase if it was opened within the window before it.
-  const rivalStart = new Date(earliest - windowDays * DAY_MS)
+  const purchaseStart = new Date(Number.isFinite(earliest) ? earliest : 0)
+  const purchaseEnd = new Date(Number.isFinite(latest) ? latest + windowDays * DAY_MS : 0)
+  // Another email can only win a purchase if it was clicked within the window before it.
+  const rivalStart = new Date(purchaseStart.getTime() - windowDays * DAY_MS)
+
+  const purchaseRows: PaymentRow[] = []
+  for (const ids of chunk(clickerIds, CLIENT_ID_CHUNK_SIZE)) purchaseRows.push(...(await loadPurchaseRows(db, input.studioId, { clientIds: ids, start: purchaseStart, end: purchaseEnd })))
+  if (offerPaymentIds.length) purchaseRows.push(...(await loadPurchaseRows(db, input.studioId, { paymentIds: offerPaymentIds })))
 
   const purchases: EmailSalePurchase[] = []
-  const rivals: EmailEngagement[] = []
-  for (const ids of chunk(clientIds, CLIENT_ID_CHUNK_SIZE)) {
-    const [payments, deliveries, messages] = await Promise.all([
-      db.payment.findMany({
-        where: {
-          studioId: input.studioId,
-          clientId: { in: ids },
-          status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] },
-          // A purchase plan marks a purchase the customer made; renewals have none. Gifts bought count too.
-          AND: [
-            { OR: [{ bookingSettlementPlan: { not: Prisma.DbNull } }, { origin: "GIFT" }] },
-            {
-              OR: [
-                { settledAt: { gte: purchaseStart, lt: purchaseEnd } },
-                { settledAt: null, createdAt: { gte: purchaseStart, lt: purchaseEnd } },
-              ],
-            },
-          ],
+  const seen = new Set<string>()
+  for (const payment of purchaseRows) {
+    if (seen.has(payment.id)) continue
+    seen.add(payment.id)
+    const plan =
+      payment.bookingSettlementPlan && typeof payment.bookingSettlementPlan === "object" && !Array.isArray(payment.bookingSettlementPlan)
+        ? (payment.bookingSettlementPlan as EmailSalePlan)
+        : null
+    const kind = classifyCustomerPurchase({
+      status: payment.status,
+      origin: payment.origin,
+      bookingType: text(plan?.bookingType),
+      kind: text(plan?.kind),
+      purchaseKind: text(plan?.purchaseKind),
+      action: text(plan?.action),
+    })
+    if (!kind) continue
+    purchases.push({
+      id: payment.id,
+      clientId: payment.clientId,
+      at: payment.settledAt || payment.createdAt,
+      label: describeEmailSalePurchase({ description: payment.description, kind, plan }),
+      currency: payment.currency,
+      value: emailSaleValue(standalonePaymentRevenue(
+        {
+          id: payment.id,
+          amount: payment.amount,
+          currency: payment.currency,
+          status: payment.status,
+          refundedAmount: payment.refundedAmount,
+          refunds: payment.refunds,
+          description: payment.description,
+          createdAt: payment.createdAt,
+          settledAt: payment.settledAt,
         },
-        select: {
-          id: true,
-          clientId: true,
-          amount: true,
-          currency: true,
-          status: true,
-          refundedAmount: true,
-          description: true,
-          origin: true,
-          createdAt: true,
-          settledAt: true,
-          bookingSettlementPlan: true,
-          refunds: { select: { amountMinor: true, status: true } },
-        },
-      }),
-      db.campaignDelivery.findMany({
-        where: { studioId: input.studioId, clientId: { in: ids }, ...engagedBetween(rivalStart, purchaseEnd) },
-        select: { campaignId: true, clientId: true, openedAt: true, clickedAt: true },
-      }),
-      db.message.findMany({
-        where: {
-          studioId: input.studioId,
-          clientId: { in: ids },
-          automationId: { not: null },
-          channel: "EMAIL",
-          direction: "OUTBOUND",
-          ...engagedBetween(rivalStart, purchaseEnd),
-        },
-        select: { automationId: true, clientId: true, openedAt: true, clickedAt: true },
-      }),
-    ])
-
-    for (const payment of payments) {
-      const plan =
-        payment.bookingSettlementPlan && typeof payment.bookingSettlementPlan === "object" && !Array.isArray(payment.bookingSettlementPlan)
-          ? (payment.bookingSettlementPlan as EmailSalePlan)
-          : null
-      const kind = classifyCustomerPurchase({
-        status: payment.status,
-        origin: payment.origin,
-        bookingType: text(plan?.bookingType),
-        kind: text(plan?.kind),
-        purchaseKind: text(plan?.purchaseKind),
-        action: text(plan?.action),
-      })
-      if (!kind) continue
-      purchases.push({
-        id: payment.id,
-        clientId: payment.clientId,
-        at: payment.settledAt || payment.createdAt,
-        label: describeEmailSalePurchase({ description: payment.description, kind, plan }),
-        currency: payment.currency,
-        value: emailSaleValue(standalonePaymentRevenue(
-          {
-            id: payment.id,
-            amount: payment.amount,
-            currency: payment.currency,
-            status: payment.status,
-            refundedAmount: payment.refundedAmount,
-            refunds: payment.refunds,
-            description: payment.description,
-            createdAt: payment.createdAt,
-            settledAt: payment.settledAt,
-          },
-          "net"
-        ), plan),
-      })
-    }
-    for (const delivery of deliveries) {
-      const engagedAt = firstEngagement(delivery.openedAt, delivery.clickedAt)
-      if (!engagedAt) continue
-      const key = emailSalesKey("campaign", delivery.campaignId)
-      if (key === emailKey) continue
-      rivals.push({ emailKey: key, clientId: delivery.clientId, engagedAt, clickedAt: delivery.clickedAt })
-    }
-    for (const message of messages) {
-      const engagedAt = firstEngagement(message.openedAt, message.clickedAt)
-      if (!engagedAt || !message.clientId || !message.automationId) continue
-      const key = emailSalesKey("automation", message.automationId)
-      if (key === emailKey) continue
-      rivals.push({ emailKey: key, clientId: message.clientId, engagedAt, clickedAt: message.clickedAt })
-    }
+        "net"
+      ), plan),
+    })
   }
+
+  const rivalClicks = clickerIds.length
+    ? (await loadRealEmailClicks({ studioId: input.studioId, clientIds: clickerIds, from: rivalStart, until: purchaseEnd })).filter(
+        (click) => click.emailKey !== emailKey
+      )
+    : []
+  // A purchase made with another email's offer or code belongs to that email.
+  const otherOfferUses = rivalClicks.length
+    ? await loadEmailOfferUses({
+        studioId: input.studioId,
+        copies: rivalClicks.map((click) => ({ emailKey: click.emailKey, clientId: click.clientId, sentAt: new Date(0) })),
+        until: now,
+      })
+    : []
+  const otherOfferPaymentIds = new Set(
+    otherOfferUses.map((use) => use.paymentId).filter((id): id is string => Boolean(id) && !offerPaymentIds.includes(id as string))
+  )
+  const rivals: EmailEngagement[] = rivalClicks.map((click) => ({
+    emailKey: click.emailKey,
+    clientId: click.clientId,
+    engagedAt: click.clickedAt,
+    clickedAt: click.clickedAt,
+  }))
 
   const buyerIds = [...new Set(purchases.map((purchase) => purchase.clientId))]
   const clients = buyerIds.length
@@ -383,5 +399,13 @@ export async function loadEmailSales(input: {
     : []
   const clientNames = new Map(clients.map((client) => [client.id, `${client.firstName} ${client.lastName}`.trim()]))
 
-  return summarizeEmailSales({ emailKey, engagements: [...target, ...rivals], purchases, windowDays, clientNames })
+  return summarizeEmailSales({
+    emailKey,
+    engagements: [...target, ...rivals],
+    purchases,
+    windowDays,
+    clientNames,
+    offerPurchaseIds: new Set(offerPaymentIds),
+    otherOfferPurchaseIds: otherOfferPaymentIds,
+  })
 }

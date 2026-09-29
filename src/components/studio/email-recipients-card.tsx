@@ -61,7 +61,7 @@ function VariantResults({ variants, bookedDays }: { variants: EmailVariantResult
   const metrics: Array<{ label: string; value: (result: EmailVariantResult) => number }> = [
     { label: "Opened", value: (result) => result.opened },
     { label: "Clicked", value: (result) => result.clicked },
-    { label: `Booked within ${bookedDays} days`, value: (result) => result.booked },
+    { label: "Booked from this email", value: (result) => result.booked },
   ]
   return (
     <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4" data-testid="ab-test-results">
@@ -324,8 +324,9 @@ export function EmailRecipientsCard({ kind, id, name }: { kind: "campaign" | "au
         )}
 
         <p className="text-xs leading-5 text-gray-500">
-          Booked means a class booked within {data?.bookedDays ?? 7} days of their email. Opens are counted when the email&apos;s
-          images load, so some email apps (and security scanners) can make an open or click look higher or lower than it
+          Booked means they used the email&apos;s offer or discount code, or clicked a link in it and booked within{" "}
+          {data?.bookedDays ?? 7} days, the same rule as the rest of your email results. Opens are counted when the
+          email&apos;s images load, so some email apps (and security scanners) can make an open look higher or lower than it
           really is. Opens and clicks are tracked from 21 September 2026.
         </p>
       </CardContent>

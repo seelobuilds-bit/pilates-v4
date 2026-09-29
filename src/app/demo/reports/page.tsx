@@ -164,7 +164,7 @@ const defaultData = {
     noShowRate: 0,
     previousNoShowRate: 0,
     winbackSuccess: 0,
-    campaigns: [] as { id: string; name: string; sent: number; opened: number; clicked: number; bookings: number | null }[],
+    campaigns: [] as { id: string; name: string; sent: number; opened: number; clicked: number; bookings: number }[],
     insights: [] as { type: string; message: string }[]
   },
 
@@ -2322,7 +2322,7 @@ export default function ReportsPage() {
               <CardContent className="p-4">
                 <p className="text-sm text-gray-500 mb-1">Booked Email Recipients</p>
                 <p className="text-2xl font-bold text-emerald-600">{reportData.marketing.bookingsFromEmail}</p>
-                <p className="text-sm text-gray-500 mt-2">Unique booked recipients</p>
+                <p className="text-sm text-gray-500 mt-2">Booked from an email</p>
               </CardContent>
             </Card>
 
@@ -2340,7 +2340,7 @@ export default function ReportsPage() {
               <CardContent className="p-4">
                 <p className="text-sm text-gray-500 mb-1">Win-backs Recovered</p>
                 <p className="text-2xl font-bold text-violet-600">{reportData.marketing.winbackSuccess}</p>
-                <p className="text-sm text-gray-500 mt-2">Inactive clients returned</p>
+                <p className="text-sm text-gray-500 mt-2">Booked from the win-back email</p>
               </CardContent>
             </Card>
           </div>
@@ -2394,9 +2394,7 @@ export default function ReportsPage() {
                               }`}>{openRate}%</Badge>
                             </td>
                             <td className="py-3 text-right">
-                              {campaign.bookings === null ? (
-                                <span className="text-gray-400" title="No offer or discount code in this email">—</span>
-                              ) : campaign.bookings > 0 ? (
+                              {campaign.bookings > 0 ? (
                                 <span className="font-bold text-emerald-600">{campaign.bookings}</span>
                               ) : (
                                 <span className="text-gray-400">0</span>
@@ -2415,8 +2413,8 @@ export default function ReportsPage() {
                     </tbody>
                   </table>
                   <p className="mt-3 text-xs text-gray-500">
-                    Bookings are classes booked with the email&apos;s offer or discount code by people who got it.
-                    Emails without an offer or code show —.
+                    Bookings are classes booked from the email: with its offer or discount code, or within 7 days
+                    of clicking a link in it. Opening an email is not enough.
                   </p>
                 </div>
               )}
