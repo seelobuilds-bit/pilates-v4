@@ -3,6 +3,13 @@ import { MessageChannel } from "@prisma/client"
 export const AUTOMATION_STEP_WINDOW_MINUTES = 30
 export const MAX_AUTOMATION_STEPS = 8
 
+/** A/B test: the second version of an email step, sent to half the people instead. */
+export type AutomationStepVariant = {
+  subject: string | null
+  body: string
+  htmlBody: string | null
+}
+
 export type AutomationChainStep = {
   id: string
   order: number
@@ -11,6 +18,7 @@ export type AutomationChainStep = {
   body: string
   htmlBody: string | null
   delayMinutes: number
+  variantB?: AutomationStepVariant | null
 }
 
 type RawStep = Partial<{
@@ -21,7 +29,19 @@ type RawStep = Partial<{
   body: string
   htmlBody: string | null
   delayMinutes: number
+  variantB: unknown
 }>
+
+/** Version B of an email step, or null. Texts have no A/B test. Blank versions are dropped. */
+export function normalizeAutomationStepVariant(raw: unknown, channel: MessageChannel | null): AutomationStepVariant | null {
+  if (channel !== "EMAIL" || !raw || typeof raw !== "object") return null
+  const value = raw as { subject?: unknown; body?: unknown; htmlBody?: unknown }
+  const subject = typeof value.subject === "string" ? value.subject.trim() : ""
+  const body = typeof value.body === "string" ? value.body.trim() : ""
+  const htmlBody = typeof value.htmlBody === "string" ? value.htmlBody.trim() : ""
+  if (!subject && !body && !htmlBody) return null
+  return { subject: subject || null, body, htmlBody: htmlBody || null }
+}
 
 function toStepId(rawId: string | undefined, index: number) {
   const fallback = `step-${index + 1}`
@@ -73,6 +93,7 @@ export function normalizeAutomationSteps(raw: unknown): AutomationChainStep[] {
       body,
       htmlBody: step.htmlBody?.trim() || null,
       delayMinutes: toDelayMinutes(step.delayMinutes),
+      variantB: normalizeAutomationStepVariant(step.variantB, channel),
     })
   }
 
@@ -95,6 +116,9 @@ export function getStepValidationError(steps: AutomationChainStep[]): string | n
     }
     if (step.channel === "EMAIL" && !step.subject?.trim()) {
       return "Email steps require a subject"
+    }
+    if (step.variantB && (!step.variantB.subject?.trim() || !step.variantB.body.trim())) {
+      return `Version B of step ${step.order + 1} needs a subject and a message`
     }
     if (step.delayMinutes < 0) {
       return "Step delay cannot be negative"
@@ -131,5 +155,25 @@ export function toPersistedStepPayload(steps: AutomationChainStep[]) {
     body: step.body,
     htmlBody: step.htmlBody,
     delayMinutes: step.delayMinutes,
+    variantB: step.variantB || null,
   }))
+}
+
+/** A stored step's version B (JSON column), read back safely. */
+export function readStoredStepVariant(value: unknown, channel: MessageChannel): AutomationStepVariant | null {
+  return normalizeAutomationStepVariant(value, channel)
+}
+
+/**
+ * Which version a person gets in an automation's A/B test. Fixed per person and automation, so
+ * every step of a sequence (and any later re-send) uses the same version, and about half get each.
+ */
+export function pickAutomationVariant(automationId: string, clientId: string): "A" | "B" {
+  let hash = 2166136261
+  const key = `${automationId}:${clientId}`
+  for (let index = 0; index < key.length; index += 1) {
+    hash ^= key.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0) % 2 === 0 ? "A" : "B"
 }

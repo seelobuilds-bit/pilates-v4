@@ -23,6 +23,7 @@ export function describeSwitchOnAudience(input: {
   trigger: string
   triggerDays?: number | null
   reminderHours?: number | null
+  creditsThreshold?: number | null
   hasSegments?: boolean
 }) {
   const days = (fallback: number) => (input.triggerDays && input.triggerDays > 0 ? input.triggerDays : fallback)
@@ -55,7 +56,10 @@ export function describeSwitchOnAudience(input: {
       who = "Everyone booked into a class that has not finished yet gets it after their class, and so does everyone who books later."
       break
     case "REVIEW_REQUEST":
-      who = "Customers get it after reaching the chosen number of completed classes."
+      who = "Nobody is emailed about past classes. From now on, customers get it after every chosen number of classes marked as attended."
+      break
+    case "CREDITS_LOW":
+      who = `Nobody is emailed straight away. From now on, customers get it when a booking with a class pack leaves them with ${plural(input.creditsThreshold ?? 1, "credit")} or fewer. Once per pack.`
       break
     case "BIRTHDAY":
       who = "Customers with a birthday saved get it on their birthday."

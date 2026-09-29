@@ -200,7 +200,7 @@ const defaultAutomationTemplates = [
     iconBg: "bg-amber-50",
     title: "Review Request",
     trigger: "REVIEW_REQUEST",
-    description: "Collect teacher reviews after every X completed classes",
+    description: "Collect teacher reviews after every X attended classes",
     emailEnabled: true,
     smsEnabled: true
   },
@@ -228,6 +228,15 @@ const defaultAutomationTemplates = [
     title: "Post-Class Follow-up",
     trigger: "CLASS_FOLLOWUP",
     description: "Thank clients after their class",
+    emailEnabled: true,
+    smsEnabled: false
+  },
+  {
+    icon: Clock,
+    iconBg: "bg-emerald-50",
+    title: "Class Pack Running Low",
+    trigger: "CREDITS_LOW",
+    description: "Nudge clients to top up when their class pack is nearly used",
     emailEnabled: true,
     smsEnabled: false
   }
@@ -477,6 +486,7 @@ export default function MarketingPage() {
       case "BOOKING_CONFIRMED": return "Booking Confirmed"
       case "BOOKING_CANCELLED": return "Booking Cancelled"
       case "MEMBERSHIP_EXPIRING": return "Membership Expiring"
+      case "CREDITS_LOW": return "Class Pack Running Low"
       default: return trigger
     }
   }

@@ -208,6 +208,8 @@ export async function buildMarketingSummary({
             name: true,
             body: true,
             htmlBody: true,
+            variantBBody: true,
+            variantBHtmlBody: true,
             promotionId: true,
           },
         })
@@ -266,7 +268,11 @@ export async function buildMarketingSummary({
   const offerBookingsByCampaignId = await loadCampaignOfferBookings({
     studioId,
     reportEndDate,
-    campaigns: campaignDefinitions,
+    // An A/B test's version B can carry a different offer link: both versions' links count.
+    campaigns: campaignDefinitions.map((campaign) => ({
+      ...campaign,
+      htmlBody: [campaign.htmlBody, campaign.variantBBody, campaign.variantBHtmlBody].filter(Boolean).join("\n") || null,
+    })),
     firstSentAtByCampaignId: new Map(
       Array.from(campaignBuckets.entries()).map(([campaignId, bucket]) => [campaignId, bucket.firstSentAtByClientId])
     ),

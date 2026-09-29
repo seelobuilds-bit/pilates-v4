@@ -4,6 +4,12 @@ import { db } from "@/lib/db"
 import { recordSpecialOfferRecipientsForCampaign } from "@/lib/special-offers"
 import { generateMessageReplyAddress, getStudioFromAddress } from "@/lib/email"
 import { extractCampaignTemplateVariableKeys } from "@/lib/marketing/campaign-template"
+import {
+  assignCampaignVersions,
+  campaignRunsAbTest,
+  campaignVersionContent,
+  type CampaignVersion,
+} from "@/lib/marketing/campaign-ab-test"
 import { buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
 import {
   canReachMarketingClient,
@@ -372,8 +378,14 @@ export async function queueCampaignDeliveries({
 
   // Catch variables that can never fill in BEFORE anything is queued. Otherwise
   // every single delivery fails later with "Unresolved campaign variable".
+  const abTest = campaignRunsAbTest(campaign)
   const usedVariables = new Set(
-    extractCampaignTemplateVariableKeys(campaign.subject, campaign.body, campaign.htmlBody)
+    extractCampaignTemplateVariableKeys(
+      campaign.subject,
+      campaign.body,
+      campaign.htmlBody,
+      ...(abTest ? [campaign.variantBSubject, campaign.variantBBody, campaign.variantBHtmlBody] : [])
+    )
   )
   if (!campaign.promotion?.active && (usedVariables.has("promoCode") || usedVariables.has("promoBookingLink"))) {
     throw new CampaignDeliveryError(
@@ -423,7 +435,11 @@ export async function queueCampaignDeliveries({
 
   const deliveryRows: Prisma.CampaignDeliveryCreateManyInput[] = []
   const messageRows: Prisma.MessageCreateManyInput[] = []
-  for (const { client, address } of recipients) {
+  // A/B test: half get version B, picked at random. Otherwise everyone gets the one version.
+  const assigned = abTest
+    ? assignCampaignVersions(recipients)
+    : recipients.map((item) => ({ item, version: null as CampaignVersion | null }))
+  for (const { item: { client, address }, version } of assigned) {
     const deliveryId = `campaign_delivery_${randomUUID()}`
     const messageId = `campaign_message_${randomUUID()}`
     const unsubscribeUrl = buildMarketingOptOutUrl({
@@ -433,7 +449,7 @@ export async function queueCampaignDeliveries({
       email: campaign.channel === "EMAIL" ? client.email : undefined,
     })
     const rendered = await renderCampaignDelivery({
-      campaign: { ...campaign, channel: campaign.channel as "EMAIL" | "SMS" },
+      campaign: { ...campaignVersionContent(campaign, version), channel: campaign.channel as "EMAIL" | "SMS" },
       studio: campaign.studio,
       client,
       unsubscribeUrl,
@@ -460,6 +476,7 @@ export async function queueCampaignDeliveries({
       subject: rendered.subject,
       body: rendered.body,
       htmlBody: rendered.htmlBody,
+      variant: version,
     })
     messageRows.push({
       id: messageId,
@@ -524,12 +541,17 @@ export async function queueCampaignDeliveries({
       })
       // Everyone this campaign goes to may use the "sent to" special offers linked in it. Recorded
       // in the same transaction, so no email is queued without its recipient being recorded.
-      await recordSpecialOfferRecipientsForCampaign({
-        studioId: campaign.studioId,
-        campaignId: campaign.id,
-        contents: [campaign.body, campaign.htmlBody],
-        clientIds: recipients.map(({ client }) => client.id),
-      }, tx)
+      // With an A/B test each version's offer links go to the people who get that version.
+      const versions: Array<CampaignVersion | null> = abTest ? ["A", "B"] : [null]
+      for (const version of versions) {
+        const content = campaignVersionContent(campaign, version)
+        await recordSpecialOfferRecipientsForCampaign({
+          studioId: campaign.studioId,
+          campaignId: campaign.id,
+          contents: [content.body, content.htmlBody],
+          clientIds: assigned.filter((entry) => entry.version === version).map(({ item }) => item.client.id),
+        }, tx)
+      }
 
       return tx.campaignDelivery.count({ where: { campaignId: campaign.id } })
     })
