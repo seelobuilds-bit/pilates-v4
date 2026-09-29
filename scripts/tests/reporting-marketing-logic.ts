@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { countCampaignOfferBookings } from "../../src/lib/reporting/campaign-offer-bookings"
-import { buildCampaignRows, buildMarketingInsights } from "../../src/lib/reporting/marketing"
+import {
+  buildCampaignRows,
+  buildMarketingInsights,
+  countClientsBookedAfterEmail,
+  firstSentAtByClient,
+} from "../../src/lib/reporting/marketing"
 
 const positiveInsights = buildMarketingInsights({
   emailsSent: 10,
@@ -87,5 +92,29 @@ const offerBookings = countCampaignOfferBookings({
 assert.equal(offerBookings.get("offer-email"), 2)
 assert.equal(offerBookings.get("code-email"), 1)
 assert.equal(offerBookings.has("plain-email"), false)
+
+// "Booked after getting an email" and "Win-backs recovered": only bookings made after the first email count.
+const firstEmailAt = firstSentAtByClient([
+  { clientId: "a", createdAt: after },
+  { clientId: "a", createdAt: sentAt },
+  { clientId: "b", createdAt: sentAt },
+  { clientId: "c", createdAt: sentAt },
+  { clientId: null, createdAt: sentAt },
+])
+assert.equal(firstEmailAt.get("a")?.getTime(), sentAt.getTime())
+assert.equal(firstEmailAt.size, 3)
+assert.equal(
+  countClientsBookedAfterEmail(firstEmailAt, [
+    // Booked before the email and again after it: counts once.
+    { clientId: "a", createdAt: before },
+    { clientId: "a", createdAt: after },
+    { clientId: "a", createdAt: new Date(after.getTime() + 1000) },
+    // Only booked before the email: the old count included this person.
+    { clientId: "b", createdAt: before },
+    // Booked after the email but was never sent one.
+    { clientId: "outsider", createdAt: after },
+  ]),
+  1
+)
 
 console.log("Reporting marketing logic passed")

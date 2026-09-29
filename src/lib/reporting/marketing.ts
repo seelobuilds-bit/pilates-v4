@@ -64,8 +64,8 @@ export function buildMarketingInsights({
       type: (bookingsFromEmail > 0 ? "positive" : "info") as MarketingInsightType,
       message:
         bookingsFromEmail > 0
-          ? `${bookingsFromEmail} email recipients booked at least once in this period.`
-          : "No email recipients have booked in this period yet.",
+          ? `${bookingsFromEmail} people booked after getting an email in this period.`
+          : "Nobody has booked after getting an email in this period yet.",
     },
     {
       type: (noShowRate <= previousNoShowRate ? "positive" : "warning") as MarketingInsightType,
@@ -95,6 +95,30 @@ export function buildCampaignRows({
     }))
     .sort((a, b) => b.sent - a.sent || a.name.localeCompare(b.name))
     .slice(0, 10)
+}
+
+/** Earliest message per client, so "booked after the email" is judged from the first one they got. */
+export function firstSentAtByClient(messages: Array<Pick<MessageLike, "clientId" | "createdAt">>) {
+  const firstSentAt = new Map<string, Date>()
+  for (const message of messages) {
+    if (!message.clientId) continue
+    const current = firstSentAt.get(message.clientId)
+    if (!current || message.createdAt.getTime() < current.getTime()) firstSentAt.set(message.clientId, message.createdAt)
+  }
+  return firstSentAt
+}
+
+/** People who made a booking after the first email they got; a booking made before it is not the email's doing. */
+export function countClientsBookedAfterEmail(
+  firstSentAtByClientId: Map<string, Date>,
+  bookings: Array<{ clientId: string; createdAt: Date }>
+) {
+  const booked = new Set<string>()
+  for (const booking of bookings) {
+    const sentAt = firstSentAtByClientId.get(booking.clientId)
+    if (sentAt && booking.createdAt.getTime() > sentAt.getTime()) booked.add(booking.clientId)
+  }
+  return booked.size
 }
 
 export async function buildMarketingSummary({
@@ -140,13 +164,7 @@ export async function buildMarketingSummary({
   const previousEmailOpenRate = ratioPercentage(previousOpenedEmails, previousEmailsSent, 1)
   const previousEmailClickRate = ratioPercentage(previousClickedEmails, previousEmailsSent, 1)
 
-  const emailRecipientClientIds = Array.from(
-    new Set(
-      periodEmailMessages
-        .map((message) => message.clientId)
-        .filter((clientId): clientId is string => Boolean(clientId))
-    )
-  )
+  const firstEmailAtByClientId = firstSentAtByClient(periodEmailMessages)
 
   const campaignIds = Array.from(
     new Set(
@@ -162,36 +180,32 @@ export async function buildMarketingSummary({
   ).length
 
   const winbackAutomationIds = new Set(winbackAutomations.map((automation) => automation.id))
-  const winbackClientIds = Array.from(
-    new Set(
-      periodMessages
-        .filter((message) => message.automationId && winbackAutomationIds.has(message.automationId))
-        .map((message) => message.clientId)
-        .filter((clientId): clientId is string => Boolean(clientId))
-    )
+  const firstWinbackAtByClientId = firstSentAtByClient(
+    periodMessages.filter((message) => message.automationId && winbackAutomationIds.has(message.automationId))
   )
 
-  const [bookingsByEmailRecipient, campaignDefinitions, winbackRecoveredClients] = await Promise.all([
-    emailRecipientClientIds.length
-      ? db.booking.groupBy({
-          by: ["clientId"],
+  // Bookings made (whatever the class date) from the start of the period, by anyone emailed in it.
+  const emailedClientIds = Array.from(new Set([...firstEmailAtByClientId.keys(), ...firstWinbackAtByClientId.keys()]))
+
+  const [bookingsAfterEmails, campaignDefinitions] = await Promise.all([
+    emailedClientIds.length
+      ? db.booking.findMany({
           where: {
             studioId,
             clientId: {
-              in: emailRecipientClientIds,
+              in: emailedClientIds,
             },
             status: {
               in: ["CONFIRMED", "COMPLETED", "NO_SHOW"],
             },
-            classSession: {
-              startTime: {
-                gte: startDate,
-                lt: reportEndDate,
-              },
+            createdAt: {
+              gte: startDate,
+              lt: reportEndDate,
             },
           },
-          _count: {
+          select: {
             clientId: true,
+            createdAt: true,
           },
         })
       : Promise.resolve([]),
@@ -210,29 +224,6 @@ export async function buildMarketingSummary({
             htmlBody: true,
             promotionId: true,
           },
-        })
-      : Promise.resolve([]),
-    winbackClientIds.length
-      ? db.booking.findMany({
-          where: {
-            studioId,
-            clientId: {
-              in: winbackClientIds,
-            },
-            status: {
-              in: ["CONFIRMED", "COMPLETED", "NO_SHOW"],
-            },
-            classSession: {
-              startTime: {
-                gte: startDate,
-                lt: reportEndDate,
-              },
-            },
-          },
-          select: {
-            clientId: true,
-          },
-          distinct: ["clientId"],
         })
       : Promise.resolve([]),
   ])
@@ -277,8 +268,8 @@ export async function buildMarketingSummary({
     offerBookingsByCampaignId,
   })
 
-  const bookingsFromEmail = bookingsByEmailRecipient.length
-  const winbackSuccess = winbackRecoveredClients.length
+  const bookingsFromEmail = countClientsBookedAfterEmail(firstEmailAtByClientId, bookingsAfterEmails)
+  const winbackSuccess = countClientsBookedAfterEmail(firstWinbackAtByClientId, bookingsAfterEmails)
 
   const attendedBookingsThisPeriod = bookings.filter((booking) => isAttendedBookingStatus(booking.status))
   const attendedBookingsPreviousPeriod = previousBookings.filter((booking) => isAttendedBookingStatus(booking.status))

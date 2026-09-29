@@ -68,6 +68,7 @@ export async function GET(request: NextRequest) {
       select: {
         clientId: true,
         automationId: true,
+        createdAt: true,
       },
     }),
     db.socialMediaFlowEvent.count({
@@ -151,34 +152,35 @@ export async function GET(request: NextRequest) {
   const remindersSent = periodMessages.filter(
     (message) => message.automationId && reminderIds.has(message.automationId)
   ).length
-  const winbackClientIds = Array.from(
-    new Set(
-      periodMessages
-        .filter((message) => message.automationId && winbackIds.has(message.automationId))
-        .map((message) => message.clientId)
-        .filter((clientId): clientId is string => Boolean(clientId))
-    )
-  )
-  const winbackRecovered = winbackClientIds.length
+  // A win-back counts when the client made a booking after their first win-back email in the range.
+  const firstWinbackAtByClientId = new Map<string, number>()
+  for (const message of periodMessages) {
+    if (!message.clientId || !message.automationId || !winbackIds.has(message.automationId)) continue
+    const sentAt = message.createdAt.getTime()
+    const current = firstWinbackAtByClientId.get(message.clientId)
+    if (current === undefined || sentAt < current) firstWinbackAtByClientId.set(message.clientId, sentAt)
+  }
+  const winbackBookings = firstWinbackAtByClientId.size
     ? await db.booking.findMany({
         where: {
           studioId,
-          clientId: { in: winbackClientIds },
+          clientId: { in: Array.from(firstWinbackAtByClientId.keys()) },
           status: {
             in: ["CONFIRMED", "COMPLETED", "NO_SHOW"],
           },
-          classSession: {
-            startTime: {
-              gte: startDate,
-              lt: endDate,
-            },
+          createdAt: {
+            gte: startDate,
+            lt: endDate,
           },
         },
-        select: { clientId: true },
-        distinct: ["clientId"],
+        select: { clientId: true, createdAt: true },
       })
     : []
-  const winbackSuccess = winbackRecovered.length
+  const winbackSuccess = new Set(
+    winbackBookings
+      .filter((booking) => booking.createdAt.getTime() > (firstWinbackAtByClientId.get(booking.clientId) ?? Infinity))
+      .map((booking) => booking.clientId)
+  ).size
 
   const automationIds = automations.map((automation) => automation.id)
   const automationSentCounts = automationIds.length

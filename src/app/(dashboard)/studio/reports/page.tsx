@@ -2320,7 +2320,7 @@ export default function ReportsPage() {
               <CardContent className="p-4">
                 <p className="text-sm text-gray-500 mb-1">Booked Email Recipients</p>
                 <p className="text-2xl font-bold text-emerald-600">{reportData.marketing.bookingsFromEmail}</p>
-                <p className="text-sm text-gray-500 mt-2">Unique booked recipients</p>
+                <p className="text-sm text-gray-500 mt-2">Booked after getting an email</p>
               </CardContent>
             </Card>
 
@@ -2338,7 +2338,7 @@ export default function ReportsPage() {
               <CardContent className="p-4">
                 <p className="text-sm text-gray-500 mb-1">Win-backs Recovered</p>
                 <p className="text-2xl font-bold text-violet-600">{reportData.marketing.winbackSuccess}</p>
-                <p className="text-sm text-gray-500 mt-2">Inactive clients returned</p>
+                <p className="text-sm text-gray-500 mt-2">Booked again after the win-back email</p>
               </CardContent>
             </Card>
           </div>
