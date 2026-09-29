@@ -1,6 +1,7 @@
 import { SocialPlatform } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendLiveSocialMessage } from "@/lib/social/live-messaging"
+import { cleanAppBaseUrl } from "@/lib/studio-links"
 
 type ParsedFollowUpMessage = {
   message: string
@@ -69,7 +70,7 @@ function resolveSocialFollowUpBaseUrl() {
     previewBase ||
     process.env.AUTOMATION_BASE_URL?.trim() ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
-    process.env.NEXTAUTH_URL?.trim() ||
+    cleanAppBaseUrl(process.env.NEXTAUTH_URL) ||
     ""
 
   return configuredBase.replace(/\/+$/, "")

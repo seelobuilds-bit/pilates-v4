@@ -1,11 +1,20 @@
 const DEFAULT_APP_BASE_URL = "https://www.thecurrent.app"
 
-function normalizeBaseUrl(value: string | null | undefined) {
-  const trimmed = value?.trim()
+/**
+ * Clean a configured web address: trims spaces and line breaks (including a
+ * typed "\n"), adds https:// when the scheme is missing, drops trailing
+ * slashes, query and hash. Returns null for anything that isn't http(s).
+ */
+export function cleanAppBaseUrl(value: string | null | undefined) {
+  const trimmed = value
+    ?.trim()
+    .replace(/(?:\\[nr])+$/, "")
+    .trim()
   if (!trimmed) return null
 
   try {
-    const url = new URL(trimmed)
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`)
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null
     url.pathname = url.pathname.replace(/\/+$/, "")
     url.search = ""
     url.hash = ""
@@ -15,12 +24,13 @@ function normalizeBaseUrl(value: string | null | undefined) {
   }
 }
 
+/** The app's own web address for links, callbacks and emails. Always build app links from this. */
 export function getAppBaseUrl(requestOrigin?: string | null) {
   return (
-    normalizeBaseUrl(process.env.NEXTAUTH_URL) ||
-    normalizeBaseUrl(process.env.NEXT_PUBLIC_APP_URL) ||
-    normalizeBaseUrl(process.env.APP_BASE_URL) ||
-    normalizeBaseUrl(requestOrigin) ||
+    cleanAppBaseUrl(process.env.NEXTAUTH_URL) ||
+    cleanAppBaseUrl(process.env.NEXT_PUBLIC_APP_URL) ||
+    cleanAppBaseUrl(process.env.APP_BASE_URL) ||
+    cleanAppBaseUrl(requestOrigin) ||
     DEFAULT_APP_BASE_URL
   )
 }

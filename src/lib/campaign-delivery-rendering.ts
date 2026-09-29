@@ -14,6 +14,7 @@ import {
   renderCampaignTextTemplate,
 } from "@/lib/marketing/campaign-template"
 import { appendMarketingOptOut } from "@/lib/marketing/opt-out"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 type CampaignDeliveryChannel = "EMAIL" | "SMS"
 
@@ -63,11 +64,7 @@ type CampaignDeliveryClient = {
 }
 
 export function campaignBaseUrl() {
-  const configured =
-    process.env.NEXTAUTH_URL?.trim() ||
-    process.env.AUTOMATION_BASE_URL?.trim() ||
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
-    "https://www.thecurrent.app"
+  const configured = getAppBaseUrl()
 
   try {
     const parsed = new URL(configured)

@@ -6,6 +6,7 @@ import {
   legacyStudioStripeInfrastructureEnabled,
   legacyStudioStripeInfrastructureRetiredResponse,
 } from "@/lib/payments/legacy-studio-stripe-infrastructure"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 // POST - Create Stripe Connect account and get onboarding link
 export async function POST() {
@@ -90,16 +91,7 @@ export async function POST() {
     }
 
     // Create account link for onboarding
-    // Use NEXTAUTH_URL or fallback to production URL
-    let baseUrl = process.env.NEXTAUTH_URL || "https://thecurrent.app"
-    
-    // Clean up any newlines or whitespace that might have gotten into the env var
-    baseUrl = baseUrl.trim().replace(/\\n/g, '').replace(/\n/g, '')
-    
-    // Ensure it's a valid URL
-    if (!baseUrl.startsWith('http')) {
-      baseUrl = `https://${baseUrl}`
-    }
+    const baseUrl = getAppBaseUrl()
     
     console.log("Creating account link with baseUrl:", baseUrl)
     

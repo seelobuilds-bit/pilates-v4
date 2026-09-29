@@ -7,6 +7,7 @@ import {
   legacyStudioStripeInfrastructureEnabled,
   legacyStudioStripeInfrastructureRetiredResponse,
 } from "@/lib/payments/legacy-studio-stripe-infrastructure"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 type RouteContext = { params: Promise<{ accountRecordId: string }> }
 
@@ -208,8 +209,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ clientSecret: session.client_secret, accountId: stripeAccountId })
     }
 
-    let baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").trim().replace(/\\n/g, "").replace(/\n/g, "")
-    if (!baseUrl.startsWith("http")) baseUrl = `https://${baseUrl}`
+    const baseUrl = getAppBaseUrl()
 
     const link = await stripe.accountLinks.create({
       account: stripeAccountId,
