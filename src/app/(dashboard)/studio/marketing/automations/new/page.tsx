@@ -57,6 +57,16 @@ import {
 } from "@/lib/marketing/automation-variables"
 import { describeSwitchOnAudience } from "@/lib/marketing/automation-status"
 
+// Triggers whose emails stop when the customer books (the same list the automation worker uses).
+const STOP_ON_BOOKING_TRIGGER_VALUES: readonly string[] = [
+  "WELCOME",
+  "CLIENT_INACTIVE",
+  "BIRTHDAY",
+  "MEMBERSHIP_EXPIRING",
+  "BOOKING_CANCELLED",
+  "SEGMENT_JOINED",
+]
+
 const TRIGGERS = [
   {
     value: "REVIEW_REQUEST",
@@ -388,7 +398,7 @@ export default function NewAutomationPage() {
   })
 
   const stopRules: string[] = []
-  if (stopOnBooking) stopRules.push("books")
+  if (stopOnBooking && STOP_ON_BOOKING_TRIGGER_VALUES.includes(trigger)) stopRules.push("books")
   if (stopOnReply) stopRules.push("replies")
   const stopRuleSummary = stopRules.length > 0 ? `Stops when client ${stopRules.join(" or ")}` : "No stop rules"
 
@@ -678,11 +688,11 @@ export default function NewAutomationPage() {
                 <div>
                   <p className="text-sm font-semibold text-amber-900">Trigger setting</p>
                   <p className="text-xs text-amber-700">
-                    Choose the completed-class milestone that should request a teacher review.
+                    Asks for a review of the teacher after a class marked as attended. Only classes from the last few days count, so switching this on never emails anyone about old classes.
                   </p>
                 </div>
                 <div className="space-y-2">
-                  <Label>Send after every X completed classes</Label>
+                  <Label>Send after every X attended classes</Label>
                   <Input
                     type="number"
                     value={reviewRequestFrequency}
@@ -692,7 +702,7 @@ export default function NewAutomationPage() {
                     className="w-full max-w-[220px] bg-white"
                   />
                   <p className="text-xs text-amber-700">
-                    Example: setting this to 5 sends after a client&apos;s 5th, 10th, 15th class and so on.
+                    Example: 5 sends after a client&apos;s 5th, 10th, 15th class and so on, about that class&apos;s teacher. Set 1 to ask after every class. The review link is added to the email automatically if you don&apos;t place {"{reviewLink}"} yourself.
                   </p>
                 </div>
               </div>
@@ -758,6 +768,8 @@ export default function NewAutomationPage() {
                 <Badge className="border-0 bg-white/80 text-emerald-800">{stopRuleSummary}</Badge>
               </div>
 
+              {/* Emails about a booking (reminders, follow-ups, review requests, running low) never stop on a booking. */}
+              {STOP_ON_BOOKING_TRIGGER_VALUES.includes(trigger) ? (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-sm font-medium text-emerald-900">Stop if client books</p>
@@ -767,6 +779,7 @@ export default function NewAutomationPage() {
                 </div>
                 <Switch checked={stopOnBooking} onCheckedChange={setStopOnBooking} />
               </div>
+              ) : null}
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>

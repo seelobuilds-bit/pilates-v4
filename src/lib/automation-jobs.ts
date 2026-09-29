@@ -40,6 +40,8 @@ import {
   canDispatchAutomationJobExternally,
   getAutomationSegmentTargets,
   getReviewRequestMilestoneCount,
+  isRecentForReviewRequest,
+  REVIEW_REQUEST_RECENT_CLASS_DAYS,
   pickDueAutomationJobIds,
   pickFirstTimeSegmentJoiners,
   planBulkAutomationJobReconcile,
@@ -50,6 +52,7 @@ import {
 } from "./automation-job-logic"
 
 export {
+  REVIEW_REQUEST_RECENT_CLASS_DAYS,
   getAutomationSegmentTargets,
   getReviewRequestMilestoneCount,
   isAutomationMessageTerminalSuccess,
@@ -96,6 +99,8 @@ const DUE_JOBS_RUN_BUDGET_MS = 200 * 1000
 // when the same trigger moment is queued again (see createJobs).
 const REVIVABLE_CANCEL_REASONS = [
   "Automation resynced",
+  // Attendance marked, unmarked, then marked again: the same review request comes back.
+  "Review jobs resynced",
   "Automation paused",
   "Automation updated while inactive",
   "Inactive jobs resynced",
@@ -222,15 +227,19 @@ function toTimeLabel(date: Date, timeZone?: string | null) {
   return formatTimeInTimeZone(date, timeZone || "UTC")
 }
 
+// Only these triggers stop when the customer books. A booking must never cancel a class
+// reminder, a follow-up or a review request, which are about a booking in the first place.
+const STOP_ON_BOOKING_TRIGGERS: AutomationTrigger[] = [
+  "WELCOME",
+  "CLIENT_INACTIVE",
+  "BIRTHDAY",
+  "MEMBERSHIP_EXPIRING",
+  "BOOKING_CANCELLED",
+  "SEGMENT_JOINED",
+]
+
 function supportsStopOnBooking(trigger: AutomationTrigger) {
-  return (
-    trigger === "WELCOME" ||
-    trigger === "CLIENT_INACTIVE" ||
-    trigger === "BIRTHDAY" ||
-    trigger === "MEMBERSHIP_EXPIRING" ||
-    trigger === "BOOKING_CANCELLED" ||
-    trigger === "SEGMENT_JOINED"
-  )
+  return STOP_ON_BOOKING_TRIGGERS.includes(trigger)
 }
 
 function getAutomationSteps(automation: AutomationWithSteps): AutomationChainStep[] {
@@ -518,7 +527,7 @@ async function createJobs(seeds: JobSeed[]) {
       idempotencyKey: seed.idempotencyKey,
       triggeredAt: seed.triggeredAt,
       runAt: seed.runAt,
-      stopOnBooking: hasStopOnBookingMarker(seed.automation.body),
+      stopOnBooking: supportsStopOnBooking(seed.automation.trigger) && hasStopOnBookingMarker(seed.automation.body),
       variant: seed.variant || null,
     })),
     skipDuplicates: true,
@@ -554,7 +563,7 @@ async function createJobs(seeds: JobSeed[]) {
           templateVars: JSON.stringify(seed.templateVars),
           triggeredAt: seed.triggeredAt,
           runAt: seed.runAt,
-          stopOnBooking: hasStopOnBookingMarker(seed.automation.body),
+          stopOnBooking: supportsStopOnBooking(seed.automation.trigger) && hasStopOnBookingMarker(seed.automation.body),
           variant: seed.variant || null,
         },
       })
@@ -1852,6 +1861,11 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
       if (booking.teacherReview && booking.teacherReview.status !== "REQUESTED") {
         continue
       }
+      // Only a class that ended in the last few days starts a request. One already asked for
+      // stays in the list, so its queued email is kept rather than cancelled.
+      if (!booking.teacherReview && !isRecentForReviewRequest(new Date(booking.classSession.endTime))) {
+        continue
+      }
 
       const review = await createTeacherReviewForBooking(booking)
       const vars = {
@@ -2191,6 +2205,7 @@ export async function cancelPendingAutomationJobsForClientBooking(params: {
       studioId: params.studioId,
       clientId: params.clientId,
       stopOnBooking: true,
+      trigger: { in: STOP_ON_BOOKING_TRIGGERS },
       status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
       triggeredAt: { lt: params.bookingCreatedAt },
     },
@@ -2386,17 +2401,21 @@ async function runAutomationSyncChunk(
   }
 
   if (automation.trigger === "REVIEW_REQUEST") {
+    // Only customers with a class that ended in the last few days can be asked (see
+    // isRecentForReviewRequest), so switching this on never emails about old classes.
+    const recentClassEnd = {
+      lte: new Date(),
+      gte: new Date(Date.now() - REVIEW_REQUEST_RECENT_CLASS_DAYS * DAY_IN_MS),
+    }
     const [completedClientRows, pendingClientRows] = await Promise.all([
       db.booking.findMany({
         where: {
           studioId: automation.studioId,
           status: "COMPLETED",
           classSession: {
-            endTime: { lte: new Date() },
+            endTime: recentClassEnd,
+            ...(automation.locationId ? { locationId: automation.locationId } : {}),
           },
-          ...(automation.locationId
-            ? { classSession: { endTime: { lte: new Date() }, locationId: automation.locationId } }
-            : {}),
         },
         select: { clientId: true },
         distinct: ["clientId"],
@@ -3067,6 +3086,7 @@ async function sendAutomationJob(jobId: string) {
     vars,
     optOutUrl,
     smsFooter: job.channel === "SMS" ? (await loadMarketingTextFooter(job.studioId))(job.clientId) : undefined,
+    addReviewLink: job.trigger === "REVIEW_REQUEST",
   })
   const renderedSubject = rendered.subject
   const renderedBody = rendered.body
