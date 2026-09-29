@@ -1,13 +1,13 @@
 import { randomBytes } from "crypto"
 import { TeacherReviewStatus } from "@prisma/client"
+import { getAppBaseUrl } from "./studio-links"
 
 export function createTeacherReviewToken() {
   return randomBytes(24).toString("hex")
 }
 
 export function buildTeacherReviewLink(token: string) {
-  const baseUrl = (process.env.NEXTAUTH_URL || "http://localhost:3000").replace(/\/$/, "")
-  return `${baseUrl}/review/${token}`
+  return `${getAppBaseUrl()}/review/${token}`
 }
 
 export function resolveTeacherReviewStatus(params: {

@@ -61,6 +61,7 @@ import {
   matchesCreditPurchaseProviderMetadata,
   parseCreditPurchaseStoredSettlementPlan,
 } from "@/lib/credit-purchase-settlement-plan"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 // Disable body parsing, we need the raw body for webhook verification
 export const runtime = "nodejs"
@@ -218,7 +219,7 @@ async function runRecoveredBookingSideEffects(input: {
     where: { id: input.studioId },
     select: { name: true, subdomain: true },
   })
-  const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
+  const baseUrl = getAppBaseUrl()
   const manageBookingUrl = studio?.subdomain
     ? `${baseUrl}/${studio.subdomain}/account`
     : `${baseUrl}/account`
@@ -734,7 +735,7 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, context:
     where: { id: studioId },
     select: { name: true, subdomain: true },
   })
-  const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
+  const baseUrl = getAppBaseUrl()
   const manageBookingUrl = studioRecord?.subdomain
     ? `${baseUrl}/${studioRecord.subdomain}/account`
     : `${baseUrl}/account`
@@ -2534,7 +2535,7 @@ async function handleClassBookingSubscriptionInvoicePayment(
     select: { name: true, subdomain: true },
   })
 
-  const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
+  const baseUrl = getAppBaseUrl()
   const manageBookingUrl = studioDetails?.subdomain
     ? `${baseUrl}/${studioDetails.subdomain}/account`
     : `${baseUrl}/account`

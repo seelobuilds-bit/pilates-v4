@@ -4,6 +4,7 @@ import { getSession } from "@/lib/session"
 import crypto from "crypto"
 import { sendEmail } from "@/lib/communications"
 import { Role } from "@prisma/client"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 const INVITABLE_ROLES = new Set<Role>([Role.HQ_ADMIN, Role.SALES_AGENT])
 
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
     })
 
     // Send setup email
-    const baseUrl = process.env.NEXTAUTH_URL || "https://www.thecurrent.app"
+    const baseUrl = getAppBaseUrl()
     const setupUrl = `${baseUrl}/setup-account?token=${setupToken}`
 
     await sendEmail({

@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 type RouteContext = {
   params: Promise<{ studioId: string }>
@@ -181,7 +182,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return record
   })
 
-  const baseUrl = (process.env.NEXTAUTH_URL || "http://localhost:3000").replace(/\/+$/, "")
+  const baseUrl = getAppBaseUrl(request.nextUrl.origin)
   const link = await stripe.accountLinks.create({
     account: account.id,
     refresh_url: `${baseUrl}/hq/studios/${studio.id}?tab=onboarding&stripe=refresh`,

@@ -20,6 +20,7 @@ import {
   recordWaiverAcceptance,
   waiverSignatureFromAccount,
 } from "@/lib/studio-waiver"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 export async function POST(
   request: NextRequest,
@@ -155,7 +156,7 @@ export async function POST(
     })
 
     // Send welcome email
-    const baseUrl = process.env.NEXTAUTH_URL || 'https://thecurrent.app'
+    const baseUrl = getAppBaseUrl()
     const bookingUrl = `${baseUrl}/${subdomain}/book`
     
     await sendSystemTemplateEmail({
