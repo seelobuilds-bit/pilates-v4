@@ -758,3 +758,23 @@ We can't wait to see you in the studio!
 </html>`
   }
 ]
+
+// Earlier defaults already in the branded look, replaced by a newer default.
+// Kept word for word for the same reason: a studio copy that still matches one
+// exactly was never edited, so it follows the newer default.
+export const EARLIER_BRANDED_EMAIL_TEMPLATES: Array<{
+  type: SystemEmailType
+  subject: string
+  body: string
+  htmlBody: string
+}> = [
+  {
+    // First-come waitlist email (18 to 29 Sep 2026), before the date and the
+    // customer's waitlist number were added.
+    type: "WAITLIST_NOTIFICATION",
+    subject: "A spot opened up in {{className}}",
+    body: "Hi {{firstName}},\n\nA spot has opened up in a class you were waiting for.\n\nClass: {{className}}\nDate: {{date}}\nTime: {{time}}\nLocation: {{locationName}}\nTeacher: {{teacherName}}\n\nClaim your spot: {{claimUrl}}\n\nSpots go to whoever claims first.\n\n{{studioName}}",
+    htmlBody:
+      "<h1 style=\"margin:0 0 18px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;font-size:28px;line-height:1.2;font-weight:700;color:#111827;\">A spot just opened</h1><p style=\"margin:0 0 16px;font-size:16px;line-height:1.6;color:#111827;\">Hi {{firstName}},</p><p style=\"margin:0 0 16px;font-size:16px;line-height:1.6;color:#111827;\">A spot is now free in the class you were waiting for.</p><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:4px 0 22px;border:1px solid rgba(17,24,39,0.10);border-radius:14px;\"><tr><td style=\"padding:18px 20px;\"><div style=\"width:28px;height:3px;background:{{primaryColor}};border-radius:2px;margin-bottom:14px;font-size:0;line-height:0;\">&nbsp;</div><p style=\"margin:0 0 12px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;font-size:19px;line-height:1.3;font-weight:700;color:#111827;\">{{className}}</p><table role=\"presentation\" cellspacing=\"0\" cellpadding=\"0\"><tr><td style=\"padding:6px 16px 6px 0;font-size:13px;line-height:1.5;color:#6b7280;white-space:nowrap;vertical-align:top;\">Date</td><td style=\"padding:6px 0;font-size:15px;line-height:1.5;font-weight:600;color:#111827;\">{{date}}</td></tr><tr><td style=\"padding:6px 16px 6px 0;font-size:13px;line-height:1.5;color:#6b7280;white-space:nowrap;vertical-align:top;\">Time</td><td style=\"padding:6px 0;font-size:15px;line-height:1.5;font-weight:600;color:#111827;\">{{time}}</td></tr><tr><td style=\"padding:6px 16px 6px 0;font-size:13px;line-height:1.5;color:#6b7280;white-space:nowrap;vertical-align:top;\">Location</td><td style=\"padding:6px 0;font-size:15px;line-height:1.5;font-weight:600;color:#111827;\">{{locationName}}</td></tr><tr><td style=\"padding:6px 16px 6px 0;font-size:13px;line-height:1.5;color:#6b7280;white-space:nowrap;vertical-align:top;\">Teacher</td><td style=\"padding:6px 0;font-size:15px;line-height:1.5;font-weight:600;color:#111827;\">{{teacherName}}</td></tr></table></td></tr></table><table role=\"presentation\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:6px 0 22px;\"><tr><td style=\"border-radius:999px;background:{{primaryColor}};\"><a href=\"{{claimUrl}}\" style=\"display:inline-block;padding:14px 26px;font-size:15px;line-height:1.2;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px;\">Claim my spot</a></td></tr></table><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 20px;\"><tr><td style=\"padding:14px 16px;border-radius:12px;background:#fffbeb;font-size:14px;line-height:1.55;color:#92400e;\">Everyone on the waitlist has been told, and the spot goes to whoever claims it first.</td></tr></table><p style=\"margin:0 0 16px;font-size:16px;line-height:1.6;color:#111827;\">{{studioName}}</p>",
+  },
+]

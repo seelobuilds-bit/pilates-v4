@@ -334,6 +334,7 @@ export default function EmailTemplatesPage() {
       refundMessage: "One class credit has been added back to your account for a future booking.",
       failureReason: "Your card was declined",
       cancellationReason: "Your teacher is unwell.",
+      position: "3",
     }
     return value.replace(/\{\{([a-zA-Z][a-zA-Z0-9]*)\}\}/g, (_token, key: string) =>
       key in samples ? samples[key] : /url|link/i.test(key) ? "#" : ""

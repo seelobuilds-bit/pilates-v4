@@ -20,6 +20,7 @@ import {
   type ResolvedEmailTheme,
 } from "@/lib/email-layout"
 import {
+  EARLIER_BRANDED_EMAIL_TEMPLATES,
   LEGACY_STUDIO_SETUP_EMAIL_TEMPLATES,
   LEGACY_SYSTEM_EMAIL_TEMPLATES,
 } from "@/lib/system-email-templates-legacy"
@@ -81,7 +82,7 @@ See you in class,
   {
     type: "WAITLIST_NOTIFICATION",
     name: "Waitlist Spot Available",
-    subject: "A spot opened up in {{className}}",
+    subject: "Spot available: {{className}} on {{date}}",
     body: `Hi {{firstName}},
 
 A spot has opened up in a class you were waiting for.
@@ -94,7 +95,9 @@ Teacher: {{teacherName}}
 
 Claim your spot: {{claimUrl}}
 
-Spots go to whoever claims first.
+You were number {{position}} on the waitlist. Everyone on it has been told, and the spot goes to whoever claims it first.
+
+If the class is full by the time you open the link, you stay on the waitlist for the next opening.
 
 {{studioName}}`,
     htmlBody: [
@@ -103,10 +106,11 @@ Spots go to whoever claims first.
       emailParagraph("A spot is now free in the class you were waiting for.", t),
       emailDetails(classRows(), t, { title: "{{className}}" }),
       emailButton("Claim my spot", "{{claimUrl}}", t),
-      emailNotice("Everyone on the waitlist has been told, and the spot goes to whoever claims it first.", t, "warning"),
+      emailNotice("You were number {{position}} on the waitlist. Everyone on it has been told, and the spot goes to whoever claims it first.", t, "warning"),
+      emailMuted("If the class is full by the time you open the link, you stay on the waitlist for the next opening.", t),
       signOff,
     ].join(""),
-    variables: ["firstName", "lastName", "className", "date", "time", "locationName", "teacherName", "claimUrl", "studioName"],
+    variables: ["firstName", "lastName", "className", "date", "time", "locationName", "teacherName", "claimUrl", "position", "studioName"],
   },
   {
     type: "WAITLIST_CONFIRMED",
@@ -358,7 +362,7 @@ export function getDefaultSystemEmailTemplate(type: string) {
 const normalise = (value: string | null | undefined) => (value || "").replace(/\s+/g, " ").trim()
 
 const LEGACY_BY_TYPE = new Map<string, Array<{ subject: string; body: string; htmlBody: string }>>()
-for (const legacy of [...LEGACY_SYSTEM_EMAIL_TEMPLATES, ...LEGACY_STUDIO_SETUP_EMAIL_TEMPLATES]) {
+for (const legacy of [...LEGACY_SYSTEM_EMAIL_TEMPLATES, ...LEGACY_STUDIO_SETUP_EMAIL_TEMPLATES, ...EARLIER_BRANDED_EMAIL_TEMPLATES]) {
   const list = LEGACY_BY_TYPE.get(legacy.type) || []
   list.push({ subject: normalise(legacy.subject), body: normalise(legacy.body), htmlBody: normalise(legacy.htmlBody) })
   LEGACY_BY_TYPE.set(legacy.type, list)

@@ -378,11 +378,13 @@ export async function GET(
       return privateJson({ error: "Invalid token" }, { status: 401 })
     }
 
+    // Only classes still to come can have a spot worth announcing.
     const currentEntries = await db.waitlist.findMany({
       where: {
         clientId: decoded.clientId,
         studioId: studio.id,
         status: { in: ["WAITING", "NOTIFIED"] },
+        classSession: { startTime: { gt: new Date() } },
       },
       select: { classSessionId: true },
     })

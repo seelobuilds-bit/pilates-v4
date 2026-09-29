@@ -1,7 +1,16 @@
 import { Prisma, PrismaClient } from "@prisma/client"
-import { PLACE_HOLDING_BOOKING_STATUSES } from "./class-capacity"
+import { isCancelledByStudio, PLACE_HOLDING_BOOKING_STATUSES } from "./class-capacity"
 
 type DbLike = PrismaClient | Prisma.TransactionClient
+
+// A freed-up spot is only worth announcing while the class can still be booked:
+// once it has started (or the studio has cancelled it), nobody is told.
+export function canAnnounceOpenSpot(
+  classSession: { startTime: Date | string; notes?: string | null },
+  now = new Date()
+) {
+  return new Date(classSession.startTime).getTime() > now.getTime() && !isCancelledByStudio(classSession.notes)
+}
 
 export function canReachWaitlistClient(
   appConfig: {
@@ -84,7 +93,7 @@ export async function getClassAvailabilityWithWaitlist(
 ) {
   const classSession = await dbClient.classSession.findUnique({
     where: { id: classSessionId },
-    select: { id: true, capacity: true },
+    select: { id: true, capacity: true, startTime: true, notes: true },
   })
 
   if (!classSession) {
@@ -105,6 +114,8 @@ export async function getClassAvailabilityWithWaitlist(
 
   return {
     capacity: classSession.capacity,
+    startTime: classSession.startTime,
+    notes: classSession.notes,
     activeBookingsCount,
     activeHoldCount,
     spotsLeft,
@@ -121,7 +132,7 @@ export async function promoteNextWaitlistEntry(
   await normalizeWaitingPositions(dbClient, args.classSessionId)
 
   const availability = await getClassAvailabilityWithWaitlist(dbClient, args.classSessionId, { now })
-  if (!availability || availability.spotsLeft <= 0) {
+  if (!availability || availability.spotsLeft <= 0 || !canAnnounceOpenSpot(availability, now)) {
     return null
   }
 
