@@ -161,6 +161,7 @@ export function presentSpecialOffer(
     maxRedemptionsPerClient: offer.maxRedemptionsPerClient,
     audience: offer.audience,
     segmentIds: offer.segmentIds,
+    creditsOnly: Boolean(offer.creditsOnly),
     state: specialOfferState(offer, input.now),
     url: specialOfferPublicUrl(input.subdomain, offer.linkToken),
     createdAt: offer.createdAt.toISOString(),

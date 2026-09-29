@@ -17,6 +17,7 @@ import {
   usesLocationScopedCredits,
 } from "@/lib/location-scoped-credits"
 import { redeemPromotionForPayment } from "@/lib/promotions"
+import { redeemSpecialOfferForPayment, specialOfferUseStillAvailable } from "@/lib/special-offers"
 import {
   verifyAndPersistCustomerSavedMethod,
   verifyAndPersistRecurringAuthority,
@@ -1306,7 +1307,16 @@ export async function finalizeGenericCreditCheckout(
       )
     }
 
+    // A special offer bought without a class: a hold that ran out only counts
+    // if the offer still has room (the same rule as booking checkouts).
+    if (!(await specialOfferUseStillAvailable(tx, operation.payment.id))) {
+      throw new ProviderCreditFinalizationError(
+        "ENTITLEMENT_REPLAY_MISMATCH",
+        "The special offer was fully used before this payment settled"
+      )
+    }
     await redeemPromotionForPayment(tx, operation.payment.id)
+    await redeemSpecialOfferForPayment(tx, operation.payment.id)
 
     if (plan.purchaseKind === "gift_credits") {
       const recipient = plan.giftRecipient!

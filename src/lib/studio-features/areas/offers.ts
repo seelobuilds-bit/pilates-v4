@@ -13,7 +13,7 @@ export const offersFeatures = [
     type: "boolean",
     default: true,
     label: "Special offer links",
-    description: "Staff create an offer with its own link. Customers who open it see only that offer, pick a location and class, and pay. Each offer chooses whether only the people it was sent to can use it, or anyone with the link.",
+    description: "Staff create an offer with its own link. Customers who open it see only that offer and pick a location, then either book their first class and pay, or just pay (each offer chooses). Each offer chooses whether only the people it was sent to can use it, or anyone with the link.",
     refs: ["TASK-879CBD2B"],
   },
 ] as const satisfies readonly StudioFeatureDefinition[]
