@@ -188,8 +188,8 @@ export function summarizeEmailVariants(rows: readonly EmailRecipientRow[]): Emai
 }
 
 function csvCell(value: string) {
-  // Leading =, +, - or @ would run as a formula in a spreadsheet.
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value
+  // Leading =, +, -, @, tab or carriage return would run as a formula in a spreadsheet.
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 

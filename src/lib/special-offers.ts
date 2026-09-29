@@ -577,9 +577,12 @@ export async function releaseSpecialOfferReservation(redemptionId: string | null
   })
 }
 
+// stale: the hold ran out but its checkout can still be paid. It no longer counts towards the
+// offer's limits, so paying it later could go over them: it is always closed when the same
+// customer starts a new checkout for the offer.
 type OfferOpenCheckoutHold =
-  | { redemptionId: string; operationId: string }
-  | { redemptionId: string; paymentId: string }
+  | { redemptionId: string; operationId: string; stale: boolean }
+  | { redemptionId: string; paymentId: string; stale: boolean }
 
 /** The client's own unpaid checkouts still holding this offer (not counting the one being started). */
 async function findClientOpenOfferCheckoutHolds(input: {
@@ -592,13 +595,12 @@ async function findClientOpenOfferCheckoutHolds(input: {
     where: {
       offerId: input.offerId,
       clientId: input.clientId,
-      status: "RESERVED",
-      reservationExpiresAt: { gt: input.now },
+      status: { in: ["RESERVED", "EXPIRED"] },
       paymentId: { not: null },
       reservationKey: { not: input.exceptReservationKey },
     },
     orderBy: { createdAt: "asc" },
-    select: { id: true, paymentId: true },
+    select: { id: true, paymentId: true, status: true, reservationExpiresAt: true },
   })
   if (holds.length === 0) return []
   const paymentIds = holds.map((hold) => hold.paymentId as string)
@@ -616,15 +618,16 @@ async function findClientOpenOfferCheckoutHolds(input: {
   const paymentById = new Map(payments.map((payment) => [payment.id, payment]))
   return holds.flatMap((hold): OfferOpenCheckoutHold[] => {
     const paymentId = hold.paymentId as string
+    const stale = hold.status === "EXPIRED" || hold.reservationExpiresAt <= input.now
     const operation = operationByPaymentId.get(paymentId)
     if (operation) {
-      return operation.status === "REQUIRES_ACTION" ? [{ redemptionId: hold.id, operationId: operation.id }] : []
+      return operation.status === "REQUIRES_ACTION" ? [{ redemptionId: hold.id, operationId: operation.id, stale }] : []
     }
     // The older direct Stripe card form: a declined card leaves the PaymentIntent open, so FAILED
     // is still unfinished here and is cancelled with Stripe first.
     const payment = paymentById.get(paymentId)
     return payment?.stripePaymentIntentId && (payment.status === "PENDING" || payment.status === "FAILED")
-      ? [{ redemptionId: hold.id, paymentId }]
+      ? [{ redemptionId: hold.id, paymentId, stale }]
       : []
   })
 }
@@ -656,23 +659,28 @@ export async function releaseClientOpenCheckoutsForSpecialOffer(
     exceptReservationKey: input.reservationKey,
   })
   if (holds.length === 0) return
-  const [total, clientUses] = await Promise.all([
-    countSpecialOfferUses(db, input.offer.id, now),
-    countSpecialOfferUses(db, input.offer.id, now, input.clientId),
-  ])
+  const liveHolds = holds.filter((hold) => !hold.stale)
+  const staleHolds = holds.filter((hold) => hold.stale)
+  const [total, clientUses] = liveHolds.length
+    ? await Promise.all([
+        countSpecialOfferUses(db, input.offer.id, now),
+        countSpecialOfferUses(db, input.offer.id, now, input.clientId),
+      ])
+    : [0, 0]
   const needed = Math.max(
     clientUses - Math.max(1, input.offer.maxRedemptionsPerClient) + 1,
     input.offer.maxRedemptions === null ? 0 : total - input.offer.maxRedemptions + 1,
     0
   )
-  if (needed === 0) return
+  const toClose = [...staleHolds, ...liveHolds.slice(0, needed)]
+  if (toClose.length === 0) return
   const abandonProviderCheckout =
     options.abandonProviderCheckout ??
     (async (operationId: string) => {
       const { abandonProviderCheckoutOperation } = await import("./payments/payment-operation-service")
       return abandonProviderCheckoutOperation({ operationId })
     })
-  for (const hold of holds.slice(0, needed)) {
+  for (const hold of toClose) {
     // Tidying an old checkout must never stop the new one: if it can't be closed, its hold stays
     // and the offer's limits decide as before.
     try {

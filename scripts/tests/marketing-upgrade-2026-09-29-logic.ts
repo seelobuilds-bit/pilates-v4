@@ -207,4 +207,18 @@ const placed = renderAutomationMessage({
 assert.equal((placed.body.match(/review\/abc/g) || []).length, 1, "a link the studio placed itself is not added twice")
 assert.doesNotMatch(read("src/lib/teacher-reviews.ts"), /localhost:3000/, "review links never point at localhost")
 
+// --- Review round fixes -------------------------------------------------------------------------
+// A booking keeps the job key it was first asked with; only this automation's own job lifts the
+// "last 3 days" limit (a review opened by a class follow-up email doesn't).
+assert.match(jobs, /existingPrefixByBooking\.set\(job\.bookingId, job\.idempotencyKey\.replace\(\/:step:\[\^:\]\+\$\/, ""\)\)/)
+assert.match(jobs, /if \(!existingPrefix && !isRecentForReviewRequest\(/)
+// Win-back bulk syncs keep each person's A/B version on create and refresh.
+const bulk = jobs.slice(jobs.indexOf("async function syncInactiveAutomationPage"), jobs.indexOf("async function queueBirthdayJobsForClient"))
+assert.equal((bulk.match(/variant: seed\.variant \|\| null/g) || []).length, 2)
+// A checkout whose offer hold ran out is closed when the same customer starts again.
+assert.match(offers, /const stale = hold\.status === "EXPIRED" \|\| hold\.reservationExpiresAt <= input\.now/)
+assert.match(offers, /const toClose = \[\.\.\.staleHolds, \.\.\.liveHolds\.slice\(0, needed\)\]/)
+// Refusals after the hold is taken let it go.
+assert.equal((creditRoute.match(/await releaseHeldUses\(\)/g) || []).length, 3)
+
 console.log("Marketing upgrade (29 Sep 2026) logic passed")

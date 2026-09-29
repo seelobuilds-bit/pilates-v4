@@ -681,6 +681,8 @@ export async function POST(
       if (autoRenew && (bookingType !== "pack" || purchaseFor !== "self")) {
         await releasePromotionReservation(input.promotionRedemptionId)
         promotionRedemptionId = null
+        await releaseSpecialOfferReservation(specialOfferRedemptionId)
+        specialOfferRedemptionId = null
         return NextResponse.json(
           {
             error: "Only a class pack bought for your own account can auto-renew.",
@@ -692,6 +694,8 @@ export async function POST(
       if (input.finalAmountMinor <= 0) {
         await releasePromotionReservation(input.promotionRedemptionId)
         promotionRedemptionId = null
+        await releaseSpecialOfferReservation(specialOfferRedemptionId)
+        specialOfferRedemptionId = null
         return NextResponse.json(
           {
             error:
@@ -1361,6 +1365,15 @@ export async function POST(
       throw new Error("A durable purchase attempt is required")
     }
 
+    // A refusal below returns without reaching the catch, so it lets the held discount code and
+    // offer use go itself (neither is on a payment yet).
+    const releaseHeldUses = async () => {
+      await releasePromotionReservation(promotionRedemptionId)
+      promotionRedemptionId = null
+      await releaseSpecialOfferReservation(specialOfferRedemptionId)
+      specialOfferRedemptionId = null
+    }
+
     // Compatibility tail only: legacy Stripe routing is used exclusively when
     // this exact location/currency has no provider-neutral route configured.
     const paymentRoute = resolveStripePaymentRoute(studio, {
@@ -1370,6 +1383,7 @@ export async function POST(
     try {
       await verifyStripePaymentRouteCanCharge(paymentRoute)
     } catch (error) {
+      await releaseHeldUses()
       return NextResponse.json(
         {
           error:
@@ -1381,6 +1395,7 @@ export async function POST(
       )
     }
     if (!paymentRoute.accountScopeId) {
+      await releaseHeldUses()
       return NextResponse.json(
         { error: "The payment account could not be identified" },
         { status: 400 }
@@ -1420,6 +1435,7 @@ export async function POST(
         customerEphemeralKeySecret = ephemeralKey.secret || null
       } catch (error) {
         console.error("Failed to prepare native credit PaymentSheet:", error)
+        await releaseHeldUses()
         return NextResponse.json(
           { error: "Payment could not be prepared" },
           { status: 503 }
