@@ -119,6 +119,19 @@ function testPayloads() {
   assert.equal(parseWebsiteTrackPayload({ t: "cmpppvgj80003i8t1g2k87d18", v: "v_abc123def", type: "DELETE", u: "https://site.ie/" }), null)
   assert.equal(parseWebsiteTrackPayload({ t: "cmpppvgj80003i8t1g2k87d18", v: "v_abc123def", type: "PAGE_VIEW", u: "javascript:alert(1)" }), null)
   assert.equal(cleanReferrer("android-app://com.google.android.gm/"), null)
+
+  // Postgres refuses NUL characters: they are dropped, never stored.
+  const nul = parseWebsiteTrackPayload({
+    t: "cmpppvgj80003i8t1g2k87d18",
+    v: "v_abc123def",
+    type: "CUSTOM",
+    u: "https://site.ie/?utm_source=%00evil",
+    en: "x\u0000y",
+    ed: "\u0000",
+  })
+  assert.equal(nul?.utmSource, "evil")
+  assert.equal(nul?.eventName, "x y")
+  assert.equal(nul?.eventData, null)
 }
 
 function testHosts() {
@@ -357,6 +370,18 @@ async function testTrackerScript() {
   browser.dispatchDocument("click", { target: phone })
   assert.equal(browser.sent[4].type, "CLICK")
   assert.equal(browser.sent[4].en, "phone_link")
+
+  // Forms are counted by their attributes: a field called "id" (as in Mailchimp forms) is not the form's id.
+  const form = {
+    tagName: "FORM",
+    id: { tagName: "INPUT" },
+    className: "",
+    getAttribute: (name: string) => ({ id: "newsletter", class: "signup", action: "/subscribe" } as Record<string, string>)[name] ?? null,
+  }
+  browser.dispatchDocument("submit", { target: form })
+  assert.equal(browser.sent[5].type, "FORM_SUBMIT")
+  assert.equal(browser.sent[5].ei, "newsletter")
+  assert.deepEqual(browser.sent[5].ed, { action: "/subscribe" })
 
   // Reloading within 30 minutes stays in the same visit; after 30 quiet minutes a new visit starts.
   const reload = createBrowser({ url: "https://www.joinreformedpilates.com/about", storage: browser.storage })

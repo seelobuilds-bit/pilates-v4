@@ -19,7 +19,9 @@ type WebsiteAnalyticsInput = {
 
 // A visit without a visit id (events from older copies of the script) counts once per visitor per day.
 const VISIT_KEY = Prisma.sql`COALESCE(e."sessionId", e."visitorId" || ':' || to_char(e."createdAt", 'YYYY-MM-DD'))`
-const EVENT_SOURCE = Prisma.sql`NULLIF(CASE WHEN e."eventData" LIKE '{%' THEN (e."eventData"::jsonb ->> 'source') END, '')`
+// Read without a jsonb cast, so one odd row can never fail the whole report. The collector writes
+// this JSON itself ({"source":"…",…}), only on a visit's first page view.
+const EVENT_SOURCE = Prisma.sql`NULLIF(substring(e."eventData" from '"source":"([^"]*)"'), '')`
 
 function inRange(input: WebsiteAnalyticsInput) {
   return Prisma.sql`e."studioId" = ${input.studioId} AND e."createdAt" >= ${input.startDate} AND e."createdAt" < ${input.endDate}`
@@ -49,7 +51,7 @@ type CountRow = { label: string | null; visitors: number }
 type TrendRow = { period: string; visitors: number; pageviews: number }
 type BookedRow = {
   client_id: string
-  visitor_id: string
+  visitor_ids: string[]
   first_name: string | null
   last_name: string | null
   client_created_at: Date
@@ -154,7 +156,8 @@ export async function fetchWebsiteAnalyticsSnapshot(input: WebsiteAnalyticsInput
         ORDER BY 1`,
     // Customers we know visited the site in this period (they signed in through a website link or
     // the booking box), with the bookings they made from their first visit until 7 days after
-    // their last one. Pending (unpaid, never confirmed) bookings and extra seats are left out.
+    // their last one. One row per customer, whichever devices they visited on. Live bookings only
+    // (as the Marketing report counts them): not pending, not cancelled, and no extra seats.
     () =>
       db.$queryRaw<BookedRow[]>`
         WITH seen AS (
@@ -164,20 +167,25 @@ export async function fetchWebsiteAnalyticsSnapshot(input: WebsiteAnalyticsInput
           GROUP BY 1
         ),
         linked AS (
-          SELECT s.visitor_id, s.first_seen, s.last_seen, v."clientId" AS client_id
+          SELECT
+            v."clientId" AS client_id,
+            ARRAY_AGG(s.visitor_id) AS visitor_ids,
+            MIN(s.first_seen) AS first_seen,
+            MAX(s.last_seen) AS last_seen
           FROM seen s
           JOIN "WebsiteVisitor" v ON v.id = s.visitor_id
           WHERE v."clientId" IS NOT NULL AND v."studioId" = ${input.studioId}
+          GROUP BY v."clientId"
         )
         SELECT
           l.client_id,
-          l.visitor_id,
+          l.visitor_ids,
           c."firstName" AS first_name,
           c."lastName" AS last_name,
           c."createdAt" AS client_created_at,
           l.first_seen,
           l.last_seen,
-          COUNT(b.id)::int AS bookings,
+          COUNT(DISTINCT b.id)::int AS bookings,
           MIN(b."createdAt") AS first_booked_at,
           (ARRAY_AGG(ct.name ORDER BY b."createdAt") FILTER (WHERE b.id IS NOT NULL))[1] AS first_class
         FROM linked l
@@ -185,13 +193,13 @@ export async function fetchWebsiteAnalyticsSnapshot(input: WebsiteAnalyticsInput
         LEFT JOIN "Booking" b
           ON b."studioId" = ${input.studioId}
           AND b."clientId" = l.client_id
-          AND b.status <> 'PENDING'
+          AND b.status IN ('CONFIRMED', 'COMPLETED', 'NO_SHOW')
           AND b."isPrimarySeat" = true
           AND b."createdAt" >= l.first_seen
           AND b."createdAt" <= l.last_seen + ${windowDays}
         LEFT JOIN "ClassSession" cs ON cs.id = b."classSessionId"
         LEFT JOIN "ClassType" ct ON ct.id = cs."classTypeId"
-        GROUP BY l.client_id, l.visitor_id, c."firstName", c."lastName", c."createdAt", l.first_seen, l.last_seen`,
+        GROUP BY l.client_id, l.visitor_ids, c."firstName", c."lastName", c."createdAt", l.first_seen, l.last_seen`,
     () =>
       db.$queryRaw<RecentRow[]>`
         SELECT e."createdAt" AS created_at, e."pagePath" AS path, e."eventData" AS event_data, v.device, v.country
@@ -232,24 +240,7 @@ export async function fetchWebsiteAnalyticsSnapshot(input: WebsiteAnalyticsInput
     }))
   }
 
-  // One row per customer: a customer can visit from a phone and a laptop (two visitor ids).
-  const bookedByClient = new Map<string, BookedRow & { visitorIds: string[] }>()
-  for (const row of bookedRows) {
-    const existing = bookedByClient.get(row.client_id)
-    if (!existing) {
-      bookedByClient.set(row.client_id, { ...row, visitorIds: [row.visitor_id] })
-      continue
-    }
-    existing.visitorIds.push(row.visitor_id)
-    existing.bookings += toSafeNumber(row.bookings)
-    if (row.first_seen < existing.first_seen) existing.first_seen = row.first_seen
-    if (row.last_seen > existing.last_seen) existing.last_seen = row.last_seen
-    if (row.first_booked_at && (!existing.first_booked_at || row.first_booked_at < existing.first_booked_at)) {
-      existing.first_booked_at = row.first_booked_at
-      existing.first_class = row.first_class
-    }
-  }
-  const knownClients = [...bookedByClient.values()]
+  const knownClients = bookedRows
   const bookedClients = knownClients.filter((row) => toSafeNumber(row.bookings) > 0)
   const windowMs = WEBSITE_BOOKING_WINDOW_DAYS * 24 * 60 * 60 * 1000
   const newClients = knownClients.filter(
@@ -265,7 +256,7 @@ export async function fetchWebsiteAnalyticsSnapshot(input: WebsiteAnalyticsInput
           studioId: input.studioId,
           type: "PAGE_VIEW",
           eventName: "session_start",
-          visitorId: { in: bookedClients.flatMap((row) => row.visitorIds) },
+          visitorId: { in: bookedClients.flatMap((row) => row.visitor_ids) },
           createdAt: { gte: input.startDate, lt: input.endDate },
         },
         orderBy: { createdAt: "asc" },
@@ -276,10 +267,9 @@ export async function fetchWebsiteAnalyticsSnapshot(input: WebsiteAnalyticsInput
   const bookedVisitors = bookedClients
     .map((row) => {
       const bookedAt = row.first_booked_at ?? row.last_seen
-      const starts = visitStarts.filter(
-        (start) => start.visitorId && row.visitorIds.includes(start.visitorId) && start.createdAt <= bookedAt
-      )
-      const source = sourceOf(starts[starts.length - 1]?.eventData ?? null) ?? sourceOf(visitStarts.find((start) => start.visitorId && row.visitorIds.includes(start.visitorId))?.eventData ?? null) ?? "Direct"
+      const ownStarts = visitStarts.filter((start) => start.visitorId && row.visitor_ids.includes(start.visitorId))
+      const beforeBooking = ownStarts.filter((start) => start.createdAt <= bookedAt)
+      const source = sourceOf((beforeBooking[beforeBooking.length - 1] ?? ownStarts[0])?.eventData ?? null) ?? "Direct"
       return {
         clientId: row.client_id,
         name: shortName(row.first_name, row.last_name),

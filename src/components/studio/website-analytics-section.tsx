@@ -327,7 +327,7 @@ export function WebsiteAnalyticsSection({ apiPath }: { apiPath: string }) {
                       className="mt-1.5"
                     />
                     <p className="mt-1.5 text-xs text-gray-500">
-                      Test copies of your site (for example on vercel.app or a site builder&apos;s preview address) are left out of the numbers.
+                      Test copies of your site on other preview addresses (for example another vercel.app address or a site builder&apos;s preview) are left out of the numbers.
                     </p>
                   </div>
 

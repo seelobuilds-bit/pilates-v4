@@ -186,7 +186,7 @@ export function buildWebsiteTrackerScript(settings: WebsiteTrackerSettings) {
   function onClick(event) {
     var el = elementFor(event.target);
     if (!el) return;
-    var common = { ei: (el.id || '').slice(0, 100), ec: (typeof el.className === 'string' ? el.className : '').slice(0, 200), et: label(el) };
+    var common = { ei: attr(el, 'id').slice(0, 100), ec: attr(el, 'class').slice(0, 200), et: label(el) };
     if (el.tagName === 'A' && el.getAttribute('href')) {
       var href = el.href || '';
       if (/^mailto:/i.test(href)) { if (S.c.cl) send('CLICK', merge(common, { en: 'email_link' })); return; }
@@ -202,14 +202,16 @@ export function buildWebsiteTrackerScript(settings: WebsiteTrackerSettings) {
     }
     if (S.c.cl) send('CLICK', common);
   }
+  // form.id and form.name can be a field called "id" or "name" (Mailchimp forms have one).
+  function attr(el, name) { var value = el.getAttribute ? el.getAttribute(name) : null; return typeof value === 'string' ? value : ''; }
   function merge(a, b) { var out = {}, key; for (key in a) out[key] = a[key]; for (key in b) out[key] = b[key]; return out; }
 
   function onSubmit(event) {
     var form = event.target;
     if (!form || form.tagName !== 'FORM' || !S.c.fo) return;
     var action = '';
-    try { action = new URL(form.getAttribute('action') || location.href, location.href).pathname; } catch (err) {}
-    send('FORM_SUBMIT', { ei: (form.id || '').slice(0, 100), ec: (typeof form.className === 'string' ? form.className : '').slice(0, 200), en: (form.getAttribute('name') || '').slice(0, 100), ed: { action: action.slice(0, 200) } });
+    try { action = new URL(attr(form, 'action') || location.href, location.href).pathname; } catch (err) {}
+    send('FORM_SUBMIT', { ei: attr(form, 'id').slice(0, 100), ec: attr(form, 'class').slice(0, 200), en: attr(form, 'name').slice(0, 100), ed: { action: action.slice(0, 200) } });
   }
 
   var scrollTimer = null;

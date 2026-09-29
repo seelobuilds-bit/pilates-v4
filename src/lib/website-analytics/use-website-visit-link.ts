@@ -80,7 +80,8 @@ export function useWebsiteVisitLink(args: {
       try {
         const url = new URL(window.location.href)
         url.searchParams.delete(WEBSITE_VISITOR_PARAM)
-        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`)
+        // A plain state object (not Next's own) makes Next's router adopt the cleaned address too.
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`)
       } catch {}
     }
     setVisit(current)

@@ -175,8 +175,10 @@ export async function recordWebsiteEvent(
     device: agent.device,
   })
 
-  // The first page view of a visit carries where the visit came from.
+  // The first page view of a visit carries where the visit came from. Page views take no name or
+  // data from the sender, so nobody can plant a fake visit start or source.
   const startsVisit = event.type === "PAGE_VIEW" && event.isNewSession
+  const isPageView = event.type === "PAGE_VIEW"
   await db.websiteEvent.create({
     data: {
       studioId: config.studioId,
@@ -185,10 +187,12 @@ export async function recordWebsiteEvent(
       pageUrl: event.pageUrl,
       pageTitle: event.pageTitle,
       pagePath: event.pagePath,
-      eventName: startsVisit ? "session_start" : event.eventName,
+      eventName: startsVisit ? "session_start" : isPageView ? null : event.eventName,
       eventData: startsVisit
         ? JSON.stringify({ source: source.source, medium: source.medium, device: agent.device })
-        : event.eventData,
+        : isPageView
+          ? null
+          : event.eventData,
       elementId: event.elementId,
       elementClass: event.elementClass,
       elementText: event.elementText,

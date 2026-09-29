@@ -52,9 +52,12 @@ function pick(body: Record<string, unknown>, ...keys: string[]) {
   return undefined
 }
 
+// Control characters (NUL above all) are dropped: Postgres refuses them in text and jsonb.
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/g
+
 function text(value: unknown, max: number) {
   if (typeof value !== "string") return null
-  const trimmed = value.replace(/\s+/g, " ").trim()
+  const trimmed = value.replace(CONTROL_CHARACTERS, " ").replace(/\s+/g, " ").trim()
   return trimmed ? trimmed.slice(0, max) : null
 }
 
@@ -62,7 +65,8 @@ function eventDataText(value: unknown) {
   if (value === undefined || value === null || value === "") return null
   try {
     const json = typeof value === "string" ? JSON.stringify({ value }) : JSON.stringify(value)
-    return json && json.length <= 2000 ? json : null
+    if (!json || json.length > 2000 || /\\u0000/.test(json)) return null
+    return json
   } catch {
     return null
   }
