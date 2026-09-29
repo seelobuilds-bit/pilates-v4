@@ -82,7 +82,7 @@ function buildEmptyMarketingSummary(message: string) {
       name: string
       sent: number
       opened: number
-      bookings: number
+      bookings: number | null
       openRate: number
     }>,
     insights: [{ type: "warning" as const, message }],

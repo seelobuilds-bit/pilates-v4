@@ -29,6 +29,7 @@ export async function fetchMarketingAndSocialInputs(args: {
           automationId: true,
           openedAt: true,
           clickedAt: true,
+          createdAt: true,
         },
       }),
     () =>
@@ -50,6 +51,7 @@ export async function fetchMarketingAndSocialInputs(args: {
           automationId: true,
           openedAt: true,
           clickedAt: true,
+          createdAt: true,
         },
       }),
     () =>
