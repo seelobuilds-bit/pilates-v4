@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { parseReportDays } from "@/lib/reporting/date-range"
 import { getSession } from "@/lib/session"
+import { loadBookingsFromEmails } from "@/lib/marketing/email-attribution"
 
 const DEFAULT_DAYS = 30
 const MAX_DAYS = 365
@@ -68,6 +69,7 @@ export async function GET(request: NextRequest) {
       select: {
         clientId: true,
         automationId: true,
+        createdAt: true,
       },
     }),
     db.socialMediaFlowEvent.count({
@@ -151,34 +153,14 @@ export async function GET(request: NextRequest) {
   const remindersSent = periodMessages.filter(
     (message) => message.automationId && reminderIds.has(message.automationId)
   ).length
-  const winbackClientIds = Array.from(
-    new Set(
-      periodMessages
-        .filter((message) => message.automationId && winbackIds.has(message.automationId))
-        .map((message) => message.clientId)
-        .filter((clientId): clientId is string => Boolean(clientId))
-    )
+  // A win-back counts when the client booked from a win-back message in the range (email-attribution.ts).
+  const winbackCopies = periodMessages.flatMap((message) =>
+    message.clientId && message.automationId && winbackIds.has(message.automationId)
+      ? [{ emailKey: `automation:${message.automationId}`, clientId: message.clientId, sentAt: message.createdAt }]
+      : []
   )
-  const winbackRecovered = winbackClientIds.length
-    ? await db.booking.findMany({
-        where: {
-          studioId,
-          clientId: { in: winbackClientIds },
-          status: {
-            in: ["CONFIRMED", "COMPLETED", "NO_SHOW"],
-          },
-          classSession: {
-            startTime: {
-              gte: startDate,
-              lt: endDate,
-            },
-          },
-        },
-        select: { clientId: true },
-        distinct: ["clientId"],
-      })
-    : []
-  const winbackSuccess = winbackRecovered.length
+  const winbackBooked = await loadBookingsFromEmails({ studioId, copies: winbackCopies, until: endDate })
+  const winbackSuccess = new Set(Array.from(winbackBooked.values()).flatMap((entry) => Array.from(entry.clientIds))).size
 
   const automationIds = automations.map((automation) => automation.id)
   const automationSentCounts = automationIds.length
