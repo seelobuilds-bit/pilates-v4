@@ -162,7 +162,7 @@ const defaultData = {
     noShowRate: 0,
     previousNoShowRate: 0,
     winbackSuccess: 0,
-    campaigns: [] as { id: string; name: string; sent: number; opened: number; clicked: number; bookings: number }[],
+    campaigns: [] as { id: string; name: string; sent: number; opened: number; clicked: number; bookings: number | null }[],
     insights: [] as { type: string; message: string }[]
   },
 
@@ -2392,10 +2392,12 @@ export default function ReportsPage() {
                               }`}>{openRate}%</Badge>
                             </td>
                             <td className="py-3 text-right">
-                              {campaign.bookings > 0 ? (
+                              {campaign.bookings === null ? (
+                                <span className="text-gray-400" title="No offer or discount code in this email">—</span>
+                              ) : campaign.bookings > 0 ? (
                                 <span className="font-bold text-emerald-600">{campaign.bookings}</span>
                               ) : (
-                                <span className="text-gray-400">—</span>
+                                <span className="text-gray-400">0</span>
                               )}
                             </td>
                             <td className="py-3 text-right">
@@ -2410,6 +2412,10 @@ export default function ReportsPage() {
                       })}
                     </tbody>
                   </table>
+                  <p className="mt-3 text-xs text-gray-500">
+                    Bookings are classes booked with the email&apos;s offer or discount code by people who got it.
+                    Emails without an offer or code show —.
+                  </p>
                 </div>
               )}
               </CardContent>

@@ -1,6 +1,7 @@
 import { db } from "../db"
 import { isAttendedBookingStatus } from "./attendance"
 import { ratioPercentage } from "./metrics"
+import { loadCampaignOfferBookings } from "./campaign-offer-bookings-query"
 
 type MessageLike = {
   channel: string | null
@@ -10,6 +11,7 @@ type MessageLike = {
   automationId: string | null
   openedAt: Date | null
   clickedAt: Date | null
+  createdAt: Date
 }
 
 type AutomationLike = {
@@ -24,7 +26,7 @@ type CampaignBucket = {
   sent: number
   opened: number
   clicked: number
-  clients: Set<string>
+  firstSentAtByClientId: Map<string, Date>
 }
 
 type MarketingInsightType = "info" | "positive" | "warning"
@@ -75,26 +77,22 @@ export function buildMarketingInsights({
 export function buildCampaignRows({
   campaignBuckets,
   campaignNameById,
-  bookingsByClientId,
+  offerBookingsByCampaignId,
 }: {
   campaignBuckets: Map<string, CampaignBucket>
   campaignNameById: Map<string, string>
-  bookingsByClientId: Map<string, number>
+  // Only campaigns that carried an offer or discount code; the rest show no bookings figure.
+  offerBookingsByCampaignId: Map<string, number>
 }) {
   return Array.from(campaignBuckets.entries())
-    .map(([campaignId, bucket]) => {
-      const attributedBookings = Array.from(bucket.clients).filter(
-        (clientId) => (bookingsByClientId.get(clientId) || 0) > 0
-      ).length
-      return {
-        id: campaignId,
-        name: campaignNameById.get(campaignId) || "Campaign",
-        sent: bucket.sent,
-        opened: bucket.opened,
-        clicked: bucket.clicked,
-        bookings: attributedBookings,
-      }
-    })
+    .map(([campaignId, bucket]) => ({
+      id: campaignId,
+      name: campaignNameById.get(campaignId) || "Campaign",
+      sent: bucket.sent,
+      opened: bucket.opened,
+      clicked: bucket.clicked,
+      bookings: offerBookingsByCampaignId.get(campaignId) ?? null,
+    }))
     .sort((a, b) => b.sent - a.sent || a.name.localeCompare(b.name))
     .slice(0, 10)
 }
@@ -208,6 +206,9 @@ export async function buildMarketingSummary({
           select: {
             id: true,
             name: true,
+            body: true,
+            htmlBody: true,
+            promotionId: true,
           },
         })
       : Promise.resolve([]),
@@ -236,11 +237,6 @@ export async function buildMarketingSummary({
       : Promise.resolve([]),
   ])
 
-  const bookingsByClientId = new Map<string, number>()
-  for (const row of bookingsByEmailRecipient) {
-    bookingsByClientId.set(row.clientId, row._count.clientId)
-  }
-
   const campaignBuckets = new Map<string, CampaignBucket>()
   for (const message of periodEmailMessages) {
     if (!message.campaignId) continue
@@ -248,7 +244,7 @@ export async function buildMarketingSummary({
       sent: 0,
       opened: 0,
       clicked: 0,
-      clients: new Set<string>(),
+      firstSentAtByClientId: new Map<string, Date>(),
     }
     existing.sent += 1
     if (message.openedAt || message.status === "OPENED" || message.status === "CLICKED") {
@@ -258,16 +254,27 @@ export async function buildMarketingSummary({
       existing.clicked += 1
     }
     if (message.clientId) {
-      existing.clients.add(message.clientId)
+      const firstSentAt = existing.firstSentAtByClientId.get(message.clientId)
+      if (!firstSentAt || message.createdAt.getTime() < firstSentAt.getTime()) {
+        existing.firstSentAtByClientId.set(message.clientId, message.createdAt)
+      }
     }
     campaignBuckets.set(message.campaignId, existing)
   }
 
   const campaignNameById = new Map(campaignDefinitions.map((campaign) => [campaign.id, campaign.name]))
+  const offerBookingsByCampaignId = await loadCampaignOfferBookings({
+    studioId,
+    reportEndDate,
+    campaigns: campaignDefinitions,
+    firstSentAtByCampaignId: new Map(
+      Array.from(campaignBuckets.entries()).map(([campaignId, bucket]) => [campaignId, bucket.firstSentAtByClientId])
+    ),
+  })
   const campaignRows = buildCampaignRows({
     campaignBuckets,
     campaignNameById,
-    bookingsByClientId,
+    offerBookingsByCampaignId,
   })
 
   const bookingsFromEmail = bookingsByEmailRecipient.length
