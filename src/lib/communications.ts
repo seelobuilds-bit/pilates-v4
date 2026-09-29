@@ -15,6 +15,7 @@ import {
 } from "@/lib/studio-outbound-communications"
 import { TEXT_SKIP_LABELS, type TextKind } from "@/lib/texts/logic"
 import { linkTextToMessage, sendStudioText } from "@/lib/texts/send"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 /**
  * Communications Service
@@ -327,7 +328,7 @@ export async function initiateCall(params: MakeCallParams): Promise<{ success: b
       record: params.recordCall ?? true,
       statusCallback: params.callbackUrl,
       statusCallbackEvent: ["initiated", "ringing", "answered", "completed"],
-      url: `${process.env.NEXTAUTH_URL}/api/twilio/voice`, // TwiML endpoint
+      url: `${getAppBaseUrl()}/api/twilio/voice`, // TwiML endpoint
     })
     return { success: true, callSid: call.sid }
   } catch (error: unknown) {

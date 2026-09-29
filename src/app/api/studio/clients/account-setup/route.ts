@@ -9,11 +9,10 @@ import {
   defaultClientAccountSetupMessage,
   sendClientAccountSetupEmail,
 } from "@/lib/client-account-setup-email"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 function resolveBaseUrl(request: NextRequest) {
-  const configured = process.env.NEXTAUTH_URL?.trim()
-  if (configured) return configured
-  return new URL(request.url).origin
+  return getAppBaseUrl(new URL(request.url).origin)
 }
 
 function resolveRecipientStatus(result: { success: boolean; messageId?: string; error?: string }) {

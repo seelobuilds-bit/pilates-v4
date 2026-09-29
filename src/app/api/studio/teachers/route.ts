@@ -5,6 +5,7 @@ import crypto from "crypto"
 import { sendSystemTemplateEmail } from "@/lib/email"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { fetchStudioTeachers } from "@/lib/studio-directory-query"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 export async function GET() {
   const auth = await requireOwnerStudioAccess()
@@ -129,7 +130,7 @@ export async function POST(request: NextRequest) {
 
     // Send invite email
     if (result.needsInviteEmail && result.resetToken) {
-      const baseUrl = process.env.NEXTAUTH_URL || 'https://thecurrent.app'
+      const baseUrl = getAppBaseUrl()
       const inviteLink = `${baseUrl}/setup-account?token=${result.resetToken}`
       
       console.log(`[TEACHER INVITE] Sending invite email to ${email} for studio ${studio.name}`)

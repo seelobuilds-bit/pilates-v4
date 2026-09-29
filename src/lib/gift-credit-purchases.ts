@@ -16,6 +16,7 @@ import {
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { grantClientCredits } from "@/lib/location-scoped-credits"
 import { addGiftDays, createGiftClaimToken, hashGiftClaimToken, normalizeGiftEmail } from "@/lib/gift-credit-input"
+import { getAppBaseUrl } from "@/lib/studio-links"
 export { addGiftDays, createGiftClaimToken, hashGiftClaimToken, normalizeGiftEmail, normalizeGiftMessage, normalizeGiftName } from "@/lib/gift-credit-input"
 
 export async function settlePaidGiftPurchase(args: {
@@ -106,7 +107,7 @@ export async function deliverGiftPurchase(giftPurchaseId: string, options: { for
   })
   if (!reserved) return { delivered: false, skipped: true }
 
-  const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
+  const baseUrl = getAppBaseUrl()
   const claimUrl = `${baseUrl}/${encodeURIComponent(reserved.studio.subdomain)}/gift/claim?token=${encodeURIComponent(claim.token)}`
   const purchaserName = `${reserved.purchaser.firstName} ${reserved.purchaser.lastName}`.trim()
   const expiryText = reserved.claimExpiresAt

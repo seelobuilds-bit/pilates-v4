@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { buildStudioAppBootstrap } from "@/lib/studio-app-bootstrap"
 import { getPlatformSettings } from "@/lib/platform-settings"
 import { isDemoStudioId } from "@/lib/demo-studio"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 type RouteContext = {
   params: Promise<{
@@ -88,8 +89,7 @@ export async function GET(_request: Request, context: RouteContext) {
     }
 
     const isDemoStudio = await isDemoStudioId(studio.id)
-    const appBaseUrl = process.env.NEXTAUTH_URL || "https://www.thecurrent.app"
-    const normalizedBaseUrl = appBaseUrl.replace(/\/+$/, "")
+    const normalizedBaseUrl = getAppBaseUrl()
     return NextResponse.json(
       buildStudioAppBootstrap({
         studio: {

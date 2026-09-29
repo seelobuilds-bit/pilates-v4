@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { db } from "../src/lib/db"
 import { buildStudioOnboardingManifest } from "../src/lib/studio-onboarding-manifest"
+import { getAppBaseUrl } from "../src/lib/studio-links"
 
 function getArg(name: string) {
   const token = `--${name}`
@@ -16,7 +17,7 @@ async function main() {
   const studioId = getArg("studioId")
   const subdomain = getArg("subdomain")
   const out = getArg("out")
-  const appBaseUrl = getArg("appBaseUrl") || process.env.NEXTAUTH_URL || "https://www.thecurrent.app"
+  const appBaseUrl = getArg("appBaseUrl") || getAppBaseUrl()
 
   if (!studioId && !subdomain) {
     throw new Error("Provide --studioId or --subdomain")

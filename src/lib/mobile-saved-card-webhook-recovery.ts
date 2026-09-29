@@ -28,6 +28,7 @@ import {
   type MobileSavedCardRecoveryMetadata,
 } from "./mobile-saved-card-recovery-metadata"
 import type { StripeProcessor } from "./stripe-payment-processor"
+import { getAppBaseUrl } from "./studio-links"
 
 const BLOCKING_REFUND_STATUSES = new Set([
   "REQUESTING",
@@ -639,10 +640,7 @@ export async function recoverMobileSavedCardBookingPayment(input: {
     return result
   }
 
-  const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(
-    /\/$/,
-    ""
-  )
+  const baseUrl = getAppBaseUrl()
   const manageBookingUrl = result.studio.subdomain
     ? `${baseUrl}/${result.studio.subdomain}/account`
     : `${baseUrl}/account`

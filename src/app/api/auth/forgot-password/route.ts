@@ -9,6 +9,7 @@ import {
   normalizePublicEmail,
   shouldSendPasswordResetEmail,
 } from "@/lib/public-request-security"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 const GENERIC_RESET_MESSAGE = "If an account exists, you will receive a reset link."
 const RATE_LIMIT_MESSAGE = "Too many reset requests. Please try again later."
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
     })
 
     // Build reset URL
-    const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3000"
+    const baseUrl = getAppBaseUrl(request.nextUrl.origin)
     const resetUrl = `${baseUrl}/reset-password?token=${resetToken}`
 
     // Send email

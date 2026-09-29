@@ -5,6 +5,7 @@ import { renderMarketingPreviewVariables } from "@/lib/marketing-message-preview
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
 import { buildCampaignBookingLink, buildCampaignPromotionBookingLink } from "@/lib/marketing/campaign-template"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -60,7 +61,7 @@ export async function POST(request: NextRequest) {
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
-    const baseUrl = process.env.NEXTAUTH_URL?.trim() || "https://www.thecurrent.app"
+    const baseUrl = getAppBaseUrl()
     let promotionVariables: Record<string, string> = {
       studioName: studio.name,
       bookingLink: buildCampaignBookingLink({ baseUrl, subdomain: studio.subdomain }),
