@@ -278,7 +278,8 @@ export default function NewAutomationPage() {
       try {
         const [locationsRes, segmentsRes, formsRes, settingsRes] = await Promise.all([
           fetch("/api/studio/locations"),
-          fetch("/api/studio/segments"),
+          // Group counts are always read fresh (never from the dashboard cache).
+          fetch("/api/studio/segments", { cache: "no-store" }),
           fetch("/api/studio/forms"),
           fetch("/api/studio/settings"),
         ])

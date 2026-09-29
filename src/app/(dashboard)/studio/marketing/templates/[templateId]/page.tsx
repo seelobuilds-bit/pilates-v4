@@ -1,7 +1,7 @@
 "use client"
 
-import { use, useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
+import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -58,12 +58,10 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
 }
 
-export default function TemplateDetailPage({
-  params,
-}: {
-  params: Promise<{ templateId: string }>
-}) {
-  const { templateId } = use(params)
+export default function TemplateDetailPage() {
+  // Read the id straight from the address: waiting on the params promise made the server stream the
+  // loading placeholder first, and React then holds the real page back ~300 ms so it doesn't flash.
+  const { templateId } = useParams<{ templateId: string }>()
   const router = useRouter()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)

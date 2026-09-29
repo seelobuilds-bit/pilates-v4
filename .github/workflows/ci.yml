@@ -350,6 +350,9 @@ jobs:
       - name: Marketing email results logic
         run: pnpm test:marketing:email-results
 
+      - name: Marketing load speed (groups counted from one read, no full client or email downloads)
+        run: pnpm test:marketing:load-speed
+
       - name: Marketing upgrade (A/B tests, pack running low, intro rule, offer links, review links)
         run: pnpm test:marketing:upgrade-2026-09-29
 

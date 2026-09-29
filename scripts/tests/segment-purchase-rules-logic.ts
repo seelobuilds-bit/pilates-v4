@@ -46,6 +46,24 @@ let fixtureHistory: unknown[] = []
 let historyQueries = 0
 let catalogueFails = false
 let fixtureSegments: Array<{ id: string; name: string; description: string | null; rules: string; studioId: string }> = []
+// segments.ts reads the clients' bookings as one flat query; serve it from the fixture clients.
+type NestedFixtureBooking = {
+  createdAt: Date
+  classSession: { startTime: Date; locationId: string; location: { name: string }; classTypeId: string; classType: { name: string } }
+}
+const flatSegmentBookings = (clients: unknown[]) =>
+  (clients as Array<{ id: string; bookings?: NestedFixtureBooking[] }>).flatMap((client) =>
+    (client.bookings || []).map((booking) => ({
+      clientId: client.id,
+      createdAt: booking.createdAt,
+      startTime: booking.classSession.startTime,
+      locationId: booking.classSession.locationId,
+      locationName: booking.classSession.location.name,
+      classTypeId: booking.classSession.classTypeId,
+      classTypeName: booking.classSession.classType.name,
+    }))
+  )
+const isSegmentBookingsQuery = (strings: TemplateStringsArray) => strings.join("").includes('FROM "Booking" b')
 const dbStub = {
   client: { findMany: async () => fixtureClients },
   studio: {
@@ -67,6 +85,7 @@ const dbStub = {
     },
   },
   $queryRaw: async (strings: TemplateStringsArray) => {
+    if (isSegmentBookingsQuery(strings)) return flatSegmentBookings(fixtureClients)
     if (strings.join("").includes("SELECT DISTINCT")) {
       historyQueries += 1
       return fixtureHistory

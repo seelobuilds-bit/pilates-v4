@@ -113,10 +113,8 @@ export async function GET(
         steps: {
           orderBy: { stepOrder: "asc" },
         },
-        messages: {
-          take: 100,
-          orderBy: { createdAt: "desc" },
-        },
+        // The last 100 sent emails used to ride along here (about 250 KB) though the page never
+        // shows them; who got the email is on the People list, loaded a page at a time.
       },
     })
 
