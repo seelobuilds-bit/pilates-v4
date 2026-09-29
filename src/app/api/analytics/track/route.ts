@@ -1,175 +1,62 @@
 import { NextRequest, NextResponse } from "next/server"
-import { db } from "@/lib/db"
+import { parseWebsiteTrackPayload, WEBSITE_TRACK_MAX_BODY_BYTES } from "@/lib/website-analytics/ingest"
+import { decodeGeoHeader, recordWebsiteEvent } from "@/lib/website-analytics/record"
 
-// POST - Track website events (called by the tracking script)
+// Called by the tracking script on studios' own websites (sendBeacon, plain text, no cookies).
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Max-Age": "86400",
+}
+
+function reply(status: number, body?: Record<string, unknown>) {
+  if (!body) return new NextResponse(null, { status, headers: CORS_HEADERS })
+  return NextResponse.json(body, { status, headers: CORS_HEADERS })
+}
+
+// POST - Record one website event
 export async function POST(request: NextRequest) {
+  let raw: string
   try {
-    const body = await request.json()
-    const { 
-      trackingId, 
-      visitorId, 
-      type, 
-      pageUrl, 
-      pageTitle, 
-      pagePath,
-      eventName,
-      eventData,
-      elementId,
-      elementClass,
-      elementText,
-      scrollDepth,
-      referrer,
-      utmSource,
-      utmMedium,
-      utmCampaign,
-      utmTerm,
-      utmContent,
-      sessionId,
-      userAgent,
-      browser,
-      os,
-      device
-    } = body
+    raw = await request.text()
+  } catch {
+    return reply(400, { error: "Unreadable body" })
+  }
+  if (!raw || raw.length > WEBSITE_TRACK_MAX_BODY_BYTES) {
+    return reply(400, { error: "Missing required fields" })
+  }
 
-    if (!trackingId || !visitorId || !type) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
-    }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return reply(400, { error: "Invalid JSON" })
+  }
 
-    // Find the studio by tracking ID
-    const config = await db.websiteAnalyticsConfig.findUnique({
-      where: { trackingId },
-      include: { studio: true }
+  const event = parseWebsiteTrackPayload(parsed)
+  if (!event) {
+    return reply(400, { error: "Missing required fields" })
+  }
+
+  try {
+    const outcome = await recordWebsiteEvent(event, {
+      userAgent: request.headers.get("user-agent"),
+      country: decodeGeoHeader(request.headers.get("x-vercel-ip-country")),
+      city: decodeGeoHeader(request.headers.get("x-vercel-ip-city")),
+      allowLocalHosts: process.env.NODE_ENV !== "production",
     })
-
-    if (!config || !config.isEnabled) {
-      return NextResponse.json({ error: "Invalid tracking ID" }, { status: 404 })
+    if (outcome === "unknown_tracking_id" || outcome === "disabled") {
+      return reply(404, { error: "Invalid tracking ID" })
     }
-
-    const studioId = config.studioId
-
-    // Upsert visitor
-    let visitor = await db.websiteVisitor.findUnique({
-      where: {
-        studioId_visitorId: { studioId, visitorId }
-      }
-    })
-
-    if (!visitor) {
-      // Create new visitor
-      visitor = await db.websiteVisitor.create({
-        data: {
-          studioId,
-          visitorId,
-          userAgent,
-          browser,
-          os,
-          device,
-          firstSource: utmSource || (referrer ? "referral" : "direct"),
-          firstMedium: utmMedium,
-          firstCampaign: utmCampaign,
-        }
-      })
-    } else {
-      // Update existing visitor
-      await db.websiteVisitor.update({
-        where: { id: visitor.id },
-        data: {
-          lastVisit: new Date(),
-          totalVisits: { increment: type === "PAGE_VIEW" ? 1 : 0 },
-          totalPageViews: { increment: type === "PAGE_VIEW" ? 1 : 0 },
-        }
-      })
-    }
-
-    // Check tracking settings
-    const shouldTrack = (
-      (type === "PAGE_VIEW" && config.trackPageViews) ||
-      (type === "CLICK" && config.trackClicks) ||
-      (type === "FORM_SUBMIT" && config.trackForms) ||
-      (type === "SCROLL_DEPTH" && config.trackScrollDepth) ||
-      (type === "OUTBOUND_LINK" && config.trackOutboundLinks) ||
-      type === "CONVERSION" ||
-      type === "CUSTOM"
-    )
-
-    if (!shouldTrack) {
-      return NextResponse.json({ success: true, tracked: false })
-    }
-
-    // Create event
-    await db.websiteEvent.create({
-      data: {
-        studioId,
-        visitorId: visitor.id,
-        type,
-        pageUrl,
-        pageTitle,
-        pagePath,
-        eventName,
-        eventData: eventData ? JSON.stringify(eventData) : null,
-        elementId,
-        elementClass,
-        elementText,
-        scrollDepth,
-        referrer,
-        utmSource,
-        utmMedium,
-        utmCampaign,
-        utmTerm,
-        utmContent,
-        sessionId,
-      }
-    })
-
-    // If conversion, update visitor
-    if (type === "CONVERSION" && !visitor.hasConverted) {
-      await db.websiteVisitor.update({
-        where: { id: visitor.id },
-        data: {
-          hasConverted: true,
-          convertedAt: new Date()
-        }
-      })
-    }
-
-    return NextResponse.json({ success: true, tracked: true })
+    return reply(202, { tracked: outcome === "recorded" })
   } catch (error) {
-    console.error("Failed to track event:", error)
-    return NextResponse.json({ error: "Failed to track event" }, { status: 500 })
+    console.error("Failed to track website event:", error)
+    return reply(500, { error: "Failed to track event" })
   }
 }
 
-// OPTIONS - CORS preflight
+// OPTIONS - CORS preflight (older copies of the script sent JSON with fetch)
 export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 200,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-    },
-  })
+  return reply(204)
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
