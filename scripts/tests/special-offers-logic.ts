@@ -197,9 +197,10 @@ assert.match(read("src/lib/booking-payment-settlement.ts"), /await redeemPromoti
 assert.match(read("src/lib/payment-refund-service.ts"), /if \(aggregate\.paymentStatus === "REFUNDED"\) \{[\s\S]{0,700}releaseSpecialOfferForFullyRefundedPayment\(tx, payment\.id\)/)
 // Recipients are recorded inside the queue transaction, so no email is queued without them.
 const campaignQueue = read("src/lib/campaign-deliveries.ts")
+// With an A/B test each version's offer links are recorded for the people who get that version.
 assert.match(
   campaignQueue,
-  /await tx\.campaignDelivery\.createMany\(\{[\s\S]{0,400}await recordSpecialOfferRecipientsForCampaign\(\{[\s\S]{0,240}clientIds: recipients\.map\(\(\{ client \}\) => client\.id\),\s*\}, tx\)\s*return tx\.campaignDelivery\.count/
+  /await tx\.campaignDelivery\.createMany\(\{[\s\S]{0,700}await recordSpecialOfferRecipientsForCampaign\(\{[\s\S]{0,300}clientIds: assigned\.filter\(\(entry\) => entry\.version === version\)\.map\(\(\{ item \}\) => item\.client\.id\),\s*\}, tx\)\s*\}\s*return tx\.campaignDelivery\.count/
 )
 assert.doesNotMatch(campaignQueue, /recordSpecialOfferRecipientsForCampaign\([\s\S]{0,300}\.catch\(/, "a failed recording must not be swallowed")
 const offerLib = read("src/lib/special-offers.ts")

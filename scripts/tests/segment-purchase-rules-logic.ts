@@ -452,7 +452,10 @@ async function main() {
       { bookingType: null, kind: "membership_arrangement", purchaseKind: null, action: "COLLECT_HISTORIC_ONLY", offerId: "m-1", name: "Old fees" },
     ],
   })
-  const packs = options.filter((option) => option.group === "Class packs")
+  // "Any class pack" / "Any intro offer" lead their groups (for "Used up a product" and the ready-made group).
+  assert.equal(options.find((option) => option.group === "Class packs")?.label, "Any class pack")
+  assert.equal(options.find((option) => option.group === "Intro offers")?.label, "Any intro offer")
+  const packs = options.filter((option) => option.group === "Class packs" && option.label !== "Any class pack")
   assert.deepEqual(packs.map((option) => option.label), ["10 Class Pack", "Summer 8 Class Pass"], "no duplicate pack for the renamed copy or for the special offer")
   assert.deepEqual(packs[0].product.ns, ["10 Class Pack", "10 Pack"], "the option keeps every name it merged")
   assert.deepEqual(packs[0].product.ids, ["pack-10"])

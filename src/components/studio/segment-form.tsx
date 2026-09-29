@@ -582,7 +582,7 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
           field: condition.field,
           operator: condition.operator,
           value: condition.value ?? "",
-          valueLabel: PRODUCT_FIELDS.has(condition.field) ? "any intro offer" : undefined,
+          valueLabel: PRODUCT_FIELDS.has(condition.field) ? "Any intro offer" : undefined,
         })
       )
     )

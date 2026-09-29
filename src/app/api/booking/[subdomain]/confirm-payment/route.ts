@@ -497,7 +497,7 @@ export async function POST(
           FULL: "Class is full",
           CLAIM_INVALID: "Waitlist claim is no longer available",
           INTRO_INELIGIBLE:
-            "Sorry, intro offers are only available for your first booking.",
+            "Sorry, the intro offer isn't available on your account, so no booking was made.",
           OFFER_LIMIT_REACHED:
             "This offer was fully claimed before your payment finished, so your payment is being refunded.",
           STARTED: "This class has already started",
@@ -1135,7 +1135,7 @@ export async function POST(
         DUPLICATE: "You have already booked this class",
         FULL: "Class is full",
         CLAIM_INVALID: "Waitlist claim is no longer available",
-        INTRO_INELIGIBLE: "Sorry, intro offers are only available for your first booking.",
+        INTRO_INELIGIBLE: "Sorry, the intro offer isn't available on your account, so no booking was made.",
         STARTED: "This class has already started",
         NOT_FOUND: "Class not found",
         CREATION_ERROR: "The booking could not be created",

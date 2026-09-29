@@ -344,8 +344,12 @@ jobs:
 
       - name: Customer group purchase rules regression
         run: pnpm test:marketing:segment-purchases
+
       - name: Marketing email results logic
         run: pnpm test:marketing:email-results
+
+      - name: Marketing upgrade (A/B tests, pack running low, intro rule, offer links, review links)
+        run: pnpm test:marketing:upgrade-2026-09-29
 
       - name: Sales after email regression
         run: pnpm test:marketing:email-sales
