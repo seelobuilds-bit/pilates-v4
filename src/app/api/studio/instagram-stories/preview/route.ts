@@ -35,7 +35,8 @@ export async function GET(request: NextRequest) {
     open[0] || {
       id: "preview",
       name: "Reformer Flow",
-      startTime: new Date(now.getTime() + 26 * 3600000),
+      // A made-up class tomorrow, on the hour.
+      startTime: new Date(Math.ceil((now.getTime() + 26 * 3600000) / 3600000) * 3600000),
       capacity: 12,
       booked: 4,
       classTypeId: "preview",
