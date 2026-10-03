@@ -112,6 +112,8 @@ jobs:
 
       - name: Studio text messages regression
         run: pnpm test:studio-texts
+      - name: Instagram auto stories regression
+        run: pnpm test:instagram-auto-stories
       - name: Booking page sprint regression
         run: pnpm test:booking-sprint
       - name: Booking events and waiver regression

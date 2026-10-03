@@ -3980,6 +3980,85 @@ model SocialMediaMessage {
   @@index([isRead])
 }
 
+// Auto stories (Marketing > Social > Auto stories): CURRENT posts a branded Instagram story for a
+// class that is still quiet, by the owner's rules. No foreign keys to Studio or ClassSession, so
+// the log outlives a deleted class. prisma/sql/add_instagram_auto_stories.sql creates these.
+model InstagramStorySettings {
+  id             String    @id @default(cuid())
+  studioId       String    @unique
+  isActive       Boolean   @default(false)
+  maxPerDay      Int       @default(2)
+  quietStart     String    @default("21:00")
+  quietEnd       String    @default("08:00")
+  callToAction   String    @default("REPLY")
+  design         String    @default("BRAND")
+  headline       String    @default("Spaces available")
+  repliesReadyAt DateTime?
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model InstagramStoryRule {
+  id               String   @id @default(cuid())
+  studioId         String
+  name             String
+  isActive         Boolean  @default(true)
+  fillBelowPercent Int
+  hoursBefore      Int
+  classTypeIds     String[] @default([])
+  locationIds      String[] @default([])
+  position         Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([studioId])
+}
+
+model InstagramStoryPost {
+  id             String    @id @default(cuid())
+  studioId       String
+  classSessionId String    @unique
+  classStartTime DateTime
+  status         String
+  reason         String    @db.Text
+  ruleId         String?
+  ruleName       String?
+  bookedAtPost   Int
+  capacityAtPost Int
+  design         Json
+  shortCode      String    @unique
+  accountId      String?
+  containerId    String?
+  mediaId        String?
+  errorMessage   String?   @db.Text
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime?
+  postedAt       DateTime?
+  linkOpens      Int       @default(0)
+  replyCount     Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  replies InstagramStoryReply[]
+
+  @@index([studioId, createdAt])
+  @@index([mediaId])
+  @@index([status, nextAttemptAt])
+}
+
+model InstagramStoryReply {
+  id             String             @id @default(cuid())
+  postId         String
+  post           InstagramStoryPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  platformUserId String
+  dmSent         Boolean            @default(false)
+  dmError        String?
+  createdAt      DateTime           @default(now())
+
+  @@unique([postId, platformUserId])
+}
+
 // ==========================================
 // SOCIAL MEDIA TRAINING SYSTEM
 // ==========================================
