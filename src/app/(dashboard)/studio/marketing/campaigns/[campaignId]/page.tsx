@@ -1,7 +1,8 @@
 "use client"
 
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import { useParams } from "next/navigation"
 import {
   ArrowLeft,
   Calendar,
@@ -224,13 +225,11 @@ function readCampaignAudienceCache(campaign: CampaignDetail) {
   })
 }
 
-export default function CampaignDetailPage({
-  params,
-}: {
-  params: Promise<{ campaignId: string }>
-}) {
+export default function CampaignDetailPage() {
   const offerLinks = useSpecialOfferLinks()
-  const { campaignId } = use(params)
+  // Read the id straight from the address: waiting on the params promise made the server stream the
+  // loading placeholder first, and React then holds the real page back ~300 ms so it doesn't flash.
+  const { campaignId } = useParams<{ campaignId: string }>()
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null)
   const [locations, setLocations] = useState<LocationOption[]>([])
   const [segments, setSegments] = useState<SegmentTargetOption[]>([])
@@ -326,19 +325,52 @@ export default function CampaignDetailPage({
   }, [campaignId])
 
   useEffect(() => {
+    let cancelled = false
+    // Every request starts at once, but only the campaign itself holds the page back: the pickers
+    // (locations, groups, other campaigns, codes) and the branding for the preview fill in as they
+    // arrive. The campaign and its group counts always come fresh, never from the dashboard cache.
+    const loadInto = <T,>(url: string, init: RequestInit | undefined, apply: (data: T) => void) => {
+      fetch(url, init)
+        .then(async (res) => {
+          if (!res.ok) return
+          const data = (await res.json()) as T
+          if (!cancelled) apply(data)
+        })
+        .catch((err) => console.error(`Failed to load ${url}`, err))
+    }
+
+    loadInto<unknown>("/api/studio/locations", undefined, (locationData) => {
+      setLocations([{ id: "all", name: "All locations" }, ...(Array.isArray(locationData) ? locationData : [])])
+    })
+    loadInto<{ segments?: SegmentTargetOption[] }>("/api/studio/segments", { cache: "no-store" }, (segmentData) => {
+      setSegments(segmentData.segments || [])
+    })
+    loadInto<{ campaigns?: CampaignExclusionOption[] }>("/api/studio/campaigns", undefined, (campaignsData) => {
+      setCampaignOptions(campaignsData.campaigns || [])
+    })
+    loadInto<{ promotions?: PromotionOption[] }>("/api/studio/promotions", { cache: "no-store" }, (promotionsData) => {
+      setPromotions((promotionsData.promotions || []).filter((promotion: PromotionOption) => promotion.active))
+    })
+    loadInto<StudioSettingsResponse>("/api/studio/settings", undefined, (settings) => {
+      setStudioBranding({
+        studioName: settings.name,
+        primaryColor: settings.brandingFoundation?.branding?.primaryColor || settings.primaryColor,
+        canvasColor: settings.brandingFoundation?.branding?.canvasColor,
+        surfaceColor: settings.brandingFoundation?.branding?.surfaceColor,
+        textColor: settings.brandingFoundation?.branding?.textPrimary,
+        mutedColor: settings.brandingFoundation?.branding?.textMuted,
+        bodyFontFamily: settings.brandingFoundation?.typography?.bodyFontFamily,
+        displayFontFamily: settings.brandingFoundation?.typography?.displayFontFamily,
+        logoUrl: settings.brandingFoundation?.branding?.logoUrl || settings.logoUrl,
+      })
+    })
+
     async function loadCampaign() {
       setLoading(true)
       try {
-        const [campaignRes, locationsRes, segmentsRes, settingsRes, campaignsRes, promotionsRes] = await Promise.all([
-          fetch(`/api/studio/campaigns/${campaignId}`),
-          fetch("/api/studio/locations"),
-          fetch("/api/studio/segments"),
-          fetch("/api/studio/settings"),
-          fetch("/api/studio/campaigns"),
-          fetch("/api/studio/promotions", { cache: "no-store" }),
-        ])
-
+        const campaignRes = await fetch(`/api/studio/campaigns/${campaignId}`, { cache: "no-store" })
         const campaignData = await campaignRes.json().catch(() => null)
+        if (cancelled) return
         if (!campaignRes.ok) {
           setError(campaignData?.error || "Campaign not found")
           return
@@ -355,50 +387,18 @@ export default function CampaignDetailPage({
         setForm(buildFormState(loadedCampaign))
         setAudiencePreview(cachedPreview)
         setAudiencePreviewError(null)
-
-        if (locationsRes.ok) {
-          const locationData = await locationsRes.json()
-          setLocations([{ id: "all", name: "All locations" }, ...(Array.isArray(locationData) ? locationData : [])])
-        }
-
-        if (segmentsRes.ok) {
-          const segmentData = await segmentsRes.json()
-          setSegments(segmentData.segments || [])
-        }
-
-        if (campaignsRes.ok) {
-          const campaignsData = await campaignsRes.json()
-          setCampaignOptions(campaignsData.campaigns || [])
-        }
-
-        if (promotionsRes.ok) {
-          const promotionsData = await promotionsRes.json()
-          setPromotions((promotionsData.promotions || []).filter((promotion: PromotionOption) => promotion.active))
-        }
-
-        if (settingsRes.ok) {
-          const settings = (await settingsRes.json()) as StudioSettingsResponse
-          setStudioBranding({
-            studioName: settings.name,
-            primaryColor: settings.brandingFoundation?.branding?.primaryColor || settings.primaryColor,
-            canvasColor: settings.brandingFoundation?.branding?.canvasColor,
-            surfaceColor: settings.brandingFoundation?.branding?.surfaceColor,
-            textColor: settings.brandingFoundation?.branding?.textPrimary,
-            mutedColor: settings.brandingFoundation?.branding?.textMuted,
-            bodyFontFamily: settings.brandingFoundation?.typography?.bodyFontFamily,
-            displayFontFamily: settings.brandingFoundation?.typography?.displayFontFamily,
-            logoUrl: settings.brandingFoundation?.branding?.logoUrl || settings.logoUrl,
-          })
-        }
       } catch (err) {
         console.error("Failed to load campaign", err)
-        setError("Campaign not found")
+        if (!cancelled) setError("Campaign not found")
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
 
     loadCampaign()
+    return () => {
+      cancelled = true
+    }
   }, [campaignId])
 
   useEffect(() => {

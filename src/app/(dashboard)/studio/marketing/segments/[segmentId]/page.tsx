@@ -1,23 +1,22 @@
 "use client"
 
-import { use, useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { ArrowLeft, Filter, Loader2, Mail, MessageSquare, Pencil, Search, Send, Trash2, Users } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 
+const MEMBER_PAGE_SIZE = 100
+
 type SegmentClient = {
   id: string
   firstName: string
   lastName: string
   email: string
-  phone: string | null
   credits: number
-  isActive: boolean
-  createdAt: string
   totalBookings: number
   lastBookingAt: string | null
 }
@@ -39,12 +38,10 @@ type SegmentStats = {
   averageBookings: number
 }
 
-export default function SegmentDetailPage({
-  params,
-}: {
-  params: Promise<{ segmentId: string }>
-}) {
-  const { segmentId } = use(params)
+export default function SegmentDetailPage() {
+  // Read the id straight from the address: waiting on the params promise made the server stream the
+  // loading placeholder first, and React then holds the real page back ~300 ms so it doesn't flash.
+  const { segmentId } = useParams<{ segmentId: string }>()
   const router = useRouter()
   const [segment, setSegment] = useState<SegmentDetail | null>(null)
   const [stats, setStats] = useState<SegmentStats | null>(null)
@@ -57,7 +54,8 @@ export default function SegmentDetailPage({
   useEffect(() => {
     async function loadSegment() {
       try {
-        const res = await fetch(`/api/studio/segments/${segmentId}`)
+        // Always the current members, never a copy from the dashboard cache.
+        const res = await fetch(`/api/studio/segments/${segmentId}`, { cache: "no-store" })
         const data = await res.json().catch(() => null)
         if (!res.ok) {
           setError(data?.error || "Failed to load segment")
@@ -85,6 +83,9 @@ export default function SegmentDetailPage({
       `${client.firstName} ${client.lastName} ${client.email}`.toLowerCase().includes(query)
     )
   }, [clients, searchQuery])
+  // Drawing thousands of rows at once froze the page; show them a page at a time (search covers everyone).
+  const [visibleCount, setVisibleCount] = useState(MEMBER_PAGE_SIZE)
+  const visibleClients = filteredClients.slice(0, visibleCount)
 
   const handleDelete = async () => {
     const confirmed = window.confirm("Delete this segment? Any automation or campaign using it will need to be retargeted.")
@@ -241,7 +242,15 @@ export default function SegmentDetailPage({
             </div>
             <div className="relative w-full sm:max-w-xs">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <Input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search clients" className="pl-9" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value)
+                  setVisibleCount(MEMBER_PAGE_SIZE)
+                }}
+                placeholder="Search clients"
+                className="pl-9"
+              />
             </div>
           </div>
 
@@ -256,7 +265,7 @@ export default function SegmentDetailPage({
                 <span>Credits</span>
               </div>
               <div className="divide-y divide-gray-100">
-                {filteredClients.map((client) => (
+                {visibleClients.map((client) => (
                   <div key={client.id} className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_120px_120px] gap-4 px-4 py-3 text-sm">
                     <div className="min-w-0">
                       <p className="font-medium text-gray-900">{client.firstName} {client.lastName}</p>
@@ -268,6 +277,16 @@ export default function SegmentDetailPage({
                   </div>
                 ))}
               </div>
+              {filteredClients.length > visibleClients.length ? (
+                <div className="flex flex-col items-center gap-2 border-t border-gray-100 px-4 py-3 text-sm text-gray-500 sm:flex-row sm:justify-between">
+                  <span>
+                    Showing {visibleClients.length} of {filteredClients.length}
+                  </span>
+                  <Button variant="outline" size="sm" onClick={() => setVisibleCount((count) => count + MEMBER_PAGE_SIZE)}>
+                    Show {Math.min(MEMBER_PAGE_SIZE, filteredClients.length - visibleClients.length)} more
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 px-4 py-10 text-center">

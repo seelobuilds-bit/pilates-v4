@@ -257,7 +257,7 @@ assert.match(stepThreeValidation, /!campaign\.smsBody/, "SMS and combined campai
 
 const detailPage = readSource("src/app/(dashboard)/studio/marketing/campaigns/[campaignId]/page.tsx")
 assert.match(detailPage, /htmlBody: string \| null/, "campaign detail should load persisted HTML body")
-assert.match(detailPage, /fetch\("\/api\/studio\/settings"\)/, "campaign detail should load studio branding settings")
+assert.match(detailPage, /loadInto<StudioSettingsResponse>\("\/api\/studio\/settings"[\s\S]*setStudioBranding\(/, "campaign detail should load studio branding settings")
 assert.match(detailPage, /htmlBody:[\s\S]*buildMarketingEmailHtml/, "campaign edit should persist generated branded HTML")
 assert.match(detailPage, /htmlBody:[\s\S]*buildMarketingEmailHtml\(\{[\s\S]*renderMode: "template"/, "campaign edits should persist template placeholders rather than preview samples")
 assert.match(detailPage, /srcDoc=\{renderMarketingPreviewVariables\([\s\S]*campaign\.htmlBody \|\| buildMarketingEmailHtml/, "campaign detail should render sample values only in the displayed preview")

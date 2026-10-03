@@ -16,7 +16,7 @@ import {
   marketingReachabilityWhere,
   normalizeMarketingRecipientAddress,
 } from "@/lib/marketing/reachability"
-import { evaluateStoredSegment } from "@/lib/segments"
+import { evaluateStoredSegments } from "@/lib/segments"
 import { getStudioTextReadiness, loadMarketingTextFooter, remainingStudioTextsThisMonth } from "@/lib/texts/send"
 import {
   renderCampaignDelivery,
@@ -178,9 +178,10 @@ async function resolveCampaignClients(
     throw new CampaignDeliveryError("Select at least one segment or choose all clients before launching.")
   }
 
+  // Every targeted group is checked against one read of the studio's clients.
   let allowedClientIds: Set<string> | null = null
-  for (const segment of targetedSegments) {
-    const evaluated = await evaluateStoredSegment(segment)
+  const evaluatedSegments = targetedSegments.length > 0 ? await evaluateStoredSegments(campaign.studioId, targetedSegments) : []
+  for (const evaluated of evaluatedSegments) {
     const ids = new Set(evaluated.clients.map((client) => client.id))
     allowedClientIds =
       allowedClientIds == null ? ids : new Set([...allowedClientIds, ...ids])

@@ -1,8 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { use, useEffect, useMemo, useState } from "react"
+import { useParams, useRouter } from "next/navigation"
+import { useEffect, useMemo, useState } from "react"
 import { ArrowLeft, Loader2, Mail, MessageSquare, Plus, Settings2, Trash2 } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { AutomationPerformanceCards, EmailLinkClicksCard } from "@/components/studio/email-performance"
@@ -196,12 +196,10 @@ function getDefaultStep(index = 0): StepForm {
   }
 }
 
-export default function AutomationConfigPage({
-  params,
-}: {
-  params: Promise<{ automationId: string }>
-}) {
-  const { automationId } = use(params)
+export default function AutomationConfigPage() {
+  // Read the id straight from the address: waiting on the params promise made the server stream the
+  // loading placeholder first, and React then holds the real page back ~300 ms so it doesn't flash.
+  const { automationId } = useParams<{ automationId: string }>()
   const router = useRouter()
 
   const [name, setName] = useState("")
@@ -247,15 +245,53 @@ export default function AutomationConfigPage({
   )
 
   useEffect(() => {
+    let cancelled = false
+    // Every request starts at once, but only the automation itself holds the page back: the pickers
+    // (locations, groups, forms) and the branding for the preview fill in as they arrive. The
+    // automation and its group counts always come fresh, never from the dashboard cache.
+    const loadInto = <T,>(url: string, init: RequestInit | undefined, apply: (data: T) => void) => {
+      fetch(url, init)
+        .then(async (res) => {
+          if (!res.ok) return
+          const data = (await res.json()) as T
+          if (!cancelled) apply(data)
+        })
+        .catch((err) => console.error(`Failed to load ${url}`, err))
+    }
+
+    loadInto<Location[]>("/api/studio/locations", undefined, (data) => setLocations(Array.isArray(data) ? data : []))
+    loadInto<{ segments?: SegmentOption[] }>("/api/studio/segments", { cache: "no-store" }, (data) => setSegments(data.segments || []))
+    loadInto<{ templates?: Array<{ id: string; title: string; type: string; status?: string }> }>("/api/studio/forms", undefined, (data) => {
+      setFormTemplates(
+        Array.isArray(data.templates)
+          ? data.templates
+              .filter((template: { status?: string }) => template.status === "PUBLISHED")
+              .map((template: { id: string; title: string; type: string }) => ({
+                id: template.id,
+                title: template.title,
+                type: template.type,
+              }))
+          : []
+      )
+    })
+    loadInto<StudioSettingsResponse>("/api/studio/settings", undefined, (settings) => {
+      setBranding({
+        studioName: settings.name,
+        primaryColor: settings.brandingFoundation?.branding?.primaryColor || settings.primaryColor,
+        canvasColor: settings.brandingFoundation?.branding?.canvasColor,
+        surfaceColor: settings.brandingFoundation?.branding?.surfaceColor,
+        textColor: settings.brandingFoundation?.branding?.textPrimary,
+        mutedColor: settings.brandingFoundation?.branding?.textMuted,
+        bodyFontFamily: settings.brandingFoundation?.typography?.bodyFontFamily,
+        displayFontFamily: settings.brandingFoundation?.typography?.displayFontFamily,
+        logoUrl: settings.brandingFoundation?.branding?.logoUrl || settings.logoUrl,
+      })
+    })
+
     async function load() {
       try {
-        const [automationRes, locationsRes, segmentsRes, formsRes, settingsRes] = await Promise.all([
-          fetch(`/api/studio/automations/${automationId}`),
-          fetch("/api/studio/locations"),
-          fetch("/api/studio/segments"),
-          fetch("/api/studio/forms"),
-          fetch("/api/studio/settings"),
-        ])
+        const automationRes = await fetch(`/api/studio/automations/${automationId}`, { cache: "no-store" })
+        if (cancelled) return
 
         if (!automationRes.ok) {
           setError("Failed to load automation")
@@ -344,55 +380,18 @@ export default function AutomationConfigPage({
               })()
 
         setSteps(normalizedSteps)
-
-        if (locationsRes.ok) {
-          const data = await locationsRes.json()
-          setLocations(data)
-        }
-
-        if (segmentsRes.ok) {
-          const data = await segmentsRes.json()
-          setSegments(data.segments || [])
-        }
-
-        if (formsRes.ok) {
-          const data = await formsRes.json()
-          setFormTemplates(
-            Array.isArray(data.templates)
-              ? data.templates
-                  .filter((template: { status?: string }) => template.status === "PUBLISHED")
-                  .map((template: { id: string; title: string; type: string }) => ({
-                    id: template.id,
-                    title: template.title,
-                    type: template.type,
-                  }))
-              : []
-          )
-        }
-
-        if (settingsRes.ok) {
-          const settings = (await settingsRes.json()) as StudioSettingsResponse
-          setBranding({
-            studioName: settings.name,
-            primaryColor: settings.brandingFoundation?.branding?.primaryColor || settings.primaryColor,
-            canvasColor: settings.brandingFoundation?.branding?.canvasColor,
-            surfaceColor: settings.brandingFoundation?.branding?.surfaceColor,
-            textColor: settings.brandingFoundation?.branding?.textPrimary,
-            mutedColor: settings.brandingFoundation?.branding?.textMuted,
-            bodyFontFamily: settings.brandingFoundation?.typography?.bodyFontFamily,
-            displayFontFamily: settings.brandingFoundation?.typography?.displayFontFamily,
-            logoUrl: settings.brandingFoundation?.branding?.logoUrl || settings.logoUrl,
-          })
-        }
       } catch (err) {
         console.error("Failed to load automation", err)
-        setError("Failed to load automation")
+        if (!cancelled) setError("Failed to load automation")
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
 
     load()
+    return () => {
+      cancelled = true
+    }
   }, [automationId])
 
   const updateStep = (stepId: string, patch: Partial<StepForm>) => {
