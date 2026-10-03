@@ -63,11 +63,6 @@ interface Location {
   clientCount?: number
 }
 
-interface ClientOption {
-  id: string
-  isActive?: boolean
-}
-
 interface SegmentOption {
   id: string
   name: string
@@ -155,8 +150,9 @@ export default function NewCampaignPage() {
       try {
         const [locationsRes, segmentsRes, clientsRes, settingsRes, templatesRes, promotionsRes, campaignsRes] = await Promise.all([
           fetch("/api/studio/locations"),
-          fetch("/api/studio/segments"),
-          fetch("/api/studio/clients"),
+          // Group counts and the client count are always read fresh (never from the dashboard cache).
+          fetch("/api/studio/segments", { cache: "no-store" }),
+          fetch("/api/studio/clients/counts", { cache: "no-store" }),
           fetch("/api/studio/settings"),
           fetch("/api/studio/message-templates"),
           fetch("/api/studio/promotions", { cache: "no-store" }),
@@ -174,9 +170,8 @@ export default function NewCampaignPage() {
         }
 
         if (clientsRes.ok) {
-          const data = await clientsRes.json()
-          const clients = Array.isArray(data) ? data : []
-          setAllClientCount(clients.filter((client: ClientOption) => client.isActive !== false).length)
+          const counts = (await clientsRes.json()) as { active?: number }
+          setAllClientCount(counts.active ?? 0)
         }
 
         if (segmentsRes.ok) {

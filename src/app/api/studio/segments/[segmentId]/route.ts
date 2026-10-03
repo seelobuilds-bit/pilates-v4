@@ -18,7 +18,7 @@ async function resolveSegment(studioId: string, segmentId: string) {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ segmentId: string }> }
 ) {
   try {
@@ -63,7 +63,21 @@ export async function GET(
         smsReachable,
         averageBookings: evaluated.clients.length > 0 ? Math.round(totalBookings / evaluated.clients.length) : 0,
       },
-      clients: evaluated.clients,
+      // The member table shows name, email, last booking, bookings and credits; the edit form only
+      // needs the rules and the count, not every member (?view=summary).
+      ...(request.nextUrl.searchParams.get("view") === "summary"
+        ? {}
+        : {
+            clients: evaluated.clients.map((client) => ({
+              id: client.id,
+              firstName: client.firstName,
+              lastName: client.lastName,
+              email: client.email,
+              credits: client.credits,
+              totalBookings: client.totalBookings,
+              lastBookingAt: client.lastBookingAt,
+            })),
+          }),
     })
   } catch (error) {
     console.error("Error fetching segment detail:", error)

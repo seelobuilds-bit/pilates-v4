@@ -35,6 +35,24 @@ const inList = (value: unknown, filter: unknown) => {
   const list = (filter as { in?: unknown[] }).in
   return Array.isArray(list) ? list.includes(value) : true
 }
+// segments.ts reads the clients' bookings as one flat query; serve it from the fixture clients.
+type NestedFixtureBooking = {
+  createdAt: Date
+  classSession: { startTime: Date; locationId: string; location: { name: string }; classTypeId: string; classType: { name: string } }
+}
+const flatSegmentBookings = (clients: unknown[]) =>
+  (clients as Array<{ id: string; bookings?: NestedFixtureBooking[] }>).flatMap((client) =>
+    (client.bookings || []).map((booking) => ({
+      clientId: client.id,
+      createdAt: booking.createdAt,
+      startTime: booking.classSession.startTime,
+      locationId: booking.classSession.locationId,
+      locationName: booking.classSession.location.name,
+      classTypeId: booking.classSession.classTypeId,
+      classTypeName: booking.classSession.classType.name,
+    }))
+  )
+const isSegmentBookingsQuery = (strings: TemplateStringsArray) => strings.join("").includes('FROM "Booking" b')
 const dbStub = {
   client: { findMany: async () => fixtureClients },
   studio: { findUnique: async () => null },
@@ -78,6 +96,7 @@ const dbStub = {
       }),
   },
   $queryRaw: async (strings: TemplateStringsArray) => {
+    if (isSegmentBookingsQuery(strings)) return flatSegmentBookings(fixtureClients)
     if (strings.join("").includes("bool_and")) {
       seen.finishQueries += 1
       return fixtureFinishRows

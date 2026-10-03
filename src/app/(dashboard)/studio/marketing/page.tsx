@@ -250,18 +250,18 @@ export default function MarketingPage() {
   const [activeTab, setActiveTab] = useState("automations")
   const [offerSection, setOfferSection] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [segmentsLoading, setSegmentsLoading] = useState(true)
   const [toggling, setToggling] = useState<string | null>(null)
   const [draftAudienceCounts, setDraftAudienceCounts] = useState<Record<string, DraftAudienceCount>>({})
   const draftAudienceRequestRef = useRef(0)
   
-  // Stats
-  const [subscriberStats, setSubscriberStats] = useState({
-    email: 0,
-    sms: 0
-  })
+  // Stats (null until counted)
+  const [subscriberStats, setSubscriberStats] = useState<{ email: number; sms: number } | null>(null)
 
   useEffect(() => {
     fetchData()
+    fetchSegments()
+    fetchSubscriberStats()
   }, [])
 
   // "Back to Templates", "Back to Campaigns" and the redirect after creating an
@@ -375,16 +375,16 @@ export default function MarketingPage() {
     }
   }, [campaigns, refreshDraftAudienceCounts])
 
+  // Everything on this page always comes fresh from the server, never from the dashboard cache: these
+  // lists and counts change the moment something is created, sent or booked elsewhere. The page shows
+  // as soon as automations, campaigns and templates are in; group counts and subscriber numbers fill
+  // in on their own when they arrive.
   const fetchData = async () => {
     setLoading(true)
     try {
-      const [automationsRes, campaignsRes, clientsRes, segmentsRes, templatesRes] = await Promise.all([
-        // These lists change the moment something is created or sent elsewhere, so
-        // they always come fresh from the server, never from the dashboard cache.
+      const [automationsRes, campaignsRes, templatesRes] = await Promise.all([
         fetch('/api/studio/automations', { cache: "no-store" }),
         fetch('/api/studio/campaigns', { cache: "no-store" }),
-        fetch('/api/studio/clients'),
-        fetch('/api/studio/segments', { cache: "no-store" }),
         fetch('/api/studio/message-templates', { cache: "no-store" }),
       ])
 
@@ -400,18 +400,6 @@ export default function MarketingPage() {
         setCampaigns(nextCampaigns)
       }
 
-      if (clientsRes.ok) {
-        const clients = await clientsRes.json()
-        const emailCount = clients.filter((c: { email: string }) => c.email).length
-        const smsCount = clients.filter((c: { phone: string | null }) => c.phone).length
-        setSubscriberStats({ email: emailCount, sms: smsCount })
-      }
-
-      if (segmentsRes.ok) {
-        const data = await segmentsRes.json()
-        setSegments(data.segments || [])
-      }
-
       if (templatesRes.ok) {
         const data = await templatesRes.json()
         setTemplates(data.templates || [])
@@ -420,6 +408,34 @@ export default function MarketingPage() {
       console.error("Error fetching marketing data:", error)
     } finally {
       setLoading(false)
+    }
+  }
+
+  // Counting every group is the slowest part of the page, so it never holds the page back.
+  const fetchSegments = async () => {
+    setSegmentsLoading(true)
+    try {
+      const res = await fetch('/api/studio/segments', { cache: "no-store" })
+      if (res.ok) {
+        const data = await res.json()
+        setSegments(data.segments || [])
+      }
+    } catch (error) {
+      console.error("Error fetching segments:", error)
+    } finally {
+      setSegmentsLoading(false)
+    }
+  }
+
+  const fetchSubscriberStats = async () => {
+    try {
+      const res = await fetch('/api/studio/clients/counts', { cache: "no-store" })
+      if (res.ok) {
+        const counts = await res.json() as { withEmail?: number; withPhone?: number }
+        setSubscriberStats({ email: counts.withEmail ?? 0, sms: counts.withPhone ?? 0 })
+      }
+    } catch (error) {
+      console.error("Error counting subscribers:", error)
     }
   }
 
@@ -525,7 +541,7 @@ export default function MarketingPage() {
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm text-gray-500 mb-1">Email Subscribers</p>
-                <p className="text-3xl font-bold text-gray-900">{subscriberStats.email}</p>
+                <p className="text-3xl font-bold text-gray-900">{subscriberStats ? subscriberStats.email : "…"}</p>
                 <p className="text-xs text-gray-400 mt-1">With email address</p>
               </div>
               <div className="w-12 h-12 rounded-xl bg-violet-50 flex items-center justify-center">
@@ -540,7 +556,7 @@ export default function MarketingPage() {
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm text-gray-500 mb-1">SMS Subscribers</p>
-                <p className="text-3xl font-bold text-gray-900">{subscriberStats.sms}</p>
+                <p className="text-3xl font-bold text-gray-900">{subscriberStats ? subscriberStats.sms : "…"}</p>
                 <p className="text-xs text-gray-400 mt-1">With phone number</p>
               </div>
               <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
@@ -891,7 +907,12 @@ export default function MarketingPage() {
               </div>
 
               <div className="space-y-3">
-                {segments.length > 0 ? segments.map((segment) => {
+                {segmentsLoading && segments.length === 0 ? (
+                  <div className="flex items-center justify-center gap-2 py-12 text-sm text-gray-500">
+                    <Loader2 className="h-4 w-4 animate-spin text-violet-600" />
+                    Counting your segments…
+                  </div>
+                ) : segments.length > 0 ? segments.map((segment) => {
                   const Icon = Filter
                   return (
                     <Link
@@ -931,7 +952,7 @@ export default function MarketingPage() {
                                 className="underline"
                                 onClick={(event) => {
                                   event.preventDefault()
-                                  void fetchData()
+                                  void fetchSegments()
                                 }}
                               >
                                 Try again

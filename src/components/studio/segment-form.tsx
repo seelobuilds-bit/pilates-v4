@@ -433,7 +433,7 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
     let cancelled = false
     const loadSegment = async () => {
       try {
-        const res = await fetch(`/api/studio/segments/${segmentId}`)
+        const res = await fetch(`/api/studio/segments/${segmentId}?view=summary`, { cache: "no-store" })
         const data = await res.json().catch(() => null)
         if (cancelled) return
         if (!res.ok || !data?.segment) {

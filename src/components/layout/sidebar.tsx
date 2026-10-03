@@ -232,13 +232,9 @@ function apiPrefetchUrlsForHref(href: string) {
     case "/studio/reports":
       return ["/api/studio/reports?days=30"]
     case "/studio/marketing":
-      return [
-        "/api/studio/automations",
-        "/api/studio/campaigns",
-        "/api/studio/clients",
-        "/api/studio/segments",
-        "/api/studio/message-templates",
-      ]
+      // The Marketing page always reads its lists and counts fresh (never from this cache), so
+      // warming them on hover only made the server count every group twice.
+      return []
     case "/studio/locations":
       return ["/api/studio/locations"]
     case "/studio/classes":
