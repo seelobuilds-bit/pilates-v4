@@ -1,4 +1,5 @@
 import { mobileConfig } from "@/src/lib/config"
+import { withQuery } from "@/src/lib/query-path"
 import type {
   MobileBootstrapResponse,
   MobileClassFlowContentDetailResponse,
@@ -202,7 +203,7 @@ export const mobileApi = {
     if (params?.from) search.set("from", params.from)
     if (params?.to) search.set("to", params.to)
     if (params?.mode) search.set("mode", params.mode)
-    const path = search.size ? `/api/mobile/schedule?${search.toString()}` : "/api/mobile/schedule"
+    const path = withQuery("/api/mobile/schedule", search)
 
     return request<MobileScheduleResponse>(path, {
       method: "GET",
@@ -227,7 +228,7 @@ export const mobileApi = {
   clients(token: string, params?: { search?: string }) {
     const search = new URLSearchParams()
     if (params?.search) search.set("search", params.search)
-    const path = search.size ? `/api/mobile/clients?${search.toString()}` : "/api/mobile/clients"
+    const path = withQuery("/api/mobile/clients", search)
     return request<MobileClientsResponse>(path, {
       method: "GET",
       token,
@@ -263,7 +264,7 @@ export const mobileApi = {
     const search = new URLSearchParams()
     if (params?.search) search.set("search", params.search)
     if (params?.status) search.set("status", params.status)
-    const path = search.size ? `/api/mobile/class-types?${search.toString()}` : "/api/mobile/class-types"
+    const path = withQuery("/api/mobile/class-types", search)
     return request<MobileClassTypesResponse>(path, {
       method: "GET",
       token,
@@ -280,7 +281,7 @@ export const mobileApi = {
   community(token: string, params?: { planId?: string }) {
     const search = new URLSearchParams()
     if (params?.planId) search.set("planId", params.planId)
-    const path = search.size ? `/api/mobile/community?${search.toString()}` : "/api/mobile/community"
+    const path = withQuery("/api/mobile/community", search)
     return request<MobileCommunityResponse>(path, {
       method: "GET",
       token,
@@ -290,7 +291,7 @@ export const mobileApi = {
   marketing(token: string, params?: { search?: string }) {
     const search = new URLSearchParams()
     if (params?.search) search.set("search", params.search)
-    const path = search.size ? `/api/mobile/marketing?${search.toString()}` : "/api/mobile/marketing"
+    const path = withQuery("/api/mobile/marketing", search)
     return request<MobileMarketingResponse>(path, {
       method: "GET",
       token,
@@ -356,7 +357,7 @@ export const mobileApi = {
   social(token: string, params?: { search?: string }) {
     const search = new URLSearchParams()
     if (params?.search) search.set("search", params.search)
-    const path = search.size ? `/api/mobile/social?${search.toString()}` : "/api/mobile/social"
+    const path = withQuery("/api/mobile/social", search)
     return request<MobileSocialResponse>(path, {
       method: "GET",
       token,
@@ -402,7 +403,7 @@ export const mobileApi = {
     if (params?.difficulty) search.set("difficulty", params.difficulty)
     if (params?.featuredOnly) search.set("featuredOnly", "1")
     if (params?.search) search.set("search", params.search)
-    const path = search.size ? `/api/mobile/class-flows?${search.toString()}` : "/api/mobile/class-flows"
+    const path = withQuery("/api/mobile/class-flows", search)
     return request<MobileClassFlowsResponse>(path, {
       method: "GET",
       token,
@@ -441,7 +442,7 @@ export const mobileApi = {
     const search = new URLSearchParams()
     if (params?.search) search.set("search", params.search)
     if (params?.status) search.set("status", params.status)
-    const path = search.size ? `/api/mobile/teachers?${search.toString()}` : "/api/mobile/teachers"
+    const path = withQuery("/api/mobile/teachers", search)
     return request<MobileTeachersResponse>(path, {
       method: "GET",
       token,
@@ -459,7 +460,7 @@ export const mobileApi = {
     const search = new URLSearchParams()
     if (params?.search) search.set("search", params.search)
     if (params?.status) search.set("status", params.status)
-    const path = search.size ? `/api/mobile/locations?${search.toString()}` : "/api/mobile/locations"
+    const path = withQuery("/api/mobile/locations", search)
     return request<MobileLocationsResponse>(path, {
       method: "GET",
       token,
@@ -477,7 +478,7 @@ export const mobileApi = {
     const search = new URLSearchParams()
     if (params?.search) search.set("search", params.search)
     if (params?.status) search.set("status", params.status)
-    const path = search.size ? `/api/mobile/invoices?${search.toString()}` : "/api/mobile/invoices"
+    const path = withQuery("/api/mobile/invoices", search)
     return request<MobileInvoicesResponse>(path, {
       method: "GET",
       token,
@@ -501,7 +502,7 @@ export const mobileApi = {
     const search = new URLSearchParams()
     if (params?.search) search.set("search", params.search)
     if (params?.status) search.set("status", params.status)
-    const path = search.size ? `/api/mobile/payments?${search.toString()}` : "/api/mobile/payments"
+    const path = withQuery("/api/mobile/payments", search)
     return request<MobilePaymentsResponse>(path, {
       method: "GET",
       token,
@@ -537,7 +538,7 @@ export const mobileApi = {
     const search = new URLSearchParams()
     if (params?.search) search.set("search", params.search)
     if (params?.status) search.set("status", params.status)
-    const path = search.size ? `/api/mobile/store?${search.toString()}` : "/api/mobile/store"
+    const path = withQuery("/api/mobile/store", search)
     return request<MobileStoreOverviewResponse>(path, {
       method: "GET",
       token,
@@ -556,7 +557,7 @@ export const mobileApi = {
     if (params?.search) search.set("search", params.search)
     if (params?.status) search.set("status", params.status)
     if (params?.audience) search.set("audience", params.audience)
-    const path = search.size ? `/api/mobile/vault?${search.toString()}` : "/api/mobile/vault"
+    const path = withQuery("/api/mobile/vault", search)
     return request<MobileVaultResponse>(path, {
       method: "GET",
       token,
@@ -595,7 +596,7 @@ export const mobileApi = {
   leaderboards(token: string, params?: { type?: "STUDIO" | "TEACHER" }) {
     const search = new URLSearchParams()
     if (params?.type) search.set("type", params.type)
-    const path = search.size ? `/api/mobile/leaderboards?${search.toString()}` : "/api/mobile/leaderboards"
+    const path = withQuery("/api/mobile/leaderboards", search)
     return request<MobileLeaderboardsResponse>(path, {
       method: "GET",
       token,
