@@ -11,7 +11,14 @@ import { db } from "@/lib/db"
 import { sendSMS } from "@/lib/communications"
 import { loadMarketingTextFooter } from "@/lib/texts/send"
 import { generateAutomationJobReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/email"
-import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
+import {
+  fallbackAutomationStep,
+  pickAutomationVariant,
+  readStoredStepVariant,
+  type AutomationChainStep,
+} from "@/lib/automation-chain"
+import { getClientCreditSummaries } from "@/lib/location-scoped-credits"
+import { describeCreditsLeft, isCreditsLow } from "@/lib/marketing/credits-low"
 import {
   hasRepeatOnRejoinMarker,
   hasStopOnBookingMarker,
@@ -33,6 +40,8 @@ import {
   canDispatchAutomationJobExternally,
   getAutomationSegmentTargets,
   getReviewRequestMilestoneCount,
+  isRecentForReviewRequest,
+  REVIEW_REQUEST_RECENT_CLASS_DAYS,
   pickDueAutomationJobIds,
   pickFirstTimeSegmentJoiners,
   planBulkAutomationJobReconcile,
@@ -44,6 +53,7 @@ import {
 import { cleanAppBaseUrl, getAppBaseUrl } from "@/lib/studio-links"
 
 export {
+  REVIEW_REQUEST_RECENT_CLASS_DAYS,
   getAutomationSegmentTargets,
   getReviewRequestMilestoneCount,
   isAutomationMessageTerminalSuccess,
@@ -67,6 +77,7 @@ const SUPPORTED_EVENT_TRIGGERS: AutomationTrigger[] = [
   "MEMBERSHIP_EXPIRING",
   "SIGNUP_NO_BOOKING",
   "SEGMENT_JOINED",
+  "CREDITS_LOW",
 ]
 const SIGNUP_NO_BOOKING_DEFAULT_DAYS = 3
 // A sign-up whose wait ended longer ago than this is never emailed, so switching
@@ -89,6 +100,8 @@ const DUE_JOBS_RUN_BUDGET_MS = 200 * 1000
 // when the same trigger moment is queued again (see createJobs).
 const REVIVABLE_CANCEL_REASONS = [
   "Automation resynced",
+  // Attendance marked, unmarked, then marked again: the same review request comes back.
+  "Review jobs resynced",
   "Automation paused",
   "Automation updated while inactive",
   "Inactive jobs resynced",
@@ -186,6 +199,8 @@ type TemplateVars = Record<string, string>
 type JobSeed = {
   automation: AutomationWithSteps
   step: AutomationChainStep
+  /** "A" or "B" when the step is an A/B test; `step` already holds that version's content. */
+  variant?: "A" | "B" | null
   client: Client
   templateVars: TemplateVars
   triggeredAt: Date
@@ -213,15 +228,19 @@ function toTimeLabel(date: Date, timeZone?: string | null) {
   return formatTimeInTimeZone(date, timeZone || "UTC")
 }
 
+// Only these triggers stop when the customer books. A booking must never cancel a class
+// reminder, a follow-up or a review request, which are about a booking in the first place.
+const STOP_ON_BOOKING_TRIGGERS: AutomationTrigger[] = [
+  "WELCOME",
+  "CLIENT_INACTIVE",
+  "BIRTHDAY",
+  "MEMBERSHIP_EXPIRING",
+  "BOOKING_CANCELLED",
+  "SEGMENT_JOINED",
+]
+
 function supportsStopOnBooking(trigger: AutomationTrigger) {
-  return (
-    trigger === "WELCOME" ||
-    trigger === "CLIENT_INACTIVE" ||
-    trigger === "BIRTHDAY" ||
-    trigger === "MEMBERSHIP_EXPIRING" ||
-    trigger === "BOOKING_CANCELLED" ||
-    trigger === "SEGMENT_JOINED"
-  )
+  return STOP_ON_BOOKING_TRIGGERS.includes(trigger)
 }
 
 function getAutomationSteps(automation: AutomationWithSteps): AutomationChainStep[] {
@@ -235,6 +254,7 @@ function getAutomationSteps(automation: AutomationWithSteps): AutomationChainSte
         body: step.body,
         htmlBody: step.htmlBody,
         delayMinutes: step.delayMinutes,
+        variantB: readStoredStepVariant(step.variantB, step.channel),
       }))
       .sort((a, b) => a.order - b.order)
   }
@@ -508,7 +528,8 @@ async function createJobs(seeds: JobSeed[]) {
       idempotencyKey: seed.idempotencyKey,
       triggeredAt: seed.triggeredAt,
       runAt: seed.runAt,
-      stopOnBooking: hasStopOnBookingMarker(seed.automation.body),
+      stopOnBooking: supportsStopOnBooking(seed.automation.trigger) && hasStopOnBookingMarker(seed.automation.body),
+      variant: seed.variant || null,
     })),
     skipDuplicates: true,
   })
@@ -543,7 +564,8 @@ async function createJobs(seeds: JobSeed[]) {
           templateVars: JSON.stringify(seed.templateVars),
           triggeredAt: seed.triggeredAt,
           runAt: seed.runAt,
-          stopOnBooking: hasStopOnBookingMarker(seed.automation.body),
+          stopOnBooking: supportsStopOnBooking(seed.automation.trigger) && hasStopOnBookingMarker(seed.automation.body),
+          variant: seed.variant || null,
         },
       })
     }
@@ -662,12 +684,20 @@ function buildJobSeeds(params: {
   const steps = getAutomationSteps(automation)
 
   const now = Date.now()
+  // A/B test: each person always gets the same version of every tested step.
+  const personVariant = pickAutomationVariant(automation.id, client.id)
   return steps
     .map((step) => {
       const runAt = new Date(triggeredAt.getTime() + step.delayMinutes * 60 * 1000)
+      const variant = step.variantB ? personVariant : null
+      const content =
+        variant === "B" && step.variantB
+          ? { ...step, subject: step.variantB.subject, body: step.variantB.body, htmlBody: step.variantB.htmlBody }
+          : step
       return {
         automation,
-        step,
+        step: content,
+        variant,
         client,
         templateVars,
         triggeredAt,
@@ -1354,23 +1384,29 @@ async function syncInactiveAutomationPage(automation: AutomationWithSteps, curso
           triggeredAt: seed.triggeredAt,
           runAt: seed.runAt,
           stopOnBooking,
+          variant: seed.variant || null,
         }
       }),
       skipDuplicates: true,
     })
   }
 
-  // The current copy for every job still waiting, one statement per step. The
-  // status guard is what keeps a job sent a moment ago from being re-queued.
-  const refreshIdsByStep = new Map<string, string[]>()
+  // The current copy for every job still waiting, one statement per step and A/B version (each
+  // person keeps their own version). The status guard is what keeps a job sent a moment ago from
+  // being re-queued.
+  const keyByJobId = new Map(existing.map((job) => [job.id, job.idempotencyKey]))
+  const refreshGroups = new Map<string, { seed: JobSeed; ids: string[] }>()
   for (const entry of plan.refresh) {
-    refreshIdsByStep.set(entry.stepId, [...(refreshIdsByStep.get(entry.stepId) || []), entry.id])
+    const seed = seedByKey.get(keyByJobId.get(entry.id) || "")
+    if (!seed) continue
+    const groupKey = `${entry.stepId}|${seed.variant || ""}`
+    const group = refreshGroups.get(groupKey) || { seed, ids: [] }
+    group.ids.push(entry.id)
+    refreshGroups.set(groupKey, group)
   }
-  const steps = getAutomationSteps(automation)
-  for (const [stepId, stepJobIds] of refreshIdsByStep) {
-    const step = steps.find((candidate) => candidate.id === stepId)
-    if (!step) continue
-    for (const ids of chunkList(stepJobIds, BULK_JOB_WRITE_CHUNK)) {
+  for (const { seed, ids: groupJobIds } of refreshGroups.values()) {
+    const step = seed.step
+    for (const ids of chunkList(groupJobIds, BULK_JOB_WRITE_CHUNK)) {
       await db.automationJob.updateMany({
         where: {
           id: { in: ids },
@@ -1390,6 +1426,7 @@ async function syncInactiveAutomationPage(automation: AutomationWithSteps, curso
           body: step.body,
           htmlBody: step.htmlBody,
           stopOnBooking,
+          variant: seed.variant || null,
         },
       })
     }
@@ -1824,12 +1861,33 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
     }
 
     const frequency = Math.max(1, automation.reviewRequestFrequency ?? 5)
+    // Each booking keeps the job key it was first asked with (any status), so a later change in
+    // how classes are counted never asks the same customer about the same class twice.
+    const existingJobs = await db.automationJob.findMany({
+      where: { automationId: automation.id, clientId, trigger: "REVIEW_REQUEST", bookingId: { not: null } },
+      select: { bookingId: true, idempotencyKey: true },
+      orderBy: { createdAt: "asc" },
+    })
+    const existingPrefixByBooking = new Map<string, string>()
+    for (const job of existingJobs) {
+      if (job.bookingId && !existingPrefixByBooking.has(job.bookingId)) {
+        existingPrefixByBooking.set(job.bookingId, job.idempotencyKey.replace(/:step:[^:]+$/, ""))
+      }
+    }
 
     for (const booking of bookings) {
       const milestoneCount = getReviewRequestMilestoneCount({ bookings, booking, locationId: automation.locationId })
       if (milestoneCount === 0 || milestoneCount % frequency !== 0) continue
 
       if (booking.teacherReview && booking.teacherReview.status !== "REQUESTED") {
+        continue
+      }
+      // Only a class that ended in the last few days starts a request. One this automation has
+      // already queued stays in the list under its own key, so it is kept (or comes back after an
+      // attendance correction) rather than cancelled. A review opened by a class follow-up email
+      // doesn't count as queued here, so switching this on never emails about old classes.
+      const existingPrefix = existingPrefixByBooking.get(booking.id)
+      if (!existingPrefix && !isRecentForReviewRequest(new Date(booking.classSession.endTime))) {
         continue
       }
 
@@ -1846,7 +1904,8 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
           client: booking.client,
           templateVars: vars,
           triggeredAt,
-          idempotencyPrefix: `automation:${automation.id}:review_request:${booking.id}:completed_milestone:${milestoneCount}`,
+          idempotencyPrefix:
+            existingPrefix || `automation:${automation.id}:review_request:${booking.id}:completed_milestone:${milestoneCount}`,
           bookingId: booking.id,
           classSessionId: booking.classSessionId,
           teacherReviewId: review.id,
@@ -1905,6 +1964,72 @@ const BOOKING_CREATED_AUTOMATION_TRIGGERS: BookingEventTrigger[] = [
   "CLASS_REMINDER",
   "CLASS_FOLLOWUP",
 ]
+
+/** Everything the customer can still book with, across all their credits (the same total the app shows). */
+async function loadClientCreditsLeft(studioId: string, clientId: string) {
+  const studio = await db.studio.findUnique({ where: { id: studioId }, select: { locationScopedCreditsEnabled: true } })
+  if (!studio) return null
+  const summaries = await getClientCreditSummaries(db, { studio, studioId, clientIds: [clientId] })
+  return summaries.get(clientId)?.total ?? 0
+}
+
+/**
+ * "Class pack running low": after a booking uses a class pack credit, email the customer when the
+ * credits they have left are at or below the automation's threshold. Once per pack: the job key is
+ * the pack's credit grant. Credits from a membership are not a class pack, so they never trigger it.
+ */
+async function queueCreditsLowJobsForClient(studioId: string, clientId: string, bookingIds: string[]) {
+  if (bookingIds.length === 0) return 0
+  const automations = (await db.automation.findMany({
+    where: { studioId, status: "ACTIVE", trigger: "CREDITS_LOW" },
+    include: bookingEventAutomationInclude,
+  })) as AutomationWithSteps[]
+  if (automations.length === 0) return 0
+
+  const debit = await db.clientCreditLedger.findFirst({
+    where: {
+      studioId,
+      clientId,
+      bookingId: { in: bookingIds },
+      delta: { lt: 0 },
+      clientCreditGrant: { kind: "PACK" },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { clientCreditGrant: { select: { id: true, title: true, expiresAt: true } } },
+  })
+  const pack = debit?.clientCreditGrant
+  if (!pack) return 0
+
+  const [creditsLeft, client] = await Promise.all([
+    loadClientCreditsLeft(studioId, clientId),
+    db.client.findFirst({
+      where: { id: clientId, studioId },
+      include: { studio: { select: { id: true, name: true, timezone: true, country: true } } },
+    }),
+  ])
+  if (creditsLeft === null || !client) return 0
+
+  const now = new Date()
+  const seeds: JobSeed[] = []
+  for (const automation of automations) {
+    if (!isCreditsLow(creditsLeft, automation.creditsThreshold)) continue
+    if (!(await automationMatchesClientSegment(automation, clientId))) continue
+    seeds.push(
+      ...buildJobSeeds({
+        automation,
+        client,
+        templateVars: buildLifecycleTemplateVars(client, {
+          creditsLeft: describeCreditsLeft(creditsLeft),
+          packName: pack.title,
+          packExpiryDate: pack.expiresAt ? toDateLabel(pack.expiresAt, client.studio.timezone) : "",
+        }),
+        triggeredAt: now,
+        idempotencyPrefix: `automation:${automation.id}:credits_low:${pack.id}`,
+      })
+    )
+  }
+  return createJobs(seeds)
+}
 
 let bookingCreatedAutomationQueue: Promise<void> = Promise.resolve()
 
@@ -1979,6 +2104,12 @@ async function scheduleAutomationJobsForBookingsCreatedNow(bookingIds: string[])
 
   let scheduled = await createJobs(seeds)
   for (const booking of latestBookingByClient.values()) {
+    const clientBookingIds = bookings
+      .filter((row) => row.studioId === booking.studioId && row.clientId === booking.clientId)
+      .map((row) => row.id)
+    scheduled += await runNewTriggerSafely("credits-low queue", () =>
+      queueCreditsLowJobsForClient(booking.studioId, booking.clientId, clientBookingIds)
+    )
     scheduled += await resyncReviewJobsForClient(booking.studioId, booking.clientId)
     scheduled += await queueInactiveJobsForClient(booking.studioId, booking.clientId)
     scheduled += await runNewTriggerSafely("segment-joined sync", () =>
@@ -2099,6 +2230,7 @@ export async function cancelPendingAutomationJobsForClientBooking(params: {
       studioId: params.studioId,
       clientId: params.clientId,
       stopOnBooking: true,
+      trigger: { in: STOP_ON_BOOKING_TRIGGERS },
       status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
       triggeredAt: { lt: params.bookingCreatedAt },
     },
@@ -2259,7 +2391,14 @@ async function runAutomationSyncChunk(
     return done
   }
 
-  if (automation.trigger === "WELCOME" || automation.trigger === "BOOKING_CONFIRMED" || automation.trigger === "BOOKING_CANCELLED") {
+  // Event triggers only: switching them on never emails anyone about the past. "Class pack running
+  // low" starts with the next booking that uses a pack.
+  if (
+    automation.trigger === "WELCOME" ||
+    automation.trigger === "BOOKING_CONFIRMED" ||
+    automation.trigger === "BOOKING_CANCELLED" ||
+    automation.trigger === "CREDITS_LOW"
+  ) {
     return done
   }
 
@@ -2287,17 +2426,21 @@ async function runAutomationSyncChunk(
   }
 
   if (automation.trigger === "REVIEW_REQUEST") {
+    // Only customers with a class that ended in the last few days can be asked (see
+    // isRecentForReviewRequest), so switching this on never emails about old classes.
+    const recentClassEnd = {
+      lte: new Date(),
+      gte: new Date(Date.now() - REVIEW_REQUEST_RECENT_CLASS_DAYS * DAY_IN_MS),
+    }
     const [completedClientRows, pendingClientRows] = await Promise.all([
       db.booking.findMany({
         where: {
           studioId: automation.studioId,
           status: "COMPLETED",
           classSession: {
-            endTime: { lte: new Date() },
+            endTime: recentClassEnd,
+            ...(automation.locationId ? { locationId: automation.locationId } : {}),
           },
-          ...(automation.locationId
-            ? { classSession: { endTime: { lte: new Date() }, locationId: automation.locationId } }
-            : {}),
         },
         select: { clientId: true },
         distinct: ["clientId"],
@@ -2759,6 +2902,20 @@ async function sendAutomationJob(jobId: string) {
     }
   }
 
+  // "Class pack running low": not sent to someone who has bought more credits since.
+  let creditsLeftNow: number | null = null
+  if (job.trigger === "CREDITS_LOW") {
+    creditsLeftNow = await loadClientCreditsLeft(job.studioId, job.clientId)
+    if (!isCreditsLow(creditsLeftNow, job.automation.creditsThreshold)) {
+      await markJob(job.id, {
+        status: "SKIPPED",
+        skippedReason: "Client has more credits now",
+        processedAt: new Date(),
+      })
+      return { handled: true, status: "skipped" as const }
+    }
+  }
+
   if (job.trigger === "SIGNUP_NO_BOOKING" && (await clientHasAnyBooking(job.studioId, job.clientId))) {
     await markJob(job.id, {
       status: "SKIPPED",
@@ -2787,6 +2944,7 @@ async function sendAutomationJob(jobId: string) {
   }
 
   const vars = JSON.parse(job.templateVars || "{}") as TemplateVars
+  if (creditsLeftNow !== null) vars.creditsLeft = describeCreditsLeft(creditsLeftNow)
   const formsBaseUrl = getAppBaseUrl()
   const existingMessage = await db.message.findFirst({
     where: {
@@ -2949,6 +3107,7 @@ async function sendAutomationJob(jobId: string) {
     vars,
     optOutUrl,
     smsFooter: job.channel === "SMS" ? (await loadMarketingTextFooter(job.studioId))(job.clientId) : undefined,
+    addReviewLink: job.trigger === "REVIEW_REQUEST",
   })
   const renderedSubject = rendered.subject
   const renderedBody = rendered.body

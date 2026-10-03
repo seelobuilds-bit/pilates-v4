@@ -8,8 +8,11 @@ import {
   fallbackAutomationStep,
   getStepValidationError,
   normalizeAutomationSteps,
+  readStoredStepVariant,
   toPersistedStepPayload,
 } from "@/lib/automation-chain"
+import { Prisma } from "@prisma/client"
+import { normalizeCreditsLowThreshold } from "@/lib/marketing/credits-low"
 import {
   hasRepeatOnRejoinMarker,
   hasStopOnBookingMarker,
@@ -140,6 +143,7 @@ export async function GET(
                 body: step.body,
                 htmlBody: step.htmlBody,
                 delayMinutes: step.delayMinutes,
+                variantB: readStoredStepVariant(step.variantB, step.channel),
               }))
             : [],
         body: stripAutomationBodyMarkers(automation.body),
@@ -217,6 +221,7 @@ export async function PATCH(
       body: step.body,
       htmlBody: step.htmlBody,
       delayMinutes: step.delayMinutes,
+      variantB: readStoredStepVariant(step.variantB, step.channel),
     }))
 
     const requestedSteps = fallbackStep ? [fallbackStep] : normalizedSteps
@@ -323,6 +328,7 @@ export async function PATCH(
           triggerDays: body.triggerDays,
           reminderHours: body.reminderHours,
           reviewRequestFrequency: normalizeReviewRequestFrequency(body.reviewRequestFrequency),
+          ...(nextTrigger === "CREDITS_LOW" ? { creditsThreshold: normalizeCreditsLowThreshold(body.creditsThreshold) } : {}),
           locationId: body.locationId,
           segmentId: segments[0]?.id || null,
           ...(hasMessageTemplateField ? { templateId: resolvedMessageTemplate?.id || null } : {}),
@@ -355,6 +361,7 @@ export async function PATCH(
           body: step.body,
           htmlBody: step.htmlBody,
           delayMinutes: step.delayMinutes,
+          variantB: step.variantB ?? Prisma.DbNull,
         })),
       }),
     ])
@@ -410,6 +417,7 @@ export async function PATCH(
           body: step.body,
           htmlBody: step.htmlBody,
           delayMinutes: step.delayMinutes,
+          variantB: readStoredStepVariant(step.variantB, step.channel),
         })),
         body: stripAutomationBodyMarkers(automation.body),
         stopOnBooking: hasStopOnBookingMarker(automation.body),

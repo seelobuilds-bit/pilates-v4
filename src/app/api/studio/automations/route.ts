@@ -7,8 +7,11 @@ import {
   fallbackAutomationStep,
   getStepValidationError,
   normalizeAutomationSteps,
+  readStoredStepVariant,
   toPersistedStepPayload,
 } from "@/lib/automation-chain"
+import { Prisma } from "@prisma/client"
+import { normalizeCreditsLowThreshold } from "@/lib/marketing/credits-low"
 import {
   hasRepeatOnRejoinMarker,
   hasStopOnBookingMarker,
@@ -163,6 +166,7 @@ export async function POST(request: NextRequest) {
       triggerDays,
       reminderHours,
       reviewRequestFrequency,
+      creditsThreshold,
       locationId,
       segmentId,
       segmentIds,
@@ -249,6 +253,7 @@ export async function POST(request: NextRequest) {
         triggerDays,
         reminderHours,
         reviewRequestFrequency: normalizeReviewRequestFrequency(reviewRequestFrequency),
+        creditsThreshold: trigger === "CREDITS_LOW" ? normalizeCreditsLowThreshold(creditsThreshold) : null,
         locationId: locationId || null,
         segmentId: segments[0]?.id || null,
         templateId: resolvedMessageTemplate?.id || null,
@@ -268,6 +273,7 @@ export async function POST(request: NextRequest) {
             body: step.body,
             htmlBody: step.htmlBody,
             delayMinutes: step.delayMinutes,
+            variantB: step.variantB ?? Prisma.DbNull,
           })),
         },
       },
@@ -310,6 +316,7 @@ export async function POST(request: NextRequest) {
           body: step.body,
           htmlBody: step.htmlBody,
           delayMinutes: step.delayMinutes,
+          variantB: readStoredStepVariant(step.variantB, step.channel),
         })),
         body: stripAutomationBodyMarkers(created.body),
         stopOnBooking: hasStopOnBookingMarker(created.body),

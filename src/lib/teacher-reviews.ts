@@ -6,8 +6,9 @@ export function createTeacherReviewToken() {
   return randomBytes(24).toString("hex")
 }
 
+/** The customer's review page. Same base address as every other link in automation emails. */
 export function buildTeacherReviewLink(token: string) {
-  return `${getAppBaseUrl()}/review/${token}`
+  return `${getAppBaseUrl()}/review/${encodeURIComponent(token)}`
 }
 
 export function resolveTeacherReviewStatus(params: {

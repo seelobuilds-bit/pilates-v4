@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { getIntroOfferEligibility, introIneligibleMessage, isClientIntroEligible } from "@/lib/intro-offer-eligibility"
 import type { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
@@ -672,20 +673,9 @@ export async function POST(
     }
 
     if (bookingType === "intro") {
-      const previousBooking = await db.booking.findFirst({
-        where: {
-          clientId: client.id,
-          studioId: studio.id,
-          status: { not: "CANCELLED" },
-        },
-        select: { id: true },
-      })
-
-      if (previousBooking) {
-        return NextResponse.json(
-          { error: "Sorry, intro offers are only available for your first booking." },
-          { status: 400 }
-        )
+      const introRule = getIntroOfferEligibility(studio.appConfig?.bookingFlowConfig)
+      if (!(await isClientIntroEligible(db, { studioId: studio.id, clientId: client.id, rule: introRule }))) {
+        return NextResponse.json({ error: introIneligibleMessage(introRule) }, { status: 400 })
       }
     }
 

@@ -6,7 +6,9 @@ import {
   getAutomationSegmentTargets,
   getReviewRequestMilestoneCount,
   isAutomationMessageTerminalSuccess,
+  isRecentForReviewRequest,
   isReviewRequestMilestone,
+  REVIEW_REQUEST_RECENT_CLASS_DAYS,
   shouldCancelPendingAutomationJobForBooking,
   shouldCancelPendingAutomationJobForReply,
 } from "../../src/lib/automation-job-logic"
@@ -54,34 +56,61 @@ assert.equal(
   "future active bookings must not be counted as completed review milestones"
 )
 
+// "Every 5 classes" counts every class the customer attended, with any teacher (29 Sep 2026: the
+// builder always promised "after a client's 5th, 10th, 15th class"; per-teacher counting meant
+// customers who rotate teachers were never asked). The request is about that class's teacher.
 assert.equal(
   getReviewRequestMilestoneCount({
     bookings,
     booking: bookings[6],
   }),
-  5,
-  "milestones are counted per client/teacher at the relevant completed class session"
+  6,
+  "milestones count every attended class, whatever the teacher"
 )
 
 assert.equal(
   isReviewRequestMilestone({
     bookings,
-    booking: bookings[6],
+    booking: bookings[4],
     frequency: 5,
   }),
   true,
-  "the fifth completed class with the same teacher is a review milestone"
+  "the fifth attended class (any teacher) is a review milestone"
 )
 
 assert.equal(
   isReviewRequestMilestone({
     bookings,
     booking: bookings[2],
-    frequency: 5,
+    frequency: 3,
   }),
-  false,
-  "classes with another teacher do not contribute to the selected teacher milestone"
+  true,
+  "a class with another teacher counts towards the milestone too"
 )
+
+assert.equal(
+  getReviewRequestMilestoneCount({
+    bookings,
+    booking: bookings[5],
+  }),
+  0,
+  "a booked class that isn't marked attended is never a milestone"
+)
+
+// Only a class that ended in the last few days starts a request: switching the automation on
+// never emails about old classes.
+const now = new Date("2026-03-10T12:00:00.000Z")
+assert.equal(REVIEW_REQUEST_RECENT_CLASS_DAYS, 3)
+assert.equal(isRecentForReviewRequest(new Date("2026-03-09T10:00:00.000Z"), now), true)
+assert.equal(isRecentForReviewRequest(new Date("2026-03-01T10:00:00.000Z"), now), false, "a class from last week is too old")
+assert.equal(isRecentForReviewRequest(new Date("2026-03-11T10:00:00.000Z"), now), false, "a class that hasn't ended yet")
+
+// A booking never stops a review request, a reminder or a follow-up; review-resync cancellations come back.
+const jobsSource = readFileSync(join(process.cwd(), "src/lib/automation-jobs.ts"), "utf8")
+assert.match(jobsSource, /stopOnBooking: true,\s*trigger: \{ in: STOP_ON_BOOKING_TRIGGERS \}/, "only stop-on-booking triggers are cancelled by a booking")
+assert.doesNotMatch(jobsSource.match(/const STOP_ON_BOOKING_TRIGGERS[\s\S]*?\]/)?.[0] || "", /REVIEW_REQUEST|CLASS_FOLLOWUP|CLASS_REMINDER|CREDITS_LOW/)
+assert.match(jobsSource, /REVIVABLE_CANCEL_REASONS = \[[\s\S]*?"Review jobs resynced"/, "attendance corrections bring the request back")
+assert.match(jobsSource, /addReviewLink: job\.trigger === "REVIEW_REQUEST"/, "review requests always carry their link")
 
 assert.equal(
   getReviewRequestMilestoneCount({

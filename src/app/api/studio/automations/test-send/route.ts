@@ -136,6 +136,7 @@ export async function POST(request: NextRequest) {
       htmlBody,
       vars,
       optOutUrl: buildAutomationTestLinkUrl(baseUrl, "opt-out"),
+      addReviewLink: trigger === "REVIEW_REQUEST",
     })
 
     if (channel === "EMAIL") {

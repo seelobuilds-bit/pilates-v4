@@ -22,6 +22,8 @@ export type SpecialOfferAdminFields = {
   maxRedemptionsPerClient: number
   audience: SpecialOfferAudienceValue
   segmentIds: string[]
+  /** Bought without picking a class: the customer pays, then books with the credits later. */
+  creditsOnly: boolean
 }
 
 export type SpecialOfferAdminScope = {
@@ -119,6 +121,7 @@ export function parseSpecialOfferAdminFields(
   if (classTypeIds.some((id) => !scope.classTypeIds.includes(id))) {
     invalid("One of the class types isn't part of this studio. Refresh and try again.")
   }
+  const creditsOnly = body.creditsOnly === true
   const segmentIds = audience === "RECIPIENTS" ? stringIds(body.segmentIds) : []
   if (segmentIds.some((id) => !scope.segmentIds.includes(id))) {
     invalid("One of the customer groups isn't part of this studio. Refresh and try again.")
@@ -137,5 +140,6 @@ export function parseSpecialOfferAdminFields(
     maxRedemptionsPerClient,
     audience,
     segmentIds,
+    creditsOnly,
   }
 }

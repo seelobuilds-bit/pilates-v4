@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { getIntroOfferEligibility, introIneligibleMessage, isClientIntroEligible } from "@/lib/intro-offer-eligibility"
 import { ClientCreditGrantKind, Prisma, type PaymentOrigin } from "@prisma/client"
 import { db } from "@/lib/db"
 import { resolveCreditPurchaseClientIdentity } from "@/lib/credit-purchase-client-auth"
@@ -84,6 +85,16 @@ import { createProviderCheckoutEnvelopeFromState } from "@/lib/payments/provider
 import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-service"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { resolveStandardCreditClassTypes } from "@/lib/standard-credit-price"
+import {
+  applySpecialOfferCheckoutToFlow,
+  assertSpecialOfferCreditsCurrency,
+  attachSpecialOfferRedemptionToPayment,
+  prepareSpecialOfferCreditsCheckout,
+  readSpecialOfferCheckoutToken,
+  releaseSpecialOfferReservation,
+  reserveSpecialOfferForCreditsCheckout,
+  specialOfferErrorResponse,
+} from "@/lib/special-offers"
 
 class CreditPurchaseAttemptMismatchError extends Error {}
 
@@ -188,9 +199,12 @@ export async function POST(
   { params }: { params: Promise<{ subdomain: string }> }
 ) {
   let promotionRedemptionId: string | null = null
+  // A "buy without picking a class" special offer: its hold, released if the checkout fails.
+  let specialOfferRedemptionId: string | null = null
   try {
     const { subdomain } = await params
     const body = await request.json()
+    const specialOfferToken = readSpecialOfferCheckoutToken(body)
     const locationId = typeof body?.locationId === "string" ? body.locationId : null
     const classTypeId = typeof body?.classTypeId === "string" ? body.classTypeId : null
     const rawBookingType = body?.bookingType
@@ -375,12 +389,27 @@ export async function POST(
       return NextResponse.json({ error: "Credit type not found" }, { status: 404 })
     }
 
-    const bookingFlow = resolveClassBookingFlowForLocation({
-      studioConfig: studio.appConfig?.bookingFlowConfig,
-      classOverride: classType.bookingFlowConfig,
-      locationId: location.id,
-      locationName: location.name,
-    })
+    // On a "buy without picking a class" offer link the offer is the only thing on sale, as a
+    // class pack at the offer's own price for this location.
+    const specialOfferCheckout = specialOfferToken
+      ? await prepareSpecialOfferCreditsCheckout({
+          token: specialOfferToken,
+          studio: { id: studio.id },
+          signedInClientId: client.id,
+          location,
+          hasPromotionCode: Boolean(promotionCode),
+          isGift: purchaseFor === "gift",
+        })
+      : null
+    const bookingFlow = applySpecialOfferCheckoutToFlow(
+      resolveClassBookingFlowForLocation({
+        studioConfig: studio.appConfig?.bookingFlowConfig,
+        classOverride: classType.bookingFlowConfig,
+        locationId: location.id,
+        locationName: location.name,
+      }),
+      specialOfferCheckout
+    )
     const bookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
     if (!isBookingTypeAllowed(bookingFlow, bookingType)) {
       return NextResponse.json({ error: "This credit option is not available" }, { status: 400 })
@@ -433,34 +462,9 @@ export async function POST(
     }
 
     if (bookingType === "intro") {
-      const [previousBooking, previousIntroGrant] = await Promise.all([
-        db.booking.findFirst({
-          where: {
-            clientId: client.id,
-            studioId: studio.id,
-            status: { not: "CANCELLED" },
-          },
-          select: { id: true },
-        }),
-        db.clientCreditGrant.findFirst({
-          where: {
-            clientId: client.id,
-            studioId: studio.id,
-            kind: ClientCreditGrantKind.PACK,
-            metadata: {
-              path: ["bookingType"],
-              equals: "intro",
-            },
-          },
-          select: { id: true },
-        }).catch(() => null),
-      ])
-
-      if (previousBooking || previousIntroGrant) {
-        return NextResponse.json(
-          { error: "Sorry, intro offers are only available before your first booking." },
-          { status: 400 }
-        )
+      const introRule = getIntroOfferEligibility(studio.appConfig?.bookingFlowConfig)
+      if (!(await isClientIntroEligible(db, { studioId: studio.id, clientId: client.id, rule: introRule }))) {
+        return NextResponse.json({ error: introIneligibleMessage(introRule) }, { status: 400 })
       }
     }
 
@@ -508,6 +512,9 @@ export async function POST(
       locationAccountCurrency ||
         inferLocationCurrency(location, studio.stripeCurrency || "usd")
     )
+    if (specialOfferCheckout) {
+      assertSpecialOfferCreditsCurrency(specialOfferCheckout, currency, location.name)
+    }
     if (presentedCurrency && presentedCurrency !== currency) {
       return NextResponse.json(
         {
@@ -674,6 +681,8 @@ export async function POST(
       if (autoRenew && (bookingType !== "pack" || purchaseFor !== "self")) {
         await releasePromotionReservation(input.promotionRedemptionId)
         promotionRedemptionId = null
+        await releaseSpecialOfferReservation(specialOfferRedemptionId)
+        specialOfferRedemptionId = null
         return NextResponse.json(
           {
             error: "Only a class pack bought for your own account can auto-renew.",
@@ -685,6 +694,8 @@ export async function POST(
       if (input.finalAmountMinor <= 0) {
         await releasePromotionReservation(input.promotionRedemptionId)
         promotionRedemptionId = null
+        await releaseSpecialOfferReservation(specialOfferRedemptionId)
+        specialOfferRedemptionId = null
         return NextResponse.json(
           {
             error:
@@ -870,6 +881,15 @@ export async function POST(
           )
         }
         const configuration = getProviderCheckoutPublicConfiguration()
+        if (specialOfferRedemptionId) {
+          await attachSpecialOfferRedemptionToPayment(db, {
+            redemptionId: specialOfferRedemptionId,
+            paymentId: existing.id,
+            studioId: studio.id,
+            clientId: client.id,
+          })
+          specialOfferRedemptionId = null
+        }
         promotionRedemptionId = null
         return NextResponse.json({
           checkout: createProviderCheckoutEnvelopeFromState({
@@ -1090,6 +1110,15 @@ export async function POST(
             customerSavedMethods?.providerCustomerRefId,
         },
       })
+      if (specialOfferRedemptionId) {
+        await attachSpecialOfferRedemptionToPayment(db, {
+          redemptionId: specialOfferRedemptionId,
+          paymentId: started.paymentId,
+          studioId: studio.id,
+          clientId: client.id,
+        })
+        specialOfferRedemptionId = null
+      }
       promotionRedemptionId = null
       return NextResponse.json({
         checkout: started.checkout,
@@ -1290,6 +1319,21 @@ export async function POST(
     promotionRedemptionId = promotion?.redemptionId || null
     amountMinor = promotion?.finalAmountMinor ?? subtotalMinor
 
+    if (specialOfferCheckout) {
+      if (!purchaseAttemptId) {
+        throw new CreditPurchaseAttemptMismatchError("A durable purchase attempt is required")
+      }
+      const reservation = await reserveSpecialOfferForCreditsCheckout(specialOfferCheckout, {
+        studioId: studio.id,
+        clientId: client.id,
+        purchaseAttemptId,
+        amountMinor,
+        currency,
+        locationId: location.id,
+      })
+      specialOfferRedemptionId = reservation.redemptionId
+    }
+
     if (genericRouteConfigured) {
       return startProviderNeutralCheckout({
         finalAmountMinor: amountMinor,
@@ -1321,6 +1365,15 @@ export async function POST(
       throw new Error("A durable purchase attempt is required")
     }
 
+    // A refusal below returns without reaching the catch, so it lets the held discount code and
+    // offer use go itself (neither is on a payment yet).
+    const releaseHeldUses = async () => {
+      await releasePromotionReservation(promotionRedemptionId)
+      promotionRedemptionId = null
+      await releaseSpecialOfferReservation(specialOfferRedemptionId)
+      specialOfferRedemptionId = null
+    }
+
     // Compatibility tail only: legacy Stripe routing is used exclusively when
     // this exact location/currency has no provider-neutral route configured.
     const paymentRoute = resolveStripePaymentRoute(studio, {
@@ -1330,6 +1383,7 @@ export async function POST(
     try {
       await verifyStripePaymentRouteCanCharge(paymentRoute)
     } catch (error) {
+      await releaseHeldUses()
       return NextResponse.json(
         {
           error:
@@ -1341,6 +1395,7 @@ export async function POST(
       )
     }
     if (!paymentRoute.accountScopeId) {
+      await releaseHeldUses()
       return NextResponse.json(
         { error: "The payment account could not be identified" },
         { status: 400 }
@@ -1380,6 +1435,7 @@ export async function POST(
         customerEphemeralKeySecret = ephemeralKey.secret || null
       } catch (error) {
         console.error("Failed to prepare native credit PaymentSheet:", error)
+        await releaseHeldUses()
         return NextResponse.json(
           { error: "Payment could not be prepared" },
           { status: 503 }
@@ -1559,6 +1615,14 @@ export async function POST(
           throw new Error("Discount reservation could not be attached to payment")
         }
       }
+      if (specialOfferRedemptionId) {
+        await attachSpecialOfferRedemptionToPayment(tx, {
+          redemptionId: specialOfferRedemptionId,
+          paymentId: createdPayment.id,
+          studioId: studio.id,
+          clientId: client.id,
+        })
+      }
       const payment = await tx.payment.findUnique({
         where: { id: createdPayment.id },
         select: {
@@ -1662,6 +1726,7 @@ export async function POST(
       }
     })
 
+    specialOfferRedemptionId = null
     return NextResponse.json({
       clientSecret: paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
@@ -1685,7 +1750,18 @@ export async function POST(
     await releasePromotionReservation(promotionRedemptionId).catch((releaseError) => {
       console.error("Failed to release discount reservation:", releaseError)
     })
+    // Only a hold that never reached a payment is let go; one on a payment follows the payment.
+    await releaseSpecialOfferReservation(specialOfferRedemptionId).catch((releaseError) => {
+      console.error("Failed to release special offer hold:", releaseError)
+    })
     console.error("Error creating credit purchase intent:", error)
+    const specialOfferError = specialOfferErrorResponse(error)
+    if (specialOfferError) {
+      return NextResponse.json(
+        { error: specialOfferError.error, code: specialOfferError.code },
+        { status: specialOfferError.status }
+      )
+    }
     const promotionError = promotionErrorResponse(error)
     if (promotionError) {
       return NextResponse.json(

@@ -33,6 +33,7 @@ type PublicSpecialOffer = {
     credits: number
     validityDays: number | null
     classTypeIds: string[]
+    creditsOnly?: boolean
     sentToOnly: boolean
     state: "LIVE" | "SCHEDULED" | "ENDED" | "FULL"
     stateMessage: string | null
@@ -51,6 +52,7 @@ function toBookingView(data: PublicSpecialOffer): SpecialOfferBookingView {
     credits: data.offer.credits,
     validityDays: data.offer.validityDays,
     classTypeIds: data.offer.classTypeIds,
+    creditsOnly: data.offer.creditsOnly === true,
     prices: data.locations.map((location) => ({
       locationId: location.id,
       amountMinor: location.price.amountMinor,
@@ -100,7 +102,7 @@ export function useSpecialOfferBooking({
           return
         }
         const next = body as PublicSpecialOffer
-        const key = JSON.stringify([next.offer.id, next.offer.credits, next.offer.validityDays, next.offer.classTypeIds, next.locations])
+        const key = JSON.stringify([next.offer.id, next.offer.credits, next.offer.validityDays, next.offer.classTypeIds, next.offer.creditsOnly, next.locations])
         loadedRef.current = true
         setData(next)
         setView((current) => (current?.key === key ? current : { key, value: toBookingView(next) }))
@@ -198,7 +200,8 @@ export function SpecialOfferBanner({
             {price ? ` · ${price}` : ""}
           </p>
           <p className="mt-1 text-sm text-gray-600">
-            {describeSpecialOfferTerms(data.offer)}.{atCheckout ? "" : " Pick your first class below."}
+            {describeSpecialOfferTerms(data.offer)}.
+            {atCheckout ? (data.offer.creditsOnly ? " Book your classes whenever you like after paying." : "") : " Pick your first class below."}
           </p>
           {data.offer.description ? <p className="mt-1 text-sm text-gray-500">{data.offer.description}</p> : null}
         </div>

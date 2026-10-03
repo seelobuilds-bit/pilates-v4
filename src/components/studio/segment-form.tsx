@@ -11,6 +11,14 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
+  EMAIL_ACTIVITY_FIELD,
+  EMAIL_ACTIVITY_OPERATORS,
+  encodeEmailActivityValue,
+  isEmailActivityOperator,
+  parseEmailActivityValue,
+} from "@/lib/segment-email-activity"
+import {
+  FINISHED_INTRO_PRESET,
   INTRO_NOT_MOVED_ON_PRESET,
   SEGMENT_PURCHASE_KIND_OPTIONS,
   describePurchaseKind,
@@ -50,6 +58,11 @@ type ProductOption = {
   detail: string | null
 }
 
+type EmailSourceOptions = {
+  campaigns: Array<{ id: string; name: string; sentAt: string | null; recipients: number }>
+  automations: Array<{ id: string; name: string; status: string; sent: number }>
+}
+
 type StoredCondition = {
   field?: string
   operator?: string
@@ -84,7 +97,12 @@ const fieldOptions = [
   { value: "bought_since_intro", label: "Bought since their intro" },
   { value: "purchase_recent", label: "Recent purchase" },
   { value: "active_membership", label: "Membership" },
+  { value: "used_up_product", label: "Used up a product" },
+  { value: EMAIL_ACTIVITY_FIELD, label: "Email results" },
 ] as const
+
+/** Fields whose value is picked from the product list. */
+const PRODUCT_FIELDS: ReadonlySet<string> = new Set(["purchased_product", "used_up_product"])
 
 const operatorOptions: Record<string, { value: string; label: string }[]> = {
   last_booking: [
@@ -151,6 +169,22 @@ const operatorOptions: Record<string, { value: string; label: string }[]> = {
     { value: "has", label: "Has an active membership" },
     { value: "has_not", label: "Does not have an active membership" },
   ],
+  used_up_product: [
+    { value: "within_days", label: "Finished it in the last X days" },
+    { value: "ever", label: "Finished it at any time" },
+  ],
+  [EMAIL_ACTIVITY_FIELD]: EMAIL_ACTIVITY_OPERATORS.map((operator) => ({
+    value: operator.value,
+    label: {
+      received: "Was sent it",
+      opened: "Opened it",
+      not_opened: "Didn't open it",
+      clicked: "Clicked a link in it",
+      not_clicked: "Didn't click a link",
+      booked: "Booked from it",
+      not_booked: "Didn't book from it",
+    }[operator.value],
+  })),
 }
 
 const FIELD_HELP: Record<string, string> = {
@@ -161,6 +195,10 @@ const FIELD_HELP: Record<string, string> = {
     "Only customers who bought the intro offer. Gifts they received, credits added by staff and refunded purchases don't count.",
   purchase_recent: "Counts purchases the customer paid for. Automatic renewals, staff-added credits and refunds don't count.",
   location: "The location each customer books most.",
+  used_up_product:
+    "Finished means every credit from that purchase is used and the last class booked with it has happened. Add \u201cCredits Balance: Less than or equal to 0\u201d to leave out people who still have other credits.",
+  [EMAIL_ACTIVITY_FIELD]:
+    "Only people who were sent that email can match. \u201cBooked from it\u201d means they used its offer or discount code, or clicked a link in it and booked within 7 days. Opening alone doesn\u2019t count. Opens and clicks are counted from 21 September 2026, when tracking started.",
 }
 
 const monthOptions = [
@@ -215,9 +253,12 @@ function getValuePlaceholder(condition: SegmentCondition) {
 
 function isConditionComplete(condition: SegmentCondition) {
   if (!condition.field || !condition.operator) return false
-  if (condition.field === "purchased_product") {
+  if (PRODUCT_FIELDS.has(condition.field)) {
     const rule = parseProductRuleValue(condition.value)
     return Boolean(rule.product) && (condition.operator !== "within_days" || rule.days != null)
+  }
+  if (condition.field === EMAIL_ACTIVITY_FIELD) {
+    return isEmailActivityOperator(condition.operator) && Boolean(parseEmailActivityValue(condition.value))
   }
   if (shouldHideValue(condition)) return true
   if (condition.field === "purchase_recent") return parsePurchaseRecentValue(condition.value).days != null
@@ -267,7 +308,51 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
   const [watchingAutomations, setWatchingAutomations] = useState<Array<{ id: string; name: string }>>([])
   const [products, setProducts] = useState<ProductOption[]>([])
   const [productsStatus, setProductsStatus] = useState<"idle" | "loading" | "ready" | "error">("idle")
-  const needsProducts = conditions.some((condition) => condition.field === "purchased_product")
+  const needsProducts = conditions.some((condition) => PRODUCT_FIELDS.has(condition.field))
+  const [emailSources, setEmailSources] = useState<EmailSourceOptions>({ campaigns: [], automations: [] })
+  const [emailSourcesStatus, setEmailSourcesStatus] = useState<"idle" | "loading" | "ready" | "error">("idle")
+  const needsEmailSources = conditions.some((condition) => condition.field === EMAIL_ACTIVITY_FIELD)
+
+  // The campaign and automation list is only fetched once an "Email results" rule is on screen.
+  useEffect(() => {
+    if (!needsEmailSources || emailSourcesStatus !== "idle") return
+    setEmailSourcesStatus("loading")
+    fetch("/api/studio/segments/emails")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Email list request failed with ${res.status}`)
+        const data = await res.json()
+        setEmailSources({
+          campaigns: Array.isArray(data?.campaigns) ? data.campaigns : [],
+          automations: Array.isArray(data?.automations) ? data.automations : [],
+        })
+        setEmailSourcesStatus("ready")
+      })
+      .catch((err) => {
+        console.error("Failed to load emails for segment rules", err)
+        setEmailSourcesStatus("error")
+      })
+  }, [needsEmailSources, emailSourcesStatus])
+
+  // "Make a group from this list" on a campaign or automation page opens this form filled in.
+  useEffect(() => {
+    if (mode !== "create" || typeof window === "undefined") return
+    const params = new URLSearchParams(window.location.search)
+    const kind = params.get("emailKind")
+    const id = params.get("emailId")
+    const activity = params.get("activity")
+    if ((kind !== "campaign" && kind !== "automation") || !id || !isEmailActivityOperator(activity)) return
+    const emailName = params.get("emailName")?.slice(0, 120) || ""
+    const operatorLabel = operatorOptions[EMAIL_ACTIVITY_FIELD].find((option) => option.value === activity)?.label || ""
+    setName(emailName ? `${operatorLabel}: ${emailName}`.slice(0, 120) : operatorLabel)
+    setConditions([
+      createCondition({
+        field: EMAIL_ACTIVITY_FIELD,
+        operator: activity,
+        value: encodeEmailActivityValue({ kind, id }),
+        valueLabel: emailName || undefined,
+      }),
+    ])
+  }, [mode])
 
   // The product list is only fetched once a "Bought a product" rule is on screen.
   useEffect(() => {
@@ -405,7 +490,9 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
           field,
           operator,
           value: hideValue ? null : value,
-          ...(!hideValue && (field === "class_type" || field === "location" || field === "purchased_product") && valueLabel
+          ...(!hideValue &&
+          (field === "class_type" || field === "location" || PRODUCT_FIELDS.has(field) || field === EMAIL_ACTIVITY_FIELD) &&
+          valueLabel
             ? { valueLabel }
             : {}),
         }
@@ -426,7 +513,11 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
           next.operator =
             patch.field === "purchased_product"
               ? "ever"
-              : operatorOptions[patch.field]?.length === 1
+              : patch.field === "used_up_product"
+                ? "within_days"
+                : patch.field === EMAIL_ACTIVITY_FIELD
+                  ? "opened"
+                  : operatorOptions[patch.field]?.length === 1
                 ? operatorOptions[patch.field][0].value
                 : ""
           next.value = patch.field === "bought_since_intro" ? "pack_or_membership" : patch.field === "purchase_recent" ? "pack_or_membership:30" : ""
@@ -480,17 +571,34 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
     updateCondition(condition.id, { value: `${kind}:${days}` })
   }
 
-  const applyIntroPreset = () => {
-    setName(INTRO_NOT_MOVED_ON_PRESET.name)
-    setDescription(INTRO_NOT_MOVED_ON_PRESET.description)
+  const applyPreset = (preset: typeof INTRO_NOT_MOVED_ON_PRESET | typeof FINISHED_INTRO_PRESET) => {
+    setName(preset.name)
+    setDescription(preset.description)
     setMatchType("all")
     setPreviewCount(null)
     setConditions(
-      INTRO_NOT_MOVED_ON_PRESET.rules.conditions.map((condition) =>
-        createCondition({ field: condition.field, operator: condition.operator, value: condition.value ?? "" })
+      preset.rules.conditions.map((condition) =>
+        createCondition({
+          field: condition.field,
+          operator: condition.operator,
+          value: condition.value ?? "",
+          valueLabel: PRODUCT_FIELDS.has(condition.field) ? "Any intro offer" : undefined,
+        })
       )
     )
   }
+
+  const updateEmailActivitySource = (condition: SegmentCondition, choice: string) => {
+    const [kind, ...rest] = choice.split(":")
+    const id = rest.join(":")
+    if ((kind !== "campaign" && kind !== "automation") || !id) return
+    const list = kind === "campaign" ? emailSources.campaigns : emailSources.automations
+    updateCondition(condition.id, {
+      value: encodeEmailActivityValue({ kind, id }),
+      valueLabel: list.find((item) => item.id === id)?.name || condition.valueLabel,
+    })
+  }
+
 
   const addCondition = () => {
     setConditions((prev) => [...prev, createCondition()])
@@ -596,23 +704,37 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
       <div className="max-w-4xl space-y-6">
         {mode === "create" ? (
           <Card className="border-0 shadow-sm" data-testid="segment-presets">
-            <CardContent className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-3">
+            <CardContent className="space-y-4 p-6">
+              <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-100">
                   <Sparkles className="h-5 w-5 text-amber-600" />
                 </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Start from a ready-made segment</p>
-                  <p className="mt-1 font-semibold text-gray-900">{INTRO_NOT_MOVED_ON_PRESET.name}</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Start from a ready-made segment</p>
+              </div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="font-semibold text-gray-900">{INTRO_NOT_MOVED_ON_PRESET.name}</p>
                   <p className="text-sm text-gray-500">
                     Bought the intro offer · has not bought {describePurchaseKind("pack_or_membership")} since. They drop out as
                     soon as they buy one.
                   </p>
                 </div>
+                <Button type="button" variant="outline" onClick={() => applyPreset(INTRO_NOT_MOVED_ON_PRESET)} className="shrink-0">
+                  Use this segment
+                </Button>
               </div>
-              <Button type="button" variant="outline" onClick={applyIntroPreset} className="shrink-0">
-                Use this segment
-              </Button>
+              <div className="flex flex-col gap-3 border-t border-gray-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="font-semibold text-gray-900">{FINISHED_INTRO_PRESET.name}</p>
+                  <p className="text-sm text-gray-500">
+                    Used their last intro offer class in the last 7 days · no credits left · bought nothing since. Pair it with a
+                    &ldquo;Joins a group&rdquo; automatic email to send them the next offer.
+                  </p>
+                </div>
+                <Button type="button" variant="outline" onClick={() => applyPreset(FINISHED_INTRO_PRESET)} className="shrink-0">
+                  Use this segment
+                </Button>
+              </div>
             </CardContent>
           </Card>
         ) : null}
@@ -849,7 +971,7 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                             </SelectContent>
                           </Select>
                         )
-                      ) : condition.field === "purchased_product" ? (
+                      ) : PRODUCT_FIELDS.has(condition.field) ? (
                         productsStatus === "error" ? (
                           <div className="flex h-10 items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 text-sm text-red-700">
                             <span>Couldn&apos;t load products</span>
@@ -877,7 +999,13 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                                 value={selectedKey}
                                 onValueChange={(value) => {
                                   const option = products.find((item) => item.value === value)
-                                  if (option) updateProductRule(condition, { product: option.product, label: option.label })
+                                  if (!option) return
+                                  updateProductRule(condition, {
+                                    product: option.product,
+                                    label: option.label,
+                                    // "Finished in the last X days" starts at a week.
+                                    ...(condition.field === "used_up_product" && rule.days == null ? { days: 7 } : {}),
+                                  })
                                 }}
                               >
                                 <SelectTrigger aria-label="Product">
@@ -900,6 +1028,79 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                                   ))}
                                   {selectedKey && !listed ? (
                                     <SelectItem value={selectedKey}>{`${condition.valueLabel || rule.product?.n || "Product"} (no longer listed)`}</SelectItem>
+                                  ) : null}
+                                </SelectContent>
+                              </Select>
+                            )
+                          })()
+                        )
+                      ) : condition.field === EMAIL_ACTIVITY_FIELD ? (
+                        emailSourcesStatus === "error" ? (
+                          <div className="flex h-10 items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 text-sm text-red-700">
+                            <span>Couldn&apos;t load emails</span>
+                            <button type="button" className="font-semibold underline" onClick={() => setEmailSourcesStatus("idle")}>
+                              Try again
+                            </button>
+                          </div>
+                        ) : emailSourcesStatus !== "ready" ? (
+                          <Select disabled>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Loading emails…" />
+                            </SelectTrigger>
+                            <SelectContent />
+                          </Select>
+                        ) : (
+                          (() => {
+                            const source = parseEmailActivityValue(condition.value)
+                            const selected = source ? `${source.kind}:${source.id}` : ""
+                            const listed =
+                              !source ||
+                              (source.kind === "campaign" ? emailSources.campaigns : emailSources.automations).some(
+                                (item) => item.id === source.id
+                              )
+                            return (
+                              <Select value={selected} onValueChange={(value) => updateEmailActivitySource(condition, value)}>
+                                <SelectTrigger aria-label="Email">
+                                  <SelectValue placeholder="Select a campaign or automatic email" />
+                                </SelectTrigger>
+                                <SelectContent className="max-h-80">
+                                  {emailSources.campaigns.length > 0 ? (
+                                    <SelectGroup>
+                                      <SelectPrimitive.Label className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                        Campaigns
+                                      </SelectPrimitive.Label>
+                                      {emailSources.campaigns.map((campaign) => (
+                                        <ProductSelectItem
+                                          key={campaign.id}
+                                          value={`campaign:${campaign.id}`}
+                                          detail={campaign.sentAt ? new Date(campaign.sentAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null}
+                                        >
+                                          {campaign.name}
+                                        </ProductSelectItem>
+                                      ))}
+                                    </SelectGroup>
+                                  ) : null}
+                                  {emailSources.automations.length > 0 ? (
+                                    <SelectGroup>
+                                      <SelectPrimitive.Label className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                        Automatic emails
+                                      </SelectPrimitive.Label>
+                                      {emailSources.automations.map((automation) => (
+                                        <ProductSelectItem
+                                          key={automation.id}
+                                          value={`automation:${automation.id}`}
+                                          detail={automation.status === "ACTIVE" ? "On" : "Off"}
+                                        >
+                                          {automation.name}
+                                        </ProductSelectItem>
+                                      ))}
+                                    </SelectGroup>
+                                  ) : null}
+                                  {emailSources.campaigns.length === 0 && emailSources.automations.length === 0 ? (
+                                    <div className="px-3 py-2 text-sm text-gray-500">No sent campaigns or automatic emails yet</div>
+                                  ) : null}
+                                  {source && !listed ? (
+                                    <SelectItem value={selected}>{`${condition.valueLabel || "Email"} (no longer listed)`}</SelectItem>
                                   ) : null}
                                 </SelectContent>
                               </Select>
@@ -959,7 +1160,7 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                       )}
                     </div>
                   </div>
-                  {condition.field === "purchased_product" && condition.operator !== "never" ? (
+                  {PRODUCT_FIELDS.has(condition.field) && condition.operator !== "never" ? (
                     <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
                       {condition.operator === "within_days" ? (
                         <div className="flex items-center gap-2 whitespace-nowrap text-sm text-gray-700">
@@ -968,7 +1169,7 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                             inputMode="numeric"
                             aria-label="Days"
                             className="w-20"
-                            placeholder="60"
+                            placeholder={condition.field === "used_up_product" ? "7" : "60"}
                             value={parseProductRuleValue(condition.value).days ?? ""}
                             onChange={(e) => {
                               const digits = e.target.value.replace(/[^0-9]/g, "")
@@ -987,7 +1188,7 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                           onChange={(e) => updateProductRule(condition, { nothingSince: e.target.checked })}
                           disabled={!parseProductRuleValue(condition.value).product}
                         />
-                        and nothing since
+                        {condition.field === "used_up_product" ? "and bought nothing since" : "and nothing since"}
                       </label>
                       <p className="basis-full text-xs text-gray-500">
                         &ldquo;And nothing since&rdquo; means nothing bought after their latest purchase of it. A drop-in or a special offer

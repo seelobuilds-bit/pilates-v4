@@ -51,6 +51,23 @@ export function getAutomationSegmentTargets<
       : []
 }
 
+/**
+ * A review request is only started for a class that ended in the last few days. Switching the
+ * automation on (or correcting old attendance) must never email people about classes from weeks
+ * or months ago. Attendance is usually marked the same day, so a few days is plenty.
+ */
+export const REVIEW_REQUEST_RECENT_CLASS_DAYS = 3
+
+export function isRecentForReviewRequest(classEndTime: Date, now: Date = new Date()) {
+  const age = now.getTime() - classEndTime.getTime()
+  return age >= 0 && age <= REVIEW_REQUEST_RECENT_CLASS_DAYS * 24 * 60 * 60 * 1000
+}
+
+/**
+ * Which attended class this booking is for the customer (1st, 2nd, …), counting every class they
+ * attended with any teacher (at the automation's location, if it has one). "Every 5 classes" asks
+ * after their 5th, 10th, 15th class, about the teacher of that class.
+ */
 export function getReviewRequestMilestoneCount(params: {
   bookings: ReviewMilestoneBooking[]
   booking: ReviewMilestoneBooking
@@ -63,7 +80,6 @@ export function getReviewRequestMilestoneCount(params: {
   const completedForTeacher = bookings
     .filter((candidate) => {
       if (candidate.status !== "COMPLETED") return false
-      if (candidate.classSession.teacherId !== booking.classSession.teacherId) return false
       if (locationId && candidate.classSession.locationId !== locationId) return false
       return candidate.classSession.endTime.getTime() <= booking.classSession.endTime.getTime()
     })

@@ -64,7 +64,21 @@ export type BookingFlowDefaultSelection = {
   offerId: string | null
 }
 
+/**
+ * Who may buy the intro offer (Marketing › Offers › Welcome offer). "not_bought_before" is the
+ * default for every studio: anyone who has never bought it. "new_customers_only": only before
+ * their first booking. Studio-wide; checked in src/lib/intro-offer-eligibility.ts.
+ */
+export type IntroOfferEligibility = "not_bought_before" | "new_customers_only"
+export const DEFAULT_INTRO_OFFER_ELIGIBILITY: IntroOfferEligibility = "not_bought_before"
+
+export function normalizeIntroOfferEligibility(value: unknown): IntroOfferEligibility {
+  return value === "new_customers_only" ? "new_customers_only" : DEFAULT_INTRO_OFFER_ELIGIBILITY
+}
+
 export type StudioNormalBookingFlow = {
+  /** Studio-wide only (see IntroOfferEligibility); class and location flows don't carry it. */
+  introOfferEligibility?: IntroOfferEligibility
   enabledModes: BookingFlowMode[]
   defaultMode: BookingFlowMode
   defaultSelection: BookingFlowDefaultSelection
@@ -131,6 +145,7 @@ export type ClassBookingFlowOverride = {
 
 export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
   normal: {
+    introOfferEligibility: "not_bought_before",
     enabledModes: ["single", "recurring", "pack"],
     defaultMode: "single",
     defaultSelection: {
@@ -789,6 +804,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
 
   return {
     normal: {
+      introOfferEligibility: normalizeIntroOfferEligibility(normalSource.introOfferEligibility),
       enabledModes,
       defaultMode: legacy.defaultMode,
       defaultSelection,
@@ -1292,6 +1308,11 @@ export function applyClientBookingEligibility(
     },
     introOffers: [],
   }
+}
+
+/** The studio's intro offer rule, from its saved booking flow settings. */
+export function getIntroOfferEligibility(config: unknown): IntroOfferEligibility {
+  return parseStudioBookingFlowConfig(config).normal.introOfferEligibility || DEFAULT_INTRO_OFFER_ELIGIBILITY
 }
 
 export function sanitizeStudioBookingFlowConfigInput(

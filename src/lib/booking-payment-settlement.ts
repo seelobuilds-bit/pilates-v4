@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { isClientIntroEligible, loadIntroOfferEligibility } from "./intro-offer-eligibility"
 import { ClientCreditGrantKind, Prisma, type PaymentProvider } from "@prisma/client"
 import { db } from "./db"
 import { lockClassSession } from "./db-locks"
@@ -1769,16 +1770,14 @@ export async function finalizeBookingPaymentSettlement(input: {
         return reserveRollback("DUPLICATE")
       }
       if (currentPlan.introEligibilityRequired) {
-        const previousBooking = await tx.booking.findFirst({
-          where: {
-            clientId: currentPlan.clientId,
-            studioId: currentPlan.studioId,
-            paymentId: { not: payment.id },
-            status: { not: "CANCELLED" },
-          },
-          select: { id: true },
+        const introRule = await loadIntroOfferEligibility(tx, currentPlan.studioId)
+        const eligible = await isClientIntroEligible(tx, {
+          studioId: currentPlan.studioId,
+          clientId: currentPlan.clientId,
+          rule: introRule,
+          excludePaymentId: payment.id,
         })
-        if (previousBooking) return reserveRollback("INTRO_INELIGIBLE")
+        if (!eligible) return reserveRollback("INTRO_INELIGIBLE")
       }
       // A special offer paid after its hold ran out still needs room under the offer's limits.
       if (!(await specialOfferUseStillAvailable(tx, payment.id))) {

@@ -11,6 +11,7 @@ import {
   type CampaignConversionSummary,
 } from "@/lib/marketing/campaign-conversions"
 import { getSession } from "@/lib/session"
+import { parseCampaignAbFields } from "@/lib/marketing/campaign-ab-test"
 import {
   CampaignDeliveryError,
   cancelCampaignDeliveries,
@@ -198,6 +199,12 @@ export async function PATCH(
     const normalizedHtmlBody = channel === "EMAIL" && typeof body.htmlBody === "string"
       ? body.htmlBody.trim() || null
       : null
+    // Older screens don't send the A/B fields: a save from them leaves the A/B test as it was.
+    const hasAbTestField = Object.prototype.hasOwnProperty.call(body, "abTestEnabled")
+    const abTest = hasAbTestField ? parseCampaignAbFields(body, channel) : null
+    if (abTest && !abTest.ok) {
+      return NextResponse.json({ error: abTest.error }, { status: 400 })
+    }
 
     const rawSegmentIds = Array.isArray(body.segmentIds) ? body.segmentIds : [body.segmentId]
     const normalizedSegmentIds = [...new Set(
@@ -278,6 +285,9 @@ export async function PATCH(
           subject: normalizedSubject,
           body: normalizedBody,
           htmlBody: normalizedHtmlBody,
+          ...(abTest?.ok ? abTest.fields : {}),
+          // A text campaign never keeps an A/B test.
+          ...(channel !== "EMAIL" ? { abTestEnabled: false } : {}),
           targetAll: body.targetAll === true,
           segmentId: segments[0]?.id || null,
           locationId: location?.id || null,

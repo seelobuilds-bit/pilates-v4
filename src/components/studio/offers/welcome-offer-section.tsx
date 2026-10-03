@@ -9,10 +9,16 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { parseStudioBookingFlowConfig, type StudioBookingFlowConfig } from "@/lib/booking-flow-config"
+import {
+  normalizeIntroOfferEligibility,
+  parseStudioBookingFlowConfig,
+  type StudioBookingFlowConfig,
+} from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
 import {
+  INTRO_OFFER_ELIGIBILITY_OPTIONS,
   applyWelcomeOfferEdits,
+  describeIntroOfferEligibility,
   moneyInputValue,
   parseMoneyInput,
   parseOptionalDaysInput,
@@ -27,6 +33,7 @@ import {
 // location, editable here. It is the same setting as Booking flow > Intro offers.
 
 function sameTarget(left: WelcomeOfferEdit, right: WelcomeOfferEdit) {
+  if (left.kind === "eligibility" && right.kind === "eligibility") return true
   if (left.kind === "offer" && right.kind === "offer") {
     return left.offerId === right.offerId && Object.keys(left.patch).join() === Object.keys(right.patch).join()
   }
@@ -133,7 +140,7 @@ export function WelcomeOfferSection() {
         const lost = welcomeOfferEditsForMissingOffers(latest.appConfig?.bookingFlowConfig, edits)
         if (lost.length > 0) {
           setSaved(parseStudioBookingFlowConfig(latest.appConfig?.bookingFlowConfig))
-          setEdits((current) => current.filter((edit) => !lost.includes(edit)))
+          setEdits((current) => current.filter((edit) => !(lost as WelcomeOfferEdit[]).includes(edit)))
           throw new Error("That welcome offer was removed on the Booking flow page, so your changes to it weren't saved. The latest settings are shown now.")
         }
         next = applyWelcomeOfferEdits(latest.appConfig?.bookingFlowConfig, edits)
@@ -157,6 +164,8 @@ export function WelcomeOfferSection() {
   }
 
   const offers = current?.normal.introOffers || []
+  const eligibility = normalizeIntroOfferEligibility(current?.normal.introOfferEligibility)
+  const whoCanBuy = describeIntroOfferEligibility(eligibility)
   const disabled = readOnly || saving
   // The settings always hold at least one intro offer, so "switched off" is the real empty state.
   const onSaleAnywhere = current ? welcomeOfferOnSaleAnywhere(current, locations) : true
@@ -167,7 +176,7 @@ export function WelcomeOfferSection() {
         <div>
           <h2 className="text-lg font-semibold text-gray-900">Welcome offer</h2>
           <p className="mt-1 max-w-2xl text-sm text-gray-500">
-            What people booking with you for the first time can buy at checkout. It&apos;s the same setting as the intro offer on the Booking flow page, so a change here shows there too.
+            Your intro offer, bought at checkout. It&apos;s the same setting as the intro offer on the Booking flow page, so a change here shows there too.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -198,6 +207,44 @@ export function WelcomeOfferSection() {
             <Link href="/studio/booking-flow" className="font-medium underline">Booking flow</Link> (Intro offer).
           </div>
         ) : null}
+        <Card className="border-0 shadow-sm" data-testid="welcome-offer-eligibility">
+          <CardContent className="space-y-3 p-5 sm:p-6">
+            <div>
+              <p className="font-semibold text-gray-900">Who can buy it</p>
+              <p className="text-sm text-gray-500">Checked everywhere the intro offer is sold: your booking page, website and app.</p>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="Who can buy the welcome offer">
+              {INTRO_OFFER_ELIGIBILITY_OPTIONS.map((option) => {
+                const selected = eligibility === option.value
+                return (
+                  <label
+                    key={option.value}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${
+                      selected ? "border-violet-400 bg-violet-50" : "border-gray-200 bg-white hover:border-gray-300"
+                    } ${disabled ? "cursor-not-allowed opacity-70" : ""}`}
+                  >
+                    <input
+                      type="radio"
+                      name="welcome-offer-eligibility"
+                      value={option.value}
+                      checked={selected}
+                      disabled={disabled}
+                      onChange={() => edit({ kind: "eligibility", value: option.value })}
+                      className="mt-1 h-4 w-4 accent-violet-600"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-gray-900">
+                        {option.label}
+                        {option.value === "not_bought_before" ? <span className="ml-2 text-xs font-normal text-gray-500">Recommended</span> : null}
+                      </span>
+                      <span className="block text-xs text-gray-500">{option.description}</span>
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          </CardContent>
+        </Card>
         {offers.map((offer) => (
           <Card key={offer.id} className="border-0 shadow-sm" data-testid="welcome-offer-card">
             <CardContent className="space-y-6 p-5 sm:p-6">
@@ -207,7 +254,7 @@ export function WelcomeOfferSection() {
                 </div>
                 <div>
                   <p className="font-semibold text-gray-900">{offer.label}</p>
-                  <p className="text-sm text-gray-500">Who can buy it: people who haven&apos;t booked with you before.</p>
+                  <p className="text-sm text-gray-500">Who can buy it: {whoCanBuy}.</p>
                 </div>
               </div>
 
@@ -319,7 +366,7 @@ export function WelcomeOfferSection() {
                               }}
                             />
                           </div>
-                          <p className="text-sm text-gray-500">Who can buy: first-timers</p>
+                          <p className="text-sm text-gray-500">Who can buy: {whoCanBuy}</p>
                         </div>
                       )
                     })}

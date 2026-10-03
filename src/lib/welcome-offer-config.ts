@@ -1,8 +1,10 @@
 import {
+  normalizeIntroOfferEligibility,
   parseStudioBookingFlowConfig,
   resolveClassBookingFlowForLocation,
   type BookingFlowIntroOffer,
   type BookingFlowLocationOverride,
+  type IntroOfferEligibility,
   type StudioBookingFlowConfig,
   type StudioNormalBookingFlow,
 } from "./booking-flow-config"
@@ -16,6 +18,25 @@ export type WelcomeOfferLocation = { id: string; name: string; currency: string 
 export type WelcomeOfferEdit =
   | { kind: "offer"; offerId: string; patch: Partial<Pick<BookingFlowIntroOffer, "label" | "description" | "packSize" | "fixedPrice" | "expiresAfterDays">> }
   | { kind: "locationPrice"; location: Pick<WelcomeOfferLocation, "id" | "name">; offerId: string; fixedPrice: number | null }
+  // Who may buy it, studio-wide (see IntroOfferEligibility).
+  | { kind: "eligibility"; value: IntroOfferEligibility }
+
+export const INTRO_OFFER_ELIGIBILITY_OPTIONS: ReadonlyArray<{ value: IntroOfferEligibility; label: string; description: string }> = [
+  {
+    value: "not_bought_before",
+    label: "Anyone who hasn't bought it before",
+    description: "Including people who have already been to a drop-in class or bought a pack. Nobody can buy it twice.",
+  },
+  {
+    value: "new_customers_only",
+    label: "Only brand new customers",
+    description: "Only before their first booking with you.",
+  },
+]
+
+export function describeIntroOfferEligibility(value: unknown) {
+  return normalizeIntroOfferEligibility(value) === "new_customers_only" ? "brand new customers" : "anyone who hasn't bought it before"
+}
 
 export function moneyInputValue(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? String(value) : ""
@@ -110,6 +131,9 @@ export function applyIntroOfferChangeEverywhere(
 export function applyWelcomeOfferEdit(config: unknown, edit: WelcomeOfferEdit): StudioBookingFlowConfig {
   const parsed = parseStudioBookingFlowConfig(config)
   const normal = parsed.normal
+  if (edit.kind === "eligibility") {
+    return { ...parsed, normal: { ...normal, introOfferEligibility: normalizeIntroOfferEligibility(edit.value) } }
+  }
   if (!normal.introOffers.some((offer) => offer.id === edit.offerId)) return parsed
   // Not parsed again here: a half-typed name stays as typed. The server parses on save.
   if (edit.kind === "offer") {
@@ -130,7 +154,9 @@ export function applyWelcomeOfferEdit(config: unknown, edit: WelcomeOfferEdit): 
 /** Edits for a welcome offer that no longer exists (removed on the Booking flow page meanwhile). */
 export function welcomeOfferEditsForMissingOffers(config: unknown, edits: WelcomeOfferEdit[]) {
   const ids = new Set(parseStudioBookingFlowConfig(config).normal.introOffers.map((offer) => offer.id))
-  return edits.filter((edit) => !ids.has(edit.offerId))
+  return edits.filter(
+    (edit): edit is Exclude<WelcomeOfferEdit, { kind: "eligibility" }> => edit.kind !== "eligibility" && !ids.has(edit.offerId)
+  )
 }
 
 /** Whether first-timers can buy a welcome offer anywhere (the intro offer is switched on somewhere). */
