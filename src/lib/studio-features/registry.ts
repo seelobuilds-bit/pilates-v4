@@ -1,4 +1,5 @@
 import { bookingFeatures } from "./areas/booking"
+import { instagramFeatures } from "./areas/instagram"
 import { marketingFeatures } from "./areas/marketing"
 import { membershipsFeatures } from "./areas/memberships"
 import { offersFeatures } from "./areas/offers"
@@ -15,6 +16,7 @@ export const STUDIO_FEATURE_AREAS: readonly { id: StudioFeatureArea; label: stri
   { id: "texts", label: "Text messages", description: "Texts sent from the studio's own Twilio account." },
   { id: "memberships", label: "Memberships", description: "Pauses, restarts and renewals." },
   { id: "staff", label: "Staff tools", description: "The inbox and other tools for the studio team." },
+  { id: "instagram", label: "Instagram", description: "Stories CURRENT posts on the studio's own Instagram account." },
 ]
 
 export const STUDIO_FEATURES = [
@@ -25,6 +27,7 @@ export const STUDIO_FEATURES = [
   ...textsFeatures,
   ...membershipsFeatures,
   ...staffFeatures,
+  ...instagramFeatures,
 ] as const satisfies readonly StudioFeatureDefinition[]
 
 type RegisteredFeature = (typeof STUDIO_FEATURES)[number]
