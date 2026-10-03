@@ -21,6 +21,7 @@ import {
   buildPublicRateLimitKey,
   checkPublicRateLimit,
 } from "@/lib/public-request-security"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -187,7 +188,7 @@ export async function POST(request: NextRequest) {
     })
     const creditSnapshot = createClientCreditSnapshot(creditSummary)
 
-    const baseUrl = process.env.NEXTAUTH_URL || "https://www.thecurrent.app"
+    const baseUrl = getAppBaseUrl()
     void sendSystemTemplateEmail({
       studioId: studio.id,
       templateType: "CLIENT_WELCOME",

@@ -11,6 +11,7 @@ import {
   type CampaignConversionSummary,
 } from "@/lib/marketing/campaign-conversions"
 import { getSession } from "@/lib/session"
+import { parseCampaignAbFields } from "@/lib/marketing/campaign-ab-test"
 
 async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
   if (segmentIds.length === 0) return []
@@ -193,6 +194,10 @@ export async function POST(request: NextRequest) {
     if (channel === "EMAIL" && (typeof subject !== "string" || !subject.trim())) {
       return NextResponse.json({ error: "Email campaigns require a subject" }, { status: 400 })
     }
+    const abTest = parseCampaignAbFields(requestBody as Record<string, unknown>, channel)
+    if (!abTest.ok) {
+      return NextResponse.json({ error: abTest.error }, { status: 400 })
+    }
 
     let parsedScheduledAt: Date | null = null
     if (scheduledAt !== null && scheduledAt !== undefined && scheduledAt !== "") {
@@ -258,6 +263,7 @@ export async function POST(request: NextRequest) {
         htmlBody: channel === "EMAIL" && typeof htmlBody === "string"
           ? htmlBody.trim() || null
           : null,
+        ...abTest.fields,
         targetAll: targetAll === true,
         segmentId: segments[0]?.id || null,
         locationId: location?.id || null,

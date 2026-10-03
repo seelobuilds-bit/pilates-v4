@@ -203,6 +203,23 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_marketing_ab_tests_and_credit_triggers.sql",
+    probes: [
+      { kind: "enumValue", name: "AutomationTrigger", value: "CREDITS_LOW" },
+      { kind: "column", table: "Campaign", column: "abTestEnabled" },
+      { kind: "column", table: "Campaign", column: "variantBSubject" },
+      { kind: "column", table: "Campaign", column: "variantBBody" },
+      { kind: "column", table: "Campaign", column: "variantBHtmlBody" },
+      { kind: "column", table: "CampaignDelivery", column: "variant" },
+      { kind: "column", table: "Automation", column: "creditsThreshold" },
+      { kind: "column", table: "AutomationStep", column: "variantB" },
+      { kind: "column", table: "AutomationJob", column: "variant" },
+      { kind: "column", table: "SpecialOffer", column: "creditsOnly" },
+      { kind: "index", name: "Message_campaignId_idx" },
+      { kind: "index", name: "Message_automationId_createdAt_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_automation_signup_and_segment_triggers.sql",
     probes: [
       { kind: "enumValue", name: "AutomationTrigger", value: "SIGNUP_NO_BOOKING" },

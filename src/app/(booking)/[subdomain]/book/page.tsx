@@ -735,6 +735,7 @@ interface ClientInfo {
     locationName: string | null
   }>
   hasPreviousBooking?: boolean
+  introEligible?: boolean
 }
 
 function resolveFutureMembershipCreditPlan(client: ClientInfo | null, slot: TimeSlot | null, locationId?: string | null) {
@@ -983,6 +984,9 @@ export default function BookingPage() {
   // Credits bookings to the studio-website visit whose link opened this page (Website report).
   useWebsiteVisitLink({ subdomain, clientId: client?.id })
   const studioData = useSpecialOfferStudioData(loadedStudioData, specialOffer)
+  // "Buy without picking a class" offer links go straight to paying for the offer.
+  const offerCreditsOnly = Boolean(specialOffer.active && specialOfferView?.creditsOnly)
+  const offerCheckoutStartedRef = useRef(false)
 
   useEffect(() => {
     if (purchaseFor !== "gift") return
@@ -1385,8 +1389,8 @@ export default function BookingPage() {
         classOverride: selectedClass?.bookingFlowConfig,
         locationId: selectedLocation?.id,
         locationName: selectedLocation?.name,
-      }), { introEligible: client?.hasPreviousBooking !== true }),
-    [client?.hasPreviousBooking, selectedClass?.bookingFlowConfig, selectedLocation?.id, selectedLocation?.name, studioData?.bookingFlowConfig]
+      }), { introEligible: typeof client?.introEligible === "boolean" ? client.introEligible : client?.hasPreviousBooking !== true }),
+    [client?.hasPreviousBooking, client?.introEligible, selectedClass?.bookingFlowConfig, selectedLocation?.id, selectedLocation?.name, studioData?.bookingFlowConfig]
   )
 
   const selectedBookingOffer = useMemo(
@@ -1971,6 +1975,17 @@ export default function BookingPage() {
     setStep("checkout")
   }
 
+  // Opens the credits checkout for a "buy without picking a class" offer: the offer is the only
+  // thing on sale (the page's studio data is already narrowed to it), at the first location that
+  // sells it. The customer can still change the location at checkout.
+  useEffect(() => {
+    if (!offerCreditsOnly || !studioData || offerCheckoutStartedRef.current) return
+    if (studioData.locations.length === 0) return
+    offerCheckoutStartedRef.current = true
+    startCreditPurchase()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offerCreditsOnly, studioData])
+
   // Going Back from a class opened by ?classSessionId= must not reopen it, so the link is dropped.
   function forgetLinkedClassSession() {
     if (!classSessionIdFromUrl) return
@@ -2428,6 +2443,7 @@ export default function BookingPage() {
                   creditQuantity: bookingType === "single" ? creditQuantity : undefined,
                   purchaseFor: isGiftPurchase ? "gift" : "self",
                   currency: selectedDisplayCurrency,
+                  ...(offerCreditsOnly && offerTokenFromUrl ? { specialOfferToken: offerTokenFromUrl } : {}),
                   returnSource: "book",
                   checkoutPresentation: "EMBEDDED_WEB",
                   recurringConsent:
@@ -3923,12 +3939,12 @@ export default function BookingPage() {
         studioName={studioData.name}
         step={step}
         selectedLocationName={selectedLocation?.name}
-        selectedClassName={checkoutIntent === "credits" ? "Buy credits" : selectedClass?.name}
+        selectedClassName={offerCreditsOnly ? specialOfferView?.name : checkoutIntent === "credits" ? "Buy credits" : selectedClass?.name}
         waitlistReservedUntil={waitlistClaim?.expiresAt ? formatTimeInTimeZone(waitlistClaim.expiresAt, resolveSlotTimeZone(waitlistClaim.classSession, studioTimeZone)) : null}
         waitlistError={waitlistClaim ? null : waitlistClaimError}
-        onBack={step !== "location" ? (cameFromEventsBox && eventCheckout ? backToEventsBox : handleChromeBack) : null}
-        heading={eventCheckout && step === "checkout" ? "Book this event" : undefined}
-        hideSteps={eventCheckout && step === "checkout"}
+        onBack={offerCreditsOnly ? null : step !== "location" ? (cameFromEventsBox && eventCheckout ? backToEventsBox : handleChromeBack) : null}
+        heading={eventCheckout && step === "checkout" ? "Book this event" : offerCreditsOnly ? "Buy the offer" : undefined}
+        hideSteps={(eventCheckout && step === "checkout") || offerCreditsOnly}
       >
         <SpecialOfferBanner
           specialOffer={specialOffer}
@@ -3992,10 +4008,12 @@ export default function BookingPage() {
                 <CardContent className="space-y-4 p-3 sm:p-6">
                   <div className="flex items-center gap-2">
                     <ShoppingBag className="h-5 w-5" style={accentTextStyle} />
-                    <h2 className="text-lg font-semibold text-gray-900">Buy Credits</h2>
+                    <h2 className="text-lg font-semibold text-gray-900">{offerCreditsOnly ? specialOfferView?.name || "Buy the offer" : "Buy Credits"}</h2>
                   </div>
                   <p className="text-sm text-gray-500">
-                    Choose where these credits can be used. No class will be booked right now.
+                    {offerCreditsOnly
+                      ? "Choose the location you'll use these classes at. No class is booked now: book them whenever you like."
+                      : "Choose where these credits can be used. No class will be booked right now."}
                   </p>
                   <div className="grid grid-cols-1 gap-3">
                     <div>
@@ -4026,7 +4044,7 @@ export default function BookingPage() {
               </Card>
             ) : null}
 
-            {isCreditCheckout && giftConfig?.enabled && (giftConfig.allowSingleCredits || giftConfig.allowClassPacks) ? (
+            {isCreditCheckout && !offerCreditsOnly && giftConfig?.enabled && (giftConfig.allowSingleCredits || giftConfig.allowClassPacks) ? (
               <GiftCreditRecipientPanel
                 purchaseFor={purchaseFor}
                 onPurchaseForChange={(next) => {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
 import { buildStudioOnboardingManifest } from "@/lib/studio-onboarding-manifest"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 type RouteContext = {
   params: Promise<{
@@ -122,7 +123,7 @@ export async function GET(_request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const appBaseUrl = process.env.NEXTAUTH_URL || "https://www.thecurrent.app"
+    const appBaseUrl = getAppBaseUrl()
     const manifest = buildStudioOnboardingManifest({
       studio,
       appBaseUrl,

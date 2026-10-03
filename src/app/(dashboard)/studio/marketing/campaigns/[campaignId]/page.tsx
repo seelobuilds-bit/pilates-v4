@@ -1,7 +1,8 @@
 "use client"
 
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import { useParams } from "next/navigation"
 import {
   ArrowLeft,
   Calendar,
@@ -33,6 +34,14 @@ import {
 } from "@/components/studio/campaign-exclusion-picker"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import { EmailSalesCard } from "@/components/studio/email-sales-card"
+import { EmailRecipientsCard } from "@/components/studio/email-recipients-card"
+import {
+  AbTestVersionB,
+  emailVersionFromSaved,
+  emailVersionHtml,
+  emailVersionIsComplete,
+  type EmailVersionForm,
+} from "@/components/studio/ab-test-version-b"
 import { useSpecialOfferLinks } from "@/components/studio/use-special-offer-links"
 import {
   buildMarketingEmailHtml,
@@ -71,6 +80,10 @@ type CampaignDetail = {
   subject: string | null
   body: string
   htmlBody: string | null
+  abTestEnabled?: boolean
+  variantBSubject?: string | null
+  variantBBody?: string | null
+  variantBHtmlBody?: string | null
   scheduledAt: string | null
   sentAt: string | null
   updatedAt: string
@@ -103,6 +116,9 @@ type CampaignFormState = {
   body: string
   htmlBody: string
   emailMode: "builder" | "plain" | "html"
+  // A/B test (email only): version B goes to half the recipients.
+  abEnabled: boolean
+  versionB: EmailVersionForm | null
 }
 
 type StudioSettingsResponse = {
@@ -192,6 +208,10 @@ function buildFormState(campaign: CampaignDetail): CampaignFormState {
     body: campaign.body,
     htmlBody: campaign.htmlBody ?? "",
     emailMode: campaign.htmlBody ? (parseMarketingEmailBuilderDocument(campaign.htmlBody) ? "builder" : "html") : "plain",
+    abEnabled: Boolean(campaign.abTestEnabled),
+    versionB: campaign.abTestEnabled
+      ? emailVersionFromSaved({ subject: campaign.variantBSubject, body: campaign.variantBBody, htmlBody: campaign.variantBHtmlBody })
+      : null,
   }
 }
 
@@ -205,13 +225,11 @@ function readCampaignAudienceCache(campaign: CampaignDetail) {
   })
 }
 
-export default function CampaignDetailPage({
-  params,
-}: {
-  params: Promise<{ campaignId: string }>
-}) {
+export default function CampaignDetailPage() {
   const offerLinks = useSpecialOfferLinks()
-  const { campaignId } = use(params)
+  // Read the id straight from the address: waiting on the params promise made the server stream the
+  // loading placeholder first, and React then holds the real page back ~300 ms so it doesn't flash.
+  const { campaignId } = useParams<{ campaignId: string }>()
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null)
   const [locations, setLocations] = useState<LocationOption[]>([])
   const [segments, setSegments] = useState<SegmentTargetOption[]>([])
@@ -307,19 +325,52 @@ export default function CampaignDetailPage({
   }, [campaignId])
 
   useEffect(() => {
+    let cancelled = false
+    // Every request starts at once, but only the campaign itself holds the page back: the pickers
+    // (locations, groups, other campaigns, codes) and the branding for the preview fill in as they
+    // arrive. The campaign and its group counts always come fresh, never from the dashboard cache.
+    const loadInto = <T,>(url: string, init: RequestInit | undefined, apply: (data: T) => void) => {
+      fetch(url, init)
+        .then(async (res) => {
+          if (!res.ok) return
+          const data = (await res.json()) as T
+          if (!cancelled) apply(data)
+        })
+        .catch((err) => console.error(`Failed to load ${url}`, err))
+    }
+
+    loadInto<unknown>("/api/studio/locations", undefined, (locationData) => {
+      setLocations([{ id: "all", name: "All locations" }, ...(Array.isArray(locationData) ? locationData : [])])
+    })
+    loadInto<{ segments?: SegmentTargetOption[] }>("/api/studio/segments", { cache: "no-store" }, (segmentData) => {
+      setSegments(segmentData.segments || [])
+    })
+    loadInto<{ campaigns?: CampaignExclusionOption[] }>("/api/studio/campaigns", undefined, (campaignsData) => {
+      setCampaignOptions(campaignsData.campaigns || [])
+    })
+    loadInto<{ promotions?: PromotionOption[] }>("/api/studio/promotions", { cache: "no-store" }, (promotionsData) => {
+      setPromotions((promotionsData.promotions || []).filter((promotion: PromotionOption) => promotion.active))
+    })
+    loadInto<StudioSettingsResponse>("/api/studio/settings", undefined, (settings) => {
+      setStudioBranding({
+        studioName: settings.name,
+        primaryColor: settings.brandingFoundation?.branding?.primaryColor || settings.primaryColor,
+        canvasColor: settings.brandingFoundation?.branding?.canvasColor,
+        surfaceColor: settings.brandingFoundation?.branding?.surfaceColor,
+        textColor: settings.brandingFoundation?.branding?.textPrimary,
+        mutedColor: settings.brandingFoundation?.branding?.textMuted,
+        bodyFontFamily: settings.brandingFoundation?.typography?.bodyFontFamily,
+        displayFontFamily: settings.brandingFoundation?.typography?.displayFontFamily,
+        logoUrl: settings.brandingFoundation?.branding?.logoUrl || settings.logoUrl,
+      })
+    })
+
     async function loadCampaign() {
       setLoading(true)
       try {
-        const [campaignRes, locationsRes, segmentsRes, settingsRes, campaignsRes, promotionsRes] = await Promise.all([
-          fetch(`/api/studio/campaigns/${campaignId}`),
-          fetch("/api/studio/locations"),
-          fetch("/api/studio/segments"),
-          fetch("/api/studio/settings"),
-          fetch("/api/studio/campaigns"),
-          fetch("/api/studio/promotions", { cache: "no-store" }),
-        ])
-
+        const campaignRes = await fetch(`/api/studio/campaigns/${campaignId}`, { cache: "no-store" })
         const campaignData = await campaignRes.json().catch(() => null)
+        if (cancelled) return
         if (!campaignRes.ok) {
           setError(campaignData?.error || "Campaign not found")
           return
@@ -336,50 +387,18 @@ export default function CampaignDetailPage({
         setForm(buildFormState(loadedCampaign))
         setAudiencePreview(cachedPreview)
         setAudiencePreviewError(null)
-
-        if (locationsRes.ok) {
-          const locationData = await locationsRes.json()
-          setLocations([{ id: "all", name: "All locations" }, ...(Array.isArray(locationData) ? locationData : [])])
-        }
-
-        if (segmentsRes.ok) {
-          const segmentData = await segmentsRes.json()
-          setSegments(segmentData.segments || [])
-        }
-
-        if (campaignsRes.ok) {
-          const campaignsData = await campaignsRes.json()
-          setCampaignOptions(campaignsData.campaigns || [])
-        }
-
-        if (promotionsRes.ok) {
-          const promotionsData = await promotionsRes.json()
-          setPromotions((promotionsData.promotions || []).filter((promotion: PromotionOption) => promotion.active))
-        }
-
-        if (settingsRes.ok) {
-          const settings = (await settingsRes.json()) as StudioSettingsResponse
-          setStudioBranding({
-            studioName: settings.name,
-            primaryColor: settings.brandingFoundation?.branding?.primaryColor || settings.primaryColor,
-            canvasColor: settings.brandingFoundation?.branding?.canvasColor,
-            surfaceColor: settings.brandingFoundation?.branding?.surfaceColor,
-            textColor: settings.brandingFoundation?.branding?.textPrimary,
-            mutedColor: settings.brandingFoundation?.branding?.textMuted,
-            bodyFontFamily: settings.brandingFoundation?.typography?.bodyFontFamily,
-            displayFontFamily: settings.brandingFoundation?.typography?.displayFontFamily,
-            logoUrl: settings.brandingFoundation?.branding?.logoUrl || settings.logoUrl,
-          })
-        }
       } catch (err) {
         console.error("Failed to load campaign", err)
-        setError("Campaign not found")
+        if (!cancelled) setError("Campaign not found")
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
 
     loadCampaign()
+    return () => {
+      cancelled = true
+    }
   }, [campaignId])
 
   useEffect(() => {
@@ -427,6 +446,10 @@ export default function CampaignDetailPage({
       setError("Complete the campaign details before saving")
       return
     }
+    if (campaign.channel === "EMAIL" && form.abEnabled && !emailVersionIsComplete(form.versionB)) {
+      setError("Give version B a subject and a message, or switch the A/B test off")
+      return
+    }
 
     setSaving(true)
     setError(null)
@@ -463,6 +486,10 @@ export default function CampaignDetailPage({
             form.scheduleType === "scheduled" && form.scheduledAt
               ? new Date(form.scheduledAt).toISOString()
               : null,
+          abTestEnabled: campaign.channel === "EMAIL" && form.abEnabled,
+          variantBSubject: form.abEnabled ? form.versionB?.subject.trim() || null : null,
+          variantBBody: form.abEnabled ? form.versionB?.body || null : null,
+          variantBHtmlBody: form.abEnabled && form.versionB ? emailVersionHtml(form.versionB, studioBranding, "template") : null,
         }),
       })
 
@@ -858,6 +885,12 @@ export default function CampaignDetailPage({
         </div>
       ) : null}
 
+      {campaign.channel === "EMAIL" && campaign.status !== "DRAFT" && (campaign.sentCount > 0 || campaign.failedCount > 0) ? (
+        <div className="mb-8">
+          <EmailRecipientsCard kind="campaign" id={campaign.id} name={campaign.name} />
+        </div>
+      ) : null}
+
       {cancelFeedback ? (
         <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <p className="font-medium">
@@ -886,6 +919,7 @@ export default function CampaignDetailPage({
 
               {campaign.channel === "EMAIL" ? (
                 editing ? (
+                  <>
                   <MarketingMessageComposer
                     channel="EMAIL"
                     availableVariables={campaignComposerVariables}
@@ -904,8 +938,45 @@ export default function CampaignDetailPage({
                     onHtmlBodyChange={(value) => setForm((current) => current ? { ...current, htmlBody: value } : current)}
                     onEmailModeChange={(value) => setForm((current) => current ? { ...current, emailMode: value } : current)}
                   />
+                  <AbTestVersionB
+                    idPrefix="campaign"
+                    enabled={form.abEnabled}
+                    version={form.versionB}
+                    onEnabledChange={(enabled) =>
+                      setForm((current) =>
+                        current
+                          ? {
+                              ...current,
+                              abEnabled: enabled,
+                              // Version B starts as a copy of version A, ready to change.
+                              versionB:
+                                current.versionB ||
+                                (enabled
+                                  ? {
+                                      subject: current.subject,
+                                      preheader: current.preheader,
+                                      body: current.body,
+                                      htmlBody: current.htmlBody,
+                                      emailMode: current.emailMode,
+                                    }
+                                  : null),
+                            }
+                          : current
+                      )
+                    }
+                    onChange={(versionB) => setForm((current) => (current ? { ...current, versionB } : current))}
+                    branding={studioBranding}
+                    availableVariables={campaignComposerVariables}
+                    availableUrlVariables={campaignComposerUrlVariables}
+                    availablePresets={CAMPAIGN_COMPOSER_PRESETS}
+                    offerLinks={offerLinks}
+                  />
+                  </>
                 ) : (
                   <div className="space-y-4">
+                    {campaign.abTestEnabled ? (
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Version A · half the recipients</p>
+                    ) : null}
                     <div className="space-y-2">
                       <Label>Subject</Label>
                       <div className="rounded-lg bg-gray-50 p-3 font-medium text-gray-900">{campaign.subject}</div>
@@ -930,6 +1001,28 @@ export default function CampaignDetailPage({
                       <Label>Plain text fallback</Label>
                       <div className="whitespace-pre-wrap rounded-lg bg-gray-50 p-4 text-sm text-gray-700">{campaign.body}</div>
                     </div>
+                    {campaign.abTestEnabled ? (
+                      <div className="space-y-4 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4" data-testid="campaign-version-b">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">Version B · the other half</p>
+                        <div className="space-y-2">
+                          <Label>Subject</Label>
+                          <div className="rounded-lg bg-white p-3 font-medium text-gray-900">{campaign.variantBSubject}</div>
+                        </div>
+                        <iframe
+                          title="Version B email preview"
+                          sandbox=""
+                          srcDoc={renderMarketingPreviewVariables(
+                            campaign.variantBHtmlBody || buildMarketingEmailHtml({
+                              subject: campaign.variantBSubject || "",
+                              body: campaign.variantBBody || "",
+                              branding: studioBranding,
+                            }),
+                            marketingPreviewOverridesForBranding(studioBranding)
+                          )}
+                          className="h-[430px] w-full rounded-xl border border-gray-100 bg-white"
+                        />
+                      </div>
+                    ) : null}
                   </div>
                 )
               ) : editing ? (

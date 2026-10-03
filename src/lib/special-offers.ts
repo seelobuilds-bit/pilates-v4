@@ -32,6 +32,8 @@ export {
 // own link. Customers who open the link see only that offer, pick a location and a class, and pay.
 // The purchase runs through the normal booking checkout as a class pack built from the offer, so the
 // price is always the server's and credits are granted exactly once by the usual settlement.
+// An offer marked creditsOnly skips the class: the customer picks a location and pays, through the
+// normal "buy credits" checkout, and books with the credits later.
 
 export const SPECIAL_OFFER_RESERVATION_MINUTES = 30
 export const SPECIAL_OFFER_MAX_CREDITS = 100
@@ -57,6 +59,8 @@ export type SpecialOfferRecord = {
   audience: SpecialOfferAudienceValue
   segmentIds: string[]
   endedAt: Date | null
+  /** Sold on its own, without picking a class (the credits are booked later). */
+  creditsOnly?: boolean
 }
 
 export class SpecialOfferError extends Error {
@@ -231,6 +235,9 @@ export async function prepareSpecialOfferCheckout(input: {
       409
     )
   }
+  if (offer.creditsOnly) {
+    throw new SpecialOfferError("CREDITS_ONLY_OFFER", "This offer is bought without picking a class. Refresh the offer page and try again.", 409)
+  }
   if (offer.classTypeIds.length > 0 && !offer.classTypeIds.includes(input.classTypeId)) {
     throw new SpecialOfferError("CLASS_NOT_OFFERED", "This offer can't be used for that class. Please choose another class.")
   }
@@ -281,6 +288,89 @@ export async function prepareSpecialOfferBookingCheckout(input: {
     classTypeId: input.classSession.classType.id,
     currency: input.currency,
     timeZone: input.classSession.location.timezone || input.studio.timezone || undefined,
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Credits checkout (create-credit-purchase-intent): an offer bought without picking a class.
+
+/**
+ * Everything the credits checkout needs to sell a "buy without picking a class" offer at this
+ * location, or a plain reason why not. Reads only. The currency is checked by the caller once it
+ * knows the location's charging currency.
+ */
+export async function prepareSpecialOfferCreditsCheckout(input: {
+  token: string
+  studio: { id: string; timezone?: string | null }
+  signedInClientId: string
+  location: { id: string; name: string; timezone?: string | null }
+  hasPromotionCode: boolean
+  isGift: boolean
+  now?: Date
+}) {
+  const notFound = new SpecialOfferError("NOT_FOUND", "This offer link isn't valid. Check the link or ask the studio.", 404)
+  if (!(await isStudioFeatureOn(input.studio.id, "offers.offerLinks"))) throw notFound
+  if (!isSpecialOfferLinkToken(input.token)) throw notFound
+  if (input.hasPromotionCode) {
+    throw new SpecialOfferError("NO_CODES_WITH_OFFERS", "Discount codes can't be used with a special offer.")
+  }
+  if (input.isGift) {
+    throw new SpecialOfferError("NO_GIFTS_WITH_OFFERS", "A special offer can't be bought as a gift.")
+  }
+  const offer = await db.specialOffer.findFirst({
+    where: { linkToken: input.token, studioId: input.studio.id },
+  }) as SpecialOfferRecord | null
+  if (!offer) throw notFound
+  if (!offer.creditsOnly) {
+    throw new SpecialOfferError("CLASS_REQUIRED", "This offer is used by booking a class. Refresh the offer page and pick your first class.", 409)
+  }
+  assertSpecialOfferOpen(offer, { now: input.now, timeZone: input.location.timezone || input.studio.timezone || undefined })
+  const price = specialOfferPriceForLocation(offer, input.location.id)
+  if (!price) {
+    throw new SpecialOfferError("LOCATION_NOT_OFFERED", `This offer isn't available at ${input.location.name}.`)
+  }
+  if (!(await clientCanUseSpecialOffer(offer, input.signedInClientId))) {
+    throw new SpecialOfferError("NOT_A_RECIPIENT", SPECIAL_OFFER_AUDIENCE_REFUSAL, 403)
+  }
+  return { offer, price, packOffer: buildSpecialOfferPackOffer(offer, price) }
+}
+
+export type SpecialOfferCreditsCheckout = Awaited<ReturnType<typeof prepareSpecialOfferCreditsCheckout>>
+
+/** The location charges in another currency than the offer's price for it. */
+export function assertSpecialOfferCreditsCurrency(checkout: SpecialOfferCreditsCheckout, currency: string, locationName: string) {
+  if (normalizeCurrencyCode(checkout.price.currency) !== normalizeCurrencyCode(currency)) {
+    throw new SpecialOfferError(
+      "PRICE_CURRENCY_MISMATCH",
+      `The studio needs to update this offer's price for ${locationName} before it can be bought.`,
+      409
+    )
+  }
+}
+
+/** Holds one use of the offer for this credits checkout (30 minutes), after closing the customer's other unpaid ones. */
+export async function reserveSpecialOfferForCreditsCheckout(
+  checkout: SpecialOfferCreditsCheckout,
+  input: { studioId: string; clientId: string; purchaseAttemptId: string; amountMinor: number; currency: string; locationId: string }
+) {
+  if (
+    input.amountMinor !== checkout.price.amountMinor ||
+    normalizeCurrencyCode(input.currency) !== normalizeCurrencyCode(checkout.price.currency)
+  ) {
+    throw new SpecialOfferError("PRICE_CHANGED", "The offer price changed. Refresh the offer page and try again.", 409)
+  }
+  const reservationKey = `special-offer:${input.studioId}:${input.clientId}:${input.purchaseAttemptId}`
+  await releaseClientOpenCheckoutsForSpecialOffer({ offer: checkout.offer, clientId: input.clientId, reservationKey })
+  return reserveSpecialOfferForCheckout({
+    offerId: checkout.offer.id,
+    studioId: input.studioId,
+    clientId: input.clientId,
+    reservationKey,
+    amountMinor: input.amountMinor,
+    currency: input.currency,
+    locationId: input.locationId,
+    credits: checkout.offer.credits,
+    metadata: { checkout: "credits" },
   })
 }
 
@@ -487,9 +577,12 @@ export async function releaseSpecialOfferReservation(redemptionId: string | null
   })
 }
 
+// stale: the hold ran out but its checkout can still be paid. It no longer counts towards the
+// offer's limits, so paying it later could go over them: it is always closed when the same
+// customer starts a new checkout for the offer.
 type OfferOpenCheckoutHold =
-  | { redemptionId: string; operationId: string }
-  | { redemptionId: string; paymentId: string }
+  | { redemptionId: string; operationId: string; stale: boolean }
+  | { redemptionId: string; paymentId: string; stale: boolean }
 
 /** The client's own unpaid checkouts still holding this offer (not counting the one being started). */
 async function findClientOpenOfferCheckoutHolds(input: {
@@ -502,13 +595,12 @@ async function findClientOpenOfferCheckoutHolds(input: {
     where: {
       offerId: input.offerId,
       clientId: input.clientId,
-      status: "RESERVED",
-      reservationExpiresAt: { gt: input.now },
+      status: { in: ["RESERVED", "EXPIRED"] },
       paymentId: { not: null },
       reservationKey: { not: input.exceptReservationKey },
     },
     orderBy: { createdAt: "asc" },
-    select: { id: true, paymentId: true },
+    select: { id: true, paymentId: true, status: true, reservationExpiresAt: true },
   })
   if (holds.length === 0) return []
   const paymentIds = holds.map((hold) => hold.paymentId as string)
@@ -526,15 +618,16 @@ async function findClientOpenOfferCheckoutHolds(input: {
   const paymentById = new Map(payments.map((payment) => [payment.id, payment]))
   return holds.flatMap((hold): OfferOpenCheckoutHold[] => {
     const paymentId = hold.paymentId as string
+    const stale = hold.status === "EXPIRED" || hold.reservationExpiresAt <= input.now
     const operation = operationByPaymentId.get(paymentId)
     if (operation) {
-      return operation.status === "REQUIRES_ACTION" ? [{ redemptionId: hold.id, operationId: operation.id }] : []
+      return operation.status === "REQUIRES_ACTION" ? [{ redemptionId: hold.id, operationId: operation.id, stale }] : []
     }
     // The older direct Stripe card form: a declined card leaves the PaymentIntent open, so FAILED
     // is still unfinished here and is cancelled with Stripe first.
     const payment = paymentById.get(paymentId)
     return payment?.stripePaymentIntentId && (payment.status === "PENDING" || payment.status === "FAILED")
-      ? [{ redemptionId: hold.id, paymentId }]
+      ? [{ redemptionId: hold.id, paymentId, stale }]
       : []
   })
 }
@@ -566,23 +659,28 @@ export async function releaseClientOpenCheckoutsForSpecialOffer(
     exceptReservationKey: input.reservationKey,
   })
   if (holds.length === 0) return
-  const [total, clientUses] = await Promise.all([
-    countSpecialOfferUses(db, input.offer.id, now),
-    countSpecialOfferUses(db, input.offer.id, now, input.clientId),
-  ])
+  const liveHolds = holds.filter((hold) => !hold.stale)
+  const staleHolds = holds.filter((hold) => hold.stale)
+  const [total, clientUses] = liveHolds.length
+    ? await Promise.all([
+        countSpecialOfferUses(db, input.offer.id, now),
+        countSpecialOfferUses(db, input.offer.id, now, input.clientId),
+      ])
+    : [0, 0]
   const needed = Math.max(
     clientUses - Math.max(1, input.offer.maxRedemptionsPerClient) + 1,
     input.offer.maxRedemptions === null ? 0 : total - input.offer.maxRedemptions + 1,
     0
   )
-  if (needed === 0) return
+  const toClose = [...staleHolds, ...liveHolds.slice(0, needed)]
+  if (toClose.length === 0) return
   const abandonProviderCheckout =
     options.abandonProviderCheckout ??
     (async (operationId: string) => {
       const { abandonProviderCheckoutOperation } = await import("./payments/payment-operation-service")
       return abandonProviderCheckoutOperation({ operationId })
     })
-  for (const hold of holds.slice(0, needed)) {
+  for (const hold of toClose) {
     // Tidying an old checkout must never stop the new one: if it can't be closed, its hold stays
     // and the offer's limits decide as before.
     try {

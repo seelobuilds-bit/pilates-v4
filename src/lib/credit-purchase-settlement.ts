@@ -15,6 +15,7 @@ import {
 } from "@/lib/client-booking-plans"
 import { reconcileFullyRefundedPaymentCreditEntitlements } from "@/lib/payment-refund-service"
 import { redeemPromotionForPayment } from "@/lib/promotions"
+import { redeemSpecialOfferForPayment, specialOfferUseStillAvailable } from "@/lib/special-offers"
 import {
   buildLegacyCreditPurchaseSettlementPlan,
   creditPurchaseExpiresAt,
@@ -51,6 +52,8 @@ type ManualReviewReason =
   | "POSSIBLE_EXTERNAL_REMEDY"
   | "ENTITLEMENT_REPLAY_MISMATCH"
   | "HISTORICAL_RESOLUTION_MISMATCH"
+  // A special offer paid after its hold ran out, when the offer had no room left.
+  | "OFFER_LIMIT_REACHED"
 
 export type CreditPurchaseSettlementResult =
   | {
@@ -1194,9 +1197,19 @@ export async function settleSucceededCreditPurchase(
       }
     }
 
+    // A special offer bought without a class: a hold that ran out only counts
+    // if the offer still has room (the same rule as booking checkouts).
+    if (!(await specialOfferUseStillAvailable(tx, locked.id))) {
+      return {
+        kind: "MANUAL_REVIEW" as const,
+        reason: "OFFER_LIMIT_REACHED" as const,
+      }
+    }
+
     // The entitlement and discount redemption commit together. Replays are
     // harmless because only a still-RESERVED redemption can transition.
     await redeemPromotionForPayment(tx, locked.id)
+    await redeemSpecialOfferForPayment(tx, locked.id)
 
     if (exactReplayShape) {
       const grantId = paymentGrants[0].id

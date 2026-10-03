@@ -65,6 +65,10 @@ export const MARKETING_PREVIEW_VARIABLES: Readonly<Record<string, string>> = {
   location: "Main Studio",
   locationName: "Main Studio",
   locationAddress: "1 Studio Street, Dublin, Ireland",
+  teacherName: "Sarah Kelly",
+  creditsLeft: "1 credit",
+  packName: "5 Class Pack",
+  packExpiryDate: "Friday, 30 October 2026",
 }
 
 const BUILDER_METADATA_PREFIX = "current-email-builder:"

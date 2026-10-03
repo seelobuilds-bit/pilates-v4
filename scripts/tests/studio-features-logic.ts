@@ -61,7 +61,9 @@ assert.throws(() => parseStudioFeatureChanges({ "booking.choice": "x" }, lookup)
 assert.equal(getStudioFeatureDefinition("not.registered"), undefined)
 
 // The switches the 25 September sprint builds on are registered under their areas.
-for (const key of ["booking.locationFirst", "booking.chooseCredits", "booking.addPersonLater", "booking.waiver", "offers.offerLinks", "offers.introAfterDropIn", "texts.enabled", "memberships.memberEndsPauseEarly", "timetable.instructorOwnClassesFirst"]) {
+// "Intro offer after a drop-in" became the studio's own Welcome offer setting (never a switch).
+assert.equal(getStudioFeatureDefinition("offers.introAfterDropIn"), undefined)
+for (const key of ["booking.locationFirst", "booking.chooseCredits", "booking.addPersonLater", "booking.waiver", "offers.offerLinks", "texts.enabled", "memberships.memberEndsPauseEarly", "timetable.instructorOwnClassesFirst"]) {
   assert.ok(getStudioFeatureDefinition(key), `${key} is registered`)
 }
 

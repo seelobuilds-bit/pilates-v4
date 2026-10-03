@@ -171,13 +171,14 @@ assert.match(
 )
 assert.match(
   confirmPaymentRoute,
-  /intro offers are only available for your first booking/i,
-  "confirm-payment should return a clear first-booking-only intro message",
+  /the intro offer isn't available on your account/i,
+  "confirm-payment should return a clear intro message",
 )
+// Who may buy the intro is the studio's Welcome offer rule (src/lib/intro-offer-eligibility.ts).
 assert.match(
   readSource("src/app/api/booking/[subdomain]/create-payment-intent/route.ts"),
-  /previousBooking[\s\S]*intro offers are only available for your first booking/i,
-  "create-payment-intent should block intro offers before charging existing clients",
+  /if \(bookingType === "intro"\) \{[\s\S]{0,200}isClientIntroEligible\([\s\S]{0,200}introIneligibleMessage\(introRule\)/,
+  "create-payment-intent should block intro offers before charging clients who can't buy it",
 )
 assert.match(
   stripeWebhookRoute,

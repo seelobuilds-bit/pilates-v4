@@ -38,6 +38,7 @@ import {
 } from "@/lib/email-layout"
 import { loadStudioEmailBranding, studioEmailBrandingSelect, toEmailBranding } from "@/lib/studio-email-branding"
 import { getDefaultSystemEmailTemplate, upgradeLegacySystemEmailTemplate } from "@/lib/system-email-templates"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 // Initialize Resend client
 const resend = process.env.RESEND_API_KEY
@@ -617,7 +618,7 @@ function applyStudioEmailBranding(html: string, branding: ReturnType<typeof buil
 }
 
 function emailBaseUrl() {
-  return (process.env.NEXTAUTH_URL?.trim() || "https://www.thecurrent.app").replace(/\/$/, "")
+  return getAppBaseUrl()
 }
 
 /** Branding + theme + links for one studio, loaded once per email. */

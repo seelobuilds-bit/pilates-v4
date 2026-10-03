@@ -14,6 +14,7 @@ export const AUTOMATION_TRIGGER_KEYS = [
   "CLIENT_INACTIVE",
   "BIRTHDAY",
   "MEMBERSHIP_EXPIRING",
+  "CREDITS_LOW",
 ] as const
 
 export type AutomationTriggerKey = (typeof AUTOMATION_TRIGGER_KEYS)[number]
@@ -44,6 +45,7 @@ const TRIGGER_EXTRA_VARIABLES: Readonly<Record<string, readonly string[]>> = {
   MEMBERSHIP_EXPIRING: ["membershipName", "expiryDate", "daysBeforeExpiry"],
   SIGNUP_NO_BOOKING: ["daysSinceSignup"],
   SEGMENT_JOINED: ["segmentName"],
+  CREDITS_LOW: ["creditsLeft", "packName", "packExpiryDate"],
 }
 
 // Resolvable but deliberately not advertised as chips (legacy names, form links).
@@ -173,7 +175,12 @@ export function getAutomationPresetKeys(trigger: string): AutomationPresetKey[] 
 export function getAutomationTriggerValidationError(input: {
   trigger: string
   segmentCount: number
-  steps: ReadonlyArray<{ subject?: string | null; body?: string | null; htmlBody?: string | null }>
+  steps: ReadonlyArray<{
+    subject?: string | null
+    body?: string | null
+    htmlBody?: string | null
+    variantB?: { subject?: string | null; body?: string | null; htmlBody?: string | null } | null
+  }>
 }): string | null {
   if (!(AUTOMATION_TRIGGER_KEYS as readonly string[]).includes(input.trigger)) {
     return "Unknown automation trigger"
@@ -182,7 +189,14 @@ export function getAutomationTriggerValidationError(input: {
     return "Choose at least one segment for the \u201cJoins a Segment\u201d trigger."
   }
   for (const [index, step] of input.steps.entries()) {
-    const unsupported = findUnsupportedAutomationVariables(input.trigger, [step.subject, step.body, step.htmlBody])
+    const unsupported = findUnsupportedAutomationVariables(input.trigger, [
+      step.subject,
+      step.body,
+      step.htmlBody,
+      step.variantB?.subject,
+      step.variantB?.body,
+      step.variantB?.htmlBody,
+    ])
     if (unsupported.length > 0) {
       return `Step ${index + 1}: ${describeUnsupportedAutomationVariables(unsupported)}`
     }

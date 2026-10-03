@@ -78,6 +78,9 @@ export function buildAutomationTestVars(input: {
     daysBeforeExpiry: String(daysBeforeExpiry),
     daysSinceSignup: String(days(3)),
     segmentName: input.segmentName?.trim() || "your group",
+    creditsLeft: "1 credit",
+    packName: "5 Class Pack",
+    packExpiryDate: dateLabel(new Date(now.getTime() + 21 * DAY_IN_MS), timeZone),
   }
 
   // A real send creates a signing link only when a form is linked; so does the test.

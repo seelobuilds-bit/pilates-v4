@@ -11,6 +11,12 @@ import { Badge } from "@/components/ui/badge"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import { useSpecialOfferLinks } from "@/components/studio/use-special-offer-links"
 import {
+  AbTestVersionB,
+  emailVersionHtml,
+  emailVersionIsComplete,
+  type EmailVersionForm,
+} from "@/components/studio/ab-test-version-b"
+import {
   CampaignExclusionPicker,
   type CampaignExclusionOption,
 } from "@/components/studio/campaign-exclusion-picker"
@@ -55,11 +61,6 @@ interface Location {
   id: string
   name: string
   clientCount?: number
-}
-
-interface ClientOption {
-  id: string
-  isActive?: boolean
 }
 
 interface SegmentOption {
@@ -121,6 +122,9 @@ export default function NewCampaignPage() {
   const [testRecipient, setTestRecipient] = useState("")
   const [testSending, setTestSending] = useState<"EMAIL" | "SMS" | null>(null)
   const [testSendStatus, setTestSendStatus] = useState<string | null>(null)
+  // A/B test (email only): version B is sent to half the recipients.
+  const [abTestEnabled, setAbTestEnabled] = useState(false)
+  const [versionB, setVersionB] = useState<EmailVersionForm | null>(null)
   
   const [campaign, setCampaign] = useState({
     name: "",
@@ -139,14 +143,16 @@ export default function NewCampaignPage() {
     scheduledDate: "",
     scheduledTime: ""
   })
+  const abTestOn = abTestEnabled && (campaign.type === "email" || campaign.type === "both")
 
   useEffect(() => {
     async function fetchDependencies() {
       try {
         const [locationsRes, segmentsRes, clientsRes, settingsRes, templatesRes, promotionsRes, campaignsRes] = await Promise.all([
           fetch("/api/studio/locations"),
-          fetch("/api/studio/segments"),
-          fetch("/api/studio/clients"),
+          // Group counts and the client count are always read fresh (never from the dashboard cache).
+          fetch("/api/studio/segments", { cache: "no-store" }),
+          fetch("/api/studio/clients/counts", { cache: "no-store" }),
           fetch("/api/studio/settings"),
           fetch("/api/studio/message-templates"),
           fetch("/api/studio/promotions", { cache: "no-store" }),
@@ -164,9 +170,8 @@ export default function NewCampaignPage() {
         }
 
         if (clientsRes.ok) {
-          const data = await clientsRes.json()
-          const clients = Array.isArray(data) ? data : []
-          setAllClientCount(clients.filter((client: ClientOption) => client.isActive !== false).length)
+          const counts = (await clientsRes.json()) as { active?: number }
+          setAllClientCount(counts.active ?? 0)
         }
 
         if (segmentsRes.ok) {
@@ -314,6 +319,14 @@ export default function NewCampaignPage() {
             templateId: payload.templateId || null,
             promotionId: campaign.promotionId || null,
             scheduledAt,
+            ...(channel === "EMAIL"
+              ? {
+                  abTestEnabled: abTestOn,
+                  variantBSubject: abTestOn ? versionB?.subject.trim() || null : null,
+                  variantBBody: abTestOn ? versionB?.body || null : null,
+                  variantBHtmlBody: abTestOn && versionB ? emailVersionHtml(versionB, studioBranding, "template") : null,
+                }
+              : {}),
           }),
         })
 
@@ -369,7 +382,7 @@ export default function NewCampaignPage() {
     }
   }
 
-  const handleTestSend = async (channel: "EMAIL" | "SMS") => {
+  const handleTestSend = async (channel: "EMAIL" | "SMS", version: "A" | "B" = "A") => {
     const recipient = testRecipient.trim()
     if (!recipient) {
       setTestSendStatus(channel === "EMAIL" ? "Enter an email address for the test send." : "Enter a phone number for the test send.")
@@ -377,7 +390,16 @@ export default function NewCampaignPage() {
     }
 
     const payload =
-      channel === "EMAIL"
+      channel === "EMAIL" && version === "B" && versionB
+        ? {
+            channel,
+            to: recipient,
+            subject: versionB.subject,
+            body: versionB.body,
+            htmlBody: emailVersionHtml(versionB, studioBranding),
+            promotionId: campaign.promotionId || null,
+          }
+        : channel === "EMAIL"
         ? {
             channel,
             to: recipient,
@@ -413,7 +435,7 @@ export default function NewCampaignPage() {
       if (!res.ok) {
         throw new Error(data?.error || "Failed to send test")
       }
-      setTestSendStatus(`${channel === "EMAIL" ? "Email" : "SMS"} test sent to ${recipient}.`)
+      setTestSendStatus(`${channel === "EMAIL" ? (version === "B" ? "Version B email" : "Email") : "SMS"} test sent to ${recipient}.`)
     } catch (error) {
       setTestSendStatus(error instanceof Error ? error.message : "Failed to send test")
     } finally {
@@ -430,6 +452,7 @@ export default function NewCampaignPage() {
       case 3:
         if (campaign.type === "email" || campaign.type === "both") {
           if (!campaign.emailSubject || !campaign.emailBody) return false
+          if (abTestOn && !emailVersionIsComplete(versionB)) return false
         }
         if (campaign.type === "sms" || campaign.type === "both") {
           if (!campaign.smsBody) return false
@@ -800,6 +823,30 @@ export default function NewCampaignPage() {
                     }}
                     onEmailModeChange={(value) => setCampaign((current) => ({ ...current, emailMode: value }))}
                   />
+                  <AbTestVersionB
+                    idPrefix="campaign"
+                    enabled={abTestEnabled}
+                    version={versionB}
+                    onEnabledChange={(enabled) => {
+                      setAbTestEnabled(enabled)
+                      // Version B starts as a copy of version A, ready to change.
+                      if (enabled && !versionB) {
+                        setVersionB({
+                          subject: campaign.emailSubject,
+                          preheader: campaign.emailPreheader,
+                          body: campaign.emailBody,
+                          htmlBody: campaign.emailHtmlBody,
+                          emailMode: campaign.emailMode,
+                        })
+                      }
+                    }}
+                    onChange={setVersionB}
+                    branding={studioBranding}
+                    availableVariables={visibleCampaignComposerVariables}
+                    availableUrlVariables={campaignComposerUrlVariables}
+                    availablePresets={CAMPAIGN_COMPOSER_PRESETS}
+                    offerLinks={offerLinks}
+                  />
                 </CardContent>
               </Card>
             )}
@@ -993,9 +1040,20 @@ export default function NewCampaignPage() {
                           disabled={testSending !== null || !campaign.emailSubject || !campaign.emailBody}
                         >
                           {testSending === "EMAIL" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Mail className="mr-2 h-4 w-4" />}
-                          Email test
+                          {abTestOn ? "Version A test" : "Email test"}
                         </Button>
                       )}
+                      {abTestOn ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleTestSend("EMAIL", "B")}
+                          disabled={testSending !== null || !emailVersionIsComplete(versionB)}
+                        >
+                          <Mail className="mr-2 h-4 w-4" />
+                          Version B test
+                        </Button>
+                      ) : null}
                       {(campaign.type === "sms" || campaign.type === "both") && (
                         <Button
                           type="button"

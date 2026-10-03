@@ -4,6 +4,7 @@ import { getSession } from "@/lib/session"
 import { sendStudioWelcomeEmail } from "@/lib/email"
 import { createDefaultTemplatesForStudio } from "@/lib/studio-setup"
 import crypto from "crypto"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 /**
  * POST - Convert a lead to an active studio
@@ -117,7 +118,7 @@ export async function POST(
     await createDefaultTemplatesForStudio(studio.id)
 
     // Send welcome email with setup link
-    const baseUrl = process.env.NEXTAUTH_URL || "https://pilates-v4-soulflow.vercel.app"
+    const baseUrl = getAppBaseUrl()
     const setupUrl = `${baseUrl}/setup-account?token=${setupToken}`
 
     const emailResult = await sendStudioWelcomeEmail({

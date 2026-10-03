@@ -244,16 +244,35 @@ export async function loadEmailOfferUses(input: {
     campaignIds.length
       ? db.campaign.findMany({
           where: { studioId, id: { in: campaignIds } },
-          select: { id: true, body: true, htmlBody: true, promotionId: true },
+          select: { id: true, body: true, htmlBody: true, variantBBody: true, variantBHtmlBody: true, promotionId: true },
         })
       : Promise.resolve([]),
     automationIds.length
-      ? db.automation.findMany({ where: { studioId, id: { in: automationIds } }, select: { id: true, body: true, htmlBody: true } })
+      ? db.automation.findMany({
+          where: { studioId, id: { in: automationIds } },
+          select: { id: true, body: true, htmlBody: true, steps: { select: { body: true, htmlBody: true, variantB: true } } },
+        })
       : Promise.resolve([]),
   ])
+  // An A/B test's version B, and every step of an automation, can carry its own offer link or code.
+  const joined = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join("\n") || null
+  const variantText = (value: unknown) => {
+    const variant = value && typeof value === "object" ? (value as { body?: unknown; htmlBody?: unknown }) : null
+    return joined(typeof variant?.body === "string" ? variant.body : null, typeof variant?.htmlBody === "string" ? variant.htmlBody : null)
+  }
   const contents = [
-    ...campaigns.map((campaign) => ({ emailKey: `campaign:${campaign.id}`, ...campaign })),
-    ...automations.map((automation) => ({ emailKey: `automation:${automation.id}`, ...automation, promotionId: null })),
+    ...campaigns.map((campaign) => ({
+      emailKey: `campaign:${campaign.id}`,
+      body: campaign.body,
+      htmlBody: joined(campaign.htmlBody, campaign.variantBBody, campaign.variantBHtmlBody),
+      promotionId: campaign.promotionId,
+    })),
+    ...automations.map((automation) => ({
+      emailKey: `automation:${automation.id}`,
+      body: automation.body,
+      htmlBody: joined(automation.htmlBody, ...automation.steps.flatMap((step) => [step.body, step.htmlBody, variantText(step.variantB)])),
+      promotionId: null,
+    })),
   ]
   const tokensByEmail = new Map(contents.map((email) => [email.emailKey, extractSpecialOfferLinkTokens(email.body, email.htmlBody)]))
   const codesByEmail = new Map(contents.map((email) => [email.emailKey, extractPromoLinkCodes(email.body, email.htmlBody)]))

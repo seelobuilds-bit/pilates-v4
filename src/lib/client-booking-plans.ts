@@ -76,6 +76,7 @@ import { providerPaymentInfrastructureEnabled } from "@/lib/payments/provider-in
 import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
 import { providerAccountSettlementTransition } from "@/lib/payments/provider-switch-safety"
 import { providerMembershipRenewalBlocksCancellation } from "@/lib/payments/provider-recurring-billing-safety"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 export type MembershipBookingTx = Pick<
   Prisma.TransactionClient,
@@ -681,7 +682,7 @@ export async function sendMembershipDunningMemberNotification(billingAttemptId: 
             ? "Your saved payment method was declined for this renewal. Please add a new payment method to keep your membership."
             : "Automatic renewal could not continue safely, so the studio needs to review this membership."
         : "The saved payment method can no longer be used for this membership."
-  const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
+  const baseUrl = getAppBaseUrl()
   const updatePaymentUrl = `${baseUrl}/${encodeURIComponent(attempt.studio.subdomain)}/account?tab=subscriptions&billingAction=${encodeURIComponent(attempt.clientBookingPlanId)}`
   const price = attempt.clientBookingPlan.pricePerCycle
   const amount = typeof price === "number"

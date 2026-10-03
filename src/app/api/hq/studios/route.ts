@@ -5,6 +5,7 @@ import { getSession } from "@/lib/session"
 import { randomBytes } from "crypto"
 import { sendStudioWelcomeEmail } from "@/lib/email"
 import { createDefaultTemplatesForStudio } from "@/lib/studio-setup"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
 const ALLOWED_MIGRATION_SOURCES = Object.values(StudioMigrationSource)
@@ -129,7 +130,7 @@ export async function POST(request: NextRequest) {
     await createDefaultTemplatesForStudio(studio.id)
 
     // Send welcome email with setup link
-    const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3000"
+    const baseUrl = getAppBaseUrl(request.nextUrl.origin)
     const setupUrl = `${baseUrl}/setup-account?token=${setupToken}`
 
     const emailResult = await sendStudioWelcomeEmail({

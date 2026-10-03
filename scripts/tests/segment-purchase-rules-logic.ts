@@ -46,6 +46,24 @@ let fixtureHistory: unknown[] = []
 let historyQueries = 0
 let catalogueFails = false
 let fixtureSegments: Array<{ id: string; name: string; description: string | null; rules: string; studioId: string }> = []
+// segments.ts reads the clients' bookings as one flat query; serve it from the fixture clients.
+type NestedFixtureBooking = {
+  createdAt: Date
+  classSession: { startTime: Date; locationId: string; location: { name: string }; classTypeId: string; classType: { name: string } }
+}
+const flatSegmentBookings = (clients: unknown[]) =>
+  (clients as Array<{ id: string; bookings?: NestedFixtureBooking[] }>).flatMap((client) =>
+    (client.bookings || []).map((booking) => ({
+      clientId: client.id,
+      createdAt: booking.createdAt,
+      startTime: booking.classSession.startTime,
+      locationId: booking.classSession.locationId,
+      locationName: booking.classSession.location.name,
+      classTypeId: booking.classSession.classTypeId,
+      classTypeName: booking.classSession.classType.name,
+    }))
+  )
+const isSegmentBookingsQuery = (strings: TemplateStringsArray) => strings.join("").includes('FROM "Booking" b')
 const dbStub = {
   client: { findMany: async () => fixtureClients },
   studio: {
@@ -67,6 +85,7 @@ const dbStub = {
     },
   },
   $queryRaw: async (strings: TemplateStringsArray) => {
+    if (isSegmentBookingsQuery(strings)) return flatSegmentBookings(fixtureClients)
     if (strings.join("").includes("SELECT DISTINCT")) {
       historyQueries += 1
       return fixtureHistory
@@ -452,7 +471,10 @@ async function main() {
       { bookingType: null, kind: "membership_arrangement", purchaseKind: null, action: "COLLECT_HISTORIC_ONLY", offerId: "m-1", name: "Old fees" },
     ],
   })
-  const packs = options.filter((option) => option.group === "Class packs")
+  // "Any class pack" / "Any intro offer" lead their groups (for "Used up a product" and the ready-made group).
+  assert.equal(options.find((option) => option.group === "Class packs")?.label, "Any class pack")
+  assert.equal(options.find((option) => option.group === "Intro offers")?.label, "Any intro offer")
+  const packs = options.filter((option) => option.group === "Class packs" && option.label !== "Any class pack")
   assert.deepEqual(packs.map((option) => option.label), ["10 Class Pack", "Summer 8 Class Pass"], "no duplicate pack for the renamed copy or for the special offer")
   assert.deepEqual(packs[0].product.ns, ["10 Class Pack", "10 Pack"], "the option keeps every name it merged")
   assert.deepEqual(packs[0].product.ids, ["pack-10"])

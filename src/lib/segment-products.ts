@@ -132,6 +132,11 @@ export function buildSegmentProductOptions(source: SegmentProductCatalogueSource
     drafts.push(draft)
   }
 
+  // "Any intro offer" and "Any class pack": the ready-made "Just finished their intro offer" group
+  // uses the first, and "Used up a product" rules often mean any pack at all.
+  drafts.push({ type: "intro", label: "Any intro offer", ids: new Set(), names: new Map(), places: new Set(), note: "Every intro offer, whatever its name" })
+  drafts.push({ type: "pack", label: "Any class pack", ids: new Set(), names: new Map(), places: new Set(), note: "Every class pack, not special offers" })
+
   // 3. Gift vouchers (any, and each gifted offer bought so far) and drop-in classes.
   drafts.push({ type: "gift", label: "Any gift voucher", ids: new Set(), names: new Map(), places: new Set(), note: "Bought as a gift for someone" })
   for (const gift of source.gifts) {
@@ -173,10 +178,14 @@ export function buildSegmentProductOptions(source: SegmentProductCatalogueSource
     drafts.push(draft)
   }
 
+  // "Any …" options come first in their group.
+  const isAny = (draft: Draft) => draft.ids.size === 0 && draft.names.size === 0
   return drafts
     .sort(
       (left, right) =>
-        GROUPS[left.type].order - GROUPS[right.type].order || left.label.localeCompare(right.label, undefined, { numeric: true })
+        GROUPS[left.type].order - GROUPS[right.type].order ||
+        Number(isAny(right)) - Number(isAny(left)) ||
+        left.label.localeCompare(right.label, undefined, { numeric: true })
     )
     .map((draft) => {
       const ids = [...draft.ids]

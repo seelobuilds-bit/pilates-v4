@@ -8,6 +8,7 @@ import { isDemoStudioId } from "@/lib/demo-studio"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import { createClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import { privateJson } from "@/lib/private-api-response"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 export async function GET(request: NextRequest) {
   try {
@@ -99,7 +100,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Studio not found" }, { status: 401 })
     }
     const studioSummary = toMobileStudioSummary(studio)
-    const appBaseUrl = process.env.NEXTAUTH_URL || "https://www.thecurrent.app"
+    const appBaseUrl = getAppBaseUrl()
     const sharedBootstrap = buildStudioAppBootstrap({
       studio: {
         ...studio,

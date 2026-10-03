@@ -37,6 +37,7 @@ type Offer = {
   maxRedemptionsPerClient: number
   audience: "ANYONE" | "RECIPIENTS"
   segmentIds: string[]
+  creditsOnly?: boolean
   state: "SCHEDULED" | "LIVE" | "ENDED"
   url: string
   stats: { used: number; inCheckout: number; recipients: number; money: Record<string, number> }
@@ -64,6 +65,8 @@ const emptyForm = {
   classTypeIds: [] as string[],
   audience: "RECIPIENTS" as "ANYONE" | "RECIPIENTS",
   segmentIds: [] as string[],
+  // How customers buy it: book their first class and pay, or just pay (classes booked later).
+  creditsOnly: false,
 }
 type OfferForm = typeof emptyForm
 
@@ -97,6 +100,7 @@ function formFromOffer(offer: Offer): OfferForm {
     classTypeIds: [...offer.classTypeIds],
     audience: offer.audience,
     segmentIds: [...offer.segmentIds],
+    creditsOnly: Boolean(offer.creditsOnly),
   }
 }
 
@@ -114,6 +118,7 @@ function payload(form: OfferForm) {
     classTypeIds: form.classTypeIds,
     audience: form.audience,
     segmentIds: form.segmentIds,
+    creditsOnly: form.creditsOnly,
   }
 }
 
@@ -203,6 +208,38 @@ function OfferFields({
       </div>
 
       <div>
+        <Label>How customers buy it</Label>
+        <div className="mt-2 grid gap-3 md:grid-cols-2">
+          {([
+            [false, "Book a class and pay", "They pick their first class, pay, and the rest of the classes wait in their account."],
+            [true, "Buy without picking a class", "They pick a location and pay straight away. All the classes wait in their account to book whenever they like."],
+          ] as const).map(([value, title, detail]) => {
+            const selected = form.creditsOnly === value
+            return (
+              <label
+                key={title}
+                className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${selected ? "border-violet-500 bg-violet-50" : "border-gray-200 bg-white"}`}
+              >
+                <input
+                  type="radio"
+                  name="offer-purchase-mode"
+                  className="mt-1"
+                  checked={selected}
+                  onChange={() => setForm({ ...form, creditsOnly: value })}
+                  data-testid={value ? "offer-mode-credits-only" : "offer-mode-book-class"}
+                />
+                <span>
+                  <span className="block text-sm font-semibold text-gray-900">{title}</span>
+                  <span className="block text-xs text-gray-500">{detail}</span>
+                </span>
+              </label>
+            )
+          })}
+        </div>
+      </div>
+
+      {form.creditsOnly ? null : (
+      <div>
         <Label>Classes that can be booked from the offer page</Label>
         <p className="text-xs text-gray-500">None ticked means all class types. After buying, the rest of the classes work like a normal class pack at that location.</p>
         <div className="mt-2 grid max-h-40 gap-2 overflow-auto sm:grid-cols-2">
@@ -213,6 +250,7 @@ function OfferFields({
           ))}
         </div>
       </div>
+      )}
 
       <div>
         <Label>Who can use it?</Label>
@@ -375,7 +413,7 @@ export function SpecialOfferLinksSection() {
         <div>
           <h2 className="text-lg font-semibold text-gray-900">Special offer links</h2>
           <p className="mt-1 max-w-2xl text-sm text-gray-500">
-            Each offer has its own link. It opens your normal booking page with only that offer on sale: customers choose a location and a class, then pay. Welcome offer rules don&apos;t apply, so you can send one to past customers.
+            Each offer has its own link. It opens your normal booking page with only that offer on sale: customers choose a location and either their first class or just pay, depending on how you set the offer up. Welcome offer rules don&apos;t apply, so you can send one to past customers.
           </p>
         </div>
         <Badge variant="outline" className="w-fit rounded-full">{offers.filter((offer) => offer.state === "LIVE").length} live</Badge>
@@ -420,6 +458,7 @@ export function SpecialOfferLinksSection() {
                   <Badge variant={offer.state === "LIVE" ? "default" : "outline"}>
                     {offer.state === "LIVE" ? "Live" : offer.state === "SCHEDULED" ? "Starts later" : "Ended"}
                   </Badge>
+                  {offer.creditsOnly ? <Badge variant="outline">No class needed to buy</Badge> : null}
                 </div>
                 <p className="text-sm text-gray-500">
                   {offer.credits} class{offer.credits === 1 ? "" : "es"}

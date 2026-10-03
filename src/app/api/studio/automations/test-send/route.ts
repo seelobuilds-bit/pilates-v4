@@ -17,6 +17,7 @@ import {
   findUnsupportedAutomationVariables,
 } from "@/lib/marketing/automation-variables"
 import { buildCampaignBookingLink } from "@/lib/marketing/campaign-template"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -106,7 +107,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const baseUrl = process.env.NEXTAUTH_URL?.trim() || "https://www.thecurrent.app"
+    const baseUrl = getAppBaseUrl()
     let bookingLink: string | null = null
     try {
       bookingLink = buildCampaignBookingLink({ baseUrl, subdomain: studio.subdomain })
@@ -135,6 +136,7 @@ export async function POST(request: NextRequest) {
       htmlBody,
       vars,
       optOutUrl: buildAutomationTestLinkUrl(baseUrl, "opt-out"),
+      addReviewLink: trigger === "REVIEW_REQUEST",
     })
 
     if (channel === "EMAIL") {
