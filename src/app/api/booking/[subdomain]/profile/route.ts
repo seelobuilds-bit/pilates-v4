@@ -4,6 +4,7 @@ import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { resyncClientBirthdayAutomationJobs } from "@/lib/automation-jobs"
 import { marketingConsentUpdateData } from "@/lib/marketing/consent"
 import { privateJson } from "@/lib/private-api-response"
+import { parseClientPersonalNotes } from "@/lib/client-personal-notes"
 
 function parseOptionalBirthday(value: unknown, fallback: Date | null) {
   if (value === undefined) return fallback
@@ -43,20 +44,28 @@ export async function PUT(
     }
 
     const client = await db.client.findUnique({
-      where: { id: decoded.clientId }
+      where: { id: decoded.clientId, studioId: studio.id, isActive: true }
     })
 
     if (!client) {
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
-    const body = await request.json()
+    let body
+    let personalNotes
+    try {
+      body = await request.json()
+      personalNotes = parseClientPersonalNotes(body)
+    } catch (error) {
+      return privateJson({ error: error instanceof Error ? error.message : "Enter valid notes." }, { status: 400 })
+    }
     const { firstName, lastName, phone, birthday } = body
     const nextPhone = phone !== undefined ? String(phone).trim() || null : client.phone
 
     const updatedClient = await db.client.update({
-      where: { id: client.id },
+      where: { id: client.id, studioId: studio.id, isActive: true },
       data: {
+        ...personalNotes,
         ...(firstName && { firstName }),
         ...(lastName && { lastName }),
         ...(phone !== undefined && { phone: nextPhone }),
@@ -77,6 +86,8 @@ export async function PUT(
         marketingEmailOptIn: true,
         marketingSmsOptIn: true,
         birthday: true,
+        healthIssues: true,
+        classNotes: true,
       }
     })
 

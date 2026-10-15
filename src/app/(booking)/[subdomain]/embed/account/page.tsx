@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { ClientPersonalNotes } from "@/components/booking/client-personal-notes"
 import {
   BookingWaiverPanel,
   bookingWaiverAcceptancePayload,
@@ -83,6 +84,8 @@ interface Client {
   firstName: string
   lastName: string
   email: string
+  healthIssues?: string | null
+  classNotes?: string | null
   credits?: number
   creditSnapshot: ClientCreditSnapshot
   token?: string
@@ -698,6 +701,15 @@ export default function EmbedAccountPage() {
             ) : null}
           </CardContent>
         </Card>
+
+        <ClientPersonalNotes
+          key={client.id}
+          subdomain={subdomain}
+          notes={client}
+          authHeaders={() => embedAuthHeaders}
+          primaryColor={primaryColor}
+          onSaved={notes => setClient(prev => prev ? { ...prev, ...notes } : null)}
+        />
 
         <Card className="border-0 shadow-sm">
           <CardContent className="p-4 space-y-3">

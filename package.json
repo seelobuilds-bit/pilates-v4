@@ -325,6 +325,7 @@
     "test:website-analytics:response": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/website-analytics-response-logic.ts",
     "test:website-analytics:tracking": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/website-analytics-tracking-logic.ts",
     "test:support-conversations": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/support-conversation-logic.ts",
+    "test:client-personal-notes": "pnpm exec ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-personal-notes-logic.ts",
     "test:client-notes": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-notes-logic.ts",
     "test:growth-academy:registration": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/growth-academy-registration-logic.ts",
     "test:marketing:editor": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-editor-logic.ts",
