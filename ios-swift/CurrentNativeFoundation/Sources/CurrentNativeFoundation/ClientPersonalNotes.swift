@@ -131,4 +131,25 @@ struct ClientPersonalNotesSection: View {
         }
     }
 }
+
+#if DEBUG
+/// Renders the actual editor against a loopback fixture server for screenshot QA.
+public struct NativePersonalNotesPreviewScreen: View {
+    private let theme: StudioTheme
+    public init(theme: StudioTheme) { self.theme = theme }
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                ClientPersonalNotesSection(
+                    context: NativeAuthenticatedContext(baseURL: URL(string: "http://127.0.0.1:3031")!, token: "screenshot-fixture"),
+                    theme: theme
+                )
+                .padding(20)
+            }
+            .background(Color(studioHex: theme.canvasColorHex))
+            .navigationTitle("My profile")
+        }
+    }
+}
+#endif
 #endif
