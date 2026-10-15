@@ -3083,6 +3083,12 @@ struct LiveProfileScreen: View {
                     }
                 )
 
+                if role == .client, let context {
+                    ClientPersonalNotesSection(context: context, theme: theme)
+                        .id(user?.id)
+                        .padding(.horizontal, 20)
+                }
+
                 if let supportSectionItems, !supportSectionItems.isEmpty {
                     NativeSection(title: "Help & policies", theme: theme) {
                         VStack(spacing: 12) {

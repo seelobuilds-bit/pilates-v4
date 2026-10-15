@@ -48,6 +48,7 @@ import type {
   MobileScheduleDetailResponse,
   MobileScheduleResponse,
   MobileSessionUser,
+  MobileClientPersonalNotes,
   MobileSocialResponse,
   MobileSocialFlowStatusAction,
   MobileSocialFlowStatusActionResponse,
@@ -129,6 +130,14 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
 }
 
 export const mobileApi = {
+  clientPersonalNotes(token: string) {
+    return request<MobileClientPersonalNotes>("/api/mobile/profile", { token })
+  },
+  updateClientPersonalNotes(token: string, notes: Partial<MobileClientPersonalNotes>) {
+    return request<MobileClientPersonalNotes>("/api/mobile/profile", {
+      method: "PUT", token, body: JSON.stringify(notes),
+    })
+  },
   deleteAccount(token: string) {
     return request<{ success: boolean; deletedAt: string; retainedRecords: string }>("/api/mobile/account", { method: "DELETE", token })
   },

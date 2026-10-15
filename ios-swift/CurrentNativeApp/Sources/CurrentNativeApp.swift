@@ -15,7 +15,9 @@ struct CurrentNativeApp: App {
                 switch configResult {
                 case .success(let config):
 #if DEBUG
-                    if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "booking-options" {
+                    if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "member-notes" {
+                        NativePersonalNotesPreviewScreen(theme: screenshotTheme(config: config))
+                    } else if ProcessInfo.processInfo.environment["CURRENT_SCREENSHOT_MODE"] == "booking-options" {
                         NativeBookingOptionsSheet(
                             card: NativePreviewDataFactory.clientBookings().bookNext[0],
                             theme: screenshotTheme(config: config)

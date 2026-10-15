@@ -42,7 +42,7 @@ export async function GET(
     }
 
     const client = await db.client.findUnique({
-      where: { id: decoded.clientId }
+      where: { id: decoded.clientId, studioId: studio.id, isActive: true }
     })
 
     if (!client) {
@@ -97,6 +97,8 @@ export async function GET(
       lastName: client.lastName,
       email: client.email,
       phone: client.phone,
+      healthIssues: client.healthIssues,
+      classNotes: client.classNotes,
       marketingEmailOptIn: client.marketingEmailOptIn,
       marketingSmsOptIn: client.marketingSmsOptIn,
       hasPreviousBooking: Boolean(previousBooking),

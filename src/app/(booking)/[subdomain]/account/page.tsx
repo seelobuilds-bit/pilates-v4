@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef, useMemo, useCallback } from "react"
+import { ClientPersonalNotes } from "@/components/booking/client-personal-notes"
 import {
   BookingWaiverPanel,
   bookingWaiverAcceptancePayload,
@@ -1679,6 +1680,8 @@ interface ClientInfo {
   lastName: string
   email: string
   phone?: string
+  healthIssues?: string | null
+  classNotes?: string | null
   marketingEmailOptIn: boolean
   marketingSmsOptIn: boolean
   credits?: number
@@ -4479,7 +4482,15 @@ export default function AccountPage() {
           )}
 
           {/* Profile Tab */}
-          <TabsContent value="profile">
+          <TabsContent value="profile" className="space-y-4">
+            <ClientPersonalNotes
+              key={client.id}
+              subdomain={subdomain}
+              notes={client}
+              authHeaders={getClientAuthHeaders}
+              primaryColor={primaryColor}
+              onSaved={notes => setClient(prev => prev ? { ...prev, ...notes } : null)}
+            />
             <Card className="border-0 shadow-sm">
               <CardHeader className="pb-3">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

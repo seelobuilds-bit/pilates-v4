@@ -9,6 +9,7 @@ import { getStudioPrimaryColor, mobileTheme, setStudioRuntimePrimaryColor, withO
 import type { MobileClientPlan, MobilePushCategory } from "@/src/types/mobile"
 import { planCadenceLabel, planCancellationText, planCreditLabel } from "@/src/lib/client-plans"
 import { PaymentMethods } from "@/src/components/payment-methods"
+import { ClientPersonalNotes } from "@/src/components/client-personal-notes"
 
 const PUSH_CATEGORY_OPTIONS: {
   key: MobilePushCategory
@@ -327,6 +328,7 @@ export default function ProfileScreen() {
       </View>
 
       {isClient && <PaymentMethods />}
+      {isClient && token ? <ClientPersonalNotes key={user.id} token={token} /> : null}
       {isClient ? (
         <View style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>Class plans</Text>
