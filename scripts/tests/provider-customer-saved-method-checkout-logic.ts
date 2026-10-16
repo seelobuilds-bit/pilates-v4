@@ -341,6 +341,7 @@ async function main() {
     "MOLLIE",
     "SQUARE",
     "PAYPAL",
+    "SUMUP",
   ] as const) {
     assert.equal(providerSupportsCustomerSavedMethodCheckout(provider), true)
     assert.equal(
@@ -355,7 +356,6 @@ async function main() {
       true
     )
   }
-  assert.equal(providerSupportsCustomerSavedMethodCheckout("SUMUP"), false)
   assert.equal(
     providerAccountSupportsCustomerSavedMethodCheckout({
       provider: "PAYPAL",
