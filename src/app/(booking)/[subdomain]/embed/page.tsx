@@ -653,7 +653,8 @@ function resolveDisplayCurrency(studioData: StudioData | null, locationId?: stri
 function customerSavedMethodCheckoutAvailable(
   studioData: StudioData | null,
   locationId: string | null,
-  currency: string
+  currency: string,
+  provider?: string
 ) {
   const routes = studioData?.paymentRouteProviders || []
   const normalizedCurrency = normalizeCurrencyCode(currency)
@@ -667,7 +668,8 @@ function customerSavedMethodCheckoutAvailable(
       route.locationId === null &&
       normalizeCurrencyCode(route.currency) === normalizedCurrency
   )
-  return (exact || fallback)?.customerSavedMethodCheckout === true
+  const route = exact || fallback
+  return route?.customerSavedMethodCheckout === true && (!provider || route.provider === provider)
 }
 
 function clientHasMembershipBookingWindowAccess(client: ClientInfo | null, locationId?: string | null) {
@@ -991,6 +993,7 @@ export default function BookingPage() {
   const [changingCheckoutOption, setChangingCheckoutOption] = useState(false)
   const [changeCheckoutOptionError, setChangeCheckoutOptionError] = useState<string | null>(null)
   const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
+  const [saveNewCard, setSaveNewCard] = useState(true)
   const [paymentIntentRetryKey, setPaymentIntentRetryKey] = useState(0)
   const [promotionCode, setPromotionCode] = useState(promotionCodeFromUrl)
   const [appliedPromotion, setAppliedPromotion] = useState<AppliedPromotion | null>(null)
@@ -1008,6 +1011,10 @@ export default function BookingPage() {
   const activeTrackingCode = trackingCodeFromUrl || storedTrackingCode
   const selectedPaymentLocationId = selectedSlot?.location.id || selectedLocation?.id || null
   const selectedDisplayCurrency = resolveDisplayCurrency(studioData, selectedPaymentLocationId)
+  const canChooseCardSaving = customerSavedMethodCheckoutAvailable(
+    studioData, selectedPaymentLocationId, selectedDisplayCurrency, "SUMUP"
+  )
+  const shouldSaveNewCard = !canChooseCardSaving || saveNewCard
   const paymentConfigurationLocked =
     paymentIntentRequested && !paymentError
 
@@ -2320,6 +2327,7 @@ export default function BookingPage() {
                         }
                       : undefined,
                   customerSavedMethodConsent:
+                    shouldSaveNewCard &&
                     bookingType !== "recurring" &&
                     !(bookingType === "pack" && autoRenew)
                       ? {
@@ -2356,6 +2364,7 @@ export default function BookingPage() {
                         }
                       : undefined,
                   customerSavedMethodConsent:
+                    shouldSaveNewCard &&
                     bookingType !== "recurring" &&
                     !(bookingType === "pack" && autoRenew)
                       ? {
@@ -2456,6 +2465,7 @@ export default function BookingPage() {
     clientSecret,
     providerCheckout,
     paymentIntentRequested,
+    shouldSaveNewCard,
     paymentIntentRetryKey,
     activeTrackingCode,
     bookingType,
@@ -4272,6 +4282,9 @@ export default function BookingPage() {
                       <div className="mb-4">
                         <CustomerSavedMethodConsent
                           accentColor={primaryColor}
+                          checked={saveNewCard}
+                          onCheckedChange={canChooseCardSaving ? setSaveNewCard : undefined}
+                          disabled={paymentConfigurationLocked}
                         />
                       </div>
                     ) : null}
@@ -4296,7 +4309,7 @@ export default function BookingPage() {
                             {bookingType === "recurring" ||
                             (bookingType === "pack" && autoRenew)
                               ? "Authorise and continue to payment"
-                              : customerSavedMethodConsentAvailable
+                              : customerSavedMethodConsentAvailable && shouldSaveNewCard
                                 ? "Save card and continue to payment"
                               : "Confirm and continue to payment"}
                           </Button>
