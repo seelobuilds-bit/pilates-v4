@@ -94,6 +94,7 @@ export function CheckoutProvider({ children }: { children: React.ReactNode }) {
         {webUrl && <WebView source={{ uri: webUrl }} style={{ flex: 1 }} startInLoadingState
           renderLoading={() => <ActivityIndicator style={{ position: "absolute", alignSelf: "center", top: "50%" }} color={primary} />}
           originWhitelist={["*"]} mixedContentMode="never" allowFileAccess={false}
+          paymentRequestEnabled
           setSupportMultipleWindows={false} javaScriptCanOpenWindowsAutomatically={false}
           onShouldStartLoadWithRequest={(request) => {
             const action = checkoutNavigationAction(request.url)

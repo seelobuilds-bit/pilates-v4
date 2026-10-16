@@ -42,7 +42,7 @@ import type {
   PaymentProviderEnvironment,
   PaymentProviderName,
 } from "./provider-types"
-import { fingerprintProviderSetupMetadata } from "./provider-types"
+import { fingerprintProviderSetupMetadata, matchesProviderSetupFingerprint } from "./provider-types"
 import { assertHostedCheckoutUrl } from "./checkout-contract"
 import { providerHostedOrigins } from "./provider-hosted-origins"
 import { ensureMembershipReauthorizationPlaceholder, parseMembershipReauthorizationMarker } from "./provider-membership-reauthorization"
@@ -2117,6 +2117,7 @@ function parseOperationConsent(value: unknown): RecoveryConsent | null {
 }
 
 function assertExactSetup(input: {
+  provider: string
   operation: {
     id: string
     providerResourceId: string | null
@@ -2172,8 +2173,9 @@ function assertExactSetup(input: {
     method.providerCustomerId !== input.externalCustomerId ||
     method.status !== "ACTIVE" ||
     !method.reusable ||
-    (!exactProviderMetadata &&
-      input.setup.metadata.setupFingerprint !== expectedSetupFingerprint)
+    (!exactProviderMetadata && !matchesProviderSetupFingerprint(
+      input.provider, input.setup.metadata.setupFingerprint, expectedSetupFingerprint
+    ))
   ) {
     throw new ProviderPlanPaymentMethodRecoveryError(
       "SETUP_NOT_CONFIRMED",
@@ -2981,6 +2983,7 @@ export async function confirmProviderPlanPaymentMethodRecovery(input: {
     },
   })
   const method = assertExactSetup({
+    provider: execution.context.account.provider,
     operation,
     setup,
     studioId: input.studioId,

@@ -1,0 +1,162 @@
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { SumUpPaymentProviderAdapter } from "../../src/lib/payments/adapters/sumup"
+import type { ProviderHttpClient } from "../../src/lib/payments/adapters/http"
+import type { ProviderExecutionContext, ProviderPaymentRequest } from "../../src/lib/payments/provider-types"
+import { fingerprintProviderSetupMetadata, matchesProviderSetupFingerprint } from "../../src/lib/payments/provider-types"
+
+const context: ProviderExecutionContext = {
+  account: {
+    provider: "SUMUP", providerAccountId: "sumup_test_account", accountScopeId: "sumup_test_scope",
+    externalMerchantAccountId: "M_TEST", ownership: "STUDIO_OWNED", connectionType: "API_CREDENTIALS",
+    credentialRef: "test-vault-reference", credentialVersion: 1, environment: "SANDBOX",
+    studioId: "studio_test", locationId: "location_test", publicConfig: { recurringPaymentsCertified: true },
+  },
+  credentials: { apiKey: "fixture-only" },
+}
+const request: ProviderPaymentRequest = {
+  localPaymentId: "payment_test", customerId: "customer_test", amountMinor: 2500, currency: "EUR",
+  idempotencyKey: "purchase_test_1", description: "Test class", savePaymentMethod: true,
+  savePaymentMethodFor: "CUSTOMER", presentationPreference: "EMBEDDED_WEB",
+  returnUrl: "https://staging.example.test/complete", cancelUrl: "https://staging.example.test/cancel", metadata: {},
+}
+function harness() {
+  const checkouts = new Map<string, Record<string, unknown>>()
+  const writes: Array<{ method: string; path: string; body: Record<string, unknown> }> = []
+  let duplicateSetup = false
+  let instrumentActive = true
+  const http: ProviderHttpClient = async (url, init) => {
+    const parsed = new URL(url)
+    const body = init.body ? JSON.parse(init.body) : {}
+    const reply = (data: unknown) => ({ ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify(data) })
+    if (init.method !== "GET") writes.push({ method: init.method, path: parsed.pathname, body })
+    if (parsed.pathname === "/v0.1/checkouts" && init.method === "GET") {
+      const rows = [...checkouts.values()].filter(x => x.checkout_reference === parsed.searchParams.get("checkout_reference"))
+      return reply(duplicateSetup && String(parsed.searchParams.get("checkout_reference")).startsWith("customer_save_") ? [...rows, ...rows] : rows)
+    }
+    if (parsed.pathname === "/v0.1/checkouts" && init.method === "POST") {
+      assert.ok(body.checkout_reference.length <= 48, "SumUp checkout references must fit the widget-tested limit")
+      const id = body.purpose === "SETUP_RECURRING_PAYMENT" ? "setup_test" : "purchase_test"
+      const row = { ...body, id, status: "PENDING", hosted_checkout_url: "https://checkout.sumup.com/pay/" + id }
+      checkouts.set(id, row)
+      return reply(row)
+    }
+    if (parsed.pathname.endsWith("/payment-instruments")) return reply([{
+      token: "fixture-card-token", active: instrumentActive,
+      mandate: { status: "active", merchant_code: "M_TEST" }, card: { type: "VISA", last_4_digits: "1111" },
+    }])
+    const id = parsed.pathname.split("/").at(-1)!
+    const row = checkouts.get(id)
+    if (row && init.method === "GET") return reply(row)
+    if (row && init.method === "PUT") {
+      assert.equal(id, "purchase_test", "The verification must never be replayed as a purchase charge")
+      assert.equal(body.token, "fixture-card-token")
+      assert.equal(body.customer_id, "customer_test")
+      Object.assign(row, { status: "PAID", transaction_id: "transaction_test" })
+      // Deliberately omit payment_instrument: recovery must bind the exact setup.
+      return reply(row)
+    }
+    throw new Error("Unexpected mock request")
+  }
+  const adapter = new SumUpPaymentProviderAdapter(http, () => "https://staging.example.test")
+  const completeSetup = () => Object.assign(checkouts.get("setup_test")!, {
+    status: "PAID", payment_instrument: { token: "fixture-card-token" },
+    mandate: { status: "active", merchant_code: "M_TEST" },
+  })
+  return { adapter, checkouts, writes, completeSetup,
+    duplicateSetup: () => { duplicateSetup = true }, revoke: () => { instrumentActive = false },
+    purchases: () => writes.filter(x => x.method === "PUT").length }
+}
+
+async function main() {
+  const fingerprint = (clientId: string) => `setup_${createHash("sha256").update(fingerprintProviderSetupMetadata({ clientId, operationId: "setup_operation_1" })).digest("hex")}`
+  const expected = fingerprint("customer_test")
+  for (const reference of [expected, expected.slice(0, 64), expected.slice(0, 48)]) {
+    assert.equal(matchesProviderSetupFingerprint("SUMUP", reference, expected), true)
+    assert.equal(matchesProviderSetupFingerprint("SUMUP", reference, fingerprint("another_customer")), false)
+  }
+  assert.equal(matchesProviderSetupFingerprint("STRIPE", expected.slice(0, 48), expected), false)
+  assert.equal(matchesProviderSetupFingerprint("SUMUP", expected.slice(0, 47), expected), false)
+  const h = harness()
+  const first = await h.adapter.createCheckoutSession(context, request)
+  assert.equal(first.presentation.kind, "EMBEDDED_WEB")
+  if (first.presentation.kind !== "EMBEDDED_WEB") throw new Error("Expected widget")
+  assert.equal(first.presentation.clientSecret, "setup_test", "Show the separate bank-verification checkout")
+  assert.equal(first.providerPaymentId, "checkout:purchase_test", "Track the actual purchase independently")
+  assert.equal(first.presentation.fallbackUrl, undefined, "A hosted shortcut must not bypass card verification")
+  assert.equal(h.writes.length, 2, "One purchase and one separate setup are created")
+  assert.equal(h.checkouts.get("setup_test")?.amount, 1)
+  assert.equal(h.purchases(), 0, "Creating the form never takes a purchase payment")
+  await h.adapter.createCheckoutSession(context, request)
+  assert.equal(h.writes.length, 2, "Retries reuse both immutable checkouts")
+
+  await assert.rejects(() => h.adapter.completeEmbeddedCheckout(context, first.providerPaymentId, "another_setup", request), /different card setup/)
+  await assert.rejects(() => h.adapter.completeEmbeddedCheckout(context, first.providerPaymentId, "setup_test", request), /bank's card verification/)
+  assert.equal(h.purchases(), 0)
+  h.completeSetup()
+  for (const override of [
+    { customerId: "someone_else" }, { amountMinor: 2600 }, { currency: "GBP" },
+    { idempotencyKey: "another_purchase" }, { savePaymentMethod: false }, { storedCredentialUsage: "RECURRING" as const },
+  ]) {
+    await assert.rejects(() => h.adapter.completeEmbeddedCheckout(context, first.providerPaymentId, "setup_test", { ...request, ...override }))
+  }
+  assert.equal(h.purchases(), 0, "Mismatched identity and unattended authority cannot trigger a charge")
+  const result = await h.adapter.completeEmbeddedCheckout(context, first.providerPaymentId, "setup_test", request)
+  assert.equal(result.status, "SUCCEEDED")
+  assert.ok(result.paymentMethodId?.startsWith("sumup:"))
+  assert.equal(result.mandateId, null, "Saving for checkout does not create recurring authority")
+  assert.equal(h.purchases(), 1)
+  const recovered = await h.adapter.retrievePayment(context, first.providerPaymentId)
+  assert.equal(recovered.paymentMethodId, result.paymentMethodId, "Webhook/return recovery identifies the exact saved card without a token echo")
+  await h.adapter.completeEmbeddedCheckout(context, first.providerPaymentId, "setup_test", request)
+  assert.equal(h.purchases(), 1, "A completed payment is read, never charged again")
+  h.revoke()
+  const afterRevocation = await h.adapter.retrievePayment(context, first.providerPaymentId)
+  assert.equal(afterRevocation.status, "SUCCEEDED", "Revoking a card does not undo the purchase")
+  assert.equal(afterRevocation.paymentMethodId, null, "Recovery cannot save a revoked instrument")
+
+  const pending = { ...context, account: { ...context.account, publicConfig: { recurringPaymentsCertified: false } } }
+  const unapproved = harness()
+  await assert.rejects(() => unapproved.adapter.createCheckoutSession(pending, request), /approved and certified/)
+  assert.equal(unapproved.writes.length, 0)
+  await assert.rejects(() => unapproved.adapter.createCheckoutSession(context, { ...request, presentationPreference: "HOSTED_REDIRECT" }), /separate customer-present/)
+  assert.equal(unapproved.writes.length, 0)
+
+  for (const change of [
+    { customer_id: "other_customer" }, { merchant_code: "OTHER_MERCHANT" },
+    { amount: 2 }, { currency: "GBP" }, { purpose: "CHECKOUT" },
+  ]) {
+    const wrong = harness()
+    await wrong.adapter.createCheckoutSession(context, request)
+    wrong.completeSetup()
+    Object.assign(wrong.checkouts.get("setup_test")!, change)
+    await assert.rejects(() => wrong.adapter.completeEmbeddedCheckout(context, "checkout:purchase_test", "setup_test", request))
+    assert.equal(wrong.purchases(), 0)
+  }
+  const duplicated = harness()
+  await duplicated.adapter.createCheckoutSession(context, request)
+  duplicated.completeSetup(); duplicated.duplicateSetup()
+  await assert.rejects(() => duplicated.adapter.completeEmbeddedCheckout(context, "checkout:purchase_test", "setup_test", request), /duplicate card setups/)
+  assert.equal(duplicated.purchases(), 0)
+  const revoked = harness()
+  await revoked.adapter.createCheckoutSession(context, request)
+  revoked.completeSetup(); revoked.revoke()
+  await assert.rejects(() => revoked.adapter.completeEmbeddedCheckout(context, "checkout:purchase_test", "setup_test", request))
+  assert.equal(revoked.purchases(), 0)
+
+  const longKey = "x".repeat(70)
+  const bounded = harness()
+  await bounded.adapter.createCheckoutSession(context, { ...request, idempotencyKey: longKey })
+  await bounded.adapter.createCheckoutSession(context, { ...request, idempotencyKey: longKey })
+  assert.equal(bounded.writes.length, 2, "Long references stay bounded and replay the same checkouts")
+  const legacy = harness()
+  legacy.checkouts.set("legacy_purchase", {
+    id: "legacy_purchase", checkout_reference: longKey, amount: 25, currency: "EUR",
+    merchant_code: "M_TEST", customer_id: request.customerId, purpose: "CHECKOUT",
+    status: "PENDING", hosted_checkout_url: "https://checkout.sumup.com/pay/legacy_purchase",
+  })
+  await assert.rejects(() => legacy.adapter.createCheckoutSession(context, { ...request, idempotencyKey: longKey }), /legacy reference.*review/)
+  assert.equal(legacy.writes.length, 0, "An old oversized reference must not cause a replacement charge")
+  console.log("SumUp separate save-then-pay identity, approval, recovery and duplicate-charge safeguards passed")
+}
+main().catch(error => { console.error(error); process.exitCode = 1 })

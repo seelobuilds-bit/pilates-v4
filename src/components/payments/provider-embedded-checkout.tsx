@@ -1466,6 +1466,11 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
   const id = useMemo(() => `sumup-checkout-${props.presentation.sessionId.replace(/[^A-Za-z0-9_-]/g, "")}`, [props.presentation.sessionId])
   const cardRef = useRef<{ submit?(): void; unmount?(): void } | null>(null)
   const [ready, setReady] = useState(false)
+  const customerCardSetupId = typeof props.presentation.providerConfig?.customerCardSetupId === "string"
+    ? props.presentation.providerConfig.customerCardSetupId : undefined
+  const temporaryAuthorisation = new Intl.NumberFormat(undefined, {
+    style: "currency", currency: props.checkout.amount?.currency || "EUR",
+  }).format(1)
   const merchantCountry = String(
     props.presentation.providerConfig?.merchantCountry || ""
   ).toUpperCase()
@@ -1476,10 +1481,10 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
     props.presentation.providerConfig?.googlePayMerchantName || ""
   )
   const allowedPaymentMethods = useMemo(
-    () => props.checkout.purpose === "MEMBERSHIP_PAYMENT_METHOD_UPDATE"
+    () => props.checkout.purpose === "MEMBERSHIP_PAYMENT_METHOD_UPDATE" || customerCardSetupId
       ? ["card"]
       : ["card", "apple_pay", "google_pay"],
-    [props.checkout.purpose]
+    [customerCardSetupId, props.checkout.purpose]
   )
 
   useEffect(() => {
@@ -1498,7 +1503,7 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
         checkoutId: props.presentation.clientSecret,
         showSubmitButton: false,
         amount: props.checkout.amount
-          ? decimalAmount(props.checkout.amount.minor, props.checkout.amount.currency)
+          ? customerCardSetupId ? "1.00" : decimalAmount(props.checkout.amount.minor, props.checkout.amount.currency)
           : undefined,
         currency: props.checkout.amount?.currency.toUpperCase(),
         locale: merchantCountry === "IE" ? "en-IE" : "en-GB",
@@ -1515,7 +1520,7 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
         onLoad: () => active && setReady(true),
         onResponse: (type: unknown) => {
           if (type === "success") {
-            void confirmCheckout(props.checkout).catch((error) => {
+            void confirmCheckout(props.checkout, customerCardSetupId).catch((error) => {
               reportFormError(props, error, "SumUp could not confirm this payment.")
             })
           } else if (type === "error" || type === "fail" || type === "invalid") {
@@ -1534,9 +1539,12 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
       cardRef.current?.unmount?.()
       cardRef.current = null
     }
-  }, [allowedPaymentMethods, googlePayMerchantId, googlePayMerchantName, id, merchantCountry, props.checkout, props.onError, props.presentation.clientSecret, props.setProcessing])
+  }, [allowedPaymentMethods, customerCardSetupId, googlePayMerchantId, googlePayMerchantName, id, merchantCountry, props.checkout, props.onError, props.presentation.clientSecret, props.setProcessing])
 
   return <div className="space-y-4">
+    {customerCardSetupId ? <p className="text-sm text-gray-600">
+      First verify your card with your bank. SumUp makes a temporary {temporaryAuthorisation} authorisation and immediately reverses it, then we take your {formattedAmount(props.checkout)} purchase payment. Saving this card does not enable automatic renewals.
+    </p> : null}
     <div id={id} className="min-h-40" />
     <Button type="button" className="w-full" disabled={!ready || props.processing} onClick={() => {
       props.setProcessing(true)
@@ -1544,7 +1552,7 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
       cardRef.current?.submit?.()
     }}>
       {props.processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-      Pay {formattedAmount(props.checkout)}
+      {customerCardSetupId ? "Verify card and pay" : "Pay"} {formattedAmount(props.checkout)}
     </Button>
   </div>
 }
