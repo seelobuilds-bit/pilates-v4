@@ -168,6 +168,24 @@ async function main() {
   })
   await assert.rejects(() => legacy.adapter.createCheckoutSession(context, { ...request, idempotencyKey: longKey }), /legacy reference.*review/)
   assert.equal(legacy.writes.length, 0, "An old oversized reference must not cause a replacement charge")
+  for (const [extra, awaitingPayment] of [
+    [{ transactions: [] }, true],
+    [{}, false],
+    [{ transactions: [], transaction_id: "attempt_1" }, false],
+    [{ transactions: [{ id: "attempt_1", status: "PENDING" }] }, false],
+  ] as const) {
+    const pendingReader = new SumUpPaymentProviderAdapter(async (_url, init) => {
+      assert.equal(init.method, "GET")
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify({
+        id: "pending_test", merchant_code: "M_TEST", amount: 25, currency: "EUR",
+        status: "PENDING", ...extra,
+      }) }
+    })
+    const pending = await pendingReader.retrievePayment(context, "checkout:pending_test")
+    assert.equal(pending.status, "PROCESSING", "adapter charge-status semantics remain unchanged")
+    assert.equal(pending.rawReference?.checkoutAwaitingPayment, awaitingPayment,
+      "only an explicit empty transaction list proves no payment attempt exists")
+  }
   console.log("SumUp separate save-then-pay identity, approval, recovery and duplicate-charge safeguards passed")
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })
