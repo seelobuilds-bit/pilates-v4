@@ -945,11 +945,25 @@ by itself grant saved-card or recurring-payment authority.
     `dcdf7b86-87d3-4da2-b174-98c2111fbb54` was created on M276G5V9 for EUR 2,
     hosted by `checkout.sumup.com`, with no saving, customer record, recurring
     mandate or CURRENT entitlement. Canonical API confirmed `merchant_sandbox:
-    true`, PENDING and zero attempts. Safari visibly shows Test mode and Apple
-    Pay/Google Pay buttons. The user has been handed the single control attempt;
-    do not approve it for them or create another while its outcome is unknown.
-    This compares SumUp's own hosted wallet flow with CURRENT's widget. A hosted
-    control pass alone would not certify CURRENT fulfillment, embed or app flow.
+    true`, PENDING and zero attempts. Safari visibly showed Test mode and Apple
+    Pay/Google Pay buttons. The user approved once with Touch ID and reported Payment Failed. Canonical GET at
+    15:04 UTC confirmed FAILED with exactly one FAILED APPLE_PAY transaction,
+    `5af01caa-de72-4d85-b536-d60779b8c7f1` (15:03:14 UTC). Actual browser
+    merchant-session POST returned 201 (644 ms); payment-processing PUT returned
+    200 (506 ms), with checkout FAILED and no rejection/error code in its response.
+    HTTP 200 here confirms the request was handled, not that payment succeeded.
+    Failure therefore reproduces outside CURRENT's form and domain-file rewrite.
+    The exact provider-side cause remains unknown; an everyday Wallet/sandbox
+    mismatch or merchant eligibility is a hypothesis only. No further attempt,
+    successful charge, CURRENT entitlement or refund was created. A sanitized
+    support draft is prepared but UNSENT; communication requires user authority.
+20. Final shared staging Preview `dpl_B27yT67Am7Rw5a24Fe4ghXTReVDN` is READY
+    on commit `03b4c35c27b9f1d315067caa863304e85419f00e`. Shared staging alias
+    was verified on that deployment; the isolated wallet alias remains pinned to
+    `dpl_BWPgFAJiLFMvioxeXSQzBZaQP1NT` (older `d2fe98e5` snapshot, without
+    these later code fixes). Read-only dummy studio check at 15:13 UTC confirmed
+    zero nonterminal operations and zero auto-renew plans. Production, live
+    merchant routes and DNS remain unchanged. Overall status remains PARTIAL.
 
 ### Acceptance and release gates
 
