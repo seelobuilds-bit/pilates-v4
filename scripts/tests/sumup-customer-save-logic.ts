@@ -122,6 +122,17 @@ async function main() {
   await assert.rejects(() => unapproved.adapter.createCheckoutSession(context, { ...request, presentationPreference: "HOSTED_REDIRECT" }), /separate customer-present/)
   assert.equal(unapproved.writes.length, 0)
 
+  const oneOff = harness()
+  const noSave = await oneOff.adapter.createCheckoutSession(pending, {
+    ...request, savePaymentMethod: false, savePaymentMethodFor: null,
+  })
+  assert.equal(oneOff.writes.length, 1, "Paying without saving creates only the purchase checkout")
+  assert.equal(oneOff.checkouts.has("setup_test"), false, "A one-time wallet/card purchase cannot request tokenization")
+  assert.equal(noSave.presentation.kind, "EMBEDDED_WEB")
+  if (noSave.presentation.kind !== "EMBEDDED_WEB") throw new Error("Expected one-time widget")
+  assert.equal(noSave.presentation.clientSecret, "purchase_test")
+  assert.equal(noSave.presentation.providerConfig?.customerCardSetupId, undefined)
+
   for (const change of [
     { customer_id: "other_customer" }, { merchant_code: "OTHER_MERCHANT" },
     { amount: 2 }, { currency: "GBP" }, { purpose: "CHECKOUT" },
