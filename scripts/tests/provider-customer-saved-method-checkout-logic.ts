@@ -24,9 +24,11 @@ function harness(options: {
     | "MISMATCH"
     | "INTERRUPTED"
     | "DEFINITIVE_REJECTION"
+  provider?: "REVOLUT" | "SUMUP"
   busy?: boolean
   supportsCustomerSavedMethods?: boolean
 } = {}) {
+  const provider = options.provider || "REVOLUT"
   const records: Array<Record<string, unknown>> = []
   const providerRequests: Array<Record<string, unknown>> = []
   const resolvedMethods: Array<Record<string, unknown>> = []
@@ -34,7 +36,7 @@ function harness(options: {
   let requestMetadata: unknown = null
   const supports = options.supportsCustomerSavedMethods !== false
   const adapter = {
-    provider: "REVOLUT" as const,
+    provider: provider,
     capabilities: new Set([
       "PAYMENTS",
       "HOSTED_CHECKOUT",
@@ -64,7 +66,7 @@ function harness(options: {
             }
             if (options.result === "MISMATCH") {
               return {
-                provider: "REVOLUT" as const,
+                provider: provider,
                 accountScopeId: "merchant-wrong",
                 providerPaymentId,
                 status: "SUCCEEDED" as const,
@@ -73,7 +75,7 @@ function harness(options: {
               }
             }
             return {
-              provider: "REVOLUT" as const,
+              provider: provider,
               accountScopeId: "merchant-1",
               providerPaymentId,
               status:
@@ -90,6 +92,17 @@ function harness(options: {
                   : null,
             }
           },
+          completeEmbeddedCheckout: async (
+            _context: unknown,
+            providerPaymentId: string,
+            confirmation: string,
+            request: Record<string, unknown>
+          ) => {
+            providerRequests.push({ confirmation, request })
+            return { provider, accountScopeId: "merchant-1", providerPaymentId,
+              status: "SUCCEEDED" as const, amountMinor: 2500, currency: "eur",
+              customerId: "customer-1", paymentMethodId: "customer-1:card:method-1" }
+          },
           recoverCustomerInitiatedSavedPayment: async (
             _context: unknown,
             providerPaymentId: string,
@@ -97,7 +110,7 @@ function harness(options: {
           ) => {
             providerRequests.push({ recover: providerPaymentId, request })
             return {
-              provider: "REVOLUT" as const,
+              provider: provider,
               accountScopeId: "merchant-1",
               providerPaymentId: "order-1",
               status: "SUCCEEDED" as const,
@@ -118,20 +131,21 @@ function harness(options: {
     ) => {
       providerRequests.push({ create: request })
       return {
-        provider: "REVOLUT" as const,
+        provider: provider,
         accountScopeId: "merchant-1",
         providerPaymentId: "order-1",
         providerSessionId: "order-1",
         status: "REQUIRES_ACTION" as const,
         presentation: {
           kind: "EMBEDDED_WEB" as const,
-          sdk: "REVOLUT" as const,
+          sdk: provider,
           clientSecret: "order-token-1",
           publicKey: "pk_revolut_public",
           sessionId: "order-1",
           providerConfig: {
             environment: "SANDBOX",
             savePaymentMethodFor: "customer",
+            ...(provider === "SUMUP" ? { customerCardSetupId: "setup-return-1" } : {}),
           },
           fallbackUrl: "https://checkout.revolut.com/order-1",
         },
@@ -145,7 +159,7 @@ function harness(options: {
       routeId: "route-1",
       routeVersion: 1,
       providerAccountId: "provider-account-1",
-      provider: "REVOLUT" as const,
+      provider: provider,
       externalMerchantAccountId: "merchant-1",
       environment: "SANDBOX" as const,
       studioId: "studio-1",
@@ -159,7 +173,7 @@ function harness(options: {
       context: {
         account: {
           providerAccountId: "provider-account-1",
-          provider: "REVOLUT" as const,
+          provider: provider,
           accountScopeId: "merchant-1",
           externalMerchantAccountId: "merchant-1",
           ownership: "STUDIO_OWNED" as const,
@@ -211,7 +225,7 @@ function harness(options: {
         amountMinor: 2500,
         currency: "eur",
         status: input.status as ProviderCheckoutStoredState["status"],
-        provider: "REVOLUT",
+        provider,
         providerAccountId: "provider-account-1",
         accountScopeId: "merchant-1",
         providerCustomerId: "customer-1",
@@ -389,6 +403,23 @@ async function main() {
   assert.equal(selectedRequest.paymentMethodId, "customer-1:card:method-1")
   assert.equal(selectedRequest.savePaymentMethod, false)
   assert.equal(selectedRequest.storedCredentialUsage, null)
+
+  assert.equal(await success.service.confirmReturnedCustomerCardSetup({ operationId: "operation-1" }), null)
+  const sumupReturn = harness({ provider: "SUMUP" })
+  await sumupReturn.service.start(startInput)
+  const returned = await sumupReturn.service.confirmReturnedCustomerCardSetup({ operationId: "operation-1" })
+  assert.equal(returned?.checkout.status, "SUCCEEDED")
+  assert.equal(sumupReturn.providerRequests[1]?.confirmation, "setup-return-1", "Use only the server-persisted setup on bank return")
+  assert.equal(await sumupReturn.service.confirmReturnedCustomerCardSetup({ operationId: "operation-1" }), null)
+  assert.equal(sumupReturn.providerRequests.length, 2, "Repeated bank returns cannot charge twice")
+  const sumupWithoutSave = harness({ provider: "SUMUP" })
+  await sumupWithoutSave.service.start({ ...startInput, savePaymentMethod: false, savePaymentMethodFor: undefined })
+  assert.equal(await sumupWithoutSave.service.confirmReturnedCustomerCardSetup({ operationId: "operation-1" }), null)
+  assert.equal(sumupWithoutSave.providerRequests.length, 1, "A setup marker cannot substitute for customer save consent")
+  const busyReturn = harness({ provider: "SUMUP", busy: true })
+  await busyReturn.service.start(startInput)
+  await assert.rejects(() => busyReturn.service.confirmReturnedCustomerCardSetup({ operationId: "operation-1" }), /already being processed/)
+  assert.equal(busyReturn.providerRequests.length, 1)
 
   const challenge = harness({ result: "REQUIRES_ACTION" })
   await challenge.service.start(startInput)
