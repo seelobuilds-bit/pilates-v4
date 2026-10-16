@@ -193,6 +193,10 @@ function checkoutPaymentResult(
     rawReference: {
       checkoutReference: stringAt(checkout, "checkout_reference"),
       checkoutStatus: stringAt(checkout, "status"),
+      checkoutAwaitingPayment:
+        stringAt(checkout, "status") === "PENDING" &&
+        Array.isArray(checkout.transactions) && checkout.transactions.length === 0 &&
+        !transactionId,
       transactionId,
       transactionCode: stringAt(checkout, "transaction_code") || stringAt(latest, "transaction_code"),
     },
