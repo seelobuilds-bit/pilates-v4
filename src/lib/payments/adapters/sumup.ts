@@ -146,6 +146,39 @@ function sumupPaymentStatus(value: string | null): ProviderPaymentResult["status
   }
 }
 
+function checkoutTransaction(checkout: Record<string, unknown>): Record<string, unknown> | null {
+  const transactions = Array.isArray(checkout.transactions)
+    ? checkout.transactions.filter(isRecord) : []
+  const explicitId = stringAt(checkout, "transaction_id")
+  // SumUp can return attempts newest first. Array position does not establish
+  // which attempt paid the checkout, and a failed attempt must not mask PAID.
+  const checkoutStatus = sumupPaymentStatus(stringAt(checkout, "status"))
+  const successful = transactions.filter((row) => sumupPaymentStatus(stringAt(row, "status")) === "SUCCEEDED")
+  if ((checkoutStatus === "FAILED" || checkoutStatus === "CANCELED") && successful.length) {
+    throw new Error("SumUp checkout and successful payment attempt conflict and need review")
+  }
+  if (explicitId) {
+    const exact = transactions.find((row) => stringAt(row, "id") === explicitId) || null
+    if (checkoutStatus === "SUCCEEDED" && exact && sumupPaymentStatus(stringAt(exact, "status")) !== "SUCCEEDED") {
+      throw new Error("SumUp paid checkout points to an unconfirmed payment attempt and needs review")
+    }
+    return exact
+  }
+  const candidates = transactions.filter((row) =>
+    sumupPaymentStatus(stringAt(row, "status")) === checkoutStatus
+  )
+  if (checkoutStatus === "SUCCEEDED" && transactions.length && candidates.length !== 1) {
+    throw new Error("SumUp paid checkout has ambiguous successful payment attempts and needs review")
+  }
+  if (candidates.length === 1) return candidates[0]
+  if (!candidates.length) return null
+  const dated = candidates.map((row) => ({ row, date: safeDate(stringAt(row, "timestamp")) }))
+  if (dated.some(({ date }) => !date)) return null
+  dated.sort((left, right) => right.date!.getTime() - left.date!.getTime())
+  if (dated[0].date!.getTime() === dated[1].date!.getTime()) return null
+  return dated[0].row
+}
+
 function checkoutPaymentResult(
   context: ProviderExecutionContext,
   checkout: Record<string, unknown>
@@ -157,10 +190,9 @@ function checkoutPaymentResult(
     throw new Error("SumUp checkout belongs to a different merchant")
   }
   const currency = normalizePaymentCurrency(currencyText)
-  const transactions = Array.isArray(checkout.transactions) ? checkout.transactions : []
-  const latest = transactions.length && isRecord(transactions.at(-1)) ? transactions.at(-1) as Record<string, unknown> : null
+  const latest = checkoutTransaction(checkout)
   const transactionId = stringAt(checkout, "transaction_id") || stringAt(latest, "id")
-  const status = stringAt(latest, "status") || stringAt(checkout, "status")
+  const status = stringAt(checkout, "status")
   return {
     provider: "SUMUP",
     accountScopeId: context.account.accountScopeId,

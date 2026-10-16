@@ -186,6 +186,51 @@ async function main() {
     assert.equal(pending.rawReference?.checkoutAwaitingPayment, awaitingPayment,
       "only an explicit empty transaction list proves no payment attempt exists")
   }
+  const failedAttempt = { id: "declined_attempt", status: "FAILED", timestamp: "2026-10-16T14:16:31Z" }
+  const paidAttempt = { id: "paid_attempt", status: "SUCCESSFUL", timestamp: "2026-10-16T14:20:07Z" }
+  for (const transactions of [[paidAttempt, failedAttempt], [failedAttempt, paidAttempt]]) {
+    const reader = new SumUpPaymentProviderAdapter(async (_url, init) => {
+      assert.equal(init.method, "GET", "retry reconciliation must never create a new payment")
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify({
+        id: "retry_test", merchant_code: "M_TEST", amount: 25, currency: "EUR", status: "PAID", transactions,
+      }) }
+    })
+    const result = await reader.retrievePayment(context, "checkout:retry_test")
+    assert.equal(result.status, "SUCCEEDED", "an old decline must not mask a canonically paid checkout")
+    assert.equal(result.providerChargeId, "paid_attempt", "refund/settlement authority must bind the successful attempt in either array order")
+  }
+  for (const [extra, expectedStatus, expectedChargeId] of [
+    [{ status: "PENDING", transactions: [paidAttempt] }, "PROCESSING", null],
+    [{ status: "FAILED", transactions: [{ id: "pending_attempt", status: "PENDING" }, failedAttempt] }, "FAILED", "declined_attempt"],
+    [{ status: "PAID", transaction_id: "explicit_attempt", transactions: [paidAttempt, failedAttempt] }, "SUCCEEDED", "explicit_attempt"],
+    [{ status: "FAILED", transactions: [{ id: "unknown_one", status: "FAILED" }, { id: "unknown_two", status: "FAILED" }] }, "FAILED", null],
+    [{ status: "FAILED", transactions: [{ ...failedAttempt, id: "newer_decline", timestamp: "2026-10-16T14:21:00Z" }, failedAttempt] }, "FAILED", "newer_decline"],
+  ] as const) {
+    const reader = new SumUpPaymentProviderAdapter(async (_url, init) => {
+      assert.equal(init.method, "GET")
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify({
+        id: "status_authority_test", merchant_code: "M_TEST", amount: 25, currency: "EUR", ...extra,
+      }) }
+    })
+    const result = await reader.retrievePayment(context, "checkout:status_authority_test")
+    assert.equal(result.status, expectedStatus, "the canonical checkout status governs fulfillment")
+    assert.equal(result.providerChargeId, expectedChargeId, "never guess an attempt from array position")
+  }
+  for (const extra of [
+    { status: "PAID", transactions: [paidAttempt, { ...paidAttempt, id: "second_paid_attempt" }] },
+    { status: "FAILED", transactions: [paidAttempt, failedAttempt] },
+    { status: "PAID", transaction_id: "declined_attempt", transactions: [paidAttempt, failedAttempt] },
+    { status: "PAID", transactions: [failedAttempt] },
+  ]) {
+    const reader = new SumUpPaymentProviderAdapter(async (_url, init) => {
+      assert.equal(init.method, "GET")
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify({
+        id: "conflict_test", merchant_code: "M_TEST", amount: 25, currency: "EUR", ...extra,
+      }) }
+    })
+    await assert.rejects(() => reader.retrievePayment(context, "checkout:conflict_test"), /review/,
+      "conflicting or multiple successful attempts must not silently pick a charge or allow an unpaid retry")
+  }
   console.log("SumUp separate save-then-pay identity, approval, recovery and duplicate-charge safeguards passed")
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })
