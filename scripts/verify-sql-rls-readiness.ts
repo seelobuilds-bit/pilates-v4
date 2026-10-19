@@ -746,6 +746,13 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_login_attempt_limits.sql",
+    probes: [
+      { kind: "table", table: "LoginAttemptBucket" },
+      { kind: "index", name: "LoginAttemptBucket_resetAt_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_instagram_auto_stories.sql",
     probes: [
       { kind: "table", table: "InstagramStorySettings" },

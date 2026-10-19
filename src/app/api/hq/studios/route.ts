@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from "next/server"
 import { StudioCountry, StudioMigrationSource } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
-import { randomBytes } from "crypto"
 import { sendStudioWelcomeEmail } from "@/lib/email"
 import { createDefaultTemplatesForStudio } from "@/lib/studio-setup"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { createStaffResetToken } from "@/lib/staff-reset-token"
 
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
 const ALLOWED_MIGRATION_SOURCES = Object.values(StudioMigrationSource)
@@ -94,7 +94,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Generate setup token (valid for 7 days)
-    const setupToken = randomBytes(32).toString("hex")
+    const { token: setupToken, storedToken } = createStaffResetToken()
     const setupTokenExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
 
     // Create studio with owner (no password yet - they'll set it via email link)
@@ -116,7 +116,7 @@ export async function POST(request: NextRequest) {
             firstName: ownerFirstName,
             lastName: ownerLastName,
             role: "OWNER",
-            resetToken: setupToken,
+            resetToken: storedToken,
             resetTokenExpiry: setupTokenExpiry,
           }
         }

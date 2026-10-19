@@ -5,6 +5,8 @@ import {
   isClassFlowsFeatureEnabled,
   resolveClassFlowContributionAccess,
 } from "@/lib/class-flows/access"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
+import { canChangeClassFlowContent } from "@/lib/class-flows/content-update"
 
 // GET - Fetch all class flow categories with content
 export async function GET(request: NextRequest) {
@@ -48,16 +50,7 @@ export async function GET(request: NextRequest) {
             ...(difficulty && { difficulty: difficulty as "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "EXPERT" })
           },
           include: {
-            createdByTeacher: {
-              include: {
-                user: {
-                  select: {
-                    firstName: true,
-                    lastName: true,
-                  },
-                },
-              },
-            },
+            createdByTeacher: { select: publicTeacherSelect },
           },
           orderBy: { order: "asc" }
         },
@@ -100,16 +93,7 @@ export async function GET(request: NextRequest) {
       },
       include: {
         category: true,
-        createdByTeacher: {
-          include: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-              },
-            },
-          },
-        },
+        createdByTeacher: { select: publicTeacherSelect },
       },
       take: 6
     })
@@ -120,7 +104,7 @@ export async function GET(request: NextRequest) {
         ...content,
         canEdit:
           session.user.role === "OWNER" ||
-          (permissions.canContribute && session.user.teacherId ? true : false),
+          (permissions.canContribute && canChangeClassFlowContent(session.user, content)),
       })),
     }))
 
@@ -128,7 +112,7 @@ export async function GET(request: NextRequest) {
       ...content,
       canEdit:
         session.user.role === "OWNER" ||
-        (permissions.canContribute && session.user.teacherId ? true : false),
+        (permissions.canContribute && canChangeClassFlowContent(session.user, content)),
     }))
 
     return NextResponse.json({

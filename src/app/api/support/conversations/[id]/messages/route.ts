@@ -45,8 +45,8 @@ export async function POST(
     // Check authorization
     if (role !== "HQ_ADMIN") {
       const isOwner = 
-        (role === "TEACHER" && conversation.teacherId === teacherId) ||
-        (role !== "TEACHER" && conversation.userId === userId)
+        (role === "TEACHER" && Boolean(teacherId) && conversation.teacherId === teacherId) ||
+        (role !== "TEACHER" && Boolean(userId) && conversation.userId === userId)
       
       if (!isOwner) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 403 })

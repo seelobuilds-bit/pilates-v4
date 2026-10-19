@@ -1,4 +1,5 @@
 import { verify, sign } from "jsonwebtoken"
+import { isMobileLoginPayload } from "./login-token-payloads"
 
 const MOBILE_JWT_SECRET =
   process.env.MOBILE_JWT_SECRET || process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET || ""
@@ -47,7 +48,9 @@ export function verifyMobileToken(token: string): MobileTokenPayload | null {
   }
 
   try {
-    return verify(token, MOBILE_JWT_SECRET) as MobileTokenPayload
+    const decoded = verify(token, MOBILE_JWT_SECRET)
+    // Only an app login token counts; single-purpose tokens never do.
+    return isMobileLoginPayload(decoded) ? (decoded as MobileTokenPayload) : null
   } catch {
     return null
   }

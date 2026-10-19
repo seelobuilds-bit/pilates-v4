@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import bcrypt from "bcryptjs"
 import { buildPublicRateLimitKey, checkPublicRateLimit } from "@/lib/public-request-security"
 import { markLaunchSetupCompleted } from "@/lib/reformed-launch-emails"
+import { parseStaffResetToken, staffResetTokenLookupValues } from "@/lib/staff-reset-token"
 
 const RATE_LIMIT_MESSAGE = "Too many reset attempts. Please try again later."
 
@@ -26,20 +27,31 @@ export async function POST(request: NextRequest) {
     if (!rateLimit.allowed) return rateLimitResponse(rateLimit.retryAfterSeconds)
 
     const body = await request.json()
-    const { token, password, mode } = body
+    const rawToken = body?.token
+    const password = typeof body?.password === "string" ? body.password : ""
+    const mode = body?.mode === "setup" ? "setup" : "reset"
 
-    if (!token || !password) {
+    if (!rawToken || !password) {
       return NextResponse.json({ error: "Token and password are required" }, { status: 400 })
     }
 
     if (password.length < 8) {
       return NextResponse.json({ error: "Password must be at least 8 characters" }, { status: 400 })
     }
+    if (password.length > 128) {
+      return NextResponse.json({ error: "Password must be 128 characters or fewer" }, { status: 400 })
+    }
+
+    // Only a plain token string is looked up, so a crafted value can never match someone else's link.
+    const token = parseStaffResetToken(rawToken)
+    if (!token) {
+      return NextResponse.json({ error: "Invalid or expired reset link" }, { status: 400 })
+    }
 
     // Find user by reset token
     const user = await db.user.findFirst({
       where: {
-        resetToken: token,
+        resetToken: { in: staffResetTokenLookupValues(token) },
         resetTokenExpiry: { gt: new Date() }
       },
       include: {
@@ -78,7 +90,12 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    return NextResponse.json({ message: "Password reset successfully", email: user.email, redirectTo: "/login" })
+    // The email is only needed to sign a new teacher straight in after setup.
+    return NextResponse.json({
+      message: "Password reset successfully",
+      ...(mode === "setup" ? { email: user.email } : {}),
+      redirectTo: "/login",
+    })
   } catch (error) {
     console.error("Reset password error:", error)
     return NextResponse.json({ error: "Failed to reset password" }, { status: 500 })

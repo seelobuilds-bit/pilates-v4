@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { randomBytes } from "crypto"
 import { sendPlatformPasswordResetEmail } from "@/lib/email"
 import {
   buildHashedPublicRateLimitKey,
@@ -10,6 +9,7 @@ import {
   shouldSendPasswordResetEmail,
 } from "@/lib/public-request-security"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { createStaffResetToken } from "@/lib/staff-reset-token"
 
 const GENERIC_RESET_MESSAGE = "If an account exists, you will receive a reset link."
 const RATE_LIMIT_MESSAGE = "Too many reset requests. Please try again later."
@@ -62,13 +62,13 @@ export async function POST(request: NextRequest) {
     }
 
     // Generate reset token
-    const resetToken = randomBytes(32).toString("hex")
+    const { token: resetToken, storedToken } = createStaffResetToken()
     const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000) // 1 hour
 
-    // Save token
+    // Save only the hashed token; the raw one goes in the email
     await db.user.update({
       where: { id: user.id },
-      data: { resetToken, resetTokenExpiry }
+      data: { resetToken: storedToken, resetTokenExpiry }
     })
 
     // Build reset URL

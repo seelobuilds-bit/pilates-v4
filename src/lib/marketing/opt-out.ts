@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto"
 import { sign, verify } from "jsonwebtoken"
 import { cleanAppBaseUrl, getAppBaseUrl } from "../studio-links"
 
@@ -13,8 +14,28 @@ type MarketingOptOutPayload = {
   exp?: number
 }
 
-function tokenSecret() {
+function baseSecret() {
   return process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET || ""
+}
+
+// Opt-out links are signed with a key of their own (derived from the main secret), so they can never
+// be mistaken for a member login. Links sent before 19 Oct 2026 were signed with the main secret
+// itself; they are still accepted here (opt-out only) until they expire.
+function tokenSecret() {
+  const base = baseSecret()
+  return base ? createHmac("sha256", base).update("marketing-opt-out:v2").digest("hex") : ""
+}
+
+function verifyWithSecrets(token: string) {
+  for (const secret of [tokenSecret(), baseSecret()]) {
+    if (!secret) continue
+    try {
+      return verify(token, secret) as MarketingOptOutPayload
+    } catch {
+      // try the next key
+    }
+  }
+  return null
 }
 
 function escapeHtml(value: string) {
@@ -48,18 +69,14 @@ export function createMarketingOptOutToken(payload: Omit<MarketingOptOutPayload,
 }
 
 export function verifyMarketingOptOutToken(token: string | null | undefined): MarketingOptOutPayload | null {
-  const secret = tokenSecret()
-  if (!token || !secret) return null
+  if (!token) return null
 
-  try {
-    const decoded = verify(token, secret) as MarketingOptOutPayload
-    if (decoded.purpose !== "marketing-opt-out") return null
-    if (!decoded.studioId || !decoded.clientId) return null
-    if (!["EMAIL", "SMS", "ALL"].includes(decoded.channel)) return null
-    return decoded
-  } catch {
-    return null
-  }
+  const decoded = verifyWithSecrets(token)
+  if (!decoded || typeof decoded !== "object") return null
+  if (decoded.purpose !== "marketing-opt-out") return null
+  if (!decoded.studioId || !decoded.clientId) return null
+  if (!["EMAIL", "SMS", "ALL"].includes(decoded.channel)) return null
+  return decoded
 }
 
 export function buildMarketingOptOutUrl(params: {

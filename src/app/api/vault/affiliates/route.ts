@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { studioTeacherContactSelect } from "@/lib/teacher-public-select"
 
 // Generate unique affiliate code
 function generateAffiliateCode(): string {
@@ -24,22 +25,26 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  try {
-    const where: Record<string, unknown> = {}
+  // Affiliate data always stays inside the signed-in person's own studio.
+  if (!session.user.studioId || (session.user.role === "TEACHER" && !session.user.teacherId)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
+  }
 
-    // Teacher viewing their own links
-    if (myLinks === "true" && session.user.teacherId) {
+  try {
+    const where: Record<string, unknown> = {
+      course: { studioId: session.user.studioId },
+    }
+
+    // Teachers only ever see their own links
+    if (session.user.role === "TEACHER") {
       where.teacherId = session.user.teacherId
+    } else if (myLinks === "true") {
+      return NextResponse.json({ affiliateLinks: [], stats: { totalLinks: 0, totalClicks: 0, totalConversions: 0, totalEarnings: 0, pendingPayout: 0 } })
     }
 
     // Filter by course
     if (courseId) {
       where.courseId = courseId
-    }
-
-    // Studio viewing all links for their courses
-    if (session.user.studioId && !myLinks) {
-      where.course = { studioId: session.user.studioId }
     }
 
     const affiliateLinks = await db.vaultAffiliateLink.findMany({
@@ -48,11 +53,7 @@ export async function GET(request: NextRequest) {
         course: {
           select: { id: true, title: true, price: true, affiliateCommission: true }
         },
-        teacher: {
-          include: {
-            user: { select: { firstName: true, lastName: true, email: true } }
-          }
-        },
+        teacher: { select: studioTeacherContactSelect },
         sales: {
           orderBy: { createdAt: "desc" },
           take: 10
@@ -104,10 +105,12 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { courseId, customCommission } = body
 
-    // Check if course exists and allows affiliates
-    const course = await db.vaultCourse.findUnique({
-      where: { id: courseId }
-    })
+    // Check if course exists at the teacher's studio and allows affiliates
+    const course = typeof courseId === "string" && session.user.studioId
+      ? await db.vaultCourse.findFirst({
+          where: { id: courseId, studioId: session.user.studioId }
+        })
+      : null
 
     if (!course) {
       return NextResponse.json({ error: "Course not found" }, { status: 404 })
@@ -177,12 +180,16 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (linkId) {
-      const link = await db.vaultAffiliateLink.findFirst({
-        where: {
-          id: linkId,
-          teacherId: session.user.teacherId || undefined
-        }
-      })
+      // Teachers edit their own links; owners edit links on their own studio's courses.
+      const link = session.user.studioId
+        ? await db.vaultAffiliateLink.findFirst({
+            where: {
+              id: linkId,
+              course: { studioId: session.user.studioId },
+              ...(session.user.role === "TEACHER" ? { teacherId: session.user.teacherId || "" } : {}),
+            }
+          })
+        : null
 
       if (!link) {
         return NextResponse.json({ error: "Link not found" }, { status: 404 })

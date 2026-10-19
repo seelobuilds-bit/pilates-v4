@@ -304,6 +304,17 @@ model PublicApiKey {
   @@index([studioId, isActive])
 }
 
+// Attempt counts for the shared login limit (src/lib/login-attempt-limits.ts).
+// key = "login:pair:<sha256>", "login:acct:<sha256>" or "login:ip:<address>". SQL: prisma/sql/add_login_attempt_limits.sql
+model LoginAttemptBucket {
+  key       String   @id
+  attempts  Int      @default(0)
+  resetAt   DateTime
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([resetAt])
+}
+
 model PlatformSetting {
   id                          String   @id @default(cuid())
   singletonKey                String   @unique @default("default")

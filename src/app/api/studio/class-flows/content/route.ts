@@ -5,6 +5,8 @@ import {
   isClassFlowsFeatureEnabled,
   resolveClassFlowContributionAccess,
 } from "@/lib/class-flows/access"
+import { canChangeClassFlowContent, pickClassFlowContentUpdate } from "@/lib/class-flows/content-update"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 
 async function resolveContentWriteAccess() {
   const session = await getSession()
@@ -92,16 +94,7 @@ export async function POST(request: NextRequest) {
           : {}),
       },
       include: {
-        createdByTeacher: {
-          include: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-              },
-            },
-          },
-        },
+        createdByTeacher: { select: publicTeacherSelect },
       },
     })
 
@@ -126,7 +119,8 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json()
-    const { id, ...updateData } = body
+    const id = typeof body?.id === "string" ? body.id : ""
+    const updateData = pickClassFlowContentUpdate(body)
 
     if (!id) {
       return NextResponse.json({ error: "Content ID required" }, { status: 400 })
@@ -146,6 +140,11 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Content not found" }, { status: 404 })
     }
 
+    // Teachers may change only the items they added; the owner can change any item.
+    if (!canChangeClassFlowContent(session.user, existing)) {
+      return NextResponse.json({ error: "You can only edit content you added" }, { status: 403 })
+    }
+
     if (typeof updateData.categoryId === "string" && updateData.categoryId !== existing.categoryId) {
       const targetCategory = await db.classFlowCategory.findFirst({
         where: {
@@ -162,30 +161,9 @@ export async function PATCH(request: NextRequest) {
 
     const content = await db.classFlowContent.update({
       where: { id },
-      data: {
-        ...updateData,
-        ...(typeof updateData.inspirationTimestampSeconds === "number" && Number.isFinite(updateData.inspirationTimestampSeconds)
-          ? {
-              inspirationTimestampSeconds: Math.max(
-                0,
-                Math.round(updateData.inspirationTimestampSeconds)
-              ),
-            }
-          : updateData.inspirationTimestampSeconds === null
-            ? { inspirationTimestampSeconds: null }
-            : {}),
-      },
+      data: updateData,
       include: {
-        createdByTeacher: {
-          include: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-              },
-            },
-          },
-        },
+        createdByTeacher: { select: publicTeacherSelect },
       },
     })
 
@@ -228,6 +206,10 @@ export async function DELETE(request: NextRequest) {
 
     if (!existing) {
       return NextResponse.json({ error: "Content not found" }, { status: 404 })
+    }
+
+    if (!canChangeClassFlowContent(session.user, existing)) {
+      return NextResponse.json({ error: "You can only delete content you added" }, { status: 403 })
     }
 
     await db.classFlowContent.delete({

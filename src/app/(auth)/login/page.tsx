@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { signIn } from "next-auth/react"
+import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -30,7 +31,11 @@ export default function LoginPage() {
     })
 
     if (result?.error) {
-      setError("Invalid email or password")
+      setError(
+        result.error === LOGIN_RATE_LIMITED_ERROR
+          ? LOGIN_RATE_LIMITED_MESSAGE
+          : "Invalid email or password"
+      )
       setLoading(false)
     } else {
       // Resolve role on the server after cookie is persisted.
@@ -98,9 +103,9 @@ export default function LoginPage() {
       </CardContent>
       <CardFooter className="flex flex-col space-y-2">
         <p className="text-sm text-muted-foreground text-center">
-          Don&apos;t have an account?{" "}
+          New studio?{" "}
           <Link href="/register" className="text-violet-600 hover:underline">
-            Register
+            Contact us
           </Link>
         </p>
         <p className="text-xs text-muted-foreground text-center">
