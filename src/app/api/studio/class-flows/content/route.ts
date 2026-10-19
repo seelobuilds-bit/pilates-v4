@@ -5,6 +5,7 @@ import {
   isClassFlowsFeatureEnabled,
   resolveClassFlowContributionAccess,
 } from "@/lib/class-flows/access"
+import { pickClassFlowContentUpdate } from "@/lib/class-flows/content-update"
 
 async function resolveContentWriteAccess() {
   const session = await getSession()
@@ -126,7 +127,8 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json()
-    const { id, ...updateData } = body
+    const id = typeof body?.id === "string" ? body.id : ""
+    const updateData = pickClassFlowContentUpdate(body)
 
     if (!id) {
       return NextResponse.json({ error: "Content ID required" }, { status: 400 })
@@ -162,19 +164,7 @@ export async function PATCH(request: NextRequest) {
 
     const content = await db.classFlowContent.update({
       where: { id },
-      data: {
-        ...updateData,
-        ...(typeof updateData.inspirationTimestampSeconds === "number" && Number.isFinite(updateData.inspirationTimestampSeconds)
-          ? {
-              inspirationTimestampSeconds: Math.max(
-                0,
-                Math.round(updateData.inspirationTimestampSeconds)
-              ),
-            }
-          : updateData.inspirationTimestampSeconds === null
-            ? { inspirationTimestampSeconds: null }
-            : {}),
-      },
+      data: updateData,
       include: {
         createdByTeacher: {
           include: {

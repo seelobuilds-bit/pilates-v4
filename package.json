@@ -17,6 +17,7 @@
     "media:migrate:apply": "node scripts/migrate-blob-to-supabase.mjs --apply",
     "typecheck": "tsc --noEmit",
     "test:authz": "node scripts/tests/authz-boundaries.mjs",
+    "test:security-audit": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/security-audit-2026-10-logic.ts",
     "test:currency": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/currency-minor-units-logic.ts",
     "test:stripe:backup-processor": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/backup-stripe-processor-logic.ts",
     "test:stripe:redirect-return": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-redirect-payment-return-logic.ts",

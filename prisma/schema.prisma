@@ -304,6 +304,17 @@ model PublicApiKey {
   @@index([studioId, isActive])
 }
 
+// Wrong-password counts for the shared login limit (src/lib/login-attempt-guard.ts).
+// key = "login:acct:<sha256 of email>" or "login:ip:<address>". SQL: prisma/sql/add_login_attempt_limits.sql
+model LoginAttemptBucket {
+  key       String   @id
+  failures  Int      @default(0)
+  resetAt   DateTime
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([resetAt])
+}
+
 model PlatformSetting {
   id                          String   @id @default(cuid())
   singletonKey                String   @unique @default("default")

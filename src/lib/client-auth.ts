@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server"
 import { cookies } from "next/headers"
 import { verify, sign } from "jsonwebtoken"
 import { db } from "./db"
+import { isClientLoginPayload } from "./login-token-payloads"
 
 // SECURITY: JWT_SECRET must be set in production
 const JWT_SECRET = process.env.JWT_SECRET
@@ -21,7 +22,8 @@ function decodeClientToken(token: string): ClientTokenPayload | null {
   }
 
   try {
-    return verify(token, JWT_SECRET) as ClientTokenPayload
+    const decoded = verify(token, JWT_SECRET)
+    return isClientLoginPayload(decoded) ? decoded : null
   } catch (error) {
     console.error("Token verification failed:", error)
     return null

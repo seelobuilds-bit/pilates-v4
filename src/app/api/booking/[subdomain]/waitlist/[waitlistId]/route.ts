@@ -5,6 +5,7 @@ import { lockClassSession } from "@/lib/db-locks"
 import { sendWaitlistNotificationEmail } from "@/lib/email"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import { getValidWaitlistClaim, processWaitlistQueue } from "@/lib/waitlist"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 
 export async function GET(
   request: NextRequest,
@@ -41,7 +42,7 @@ export async function GET(
         classSession: {
           include: {
             classType: true,
-            teacher: { include: { user: true } },
+            teacher: { select: publicTeacherSelect },
             location: true,
           },
         },
@@ -95,7 +96,7 @@ export async function GET(
         classSession: {
           include: {
             classType: true,
-            teacher: { include: { user: true } },
+            teacher: { select: publicTeacherSelect },
             location: true,
           },
         },

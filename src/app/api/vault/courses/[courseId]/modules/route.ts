@@ -11,10 +11,17 @@ export async function GET(
   { params }: { params: Promise<{ courseId: string }> }
 ) {
   const { courseId } = await params
+  const session = await getSession()
+
+  // Full lessons (videos, files) are for the course's own studio staff. Members get their
+  // lessons from the course page, which checks enrolment.
+  if (!session?.user?.studioId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
 
   try {
-    const course = await db.vaultCourse.findUnique({
-      where: { id: courseId },
+    const course = await db.vaultCourse.findFirst({
+      where: { id: courseId, studioId: session.user.studioId },
       select: { studioId: true },
     })
 

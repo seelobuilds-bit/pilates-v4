@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { verifyClientTokenValue } from "@/lib/client-auth"
 import { PRIVATE_STORAGE_BUCKET } from "@/lib/storage"
+import { buildPrivateMediaSecurityHeaders } from "@/lib/media-response-headers"
 
 const SUPABASE_URL = process.env.SUPABASE_URL
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -87,12 +88,16 @@ export async function GET(request: NextRequest) {
     "content-length",
     "content-range",
     "accept-ranges",
-    "cache-control",
     "etag",
     "last-modified",
   ]) {
     const value = upstream.headers.get(header)
     if (value) responseHeaders.set(header, value)
+  }
+  for (const [header, value] of Object.entries(
+    buildPrivateMediaSecurityHeaders(upstream.headers.get("content-type"), path)
+  )) {
+    responseHeaders.set(header, value)
   }
 
   return new NextResponse(upstream.body, {

@@ -12,6 +12,9 @@ import {
   isTemporaryClientPasswordHash,
   unwrapTemporaryClientPasswordHash,
 } from "@/lib/client-one-time-password"
+import { clearLoginFailures, isLoginAttemptBlocked, recordLoginFailure } from "@/lib/login-attempt-guard"
+import { loginAttemptKeys, loginRequestIp } from "@/lib/login-attempt-limits"
+import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
 
 function unauthorized() {
   return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
@@ -39,6 +42,14 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const attemptKeys = loginAttemptKeys({ email, ip: loginRequestIp(request.headers) })
+    if (await isLoginAttemptBlocked(attemptKeys)) {
+      return NextResponse.json(
+        { error: LOGIN_RATE_LIMITED_MESSAGE, code: LOGIN_RATE_LIMITED_ERROR },
+        { status: 429, headers: { "Retry-After": "900" } }
+      )
+    }
+
     const studio = await db.studio.findUnique({
       where: { subdomain: studioSubdomain },
       select: {
@@ -63,9 +74,11 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    if (user?.password && (await bcrypt.compare(password, user.password))) {
+    const staffPasswordValid = Boolean(user?.password && (await bcrypt.compare(password, user.password)))
+    if (user && staffPasswordValid) {
       const isOwnerForStudio = user.role === "OWNER" && user.ownedStudio?.id === studio.id
-      const isTeacherForStudio = user.role === "TEACHER" && user.teacher?.studioId === studio.id
+      const isTeacherForStudio =
+        user.role === "TEACHER" && user.teacher?.studioId === studio.id && user.teacher.isActive
 
       if (isOwnerForStudio || isTeacherForStudio) {
         const role = isOwnerForStudio ? "OWNER" : "TEACHER"
@@ -86,6 +99,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: "Failed to create session" }, { status: 500 })
         }
 
+        await clearLoginFailures(email)
         return privateJson({
           token,
           expiresIn: getMobileTokenTtlSeconds(),
@@ -125,7 +139,9 @@ export async function POST(request: NextRequest) {
       },
     })
 
+    // A right staff password for a studio they don't work at isn't a guess, so it isn't counted.
     if (!client?.password) {
+      if (!staffPasswordValid) await recordLoginFailure(attemptKeys)
       return unauthorized()
     }
 
@@ -133,8 +149,10 @@ export async function POST(request: NextRequest) {
     const clientPasswordHash = hasTemporaryPassword ? unwrapTemporaryClientPasswordHash(client.password) : client.password
     const isClientPasswordValid = await bcrypt.compare(password, clientPasswordHash)
     if (!isClientPasswordValid) {
+      if (!staffPasswordValid) await recordLoginFailure(attemptKeys)
       return unauthorized()
     }
+    await clearLoginFailures(email)
 
     if (hasTemporaryPassword) {
       if (!client.resetToken || !client.resetTokenExpiry || client.resetTokenExpiry <= new Date()) {

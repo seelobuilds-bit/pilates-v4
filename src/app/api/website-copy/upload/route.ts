@@ -20,7 +20,6 @@ const allowedTypes = new Set([
   "image/png",
   "image/gif",
   "image/webp",
-  "image/svg+xml",
   "application/pdf",
   "application/zip",
   "application/x-zip-compressed",
@@ -44,7 +43,8 @@ function sanitizeFilename(value: string) {
 
 export async function POST(request: Request) {
   try {
-    if (!isSameOriginPost(request)) {
+    // Browsers always send Origin on this form's upload, so a request without one is refused too.
+    if (!request.headers.get("origin") || !isSameOriginPost(request)) {
       return NextResponse.json({ error: "Invalid request origin" }, { status: 403 })
     }
 
@@ -84,9 +84,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "File too large. Max size is 20MB." }, { status: 400 })
     }
 
-    if (file.type && !allowedTypes.has(file.type)) {
+    // SVGs can carry scripts, and a file with no type could be anything, so neither is accepted.
+    if (!file.type || !allowedTypes.has(file.type)) {
       return NextResponse.json({
-        error: "Invalid file type. Upload images, SVGs, PDFs, ZIPs, Word, Excel, or PowerPoint files.",
+        error: "Invalid file type. Upload PNG, JPG, GIF or WebP images, PDFs, ZIPs, Word, Excel, or PowerPoint files.",
       }, { status: 400 })
     }
 
@@ -101,7 +102,7 @@ export async function POST(request: Request) {
           Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
           apikey: SUPABASE_SERVICE_ROLE_KEY,
           "x-upsert": "false",
-          "content-type": file.type || "application/octet-stream",
+          "content-type": file.type,
         },
         body: file,
       }
@@ -123,7 +124,7 @@ export async function POST(request: Request) {
       path: objectPath,
       bucket: PRIVATE_STORAGE_BUCKET,
       size: file.size,
-      type: file.type || "application/octet-stream",
+      type: file.type,
       uploadedAt: new Date().toISOString(),
     })
   } catch (error) {

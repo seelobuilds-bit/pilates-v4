@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { studioTeacherContactSelect } from "@/lib/teacher-public-select"
 
 // GET - Fetch invoices for a teacher
 export async function GET(
@@ -62,6 +63,15 @@ export async function POST(
       sendEmail
     } = body
 
+    // The teacher must belong to this owner's studio
+    const teacher = await db.teacher.findFirst({
+      where: { id: teacherId, studioId: session.user.studioId },
+      select: { id: true },
+    })
+    if (!teacher) {
+      return NextResponse.json({ error: "Teacher not found" }, { status: 404 })
+    }
+
     // Generate invoice number
     const year = new Date().getFullYear()
     const count = await db.teacherInvoice.count({
@@ -86,11 +96,7 @@ export async function POST(
         sentAt: sendEmail ? new Date() : null
       },
       include: {
-        teacher: {
-          include: {
-            user: true
-          }
-        }
+        teacher: { select: studioTeacherContactSelect }
       }
     })
 

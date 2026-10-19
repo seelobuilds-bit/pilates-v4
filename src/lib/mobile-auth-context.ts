@@ -55,6 +55,24 @@ export async function resolveMobileStudioAuthContext(
     return { ok: false, reason: "studio_not_found" }
   }
 
+  if (auth.decoded.actorType === "USER" && auth.decoded.role === "TEACHER") {
+    // App sessions last 30 days, so a removed or deactivated teacher is cut off here.
+    const teacher = auth.decoded.teacherId
+      ? await db.teacher.findFirst({
+          where: {
+            id: auth.decoded.teacherId,
+            userId: auth.decoded.sub,
+            studioId: studio.id,
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      : null
+    if (!teacher) {
+      return { ok: false, reason: "invalid_token" }
+    }
+  }
+
   if (auth.decoded.actorType === "CLIENT") {
     const clientId = auth.decoded.clientId || auth.decoded.sub
     const client = await db.client.findFirst({

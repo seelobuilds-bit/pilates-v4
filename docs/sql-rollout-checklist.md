@@ -2,6 +2,10 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
+## Pending: 19 October 2026 security fixes
+Apply to staging, then production. Additive and safe to run twice; can go before or after the release.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_login_attempt_limits.sql` - new `LoginAttemptBucket` table for the shared wrong-password limit on staff, member and app logins (RLS on, anon/authenticated revoked). The code tolerates the table being absent: until it exists logins are simply not limited (one `[login-limit]` warning per server).
+
 ## Pending: 29 September 2026 marketing upgrade
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_marketing_ab_tests_and_credit_triggers.sql` - A/B test columns (`Campaign.abTestEnabled`, `variantBSubject`, `variantBBody`, `variantBHtmlBody`, `CampaignDelivery.variant`, `AutomationStep.variantB`, `AutomationJob.variant`), the `CREDITS_LOW` automation trigger with `Automation.creditsThreshold`, `SpecialOffer.creditsOnly` for offer links that sell credits without a class, and two `Message` indexes built CONCURRENTLY for the recipient lists. **Apply to staging and production BEFORE the release** with `psql -f` (not inside a transaction): every campaign, automation and offer query reads the new columns.
 

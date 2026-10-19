@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { parseVaultCoursePaymentReference } from "@/lib/vault-subscription-safety"
@@ -22,18 +23,10 @@ export async function GET(
         studio: {
           select: { id: true, name: true, subdomain: true }
         },
-        creator: {
-          include: {
-            user: { select: { firstName: true, lastName: true, email: true } }
-          }
-        },
+        creator: { select: publicTeacherSelect },
         instructors: {
           include: {
-            teacher: {
-              include: {
-                user: { select: { firstName: true, lastName: true } }
-              }
-            }
+            teacher: { select: publicTeacherSelect }
           }
         },
         modules: {
@@ -54,11 +47,7 @@ export async function GET(
           take: 10,
           include: {
             client: { select: { firstName: true, lastName: true } },
-            teacher: {
-              include: {
-                user: { select: { firstName: true, lastName: true } }
-              }
-            },
+            teacher: { select: publicTeacherSelect },
             user: { select: { firstName: true, lastName: true } }
           }
         },
@@ -426,18 +415,10 @@ export async function PATCH(
       },
       include: {
         studio: { select: { id: true, name: true } },
-        creator: {
-          include: {
-            user: { select: { firstName: true, lastName: true } }
-          }
-        },
+        creator: { select: publicTeacherSelect },
         instructors: {
           include: {
-            teacher: {
-              include: {
-                user: { select: { firstName: true, lastName: true } }
-              }
-            }
+            teacher: { select: publicTeacherSelect }
           }
         }
       }

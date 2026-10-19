@@ -6,6 +6,7 @@ import { buildLocationEntityStats } from "@/lib/reporting/location-entity"
 import { buildTeacherEntityReportSummary } from "@/lib/reporting/teacher-entity"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import { resolveStudioTimeZone } from "@/lib/timezone"
+import { publicTeacherSelect, withoutLoginSecrets } from "@/lib/teacher-public-select"
 
 function pickMostCommonCurrency(
   currencyCounts: Array<{ currency: string; _count: { currency: number } }>,
@@ -194,16 +195,18 @@ export async function loadClientEntityReport(args: {
   startDate: Date
   endDate: Date
 }) {
-  const client = await db.client.findFirst({
+  const clientRow = await db.client.findFirst({
     where: {
       id: args.clientId,
       studioId: args.studioId,
     },
   })
 
-  if (!client) {
+  if (!clientRow) {
     return null
   }
+  // The report goes to the browser, so it never carries the client's password hash or reset link.
+  const client = withoutLoginSecrets(clientRow)
 
   const [recentBookings, totalNonCancelledBookings, reportBookings, reportPayments, messages, notes, bookingPlans, vaultEnrollments, vaultSubscriptions, vaultBundleSubscriptions, merchOrders, payments, locationCreditBalances, studio] = await Promise.all([
     db.booking.findMany({
@@ -220,7 +223,7 @@ export async function loadClientEntityReport(args: {
         classSession: {
           include: {
             classType: true,
-            teacher: { include: { user: true } },
+            teacher: { select: publicTeacherSelect },
             location: true,
           },
         },
@@ -301,7 +304,7 @@ export async function loadClientEntityReport(args: {
         classSession: {
           include: {
             classType: true,
-            teacher: { include: { user: true } },
+            teacher: { select: publicTeacherSelect },
             location: true,
           },
         },
