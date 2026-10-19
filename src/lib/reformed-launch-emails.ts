@@ -7,6 +7,7 @@ import {
 import { db } from "@/lib/db"
 import { sendStudioEmail, sendStudioEmailToClient } from "@/lib/email"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { hashStaffResetToken } from "@/lib/staff-reset-token"
 
 export const REFORMED_LAUNCH_SUBDOMAIN = "reformed"
 export const LAUNCH_LINK_TTL_HOURS = 30 * 24
@@ -428,9 +429,10 @@ async function issueSetupLinkAndMaybeSend(args: {
       data: { resetToken: token, resetTokenExpiry: expiresAt },
     })
   } else {
+    // Staff links are stored hashed (src/lib/staff-reset-token.ts); member links stay as they are.
     await db.user.update({
       where: { id: args.recipient.targetId },
-      data: { resetToken: token, resetTokenExpiry: expiresAt },
+      data: { resetToken: hashStaffResetToken(token), resetTokenExpiry: expiresAt },
     })
   }
 

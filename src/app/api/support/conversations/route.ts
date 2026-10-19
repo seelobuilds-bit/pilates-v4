@@ -21,6 +21,11 @@ export async function GET() {
 
     const { role, id: userId, teacherId } = session.user
 
+    // An empty id would match every conversation without one, so it never gets a list.
+    if ((role === "TEACHER" && !teacherId) || !userId) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
+    }
+
     let conversations
     
     if (role === "HQ_ADMIN") {

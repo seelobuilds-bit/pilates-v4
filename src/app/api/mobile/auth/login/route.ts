@@ -12,6 +12,9 @@ import {
   isTemporaryClientPasswordHash,
   unwrapTemporaryClientPasswordHash,
 } from "@/lib/client-one-time-password"
+import { recordLoginSuccess, registerLoginAttempt } from "@/lib/login-attempt-guard"
+import { loginAttemptKeys, loginRequestIp } from "@/lib/login-attempt-limits"
+import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
 
 function unauthorized() {
   return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
@@ -36,6 +39,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "email, password, and studioSubdomain are required" },
         { status: 400 }
+      )
+    }
+
+    const attemptKeys = loginAttemptKeys({ email, ip: loginRequestIp(request.headers) })
+    if (await registerLoginAttempt(attemptKeys)) {
+      return NextResponse.json(
+        { error: LOGIN_RATE_LIMITED_MESSAGE, code: LOGIN_RATE_LIMITED_ERROR },
+        { status: 429, headers: { "Retry-After": "900" } }
       )
     }
 
@@ -65,7 +76,8 @@ export async function POST(request: NextRequest) {
 
     if (user?.password && (await bcrypt.compare(password, user.password))) {
       const isOwnerForStudio = user.role === "OWNER" && user.ownedStudio?.id === studio.id
-      const isTeacherForStudio = user.role === "TEACHER" && user.teacher?.studioId === studio.id
+      const isTeacherForStudio =
+        user.role === "TEACHER" && user.teacher?.studioId === studio.id && user.teacher.isActive
 
       if (isOwnerForStudio || isTeacherForStudio) {
         const role = isOwnerForStudio ? "OWNER" : "TEACHER"
@@ -86,6 +98,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: "Failed to create session" }, { status: 500 })
         }
 
+        await recordLoginSuccess(attemptKeys)
         return privateJson({
           token,
           expiresIn: getMobileTokenTtlSeconds(),
@@ -135,6 +148,7 @@ export async function POST(request: NextRequest) {
     if (!isClientPasswordValid) {
       return unauthorized()
     }
+    await recordLoginSuccess(attemptKeys)
 
     if (hasTemporaryPassword) {
       if (!client.resetToken || !client.resetTokenExpiry || client.resetTokenExpiry <= new Date()) {

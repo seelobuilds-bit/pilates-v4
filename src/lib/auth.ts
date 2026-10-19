@@ -2,6 +2,9 @@ import { NextAuthOptions } from "next-auth"
 import CredentialsProvider from "next-auth/providers/credentials"
 import { db } from "./db"
 import bcrypt from "bcryptjs"
+import { recordLoginSuccess, registerLoginAttempt } from "./login-attempt-guard"
+import { loginAttemptKeys, loginRequestIp } from "./login-attempt-limits"
+import { LOGIN_RATE_LIMITED_ERROR } from "./login-attempt-messages"
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -11,13 +14,20 @@ export const authOptions: NextAuthOptions = {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" }
       },
-      async authorize(credentials) {
-        try {
-          if (!credentials?.email || !credentials?.password) {
-            return null
-          }
+      async authorize(credentials, req) {
+        if (!credentials?.email || !credentials?.password) {
+          return null
+        }
 
-          const parsedEmail = String(credentials.email).trim().toLowerCase()
+        const parsedEmail = String(credentials.email).trim().toLowerCase()
+        const attemptKeys = loginAttemptKeys({ email: parsedEmail, ip: loginRequestIp(req?.headers) })
+        // Counted before the password check. Over the limit: the login page shows "wait 15 minutes"
+        // (thrown, not caught below).
+        if (await registerLoginAttempt(attemptKeys)) {
+          throw new Error(LOGIN_RATE_LIMITED_ERROR)
+        }
+
+        try {
           const user = await db.user.findUnique({
             where: { email: parsedEmail },
             select: {
@@ -37,6 +47,7 @@ export const authOptions: NextAuthOptions = {
                 select: {
                   id: true,
                   studioId: true,
+                  isActive: true,
                   studio: {
                     select: {
                       name: true,
@@ -67,11 +78,16 @@ export const authOptions: NextAuthOptions = {
           }
 
           if (user.role === "TEACHER") {
+            // A removed or deactivated teacher can't sign in.
+            if (!user.teacher?.isActive) {
+              return null
+            }
             teacherId = user.teacher?.id ?? null
             studioId = user.teacher?.studioId ?? null
             studioName = user.teacher?.studio?.name ?? null
           }
 
+          await recordLoginSuccess(attemptKeys)
           return {
             id: user.id,
             email: user.email,

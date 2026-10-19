@@ -3,8 +3,8 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { sendStudioWelcomeEmail } from "@/lib/email"
 import { createDefaultTemplatesForStudio } from "@/lib/studio-setup"
-import crypto from "crypto"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { createStaffResetToken } from "@/lib/staff-reset-token"
 
 /**
  * POST - Convert a lead to an active studio
@@ -64,7 +64,7 @@ export async function POST(
     }
 
     // Generate setup token
-    const setupToken = crypto.randomBytes(32).toString("hex")
+    const { token: setupToken, storedToken } = createStaffResetToken()
     const setupTokenExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
 
     // Parse contact name into first/last
@@ -84,7 +84,7 @@ export async function POST(
             firstName,
             lastName,
             role: "OWNER",
-            resetToken: setupToken,
+            resetToken: storedToken,
             resetTokenExpiry: setupTokenExpiry,
           }
         }

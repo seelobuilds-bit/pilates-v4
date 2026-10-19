@@ -6,6 +6,7 @@ import {
   isClassFlowsFeatureEnabled,
   isTeacherClassFlowContributionEnabled,
 } from "@/lib/class-flows/access"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 
 // GET - Fetch all categories and content for admin management
 export async function GET() {
@@ -27,16 +28,7 @@ export async function GET() {
       include: {
         contents: {
           include: {
-            createdByTeacher: {
-              include: {
-                user: {
-                  select: {
-                    firstName: true,
-                    lastName: true,
-                  },
-                },
-              },
-            },
+            createdByTeacher: { select: publicTeacherSelect },
           },
           orderBy: { order: "asc" }
         },

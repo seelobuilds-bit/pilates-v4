@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { studioTeacherContactSelect } from "@/lib/teacher-public-select"
 
 // GET - Fetch a single invoice
 export async function GET(
@@ -22,10 +23,8 @@ export async function GET(
         studioId: session.user.studioId
       },
       include: {
-        teacher: {
-          include: { user: true }
-        },
-        studio: true
+        teacher: { select: studioTeacherContactSelect },
+        studio: { select: { id: true, name: true, subdomain: true } }
       }
     })
 
@@ -82,9 +81,7 @@ export async function PATCH(
       },
       data: updateData,
       include: {
-        teacher: {
-          include: { user: true }
-        }
+        teacher: { select: studioTeacherContactSelect }
       }
     })
 

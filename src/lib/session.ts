@@ -2,6 +2,8 @@ import { getServerSession } from "next-auth"
 import { cache } from "react"
 import { cookies, headers } from "next/headers"
 import { authOptions } from "./auth"
+import { db } from "./db"
+import { isActiveTeacherSession } from "./teacher-session-access"
 import {
   STUDIO_SUPPORT_ACCESS_COOKIE,
   isMutatingSupportRequest,
@@ -10,7 +12,18 @@ import {
 } from "./studio-support-access"
 
 export const getBaseSession = cache(async function getBaseSession() {
-  return getServerSession(authOptions)
+  const session = await getServerSession(authOptions)
+  if (session?.user?.role !== "TEACHER") return session
+
+  // Teacher sessions last up to 30 days, so check on every request that the teacher is still
+  // active at that studio. A removed or deactivated teacher is treated as signed out.
+  const teacher = session.user.teacherId && session.user.id
+    ? await db.teacher.findFirst({
+        where: { id: session.user.teacherId, userId: session.user.id, isActive: true },
+        select: { id: true, studioId: true },
+      })
+    : null
+  return isActiveTeacherSession(session.user, teacher) ? session : null
 })
 
 export const getSession = cache(async function getSession() {

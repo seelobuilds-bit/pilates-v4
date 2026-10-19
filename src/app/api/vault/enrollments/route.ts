@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import { publicTeacherSelect, studioTeacherContactSelect } from "@/lib/teacher-public-select"
 import { summarizeVaultEnrollments } from "@/lib/vault/analytics"
 import {
   currentVaultSubscriptionAccessWhere,
@@ -86,22 +87,14 @@ export async function GET(request: NextRequest) {
         client: {
           select: { id: true, firstName: true, lastName: true, email: true }
         },
-        teacher: {
-          include: {
-            user: { select: { firstName: true, lastName: true, email: true } }
-          }
-        },
+        teacher: { select: studioTeacherContactSelect },
         user: {
           select: { id: true, firstName: true, lastName: true, email: true }
         },
         affiliateLink: {
           select: {
             code: true,
-            teacher: {
-              include: {
-                user: { select: { firstName: true, lastName: true } }
-              }
-            }
+            teacher: { select: publicTeacherSelect }
           }
         },
         progress: {
