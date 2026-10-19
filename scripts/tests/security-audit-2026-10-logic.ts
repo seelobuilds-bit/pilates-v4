@@ -202,6 +202,14 @@ const FULL_USER_INCLUDE = /user:\s*true/
   const route = readSource("src/app/api/studio/class-flows/content/route.ts")
   assert.ok(route.includes("pickClassFlowContentUpdate(body)"))
   assert.ok(!route.includes("...updateData"))
+  assert.equal(count(route, "canChangeClassFlowContent(session.user, existing)"), 2, "edit and delete check who added the item")
+
+  const canChange = classFlows.canChangeClassFlowContent
+  assert.equal(canChange({ role: "OWNER", teacherId: null }, { createdByTeacherId: "t2" }), true)
+  assert.equal(canChange({ role: "TEACHER", teacherId: "t1" }, { createdByTeacherId: "t1" }), true)
+  assert.equal(canChange({ role: "TEACHER", teacherId: "t1" }, { createdByTeacherId: "t2" }), false)
+  assert.equal(canChange({ role: "TEACHER", teacherId: "t1" }, { createdByTeacherId: null }), false, "owner's items are the owner's")
+  assert.equal(canChange({ role: "TEACHER", teacherId: null }, { createdByTeacherId: null }), false)
 }
 
 // 5. Uploaded files can't run as pages on our address.
@@ -280,9 +288,14 @@ const FULL_USER_INCLUDE = /user:\s*true/
     "src/app/api/vault/enrollments/route.ts",
     "src/app/api/vault/subscription/chat/route.ts",
     "src/app/api/vault/affiliates/route.ts",
+    "src/app/api/booking/[subdomain]/community-chat/route.ts",
+    "src/app/api/class-flows/route.ts",
+    "src/app/api/class-flows/[contentId]/route.ts",
+    "src/app/api/studio/class-flows/admin/route.ts",
+    "src/app/api/studio/class-flows/content/route.ts",
   ]) {
     const source = readSource(path)
-    assert.ok(!/(teacher|creator):\s*\{\s*include:\s*\{\s*user:/.test(source), `${path} must not return full teacher rows (pay rates)`)
+    assert.ok(!/(teacher|creator|createdByTeacher):\s*\{\s*include:\s*\{\s*user:/.test(source), `${path} must not return full teacher rows (pay rates)`)
   }
   const modules = readSource("src/app/api/vault/courses/[courseId]/modules/route.ts")
   const modulesGet = modules.slice(modules.indexOf("export async function GET"), modules.indexOf("export async function POST"))
@@ -301,24 +314,30 @@ const FULL_USER_INCLUDE = /user:\s*true/
   assert.ok(!readSource("src/app/(auth)/register/page.tsx").includes("/api/auth/register"))
 }
 
-// 10. Shared wrong-password limit.
+// 10. Shared password-guessing limit: counted before the password check, tight per email+address.
 {
   const keys = loginLimits.loginAttemptKeys({ email: " Jane@Studio.test ", ip: "203.0.113.9" })
-  assert.equal(keys.length, 2)
-  assert.ok(keys[0].key.startsWith("login:acct:") && !keys[0].key.includes("jane"), "emails are stored hashed")
-  assert.equal(keys[0].key, loginLimits.loginAccountKey("jane@studio.test"))
-  assert.deepEqual(keys[1], { key: "login:ip:203.0.113.9", limit: loginLimits.IP_FAILURE_LIMIT })
-  assert.equal(loginLimits.loginAttemptKeys({ email: "a@b.test", ip: "unknown" }).length, 1)
+  assert.equal(keys.length, 3)
+  const [pair, account, address] = keys
+  assert.ok(pair.key.startsWith("login:pair:") && account.key.startsWith("login:acct:"))
+  assert.ok(keys.every(({ key }) => !key.toLowerCase().includes("jane")), "emails are stored hashed")
+  assert.equal(pair.limit, loginLimits.PAIR_ATTEMPT_LIMIT)
+  assert.equal(account.limit, loginLimits.ACCOUNT_ATTEMPT_LIMIT)
+  assert.deepEqual(address, { key: "login:ip:203.0.113.9", limit: loginLimits.IP_ATTEMPT_LIMIT })
+  assert.ok(loginLimits.PAIR_ATTEMPT_LIMIT < loginLimits.ACCOUNT_ATTEMPT_LIMIT, "guessing from elsewhere can't easily lock the owner out")
 
-  const now = new Date("2026-10-19T12:00:00.000Z")
-  const later = new Date(now.getTime() + 60_000)
-  const blocked = (failures: number, key = keys[0].key, resetAt = later) =>
-    loginLimits.isLoginBlocked([{ key, failures, resetAt }], keys, now)
-  assert.equal(blocked(loginLimits.ACCOUNT_FAILURE_LIMIT - 1), false)
-  assert.equal(blocked(loginLimits.ACCOUNT_FAILURE_LIMIT), true)
-  assert.equal(blocked(loginLimits.ACCOUNT_FAILURE_LIMIT, keys[0].key, now), false, "an ended window doesn't block")
-  assert.equal(blocked(loginLimits.ACCOUNT_FAILURE_LIMIT, keys[1].key), false, "the address allows more than one person's limit")
-  assert.equal(blocked(loginLimits.IP_FAILURE_LIMIT, keys[1].key), true)
+  const elsewhere = loginLimits.loginAttemptKeys({ email: "jane@studio.test", ip: "198.51.100.77" })
+  assert.notEqual(elsewhere[0].key, pair.key, "each address has its own tight count")
+  assert.equal(elsewhere[1].key, account.key)
+  const unknown = loginLimits.loginAttemptKeys({ email: "a@b.test", ip: "unknown" })
+  assert.equal(unknown.length, 2, "no address: still limited per email")
+
+  const over = (key: string, attempts: number) => loginLimits.isOverLoginLimit([{ key, attempts }], keys)
+  assert.equal(over(pair.key, loginLimits.PAIR_ATTEMPT_LIMIT), false, "the 10th attempt is still allowed")
+  assert.equal(over(pair.key, loginLimits.PAIR_ATTEMPT_LIMIT + 1), true)
+  assert.equal(over(account.key, loginLimits.PAIR_ATTEMPT_LIMIT + 1), false)
+  assert.equal(over(account.key, loginLimits.ACCOUNT_ATTEMPT_LIMIT + 1), true)
+  assert.equal(over(address.key, loginLimits.IP_ATTEMPT_LIMIT + 1), true)
 
   assert.equal(loginLimits.loginRequestIp(new Headers({ "x-forwarded-for": "198.51.100.4, 10.0.0.1" })), "198.51.100.4")
   assert.equal(loginLimits.loginRequestIp({ "x-forwarded-for": "198.51.100.5" }), "198.51.100.5")
@@ -330,18 +349,25 @@ const FULL_USER_INCLUDE = /user:\s*true/
     "src/app/api/mobile/auth/login/route.ts",
   ]) {
     const source = readSource(path)
-    assert.ok(source.includes("isLoginAttemptBlocked(attemptKeys)"), `${path} checks the limit`)
-    assert.ok(source.includes("recordLoginFailure(attemptKeys)"), `${path} counts wrong passwords`)
-    assert.ok(source.includes("clearLoginFailures("), `${path} clears the count on success`)
+    const counted = source.indexOf("registerLoginAttempt(attemptKeys)")
+    assert.ok(counted > 0, `${path} counts the attempt`)
+    assert.ok(counted < source.indexOf("bcrypt.compare("), `${path} counts before checking the password`)
+    assert.ok(source.includes("recordLoginSuccess(attemptKeys)"), `${path} gives a correct password its attempt back`)
   }
   const auth = readSource("src/lib/auth.ts")
   assert.ok(
     auth.indexOf("throw new Error(LOGIN_RATE_LIMITED_ERROR)") < auth.indexOf("try {"),
     "the limit error is thrown outside the try that turns errors into a plain failed login"
   )
+  assert.ok(
+    auth.indexOf("if (!user.teacher?.isActive)") < auth.indexOf("recordLoginSuccess(attemptKeys)"),
+    "a deactivated teacher's correct password doesn't clear the count"
+  )
+  const guard = readSource("src/lib/login-attempt-guard.ts")
+  assert.ok(guard.includes('RETURNING "key", "attempts"'), "each count is one atomic statement")
   const sql = readSource("prisma/sql/add_login_attempt_limits.sql")
-  assert.ok(sql.includes('CREATE TABLE IF NOT EXISTS "LoginAttemptBucket"'))
-  assert.ok(sql.includes('ENABLE ROW LEVEL SECURITY') && sql.includes("FROM anon, authenticated"))
+  assert.ok(sql.includes('CREATE TABLE IF NOT EXISTS "LoginAttemptBucket"') && sql.includes('"attempts" INTEGER'))
+  assert.ok(sql.includes("ENABLE ROW LEVEL SECURITY") && sql.includes("FROM anon, authenticated"))
 }
 
 console.log("Security audit (19 Oct 2026) regression checks passed.")

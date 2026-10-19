@@ -14,7 +14,7 @@ import {
   isTemporaryClientPasswordHash,
   unwrapTemporaryClientPasswordHash,
 } from "@/lib/client-one-time-password"
-import { clearLoginFailures, isLoginAttemptBlocked, recordLoginFailure } from "@/lib/login-attempt-guard"
+import { recordLoginSuccess, registerLoginAttempt } from "@/lib/login-attempt-guard"
 import { loginAttemptKeys, loginRequestIp } from "@/lib/login-attempt-limits"
 import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
 
@@ -118,7 +118,7 @@ export async function POST(
 
     const parsedEmail = String(email).trim().toLowerCase()
     const attemptKeys = loginAttemptKeys({ email: parsedEmail, ip: loginRequestIp(request.headers) })
-    if (await isLoginAttemptBlocked(attemptKeys)) {
+    if (await registerLoginAttempt(attemptKeys)) {
       return privateJson(
         { error: LOGIN_RATE_LIMITED_MESSAGE, code: LOGIN_RATE_LIMITED_ERROR },
         { status: 429, headers: { "Retry-After": "900" } }
@@ -137,7 +137,6 @@ export async function POST(
     })
 
     if (!client || !client.password) {
-      await recordLoginFailure(attemptKeys)
       return privateJson({ error: "Invalid email or password" }, { status: 401 })
     }
 
@@ -146,10 +145,9 @@ export async function POST(
     const isValid = await bcrypt.compare(String(password), passwordHash)
 
     if (!isValid) {
-      await recordLoginFailure(attemptKeys)
       return privateJson({ error: "Invalid email or password" }, { status: 401 })
     }
-    await clearLoginFailures(parsedEmail)
+    await recordLoginSuccess(attemptKeys)
 
     if (hasTemporaryPassword) {
       if (!client.resetToken || !client.resetTokenExpiry || client.resetTokenExpiry <= new Date()) {

@@ -2,7 +2,7 @@ import { NextAuthOptions } from "next-auth"
 import CredentialsProvider from "next-auth/providers/credentials"
 import { db } from "./db"
 import bcrypt from "bcryptjs"
-import { clearLoginFailures, isLoginAttemptBlocked, recordLoginFailure } from "./login-attempt-guard"
+import { recordLoginSuccess, registerLoginAttempt } from "./login-attempt-guard"
 import { loginAttemptKeys, loginRequestIp } from "./login-attempt-limits"
 import { LOGIN_RATE_LIMITED_ERROR } from "./login-attempt-messages"
 
@@ -21,8 +21,9 @@ export const authOptions: NextAuthOptions = {
 
         const parsedEmail = String(credentials.email).trim().toLowerCase()
         const attemptKeys = loginAttemptKeys({ email: parsedEmail, ip: loginRequestIp(req?.headers) })
-        // Too many wrong passwords: the login page shows "wait 15 minutes" (thrown, not caught below).
-        if (await isLoginAttemptBlocked(attemptKeys)) {
+        // Counted before the password check. Over the limit: the login page shows "wait 15 minutes"
+        // (thrown, not caught below).
+        if (await registerLoginAttempt(attemptKeys)) {
           throw new Error(LOGIN_RATE_LIMITED_ERROR)
         }
 
@@ -58,17 +59,14 @@ export const authOptions: NextAuthOptions = {
           })
 
           if (!user || !user.password) {
-            await recordLoginFailure(attemptKeys)
             return null
           }
 
           const isPasswordValid = await bcrypt.compare(credentials.password, user.password)
 
           if (!isPasswordValid) {
-            await recordLoginFailure(attemptKeys)
             return null
           }
-          await clearLoginFailures(parsedEmail)
 
           let studioId: string | null = null
           let studioName: string | null = null
@@ -89,6 +87,7 @@ export const authOptions: NextAuthOptions = {
             studioName = user.teacher?.studio?.name ?? null
           }
 
+          await recordLoginSuccess(attemptKeys)
           return {
             id: user.id,
             email: user.email,

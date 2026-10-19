@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { isClassFlowsFeatureEnabled } from "@/lib/class-flows/access"
 import { getSession } from "@/lib/session"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 
 // GET - Fetch single content item
 export async function GET(
@@ -27,16 +28,7 @@ export async function GET(
       where: { id: contentId },
       include: {
         category: true,
-        createdByTeacher: {
-          include: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-              },
-            },
-          },
-        },
+        createdByTeacher: { select: publicTeacherSelect },
       }
     })
 
@@ -69,16 +61,7 @@ export async function GET(
         },
       },
       include: {
-        createdByTeacher: {
-          include: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-              },
-            },
-          },
-        },
+        createdByTeacher: { select: publicTeacherSelect },
       },
       take: 4
     })

@@ -5,7 +5,8 @@ import {
   isClassFlowsFeatureEnabled,
   resolveClassFlowContributionAccess,
 } from "@/lib/class-flows/access"
-import { pickClassFlowContentUpdate } from "@/lib/class-flows/content-update"
+import { canChangeClassFlowContent, pickClassFlowContentUpdate } from "@/lib/class-flows/content-update"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 
 async function resolveContentWriteAccess() {
   const session = await getSession()
@@ -93,16 +94,7 @@ export async function POST(request: NextRequest) {
           : {}),
       },
       include: {
-        createdByTeacher: {
-          include: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-              },
-            },
-          },
-        },
+        createdByTeacher: { select: publicTeacherSelect },
       },
     })
 
@@ -148,6 +140,11 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Content not found" }, { status: 404 })
     }
 
+    // Teachers may change only the items they added; the owner can change any item.
+    if (!canChangeClassFlowContent(session.user, existing)) {
+      return NextResponse.json({ error: "You can only edit content you added" }, { status: 403 })
+    }
+
     if (typeof updateData.categoryId === "string" && updateData.categoryId !== existing.categoryId) {
       const targetCategory = await db.classFlowCategory.findFirst({
         where: {
@@ -166,16 +163,7 @@ export async function PATCH(request: NextRequest) {
       where: { id },
       data: updateData,
       include: {
-        createdByTeacher: {
-          include: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-              },
-            },
-          },
-        },
+        createdByTeacher: { select: publicTeacherSelect },
       },
     })
 
@@ -218,6 +206,10 @@ export async function DELETE(request: NextRequest) {
 
     if (!existing) {
       return NextResponse.json({ error: "Content not found" }, { status: 404 })
+    }
+
+    if (!canChangeClassFlowContent(session.user, existing)) {
+      return NextResponse.json({ error: "You can only delete content you added" }, { status: 403 })
     }
 
     await db.classFlowContent.delete({

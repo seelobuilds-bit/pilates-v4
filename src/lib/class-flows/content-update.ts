@@ -51,3 +51,12 @@ export function pickClassFlowContentUpdate(body: unknown): Prisma.ClassFlowConte
 
   return data
 }
+
+/** The owner can change any item; a contributing teacher only the items they added. */
+export function canChangeClassFlowContent(
+  user: { role?: string | null; teacherId?: string | null },
+  content: { createdByTeacherId: string | null }
+) {
+  if (user.role === "OWNER") return true
+  return user.role === "TEACHER" && Boolean(user.teacherId) && content.createdByTeacherId === user.teacherId
+}

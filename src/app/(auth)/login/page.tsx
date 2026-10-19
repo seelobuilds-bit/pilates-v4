@@ -105,7 +105,7 @@ export default function LoginPage() {
         <p className="text-sm text-muted-foreground text-center">
           New studio?{" "}
           <Link href="/register" className="text-violet-600 hover:underline">
-            Get set up
+            Contact us
           </Link>
         </p>
         <p className="text-xs text-muted-foreground text-center">
