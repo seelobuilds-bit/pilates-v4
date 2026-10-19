@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 
 // GET - Fetch courses (with filters)
 export async function GET(request: NextRequest) {
@@ -27,25 +28,34 @@ export async function GET(request: NextRequest) {
       scopedStudioId = studio?.id || null
     }
 
-    if (!scopedStudioId && !myEnrolled) {
+    // Every list is one studio's courses.
+    if (!scopedStudioId) {
       return NextResponse.json({ error: "Studio context required" }, { status: 400 })
     }
 
-    if (scopedStudioId) {
-      const disabledResponse = await requireStudioFeatureGate(scopedStudioId, "vaultEnabled", "Vault")
-      if (disabledResponse) return disabledResponse
-    }
+    const disabledResponse = await requireStudioFeatureGate(scopedStudioId, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
+
+    // Staff of this studio (and HQ) can see drafts; everyone else sees published courses only.
+    const isStudioStaff = Boolean(session?.user?.studioId && session.user.studioId === scopedStudioId)
+    const canSeeDrafts = isStudioStaff || session?.user?.role === "HQ_ADMIN"
 
     // Build where clause
-    const where: Record<string, unknown> = {}
+    const where: Record<string, unknown> = { studioId: scopedStudioId }
 
-    // For studio/teacher management, filter by their studio
-    if (scopedStudioId && !myEnrolled) {
-      where.studioId = scopedStudioId
+    // "My enrolled" lists only the signed-in person's own enrolments
+    if (myEnrolled) {
+      if (!session?.user?.id) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+      }
+      where.enrollments = {
+        some: session.user.teacherId
+          ? { OR: [{ teacherId: session.user.teacherId }, { userId: session.user.id }] }
+          : { userId: session.user.id },
+      }
     }
 
     if (
-      scopedStudioId &&
       !myEnrolled &&
       session?.user?.role === "TEACHER" &&
       session.user.teacherId
@@ -74,7 +84,7 @@ export async function GET(request: NextRequest) {
       where.category = category
     }
 
-    if (!session?.user && scopedStudioId) {
+    if (!canSeeDrafts) {
       where.isPublished = true
     } else if (published === "true") {
       where.isPublished = true
@@ -99,18 +109,10 @@ export async function GET(request: NextRequest) {
         studio: {
           select: { id: true, name: true }
         },
-        creator: {
-          include: {
-            user: { select: { firstName: true, lastName: true } }
-          }
-        },
+        creator: { select: publicTeacherSelect },
         instructors: {
           include: {
-            teacher: {
-              include: {
-                user: { select: { firstName: true, lastName: true } }
-              }
-            }
+            teacher: { select: publicTeacherSelect }
           }
         },
         _count: {
@@ -129,7 +131,7 @@ export async function GET(request: NextRequest) {
 
     // Get categories for filters
     const categories = await db.vaultCourse.findMany({
-      where: scopedStudioId ? { studioId: scopedStudioId } : {},
+      where: { studioId: scopedStudioId, ...(canSeeDrafts ? {} : { isPublished: true }) },
       select: { category: true },
       distinct: ["category"]
     })
@@ -229,18 +231,10 @@ export async function POST(request: NextRequest) {
       },
       include: {
         studio: { select: { id: true, name: true } },
-        creator: {
-          include: {
-            user: { select: { firstName: true, lastName: true } }
-          }
-        },
+        creator: { select: publicTeacherSelect },
         instructors: {
           include: {
-            teacher: {
-              include: {
-                user: { select: { firstName: true, lastName: true } }
-              }
-            }
+            teacher: { select: publicTeacherSelect }
           }
         },
         _count: {

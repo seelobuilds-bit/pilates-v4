@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 import {
   currentVaultSubscriptionAccessWhere,
   hasCurrentVaultSubscriptionAccess,
@@ -217,11 +218,7 @@ export async function GET(request: NextRequest) {
           include: {
             subscriber: {
               include: {
-                teacher: {
-                  include: {
-                    user: { select: { firstName: true, lastName: true } }
-                  }
-                },
+                teacher: { select: publicTeacherSelect },
                 user: { select: { firstName: true, lastName: true } }
               }
             }
@@ -355,11 +352,7 @@ export async function POST(request: NextRequest) {
           include: {
             subscriber: {
               include: {
-                teacher: {
-                  include: {
-                    user: { select: { firstName: true, lastName: true } }
-                  }
-                },
+                teacher: { select: publicTeacherSelect },
                 user: { select: { firstName: true, lastName: true } }
               }
             }

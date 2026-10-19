@@ -83,6 +83,11 @@ export interface MobileSessionUser {
   studio: StudioSummary
 }
 
+export interface MobileClientPersonalNotes {
+  healthIssues: string | null
+  classNotes: string | null
+}
+
 export interface MobileLoginResponse {
   token: string
   expiresIn: number

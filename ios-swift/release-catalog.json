@@ -7,14 +7,17 @@
       "runtimeDisplayName": "Reformed Pilates",
       "bundleIdentifier": "com.reformedpilates.app",
       "urlScheme": "reformedpilates",
-      "marketingVersion": "1.0.9",
-      "buildNumber": "43",
+      "marketingVersion": "1.0.10",
+      "buildNumber": "44",
       "baseURL": "https://www.thecurrent.app",
       "studioSubdomain": "reformed",
       "environment": "production",
       "teamId": "QD4897N7DH",
       "applePayMerchantIdentifier": "merchant.com.reformedpilates.app",
-      "applePayCountryCodesByCurrency": { "EUR": "IE", "GBP": "GB" },
+      "applePayCountryCodesByCurrency": {
+        "EUR": "IE",
+        "GBP": "GB"
+      },
       "entitlementsPath": "CurrentNativeApp/Resources/ReformedNativeApp.entitlements",
       "buildConfigPath": "CurrentNativeApp/Config/StudioNativeBuild.xcconfig",
       "studioConfigPath": "CurrentNativeApp/Resources/StudioNativeConfig.plist",
@@ -22,8 +25,20 @@
       "appIconMarketingPath": "CurrentNativeApp/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
       "privacyManifestPath": "CurrentNativeApp/Resources/PrivacyInfo.xcprivacy",
       "screenshotSets": [
-        { "path": "AppStoreAssets/reformed/iphone-6.9", "displayType": "APP_IPHONE_67", "width": 1320, "height": 2868, "minimumCount": 4 },
-        { "path": "AppStoreAssets/reformed/ipad-13", "displayType": "APP_IPAD_PRO_3GEN_129", "width": 2064, "height": 2752, "minimumCount": 4 }
+        {
+          "path": "AppStoreAssets/reformed/iphone-6.9",
+          "displayType": "APP_IPHONE_67",
+          "width": 1320,
+          "height": 2868,
+          "minimumCount": 4
+        },
+        {
+          "path": "AppStoreAssets/reformed/ipad-13",
+          "displayType": "APP_IPAD_PRO_3GEN_129",
+          "width": 2064,
+          "height": 2752,
+          "minimumCount": 4
+        }
       ],
       "appStoreConnectAppId": "6776762578"
     },
@@ -33,14 +48,17 @@
       "runtimeDisplayName": "Riverflow",
       "bundleIdentifier": "com.riverflowpilates.app",
       "urlScheme": "riverflowpilates",
-      "marketingVersion": "1.0.2",
-      "buildNumber": "19",
+      "marketingVersion": "1.0.3",
+      "buildNumber": "20",
       "baseURL": "https://www.thecurrent.app",
       "studioSubdomain": "riverflow",
       "environment": "production",
       "teamId": "QD4897N7DH",
       "applePayMerchantIdentifier": "merchant.com.riverflowpilates.app",
-      "applePayCountryCodesByCurrency": { "EUR": "IE", "GBP": "GB" },
+      "applePayCountryCodesByCurrency": {
+        "EUR": "IE",
+        "GBP": "GB"
+      },
       "entitlementsPath": "RiverflowNativeApp/Resources/RiverflowNativeApp.entitlements",
       "buildConfigPath": "RiverflowNativeApp/Config/StudioNativeBuild.xcconfig",
       "studioConfigPath": "RiverflowNativeApp/Resources/StudioNativeConfig.plist",
@@ -48,8 +66,20 @@
       "appIconMarketingPath": "RiverflowNativeApp/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
       "privacyManifestPath": "CurrentNativeApp/Resources/PrivacyInfo.xcprivacy",
       "screenshotSets": [
-        { "path": "AppStoreAssets/riverflow/iphone-6.9", "displayType": "APP_IPHONE_67", "width": 1320, "height": 2868, "minimumCount": 4 },
-        { "path": "AppStoreAssets/riverflow/ipad-13", "displayType": "APP_IPAD_PRO_3GEN_129", "width": 2064, "height": 2752, "minimumCount": 4 }
+        {
+          "path": "AppStoreAssets/riverflow/iphone-6.9",
+          "displayType": "APP_IPHONE_67",
+          "width": 1320,
+          "height": 2868,
+          "minimumCount": 4
+        },
+        {
+          "path": "AppStoreAssets/riverflow/ipad-13",
+          "displayType": "APP_IPAD_PRO_3GEN_129",
+          "width": 2064,
+          "height": 2752,
+          "minimumCount": 4
+        }
       ],
       "appStoreConnectAppId": "6802582326"
     }

@@ -2266,6 +2266,15 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         )
     }
 
+    public func fetchClientPersonalNotes(baseURL: URL, bearerToken: String) async throws -> MobileClientPersonalNotes {
+        try await send(url: baseURL.appending(path: "/api/mobile/profile"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func updateClientPersonalNote(baseURL: URL, bearerToken: String, field: ClientPersonalNoteField, value: String) async throws -> MobileClientPersonalNotes {
+        let body = try JSONEncoder().encode([field.rawValue: value])
+        return try await send(url: baseURL.appending(path: "/api/mobile/profile"), method: "PUT", bearerToken: bearerToken, body: body)
+    }
+
     public func deleteAccount(baseURL: URL, bearerToken: String) async throws -> MobileAccountDeletionResponse {
         try await send(
             url: baseURL.appending(path: "/api/mobile/account"),

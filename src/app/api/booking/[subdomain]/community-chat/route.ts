@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { verifyClientToken } from "@/lib/client-auth"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 
 // GET - Fetch community chat messages
 export async function GET(
@@ -69,7 +70,7 @@ export async function GET(
                     subscriber: {
                       include: {
                         client: { select: { firstName: true, lastName: true } },
-                        teacher: { include: { user: { select: { firstName: true, lastName: true } } } },
+                        teacher: { select: publicTeacherSelect },
                         user: { select: { firstName: true, lastName: true } }
                       }
                     }
@@ -194,7 +195,7 @@ export async function POST(
             subscriber: {
               include: {
                 client: { select: { firstName: true, lastName: true } },
-                teacher: { include: { user: { select: { firstName: true, lastName: true } } } },
+                teacher: { select: publicTeacherSelect },
                 user: { select: { firstName: true, lastName: true } }
               }
             }

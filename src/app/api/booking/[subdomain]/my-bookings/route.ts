@@ -22,6 +22,7 @@ import {
 } from "@/lib/customer-booking-cancellation-safety"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 import { privateJson } from "@/lib/private-api-response"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { loadPaidWithByBooking } from "@/lib/booking-paid-with"
 import { MAX_PLACES_PER_CUSTOMER_PER_CLASS } from "@/lib/booking-extra-place"
@@ -135,7 +136,7 @@ export async function GET(
         classSession: {
           include: {
             classType: true,
-            teacher: { include: { user: true } },
+            teacher: { select: publicTeacherSelect },
             location: true
           }
         }

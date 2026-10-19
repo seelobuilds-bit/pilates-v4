@@ -6,6 +6,8 @@ import { sendSystemTemplateEmail } from "@/lib/email"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { fetchStudioTeachers } from "@/lib/studio-directory-query"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { createStaffResetToken } from "@/lib/staff-reset-token"
+import { decideTeacherInviteForExistingUser } from "@/lib/teacher-invite"
 
 export async function GET() {
   const auth = await requireOwnerStudioAccess()
@@ -28,30 +30,37 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { email, firstName, lastName, specialties } = body
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : ""
+    const firstName = typeof body?.firstName === "string" ? body.firstName.trim() : ""
+    const lastName = typeof body?.lastName === "string" ? body.lastName.trim() : ""
+    const specialties = Array.isArray(body?.specialties)
+      ? body.specialties.filter((value: unknown): value is string => typeof value === "string")
+      : []
+
+    if (!email || !firstName || !lastName) {
+      return NextResponse.json({ error: "Email, first name and last name are required" }, { status: 400 })
+    }
 
     // Check if user already exists
-    const existingUser = await db.user.findUnique({
-      where: { email }
+    const existingUser = await db.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: {
+        id: true,
+        role: true,
+        password: true,
+        teacher: { select: { studioId: true } },
+      },
     })
 
-    if (existingUser) {
-      // Check if already a teacher at this studio
-      const existingTeacher = await db.teacher.findFirst({
-        where: {
-          userId: existingUser.id,
-          studioId: auth.studioId
-        }
-      })
-
-      if (existingTeacher) {
-        return NextResponse.json({ error: "Teacher already exists at this studio" }, { status: 400 })
-      }
+    const decision = decideTeacherInviteForExistingUser(existingUser, auth.studioId)
+    if (!decision.ok) {
+      return NextResponse.json({ error: decision.error }, { status: decision.status })
     }
 
     // Get studio info for the email
     const studio = await db.studio.findUnique({
-      where: { id: auth.studioId }
+      where: { id: auth.studioId },
+      select: { name: true },
     })
 
     if (!studio) {
@@ -60,58 +69,49 @@ export async function POST(request: NextRequest) {
 
     // Create user and teacher in a transaction
     const result = await db.$transaction(async (tx) => {
-      let user = existingUser
-      let resetToken: string | null = null
-      let needsInviteEmail = false
+      let userId = existingUser?.id ?? null
+      let setupToken: string | null = null
 
-      if (!user) {
-        // Generate a reset token for the teacher to set their password
-        resetToken = crypto.randomBytes(32).toString('hex')
+      if (!userId) {
+        // New teacher: a setup link lets them choose their password. Only its hash is stored.
+        const created = createStaffResetToken()
+        setupToken = created.token
         const resetTokenExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
-        
+
         // Create a temporary password - will be replaced when they set up
         const tempPassword = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10)
-        user = await tx.user.create({
+        const user = await tx.user.create({
           data: {
             email,
             firstName,
             lastName,
             password: tempPassword,
             role: "TEACHER",
-            resetToken,
+            resetToken: created.storedToken,
             resetTokenExpiry
+          },
+          select: { id: true },
+        })
+        userId = user.id
+      } else if (decision.needsSetupLink) {
+        // A teacher login that was never set up gets a fresh setup link. A login that already has a
+        // password is left alone: they sign in as usual.
+        const created = createStaffResetToken()
+        setupToken = created.token
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            resetToken: created.storedToken,
+            resetTokenExpiry: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
           }
         })
-        needsInviteEmail = true
-      } else {
-        // User exists - check if they have a password set (empty password = never set up)
-        // Generate a new reset token so they can be re-invited
-        if (user.password === "" || !user.password) {
-          resetToken = crypto.randomBytes(32).toString('hex')
-          const resetTokenExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-          await tx.user.update({
-            where: { id: user.id },
-            data: { resetToken, resetTokenExpiry }
-          })
-          needsInviteEmail = true
-        } else {
-          // User has already set up their account - still send a notification
-          needsInviteEmail = true
-          // Generate token anyway in case they need to reset
-          resetToken = crypto.randomBytes(32).toString('hex')
-          const resetTokenExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-          await tx.user.update({
-            where: { id: user.id },
-            data: { resetToken, resetTokenExpiry }
-          })
-        }
       }
 
       const teacher = await tx.teacher.create({
         data: {
-          userId: user.id,
+          userId,
           studioId: auth.studioId,
-          specialties: specialties || []
+          specialties
         },
         include: {
           user: {
@@ -125,34 +125,31 @@ export async function POST(request: NextRequest) {
         }
       })
 
-      return { teacher, resetToken, needsInviteEmail }
+      return { teacher, setupToken }
     })
 
     // Send invite email
-    if (result.needsInviteEmail && result.resetToken) {
-      const baseUrl = getAppBaseUrl()
-      const inviteLink = `${baseUrl}/setup-account?token=${result.resetToken}`
-      
-      console.log(`[TEACHER INVITE] Sending invite email to ${email} for studio ${studio.name}`)
-      console.log(`[TEACHER INVITE] Invite link: ${inviteLink}`)
-      
-      const emailResult = await sendSystemTemplateEmail({
-        studioId: auth.studioId,
-        templateType: "TEACHER_INVITE",
-        to: email,
-        variables: {
-          firstName,
-          lastName,
-          studioName: studio.name,
-          inviteLink
-        }
-      })
-      
-      console.log(`[TEACHER INVITE] Email result:`, emailResult)
-      
-      if (!emailResult.success) {
-        console.error(`[TEACHER INVITE] Failed to send invite email:`, emailResult.error)
+    const baseUrl = getAppBaseUrl()
+    const inviteLink = result.setupToken
+      ? `${baseUrl}/setup-account?token=${result.setupToken}`
+      : `${baseUrl}/login`
+
+    console.log(`[TEACHER INVITE] Sending invite email for studio ${studio.name}`)
+
+    const emailResult = await sendSystemTemplateEmail({
+      studioId: auth.studioId,
+      templateType: "TEACHER_INVITE",
+      to: email,
+      variables: {
+        firstName,
+        lastName,
+        studioName: studio.name,
+        inviteLink
       }
+    })
+
+    if (!emailResult.success) {
+      console.error(`[TEACHER INVITE] Failed to send invite email:`, emailResult.error)
     }
 
     return NextResponse.json(result.teacher)

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
-import crypto from "crypto"
 import { sendEmail } from "@/lib/communications"
 import { Role } from "@prisma/client"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { createStaffResetToken } from "@/lib/staff-reset-token"
 
 const INVITABLE_ROLES = new Set<Role>([Role.HQ_ADMIN, Role.SALES_AGENT])
 
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Generate a setup token for password
-    const setupToken = crypto.randomBytes(32).toString("hex")
+    const { token: setupToken, storedToken } = createStaffResetToken()
     const setupTokenExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
 
     // Create user with empty password (will be set via setup link)
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
         lastName,
         role: normalizedRole as Role,
         password: "", // Empty - will be set via setup link
-        resetToken: setupToken,
+        resetToken: storedToken,
         resetTokenExpiry: setupTokenExpiry
       }
     })

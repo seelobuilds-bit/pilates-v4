@@ -269,8 +269,8 @@ const brandAssetBuckets: Array<{
   {
     category: "logos",
     title: "Logo files",
-    description: "SVG, PNG, JPG, or any source logo files.",
-    accept: "image/*,.svg",
+    description: "PNG or JPG logo files. For SVG or other source files, upload them in a ZIP.",
+    accept: "image/png,image/jpeg,image/gif,image/webp,.zip",
   },
   {
     category: "brand-colours",

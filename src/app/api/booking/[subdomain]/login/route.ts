@@ -14,6 +14,9 @@ import {
   isTemporaryClientPasswordHash,
   unwrapTemporaryClientPasswordHash,
 } from "@/lib/client-one-time-password"
+import { recordLoginSuccess, registerLoginAttempt } from "@/lib/login-attempt-guard"
+import { loginAttemptKeys, loginRequestIp } from "@/lib/login-attempt-limits"
+import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
 
 async function getActiveMemberships(studioId: string, clientId: string) {
   const memberships = await db.clientBookingPlan.findMany({
@@ -114,6 +117,13 @@ export async function POST(
     }
 
     const parsedEmail = String(email).trim().toLowerCase()
+    const attemptKeys = loginAttemptKeys({ email: parsedEmail, ip: loginRequestIp(request.headers) })
+    if (await registerLoginAttempt(attemptKeys)) {
+      return privateJson(
+        { error: LOGIN_RATE_LIMITED_MESSAGE, code: LOGIN_RATE_LIMITED_ERROR },
+        { status: 429, headers: { "Retry-After": "900" } }
+      )
+    }
 
     const client = await db.client.findFirst({
       where: {
@@ -132,11 +142,12 @@ export async function POST(
 
     const hasTemporaryPassword = isTemporaryClientPasswordHash(client.password)
     const passwordHash = hasTemporaryPassword ? unwrapTemporaryClientPasswordHash(client.password) : client.password
-    const isValid = await bcrypt.compare(password, passwordHash)
+    const isValid = await bcrypt.compare(String(password), passwordHash)
 
     if (!isValid) {
       return privateJson({ error: "Invalid email or password" }, { status: 401 })
     }
+    await recordLoginSuccess(attemptKeys)
 
     if (hasTemporaryPassword) {
       if (!client.resetToken || !client.resetTokenExpiry || client.resetTokenExpiry <= new Date()) {

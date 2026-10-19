@@ -159,3 +159,16 @@ test('deletion signs out only after the server confirms permanent deletion', asy
   await completeAccountDeletion(async () => ({ success: true, deletedAt: '2026-09-14T12:00:00Z' }), signOut)
   assert.equal(signedOut, 1)
 })
+
+const { withQuery } = loadTs('src/lib/query-path.ts')
+test('list filters reach the server with the URLSearchParams the app really runs on', () => {
+  // Expo installs this implementation as the global on device; it has no `size`.
+  const { URLSearchParams } = require(require.resolve('whatwg-url-without-unicode', { paths: [require.resolve('expo/package.json')] }))
+  const search = new URLSearchParams()
+  assert.equal(withQuery('/api/mobile/schedule', search), '/api/mobile/schedule')
+  search.set('mode', 'all')
+  search.set('from', '2026-10-05T23:00:00.000Z')
+  assert.equal(withQuery('/api/mobile/schedule', search), '/api/mobile/schedule?mode=all&from=2026-10-05T23%3A00%3A00.000Z')
+  const api = fs.readFileSync(path.resolve(mobile, 'src/lib/api.ts'), 'utf8')
+  assert.doesNotMatch(api, /search\.size/)
+})

@@ -11,12 +11,12 @@
         "privacyChoicesUrl": "https://www.thecurrent.app/data-deletion"
       },
       "version": {
-        "description": "Book and manage your Reformed Pilates sessions in one secure app.\n\n• View upcoming classes and live availability\n• Book with eligible current or future membership credits\n• Complete supported one-off payments securely inside the app\n• Review memberships, packs, billing periods, remaining credits and payment status\n• Access receipts and documents in your vault\n• Contact the Reformed team through your inbox\n• Manage your account and request deletion\n\nCard details are handled directly by the studio’s selected payment processor. Availability and features depend on your Reformed account.",
+        "description": "Book and manage your Reformed Pilates sessions in one secure app.\n\n\u2022 View upcoming classes and live availability\n\u2022 Book with eligible current or future membership credits\n\u2022 Complete supported one-off payments securely inside the app\n\u2022 Review memberships, packs, billing periods, remaining credits and payment status\n\u2022 Access receipts and documents in your vault\n\u2022 Contact the Reformed team through your inbox\n\u2022 Manage your account and request deletion\n\nCard details are handled directly by the studio\u2019s selected payment processor. Availability and features depend on your Reformed account.",
         "keywords": "pilates,reformer,classes,booking,membership,fitness,wellness,studio",
         "marketingUrl": "https://www.thecurrent.app/reformed",
         "promotionalText": "Book sessions, follow your credits and manage your Reformed Pilates account securely.",
         "supportUrl": "https://www.thecurrent.app/support",
-      "whatsNew": "Book several spaces in one class for friends or family, see live availability on every class, and join the waitlist when a class is full. The booking view now follows your studio's settings, and the Bookings tab keeps its clear You're booked confirmation and calendar picker."
+        "whatsNew": "You can now update or remove your Notes for Teachers and Health Issues from your profile. Tap the pencil beside either field, make your changes, then save. Your studio and teachers will see your updated notes."
       },
       "releaseSettings": {
         "copyright": "2026 Reformed Pilates",
@@ -43,12 +43,12 @@
         "privacyChoicesUrl": "https://www.thecurrent.app/data-deletion"
       },
       "version": {
-      "description": "Book and manage your Riverflow Pilates sessions in one secure app.\n\n• View upcoming classes and live availability\n• Book with eligible current or future membership credits\n• Complete supported one-off payments securely inside the app\n• Review memberships, packs, billing periods, remaining credits and payment status\n• Access receipts and documents in your vault\n• Contact the Riverflow team through your inbox\n• Permanently delete your account directly from Profile\n\nCard details are handled directly by the studio’s selected payment processor. Availability and features depend on your Riverflow account.",
+        "description": "Book and manage your Riverflow Pilates sessions in one secure app.\n\n\u2022 View upcoming classes and live availability\n\u2022 Book with eligible current or future membership credits\n\u2022 Complete supported one-off payments securely inside the app\n\u2022 Review memberships, packs, billing periods, remaining credits and payment status\n\u2022 Access receipts and documents in your vault\n\u2022 Contact the Riverflow team through your inbox\n\u2022 Permanently delete your account directly from Profile\n\nCard details are handled directly by the studio\u2019s selected payment processor. Availability and features depend on your Riverflow account.",
         "keywords": "pilates,reformer,classes,booking,membership,fitness,wellness,studio",
         "marketingUrl": "https://www.thecurrent.app/riverflow",
         "promotionalText": "Book sessions, follow your credits and manage your Riverflow account securely.",
         "supportUrl": "https://www.thecurrent.app/support",
-      "whatsNew": "Book several spaces in one class for friends or family, see live availability on every class, and join the waitlist when a class is full. The booking view now follows your studio's settings, and the Bookings tab keeps its clear You're booked confirmation and calendar picker."
+        "whatsNew": "You can now update or remove your Notes for Teachers and Health Issues from your profile. Tap the pencil beside either field, make your changes, then save. Your studio and teachers will see your updated notes."
       },
       "reviewNotes": "Guideline 5.1.1(v) has been addressed in build 17. Sign in with the dedicated Apple review client supplied in App Review Information, then open Profile and scroll to Account deletion > Delete account. A single native confirmation explains that deletion is permanent and which legally required records may be retained. Confirming completes deletion inside the app without email, customer support, another account, another password, or a website. It immediately disables sign-in, removes the personal profile, withdraws marketing consent, removes push devices, revokes saved-payment authority, stops active renewals, and signs the user out. You may create a fresh client account from the sign-in screen if you wish to test the completed deletion without removing the main review account. The Bookings tab starts with a credit overview and separate Book a class, My Classes and My memberships destinations. In Book a class, the month heading opens a graphical calendar. After the server confirms a reservation, the app shows a You're booked screen with the class details; it is not shown for failed or incomplete checkout. Client data is prefetched after sign-in and neutral loading states never display sample records. No purchase is required to inspect the app."
     }

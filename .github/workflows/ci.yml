@@ -101,6 +101,9 @@ jobs:
         timeout-minutes: 5
         run: pnpm --dir mobile lint
 
+      - name: Security audit fixes regression
+        run: pnpm test:security-audit
+
       - name: Task Tracker permissions and import regression
         run: pnpm test:task-tracker
 

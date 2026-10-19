@@ -26,8 +26,9 @@ export async function GET(
 
     const decoded = auth.decoded
 
-    if (!["OWNER", "TEACHER"].includes(decoded.role)) {
-      return NextResponse.json({ error: "Payments are available for studio team accounts only" }, { status: 403 })
+    // Owner only, like the website: teachers may not see payments or charge a saved card.
+    if (decoded.role !== "OWNER") {
+      return NextResponse.json({ error: "Payments are available to the studio owner only" }, { status: 403 })
     }
 
     const studio = auth.studio
