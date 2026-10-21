@@ -965,6 +965,18 @@ by itself grant saved-card or recurring-payment authority.
     zero nonterminal operations and zero auto-renew plans. Production, live
     merchant routes and DNS remain unchanged. Overall status remains PARTIAL.
 
+
+21. Follow-up read-only inspection at 15:39 UTC found two FAILED Apple Pay
+    attempts on the same hosted control, with zero successful transactions. The
+    additional attempt is `f3fe8a57-2d91-48a0-8810-8baee9575944` (15:37 UTC);
+    the agent initiated no additional payment attempt. The exact original
+    transaction detail endpoint returned FAILED, no authorization code, no events
+    and no explanatory error fields. A documented sandbox Wallet/device test is
+    still unperformed. Apple's guide specifies a sandbox tester and supported
+    test cards, while SumUp's online documentation does not explicitly confirm
+    which Apple Wallet token environment its sandbox accepts. Neither an everyday
+    Wallet nor a generic Apple sandbox setup is yet certified for this merchant.
+
 ### Acceptance and release gates
 
 - On each intended staging hostname, require a public HTTPS 200 response at the
