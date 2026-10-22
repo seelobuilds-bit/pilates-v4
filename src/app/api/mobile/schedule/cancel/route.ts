@@ -9,9 +9,11 @@ import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/l
 import {
   type CancellationRefundStatus,
   classifyBookingFunding,
-  getNonRefundableCancellationHours,
+  getClassCancellationHours,
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
+import { getStudioFeatureValue } from "@/lib/studio-features/store"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { formatCurrency } from "@/lib/utils"
 import { processWaitlistQueue } from "@/lib/waitlist"
@@ -180,6 +182,7 @@ export async function POST(request: NextRequest) {
             classType: {
               select: {
                 name: true,
+                bookingFlowConfig: true,
               },
             },
             teacher: {
@@ -235,9 +238,14 @@ export async function POST(request: NextRequest) {
 
     const now = new Date()
     const hoursUntilClass = (booking.classSession.startTime.getTime() - now.getTime()) / (1000 * 60 * 60)
-    const nonRefundableCancellationHours = getNonRefundableCancellationHours(
-      studio.nonRefundableCancellationHours
-    )
+    const isEvent = classEventSettingsFromConfig(booking.classSession.classType.bookingFlowConfig).isEvent
+    const nonRefundableCancellationHours = getClassCancellationHours({
+      nonRefundableCancellationHours: studio.nonRefundableCancellationHours,
+      eventCancellationHours: isEvent
+        ? await getStudioFeatureValue(studio.id, "booking.eventCancellationHours")
+        : null,
+      isEvent,
+    })
     const funding = classifyBookingFunding({
       paymentId: booking.paymentId,
       hasPaymentRecord: Boolean(booking.payment),
@@ -294,6 +302,7 @@ export async function POST(request: NextRequest) {
     const outcome = resolveBookingCancellationOutcome({
       hoursUntilClass,
       nonRefundableCancellationHours,
+      isEvent,
       paidAmount: policyPaidAmount,
       isCreditBooking,
       hasDirectPayment: funding.kind === "DIRECT_PAYMENT",
@@ -796,6 +805,7 @@ export async function POST(request: NextRequest) {
       const currentOutcome = resolveBookingCancellationOutcome({
         hoursUntilClass,
         nonRefundableCancellationHours,
+        isEvent,
         paidAmount: currentBooking.paidAmount,
         isCreditBooking: currentIsCreditBooking,
         hasDirectPayment: currentFunding.kind === "DIRECT_PAYMENT",

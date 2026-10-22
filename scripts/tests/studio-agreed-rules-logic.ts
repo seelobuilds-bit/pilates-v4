@@ -150,7 +150,12 @@ assert.equal(
 // the policy says so.
 for (const path of ["src/app/api/booking/[subdomain]/my-bookings/[bookingId]/route.ts", "src/app/api/mobile/schedule/cancel/route.ts"]) {
   const source = readFileSync(path, "utf8")
-  assert.match(source, /getNonRefundableCancellationHours\(\s*studio\.nonRefundableCancellationHours/, `${path}: uses the studio's cut-off`)
+  assert.match(
+    source,
+    /getClassCancellationHours\(\{\s*nonRefundableCancellationHours: studio\.nonRefundableCancellationHours,\s*eventCancellationHours: isEvent\s*\?\s*await getStudioFeatureValue\(studio\.id, "booking\.eventCancellationHours"\)/,
+    `${path}: uses the studio's cut-off, or its event cut-off for events`
+  )
+  assert.match(source, /const isEvent = classEventSettingsFromConfig\(booking\.classSession\.classType\.bookingFlowConfig\)\.isEvent/, `${path}: knows whether the class is an event`)
   assert.match(source, /if \(currentShouldRestoreCredit\) \{[\s\S]*?reverseClientCreditDebitForBooking\(tx,/, `${path}: credit only comes back when allowed`)
 }
 
