@@ -1,5 +1,6 @@
 import { db } from "@/lib/db"
-import { getNonRefundableCancellationHours } from "@/lib/cancellation-policy"
+import { getClassCancellationHours, getNonRefundableCancellationHours } from "@/lib/cancellation-policy"
+import { getStudioFeatureValue } from "@/lib/studio-features/store"
 import { resolveClassSessionTimeZone, resolveStudioTimeZone } from "@/lib/timezone"
 import {
   buildClientActivityStream,
@@ -207,6 +208,11 @@ export async function loadClientActivity(args: { studioId: string; clientId: str
   return {
     timeZone: studioTimeZone,
     cancellationWindowHours: getNonRefundableCancellationHours(studio.nonRefundableCancellationHours),
+    eventCancellationWindowHours: getClassCancellationHours({
+      nonRefundableCancellationHours: studio.nonRefundableCancellationHours,
+      eventCancellationHours: await getStudioFeatureValue(studioId, "booking.eventCancellationHours"),
+      isEvent: true,
+    }),
     total: filtered.length,
     counts,
     hasMore: filtered.length > limit,

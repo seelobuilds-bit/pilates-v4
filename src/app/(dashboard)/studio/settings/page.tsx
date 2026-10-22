@@ -24,6 +24,7 @@ import {
   type StudioFeatureVisibilityConfig,
 } from "@/lib/studio-feature-visibility"
 import { COMMON_TIMEZONE_OPTIONS } from "@/lib/timezone"
+import { MAX_EVENT_CANCELLATION_HOURS } from "@/lib/cancellation-policy"
 import {
   Building2, 
   Globe, 
@@ -180,6 +181,7 @@ type StudioSettings = {
   teacherReportsEnabled: boolean
   featureVisibility: StudioFeatureVisibilityConfig
   nonRefundableCancellationHours: number
+  eventCancellationHours: number
   country: CountryCode
   timezone: string
   typography: {
@@ -372,6 +374,7 @@ export default function SettingsPage() {
           teacherReportsEnabled: data.teacherReportsEnabled !== false,
           featureVisibility: resolveStudioFeatureVisibilityConfig(data.appConfig?.featureVisibilityConfig),
           nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? 12),
+          eventCancellationHours: Number(data.eventCancellationHours ?? 0),
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
           timezone: String(data.timezone || "Europe/Dublin"),
           typography: {
@@ -555,6 +558,7 @@ export default function SettingsPage() {
           teacherInboxEnabled: targetStudio.teacherInboxEnabled,
           teacherReportsEnabled: targetStudio.teacherReportsEnabled,
           nonRefundableCancellationHours: targetStudio.nonRefundableCancellationHours,
+          eventCancellationHours: targetStudio.eventCancellationHours,
           country: targetStudio.country,
           timezone: targetStudio.timezone,
           typography: targetStudio.typography,
@@ -594,6 +598,7 @@ export default function SettingsPage() {
           data.appConfig?.featureVisibilityConfig ?? prev.featureVisibility ?? DEFAULT_STUDIO_FEATURE_VISIBILITY
         ),
         nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? prev.nonRefundableCancellationHours),
+        eventCancellationHours: Number(data.eventCancellationHours ?? prev.eventCancellationHours),
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
         timezone: String(data.timezone || prev.timezone || "Europe/Dublin"),
         typography: {
@@ -1046,6 +1051,34 @@ export default function SettingsPage() {
                 A customer who cancels at least this many hours before class gets their class credit back (card payments
                 come back as a class credit, not cash). Cancelling later than that is a late cancellation: the credit is
                 not returned. If the studio cancels the class, the customer always gets their credit back.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="event-cancellation-hours">Event cancellation window (hours)</Label>
+              <Input
+                id="event-cancellation-hours"
+                type="number"
+                min={0}
+                max={MAX_EVENT_CANCELLATION_HOURS}
+                value={studio?.eventCancellationHours ?? 0}
+                onChange={(event) =>
+                  setStudio((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          eventCancellationHours: Math.min(
+                            MAX_EVENT_CANCELLATION_HOURS,
+                            Math.max(0, Math.round(Number(event.target.value || 0)))
+                          ),
+                        }
+                      : prev
+                  )
+                }
+              />
+              <p className="text-xs text-gray-500">
+                Events (retreats, workshops) use this window instead of the one above. For example 48 is two days and
+                168 is a week. Leave it at 0 to use the same window as classes.
               </p>
             </div>
 
