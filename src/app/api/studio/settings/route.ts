@@ -21,6 +21,8 @@ import {
 } from "@/lib/studio-feature-visibility"
 import { normalizeTimeZone } from "@/lib/timezone"
 import { sanitizeGiftCreditConfig } from "@/lib/gift-credit-config"
+import { MAX_EVENT_CANCELLATION_HOURS } from "@/lib/cancellation-policy"
+import { getStudioFeatureValue, saveStudioFeatureSettings } from "@/lib/studio-features/store"
 
 const ALLOWED_CURRENCIES = ["usd", "eur", "gbp", "cad", "aud", "nzd"]
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
@@ -151,7 +153,10 @@ export async function GET() {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const policy = await getEffectiveTimeOffPolicy(auth.studioId)
+    const [policy, eventCancellationHours] = await Promise.all([
+      getEffectiveTimeOffPolicy(auth.studioId),
+      getStudioFeatureValue(auth.studioId, "booking.eventCancellationHours"),
+    ])
     const foundation = buildStudioBrandingFoundation({
       id: studio.id,
       name: studio.name,
@@ -167,6 +172,7 @@ export async function GET() {
 
     return NextResponse.json({
       ...studio,
+      eventCancellationHours,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,
       bookingFlowConfigVersion: bookingFlowConfigVersion(studio.appConfig?.bookingFlowConfig),
@@ -216,6 +222,7 @@ export async function PATCH(request: NextRequest) {
       teacherInboxEnabled,
       teacherReportsEnabled,
       nonRefundableCancellationHours,
+      eventCancellationHours,
       country,
       timezone,
       timeOffPolicy,
@@ -318,6 +325,24 @@ export async function PATCH(request: NextRequest) {
     ) {
       return NextResponse.json(
         { error: "Non-refundable cancellation window must be between 1 and 72 hours" },
+        { status: 400 }
+      )
+    }
+
+    // Stored with the studio's Features & rules (no database change); CURRENT can set it there too.
+    const normalizedEventCancellationHours =
+      eventCancellationHours === undefined || eventCancellationHours === null
+        ? undefined
+        : Math.round(Number(eventCancellationHours))
+
+    if (
+      normalizedEventCancellationHours !== undefined &&
+      (!Number.isFinite(normalizedEventCancellationHours) ||
+        normalizedEventCancellationHours < 0 ||
+        normalizedEventCancellationHours > MAX_EVENT_CANCELLATION_HOURS)
+    ) {
+      return NextResponse.json(
+        { error: `Event cancellation window must be between 0 and ${MAX_EVENT_CANCELLATION_HOURS} hours` },
         { status: 400 }
       )
     }
@@ -620,6 +645,19 @@ export async function PATCH(request: NextRequest) {
       })
     }
 
+    // Only a real change is saved, so Features & rules keeps showing who last changed it.
+    const currentEventCancellationHours = await getStudioFeatureValue(auth.studioId, "booking.eventCancellationHours")
+    if (
+      normalizedEventCancellationHours !== undefined &&
+      normalizedEventCancellationHours !== currentEventCancellationHours
+    ) {
+      await saveStudioFeatureSettings(
+        auth.studioId,
+        [{ key: "booking.eventCancellationHours", value: normalizedEventCancellationHours }],
+        auth.userId
+      )
+    }
+
     const effectivePolicy = await getEffectiveTimeOffPolicy(auth.studioId)
     const mergedTypographyConfig = {
       displayFontKey: nextDisplayFontKey ?? studio.typographyConfig?.displayFontKey ?? null,
@@ -681,6 +719,7 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({
       ...studio,
+      eventCancellationHours: normalizedEventCancellationHours ?? currentEventCancellationHours,
       appConfig: mergedAppConfig,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,

@@ -38,6 +38,17 @@ export const bookingFeatures = [
     refs: ["RRF-025"],
   },
   {
+    key: "booking.eventCancellationHours",
+    area: "booking",
+    type: "number",
+    default: 0,
+    min: 0,
+    max: 720,
+    unit: "hours",
+    label: "Event cancellation window",
+    description: "Events (retreats, workshops) use this cancellation window instead of the normal one: a customer who cancels at least this many hours before the event gets their credit back, later than that it is not returned. For example 48 is two days and 168 is a week. 0 uses the normal window. The studio can also change this on its Settings page.",
+  },
+  {
     key: "booking.waiver",
     area: "booking",
     type: "choice",

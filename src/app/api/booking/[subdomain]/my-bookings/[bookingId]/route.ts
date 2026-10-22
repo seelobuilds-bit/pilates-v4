@@ -7,9 +7,11 @@ import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/l
 import {
   type CancellationRefundStatus,
   classifyBookingFunding,
-  getNonRefundableCancellationHours,
+  getClassCancellationHours,
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
+import { getStudioFeatureValue } from "@/lib/studio-features/store"
 import { formatCurrency } from "@/lib/utils"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { processWaitlistQueue } from "@/lib/waitlist"
@@ -181,9 +183,14 @@ export async function DELETE(
     // Calculate hours until class
     const hoursUntilClass = (classStartTime.getTime() - now.getTime()) / (1000 * 60 * 60)
     
-    const nonRefundableCancellationHours = getNonRefundableCancellationHours(
-      studio.nonRefundableCancellationHours
-    )
+    const isEvent = classEventSettingsFromConfig(booking.classSession.classType.bookingFlowConfig).isEvent
+    const nonRefundableCancellationHours = getClassCancellationHours({
+      nonRefundableCancellationHours: studio.nonRefundableCancellationHours,
+      eventCancellationHours: isEvent
+        ? await getStudioFeatureValue(studio.id, "booking.eventCancellationHours")
+        : null,
+      isEvent,
+    })
 
     let refundReference: string | null = null
     const funding = classifyBookingFunding({
@@ -230,6 +237,7 @@ export async function DELETE(
     const outcome = resolveBookingCancellationOutcome({
       hoursUntilClass,
       nonRefundableCancellationHours,
+      isEvent,
       paidAmount: policyPaidAmount,
       isCreditBooking,
       hasDirectPayment: funding.kind === "DIRECT_PAYMENT",
@@ -258,6 +266,7 @@ export async function DELETE(
       const previewOutcome = resolveBookingCancellationOutcome({
         hoursUntilClass,
         nonRefundableCancellationHours,
+        isEvent,
         paidAmount: policyPaidAmount,
         isCreditBooking,
         hasDirectPayment: funding.kind === "DIRECT_PAYMENT",
@@ -766,6 +775,7 @@ export async function DELETE(
       const currentOutcome = resolveBookingCancellationOutcome({
         hoursUntilClass,
         nonRefundableCancellationHours,
+        isEvent,
         paidAmount: currentBooking.paidAmount,
         isCreditBooking: currentIsCreditBooking,
         hasDirectPayment: currentFunding.kind === "DIRECT_PAYMENT",

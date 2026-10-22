@@ -81,6 +81,27 @@ export function getNonRefundableCancellationHours(
   return Math.min(72, Math.max(1, Math.round(value)))
 }
 
+export const MAX_EVENT_CANCELLATION_HOURS = 720
+
+/**
+ * The cut-off for one class. Events (retreats, workshops) can have their own, usually longer,
+ * window set per studio; 0 or unset means events use the studio's normal window.
+ */
+export function getClassCancellationHours(input: {
+  nonRefundableCancellationHours: number | null | undefined
+  eventCancellationHours: number | null | undefined
+  isEvent: boolean
+}) {
+  const eventHours = Math.round(Number(input.eventCancellationHours) || 0)
+  if (input.isEvent && eventHours >= 1) return Math.min(MAX_EVENT_CANCELLATION_HOURS, eventHours)
+  return getNonRefundableCancellationHours(input.nonRefundableCancellationHours)
+}
+
+/** "12 hours", or "7 days" for the longer whole-day windows only events can have. */
+export function describeCancellationWindow(hours: number) {
+  return hours > 72 && hours % 24 === 0 ? `${hours / 24} days` : `${hours} hours`
+}
+
 export function resolveCancellationPolicy(hoursUntilClass: number, nonRefundableCancellationHours: number) {
   if (hoursUntilClass >= nonRefundableCancellationHours) {
     return {
@@ -104,6 +125,7 @@ export function resolveBookingCancellationOutcome(params: {
   isCreditBooking: boolean
   hasDirectPayment?: boolean
   preview?: boolean
+  isEvent?: boolean
 }) {
   const policy = resolveCancellationPolicy(params.hoursUntilClass, params.nonRefundableCancellationHours)
   const paidAmount = params.paidAmount || 0
@@ -112,17 +134,18 @@ export function resolveBookingCancellationOutcome(params: {
   let refundStatus: CancellationRefundStatus = "NONE"
   let shouldRestoreCredit = false
   let message = ""
+  const cutOff = `${describeCancellationWindow(params.nonRefundableCancellationHours)} of ${params.isEvent ? "the event" : "class"}`
 
   // Returning account credit instead of cash does not bypass the studio's cutoff.
   if ((params.isCreditBooking || hasCollectedPayment) && policy.type !== "FREE") {
     refundStatus = params.isCreditBooking ? "CREDIT_FORFEITED" : "NONE"
     message = params.preview
       ? params.isCreditBooking
-        ? `If you cancel within ${params.nonRefundableCancellationHours} hours of class, the class credit used for this booking will not be returned.`
-        : `If you cancel within ${params.nonRefundableCancellationHours} hours of class, no class credit or cash refund will be issued.`
+        ? `If you cancel within ${cutOff}, the class credit used for this booking will not be returned.`
+        : `If you cancel within ${cutOff}, no class credit or cash refund will be issued.`
       : params.isCreditBooking
-        ? `Booking cancelled within ${params.nonRefundableCancellationHours} hours of class. The class credit used for this booking will not be returned.`
-        : `Booking cancelled within ${params.nonRefundableCancellationHours} hours of class. No class credit or cash refund will be issued.`
+        ? `Booking cancelled within ${cutOff}. The class credit used for this booking will not be returned.`
+        : `Booking cancelled within ${cutOff}. No class credit or cash refund will be issued.`
   } else if (params.isCreditBooking || hasCollectedPayment) {
     shouldRestoreCredit = true
     refundStatus = "CREDIT_RESTORED"

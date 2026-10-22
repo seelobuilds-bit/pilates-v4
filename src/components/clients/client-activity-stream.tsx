@@ -21,6 +21,7 @@ import type { ClientActivityCategory, ClientActivityEvent, ClientActivityTone } 
 interface ActivityResponse {
   timeZone: string
   cancellationWindowHours: number
+  eventCancellationWindowHours?: number
   total: number
   counts: Record<ClientActivityCategory, number>
   hasMore: boolean
@@ -165,6 +166,9 @@ export function ClientActivityStream({
           <p className="mt-3 text-xs text-gray-500">
             Cancellation rule: a customer who cancels {data.cancellationWindowHours} hours or more before class gets their credit back.
             Later than that, the credit is not returned.
+            {data.eventCancellationWindowHours && data.eventCancellationWindowHours !== data.cancellationWindowHours
+              ? ` For events the window is ${data.eventCancellationWindowHours} hours.`
+              : null}
           </p>
         ) : null}
 

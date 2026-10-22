@@ -2,6 +2,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  MAX_EVENT_CANCELLATION_HOURS,
+  describeCancellationWindow,
+  getClassCancellationHours,
   getNonRefundableCancellationHours,
   resolveBookingCancellationOutcome,
   resolveCancellationPolicy,
@@ -14,6 +17,49 @@ function run() {
   assert.equal(getNonRefundableCancellationHours(0), 12)
   assert.equal(getNonRefundableCancellationHours(100), 72)
   assert.equal(getNonRefundableCancellationHours(0.4), 1)
+
+  // Events can have their own, longer window; 0 or unset keeps the normal one.
+  assert.equal(getClassCancellationHours({ nonRefundableCancellationHours: 12, eventCancellationHours: 48, isEvent: true }), 48)
+  assert.equal(getClassCancellationHours({ nonRefundableCancellationHours: 12, eventCancellationHours: 48, isEvent: false }), 12)
+  assert.equal(getClassCancellationHours({ nonRefundableCancellationHours: 12, eventCancellationHours: 0, isEvent: true }), 12)
+  assert.equal(getClassCancellationHours({ nonRefundableCancellationHours: 12, eventCancellationHours: null, isEvent: true }), 12)
+  assert.equal(getClassCancellationHours({ nonRefundableCancellationHours: null, eventCancellationHours: undefined, isEvent: true }), 12)
+  assert.equal(getClassCancellationHours({ nonRefundableCancellationHours: 12, eventCancellationHours: 5000, isEvent: true }), MAX_EVENT_CANCELLATION_HOURS)
+  assert.equal(describeCancellationWindow(12), "12 hours")
+  assert.equal(describeCancellationWindow(48), "48 hours")
+  assert.equal(describeCancellationWindow(168), "7 days")
+  assert.equal(describeCancellationWindow(100), "100 hours")
+
+  // 30 hours before an event with a 48-hour window is late; the same 30 hours before a class is in time.
+  const eventHours = getClassCancellationHours({ nonRefundableCancellationHours: 12, eventCancellationHours: 48, isEvent: true })
+  const lateForEvent = resolveBookingCancellationOutcome({
+    hoursUntilClass: 30,
+    nonRefundableCancellationHours: eventHours,
+    paidAmount: 70,
+    isCreditBooking: false,
+    hasDirectPayment: true,
+    isEvent: true,
+  })
+  assert.equal(lateForEvent.cancellationType, "NO_REFUND")
+  assert.equal(lateForEvent.shouldRestoreCredit, false)
+  assert.equal(lateForEvent.message, "Booking cancelled within 48 hours of the event. No class credit or cash refund will be issued.")
+  const weekBeforeEvent = resolveBookingCancellationOutcome({
+    hoursUntilClass: 100,
+    nonRefundableCancellationHours: 168,
+    paidAmount: 70,
+    isCreditBooking: true,
+    preview: true,
+    isEvent: true,
+  })
+  assert.equal(weekBeforeEvent.message, "If you cancel within 7 days of the event, the class credit used for this booking will not be returned.")
+  const inTimeForClass = resolveBookingCancellationOutcome({
+    hoursUntilClass: 30,
+    nonRefundableCancellationHours: getClassCancellationHours({ nonRefundableCancellationHours: 12, eventCancellationHours: 48, isEvent: false }),
+    paidAmount: 17,
+    isCreditBooking: true,
+  })
+  assert.equal(inTimeForClass.cancellationType, "FREE")
+  assert.equal(inTimeForClass.shouldRestoreCredit, true)
 
   assert.deepEqual(resolveCancellationPolicy(30, 12), {
     type: "FREE",

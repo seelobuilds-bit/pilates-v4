@@ -4,9 +4,11 @@ import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import {
   classifyBookingFunding,
-  getNonRefundableCancellationHours,
+  getClassCancellationHours,
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
+import { getStudioFeatureValue } from "@/lib/studio-features/store"
 import {
   getCreditGrantEligibilitySnapshotMap,
   getCreditNotRestoredReason,
@@ -149,6 +151,7 @@ export async function GET(
 
     // Sprint switches: which balance paid ("choose credits") and "Add a person" on upcoming places.
     const bookingFeatures = await loadBookingPageFeatures(studio.id)
+    const eventCancellationHours = await getStudioFeatureValue(studio.id, "booking.eventCancellationHours")
     const paidWithByBooking = bookingFeatures.chooseCredits
       ? await loadPaidWithByBooking(bookings.map((booking) => booking.id))
       : null
@@ -206,7 +209,12 @@ export async function GET(
       } else if (classStartTime < now && !existingCancellationRefund) {
         cancellationInfo = "Class has passed"
       } else {
-        const nonRefundableCancellationHours = getNonRefundableCancellationHours(studio.nonRefundableCancellationHours)
+        const isEvent = classEventSettingsFromConfig(booking.classSession.classType.bookingFlowConfig).isEvent
+        const nonRefundableCancellationHours = getClassCancellationHours({
+          nonRefundableCancellationHours: studio.nonRefundableCancellationHours,
+          eventCancellationHours,
+          isEvent,
+        })
         if (
           hasAmbiguousLegacyBenefitPayment &&
           existingCancellationRefund?.status !== "SUCCEEDED"
@@ -361,6 +369,7 @@ export async function GET(
         const outcome = resolveBookingCancellationOutcome({
           hoursUntilClass,
           nonRefundableCancellationHours,
+          isEvent,
           paidAmount: policyPaidAmount,
           isCreditBooking,
           hasDirectPayment: funding.kind === "DIRECT_PAYMENT",
