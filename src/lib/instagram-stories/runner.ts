@@ -632,6 +632,12 @@ export async function postOwnerStory(params: {
     rows.push(row)
   }
   rows.sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
+  // "Reply to book" needs Instagram to pass replies on; set that up first, and never let it stop the post.
+  if (mode === "live" && account && setup.settings.callToAction === "REPLY") {
+    await ensureRepliesReady(params.studioId, account, setup.repliesReadyAt, now).catch((error) =>
+      console.warn("[instagram-stories] Could not turn on story replies", { studioId: params.studioId, error: error instanceof Error ? error.message : error })
+    )
+  }
 
   const claim = await claimStoryPost({
     studio,
@@ -649,7 +655,6 @@ export async function postOwnerStory(params: {
       409
     )
   }
-  if (mode === "live" && account && setup.settings.callToAction === "REPLY") await ensureRepliesReady(params.studioId, account, setup.repliesReadyAt, now)
   const finished =
     mode === "log-only"
       ? await updatePost(claim.post.id, { status: "SIMULATED", postedAt: now, nextAttemptAt: null })

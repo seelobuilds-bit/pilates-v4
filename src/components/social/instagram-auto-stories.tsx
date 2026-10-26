@@ -537,6 +537,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                                 checked={checked}
                                 disabled={disabled || posting}
                                 onChange={() => togglePicked(item.classSessionId)}
+                                aria-label={`${group.day}, ${classTime(item.startTime, item.timeZone)} ${item.name}`}
                               />
                               <span className="min-w-0 flex-1">
                                 <span className="block font-medium text-gray-900">

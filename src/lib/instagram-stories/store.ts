@@ -112,7 +112,8 @@ export async function saveStorySetup(params: { studioId: string; userId: string;
 }
 
 export async function markStoryRepliesReady(studioId: string, at: Date | null) {
-  await db.instagramStorySettings.update({ where: { studioId }, data: { repliesReadyAt: at } })
+  // An owner can post a story from the tab before ever saving the settings, so the row may not exist yet.
+  await db.instagramStorySettings.upsert({ where: { studioId }, create: { studioId, repliesReadyAt: at }, update: { repliesReadyAt: at } })
 }
 
 export type StoryInstagramAccount = {
