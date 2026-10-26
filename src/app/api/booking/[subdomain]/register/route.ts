@@ -21,6 +21,8 @@ import {
   waiverSignatureFromAccount,
 } from "@/lib/studio-waiver"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { referralCookieName } from "@/lib/referral-logic"
+import { recordReferralSignup } from "@/lib/referrals"
 
 export async function POST(
   request: NextRequest,
@@ -173,6 +175,18 @@ export async function POST(
       console.error("Failed to send welcome email:", err)
       // Don't fail registration if email fails
     })
+
+    // Counted for the member whose invite link they opened in the last 30 days, if any. It never
+    // fails the sign-up.
+    const referralCookie = cookieStore.get(referralCookieName(studio.id))?.value
+    if (referralCookie) {
+      await recordReferralSignup({
+        studio: { id: studio.id, name: studio.name, subdomain: studio.subdomain },
+        client: { id: client.id, email: client.email, firstName: client.firstName },
+        cookieValue: referralCookie,
+      })
+      cookieStore.delete(referralCookieName(studio.id))
+    }
 
     void scheduleAutomationJobsForClientSignup(client.id).catch((automationError) => {
       console.error("Failed to schedule signup automations:", automationError)

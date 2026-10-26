@@ -16,4 +16,13 @@ export const offersFeatures = [
     description: "Staff create an offer with its own link. Customers who open it see only that offer and pick a location, then either book their first class and pay, or just pay (each offer chooses). Each offer chooses whether only the people it was sent to can use it, or anyone with the link.",
     refs: ["TASK-879CBD2B"],
   },
+  {
+    key: "offers.referFriend",
+    area: "offers",
+    type: "boolean",
+    default: false,
+    label: "Refer a friend",
+    description: "The studio runs its own refer-a-friend programme in Marketing › Offers › Refer a friend: each member gets a share link, and when a friend joins and books the member gets the studio's chosen reward (a free class or a % off code) by email. The studio also turns its programme on there.",
+    refs: ["Tommy call 15 Oct 2026"],
+  },
 ] as const satisfies readonly StudioFeatureDefinition[]

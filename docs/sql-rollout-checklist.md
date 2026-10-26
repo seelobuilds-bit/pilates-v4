@@ -2,6 +2,10 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
+## Pending: Refer a friend (26 October 2026)
+Apply to staging, then production, BEFORE merging the Refer a friend release. Additive and safe to run twice.
+- `prisma/sql/add_refer_a_friend.sql` - new `StudioReferralProgram`, `ClientReferralLink`, `ClientReferral` and `ClientReferralReward` tables and three enums (RLS on, anon/authenticated revoked). Marketing > Offers > Refer a friend, the member's account box, the `/r/{code}` invite link, sign-up counting and `/api/cron/referrals` read them, and Marketing > Offers > Discount codes leaves reward codes out of its list (it lists every code as before while the table is missing). Nothing shows until CURRENT turns on `offers.referFriend` for a studio and the studio turns its programme on.
+
 ## Pending: 19 October 2026 security fixes
 Apply to staging, then production. Additive and safe to run twice; can go before or after the release.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_login_attempt_limits.sql` - new `LoginAttemptBucket` table for the shared password-guessing limit on staff, member and app logins (RLS on, anon/authenticated revoked). The code tolerates the table being absent: until it exists logins are simply not limited (one `[login-limit]` warning per server).

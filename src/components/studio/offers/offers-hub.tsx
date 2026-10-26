@@ -1,11 +1,12 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
-import { ArrowRight, Gift, Link2, Sparkles, Tag } from "lucide-react"
+import { ArrowRight, Gift, HeartHandshake, Link2, Sparkles, Tag } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { DiscountCodesSection } from "./discount-codes-section"
+import { ReferFriendSection } from "./refer-friend-section"
 import { SpecialOfferLinksSection } from "./special-offer-links-section"
 import { WelcomeOfferSection } from "./welcome-offer-section"
 
@@ -17,6 +18,8 @@ export const OFFER_SECTIONS = [
   { key: "links", label: "Special offer links", icon: Link2 },
   { key: "codes", label: "Discount codes", icon: Tag },
   { key: "gifts", label: "Gift vouchers", icon: Gift },
+  // Shown only to studios that have the matching Features & rules switch on (asked from probe).
+  { key: "referrals", label: "Refer a friend", icon: HeartHandshake, probe: "/api/studio/referrals?probe=1" },
 ] as const
 
 export type OfferSectionKey = (typeof OFFER_SECTIONS)[number]["key"]
@@ -25,9 +28,37 @@ export function resolveOfferSection(value: string | null | undefined): OfferSect
   return OFFER_SECTIONS.find((section) => section.key === value)?.key ?? "welcome"
 }
 
+function sectionProbe(section: (typeof OFFER_SECTIONS)[number]) {
+  return "probe" in section ? section.probe : null
+}
+
 // Give it a key that changes with initialSection to reopen on a different section.
 export function OffersHub({ initialSection }: { initialSection?: string | null }) {
   const [section, setSection] = useState<OfferSectionKey>(() => resolveOfferSection(initialSection))
+  const [switchedOn, setSwitchedOn] = useState<Partial<Record<OfferSectionKey, boolean>>>({})
+
+  useEffect(() => {
+    let cancelled = false
+    for (const item of OFFER_SECTIONS) {
+      const probe = sectionProbe(item)
+      if (!probe) continue
+      void fetch(probe, { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : { enabled: false }))
+        .then((data) => {
+          if (cancelled) return
+          const enabled = data?.enabled === true
+          setSwitchedOn((current) => ({ ...current, [item.key]: enabled }))
+          // An old link to a section this studio doesn't have opens the first section instead.
+          if (!enabled) setSection((current) => (current === item.key ? "welcome" : current))
+        })
+        .catch(() => undefined)
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const visibleSections = OFFER_SECTIONS.filter((item) => !sectionProbe(item) || switchedOn[item.key] === true)
 
   function choose(next: OfferSectionKey) {
     setSection(next)
@@ -41,7 +72,7 @@ export function OffersHub({ initialSection }: { initialSection?: string | null }
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Offers">
-        {OFFER_SECTIONS.map(({ key, label, icon: Icon }) => (
+        {visibleSections.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
             type="button"
@@ -63,6 +94,7 @@ export function OffersHub({ initialSection }: { initialSection?: string | null }
       {section === "welcome" ? <WelcomeOfferSection /> : null}
       {section === "links" ? <SpecialOfferLinksSection /> : null}
       {section === "codes" ? <DiscountCodesSection /> : null}
+      {section === "referrals" && switchedOn.referrals ? <ReferFriendSection /> : null}
       {section === "gifts" ? (
         <div className="space-y-6">
           <div>

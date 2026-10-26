@@ -383,6 +383,7 @@
     "test:app-store-readiness": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/app-store-readiness-artifacts-logic.ts",
     "test:studio-features": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-features-logic.ts",
     "test:studio-texts": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-texts-logic.ts",
+    "test:refer-a-friend": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/refer-a-friend-logic.ts",
     "test:instagram-auto-stories": "npx ts-node --compiler-options '{\"module\":\"CommonJS\",\"jsx\":\"react-jsx\"}' scripts/tests/instagram-auto-stories-logic.ts",
     "test:booking-sprint": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-sprint-2026-09-25-logic.ts",
     "test:booking-events": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-events-waiver-2026-09-26.ts",
