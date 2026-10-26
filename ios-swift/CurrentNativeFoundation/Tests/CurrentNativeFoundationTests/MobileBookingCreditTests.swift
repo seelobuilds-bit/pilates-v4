@@ -237,6 +237,22 @@ final class MobileBookingCreditTests: XCTestCase {
         XCTAssertFalse(singleSnapshot.upcoming[0].scheduleLabel.contains("Space"))
     }
 
+    func testBookingDayLabelShowsTheDateSoRepeatWeeklyClassesDiffer() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Dublin"))
+        let locale = Locale(identifier: "en_GB")
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-27T08:00:00Z"))
+
+        func label(_ iso: String) -> String {
+            NativeLiveMapper.bookingDayLabel(iso, now: now, calendar: calendar, locale: locale)
+        }
+
+        XCTAssertEqual(label("2026-10-27T17:30:00Z"), "Today")
+        XCTAssertEqual(label("2026-10-28T17:30:00Z"), "Tomorrow")
+        XCTAssertEqual(label("2026-11-03T17:30:00.000Z"), "Tue 3 Nov")
+        XCTAssertEqual(label("2026-11-10T17:30:00.000Z"), "Tue 10 Nov")
+    }
+
     func testExplicitlyIneligibleClassDoesNotRenderAsABookAction() throws {
         let response = try decodeSchedule(
             itemsJSON: """
