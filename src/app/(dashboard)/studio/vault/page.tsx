@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Switch } from "@/components/ui/switch"
 import { SubscriptionChat } from "@/components/vault/subscription-chat"
+import { uploadFileDirect } from "@/lib/direct-upload"
 import {
   BookOpen,
   Plus,
@@ -198,22 +199,10 @@ export default function StudioVaultPage() {
   async function uploadCourseThumbnail(file: File) {
     setUploadingThumbnail(true)
     try {
-      const formData = new FormData()
-      formData.append("file", file)
-      formData.append("type", "thumbnail")
-      formData.append("folder", "vault/course-thumbnails")
-
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
+      const data = await uploadFileDirect(file, {
+        type: "thumbnail",
+        folder: "vault/course-thumbnails",
       })
-
-      if (!res.ok) {
-        const error = await res.json().catch(() => null)
-        throw new Error(error?.error || "Failed to upload thumbnail")
-      }
-
-      const data = await res.json()
       setNewCourse((prev) => ({ ...prev, thumbnailUrl: data.url }))
     } catch (error) {
       console.error("Thumbnail upload failed:", error)
