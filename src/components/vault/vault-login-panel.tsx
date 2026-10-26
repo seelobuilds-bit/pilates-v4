@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -23,6 +24,7 @@ export function VaultLoginPanel({
   primaryColor: string
   onLoggedIn: () => void
 }) {
+  const router = useRouter()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [loading, setLoading] = useState(false)
@@ -41,7 +43,7 @@ export function VaultLoginPanel({
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.error || "That email and password didn't match.")
       if (data?.requiresPasswordReset && typeof data.redirectTo === "string") {
-        window.location.assign(`${data.redirectTo}&returnTo=${encodeURIComponent(returnTo)}`)
+        router.push(`${data.redirectTo}&returnTo=${encodeURIComponent(returnTo)}`)
         return
       }
       if (typeof data?.token !== "string") throw new Error("Logging in didn't work. Please try again.")
