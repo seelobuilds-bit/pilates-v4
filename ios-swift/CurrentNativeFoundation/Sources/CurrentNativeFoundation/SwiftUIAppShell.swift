@@ -12,7 +12,7 @@ import Combine
 final class ClientTabStoreRegistry: ObservableObject {
     let bookings: ClientBookingsStore?
     let plans: ClientPlansStore?
-    let vault: ClientVaultStore?
+    let vault: ClientVaultFoldersStore?
     let inbox: InboxStore?
 
     private var didStartPrefetch = false
@@ -28,7 +28,7 @@ final class ClientTabStoreRegistry: ObservableObject {
 
         bookings = ClientBookingsStore(baseURL: context.baseURL, token: context.token)
         plans = ClientPlansStore(baseURL: context.baseURL, token: context.token)
-        vault = ClientVaultStore(baseURL: context.baseURL, token: context.token)
+        vault = ClientVaultFoldersStore(client: VaultFolderClient(baseURL: context.baseURL, token: context.token))
         inbox = InboxStore(baseURL: context.baseURL, token: context.token)
     }
 
@@ -52,7 +52,7 @@ final class ClientTabStoreRegistry: ObservableObject {
         }
         if let vault {
             Task {
-                if vault.snapshot == nil, !vault.isLoading {
+                if vault.folders == nil, !vault.isLoading {
                     await vault.load()
                 }
             }
@@ -286,7 +286,8 @@ public struct CurrentRootScreen: View {
             }
         case (.client, .vault):
             if let context {
-                ClientVaultLiveScreen(
+                // Video folders with ticks and a player (26 Oct 2026).
+                ClientVaultFoldersLiveScreen(
                     context: context,
                     theme: theme,
                     typography: typography,

@@ -2076,3 +2076,61 @@ export interface MobilePushStatus {
   latestSeenAt: string | null
   notificationCategories: MobilePushCategory[]
 }
+
+// Vault video folders (26 Oct 2026): /api/mobile/client-vault/folders and /videos.
+export interface MobileVaultFolderSummary {
+  id: string
+  slug: string
+  title: string
+  description: string | null
+  thumbnailUrl: string | null
+  videoCount: number
+  doneCount: number
+  lockedCount: number
+  freeCount: number
+  isLegacyPaidCourse: boolean
+}
+
+export interface MobileVaultFoldersResponse {
+  signedIn: boolean
+  /** Always null in the apps: the app stores don't allow sending people elsewhere to subscribe. */
+  joinUrl: string | null
+  folders: MobileVaultFolderSummary[]
+}
+
+export interface MobileVaultFolderVideo {
+  id: string
+  title: string
+  description: string | null
+  durationSeconds: number | null
+  isFree: boolean
+  access: "watch" | "login" | "locked"
+  isDone: boolean
+  watchedPercent: number
+  resumeSeconds: number
+}
+
+export interface MobileVaultFolderResponse {
+  signedIn: boolean
+  joinUrl: string | null
+  player: { reportEverySeconds: number; watchedToEndPercent: number }
+  folder: MobileVaultFolderSummary
+  videos: MobileVaultFolderVideo[]
+}
+
+export type MobileVaultPlayback =
+  | { kind: "file"; url: string; trackable: true }
+  | { kind: "embed"; url: string; trackable: false }
+
+export interface MobileVaultPlaybackResponse {
+  playback: MobileVaultPlayback
+}
+
+export type MobileVaultProgressBody = { position: number; furthest: number; duration: number | null } | { done: boolean }
+
+export interface MobileVaultProgressResponse {
+  saved: boolean
+  isDone?: boolean
+  watchedPercent?: number
+  resumeSeconds?: number
+}
