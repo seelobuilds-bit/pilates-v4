@@ -760,10 +760,20 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "table", table: "InstagramStoryPost" },
       { kind: "table", table: "InstagramStoryReply" },
       { kind: "index", name: "InstagramStorySettings_studioId_key" },
-      { kind: "index", name: "InstagramStoryPost_classSessionId_key" },
       { kind: "index", name: "InstagramStoryPost_shortCode_key" },
       { kind: "index", name: "InstagramStoryReply_postId_platformUserId_key" },
       { kind: "constraint", name: "InstagramStoryReply_postId_fkey" },
+    ],
+  },
+  {
+    // Replaces the first file's unique InstagramStoryPost_classSessionId_key with a plain index.
+    sqlFile: "prisma/sql/add_instagram_multi_class_stories.sql",
+    probes: [
+      { kind: "column", table: "InstagramStorySettings", column: "classesPerStory" },
+      { kind: "column", table: "InstagramStoryPost", column: "classSessionIds" },
+      { kind: "column", table: "InstagramStoryPost", column: "source" },
+      { kind: "column", table: "InstagramStoryPost", column: "createdById" },
+      { kind: "index", name: "InstagramStoryPost_classSessionId_idx" },
     ],
   },
   {

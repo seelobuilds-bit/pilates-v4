@@ -20,22 +20,38 @@ import {
   MIN_MINUTES_BEFORE_START,
   STORY_LIMITS,
   STORY_POST_COUNTED_STATUSES,
+  StoryInputError,
+  describeGroupStoryReason,
+  describeOwnerStoryReason,
   describeStoryReason,
   generateStoryShortCode,
   isInQuietHours,
   planStoryRun,
+  storyDateLabel,
+  storyPostClassIds,
+  storyTimeLabel,
   studioDayStartUtc,
+  usesUsDateStyle,
   type StoryClassCandidate,
   type StoryPlanItem,
   type StorySettings,
 } from "./logic"
-import { isMissingStorySchema, loadStorySetup, loadStudioInstagramAccount, markStoryRepliesReady, type StoredStoryRule, type StoryInstagramAccount } from "./store"
+import {
+  isMissingStorySchema,
+  loadStorySetup,
+  loadStudioInstagramAccount,
+  markStoryRepliesReady,
+  type StoredStoryRule,
+  type StoryAccountState,
+  type StoryInstagramAccount,
+} from "./store"
 
 // The every-ten-minutes sweep behind auto stories (/api/cron/instagram-stories). For each studio
-// with CURRENT's "Auto stories" switch on and the owner's own switch on, it finishes any story
-// already under way, then posts at most one new story. A class is only ever posted once (the log
-// has one row per class), never when it is cancelled, full or less than an hour away, never in
-// quiet hours and never past the studio's stories-a-day limit. Times are the studio's own.
+// with CURRENT's "Auto stories" switch on, it finishes any story already under way (including one
+// the owner posted from the tab), then, if the owner's own switch is on, posts at most one new
+// story. The rules post a class once at most (one story can hold several classes when the owner
+// groups them), never when it is cancelled, full or less than an hour away, never in quiet hours
+// and never past the studio's stories-a-day limit. Times are the studio's own.
 
 export const AUTO_STORIES_SWITCH = "instagram.autoStories"
 const MAX_ATTEMPTS = 3
@@ -185,6 +201,25 @@ export async function countStoriesToday(studio: StoryStudioInfo, now: Date) {
   })
 }
 
+/** Classes that have already been on any story, with when the latest one was made. */
+export async function loadClassesAlreadyInStories(studioId: string, classIds: string[]) {
+  if (classIds.length === 0) return new Map<string, Date>()
+  const rows = await db.instagramStoryPost.findMany({
+    where: { studioId, OR: [{ classSessionId: { in: classIds } }, { classSessionIds: { hasSome: classIds } }] },
+    select: { classSessionId: true, classSessionIds: true, createdAt: true },
+  })
+  const wanted = new Set(classIds)
+  const latest = new Map<string, Date>()
+  for (const row of rows) {
+    for (const id of storyPostClassIds(row)) {
+      if (!wanted.has(id)) continue
+      const seen = latest.get(id)
+      if (!seen || seen.getTime() < row.createdAt.getTime()) latest.set(id, row.createdAt)
+    }
+  }
+  return latest
+}
+
 /** What the sweep would do for this studio right now (also shown to the owner as "Coming up"). */
 export async function planStudioStories(params: {
   studio: StoryStudioInfo
@@ -194,9 +229,8 @@ export async function planStudioStories(params: {
   horizonHours: number
 }) {
   const classes = await loadStoryClasses(params.studio, params.now, params.horizonHours)
-  const posted = classes.length
-    ? await db.instagramStoryPost.findMany({ where: { classSessionId: { in: classes.map((row) => row.id) } }, select: { classSessionId: true } })
-    : []
+  // The rules never post a class that has already been on a story, theirs or the owner's.
+  const posted = await loadClassesAlreadyInStories(params.studio.id, classes.map((row) => row.id))
   const postsToday = await countStoriesToday(params.studio, params.now)
   const plan = planStoryRun({
     now: params.now,
@@ -204,16 +238,16 @@ export async function planStudioStories(params: {
     settings: params.settings,
     rules: params.rules,
     candidates: classes,
-    postedClassIds: new Set(posted.map((row) => row.classSessionId)),
+    postedClassIds: new Set(posted.keys()),
     postsToday,
   })
   return { plan, classes: new Map(classes.map((row) => [row.id, row])), postsToday }
 }
 
-export function buildStoryDesignForClass(params: {
+export function buildStoryDesignForClasses(params: {
   studio: StoryStudioInfo
   settings: Pick<StorySettings, "design" | "callToAction" | "headline">
-  classRow: StoryClassRow
+  classRows: StoryClassRow[]
   shortCode: string
 }) {
   return buildStoryDesign({
@@ -221,75 +255,104 @@ export function buildStoryDesignForClass(params: {
     callToAction: params.settings.callToAction,
     headline: params.settings.headline,
     brand: params.studio,
-    timeZone: params.classRow.timeZone,
+    timeZone: params.classRows[0]?.timeZone ?? params.studio.timeZone,
     appBaseUrl: getAppBaseUrl(),
     shortCode: params.shortCode,
-    classInfo: {
-      name: params.classRow.name,
-      startTime: params.classRow.startTime,
-      capacity: params.classRow.capacity,
-      booked: params.classRow.booked,
-      teacherFirstName: params.classRow.teacherFirstName,
-      locationName: params.classRow.locationName,
+    classes: params.classRows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      startTime: row.startTime,
+      timeZone: row.timeZone,
+      capacity: row.capacity,
+      booked: row.booked,
+      teacherFirstName: row.teacherFirstName,
+      locationName: row.locationName,
       showLocation: params.studio.activeLocationCount > 1,
-    },
+    })),
   })
+}
+
+function reasonClasses(studio: StoryStudioInfo, rows: StoryClassRow[], rules?: Map<string, StoredStoryRule>) {
+  const usStyle = usesUsDateStyle(studio.country)
+  return rows.map((row) => ({
+    className: row.name,
+    booked: row.booked,
+    capacity: row.capacity,
+    startTime: row.startTime,
+    dateLabel: storyDateLabel(row.startTime, row.timeZone, usStyle),
+    timeLabel: storyTimeLabel(row.startTime, row.timeZone),
+    rule: rules?.get(row.id),
+  }))
 }
 
 function isUniqueViolation(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
 }
 
-/** Takes the class for a story. The one-row-per-class rule means a second run can never post it again. */
+export type StorySource = "RULE" | "OWNER"
+
+type ClaimResult = { post: PostRow; refusal?: undefined } | { post: null; refusal: "story_in_progress" | "already_on_a_story" | "no_short_code" }
+
+/**
+ * Takes the classes for a story. Under a per-studio lock: only one story is ever on its way at a
+ * time, and the rules never take a class that has been on any story before (the owner may).
+ */
 async function claimStoryPost(params: {
   studio: StoryStudioInfo
   settings: StorySettings
-  classRow: StoryClassRow
-  item: StoryPlanItem<StoredStoryRule>
+  classRows: StoryClassRow[]
+  source: StorySource
+  reason: string
+  rules?: StoredStoryRule[]
+  createdById?: string | null
   accountId: string | null
   now: Date
-}) {
+}): Promise<ClaimResult> {
+  const rows = [...params.classRows].sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
+  const classIds = rows.map((row) => row.id)
+  const ruleNames = [...new Set((params.rules ?? []).map((rule) => rule.name))]
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const shortCode = generateStoryShortCode()
     try {
-      return await db.$transaction(async (tx) => {
+      const created = await db.$transaction(async (tx) => {
         // One story at a time per studio, even if a manual run overlaps the scheduled one.
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`instagram-stories:${params.studio.id}`}))::text`
         const inFlight = await tx.instagramStoryPost.count({ where: { studioId: params.studio.id, status: { in: ["POSTING", "WAITING", "RETRYING"] } } })
-        if (inFlight > 0) return null
+        if (inFlight > 0) return "story_in_progress" as const
+        if (params.source === "RULE") {
+          const already = await tx.instagramStoryPost.count({
+            where: { studioId: params.studio.id, OR: [{ classSessionId: { in: classIds } }, { classSessionIds: { hasSome: classIds } }] },
+          })
+          if (already > 0) return "already_on_a_story" as const
+        }
         return tx.instagramStoryPost.create({
-        data: {
-          studioId: params.studio.id,
-          classSessionId: params.classRow.id,
-          classStartTime: params.classRow.startTime,
-          status: "POSTING",
-          reason: describeStoryReason({
-            className: params.classRow.name,
-            booked: params.classRow.booked,
-            capacity: params.classRow.capacity,
-            startTime: params.classRow.startTime,
-            now: params.now,
-            rule: params.item.rule,
-          }),
-          ruleId: params.item.rule.id,
-          ruleName: params.item.rule.name,
-          bookedAtPost: params.classRow.booked,
-          capacityAtPost: params.classRow.capacity,
-          design: buildStoryDesignForClass({ studio: params.studio, settings: params.settings, classRow: params.classRow, shortCode }) as unknown as Prisma.InputJsonValue,
-          shortCode,
-          accountId: params.accountId,
-          nextAttemptAt: new Date(params.now.getTime() + LEASE_MS),
-        },
+          data: {
+            studioId: params.studio.id,
+            classSessionId: rows[0].id,
+            classSessionIds: classIds,
+            source: params.source,
+            createdById: params.createdById ?? null,
+            classStartTime: rows[0].startTime,
+            status: "POSTING",
+            reason: params.reason,
+            ruleId: params.rules?.[0]?.id ?? null,
+            ruleName: ruleNames.length ? ruleNames.join(", ").slice(0, 200) : null,
+            bookedAtPost: rows.reduce((sum, row) => sum + row.booked, 0),
+            capacityAtPost: rows.reduce((sum, row) => sum + row.capacity, 0),
+            design: buildStoryDesignForClasses({ studio: params.studio, settings: params.settings, classRows: rows, shortCode }) as unknown as Prisma.InputJsonValue,
+            shortCode,
+            accountId: params.accountId,
+            nextAttemptAt: new Date(params.now.getTime() + LEASE_MS),
+          },
         })
       })
+      return typeof created === "string" ? { post: null, refusal: created } : { post: created }
     } catch (error) {
+      // Only the short code is unique now: it clashed with another story's, so pick a new one.
       if (!isUniqueViolation(error)) throw error
-      const taken = await db.instagramStoryPost.findUnique({ where: { classSessionId: params.classRow.id }, select: { id: true } })
-      if (taken) return null
-      // Otherwise the short code clashed with another story's; pick a new one.
     }
   }
-  return null
+  return { post: null, refusal: "no_short_code" }
 }
 
 type PostRow = Awaited<ReturnType<typeof db.instagramStoryPost.findFirstOrThrow>>
@@ -298,7 +361,7 @@ async function updatePost(id: string, data: Prisma.InstagramStoryPostUpdateInput
   return db.instagramStoryPost.update({ where: { id }, data })
 }
 
-/** Why a story that is under way must not go up any more, or null when it still should. */
+/** Why a class must not be promoted any more, or null when it still can be. */
 async function classStopReason(classSessionId: string, now: Date) {
   const session = await db.classSession.findUnique({ where: { id: classSessionId }, select: { startTime: true, capacity: true, notes: true } })
   if (!session) return "Not posted: the class was removed from the timetable."
@@ -307,6 +370,14 @@ async function classStopReason(classSessionId: string, now: Date) {
   const taken = await db.booking.count({ where: { classSessionId, status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] } } })
   if (taken >= session.capacity) return "Not posted: the class filled up first."
   return null
+}
+
+/** Why a story that is under way must not go up any more: for several classes, only when none can be booked. */
+async function storyStopReason(post: PostRow, now: Date) {
+  const ids = storyPostClassIds(post)
+  if (ids.length === 1) return classStopReason(ids[0], now)
+  const reasons = await Promise.all(ids.map((id) => classStopReason(id, now)))
+  return reasons.every(Boolean) ? "Not posted: every class in it filled up, was cancelled or was too close to its start." : null
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -333,7 +404,8 @@ async function releaseClaim(postId: string) {
 /**
  * Moves one story on as far as it can go in this run: make the container, wait for Instagram to
  * finish it, publish it. Safe to repeat: a published container is recognised, never published twice.
- * In quiet hours nothing new goes up: an unpublished story is handed back and picked again later.
+ * In quiet hours nothing new goes up from the rules: an unpublished story is handed back and picked
+ * again later. A story the owner posted from the tab is theirs to time, so quiet hours don't apply.
  */
 export async function continueStoryPost(
   post: PostRow,
@@ -349,10 +421,10 @@ export async function continueStoryPost(
       return updatePost(post.id, { status: "POSTED", postedAt: post.postedAt ?? new Date(), nextAttemptAt: null, errorMessage: null })
     }
   }
-  const stop = await classStopReason(post.classSessionId, now)
+  const stop = await storyStopReason(post, now)
   if (stop) return updatePost(post.id, { status: "SKIPPED", errorMessage: stop, nextAttemptAt: null })
   if (!account) return updatePost(post.id, { status: "SKIPPED", errorMessage: "Not posted: Instagram is no longer connected.", nextAttemptAt: null })
-  if (options.quiet) return releaseClaim(post.id)
+  if (options.quiet && post.source !== "OWNER") return releaseClaim(post.id)
   if (now.getTime() - post.createdAt.getTime() > GIVE_UP_AFTER_MS) {
     return updatePost(post.id, { status: "FAILED", errorMessage: post.errorMessage || "Instagram did not finish the story in time.", nextAttemptAt: null })
   }
@@ -425,7 +497,7 @@ async function leasePost(id: string, now: Date) {
   return leased.count === 1
 }
 
-async function ensureRepliesReady(studioId: string, account: StoryInstagramAccount, repliesReadyAt: Date | null, now: Date) {
+export async function ensureRepliesReady(studioId: string, account: StoryInstagramAccount, repliesReadyAt: Date | null, now: Date) {
   // Once a week is plenty: Meta keeps the subscription until the account disconnects the app.
   if (repliesReadyAt && now.getTime() - repliesReadyAt.getTime() < 7 * 24 * 3600000) return
   const result = await subscribeAccountToMessages(account.accessToken)
@@ -443,21 +515,22 @@ export type StudioStoryRunResult = {
 
 export async function runStudioStories(studioId: string, now: Date, deadline: number, mode: StoryTransportMode = resolveStoryTransportMode()): Promise<StudioStoryRunResult> {
   const setup = await loadStorySetup(studioId)
-  if (!setup.settings.isActive) return { studioId, skipped: "owner_switch_off" }
+  // Anything already under way is finished first, even with the owner's automatic switch off:
+  // a story the owner posted from the tab may still be waiting for Instagram.
+  const pending = await db.instagramStoryPost.findMany({
+    where: { studioId, status: { in: ["POSTING", "WAITING", "RETRYING"] }, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+    orderBy: { createdAt: "asc" },
+    take: 5,
+  })
+  if (!setup.settings.isActive && pending.length === 0) return { studioId, skipped: "owner_switch_off" }
   const { account, state } = await loadStudioInstagramAccount(studioId)
-  if (mode === "live" && !account) return { studioId, skipped: `instagram_${state}` }
+  if (mode === "live" && !account && pending.length === 0) return { studioId, skipped: `instagram_${state}` }
   if (mode === "live" && account && setup.settings.callToAction === "REPLY") await ensureRepliesReady(studioId, account, setup.repliesReadyAt, now)
 
   const studio = await loadStoryStudio(studioId)
   if (!studio) return { studioId, skipped: "studio_missing" }
   const quiet = isInQuietHours(now, studio.timeZone, setup.settings.quietStart, setup.settings.quietEnd)
 
-  // Finish anything already under way first.
-  const pending = await db.instagramStoryPost.findMany({
-    where: { studioId, status: { in: ["POSTING", "WAITING", "RETRYING"] }, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
-    orderBy: { createdAt: "asc" },
-    take: 5,
-  })
   let continued = 0
   let wentUpThisRun = false
   for (const post of pending) {
@@ -466,7 +539,7 @@ export async function runStudioStories(studioId: string, now: Date, deadline: nu
     continued += 1
     const result =
       mode === "log-only"
-        ? quiet
+        ? quiet && post.source !== "OWNER"
           ? await releaseClaim(post.id)
           : await updatePost(post.id, { status: "SIMULATED", postedAt: now, nextAttemptAt: null })
         : await continueStoryPost(post, account, now, deadline, { quiet })
@@ -475,6 +548,8 @@ export async function runStudioStories(studioId: string, now: Date, deadline: nu
   // One story at a time: nothing new while another is still on its way or has just gone up.
   const inFlight = await db.instagramStoryPost.count({ where: { studioId, status: { in: ["POSTING", "WAITING", "RETRYING"] } } })
   if (wentUpThisRun || inFlight > 0) return { studioId, continued, posted: null, skipped: inFlight > 0 ? "story_in_progress" : undefined }
+  if (!setup.settings.isActive) return { studioId, continued, posted: null, skipped: "owner_switch_off" }
+  if (mode === "live" && !account) return { studioId, continued, posted: null, skipped: `instagram_${state}` }
 
   const rules = setup.rules.filter((rule) => rule.isActive)
   if (rules.length === 0) return { studioId, skipped: "no_active_rules", continued }
@@ -483,17 +558,103 @@ export async function runStudioStories(studioId: string, now: Date, deadline: nu
   const { plan, classes } = await planStudioStories({ studio, settings: setup.settings, rules, now, horizonHours })
   const waiting: Record<string, number> = {}
   for (const item of plan) if (item.decision !== "post") waiting[item.decision] = (waiting[item.decision] || 0) + 1
-  const next = plan.find((item) => item.decision === "post")
-  const classRow = next ? classes.get(next.classId) : undefined
-  if (!next || !classRow || Date.now() > deadline) return { studioId, continued, posted: null, waiting }
+  // The soonest quiet class, and the next ones due if the owner groups classes into one story.
+  const chosen = plan
+    .filter((item) => item.decision === "post")
+    .map((item) => ({ item, row: classes.get(item.classId) }))
+    .filter((entry): entry is { item: StoryPlanItem<StoredStoryRule>; row: StoryClassRow } => Boolean(entry.row))
+  if (chosen.length === 0 || Date.now() > deadline) return { studioId, continued, posted: null, waiting }
 
-  const post = await claimStoryPost({ studio, settings: setup.settings, classRow, item: next, accountId: account?.id ?? null, now })
+  const rows = chosen.map((entry) => entry.row)
+  const reason =
+    chosen.length === 1
+      ? describeStoryReason({ className: rows[0].name, booked: rows[0].booked, capacity: rows[0].capacity, startTime: rows[0].startTime, now, rule: chosen[0].item.rule })
+      : describeGroupStoryReason(reasonClasses(studio, rows, new Map(chosen.map((entry) => [entry.row.id, entry.item.rule]))))
+  const claim = await claimStoryPost({
+    studio,
+    settings: setup.settings,
+    classRows: rows,
+    source: "RULE",
+    reason,
+    rules: chosen.map((entry) => entry.item.rule),
+    accountId: account?.id ?? null,
+    now,
+  })
+  const post = claim.post
   if (!post) return { studioId, continued, posted: null, waiting }
   const finished =
     mode === "log-only"
       ? await updatePost(post.id, { status: "SIMULATED", postedAt: now, nextAttemptAt: null })
       : await continueStoryPost(post, account, now, deadline)
   return { studioId, continued, posted: { postId: post.id, classSessionId: post.classSessionId, status: finished?.status ?? "RELEASED" }, waiting }
+}
+
+const ACCOUNT_STATE_MESSAGES: Record<Exclude<StoryAccountState, "ready">, string> = {
+  not_connected: "Connect your studio's Instagram account first (Tools & Automation tab).",
+  expired: "Instagram has logged your account out. Reconnect it on the Tools & Automation tab.",
+  test_mode: "Instagram is connected in test mode, so stories can't be posted yet.",
+}
+
+/**
+ * "Post story" on the tab: the classes the owner ticked go into one story now. The owner's
+ * automatic switch, quiet hours and the stories-a-day limit don't apply (it is their own post), but
+ * it does count towards the day's limit for automatic stories. A class can be picked again even if
+ * it was on an earlier story. Only one story is on its way at a time.
+ */
+export async function postOwnerStory(params: {
+  studioId: string
+  userId: string
+  ownerName: string | null
+  classSessionIds: string[]
+  now?: Date
+  deadline: number
+  mode?: StoryTransportMode
+}) {
+  const now = params.now ?? new Date()
+  const mode = params.mode ?? resolveStoryTransportMode()
+  const setup = await loadStorySetup(params.studioId)
+  const { account, state } = await loadStudioInstagramAccount(params.studioId)
+  if (mode === "live" && !account) throw new StoryInputError(ACCOUNT_STATE_MESSAGES[state as Exclude<StoryAccountState, "ready">] ?? "Instagram isn't ready.", 409)
+  const studio = await loadStoryStudio(params.studioId)
+  if (!studio) throw new StoryInputError("Studio not found.", 404)
+
+  // The same list the picker shows: on the booking page, not cancelled, more than an hour away.
+  const open = new Map((await loadStoryClasses(studio, now, STORY_LIMITS.pickHorizonHours)).map((row) => [row.id, row]))
+  const rows: StoryClassRow[] = []
+  for (const id of params.classSessionIds) {
+    const row = open.get(id)
+    if (!row) {
+      throw new StoryInputError(
+        "One of the picked classes can't go on a story any more: it may have been cancelled, be hidden from your booking page, or start within the hour."
+      )
+    }
+    if (row.booked >= row.capacity) throw new StoryInputError(`${row.name} at ${storyTimeLabel(row.startTime, row.timeZone)} is full now. Untick it and try again.`)
+    rows.push(row)
+  }
+  rows.sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
+
+  const claim = await claimStoryPost({
+    studio,
+    settings: setup.settings,
+    classRows: rows,
+    source: "OWNER",
+    reason: describeOwnerStoryReason(reasonClasses(studio, rows), params.ownerName),
+    createdById: params.userId,
+    accountId: account?.id ?? null,
+    now,
+  })
+  if (!claim.post) {
+    throw new StoryInputError(
+      claim.refusal === "story_in_progress" ? "Another story is still on its way to Instagram. Try again in a minute." : "Could not start the story. Try again.",
+      409
+    )
+  }
+  if (mode === "live" && account && setup.settings.callToAction === "REPLY") await ensureRepliesReady(params.studioId, account, setup.repliesReadyAt, now)
+  const finished =
+    mode === "log-only"
+      ? await updatePost(claim.post.id, { status: "SIMULATED", postedAt: now, nextAttemptAt: null })
+      : await continueStoryPost(claim.post, account, now, params.deadline)
+  return { postId: claim.post.id, status: finished?.status ?? "RELEASED" }
 }
 
 /**

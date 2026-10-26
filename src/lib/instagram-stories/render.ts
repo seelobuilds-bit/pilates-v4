@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og"
 import type { ReactElement } from "react"
 import sharp from "sharp"
-import { classNameFontSize, contrastRatio, parseHexColor, type StoryDesign, type StoryFont } from "./design"
+import { classNameFontSize, contrastRatio, mixColors, parseHexColor, type StoryDesign, type StoryDesignClass, type StoryFont } from "./design"
 
 // Draws one story picture: 1080 x 1920 JPEG (Instagram takes JPEG only, 9:16, up to 8 MB).
 // Instagram covers roughly the top 250 and bottom 330 pixels with its own bar and reply box,
@@ -125,62 +125,21 @@ export async function prepareStoryLogo(logoUrl: string | null, background: strin
   }
 }
 
-function fitLogo(logo: PreparedLogo) {
-  const scale = Math.min(460 / logo.width, 190 / logo.height, 1.6)
+function fitLogo(logo: PreparedLogo, maxHeight = 190) {
+  const scale = Math.min(460 / logo.width, maxHeight / logo.height, 1.6)
   return { width: Math.round(logo.width * scale), height: Math.round(logo.height * scale) }
 }
 
-export function buildStoryElement(design: StoryDesign, logo: PreparedLogo | null): Element {
+function storyLogoOrName(design: StoryDesign, logo: PreparedLogo | null, maxHeight: number) {
+  if (!logo) return h("div", { fontFamily: "StoryDisplay", fontSize: 64, color: design.colors.text, letterSpacing: 1 }, design.studioName)
+  const size = fitLogo(logo, maxHeight)
+  return h("img", { ...size, objectFit: "contain" }, undefined, { src: logo.src, ...size })
+}
+
+function storyCallToAction(design: StoryDesign): Element {
   const { colors } = design
-  const display = "StoryDisplay"
   const body = "StoryBody"
-  const detailLine = [design.timeLabel, design.teacherName ? `with ${design.teacherName}` : null].filter(Boolean).join("  ·  ")
-
-  const decorations = [
-    h("div", { position: "absolute", top: -320, right: -360, width: 980, height: 980, borderRadius: 9999, backgroundColor: colors.decoration }),
-    h("div", { position: "absolute", bottom: -260, left: -300, width: 720, height: 720, borderRadius: 9999, backgroundColor: colors.decoration }),
-  ]
-
-  const header = logo
-    ? h("img", { ...fitLogo(logo), objectFit: "contain" }, undefined, { src: logo.src, ...fitLogo(logo) })
-    : h("div", { fontFamily: display, fontSize: 64, color: colors.text, letterSpacing: 1 }, design.studioName)
-
-  const main = h(
-    "div",
-    { display: "flex", flexDirection: "column", alignItems: "flex-start", width: "100%" },
-    [
-      h("div", { fontFamily: body, fontWeight: 700, fontSize: 34, letterSpacing: 7, textTransform: "uppercase", color: colors.muted }, design.headline),
-      h(
-        "div",
-        { fontFamily: display, fontWeight: 700, fontSize: classNameFontSize(design.className), lineHeight: 1.02, color: colors.text, marginTop: 26, maxWidth: 900 },
-        design.className
-      ),
-      h("div", { width: 132, height: 8, borderRadius: 8, backgroundColor: colors.accent, marginTop: 44, marginBottom: 44 }),
-      h("div", { fontFamily: body, fontSize: 52, color: colors.text }, design.dateLabel),
-      h("div", { fontFamily: body, fontWeight: 700, fontSize: 52, color: colors.text, marginTop: 10 }, detailLine),
-      ...(design.locationName ? [h("div", { fontFamily: body, fontSize: 40, color: colors.muted, marginTop: 14 }, design.locationName)] : []),
-      h(
-        "div",
-        {
-          display: "flex",
-          marginTop: 52,
-          paddingTop: 22,
-          paddingBottom: 24,
-          paddingLeft: 46,
-          paddingRight: 46,
-          borderRadius: 9999,
-          backgroundColor: colors.accent,
-          color: colors.accentText,
-          fontFamily: body,
-          fontWeight: 700,
-          fontSize: 44,
-        },
-        design.spotsLabel
-      ),
-    ]
-  )
-
-  const cta = h(
+  return h(
     "div",
     { display: "flex", flexDirection: "column", alignItems: "center", width: "100%" },
     [
@@ -217,6 +176,183 @@ export function buildStoryElement(design: StoryDesign, logo: PreparedLogo | null
         : []),
     ]
   )
+}
+
+function storyDecorations(design: StoryDesign) {
+  return [
+    h("div", { position: "absolute", top: -320, right: -360, width: 980, height: 980, borderRadius: 9999, backgroundColor: design.colors.decoration }),
+    h("div", { position: "absolute", bottom: -260, left: -300, width: 720, height: 720, borderRadius: 9999, backgroundColor: design.colors.decoration }),
+  ]
+}
+
+/** Fewer classes get bigger type: two fill the space as well as four. */
+function multiClassScale(count: number) {
+  return count <= 2 ? 1.3 : count === 3 ? 1.12 : 1
+}
+
+/** Long class names get smaller type so most stay on one line beside the time. */
+function rowNameFontSize(name: string, scale: number) {
+  const length = name.length
+  const base = length <= 14 ? 56 : length <= 20 ? 48 : length <= 28 ? 42 : 36
+  return Math.round(base * scale)
+}
+
+function headlineFontSize(headline: string, scale: number) {
+  const length = headline.length
+  const base = length <= 14 ? 104 : length <= 20 ? 90 : length <= 26 ? 78 : 66
+  return Math.round(base * scale)
+}
+
+/** The card for one class on a story with several: date and time on the left, the class on the right. */
+function classRow(design: StoryDesign, item: StoryDesignClass, scale: number, panel: string): Element {
+  const { colors } = design
+  const body = "StoryBody"
+  const display = "StoryDisplay"
+  const details = [item.teacherName ? `with ${item.teacherName}` : null, item.locationName].filter(Boolean).join("  ·  ")
+  return h(
+    "div",
+    {
+      display: "flex",
+      alignItems: "center",
+      width: "100%",
+      backgroundColor: panel,
+      borderRadius: 30,
+      paddingTop: Math.round(26 * scale),
+      paddingBottom: Math.round(28 * scale),
+      paddingLeft: 36,
+      paddingRight: 36,
+    },
+    [
+      h("div", { display: "flex", flexDirection: "column", width: Math.round(236 * scale), flexShrink: 0 }, [
+        h(
+          "div",
+          { fontFamily: body, fontWeight: 700, fontSize: Math.round(28 * scale), letterSpacing: 3, textTransform: "uppercase", color: colors.muted },
+          item.shortDateLabel
+        ),
+        h("div", { fontFamily: body, fontWeight: 700, fontSize: Math.round(58 * scale), lineHeight: 1.08, color: colors.text, marginTop: 4 }, item.timeLabel),
+      ]),
+      h("div", { display: "flex", flexDirection: "column", flexGrow: 1, flexShrink: 1, minWidth: 0, marginLeft: 22 }, [
+        h(
+          "div",
+          { fontFamily: display, fontWeight: 700, fontSize: rowNameFontSize(item.className, scale), lineHeight: 1.06, color: colors.text },
+          item.className
+        ),
+        h("div", { display: "flex", alignItems: "center", flexWrap: "wrap", marginTop: Math.round(12 * scale) }, [
+          ...(details ? [h("div", { fontFamily: body, fontSize: Math.round(32 * scale), color: colors.muted, marginRight: 18 }, details)] : []),
+          h(
+            "div",
+            {
+              display: "flex",
+              paddingTop: Math.round(7 * scale),
+              paddingBottom: Math.round(9 * scale),
+              paddingLeft: Math.round(20 * scale),
+              paddingRight: Math.round(20 * scale),
+              borderRadius: 9999,
+              backgroundColor: colors.accent,
+              color: colors.accentText,
+              fontFamily: body,
+              fontWeight: 700,
+              fontSize: Math.round(30 * scale),
+            },
+            item.spotsLabel
+          ),
+        ]),
+      ]),
+    ]
+  )
+}
+
+/**
+ * A story with two to four classes: the top line large, then one card per class (soonest first),
+ * then the same booking line as a one-class story. Laid out for the same safe area.
+ */
+export function buildMultiClassStoryElement(design: StoryDesign, classes: StoryDesignClass[], logo: PreparedLogo | null): Element {
+  const { colors } = design
+  const scale = multiClassScale(classes.length)
+  const panel = design.style === "BRAND" ? mixColors(colors.background, colors.text, 0.1) : mixColors(colors.background, "#ffffff", 0.78)
+  const logoHeight = logo ? fitLogo(logo, 150).height : 80
+  const top = 250 + logoHeight + 56
+  const ctaHeight = design.cta.link ? 190 : 80
+  const bottom = 340 + ctaHeight + 48
+
+  const main = h(
+    "div",
+    { display: "flex", flexDirection: "column", alignItems: "flex-start", width: "100%" },
+    [
+      h(
+        "div",
+        { fontFamily: "StoryDisplay", fontWeight: 700, fontSize: headlineFontSize(design.headline, scale), lineHeight: 1.02, color: colors.text, maxWidth: 900 },
+        design.headline
+      ),
+      h("div", { width: 132, height: 8, borderRadius: 8, backgroundColor: colors.accent, marginTop: Math.round(34 * scale), marginBottom: Math.round(40 * scale) }),
+      ...classes.map((item, index) =>
+        h("div", { display: "flex", width: "100%", marginTop: index === 0 ? 0 : Math.round(20 * scale) }, classRow(design, item, scale, panel))
+      ),
+    ]
+  )
+
+  return h(
+    "div",
+    { display: "flex", position: "relative", width: STORY_WIDTH, height: STORY_HEIGHT, backgroundColor: colors.background, overflow: "hidden" },
+    [
+      ...storyDecorations(design),
+      h("div", { position: "absolute", top: 250, left: 0, width: STORY_WIDTH, display: "flex", justifyContent: "center" }, storyLogoOrName(design, logo, 150)),
+      h(
+        "div",
+        { position: "absolute", top, left: 84, width: STORY_WIDTH - 168, height: STORY_HEIGHT - top - bottom, display: "flex", flexDirection: "column", justifyContent: "center" },
+        main
+      ),
+      h("div", { position: "absolute", bottom: 340, left: 60, width: STORY_WIDTH - 120, display: "flex" }, storyCallToAction(design)),
+    ]
+  )
+}
+
+export function buildStoryElement(design: StoryDesign, logo: PreparedLogo | null): Element {
+  if (Array.isArray(design.classes) && design.classes.length > 1) return buildMultiClassStoryElement(design, design.classes, logo)
+  const { colors } = design
+  const display = "StoryDisplay"
+  const body = "StoryBody"
+  const detailLine = [design.timeLabel, design.teacherName ? `with ${design.teacherName}` : null].filter(Boolean).join("  ·  ")
+
+  const decorations = storyDecorations(design)
+  const header = storyLogoOrName(design, logo, 190)
+
+  const main = h(
+    "div",
+    { display: "flex", flexDirection: "column", alignItems: "flex-start", width: "100%" },
+    [
+      h("div", { fontFamily: body, fontWeight: 700, fontSize: 34, letterSpacing: 7, textTransform: "uppercase", color: colors.muted }, design.headline),
+      h(
+        "div",
+        { fontFamily: display, fontWeight: 700, fontSize: classNameFontSize(design.className), lineHeight: 1.02, color: colors.text, marginTop: 26, maxWidth: 900 },
+        design.className
+      ),
+      h("div", { width: 132, height: 8, borderRadius: 8, backgroundColor: colors.accent, marginTop: 44, marginBottom: 44 }),
+      h("div", { fontFamily: body, fontSize: 52, color: colors.text }, design.dateLabel),
+      h("div", { fontFamily: body, fontWeight: 700, fontSize: 52, color: colors.text, marginTop: 10 }, detailLine),
+      ...(design.locationName ? [h("div", { fontFamily: body, fontSize: 40, color: colors.muted, marginTop: 14 }, design.locationName)] : []),
+      h(
+        "div",
+        {
+          display: "flex",
+          marginTop: 52,
+          paddingTop: 22,
+          paddingBottom: 24,
+          paddingLeft: 46,
+          paddingRight: 46,
+          borderRadius: 9999,
+          backgroundColor: colors.accent,
+          color: colors.accentText,
+          fontFamily: body,
+          fontWeight: 700,
+          fontSize: 44,
+        },
+        design.spotsLabel
+      ),
+    ]
+  )
+
+  const cta = storyCallToAction(design)
 
   return h(
     "div",

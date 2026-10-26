@@ -5,6 +5,7 @@ import {
   STORY_CALLS_TO_ACTION,
   STORY_DEFAULT_SETTINGS,
   STORY_DESIGNS,
+  STORY_LIMITS,
   StoryInputError,
   type StoryRule,
   type StorySettings,
@@ -33,6 +34,7 @@ function toSettings(row: {
   callToAction: string
   design: string
   headline: string
+  classesPerStory?: number | null
 } | null): StorySettings {
   if (!row) return { ...STORY_DEFAULT_SETTINGS }
   return {
@@ -43,6 +45,10 @@ function toSettings(row: {
     callToAction: STORY_CALLS_TO_ACTION.find((value) => value === row.callToAction) || STORY_DEFAULT_SETTINGS.callToAction,
     design: STORY_DESIGNS.find((value) => value === row.design) || STORY_DEFAULT_SETTINGS.design,
     headline: row.headline || STORY_DEFAULT_SETTINGS.headline,
+    classesPerStory:
+      typeof row.classesPerStory === "number" && row.classesPerStory >= STORY_LIMITS.classesPerStory.min && row.classesPerStory <= STORY_LIMITS.classesPerStory.max
+        ? row.classesPerStory
+        : STORY_DEFAULT_SETTINGS.classesPerStory,
   }
 }
 

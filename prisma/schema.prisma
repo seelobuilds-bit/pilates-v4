@@ -3991,23 +3991,27 @@ model SocialMediaMessage {
   @@index([isRead])
 }
 
-// Auto stories (Marketing > Social > Auto stories): CURRENT posts a branded Instagram story for a
-// class that is still quiet, by the owner's rules. No foreign keys to Studio or ClassSession, so
-// the log outlives a deleted class. prisma/sql/add_instagram_auto_stories.sql creates these.
+// Auto stories (Marketing > Social > Auto stories): CURRENT posts a branded Instagram story for
+// classes that are still quiet, by the owner's rules, or for classes the owner picks. No foreign
+// keys to Studio or ClassSession, so the log outlives a deleted class.
+// prisma/sql/add_instagram_auto_stories.sql creates these; add_instagram_multi_class_stories.sql
+// adds stories with several classes.
 model InstagramStorySettings {
-  id             String    @id @default(cuid())
-  studioId       String    @unique
-  isActive       Boolean   @default(false)
-  maxPerDay      Int       @default(2)
-  quietStart     String    @default("21:00")
-  quietEnd       String    @default("08:00")
-  callToAction   String    @default("REPLY")
-  design         String    @default("BRAND")
-  headline       String    @default("Spaces available")
-  repliesReadyAt DateTime?
-  updatedById    String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id              String    @id @default(cuid())
+  studioId        String    @unique
+  isActive        Boolean   @default(false)
+  maxPerDay       Int       @default(2)
+  quietStart      String    @default("21:00")
+  quietEnd        String    @default("08:00")
+  callToAction    String    @default("REPLY")
+  design          String    @default("BRAND")
+  headline        String    @default("Spaces available")
+  /// Up to this many quiet classes share one automatic story (1 = a story per class).
+  classesPerStory Int       @default(1)
+  repliesReadyAt  DateTime?
+  updatedById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 }
 
 model InstagramStoryRule {
@@ -4027,33 +4031,39 @@ model InstagramStoryRule {
 }
 
 model InstagramStoryPost {
-  id             String    @id @default(cuid())
-  studioId       String
-  classSessionId String    @unique
-  classStartTime DateTime
-  status         String
-  reason         String    @db.Text
-  ruleId         String?
-  ruleName       String?
-  bookedAtPost   Int
-  capacityAtPost Int
-  design         Json
-  shortCode      String    @unique
-  accountId      String?
-  containerId    String?
-  mediaId        String?
-  errorMessage   String?   @db.Text
-  attempts       Int       @default(0)
-  nextAttemptAt  DateTime?
-  postedAt       DateTime?
-  linkOpens      Int       @default(0)
-  replyCount     Int       @default(0)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id              String    @id @default(cuid())
+  studioId        String
+  /// The soonest class in the story. Every class in it is in classSessionIds.
+  classSessionId  String
+  classSessionIds String[]  @default([])
+  /// RULE: posted by the owner's rules. OWNER: classes the owner picked and posted from the tab.
+  source          String    @default("RULE")
+  createdById     String?
+  classStartTime  DateTime
+  status          String
+  reason          String    @db.Text
+  ruleId          String?
+  ruleName        String?
+  bookedAtPost    Int
+  capacityAtPost  Int
+  design          Json
+  shortCode       String    @unique
+  accountId       String?
+  containerId     String?
+  mediaId         String?
+  errorMessage    String?   @db.Text
+  attempts        Int       @default(0)
+  nextAttemptAt   DateTime?
+  postedAt        DateTime?
+  linkOpens       Int       @default(0)
+  replyCount      Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   replies InstagramStoryReply[]
 
   @@index([studioId, createdAt])
+  @@index([classSessionId])
   @@index([mediaId])
   @@index([status, nextAttemptAt])
 }

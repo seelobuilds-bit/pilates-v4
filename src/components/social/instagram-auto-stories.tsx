@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { AlertCircle, CheckCircle, Clock, ExternalLink, Instagram, Loader2, Plus, Sparkles, Trash2 } from "lucide-react"
+import { AlertCircle, CheckCircle, Clock, ExternalLink, Instagram, Loader2, Plus, Send, Sparkles, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -10,7 +10,9 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 
 // Marketing > Social > Auto stories. The owner sets when CURRENT should post a story for a quiet
-// class; stories then go up by themselves with no approval step (Charlie, 28 Sep 2026).
+// class; stories then go up by themselves with no approval step (Charlie, 28 Sep 2026). A story can
+// hold up to four classes: the rules can group quiet classes, and the owner can tick classes and
+// post a story for them straight away (Tommy's ask, 15 Oct 2026).
 
 type CallToAction = "REPLY" | "LINK" | "BIO"
 type DesignStyle = "BRAND" | "LIGHT"
@@ -23,6 +25,7 @@ type Settings = {
   callToAction: CallToAction
   design: DesignStyle
   headline: string
+  classesPerStory: number
 }
 
 type Rule = {
@@ -53,6 +56,7 @@ type Overview = {
     hoursBefore: { min: number; max: number }
     headlineLength: number
     ruleNameLength: number
+    classesPerStory: { min: number; max: number }
   }
   settings?: Settings
   rules?: Omit<Rule, "key">[]
@@ -68,15 +72,30 @@ type Overview = {
     capacity: number
     fill: number
     decision: Decision
+    storySize: number | null
     ruleName: string
     checkFrom: string | null
+  }[]
+  pickable?: {
+    classSessionId: string
+    name: string
+    startTime: string
+    timeZone: string
+    teacherFirstName: string | null
+    locationName: string | null
+    booked: number
+    capacity: number
+    fill: number
+    lastStoryAt: string | null
   }[]
   posts?: {
     id: string
     status: string
+    source: "RULE" | "OWNER"
     className: string
     dateLabel: string
     timeLabel: string
+    classes: { className: string; dateLabel: string; shortDateLabel: string; timeLabel: string }[]
     callToAction: CallToAction | null
     reason: string
     ruleName: string | null
@@ -128,6 +147,16 @@ const STATUS_LABELS: Record<string, { label: string; tone: "good" | "wait" | "ba
   FAILED: { label: "Could not post", tone: "bad" },
 }
 
+const CLASSES_PER_STORY_OPTIONS = [
+  { value: 1, label: "1 class", description: "A story for each quiet class." },
+  { value: 2, label: "Up to 2", description: "Quiet classes that are due share a story." },
+  { value: 3, label: "Up to 3", description: "Quiet classes that are due share a story." },
+  { value: 4, label: "Up to 4", description: "Quiet classes that are due share a story." },
+]
+
+/** Days shown in the picker before "Show more days". */
+const PICKER_DAYS_SHOWN = 3
+
 let ruleKeySeed = 0
 const newRuleKey = () => `rule-${Date.now()}-${(ruleKeySeed += 1)}`
 
@@ -141,6 +170,14 @@ function formatInZone(iso: string, timeZone: string, options: Intl.DateTimeForma
 
 function classWhen(iso: string, timeZone: string) {
   return formatInZone(iso, timeZone, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
+}
+
+function classDay(iso: string, timeZone: string) {
+  return formatInZone(iso, timeZone, { weekday: "long", day: "numeric", month: "long" })
+}
+
+function classTime(iso: string, timeZone: string) {
+  return formatInZone(iso, timeZone, { hour: "numeric", minute: "2-digit" })
 }
 
 function Chip({ active, children, onClick }: { active: boolean; children: React.ReactNode; onClick: () => void }) {
@@ -215,6 +252,11 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
   const [saveMessage, setSaveMessage] = useState<{ tone: "good" | "bad"; text: string } | null>(null)
   const [previewClassId, setPreviewClassId] = useState<string | null>(null)
   const [previewLoading, setPreviewLoading] = useState(true)
+  const [picked, setPicked] = useState<string[]>([])
+  const [showAllDays, setShowAllDays] = useState(false)
+  const [confirmingPost, setConfirmingPost] = useState(false)
+  const [posting, setPosting] = useState(false)
+  const [postMessage, setPostMessage] = useState<{ tone: "good" | "bad"; text: string } | null>(null)
 
   const applyOverview = useCallback((data: Overview) => {
     setOverview(data)
@@ -241,10 +283,11 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
 
   const previewUrl = useMemo(() => {
     if (!settings) return null
-    const params = new URLSearchParams({ design: settings.design, cta: settings.callToAction, headline: settings.headline })
-    if (previewClassId) params.set("classSessionId", previewClassId)
+    const params = new URLSearchParams({ design: settings.design, cta: settings.callToAction, headline: settings.headline, classesPerStory: String(settings.classesPerStory) })
+    if (picked.length > 0) params.set("classSessionIds", picked.join(","))
+    else if (previewClassId) params.set("classSessionId", previewClassId)
     return `/api/studio/instagram-stories/preview?${params.toString()}`
-  }, [settings, previewClassId])
+  }, [settings, previewClassId, picked])
 
   // Wait for typing to settle before drawing a new preview.
   const [debouncedPreviewUrl, setDebouncedPreviewUrl] = useState<string | null>(null)
@@ -281,6 +324,47 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
     setRules((current) => current.filter((rule) => rule.key !== key))
     setDirty(true)
     setSaveMessage(null)
+  }
+
+  function togglePicked(classSessionId: string) {
+    setPicked((current) => (current.includes(classSessionId) ? current.filter((id) => id !== classSessionId) : [...current, classSessionId]))
+    setConfirmingPost(false)
+    setPostMessage(null)
+  }
+
+  async function postPicked() {
+    setPosting(true)
+    setPostMessage(null)
+    try {
+      const response = await fetch("/api/studio/instagram-stories/post", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ classSessionIds: picked }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data?.error || "Could not post the story.")
+      const status = data?.result?.status as string | undefined
+      setPostMessage(
+        status === "POSTED"
+          ? { tone: "good", text: "Posted to Instagram." }
+          : status === "SIMULATED"
+            ? { tone: "good", text: "Test copy made: see Posted stories below. Nothing was sent to Instagram." }
+            : status === "FAILED" || status === "SKIPPED"
+              ? { tone: "bad", text: "The story didn't go up. Posted stories below says why." }
+              : { tone: "good", text: "Sent. Instagram is finishing it: it should be up within a few minutes." }
+      )
+      setPicked([])
+      // Keep any unsaved rule changes; only the lists and log are refreshed then.
+      if (data?.overview) {
+        if (dirty) setOverview(data.overview as Overview)
+        else applyOverview(data.overview as Overview)
+      }
+    } catch (error) {
+      setPostMessage({ tone: "bad", text: error instanceof Error ? error.message : "Could not post the story." })
+    } finally {
+      setPosting(false)
+      setConfirmingPost(false)
+    }
   }
 
   async function save(nextSettings = settings) {
@@ -341,6 +425,18 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
       rule.hoursBefore <= limits.hoursBefore.max
   )
   const settingsValid = Number.isInteger(settings.maxPerDay) && settings.maxPerDay >= limits.maxPerDay.min && settings.maxPerDay <= limits.maxPerDay.max
+  const maxPicked = limits.classesPerStory?.max ?? 4
+  const canPost = overview.switchOn && (accountReady || overview.mode === "log-only")
+  const pickable = overview.pickable ?? []
+  const pickDays: { day: string; items: typeof pickable }[] = []
+  for (const item of pickable) {
+    const day = classDay(item.startTime, overview.timeZone)
+    const last = pickDays[pickDays.length - 1]
+    if (last && last.day === day) last.items.push(item)
+    else pickDays.push({ day, items: [item] })
+  }
+  const visibleDays = showAllDays ? pickDays : pickDays.slice(0, PICKER_DAYS_SHOWN)
+  const pickedClasses = picked.map((id) => pickable.find((item) => item.classSessionId === id)).filter((item): item is (typeof pickable)[number] => Boolean(item))
 
   return (
     <div className="space-y-6">
@@ -410,10 +506,112 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
         <div className="space-y-6">
           <Card className="border-0 shadow-sm">
             <CardContent className="space-y-4 p-6">
+              <div>
+                <h3 className="font-semibold text-gray-900">Post a story now</h3>
+                <p className="text-sm text-gray-500">
+                  Tick up to {maxPicked} classes with space, for example tonight&apos;s 7pm and tomorrow&apos;s 7am, and post one story for them straight away. The preview shows it before you post.
+                </p>
+              </div>
+
+              {pickDays.length === 0 ? (
+                <p className="rounded-lg bg-gray-50 p-6 text-center text-sm text-gray-500">No class in the next 7 days has a place left.</p>
+              ) : (
+                <div className="space-y-4">
+                  {visibleDays.map((group) => (
+                    <div key={group.day} className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{group.day}</p>
+                      <div className="grid gap-2 md:grid-cols-2">
+                        {group.items.map((item) => {
+                          const checked = picked.includes(item.classSessionId)
+                          const disabled = !checked && picked.length >= maxPicked
+                          return (
+                            <label
+                              key={item.classSessionId}
+                              className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm transition-colors ${
+                                checked ? "border-violet-600 bg-violet-50" : disabled ? "cursor-not-allowed border-gray-100 opacity-60" : "border-gray-200 hover:border-gray-300"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                className="mt-1 h-4 w-4 accent-violet-600"
+                                checked={checked}
+                                disabled={disabled || posting}
+                                onChange={() => togglePicked(item.classSessionId)}
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block font-medium text-gray-900">
+                                  {classTime(item.startTime, item.timeZone)} · {item.name}
+                                </span>
+                                <span className="block text-xs text-gray-500">
+                                  {[item.teacherFirstName ? `with ${item.teacherFirstName}` : null, item.locationName, `${item.booked} of ${item.capacity} booked (${item.fill}%)`]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </span>
+                                {item.lastStoryAt && (
+                                  <span className="mt-1 block text-xs text-amber-700">Already on a story {classWhen(item.lastStoryAt, overview.timeZone)}</span>
+                                )}
+                              </span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                  {pickDays.length > PICKER_DAYS_SHOWN && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setShowAllDays((value) => !value)}>
+                      {showAllDays ? "Show fewer days" : `Show all ${pickDays.length} days`}
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+                {confirmingPost ? (
+                  <>
+                    <span className="text-sm text-gray-700">
+                      {overview.mode === "log-only"
+                        ? `Make a test story with ${pickedClasses.length === 1 ? "this class" : `these ${pickedClasses.length} classes`}? Nothing is sent to Instagram.`
+                        : `Post a story with ${pickedClasses.length === 1 ? "this class" : `these ${pickedClasses.length} classes`} to @${overview.account.username} now?`}
+                    </span>
+                    <Button type="button" onClick={() => void postPicked()} disabled={posting} className="bg-violet-600 hover:bg-violet-700">
+                      {posting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      Yes, post it
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => setConfirmingPost(false)} disabled={posting}>
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button type="button" onClick={() => setConfirmingPost(true)} disabled={!canPost || picked.length === 0 || posting} className="bg-violet-600 hover:bg-violet-700">
+                      <Send className="mr-2 h-4 w-4" />
+                      {overview.mode === "log-only" ? "Make a test story" : "Post story"}
+                    </Button>
+                    <span className="text-sm text-gray-500">
+                      {picked.length === 0 ? "Nothing ticked yet." : `${picked.length} of ${maxPicked} ticked.`}
+                    </span>
+                    {picked.length > 0 && (
+                      <button type="button" onClick={() => setPicked([])} className="text-sm text-violet-700 hover:underline">
+                        Clear
+                      </button>
+                    )}
+                  </>
+                )}
+                {postMessage && <span className={`text-sm ${postMessage.tone === "good" ? "text-emerald-700" : "text-red-700"}`}>{postMessage.text}</span>}
+              </div>
+              {!canPost && <p className="text-xs text-gray-500">Posting needs the notes at the top sorted first.</p>}
+              <p className="text-xs text-gray-500">
+                It goes up straight away and uses the booking option and design below. It counts towards today&apos;s limit for automatic stories, and the rules won&apos;t post these classes again.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-sm">
+            <CardContent className="space-y-4 p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="font-semibold text-gray-900">Rules</h3>
-                  <p className="text-sm text-gray-500">A story goes up when a class meets any rule that is on. Each class gets one story at most.</p>
+                  <p className="text-sm text-gray-500">A story goes up when a class meets any rule that is on. The rules put each class on one story at most.</p>
                 </div>
                 <Button type="button" variant="outline" size="sm" onClick={addRule} disabled={rules.length >= limits.maxRules}>
                   <Plus className="mr-1 h-4 w-4" />
@@ -481,6 +679,21 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                     <span>({limits.maxPerDay.min} to {limits.maxPerDay.max})</span>
                   </div>
                   {typeof overview.postsToday === "number" && <p className="text-xs text-gray-500">{overview.postsToday} posted today.</p>}
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Classes in each automatic story</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {CLASSES_PER_STORY_OPTIONS.filter((option) => option.value <= maxPicked).map((option) => (
+                      <Chip key={option.value} active={settings.classesPerStory === option.value} onClick={() => updateSettings({ classesPerStory: option.value })}>
+                        {option.label}
+                      </Chip>
+                    ))}
+                  </div>
+                  <p className="text-xs text-gray-500">
+                    {settings.classesPerStory > 1
+                      ? `When several classes meet a rule at the same time, up to ${settings.classesPerStory} go into one story, soonest first. Use a rule with more hours (say 48 or 72) to cover the next few days in one story.`
+                      : "Each quiet class gets its own story."}
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>Quiet hours (no stories)</Label>
@@ -576,7 +789,15 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                   </div>
                 )}
               </div>
-              <p className="text-xs text-gray-500">Drawn for {previewClassId ? "the class you picked" : "your next class with space"}. Instagram adds its own bar at the top and reply box at the bottom.</p>
+              <p className="text-xs text-gray-500">
+                Drawn for{" "}
+                {picked.length > 0
+                  ? `the ${picked.length === 1 ? "class" : `${picked.length} classes`} you ticked`
+                  : previewClassId
+                    ? settings.classesPerStory > 1 ? "the class you picked and the ones after it" : "the class you picked"
+                    : settings.classesPerStory > 1 ? "your next classes with space" : "your next class with space"}
+                . Instagram adds its own bar at the top and reply box at the bottom.
+              </p>
             </CardContent>
           </Card>
 
@@ -598,7 +819,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                         </p>
                         <p className="mt-1 flex items-center gap-1 text-xs text-violet-700">
                           <Clock className="h-3 w-3" />
-                          {DECISION_LABELS[item.decision]}
+                          {item.decision === "post" && (item.storySize ?? 1) > 1 ? `Posts on the next check, in one story with ${item.storySize} classes` : DECISION_LABELS[item.decision]}
                           {item.decision === "not_in_window_yet" && item.checkFrom ? ` ${classWhen(item.checkFrom, overview.timeZone)}` : ""}
                         </p>
                       </button>
@@ -608,7 +829,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
               ) : (
                 <p className="text-sm text-gray-500">No class in the next 3 days meets a rule that is on.</p>
               )}
-              <p className="text-xs text-gray-500">Checked every 10 minutes. Tap a class to preview its story.</p>
+              <p className="text-xs text-gray-500">Checked every 10 minutes. Tap a class to preview its story{picked.length > 0 ? " (untick the picked classes first)" : ""}.</p>
             </CardContent>
           </Card>
         </div>
@@ -618,7 +839,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
         <CardContent className="space-y-4 p-6">
           <div>
             <h3 className="font-semibold text-gray-900">Posted stories</h3>
-            <p className="text-sm text-gray-500">Every story CURRENT has posted for you, and why.</p>
+            <p className="text-sm text-gray-500">Every story posted for you, and why, including the ones you posted yourself.</p>
           </div>
           {overview.posts && overview.posts.length > 0 ? (
             <div className="space-y-3">
@@ -634,7 +855,8 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                     )}
                     <div className="min-w-0 flex-1 space-y-1 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-medium text-gray-900">{post.className}</p>
+                        <p className="font-medium text-gray-900">{post.classes.length > 1 ? `${post.classes.length} classes` : post.className}</p>
+                        {post.source === "OWNER" && <Badge variant="secondary" className="bg-violet-100 text-violet-800">Posted by you</Badge>}
                         <Badge
                           variant="secondary"
                           className={
@@ -651,12 +873,15 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                         </Badge>
                       </div>
                       <p className="text-xs text-gray-500">
-                        Class {post.dateLabel} at {post.timeLabel} · {post.postedAt ? "posted" : "picked"} {classWhen(post.postedAt || post.createdAt, overview.timeZone)}
+                        {post.classes.length > 1
+                          ? post.classes.map((item) => `${item.className} ${item.shortDateLabel} ${item.timeLabel}`).join(" · ")
+                          : `Class ${post.dateLabel} at ${post.timeLabel}`}
+                        {` · ${post.postedAt ? "posted" : "picked"} ${classWhen(post.postedAt || post.createdAt, overview.timeZone)}`}
                       </p>
                       <p className="text-gray-700">{post.reason}</p>
                       {post.errorMessage && <p className="text-xs text-red-700">{post.errorMessage}</p>}
                       <p className="text-xs text-gray-500">
-                        {post.bookedAtPost} of {post.capacityAtPost} booked when picked
+                        {post.bookedAtPost} of {post.capacityAtPost}{post.classes.length > 1 ? " places across the classes" : ""} booked when picked
                         {filledSince !== null && ` · ${filledSince} more booked since`}
                         {` · ${post.linkOpens} link ${post.linkOpens === 1 ? "open" : "opens"}`}
                         {post.callToAction === "REPLY" && ` · ${post.replyCount} ${post.replyCount === 1 ? "reply" : "replies"}`}

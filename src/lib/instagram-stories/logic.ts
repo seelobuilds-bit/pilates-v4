@@ -1,8 +1,10 @@
 import { randomInt } from "node:crypto"
 import { getDatePartsInTimeZone, zonedDateTimeToUtc } from "../timezone"
 
-// Auto stories: CURRENT posts an Instagram story for a class that is still quiet, by the owner's
+// Auto stories: CURRENT posts an Instagram story for classes that are still quiet, by the owner's
 // own rules (Marketing > Social > Auto stories). Charlie's decision (28 Sep 2026): no approval step.
+// Since Tommy's ask (15 Oct 2026) one story can hold several classes: the rules can group the quiet
+// classes that are due, and the owner can pick classes and post a story straight away.
 // Everything in this file is plain logic so the regression test can run it without a database.
 
 export const STORY_CALLS_TO_ACTION = ["REPLY", "LINK", "BIO"] as const
@@ -19,6 +21,8 @@ export type StorySettings = {
   callToAction: StoryCallToAction
   design: StoryDesignStyle
   headline: string
+  /** Up to this many quiet classes go into one automatic story (1 = a story per class). */
+  classesPerStory: number
 }
 
 export type StoryRule = {
@@ -39,6 +43,7 @@ export const STORY_DEFAULT_SETTINGS: StorySettings = {
   callToAction: "REPLY",
   design: "BRAND",
   headline: "Spaces available",
+  classesPerStory: 1,
 }
 
 export const STORY_DEFAULT_RULE: StoryRule = {
@@ -57,6 +62,10 @@ export const STORY_LIMITS = {
   hoursBefore: { min: 2, max: 72 },
   ruleNameLength: 40,
   headlineLength: 32,
+  /** More than four classes stop reading clearly on a 1080x1920 story. */
+  classesPerStory: { min: 1, max: 4 },
+  /** The owner can pick classes from the next seven days. */
+  pickHorizonHours: 168,
 } as const
 
 /** Never post for a class starting sooner than this: there is too little time to see it and book. */
@@ -112,6 +121,11 @@ export function parseStorySettingsInput(raw: unknown): StorySettings {
   if (headline.length > STORY_LIMITS.headlineLength) {
     throw new StoryInputError(`The top line can be up to ${STORY_LIMITS.headlineLength} characters.`)
   }
+  // Missing means one class per story, as before the setting existed.
+  const classesPerStory = input.classesPerStory === undefined ? STORY_DEFAULT_SETTINGS.classesPerStory : readInteger(input.classesPerStory)
+  if (!inRange(classesPerStory, STORY_LIMITS.classesPerStory)) {
+    throw new StoryInputError(`Classes in each story must be from ${STORY_LIMITS.classesPerStory.min} to ${STORY_LIMITS.classesPerStory.max}.`)
+  }
   return {
     isActive: input.isActive === true,
     maxPerDay: maxPerDay as number,
@@ -120,7 +134,21 @@ export function parseStorySettingsInput(raw: unknown): StorySettings {
     callToAction,
     design,
     headline,
+    classesPerStory: classesPerStory as number,
   }
+}
+
+/** The classes the owner ticked for a story they post themselves: one to four, no repeats. */
+export function parseStoryPickInput(raw: unknown) {
+  const input = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  if (!Array.isArray(input.classSessionIds)) throw new StoryInputError("Pick the classes for the story.")
+  const ids = readIdList(input.classSessionIds)
+  if (ids.length !== input.classSessionIds.length) throw new StoryInputError("One of the picked classes is not valid.")
+  if (ids.length < 1) throw new StoryInputError("Pick at least one class.")
+  if (ids.length > STORY_LIMITS.classesPerStory.max) {
+    throw new StoryInputError(`A story can show up to ${STORY_LIMITS.classesPerStory.max} classes.`)
+  }
+  return { classSessionIds: ids }
 }
 
 export function parseStoryRulesInput(raw: unknown): StoryRule[] {
@@ -193,6 +221,11 @@ export type StoryClassCandidate = {
   locationId: string
 }
 
+/** Every class in a saved story. Stories from before several classes were possible have one. */
+export function storyPostClassIds(post: { classSessionId: string; classSessionIds?: string[] | null }) {
+  return post.classSessionIds && post.classSessionIds.length > 0 ? post.classSessionIds : [post.classSessionId]
+}
+
 export function isBelowFill(booked: number, capacity: number, fillBelowPercent: number) {
   // Whole numbers only, so 4 of 10 is exactly 40% and does not count as "under 40%".
   return capacity > 0 && booked * 100 < fillBelowPercent * capacity
@@ -233,18 +266,21 @@ export type StoryPlanItem<R extends StoryRule = StoryRule> = {
   classId: string
   decision: StoryPlanDecision
   rule: R
+  /** For "post": how many classes go into that story (more than one when the owner groups classes). */
+  storySize?: number
   /** For not_in_window_yet: the first time a story could go up (after quiet hours, if they are in the way). */
   checkFrom?: Date
 }
 
 /**
  * What the sweep would do now. At most one new story per studio per run (the sweep runs every ten
- * minutes, so two quiet classes never go up in the same minute). The soonest class goes first.
+ * minutes, so two stories never go up in the same minute). The soonest class goes first. With
+ * classesPerStory above one, the next quiet classes that are also due right now share that story.
  */
 export function planStoryRun<R extends StoryRule>(params: {
   now: Date
   timeZone: string
-  settings: Pick<StorySettings, "maxPerDay" | "quietStart" | "quietEnd">
+  settings: Pick<StorySettings, "maxPerDay" | "quietStart" | "quietEnd"> & Partial<Pick<StorySettings, "classesPerStory">>
   rules: readonly R[]
   candidates: readonly StoryClassCandidate[]
   postedClassIds: ReadonlySet<string>
@@ -252,7 +288,8 @@ export function planStoryRun<R extends StoryRule>(params: {
 }): StoryPlanItem<R>[] {
   const quiet = isInQuietHours(params.now, params.timeZone, params.settings.quietStart, params.settings.quietEnd)
   let remaining = Math.max(0, params.settings.maxPerDay - params.postsToday)
-  let postedThisRun = false
+  const storyLimit = Math.min(STORY_LIMITS.classesPerStory.max, Math.max(1, params.settings.classesPerStory ?? 1))
+  const story: StoryPlanItem<R>[] = []
   const plan: StoryPlanItem<R>[] = []
   const ordered = [...params.candidates].sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
   for (const candidate of ordered) {
@@ -273,14 +310,20 @@ export function planStoryRun<R extends StoryRule>(params: {
     if (quiet && tooLateToPost(firstPostableTime(params.now, params.timeZone, params.settings), candidate.startTime)) {
       plan.push({ classId: candidate.id, decision: "misses_quiet_hours", rule })
     } else if (quiet) plan.push({ classId: candidate.id, decision: "waiting_quiet_hours", rule })
-    else if (remaining <= 0) plan.push({ classId: candidate.id, decision: "waiting_daily_limit", rule })
-    else if (postedThisRun) plan.push({ classId: candidate.id, decision: "waiting_turn", rule })
+    else if (story.length > 0 && story.length < storyLimit) {
+      const item: StoryPlanItem<R> = { classId: candidate.id, decision: "post", rule }
+      story.push(item)
+      plan.push(item)
+    } else if (remaining <= 0) plan.push({ classId: candidate.id, decision: "waiting_daily_limit", rule })
+    else if (story.length > 0) plan.push({ classId: candidate.id, decision: "waiting_turn", rule })
     else {
-      plan.push({ classId: candidate.id, decision: "post", rule })
-      postedThisRun = true
+      const item: StoryPlanItem<R> = { classId: candidate.id, decision: "post", rule }
+      story.push(item)
+      plan.push(item)
       remaining -= 1
     }
   }
+  for (const item of story) item.storySize = story.length
   return plan
 }
 
@@ -315,7 +358,7 @@ export function describeHoursUntil(startTime: Date, now: Date) {
   return `${hours} hours`
 }
 
-/** The plain-words line saved with every story: what the class looked like and which rule posted it. */
+/** The plain-words line saved with every one-class story: what the class looked like and which rule posted it. */
 export function describeStoryReason(params: {
   className: string
   booked: number
@@ -331,6 +374,38 @@ export function describeStoryReason(params: {
     `Rule "${params.rule.name}" posts for classes under ${params.rule.fillBelowPercent}% full ` +
     `in the ${params.rule.hoursBefore} hours before they start.`
   )
+}
+
+export type StoryReasonClass = {
+  className: string
+  booked: number
+  capacity: number
+  startTime: Date
+  dateLabel: string
+  timeLabel: string
+  rule?: Pick<StoryRule, "name" | "fillBelowPercent" | "hoursBefore">
+}
+
+function reasonClassLine(item: StoryReasonClass) {
+  return `${item.className} ${item.dateLabel} at ${item.timeLabel} (${item.booked} of ${item.capacity} booked, ${fillPercent(item.booked, item.capacity)}%)`
+}
+
+/** The line saved with a story the rules put several classes into. */
+export function describeGroupStoryReason(classes: readonly StoryReasonClass[]) {
+  const ruleNames = [...new Set(classes.map((item) => item.rule?.name).filter((name): name is string => Boolean(name)))]
+  const rules = classes.map((item) => item.rule).filter((rule): rule is NonNullable<StoryReasonClass["rule"]> => Boolean(rule))
+  const ruleText =
+    rules.length > 0 && ruleNames.length === 1
+      ? `Rule "${rules[0].name}" posts for classes under ${rules[0].fillBelowPercent}% full in the ${rules[0].hoursBefore} hours before they start.`
+      : `Rules: ${ruleNames.map((name) => `"${name}"`).join(", ")}.`
+  return `${classes.length} quiet classes shared one story: ${classes.map(reasonClassLine).join("; ")}. ${ruleText}`
+}
+
+/** The line saved with a story the owner posted from the tab. */
+export function describeOwnerStoryReason(classes: readonly StoryReasonClass[], ownerName: string | null) {
+  const who = ownerName?.trim() ? ownerName.trim() : "the owner"
+  const what = classes.length === 1 ? "1 class" : `${classes.length} classes`
+  return `Picked by ${who}: ${what}, ${classes.map(reasonClassLine).join("; ")}.`
 }
 
 // Short link codes: lower case, no look-alike characters (0/o, 1/l/i), so people can type them.
@@ -371,6 +446,30 @@ export function storyReplyMessage(params: { className: string; dateLabel: string
   return `Thanks for replying! Here's the link to book ${params.className} on ${params.dateLabel} at ${params.timeLabel}:\n${params.bookingUrl}`
 }
 
+/**
+ * The DM for a story with several classes: each class that has not started yet, with its own link.
+ * When they have all started, the timetable instead. Instagram allows 1,000 characters; four classes
+ * use about half of that.
+ */
+export function storyGroupReplyMessage(params: {
+  classes: readonly { className: string; dateLabel: string; timeLabel: string; bookingUrl: string; startTime: Date }[]
+  timetableUrl: string
+  now: Date
+}) {
+  const ahead = params.classes.filter((item) => item.startTime.getTime() > params.now.getTime())
+  if (ahead.length === 0) return `Thanks for replying! Those classes have started, but here's our timetable:\n${params.timetableUrl}`
+  if (ahead.length === 1) return storyReplyMessage(ahead[0])
+  const lines = ahead.map((item) => `${item.className}, ${item.dateLabel} at ${item.timeLabel}:\n${item.bookingUrl}`)
+  return `Thanks for replying! Here are the links to book:\n\n${lines.join("\n\n")}`
+}
+
+/** "2" in /s/k7q2mx/2, the story's second class (the DM links). */
+export function parseStoryClassPosition(value: unknown) {
+  if (typeof value !== "string" || !/^[1-9]$/.test(value)) return null
+  const position = Number(value)
+  return position <= STORY_LIMITS.classesPerStory.max ? position : null
+}
+
 export function usesUsDateStyle(country: string | null | undefined) {
   const value = String(country || "").toUpperCase()
   return value === "US" || value === "CA"
@@ -379,6 +478,11 @@ export function usesUsDateStyle(country: string | null | undefined) {
 /** "Tuesday 30 September" (or "Tuesday, September 30" for US studios). Always the real date: a story stays up for a day. */
 export function storyDateLabel(start: Date, timeZone: string, usStyle = false) {
   return start.toLocaleDateString(usStyle ? "en-US" : "en-GB", { timeZone, weekday: "long", day: "numeric", month: "long" })
+}
+
+/** "Tue 27 Oct" (or "Tue, Oct 27"): the shorter date for a row on a story with several classes. */
+export function storyShortDateLabel(start: Date, timeZone: string, usStyle = false) {
+  return start.toLocaleDateString(usStyle ? "en-US" : "en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" })
 }
 
 /** "7pm", "7:30pm". */
