@@ -1281,7 +1281,7 @@ export default function StudioVaultCoursePage({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <div className="space-y-2">
               <Label htmlFor="lesson-title">Title</Label>
               <Input
