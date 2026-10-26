@@ -22,6 +22,8 @@ import {
   DialogTitle
 } from "@/components/ui/dialog"
 import { CourseChat } from "@/components/vault/course-chat"
+import { UploadProgress, type UploadProgressState } from "@/components/ui/upload-progress"
+import { uploadFileDirect } from "@/lib/direct-upload"
 import {
   BookOpen,
   Loader2,
@@ -185,6 +187,7 @@ export default function StudioVaultCoursePage({
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null)
   const [lessonForm, setLessonForm] = useState(defaultLessonForm)
   const [uploadingResource, setUploadingResource] = useState(false)
+  const [resourceUpload, setResourceUpload] = useState<UploadProgressState | null>(null)
   const lessonFileInputRef = useRef<HTMLInputElement | null>(null)
   const thumbnailInputRef = useRef<HTMLInputElement | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -360,22 +363,10 @@ export default function StudioVaultCoursePage({
     if (!course) return
     setUploadingThumbnail(true)
     try {
-      const formData = new FormData()
-      formData.append("file", file)
-      formData.append("type", "thumbnail")
-      formData.append("folder", `vault/${course.id}/thumbnail`)
-
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData
+      const data = await uploadFileDirect(file, {
+        type: "thumbnail",
+        folder: `vault/${course.id}/thumbnail`,
       })
-
-      if (!res.ok) {
-        const error = await res.json().catch(() => null)
-        throw new Error(error?.error || "Failed to upload thumbnail")
-      }
-
-      const data = await res.json()
       setEditedCourse((prev) => ({ ...prev, thumbnailUrl: data.url }))
     } catch (error) {
       console.error("Thumbnail upload failed:", error)
@@ -431,24 +422,13 @@ export default function StudioVaultCoursePage({
       return
     }
     setUploadingResource(true)
+    setResourceUpload({ fileName: file.name, progress: 0 })
     try {
-      const formData = new FormData()
-      formData.append("file", file)
-      formData.append("folder", `vault/${course.id}/lessons`)
-      formData.append("visibility", "private")
-
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData
+      const data = await uploadFileDirect(file, {
+        folder: `vault/${course.id}/lessons`,
+        visibility: "private",
+        onProgress: (progress) => setResourceUpload({ fileName: file.name, progress }),
       })
-
-      if (!res.ok) {
-        const error = await res.json()
-        alert(error.error || "Upload failed")
-        return
-      }
-
-      const data = await res.json()
       const resourceType = getResourceType(file)
       const resource: LessonResource = {
         title: file.name,
@@ -456,6 +436,7 @@ export default function StudioVaultCoursePage({
         url: data.url
       }
 
+      setResourceUpload(null)
       setLessonForm((prev) => ({
         ...prev,
         videoUrl: resourceType === "video" && !prev.videoUrl ? data.url : prev.videoUrl,
@@ -464,7 +445,11 @@ export default function StudioVaultCoursePage({
       }))
     } catch (error) {
       console.error("Upload failed:", error)
-      alert("Upload failed")
+      setResourceUpload({
+        fileName: file.name,
+        progress: 0,
+        error: error instanceof Error ? error.message : "Upload failed",
+      })
     } finally {
       setUploadingResource(false)
     }
@@ -1296,7 +1281,7 @@ export default function StudioVaultCoursePage({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <div className="space-y-2">
               <Label htmlFor="lesson-title">Title</Label>
               <Input
@@ -1409,6 +1394,8 @@ export default function StudioVaultCoursePage({
                   Upload
                 </Button>
               </div>
+
+              {resourceUpload && <UploadProgress {...resourceUpload} />}
 
               {lessonForm.resources.length > 0 ? (
                 <div className="space-y-2">
