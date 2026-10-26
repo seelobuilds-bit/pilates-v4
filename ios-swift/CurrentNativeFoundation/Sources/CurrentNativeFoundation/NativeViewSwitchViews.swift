@@ -128,7 +128,7 @@ struct NativeViewSignInSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     field(label: "Email") {
-                        TextField("", text: $email, prompt: Text("name@example.com").foregroundStyle(Color(studioHex: theme.textMutedHex).opacity(0.7)))
+                        TextField("", text: $email, prompt: Text(verbatim: "name@example.com").foregroundStyle(Color(studioHex: theme.textMutedHex).opacity(0.7)))
 #if os(iOS)
                             .keyboardType(.emailAddress)
                             .textInputAutocapitalization(.never)
