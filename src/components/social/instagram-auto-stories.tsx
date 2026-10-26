@@ -117,9 +117,9 @@ const CALL_TO_ACTION_OPTIONS: { value: CallToAction; label: string; description:
   {
     value: "REPLY",
     label: "Reply to book",
-    description: "The story says \"Reply to this story to book\" and shows a short link. Anyone who replies gets the booking link for that class by DM straight away.",
+    description: "The story says \"Reply to this story to book\" and shows a short link. Anyone who replies gets the booking link by DM straight away (one link for each class on the story).",
   },
-  { value: "LINK", label: "Short link", description: "The story shows a short link to type in, like thecurrent.app/s/k7q2mx. No DMs are sent." },
+  { value: "LINK", label: "Short link", description: "The story shows a short link to type in, like thecurrent.app/s/k7q2mx. For several classes it opens a page listing them. No DMs are sent." },
   { value: "BIO", label: "Link in bio", description: "The story says \"Book through the link in our bio\". Keep your bio link pointing at your booking page." },
 ]
 
@@ -753,7 +753,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                     onChange={(event) => updateSettings({ headline: event.target.value })}
                     placeholder="Spaces available"
                   />
-                  <p className="text-xs text-gray-500">Shown above the class name, for example &quot;Spaces available&quot; or &quot;Join us&quot;.</p>
+                  <p className="text-xs text-gray-500">Shown above the class name (or above the classes on a story with several), for example &quot;Spaces available&quot; or &quot;Join us&quot;.</p>
                 </div>
               </div>
 
