@@ -99,6 +99,8 @@ const fieldOptions = [
   { value: "active_membership", label: "Membership" },
   { value: "used_up_product", label: "Used up a product" },
   { value: EMAIL_ACTIVITY_FIELD, label: "Email results" },
+  { value: "vault_videos_finished", label: "Videos watched to the end" },
+  { value: "vault_videos_started", label: "Videos started" },
 ] as const
 
 /** Fields whose value is picked from the product list. */
@@ -126,6 +128,16 @@ const operatorOptions: Record<string, { value: string; label: string }[]> = {
     { value: "gte", label: "Greater than or equal to" },
     { value: "lte", label: "Less than or equal to" },
     { value: "eq", label: "Equal to" },
+  ],
+  vault_videos_finished: [
+    { value: "gte", label: "At least" },
+    { value: "lte", label: "At most" },
+    { value: "eq", label: "Exactly" },
+  ],
+  vault_videos_started: [
+    { value: "gte", label: "At least" },
+    { value: "lte", label: "At most" },
+    { value: "eq", label: "Exactly" },
   ],
   birthday_month: [
     { value: "eq", label: "Is month" },
@@ -195,6 +207,10 @@ const FIELD_HELP: Record<string, string> = {
     "Only customers who bought the intro offer. Gifts they received, credits added by staff and refunded purchases don't count.",
   purchase_recent: "Counts purchases the customer paid for. Automatic renewals, staff-added credits and refunds don't count.",
   location: "The location each customer books most.",
+  vault_videos_finished:
+    "Vault videos this customer watched at least 90% of, across all folders. For example \u201cat least 3\u201d for people keen enough for a class or subscription offer.",
+  vault_videos_started:
+    "Vault videos this customer has pressed play on. Pair \u201cat least 1\u201d with \u201cVideos watched to the end: exactly 0\u201d to find people who dipped in but didn\u2019t finish.",
   used_up_product:
     "Finished means every credit from that purchase is used and the last class booked with it has happened. Add \u201cCredits Balance: Less than or equal to 0\u201d to leave out people who still have other credits.",
   [EMAIL_ACTIVITY_FIELD]:
@@ -244,6 +260,9 @@ function getValuePlaceholder(condition: SegmentCondition) {
     case "credits":
     case "email_opened":
       return condition.operator === "between" ? "e.g. 5-10" : "e.g. 5"
+    case "vault_videos_finished":
+    case "vault_videos_started":
+      return "e.g. 3"
     case "intro_purchase":
       return "Days, e.g. 30"
     default:
