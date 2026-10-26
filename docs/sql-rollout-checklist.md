@@ -2,6 +2,10 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
+## Pending: QR codes (26 October 2026)
+Apply to staging, then production, BEFORE merging the QR codes release. Additive and safe to run twice.
+- `prisma/sql/add_qr_codes.sql` - new `QrCode`, `QrCodeScan` and `QrCodeSignup` tables and the `QrCodeDestination` enum (RLS on, anon/authenticated revoked). Marketing > Offers > QR codes, the `/q/{code}` scan link and sign-up counting read them. If the code lands first nothing breaks (the QR section says a database update is needed, scan links answer "not valid", sign-ups are not counted), but apply before merging. Nothing shows until CURRENT turns on `offers.qrCodes` for a studio.
+
 ## Pending: 19 October 2026 security fixes
 Apply to staging, then production. Additive and safe to run twice; can go before or after the release.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_login_attempt_limits.sql` - new `LoginAttemptBucket` table for the shared password-guessing limit on staff, member and app logins (RLS on, anon/authenticated revoked). The code tolerates the table being absent: until it exists logins are simply not limited (one `[login-limit]` warning per server).

@@ -21,6 +21,8 @@ import {
   waiverSignatureFromAccount,
 } from "@/lib/studio-waiver"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { qrAttributionCookieName } from "@/lib/qr-code-logic"
+import { recordQrCodeSignup } from "@/lib/qr-codes"
 
 export async function POST(
   request: NextRequest,
@@ -173,6 +175,18 @@ export async function POST(
       console.error("Failed to send welcome email:", err)
       // Don't fail registration if email fails
     })
+
+    // Counted for the QR code they scanned in the last 30 days, if any. It never fails the sign-up.
+    const qrCookieName = qrAttributionCookieName(studio.id)
+    const qrCookie = cookieStore.get(qrCookieName)?.value
+    if (qrCookie) {
+      await recordQrCodeSignup({
+        studio: { id: studio.id, name: studio.name, subdomain: studio.subdomain },
+        client: { id: client.id, email: client.email, firstName: client.firstName },
+        cookieValue: qrCookie,
+      })
+      cookieStore.delete(qrCookieName)
+    }
 
     void scheduleAutomationJobsForClientSignup(client.id).catch((automationError) => {
       console.error("Failed to schedule signup automations:", automationError)

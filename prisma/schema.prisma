@@ -172,6 +172,7 @@ model Studio {
   promotionRedemptions         PromotionRedemption[]
   specialOffers                SpecialOffer[]
   specialOfferRedemptions      SpecialOfferRedemption[]
+  qrCodes                      QrCode[]
   giftPurchases                GiftPurchase[]
   giftPurchaseEvents           GiftPurchaseEvent[]
 
@@ -1040,6 +1041,77 @@ model SpecialOfferRecipient {
   @@index([clientId])
 }
 
+enum QrCodeDestination {
+  BOOKING_PAGE
+  EVENT
+  SPECIAL_OFFER
+  APP_DOWNLOAD
+}
+
+// A printable QR code for leaflets and posters. It encodes a short link (/q/{shortCode}), so where it
+// points can change after printing. Locations, events, offers and discount codes are kept as plain ids
+// and checked each time the code is scanned, so deleting one never breaks a printed code.
+model QrCode {
+  id                String            @id @default(cuid())
+  name              String
+  shortCode         String            @unique
+  destination       QrCodeDestination @default(BOOKING_PAGE)
+  locationId        String?
+  classSessionId    String?
+  specialOfferId    String?
+  promotionId       String?
+  // Email the discount code to people who sign up after scanning, so they still have it later.
+  emailCodeOnSignup Boolean           @default(true)
+  iosAppUrl         String?
+  androidAppUrl     String?
+  pausedAt          DateTime?
+  archivedAt        DateTime?
+  createdById       String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  scans   QrCodeScan[]
+  signups QrCodeSignup[]
+
+  @@index([studioId, createdAt])
+}
+
+// One row per scan. visitorId is a random id in a first-party cookie (no IP address is kept).
+model QrCodeScan {
+  id        String   @id @default(cuid())
+  visitorId String?
+  device    String?
+  createdAt DateTime @default(now())
+
+  qrCodeId String
+  qrCode   QrCode @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+
+  studioId String
+
+  @@index([qrCodeId, createdAt])
+  @@index([studioId, createdAt])
+}
+
+// A customer who created their account after scanning a QR code (one code per customer).
+model QrCodeSignup {
+  id            String    @id @default(cuid())
+  codeEmailedAt DateTime?
+  createdAt     DateTime  @default(now())
+
+  qrCodeId String
+  qrCode   QrCode @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+
+  clientId String @unique
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  studioId String
+
+  @@index([qrCodeId, createdAt])
+}
+
 model CampaignDelivery {
   id                  String                 @id @default(cuid())
   status              CampaignDeliveryStatus @default(PENDING)
@@ -1762,6 +1834,7 @@ model Client {
   promotionRedemptions    PromotionRedemption[]
   specialOfferRedemptions SpecialOfferRedemption[]
   specialOfferRecipients  SpecialOfferRecipient[]
+  qrCodeSignup            QrCodeSignup?
 
   // Mobile push devices
   mobilePushDevices MobilePushDevice[]

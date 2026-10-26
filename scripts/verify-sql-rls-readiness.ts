@@ -746,6 +746,21 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_qr_codes.sql",
+    probes: [
+      { kind: "enum", name: "QrCodeDestination" },
+      { kind: "table", table: "QrCode" },
+      { kind: "table", table: "QrCodeScan" },
+      { kind: "table", table: "QrCodeSignup" },
+      { kind: "index", name: "QrCode_shortCode_key" },
+      { kind: "index", name: "QrCodeSignup_clientId_key" },
+      { kind: "constraint", name: "QrCode_studioId_fkey" },
+      { kind: "constraint", name: "QrCodeScan_qrCodeId_fkey" },
+      { kind: "constraint", name: "QrCodeSignup_qrCodeId_fkey" },
+      { kind: "constraint", name: "QrCodeSignup_clientId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_login_attempt_limits.sql",
     probes: [
       { kind: "table", table: "LoginAttemptBucket" },

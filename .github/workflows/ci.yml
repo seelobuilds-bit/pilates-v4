@@ -117,6 +117,8 @@ jobs:
         run: pnpm test:studio-texts
       - name: Instagram auto stories regression
         run: pnpm test:instagram-auto-stories
+      - name: QR codes regression
+        run: pnpm test:qr-codes
       - name: Booking page sprint regression
         run: pnpm test:booking-sprint
       - name: Booking events and waiver regression
