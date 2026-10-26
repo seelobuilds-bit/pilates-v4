@@ -72,7 +72,6 @@ export default async function StoryClassesPage({ params }: { params: Promise<{ s
       <div className="mx-auto w-full max-w-md space-y-6">
         <div className="flex flex-col items-center gap-3 text-center">
           {logoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img src={logoUrl} alt={studio.name} className="max-h-16 max-w-[220px] object-contain" />
           ) : (
             <p className="text-xl font-semibold text-gray-900">{studio.name}</p>
