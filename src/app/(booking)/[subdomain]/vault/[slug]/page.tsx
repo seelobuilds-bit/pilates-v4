@@ -14,6 +14,7 @@ import { CustomerSavedMethodConsent } from "@/components/payments/customer-saved
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CourseChat } from "@/components/vault/course-chat"
+import { VaultFolderView } from "@/components/vault/vault-folder-view"
 import { storedClientAuthHeaders } from "@/lib/client-browser-session"
 import { PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION } from "@/lib/payments/provider-customer-saved-method-consent"
 import {
@@ -93,10 +94,14 @@ interface Course {
   studio: { name: string; subdomain: string }
 }
 
-export default function CourseDetailPage({ 
-  params 
-}: { 
-  params: Promise<{ subdomain: string; slug: string }> 
+// Old one-off paid courses keep this page and its checkout. Every other course is a folder of
+// videos (VaultFolderView below), which is what members see for Tommy's free and paid videos.
+function LegacyVaultCoursePage({
+  params,
+  courseId,
+}: {
+  params: Promise<{ subdomain: string; slug: string }>
+  courseId: string
 }) {
   const resolvedParams = use(params)
   const searchParams = useSearchParams()
@@ -113,7 +118,7 @@ export default function CourseDetailPage({
 
   useEffect(() => {
     fetchCourse()
-  }, [resolvedParams.slug])
+  }, [courseId])
 
   useEffect(() => {
     const checkoutId = searchParams.get("provider_checkout_id")
@@ -212,40 +217,30 @@ export default function CourseDetailPage({
 
   async function fetchCourse() {
     try {
-      // First get course ID by slug
-      const coursesRes = await fetch(
-        `/api/vault/courses?search=${encodeURIComponent(resolvedParams.slug)}&subdomain=${encodeURIComponent(resolvedParams.subdomain)}`
+      // The folder lookup already found this course by its address (searching by the address
+      // matched titles only, so every course showed "Course not found").
+      const detailRes = await fetch(
+        `/api/vault/courses/${courseId}?subdomain=${encodeURIComponent(resolvedParams.subdomain)}`,
+        { headers: storedClientAuthHeaders(resolvedParams.subdomain) }
       )
-      if (coursesRes.ok) {
-        const data = await coursesRes.json()
-        const foundCourse = data.courses?.find((c: Course) => c.slug === resolvedParams.slug)
-        
-        if (foundCourse) {
-          // Fetch full course details
-          const detailRes = await fetch(
-            `/api/vault/courses/${foundCourse.id}?subdomain=${encodeURIComponent(resolvedParams.subdomain)}`,
-            { headers: storedClientAuthHeaders(resolvedParams.subdomain) }
-          )
-          if (detailRes.ok) {
-            const fullCourse = await detailRes.json()
-            setCourse(fullCourse)
-            const [meRes, capabilityRes] = await Promise.all([
-              fetch(`/api/booking/${resolvedParams.subdomain}/me`, {
-                headers: storedClientAuthHeaders(resolvedParams.subdomain),
-              }),
-              fetch(
-                `/api/booking/${resolvedParams.subdomain}/payment-capabilities?currency=${encodeURIComponent(String(fullCourse.currency || "usd"))}`,
-                { cache: "no-store" }
-              ),
-            ])
-            setClientSignedIn(meRes.ok)
-            const capability = await capabilityRes.json().catch(() => ({}))
-            setCustomerSavedMethodAvailable(
-              capabilityRes.ok &&
-                capability.customerSavedMethodCheckout === true
-            )
-          }
-        }
+      if (detailRes.ok) {
+        const fullCourse = await detailRes.json()
+        setCourse(fullCourse)
+        const [meRes, capabilityRes] = await Promise.all([
+          fetch(`/api/booking/${resolvedParams.subdomain}/me`, {
+            headers: storedClientAuthHeaders(resolvedParams.subdomain),
+          }),
+          fetch(
+            `/api/booking/${resolvedParams.subdomain}/payment-capabilities?currency=${encodeURIComponent(String(fullCourse.currency || "usd"))}`,
+            { cache: "no-store" }
+          ),
+        ])
+        setClientSignedIn(meRes.ok)
+        const capability = await capabilityRes.json().catch(() => ({}))
+        setCustomerSavedMethodAvailable(
+          capabilityRes.ok &&
+            capability.customerSavedMethodCheckout === true
+        )
       }
     } catch (err) {
       console.error("Failed to fetch course:", err)
@@ -815,3 +810,37 @@ export default function CourseDetailPage({
 
 
 
+
+export default function VaultFolderPage({
+  params,
+}: {
+  params: Promise<{ subdomain: string; slug: string }>
+}) {
+  const { subdomain, slug } = use(params)
+  const searchParams = useSearchParams()
+  const [studio, setStudio] = useState<{ name: string | null; primaryColor: string | null } | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void fetch(`/api/booking/${subdomain}/data`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setStudio({ name: data.name ?? null, primaryColor: data.primaryColor ?? null })
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [subdomain])
+
+  return (
+    <VaultFolderView
+      subdomain={subdomain}
+      slug={slug}
+      initialVideoId={searchParams.get("video")}
+      primaryColor={studio?.primaryColor || "#111827"}
+      studioName={studio?.name ?? null}
+      renderLegacyCourse={(courseId) => <LegacyVaultCoursePage params={params} courseId={courseId} />}
+    />
+  )
+}

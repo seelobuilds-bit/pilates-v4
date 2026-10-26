@@ -50,6 +50,7 @@ import {
 } from "@/lib/client-browser-session"
 import { ClientPasswordSettings } from "@/components/booking/client-password-settings"
 import { ClientReceiptsPanel } from "@/components/booking/client-receipts-panel"
+import { VaultWatchAtHomeCard, useVaultVideoFolders } from "@/components/vault/vault-watch-at-home-card"
 import { MembershipPauseRestart } from "@/components/booking/membership-pause-restart"
 import { 
   Calendar, 
@@ -1922,6 +1923,8 @@ export default function AccountPage() {
   const showDeletionRequestPanel = requestSource === "mobile" && accountIntent === "deletion-request"
 
   const [client, setClient] = useState<ClientInfo | null>(null)
+  // Video folders (free and paid) from the Vault; the tab shows for them even without a Vault plan.
+  const vaultVideoFolders = useVaultVideoFolders(subdomain, client?.id)
   const [studio, setStudio] = useState<Studio | null>(null)
   const [bookings, setBookings] = useState<Booking[]>([])
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
@@ -3547,7 +3550,7 @@ export default function AccountPage() {
               <MessageSquare className="h-4 w-4" />
               <span>Inbox</span>
             </TabsTrigger>
-            {studio.hasVault && (
+            {(studio.hasVault || vaultVideoFolders.length > 0) && (
               <TabsTrigger value="vault" className="min-h-10 shrink-0 gap-2 px-3 text-xs sm:text-sm">
                 <Video className="h-4 w-4" />
                 <span>Vault</span>
@@ -3806,8 +3809,10 @@ export default function AccountPage() {
           </TabsContent>
 
           {/* Vault Tab */}
-          {studio.hasVault && (
+          {(studio.hasVault || vaultVideoFolders.length > 0) && (
             <TabsContent value="vault" className="space-y-6">
+              <VaultWatchAtHomeCard subdomain={subdomain} folders={vaultVideoFolders} primaryColor={primaryColor} />
+              {studio.hasVault && (
               <Card className="border-0 shadow-sm">
                 <CardHeader className="pb-3">
                   <CardTitle className="flex items-center gap-2 text-lg">
@@ -3866,6 +3871,7 @@ export default function AccountPage() {
                   )}
                 </CardContent>
               </Card>
+              )}
             </TabsContent>
           )}
 
