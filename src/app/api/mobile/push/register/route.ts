@@ -6,6 +6,7 @@ import {
   isPrismaMissingColumnError,
   normalizeMobilePushCategories,
 } from "@/lib/mobile-push-categories"
+import { isMobileViewAsSession } from "@/lib/mobile-view-as"
 
 function normalizePlatform(value: unknown): MobilePushPlatform {
   const normalized = String(value || "")
@@ -33,6 +34,10 @@ export async function POST(request: NextRequest) {
     }
 
     const decoded = auth.decoded
+    if (isMobileViewAsSession(decoded)) {
+      // The phone stays registered to the owner while they look at another side of the app.
+      return NextResponse.json({ success: true, skipped: "view_as" })
+    }
 
     const body = await request.json()
     const expoPushToken = String(body?.expoPushToken || "").trim()

@@ -155,6 +155,15 @@ export const mobileApi = {
     })
   },
 
+  // Owner "View as": a short teacher or member login; see src/lib/mobile-view-as.ts on the server.
+  viewAs(ownerToken: string, params: { view: "TEACHER" | "CLIENT"; email?: string; password?: string }) {
+    return request<MobileLoginResponse>("/api/mobile/auth/view-as", {
+      method: "POST",
+      token: ownerToken,
+      body: JSON.stringify(params),
+    })
+  },
+
   me(token: string) {
     return request<MobileSessionUser>("/api/mobile/auth/me", {
       method: "GET",

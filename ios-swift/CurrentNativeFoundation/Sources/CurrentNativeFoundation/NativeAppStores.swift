@@ -114,6 +114,8 @@ public final class SessionStore: ObservableObject {
     @Published public private(set) var user: MobileSessionUser?
     @Published public private(set) var studioSubdomain: String?
     @Published public private(set) var recentSubdomains: [String]
+    /// The owner's own login, kept aside while they look at the teacher or member side.
+    @Published public private(set) var ownerSession: (token: String, user: MobileSessionUser)?
 
     private let defaults: UserDefaults
     private let tokenKey = "CurrentNative.session.token"
@@ -166,7 +168,28 @@ public final class SessionStore: ObservableObject {
         role = nil
         token = nil
         user = nil
+        ownerSession = nil
         defaults.removeObject(forKey: tokenKey)
+    }
+
+    public var isViewingAs: Bool { ownerSession != nil }
+
+    /// Shows another side of the app with a short-lived login. Only the owner's own login is saved
+    /// on the device, so the app always opens again as the owner.
+    public func startViewing(user viewUser: MobileSessionUser, token viewToken: String) {
+        guard ownerSession == nil, role == .owner, let token, let user else { return }
+        ownerSession = (token, user)
+        self.role = viewUser.role
+        self.token = viewToken
+        self.user = viewUser
+    }
+
+    public func stopViewing() {
+        guard let ownerSession else { return }
+        self.role = .owner
+        self.token = ownerSession.token
+        self.user = ownerSession.user
+        self.ownerSession = nil
     }
 
     public func resetToStudioChooser() {
@@ -211,7 +234,12 @@ public struct NativeAppHostView: View {
     @State private var studioSubdomain: String
     @State private var isAuthenticating = false
     @State private var authErrorMessage: String?
+    @State private var viewCache = NativeViewSessionCache()
+    @State private var switchingView: AppRole?
+    @State private var viewSignIn: AppRole?
+    @State private var viewSwitchErrorMessage: String?
     private let authClient: NativeBootstrapClientProtocol
+    private let viewSwitchClient: NativeViewSwitchClientProtocol
     private let lockedStudioAppDisplayName: String?
     private let lockedStudioSubdomain: String?
     private let applePayConfiguration: NativeApplePayConfiguration?
@@ -222,6 +250,7 @@ public struct NativeAppHostView: View {
         sessionRole: AppRole? = nil,
         token: String? = nil,
         client: NativeBootstrapClientProtocol = NativeBootstrapClient(),
+        viewSwitchClient: NativeViewSwitchClientProtocol = NativeViewSwitchClient(),
         lockedStudioAppDisplayName: String? = nil,
         lockedStudioTheme: StudioTheme? = nil,
         applePayConfiguration: NativeApplePayConfiguration? = nil
@@ -234,6 +263,7 @@ public struct NativeAppHostView: View {
         _sessionStore = StateObject(wrappedValue: SessionStore(role: sessionRole, token: token, studioSubdomain: lockedSubdomain))
         _studioSubdomain = State(initialValue: lockedSubdomain ?? normalizedSubdomain)
         self.authClient = client
+        self.viewSwitchClient = viewSwitchClient
         self.lockedStudioAppDisplayName = lockedDisplayName
         self.lockedStudioSubdomain = lockedSubdomain
         self.applePayConfiguration = applePayConfiguration
@@ -258,15 +288,41 @@ public struct NativeAppHostView: View {
                     sessionUser: sessionStore.user,
                     appMetadata: configStore.authenticatedBootstrap?.brandingFoundation.app ?? configStore.publicBootstrap?.brandingFoundation.app,
                     appLinks: configStore.authenticatedBootstrap?.links ?? configStore.publicBootstrap?.links,
+                    viewSwitch: viewSwitchState,
                     onSignOut: {
+                        viewCache.removeAll()
                         configStore.resetSession()
                         sessionStore.endSession()
                     }
                 )
+                    // A new login (owner, or the side they switched to) gets fresh screens.
+                    .id(sessionStore.token)
                     .task(id: sessionStore.token) {
                         if let token = sessionStore.token {
                             await configStore.loadAuthenticatedConfig(token: token)
                         }
+                    }
+                    .sheet(item: $viewSignIn) { view in
+                        NativeViewSignInSheet(
+                            view: view,
+                            theme: configStore.theme,
+                            typography: configStore.typography,
+                            onCancel: { viewSignIn = nil },
+                            onSignIn: { email, password in
+                                await signInToView(view, email: email, password: password)
+                            }
+                        )
+                    }
+                    .alert(
+                        "Couldn't switch view",
+                        isPresented: Binding(
+                            get: { viewSwitchErrorMessage != nil },
+                            set: { if !$0 { viewSwitchErrorMessage = nil } }
+                        )
+                    ) {
+                        Button("OK", role: .cancel) { viewSwitchErrorMessage = nil }
+                    } message: {
+                        Text(viewSwitchErrorMessage ?? "Please try again.")
                     }
             } else {
                 if configStore.publicBootstrap != nil {
@@ -357,6 +413,83 @@ public struct NativeAppHostView: View {
                     await configStore.loadPublicConfig(subdomain: candidate)
                 }
             }
+        }
+    }
+
+    /// Owners can switch sides; everyone else gets no switch at all.
+    private var viewSwitchState: NativeViewSwitchState? {
+        guard let currentRole = sessionStore.role else { return nil }
+        guard currentRole == .owner || sessionStore.isViewingAs else { return nil }
+        let viewingName: String? = sessionStore.isViewingAs
+            ? [sessionStore.user?.firstName, sessionStore.user?.lastName]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            : nil
+        return NativeViewSwitchState(
+            currentView: currentRole,
+            viewingName: viewingName,
+            isSwitching: switchingView != nil,
+            switchTo: { target in
+                Task { await switchView(to: target) }
+            }
+        )
+    }
+
+    private func switchView(to target: AppRole) async {
+        guard switchingView == nil, target != sessionStore.role else { return }
+        if target == .owner {
+            sessionStore.stopViewing()
+            return
+        }
+        if sessionStore.isViewingAs {
+            sessionStore.stopViewing()
+        }
+        guard sessionStore.role == .owner, let ownerToken = sessionStore.token else { return }
+
+        if let cached = viewCache.session(for: target) {
+            sessionStore.startViewing(user: cached.user, token: cached.token)
+            return
+        }
+
+        switchingView = target
+        defer { switchingView = nil }
+        do {
+            let response = try await viewSwitchClient.requestView(
+                baseURL: configStore.baseURL,
+                ownerToken: ownerToken,
+                view: target,
+                email: nil,
+                password: nil
+            )
+            viewCache.store(response, for: target)
+            sessionStore.startViewing(user: response.user, token: response.token)
+        } catch NativeViewSwitchError.needsSignIn {
+            viewSignIn = target
+        } catch {
+            viewSwitchErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    /// Returns an error message to show in the sign-in sheet, or nil once the view is open.
+    private func signInToView(_ target: AppRole, email: String, password: String) async -> String? {
+        guard !sessionStore.isViewingAs, sessionStore.role == .owner, let ownerToken = sessionStore.token else {
+            return "Switch back to the owner view first."
+        }
+        do {
+            let response = try await viewSwitchClient.requestView(
+                baseURL: configStore.baseURL,
+                ownerToken: ownerToken,
+                view: target,
+                email: email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                password: password
+            )
+            viewCache.store(response, for: target)
+            viewSignIn = nil
+            sessionStore.startViewing(user: response.user, token: response.token)
+            return nil
+        } catch {
+            return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 

@@ -173,6 +173,10 @@ function run() {
   const mobileAllowedRange = resolveDefaultMobileReportRange({ days: String(mobileAllowed[0]) })
   assert.equal(mobileAllowedRange.days, mobileAllowed[0])
 
+  // The iPhone app's "Today" button asks for 1 day and must get today only, not the 30-day default.
+  const mobileTodayRange = resolveDefaultMobileReportRange({ days: '1' })
+  assert.equal(mobileTodayRange.days, 1)
+
   const mobileDisallowedRange = resolveDefaultMobileReportRange({ days: '365' })
   assert.equal(mobileDisallowedRange.days, DEFAULT_REPORT_PERIOD_DAYS)
 

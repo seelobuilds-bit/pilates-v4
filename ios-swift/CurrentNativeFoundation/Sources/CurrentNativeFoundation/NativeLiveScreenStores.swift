@@ -16,6 +16,7 @@ public final class OwnerScheduleStore: ObservableObject {
     @Published public private(set) var snapshot: OwnerScheduleSnapshot?
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
+    private var latestRequest = 0
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
@@ -28,8 +29,13 @@ public final class OwnerScheduleStore: ObservableObject {
     }
 
     public func load(date: Date = Date()) async {
+        // Only the latest day picked may update the screen; a slow earlier answer is dropped.
+        latestRequest += 1
+        let request = latestRequest
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            if request == latestRequest { isLoading = false }
+        }
         do {
             let bounds = Self.dayBounds(for: date)
             let response = try await client.fetchSchedule(
@@ -39,9 +45,11 @@ public final class OwnerScheduleStore: ObservableObject {
                 to: bounds.end,
                 mode: nil
             )
-            snapshot = NativeLiveMapper.ownerSchedule(from: response)
+            guard request == latestRequest else { return }
+            snapshot = NativeLiveMapper.ownerSchedule(from: response, date: date)
             errorMessage = nil
         } catch {
+            guard request == latestRequest, !nativeRequestWasCancelled(error) else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -59,6 +67,7 @@ public final class TeacherScheduleStore: ObservableObject {
     @Published public private(set) var snapshot: TeacherScheduleSnapshot?
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
+    private var latestRequest = 0
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
@@ -71,8 +80,13 @@ public final class TeacherScheduleStore: ObservableObject {
     }
 
     public func load(date: Date = Date()) async {
+        // Only the latest day picked may update the screen; a slow earlier answer is dropped.
+        latestRequest += 1
+        let request = latestRequest
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            if request == latestRequest { isLoading = false }
+        }
         do {
             let bounds = Self.dayBounds(for: date)
             let response = try await client.fetchSchedule(
@@ -82,9 +96,11 @@ public final class TeacherScheduleStore: ObservableObject {
                 to: bounds.end,
                 mode: nil
             )
-            snapshot = NativeLiveMapper.teacherSchedule(from: response)
+            guard request == latestRequest else { return }
+            snapshot = NativeLiveMapper.teacherSchedule(from: response, date: date)
             errorMessage = nil
         } catch {
+            guard request == latestRequest, !nativeRequestWasCancelled(error) else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -1585,37 +1601,43 @@ public final class LeaderboardDetailStore: ObservableObject {
 }
 
 enum NativeLiveMapper {
-    static func ownerSchedule(from response: MobileScheduleResponse) -> OwnerScheduleSnapshot {
-        let timeline = response.items.prefix(8).map { mapScheduleBlock($0) }
-        let previewHighlights = NativePreviewDataFactory.ownerSchedule().inboxHighlights
+    static func ownerSchedule(from response: MobileScheduleResponse, date: Date = Date(), now: Date = Date()) -> OwnerScheduleSnapshot {
+        let timeline = response.items.map { mapScheduleBlock($0) }
         let liveNowCount = timeline.filter { $0.statusLabel == "Live now" }.count
-        let nextBlock = timeline.first { $0.statusLabel == "Next" || $0.statusLabel == "Today" || $0.statusLabel == "Tomorrow" }
+        let isToday = Calendar.current.isDate(date, inSameDayAs: now)
+        let nextItem = isToday ? response.items.first { (parseISODate($0.startTime) ?? .distantPast) > now } : nil
+        let classCount = timeline.isEmpty ? "No classes" : "\(timeline.count) class\(timeline.count == 1 ? "" : "es")"
         return OwnerScheduleSnapshot(
-            dayLabel: "Today",
-            nowSummary: liveNowCount == 0 ? (timeline.isEmpty ? "No classes right now" : "\(timeline.count) classes in view") : "\(liveNowCount) class\(liveNowCount == 1 ? "" : "es") live now",
-            nextSummary: nextBlock.map { "Next up: \($0.title) at \($0.startTimeLabel)" } ?? "Nothing upcoming today",
-            quickActions: [
-                .init(title: "Add class", subtitle: "Create or adjust the timetable"),
-                .init(title: "Open inbox", subtitle: "Review client and team messages"),
-                .init(title: "View reports", subtitle: "Track what is happening today"),
-            ],
-            timeline: Array(timeline),
-            inboxHighlights: previewHighlights
+            dayLabel: scheduleDayLabel(for: date, now: now),
+            nowSummary: liveNowCount == 0 ? classCount : "\(classCount) • \(liveNowCount) live now",
+            nextSummary: nextItem.map { "Next up: \($0.classType.name) at \(timeLabel($0.startTime))" } ?? "",
+            quickActions: [],
+            timeline: timeline,
+            inboxHighlights: []
         )
     }
 
-    static func teacherSchedule(from response: MobileScheduleResponse) -> TeacherScheduleSnapshot {
-        let timeline = response.items.prefix(8).map { mapScheduleBlock($0) }
+    static func teacherSchedule(from response: MobileScheduleResponse, date: Date = Date(), now: Date = Date()) -> TeacherScheduleSnapshot {
+        let timeline = response.items.map { mapScheduleBlock($0) }
+        let dayName = Calendar.current.isDate(date, inSameDayAs: now) ? "today" : "this day"
         return TeacherScheduleSnapshot(
-            dayLabel: "Today",
-            teachingFocus: timeline.first.map { "First class starts at \($0.startTimeLabel)." } ?? "No classes scheduled today.",
-            timeline: Array(timeline),
-            prepActions: [
-                .init(title: "Open class flow", subtitle: "Review today’s sequence"),
-                .init(title: "Review client notes", subtitle: "Check alerts before class"),
-                .init(title: "Message studio", subtitle: "Resolve swaps or questions fast"),
-            ]
+            dayLabel: scheduleDayLabel(for: date, now: now),
+            teachingFocus: timeline.first.map { "\(timeline.count) class\(timeline.count == 1 ? "" : "es"). First starts at \($0.startTimeLabel)." } ?? "No classes \(dayName).",
+            timeline: timeline,
+            prepActions: []
         )
+    }
+
+    /// "Today", "Tomorrow", "Yesterday", or the full date, so the heading always matches the day picked.
+    static func scheduleDayLabel(for date: Date, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) { return "Tomorrow" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return "Yesterday" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_GB")
+        formatter.dateFormat = "EEEE d MMMM"
+        return formatter.string(from: date)
     }
 
     static func ownerReports(from response: MobileReportsResponse, schedule: MobileScheduleResponse, days: Int) -> OwnerReportsSnapshot {
@@ -1630,12 +1652,16 @@ enum NativeLiveMapper {
             NativeMetricPanel(
                 id: metric.id,
                 title: metric.label,
-                value: formatMetricValue(metric),
+                value: formatMetricValue(metric, currency: response.studio.currency),
                 detail: metric.changePct == 0 ? "No change yet" : formattedChange(metric.changePct),
                 tone: metricTones[metric.id] ?? .calm
             )
         }
-        let upcoming = schedule.items.prefix(4).map { mapScheduleBlock($0) }
+        let now = Date()
+        let upcoming = schedule.items
+            .filter { (parseISODate($0.endTime) ?? .distantFuture) > now }
+            .prefix(4)
+            .map { mapScheduleBlock($0) }
         return OwnerReportsSnapshot(dateLabel: reportWindowLabel(for: days), metrics: Array(metrics), upcomingClassesSummary: Array(upcoming))
     }
 
@@ -2498,12 +2524,12 @@ enum NativeLiveMapper {
         return nil
     }
 
-    private static func formatMetricValue(_ metric: MobileReportMetric) -> String {
+    private static func formatMetricValue(_ metric: MobileReportMetric, currency: String?) -> String {
         switch metric.format {
         case "currency":
             let formatter = NumberFormatter()
             formatter.numberStyle = .currency
-            formatter.currencyCode = "GBP"
+            formatter.currencyCode = (currency?.isEmpty == false ? currency! : "GBP").uppercased()
             formatter.maximumFractionDigits = metric.value.rounded() == metric.value ? 0 : 2
             return formatter.string(from: NSNumber(value: metric.value)) ?? "\(metric.value)"
         case "percent":
@@ -2593,8 +2619,8 @@ private extension String {
 }
 
 private extension NativeLiveMapper {
-    static func workspaceClients(from response: MobileClientsResponse) -> NativeEntityListSnapshot {
-        let rows = response.clients.prefix(40).map {
+    static func workspaceClients(from response: MobileClientsResponse, search: String = "") -> NativeEntityListSnapshot {
+        let rows = response.clients.map {
             NativeEntityListRow(
                 id: $0.id,
                 title: "\($0.firstName) \($0.lastName)",
@@ -2603,7 +2629,16 @@ private extension NativeLiveMapper {
                 badge: $0.isActive ? "Active" : "Inactive"
             )
         }
-        return NativeEntityListSnapshot(title: "Clients", summary: "Profiles, notes, credits, and recent activity.", rows: Array(rows))
+        let isSearching = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let summary: String
+        if isSearching {
+            summary = rows.isEmpty ? "No one matches that search." : "Matching name, email or phone."
+        } else if rows.count >= 250 {
+            summary = "Your newest clients. Search to find anyone else."
+        } else {
+            summary = "Profiles, notes, credits, and recent activity."
+        }
+        return NativeEntityListSnapshot(title: "Clients", summary: summary, rows: rows)
     }
 
     static func workspaceTeachers(from response: MobileTeachersResponse) -> NativeEntityListSnapshot {
@@ -2845,6 +2880,7 @@ final class WorkspaceEntityListStore: ObservableObject {
     @Published public private(set) var snapshot: NativeEntityListSnapshot?
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
+    private var latestRequest = 0
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
@@ -2858,14 +2894,20 @@ final class WorkspaceEntityListStore: ObservableObject {
         self.client = client
     }
 
-    public func load() async {
+    public func load(search: String = "") async {
+        latestRequest += 1
+        let request = latestRequest
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            if request == latestRequest { isLoading = false }
+        }
         do {
             switch moduleId {
             case "clients":
-                let response = try await client.fetchClients(baseURL: baseURL, bearerToken: token)
-                snapshot = NativeLiveMapper.workspaceClients(from: response)
+                let response = try await client.fetchClients(baseURL: baseURL, bearerToken: token, search: search)
+                // A slower answer for an older search must not replace the newest results.
+                guard request == latestRequest else { return }
+                snapshot = NativeLiveMapper.workspaceClients(from: response, search: search)
             case "teachers":
                 let response = try await client.fetchTeachers(baseURL: baseURL, bearerToken: token)
                 snapshot = NativeLiveMapper.workspaceTeachers(from: response)
@@ -2898,6 +2940,7 @@ final class WorkspaceEntityListStore: ObservableObject {
             }
             errorMessage = nil
         } catch {
+            guard request == latestRequest, !nativeRequestWasCancelled(error) else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
