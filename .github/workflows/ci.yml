@@ -506,6 +506,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:vault-direct-upload
 
+      - name: Vault video folders regression
+        timeout-minutes: 5
+        run: pnpm test:vault-folders
+
       - name: Build
         timeout-minutes: 10
         env:

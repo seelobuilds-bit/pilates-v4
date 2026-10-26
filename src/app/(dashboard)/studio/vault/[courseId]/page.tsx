@@ -545,9 +545,13 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
           </DialogHeader>
           {videoForm ? (
             <div className="space-y-4">
-              <div className="space-y-2">
+              <div className="flex flex-col items-start gap-2">
                 <Label>Video file</Label>
-                {upload ? <UploadProgress fileName={upload.fileName} progress={upload.progress} error={upload.error} /> : null}
+                {upload ? (
+                  <div className="w-full">
+                    <UploadProgress fileName={upload.fileName} progress={upload.progress} error={upload.error} />
+                  </div>
+                ) : null}
                 {upload?.error ? <p className="text-sm text-red-600">{upload.error}</p> : null}
                 {!upload && videoForm.videoUrl ? <p className="text-sm text-gray-600">Video uploaded{videoForm.durationSeconds ? ` · ${formatDuration(videoForm.durationSeconds)}` : ""}</p> : null}
                 <Button type="button" variant="outline" onClick={() => videoInputRef.current?.click()} disabled={Boolean(upload && !upload.error && upload.progress < 1)}>

@@ -3,7 +3,7 @@
 // modules (shown as one list), and a member's ticks and watch share live on VaultProgress.
 // No database access here, so the rules can be checked on their own.
 
-import { parseManagedStorageUrl } from "@/lib/storage"
+import { parseManagedStorageUrl } from "../storage"
 
 /** A video counts as watched to the end, and ticks itself, at this share. */
 export const VAULT_WATCHED_TO_END_PERCENT = 90
