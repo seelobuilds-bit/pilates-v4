@@ -101,11 +101,15 @@ export async function GET(
     if (enrollment) {
       accessWhere.push({ id: courseId })
     }
-    accessWhere.push({
-      isPublished: true,
-      includeInSubscription: true,
-      audience: { in: audienceFilters },
-    })
+    // Subscription courses only for members with a current Vault subscription: "ALL" is in the
+    // filter so an everyone-course matches any plan, not so that members without one get it.
+    if (audiences.length > 0) {
+      accessWhere.push({
+        isPublished: true,
+        includeInSubscription: true,
+        audience: { in: audienceFilters },
+      })
+    }
 
     const course = await db.vaultCourse.findFirst({
       where: {

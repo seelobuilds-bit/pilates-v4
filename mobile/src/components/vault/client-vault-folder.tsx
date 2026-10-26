@@ -71,7 +71,7 @@ export function ClientVaultFolderScreen({ folderId }: { folderId: string }) {
     }
   }, [playback?.videoId, selected, token])
 
-  const applyProgress = useCallback((videoId: string, patch: Partial<Pick<MobileVaultFolderVideo, "isDone" | "watchedPercent" | "resumeSeconds">>) => {
+  const applyProgress = useCallback((videoId: string, patch: Partial<Pick<MobileVaultFolderVideo, "isDone" | "watchedPercent" | "resumeSeconds" | "watchedSeconds">>) => {
     setData((current) => {
       if (!current) return current
       const videos = current.videos.map((video) => (video.id === videoId ? { ...video, ...patch } : video))
@@ -89,6 +89,7 @@ export function ClientVaultFolderScreen({ folderId }: { folderId: string }) {
             ...(result.isDone !== undefined ? { isDone: result.isDone } : {}),
             ...(result.watchedPercent !== undefined ? { watchedPercent: result.watchedPercent } : {}),
             ...(result.resumeSeconds !== undefined ? { resumeSeconds: result.resumeSeconds } : {}),
+            ...(result.watchedSeconds !== undefined ? { watchedSeconds: result.watchedSeconds } : {}),
           })
         }
         return result
@@ -151,6 +152,7 @@ export function ClientVaultFolderScreen({ folderId }: { folderId: string }) {
             <VaultVideoPlayer
               playback={playback.playback}
               resumeSeconds={selected.resumeSeconds}
+              watchedSeconds={selected.watchedSeconds ?? 0}
               reportEverySeconds={data.player.reportEverySeconds}
               onReport={handleReport}
             />

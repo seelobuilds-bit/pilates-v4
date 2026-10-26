@@ -2108,6 +2108,7 @@ export interface MobileVaultFolderVideo {
   isDone: boolean
   watchedPercent: number
   resumeSeconds: number
+  watchedSeconds?: number
 }
 
 export interface MobileVaultFolderResponse {
@@ -2133,4 +2134,5 @@ export interface MobileVaultProgressResponse {
   isDone?: boolean
   watchedPercent?: number
   resumeSeconds?: number
+  watchedSeconds?: number
 }

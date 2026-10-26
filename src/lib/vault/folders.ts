@@ -14,6 +14,7 @@ import {
   embedPlaybackFor,
   isFreeVaultVideo,
   isLegacyPaidVaultCourse,
+  isStudioStorageObject,
   mergeVaultProgress,
   normalizeVaultVideoDuration,
   setVaultProgressDone,
@@ -133,16 +134,17 @@ function memberFolderWhere(studioId: string): Prisma.VaultCourseWhereInput {
   return { studioId, isPublished: true, audience: { in: [...MEMBER_FOLDER_AUDIENCES] } }
 }
 
+// A video's own Shown switch is the only control. Modules made in the old course editor were
+// never published (it had no button for it), so filtering on them would hide old courses' videos.
 const memberVideoWhere = {
   isPublished: true,
   videoUrl: { not: null },
-  module: { isPublished: true },
 } satisfies Prisma.VaultLessonWhereInput
 
 async function loadFolderVideos(courseIds: string[], where: Prisma.VaultLessonWhereInput) {
   if (courseIds.length === 0) return new Map<string, FolderVideoRow[]>()
   const lessons = await db.vaultLesson.findMany({
-    where: { ...where, module: { ...(where.module as Prisma.VaultModuleWhereInput | undefined), courseId: { in: courseIds } } },
+    where: { ...where, module: { courseId: { in: courseIds } } },
     select: { ...folderVideoSelect, module: { select: { courseId: true, order: true } } },
   })
   // One list per folder: module order first (old courses), then the video's own order.
@@ -156,14 +158,14 @@ async function loadFolderVideos(courseIds: string[], where: Prisma.VaultLessonWh
   return byCourse
 }
 
-type MemberProgress = Pick<VaultProgressRecord, "isCompleted" | "watchedPercent" | "lastPosition">
+type MemberProgress = Pick<VaultProgressRecord, "isCompleted" | "watchedPercent" | "lastPosition" | "watchedSeconds">
 
 async function loadMemberProgress(studioId: string, clientId: string | null, lessonIds: string[]) {
   const byLesson = new Map<string, MemberProgress>()
   if (!clientId || lessonIds.length === 0) return byLesson
   const rows = await db.vaultProgress.findMany({
     where: { lessonId: { in: lessonIds }, enrollment: { clientId, course: { studioId } } },
-    select: { lessonId: true, isCompleted: true, watchedPercent: true, lastPosition: true },
+    select: { lessonId: true, isCompleted: true, watchedPercent: true, lastPosition: true, watchedSeconds: true },
   })
   for (const row of rows) byLesson.set(row.lessonId, row)
   return byLesson
@@ -179,6 +181,8 @@ export type MemberVaultVideo = {
   isDone: boolean
   watchedPercent: number
   resumeSeconds: number
+  /** How far normal playback has got; players only count new watching from here. */
+  watchedSeconds: number
 }
 
 export type MemberVaultFolderSummary = {
@@ -205,6 +209,7 @@ function toMemberVideo(course: FolderCourse, video: FolderVideoRow, viewer: Vaul
     isDone: Boolean(progress?.isCompleted),
     watchedPercent: progress?.watchedPercent ?? 0,
     resumeSeconds: progress?.lastPosition ?? 0,
+    watchedSeconds: progress?.watchedSeconds ?? 0,
   }
 }
 
@@ -271,7 +276,7 @@ export async function getMemberVaultFolder(studioId: string, clientId: string | 
 
 async function findMemberVideo(studioId: string, videoId: string) {
   return db.vaultLesson.findFirst({
-    where: { id: videoId, ...memberVideoWhere, module: { isPublished: true, course: memberFolderWhere(studioId) } },
+    where: { id: videoId, ...memberVideoWhere, module: { course: memberFolderWhere(studioId) } },
     select: { ...folderVideoSelect, module: { select: { course: { select: folderCourseSelect } } } },
   })
 }
@@ -324,6 +329,8 @@ export async function getMemberVideoPlayback(
     return embed ? { status: "ok", playback: embed } : { status: "unavailable" }
   }
   if (source.kind === "file") return { status: "ok", playback: { kind: "file", url: source.url, trackable: true } }
+  // Only this studio's own uploads: the storage key could otherwise sign any studio's private file.
+  if (!isStudioStorageObject(source, studioId)) return { status: "unavailable" }
   if (source.visibility === "public") {
     const url = buildPublicStorageUrl(source.path, source.bucket)
     return url ? { status: "ok", playback: { kind: "file", url, trackable: true } } : { status: "unavailable" }
@@ -373,7 +380,6 @@ export async function recordMemberVideoProgress(studioId: string, clientId: stri
   if (vaultVideoAccess(course, video, viewer) !== "watch") return { status: "locked" as const }
 
   const now = new Date()
-  const reportedDuration = update.kind === "report" ? normalizeVaultVideoDuration(update.report.duration) : null
 
   const progress = await db.$transaction(async (tx) => {
     const enrollmentId = await findOrCreateWatchEnrollment(tx, course, clientId)
@@ -390,12 +396,12 @@ export async function recordMemberVideoProgress(studioId: string, clientId: stri
       where: { enrollmentId_lessonId: { enrollmentId, lessonId: video.id } },
       create: { enrollmentId, lessonId: video.id, ...next },
       update: next,
-      select: { isCompleted: true, watchedPercent: true, lastPosition: true },
+      select: { isCompleted: true, watchedPercent: true, lastPosition: true, watchedSeconds: true },
     })
 
     // Folder totals on the enrollment, for the old course screens and owner exports.
     const visibleVideoIds = (await tx.vaultLesson.findMany({
-      where: { ...memberVideoWhere, module: { isPublished: true, courseId: course.id } },
+      where: { ...memberVideoWhere, module: { courseId: course.id } },
       select: { id: true },
     })).map((row) => row.id)
     const completed = await tx.vaultProgress.count({
@@ -412,15 +418,15 @@ export async function recordMemberVideoProgress(studioId: string, clientId: stri
     return saved
   })
 
-  // The first player to report a length fills it in when the owner's upload didn't.
-  if (!video.videoDuration && reportedDuration) {
-    await db.vaultLesson.updateMany({ where: { id: video.id, videoDuration: null }, data: { videoDuration: reportedDuration } })
-  }
-
   if (!progress) return { status: "not_tracked" as const }
   return {
     status: "ok" as const,
-    progress: { isDone: progress.isCompleted, watchedPercent: progress.watchedPercent, resumeSeconds: progress.lastPosition },
+    progress: {
+      isDone: progress.isCompleted,
+      watchedPercent: progress.watchedPercent,
+      resumeSeconds: progress.lastPosition,
+      watchedSeconds: progress.watchedSeconds,
+    },
   }
 }
 
@@ -639,9 +645,12 @@ export type VaultVideoInput = {
   isVisible?: unknown
 }
 
-function cleanVideoUrl(value: unknown) {
+function cleanVideoUrl(value: unknown, studioId: string) {
   const url = cleanText(value, 2000)
-  return url && classifyVaultVideoUrl(url) ? url : null
+  const source = url ? classifyVaultVideoUrl(url) : null
+  if (!source) return null
+  if (source.kind === "storage" && !isStudioStorageObject(source, studioId)) return null
+  return url
 }
 
 /** The module new videos go into: the folder's last one, created when an old course has none. */
@@ -670,7 +679,7 @@ export async function addOwnerVaultVideo(studioId: string, folderId: string, inp
   if (!course) return { status: "not_found" as const }
   const title = cleanText(input.title, 160)
   if (!title) return { status: "invalid" as const, error: "Give the video a title." }
-  const videoUrl = cleanVideoUrl(input.videoUrl)
+  const videoUrl = cleanVideoUrl(input.videoUrl, studioId)
   if (!videoUrl) return { status: "invalid" as const, error: "Upload the video file first." }
   const isFree = input.isFree !== false
 
@@ -714,10 +723,14 @@ export async function updateOwnerVaultVideo(studioId: string, folderId: string, 
   }
   if (input.description !== undefined) data.description = cleanText(input.description, 2000) || null
   if (input.videoUrl !== undefined) {
-    const videoUrl = cleanVideoUrl(input.videoUrl)
+    const videoUrl = cleanVideoUrl(input.videoUrl, studioId)
     if (!videoUrl) return { status: "invalid" as const, error: "That video file can't be used." }
     data.videoUrl = videoUrl
     data.videoDuration = normalizeVaultVideoDuration(input.durationSeconds)
+  } else if (input.durationSeconds !== undefined) {
+    // The owner's preview fills in a length the browser couldn't read at upload. Members never set it.
+    const duration = normalizeVaultVideoDuration(input.durationSeconds)
+    if (duration) data.videoDuration = duration
   }
   if (typeof input.isFree === "boolean") data.isPreview = input.isFree
   if (typeof input.isVisible === "boolean") data.isPublished = input.isVisible

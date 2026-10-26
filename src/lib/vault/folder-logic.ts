@@ -3,7 +3,7 @@
 // modules (shown as one list), and a member's ticks and watch share live on VaultProgress.
 // No database access here, so the rules can be checked on their own.
 
-import { parseManagedStorageUrl } from "../storage"
+import { PRIVATE_STORAGE_BUCKET, PUBLIC_STORAGE_BUCKET, parseManagedStorageUrl } from "../storage"
 
 /** A video counts as watched to the end, and ticks itself, at this share. */
 export const VAULT_WATCHED_TO_END_PERCENT = 90
@@ -197,6 +197,17 @@ export function classifyVaultVideoUrl(raw: string | null | undefined): VaultVide
     return id ? { kind: "vimeo", videoId: id } : null
   }
   return { kind: "file", url: parsed.toString() }
+}
+
+/**
+ * An upload that belongs to this studio: in the app's own buckets and under the studio's folder,
+ * the same rule /api/media and the upload signer use. Anything else is never signed or saved.
+ */
+export function isStudioStorageObject(source: { bucket: string; path: string; visibility: "public" | "private" }, studioId: string) {
+  const expectedBucket = source.visibility === "private" ? PRIVATE_STORAGE_BUCKET : PUBLIC_STORAGE_BUCKET
+  if (!studioId || source.bucket !== expectedBucket) return false
+  if (source.path.includes("..") || source.path.includes("//")) return false
+  return source.path.startsWith(`studio/${studioId}/`)
 }
 
 export type VaultPlayback =

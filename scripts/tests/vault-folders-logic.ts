@@ -106,6 +106,16 @@ assert.equal(logic.embedPlaybackFor({ kind: "youtube", videoId: "dQw4w9WgXcQ" })
 assert.equal(logic.vaultFolderSlugBase("Beginner Pilates — Week 1!"), "beginner-pilates-week-1")
 assert.equal(logic.vaultFolderSlugBase("???"), "folder")
 
+// 4b. Only the studio's own uploads are ever signed or saved (review 26 Oct: the storage key could
+// otherwise sign another studio's private file).
+const own = { bucket: "uploads-private", path: "studio/s1/vault/c1/lessons/a.mp4", visibility: "private" as const }
+assert.equal(logic.isStudioStorageObject(own, "s1"), true)
+assert.equal(logic.isStudioStorageObject(own, "s2"), false, "another studio's file")
+assert.equal(logic.isStudioStorageObject({ ...own, path: "hq/u1/a.mp4" }, "s1"), false, "HQ files")
+assert.equal(logic.isStudioStorageObject({ ...own, path: "studio/s1/../s2/a.mp4" }, "s1"), false, "no climbing out of the folder")
+assert.equal(logic.isStudioStorageObject({ ...own, bucket: "other-bucket" }, "s1"), false, "only the app's own buckets")
+assert.equal(logic.isStudioStorageObject({ bucket: "uploads", path: "studio/s1/a.mp4", visibility: "public" }, "s1"), true)
+
 // 5. "Set a password" from a video link comes back to that video, on that studio only.
 assert.equal(returns.normalizeClientAuthReturnTo("/reformed/vault/watch/cmvpf7r8z0005fmdju8ai27wo", "reformed"), "/reformed/vault/watch/cmvpf7r8z0005fmdju8ai27wo")
 assert.equal(returns.normalizeClientAuthReturnTo("/other/vault/watch/cmvpf7r8z0005fmdju8ai27wo", "reformed"), null)
@@ -128,5 +138,25 @@ for (const file of [
 const folders = readSource("src/lib/vault/folders.ts")
 assert.match(folders, /if \(isLegacyPaidVaultCourse\(course\)\) return null/, "watching an old paid course's free video must not block buying it")
 assert.match(folders, /vaultVideoAccess\(video\.module\.course, video, viewer\) !== "watch"\) return \{ status: "locked" \}/, "playback links only for videos the member may watch")
+
+assert.match(folders, /if \(!isStudioStorageObject\(source, studioId\)\) return \{ status: "unavailable" \}/, "playback signs only this studio's uploads")
+assert.match(folders, /source\.kind === "storage" && !isStudioStorageObject\(source, studioId\)/, "owners can't save another studio's file as a video")
+assert.doesNotMatch(folders, /module: \{ isPublished: true/, "old courses' modules were never published, so members must not filter on them")
+assert.doesNotMatch(folders, /updateMany\(\{ where: \{ id: video\.id, videoDuration: null \}/, "members never set a video's length")
+
+// Skipping ahead must not count as watching: every player only moves "furthest" while playing on
+// from the furthest point reached, starting from what the member had already watched.
+const webPlayer = readSource("src/components/vault/vault-video-player.tsx")
+assert.match(webPlayer, /lastTimeRef\.current <= furthestRef\.current \+ 3/)
+assert.match(webPlayer, /furthestRef\.current = Math\.max\(0, watchedSeconds\)/)
+const appPlayer = readSource("mobile/src/components/vault/vault-video-player.tsx")
+assert.match(appPlayer, /last<=furthest\+3/)
+assert.match(appPlayer, /furthest=\$\{Math\.max\(0, Number\(watchedSeconds\)/)
+const iosPlayer = readSource("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeVaultFolderScreens.swift")
+assert.match(iosPlayer, /lastTime <= furthest \+ 3/)
+assert.match(iosPlayer, /furthest = Double\(max\(watchedSeconds, 0\)\)/)
+
+// The old app course route (still used by live app versions) needs a real subscription for subscription courses.
+assert.match(readSource("src/app/api/mobile/client-vault/[courseId]/route.ts"), /if \(audiences\.length > 0\) \{\s*accessWhere\.push/)
 
 console.log("vault folders logic checks passed")

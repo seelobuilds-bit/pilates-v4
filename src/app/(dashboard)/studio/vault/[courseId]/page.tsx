@@ -670,7 +670,18 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
               previewEmbed ? (
                 <iframe src={previewEmbed} title={previewVideo.title} className="h-full w-full" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen />
               ) : (
-                <video src={previewVideo.videoUrl} controls playsInline className="h-full w-full" />
+                <video
+                  src={previewVideo.videoUrl}
+                  controls
+                  playsInline
+                  className="h-full w-full"
+                  onLoadedMetadata={(event) => {
+                    const seconds = Math.round(event.currentTarget.duration)
+                    if (!previewVideo.durationSeconds && !isDemoSession && Number.isFinite(seconds) && seconds > 0) {
+                      void patchVideo(previewVideo, { durationSeconds: seconds })
+                    }
+                  }}
+                />
               )
             ) : null}
           </div>

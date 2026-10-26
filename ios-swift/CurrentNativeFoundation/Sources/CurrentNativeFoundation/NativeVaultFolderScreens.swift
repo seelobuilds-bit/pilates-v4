@@ -37,6 +37,8 @@ public struct VaultFolderVideo: Decodable, Equatable, Hashable, Sendable, Identi
     public var isDone: Bool
     public var watchedPercent: Int
     public var resumeSeconds: Int
+    /// How far normal playback has got; only watching on from here counts.
+    public var watchedSeconds: Int?
 
     public var isLocked: Bool { access == "locked" }
     public var canWatch: Bool { access == "watch" }
@@ -68,6 +70,7 @@ public struct VaultProgressResult: Decodable, Equatable, Sendable {
     public let isDone: Bool?
     public let watchedPercent: Int?
     public let resumeSeconds: Int?
+    public let watchedSeconds: Int?
 }
 
 public struct VaultFolderClient: Sendable {
@@ -225,6 +228,7 @@ public final class ClientVaultFolderStore: ObservableObject {
             if let isDone = result.isDone { video.isDone = isDone }
             if let watchedPercent = result.watchedPercent { video.watchedPercent = watchedPercent }
             if let resumeSeconds = result.resumeSeconds { video.resumeSeconds = resumeSeconds }
+            if let watchedSeconds = result.watchedSeconds { video.watchedSeconds = watchedSeconds }
         }
     }
 
@@ -248,8 +252,8 @@ public final class ClientVaultFolderStore: ObservableObject {
     }
 }
 
-/// Follows an AVPlayer and works out how far the member got. "Furthest" only moves with normal
-/// playback, so skipping ahead doesn't count as watching.
+/// Follows an AVPlayer and works out how far the member got. "Furthest" starts where their earlier
+/// watching reached and only moves with normal playback from there, so skipping ahead doesn't count.
 @MainActor
 final class VaultPlaybackTracker: ObservableObject {
     let player: AVPlayer
@@ -262,8 +266,9 @@ final class VaultPlaybackTracker: ObservableObject {
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
 
-    init(url: URL, resumeSeconds: Int, reportEverySeconds: Int, onReport: @escaping (Double, Double, Double?) -> Void) {
+    init(url: URL, resumeSeconds: Int, watchedSeconds: Int, reportEverySeconds: Int, onReport: @escaping (Double, Double, Double?) -> Void) {
         player = AVPlayer(url: url)
+        furthest = Double(max(watchedSeconds, 0))
         self.reportEverySeconds = Double(max(reportEverySeconds, 5))
         self.onReport = onReport
         if resumeSeconds > 5 {
@@ -286,7 +291,7 @@ final class VaultPlaybackTracker: ObservableObject {
     private func tick(_ now: Double) {
         guard now.isFinite else { return }
         let step = now - lastTime
-        if step >= 0, step <= 3 { furthest = max(furthest, now) }
+        if step >= 0, step <= 3, lastTime <= furthest + 3 { furthest = max(furthest, now) }
         let wasPlaying = lastTime != now
         lastTime = now
         if player.rate > 0, Date().timeIntervalSince(lastReportAt) >= reportEverySeconds {
@@ -298,7 +303,7 @@ final class VaultPlaybackTracker: ObservableObject {
     }
 
     private func finish() {
-        if let duration, duration - lastTime <= 3 { furthest = max(furthest, duration) }
+        if let duration, duration - furthest <= 3 { furthest = duration }
         send(force: true)
     }
 
@@ -323,8 +328,16 @@ final class VaultPlaybackTracker: ObservableObject {
 private struct VaultVideoPlayerView: View {
     @StateObject private var tracker: VaultPlaybackTracker
 
-    init(url: URL, resumeSeconds: Int, reportEverySeconds: Int, onReport: @escaping (Double, Double, Double?) -> Void) {
-        _tracker = StateObject(wrappedValue: VaultPlaybackTracker(url: url, resumeSeconds: resumeSeconds, reportEverySeconds: reportEverySeconds, onReport: onReport))
+    init(url: URL, resumeSeconds: Int, watchedSeconds: Int, reportEverySeconds: Int, onReport: @escaping (Double, Double, Double?) -> Void) {
+        _tracker = StateObject(
+            wrappedValue: VaultPlaybackTracker(
+                url: url,
+                resumeSeconds: resumeSeconds,
+                watchedSeconds: watchedSeconds,
+                reportEverySeconds: reportEverySeconds,
+                onReport: onReport
+            )
+        )
     }
 
     var body: some View {
@@ -541,6 +554,7 @@ struct ClientVaultFolderLiveScreen: View {
                         VaultVideoPlayerView(
                             url: url,
                             resumeSeconds: video.resumeSeconds,
+                            watchedSeconds: video.watchedSeconds ?? 0,
                             reportEverySeconds: detail.player.reportEverySeconds,
                             onReport: { position, furthest, duration in
                                 Task { await store.report(videoId: video.id, position: position, furthest: furthest, duration: duration) }

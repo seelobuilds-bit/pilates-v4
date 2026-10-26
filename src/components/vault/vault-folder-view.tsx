@@ -18,6 +18,7 @@ export type MemberVaultVideo = {
   isDone: boolean
   watchedPercent: number
   resumeSeconds: number
+  watchedSeconds: number
 }
 
 type FolderResponse = {
@@ -121,7 +122,7 @@ export function VaultFolderView({
     }
   }, [playback?.videoId, selected, selectedCanWatch, subdomain])
 
-  const applyProgress = useCallback((videoId: string, progress: { isDone?: boolean; watchedPercent?: number; resumeSeconds?: number }) => {
+  const applyProgress = useCallback((videoId: string, progress: { isDone?: boolean; watchedPercent?: number; resumeSeconds?: number; watchedSeconds?: number }) => {
     setData((current) => {
       if (!current) return current
       const videos = current.videos.map((video) =>
@@ -131,6 +132,7 @@ export function VaultFolderView({
               isDone: progress.isDone ?? video.isDone,
               watchedPercent: progress.watchedPercent ?? video.watchedPercent,
               resumeSeconds: progress.resumeSeconds ?? video.resumeSeconds,
+              watchedSeconds: progress.watchedSeconds ?? video.watchedSeconds,
             }
           : video
       )
@@ -223,6 +225,7 @@ export function VaultFolderView({
                   playback={playback.playback}
                   title={selected.title}
                   resumeSeconds={selected.resumeSeconds}
+                  watchedSeconds={selected.watchedSeconds}
                   reportEverySeconds={data.player.reportEverySeconds}
                   onReport={handleReport}
                 />

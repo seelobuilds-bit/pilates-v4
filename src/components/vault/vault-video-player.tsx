@@ -9,20 +9,24 @@ export type VaultPlayback =
 export type VaultPlayerReport = { position: number; furthest: number; duration: number | null }
 
 /**
- * Plays one vault video and reports how far the member got. "Furthest" only moves with normal
- * playback, so skipping ahead doesn't count as watching. Reports go out every few seconds while
- * playing, on pause, at the end and when the page is hidden or closed.
+ * Plays one vault video and reports how far the member got. "Furthest" starts where their earlier
+ * watching reached and only moves with normal playback from there, so skipping ahead (even before
+ * pressing play again) doesn't count as watching. Reports go out every few seconds while playing,
+ * on pause, at the end and when the page is hidden or closed.
  */
 export function VaultVideoPlayer({
   playback,
   title,
   resumeSeconds,
+  watchedSeconds,
   reportEverySeconds,
   onReport,
 }: {
   playback: VaultPlayback
   title: string
   resumeSeconds: number
+  /** How far this member's normal playback has already got. */
+  watchedSeconds: number
   reportEverySeconds: number
   onReport: (report: VaultPlayerReport, options: { closing: boolean }) => void
 }) {
@@ -39,7 +43,7 @@ export function VaultVideoPlayer({
   useEffect(() => {
     const video = videoRef.current
     if (!video || playback.kind !== "file") return
-    furthestRef.current = 0
+    furthestRef.current = Math.max(0, watchedSeconds)
     lastTimeRef.current = 0
     lastReportRef.current = { at: 0, furthest: -1, position: -1 }
 
@@ -64,8 +68,9 @@ export function VaultVideoPlayer({
     const handleTime = () => {
       const now = video.currentTime
       const step = now - lastTimeRef.current
-      // Normal playback moves a fraction of a second between updates; a jump is a seek.
-      if (step >= 0 && step <= 3 && !video.seeking) {
+      // Normal playback moves a fraction of a second between updates; a jump is a seek. Watching
+      // only counts while playing on from the furthest point reached, not from a skipped-to spot.
+      if (step >= 0 && step <= 3 && !video.seeking && lastTimeRef.current <= furthestRef.current + 3) {
         furthestRef.current = Math.max(furthestRef.current, now)
       }
       lastTimeRef.current = now
@@ -77,7 +82,7 @@ export function VaultVideoPlayer({
     const handlePause = () => send(false)
     const handleEnded = () => {
       const length = duration()
-      if (length && length - lastTimeRef.current <= 3) furthestRef.current = Math.max(furthestRef.current, length)
+      if (length && length - furthestRef.current <= 3) furthestRef.current = length
       send(false, true)
     }
     const handleHidden = () => {
@@ -103,7 +108,8 @@ export function VaultVideoPlayer({
       document.removeEventListener("visibilitychange", handleHidden)
       window.removeEventListener("pagehide", handlePageHide)
     }
-  }, [playback, resumeSeconds, reportEverySeconds])
+    // The starting points (resume and watched-so-far) only matter when a video first loads.
+  }, [playback, reportEverySeconds])
 
   if (playback.kind === "embed") {
     return (
