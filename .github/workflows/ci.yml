@@ -502,6 +502,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:ios-native-workflow
 
+      - name: Vault direct upload regression
+        timeout-minutes: 5
+        run: pnpm test:vault-direct-upload
+
       - name: Build
         timeout-minutes: 10
         env:

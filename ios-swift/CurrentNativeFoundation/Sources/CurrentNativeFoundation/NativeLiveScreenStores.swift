@@ -1771,7 +1771,7 @@ enum NativeLiveMapper {
                 id: $0.bookingId ?? $0.id,
                 sessionId: $0.id,
                 title: $0.classType.name,
-                scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))\(seatLabel)",
+                scheduleLabel: "\(bookingDayLabel($0.startTime)) • \(timeLabel($0.startTime))\(seatLabel)",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
                 locationId: $0.location.id,
                 locationName: $0.location.name,
@@ -1797,7 +1797,7 @@ enum NativeLiveMapper {
                 id: $0.id,
                 sessionId: $0.id,
                 title: $0.classType.name,
-                scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))",
+                scheduleLabel: "\(bookingDayLabel($0.startTime)) • \(timeLabel($0.startTime))",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
                 locationId: $0.location.id,
                 locationName: $0.location.name,
@@ -2532,6 +2532,22 @@ enum NativeLiveMapper {
         if calendar.isDateInTomorrow(date) { return "Tomorrow" }
         let formatter = DateFormatter()
         formatter.dateFormat = "EEE"
+        return formatter.string(from: date)
+    }
+
+    /// Day label for a member's booking, with the date so repeat weekly classes are told apart:
+    /// "Today", "Tomorrow", or "Tue 5 Nov" (ordered for the device's language).
+    static func bookingDayLabel(_ iso: String, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
+        guard let date = parseISODate(iso) else { return iso }
+        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
+            return "Tomorrow"
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = locale
+        formatter.setLocalizedDateFormatFromTemplate("EEEdMMM")
         return formatter.string(from: date)
     }
 
