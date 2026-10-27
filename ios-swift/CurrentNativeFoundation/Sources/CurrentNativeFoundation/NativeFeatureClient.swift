@@ -1936,7 +1936,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse
     func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse
     func fetchClassFlowDetail(baseURL: URL, bearerToken: String, contentId: String) async throws -> MobileClassFlowDetailResponse
-    func fetchClients(baseURL: URL, bearerToken: String) async throws -> MobileClientsResponse
+    func fetchClients(baseURL: URL, bearerToken: String, search: String?) async throws -> MobileClientsResponse
     func fetchClientDetail(baseURL: URL, bearerToken: String, clientId: String) async throws -> MobileClientDetailResponse
     func fetchTeachers(baseURL: URL, bearerToken: String) async throws -> MobileTeachersResponse
     func fetchTeacherDetail(baseURL: URL, bearerToken: String, teacherId: String) async throws -> MobileTeacherDetailResponse
@@ -2313,8 +2313,14 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
     }
 
 
-    public func fetchClients(baseURL: URL, bearerToken: String) async throws -> MobileClientsResponse {
-        try await send(url: baseURL.appending(path: "/api/mobile/clients"), method: "GET", bearerToken: bearerToken)
+    public func fetchClients(baseURL: URL, bearerToken: String, search: String? = nil) async throws -> MobileClientsResponse {
+        var components = URLComponents(url: baseURL.appending(path: "/api/mobile/clients"), resolvingAgainstBaseURL: false)
+        let query = search?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !query.isEmpty {
+            components?.queryItems = [URLQueryItem(name: "search", value: query)]
+        }
+        guard let url = components?.url else { throw NativeBootstrapClientError.invalidBaseURL }
+        return try await send(url: url, method: "GET", bearerToken: bearerToken)
     }
 
     public func fetchClientDetail(baseURL: URL, bearerToken: String, clientId: String) async throws -> MobileClientDetailResponse {

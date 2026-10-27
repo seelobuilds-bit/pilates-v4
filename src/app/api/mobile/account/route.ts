@@ -5,6 +5,7 @@ import {
   deleteClientAccount,
 } from "@/lib/client-account-deletion"
 import { privateJson } from "@/lib/private-api-response"
+import { isMobileViewAsSession } from "@/lib/mobile-view-as"
 
 export async function DELETE(request: NextRequest) {
   try {
@@ -13,6 +14,13 @@ export async function DELETE(request: NextRequest) {
     )
     if (!auth.ok || auth.decoded.actorType !== "CLIENT") {
       return privateJson({ error: "Client session required" }, { status: 401 })
+    }
+    if (isMobileViewAsSession(auth.decoded)) {
+      // An owner looking at the member side can't delete that member account from the demo.
+      return privateJson(
+        { error: "Switch back to your own login to delete an account.", code: "VIEW_AS_SESSION" },
+        { status: 403 }
+      )
     }
 
     const clientId = auth.decoded.clientId || auth.decoded.sub

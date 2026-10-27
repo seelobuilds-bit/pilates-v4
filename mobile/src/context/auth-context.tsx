@@ -1,15 +1,18 @@
 import * as SecureStore from "expo-secure-store"
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
-import { mobileApi, setMobileApiUnauthorizedHandler } from "@/src/lib/api"
+import { ApiError, mobileApi, setMobileApiUnauthorizedHandler } from "@/src/lib/api"
 import { mobileConfig } from "@/src/lib/config"
 import { registerForPushNotificationsAsync } from "@/src/lib/push"
 import { setStudioRuntimeBrandingFoundation, setStudioRuntimePrimaryColor } from "@/src/lib/theme"
-import type { MobileBootstrapResponse, MobileLoginResponse, MobileRegistrationRequest, MobilePushCategory, MobileSessionUser } from "@/src/types/mobile"
+import type { MobileBootstrapResponse, MobileLoginResponse, MobileRegistrationRequest, MobilePushCategory, MobileRole, MobileSessionUser } from "@/src/types/mobile"
 
 const SESSION_TOKEN_KEY = "current_mobile_session_token"
 const PUSH_ENABLED_KEY = "current_mobile_push_enabled"
 const PUSH_CATEGORIES_KEY = "current_mobile_push_categories"
 const PUSH_CATEGORY_OPTIONS: MobilePushCategory[] = ["INBOX", "BOOKINGS", "SYSTEM"]
+
+type OwnerSession = { token: string; user: MobileSessionUser; bootstrap: MobileBootstrapResponse | null }
+type ViewSwitchResult = "switched" | "needs-sign-in"
 
 interface AuthContextValue {
   user: MobileSessionUser | null
@@ -24,6 +27,11 @@ interface AuthContextValue {
   refreshBootstrap: () => Promise<MobileBootstrapResponse | null>
   updatePushEnabled: (next: boolean) => Promise<void>
   updatePushCategoryPreference: (category: MobilePushCategory, next: boolean) => Promise<void>
+  /** The side of the app an owner is looking at, or null when they are themselves. */
+  viewingAs: MobileRole | null
+  canSwitchView: boolean
+  switchingView: MobileRole | null
+  switchView: (target: MobileRole, credentials?: { email: string; password: string }) => Promise<ViewSwitchResult>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -67,8 +75,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [pushPreferenceReady, setPushPreferenceReady] = useState(false)
   const registeredPushTokenRef = useRef<string | null>(null)
   const registeredPushSignatureRef = useRef<string | null>(null)
+  // "View as": the owner's own login waits here while they look at the teacher or member side.
+  // Only the owner's token is ever saved on the device, so the app always reopens as the owner.
+  const [ownerSession, setOwnerSession] = useState<OwnerSession | null>(null)
+  const ownerSessionRef = useRef<OwnerSession | null>(null)
+  const viewCacheRef = useRef<Partial<Record<MobileRole, { response: MobileLoginResponse; expiresAt: number }>>>({})
+  const [switchingView, setSwitchingView] = useState<MobileRole | null>(null)
+
+  useEffect(() => {
+    ownerSessionRef.current = ownerSession
+  }, [ownerSession])
+
+  const restoreOwnerSession = useCallback(() => {
+    const owner = ownerSessionRef.current
+    if (!owner) return
+    ownerSessionRef.current = null
+    setOwnerSession(null)
+    setToken(owner.token)
+    setUser(owner.user)
+    setBootstrap(owner.bootstrap)
+    setStudioRuntimeBrandingFoundation(owner.bootstrap?.brandingFoundation || null)
+    setStudioRuntimePrimaryColor(owner.bootstrap?.studio?.primaryColor || owner.user.studio.primaryColor || null)
+  }, [])
 
   const clearSession = useCallback(async () => {
+    ownerSessionRef.current = null
+    viewCacheRef.current = {}
+    setOwnerSession(null)
     setToken(null)
     setUser(null)
     setBootstrap(null)
@@ -81,13 +114,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setMobileApiUnauthorizedHandler(() => {
+      // An expired teacher or member view goes back to the owner instead of signing them out.
+      if (ownerSessionRef.current) {
+        viewCacheRef.current = {}
+        restoreOwnerSession()
+        return
+      }
       void clearSession()
     })
 
     return () => {
       setMobileApiUnauthorizedHandler(null)
     }
-  }, [clearSession])
+  }, [clearSession, restoreOwnerSession])
 
   const refreshBootstrap = useCallback(async () => {
     if (!token) {
@@ -108,7 +147,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [token, user?.studio?.primaryColor])
 
   const signOut = useCallback(async () => {
-    const currentToken = token
+    // Signing out from a teacher or member view signs the owner out too.
+    const currentToken = ownerSessionRef.current?.token ?? token
     const registeredPushToken = registeredPushTokenRef.current
     await clearSession()
 
@@ -290,8 +330,58 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void boot()
   }, [clearSession, hydrateFromToken])
 
+  const switchView = useCallback(async (target: MobileRole, credentials?: { email: string; password: string }): Promise<ViewSwitchResult> => {
+    const owner = ownerSessionRef.current ?? (user?.role === "OWNER" && token && user ? { token, user, bootstrap } : null)
+    if (!owner) throw new Error("Only the studio owner can switch view.")
+
+    if (target === "OWNER") {
+      restoreOwnerSession()
+      return "switched"
+    }
+
+    const enterView = async (response: MobileLoginResponse) => {
+      let nextBootstrap: MobileBootstrapResponse | null = null
+      try {
+        nextBootstrap = await mobileApi.bootstrap(response.token)
+      } catch {
+        nextBootstrap = null
+      }
+      ownerSessionRef.current = owner
+      setOwnerSession(owner)
+      setToken(response.token)
+      setUser(response.user)
+      setBootstrap(nextBootstrap)
+    }
+
+    const cached = credentials ? null : viewCacheRef.current[target]
+    if (cached && cached.expiresAt - Date.now() > 120_000) {
+      await enterView(cached.response)
+      return "switched"
+    }
+
+    setSwitchingView(target)
+    try {
+      const response = await mobileApi.viewAs(owner.token, {
+        view: target === "TEACHER" ? "TEACHER" : "CLIENT",
+        ...(credentials ? { email: credentials.email.trim().toLowerCase(), password: credentials.password } : {}),
+      })
+      viewCacheRef.current[target] = { response, expiresAt: Date.now() + response.expiresIn * 1000 }
+      await enterView(response)
+      return "switched"
+    } catch (error) {
+      const code = error instanceof ApiError ? (error.payload as { code?: string } | null)?.code : null
+      if (error instanceof ApiError && error.status === 404 && code === "NO_LINKED_ACCOUNT") {
+        return "needs-sign-in"
+      }
+      throw error
+    } finally {
+      setSwitchingView(null)
+    }
+  }, [bootstrap, restoreOwnerSession, token, user])
+
   useEffect(() => {
-    if (!token || !pushEnabled || !pushPreferenceReady) return
+    // While the owner looks at another side, the phone stays registered to the owner only.
+    if (!token || !pushEnabled || !pushPreferenceReady || ownerSession) return
     const currentToken = token
 
     let cancelled = false
@@ -312,7 +402,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [pushCategories, pushEnabled, pushPreferenceReady, registerCurrentPushDevice, token])
+  }, [ownerSession, pushCategories, pushEnabled, pushPreferenceReady, registerCurrentPushDevice, token])
 
   const value = useMemo(
     () => ({
@@ -328,9 +418,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshBootstrap,
       updatePushEnabled,
       updatePushCategoryPreference,
+      viewingAs: ownerSession ? user?.role ?? null : null,
+      canSwitchView: Boolean(ownerSession) || user?.role === "OWNER",
+      switchingView,
+      switchView,
     }),
     [
       bootstrap,
+      ownerSession,
+      switchingView,
+      switchView,
       loading,
       pushCategories,
       pushEnabled,

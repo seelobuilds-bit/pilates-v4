@@ -10,6 +10,7 @@ import type { MobileClientPlan, MobilePushCategory } from "@/src/types/mobile"
 import { planCadenceLabel, planCancellationText, planCreditLabel } from "@/src/lib/client-plans"
 import { PaymentMethods } from "@/src/components/payment-methods"
 import { ClientPersonalNotes } from "@/src/components/client-personal-notes"
+import { ViewSwitchSection } from "@/src/components/view-switch"
 
 const PUSH_CATEGORY_OPTIONS: {
   key: MobilePushCategory
@@ -53,6 +54,8 @@ export default function ProfileScreen() {
     updatePushCategoryPreference,
     refreshBootstrap,
     signOut,
+    viewingAs,
+    switchView,
   } = useAuth()
   const primaryColor = getStudioPrimaryColor()
   const [deletingAccount, setDeletingAccount] = useState(false)
@@ -60,19 +63,11 @@ export default function ProfileScreen() {
   const [sendingTestPush, setSendingTestPush] = useState(false)
   const [updatingPushPreference, setUpdatingPushPreference] = useState(false)
   const [updatingPushCategory, setUpdatingPushCategory] = useState<MobilePushCategory | null>(null)
-  const [pushStatusLoading, setPushStatusLoading] = useState(false)
   const [brandColorInput, setBrandColorInput] = useState(primaryColor)
   const [updatingBrandColor, setUpdatingBrandColor] = useState(false)
   const [loadingClientPlans, setLoadingClientPlans] = useState(false)
   const [clientPlans, setClientPlans] = useState<MobileClientPlan[]>([])
   const [cancellingPlanId, setCancellingPlanId] = useState<string | null>(null)
-  const [pushStatus, setPushStatus] = useState<{
-    totalCount: number
-    enabledCount: number
-    disabledCount: number
-    latestSeenAt: string | null
-    notificationCategories: MobilePushCategory[]
-  } | null>(null)
 
   const subdomain = useMemo(
     () => (bootstrap?.studio?.subdomain || user?.studio?.subdomain || mobileConfig.studioSubdomain || "").trim().toLowerCase(),
@@ -103,27 +98,6 @@ export default function ProfileScreen() {
         : null,
     ].filter((item): item is { id: string; label: string; url: string } => Boolean(item?.url))
   }, [bootstrap?.brandingFoundation?.app])
-
-  const loadPushStatus = useCallback(async () => {
-    if (!token) {
-      setPushStatus(null)
-      return
-    }
-
-    setPushStatusLoading(true)
-    try {
-      const response = await mobileApi.pushStatus(token)
-      setPushStatus(response.push)
-    } catch {
-      setPushStatus(null)
-    } finally {
-      setPushStatusLoading(false)
-    }
-  }, [token])
-
-  useEffect(() => {
-    void loadPushStatus()
-  }, [loadPushStatus])
 
   const loadClientPlans = useCallback(async () => {
     if (!token || user?.role !== "CLIENT") {
@@ -203,7 +177,6 @@ export default function ProfileScreen() {
           "No enabled push token was found for this account on this studio. Re-open the app on a physical device and allow notifications."
         )
       }
-      await loadPushStatus()
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to send push test"
       Alert.alert("Push test failed", message)
@@ -216,7 +189,6 @@ export default function ProfileScreen() {
     setUpdatingPushPreference(true)
     try {
       await updatePushEnabled(!pushEnabled)
-      await loadPushStatus()
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to update push setting"
       Alert.alert("Push setting failed", message)
@@ -229,7 +201,6 @@ export default function ProfileScreen() {
     setUpdatingPushCategory(category)
     try {
       await updatePushCategoryPreference(category, next)
-      await loadPushStatus()
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to update notification category"
       Alert.alert("Category update failed", message)
@@ -238,7 +209,6 @@ export default function ProfileScreen() {
     }
   }
 
-  const serverCategories = pushStatus?.notificationCategories || []
   const displayName = `${user?.firstName || ""} ${user?.lastName || ""}`.trim() || "Unknown User"
   const studioName = bootstrap?.studio?.name || user?.studio?.name || mobileConfig.studioName
   const isOwner = user?.role === "OWNER"
@@ -317,6 +287,8 @@ export default function ProfileScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <StudioHero eyebrow="Profile" title={displayName} summary={studioName} />
+
+      <ViewSwitchSection />
 
       <View style={styles.sectionCard}>
         <Text style={styles.sectionTitle}>Your details</Text>
@@ -438,15 +410,7 @@ export default function ProfileScreen() {
         <Text style={styles.row}>
           Categories: {pushCategories.length > 0 ? pushCategories.join(", ") : "None (all muted)"}
         </Text>
-        {!isClient && <>
-        <Text style={styles.row}>
-          Registrations: {pushStatusLoading ? "Checking..." : `${pushStatus?.enabledCount || 0} enabled / ${pushStatus?.totalCount || 0} total`}
-        </Text>
-        {pushStatus?.latestSeenAt ? <Text style={styles.row}>Last activity: {new Date(pushStatus.latestSeenAt).toLocaleString()}</Text> : null}
-        <Text style={styles.row}>
-          Server categories: {pushStatusLoading ? "Checking..." : serverCategories.length > 0 ? serverCategories.join(", ") : "None"}
-        </Text>
-        </>}
+
       </View>
 
       <View style={styles.actionsCard}>
@@ -498,15 +462,18 @@ export default function ProfileScreen() {
           {!pushEnabled ? <Text style={styles.categoryHint}>Turn on device notifications first to change alert types.</Text> : null}
         </View>
 
-        <Pressable
-          style={[styles.secondaryButton, deletingAccount && styles.secondaryButtonDisabled]}
-          onPress={() => void handleAccountDeletion()}
-          disabled={deletingAccount}
-        >
-          <Text style={styles.secondaryButtonText}>
-            {deletingAccount ? "Deleting..." : "Delete account"}
-          </Text>
-        </Pressable>
+        {/* Owners manage their login on the web, and a demo view must never delete the member account. */}
+        {!isOwner && !viewingAs ? (
+          <Pressable
+            style={[styles.secondaryButton, deletingAccount && styles.secondaryButtonDisabled]}
+            onPress={() => void handleAccountDeletion()}
+            disabled={deletingAccount}
+          >
+            <Text style={styles.secondaryButtonText}>
+              {deletingAccount ? "Deleting..." : "Delete account"}
+            </Text>
+          </Pressable>
+        ) : null}
 
         {!isClient && <>
         <Pressable
@@ -534,9 +501,15 @@ export default function ProfileScreen() {
           </Text>
         </Pressable>
 
-        <Pressable style={[styles.button, { backgroundColor: primaryColor }]} onPress={() => void signOut()}>
-          <Text style={styles.buttonText}>Sign out</Text>
-        </Pressable>
+        {viewingAs ? (
+          <Pressable style={[styles.button, { backgroundColor: primaryColor }]} onPress={() => void switchView("OWNER")}>
+            <Text style={styles.buttonText}>Back to owner view</Text>
+          </Pressable>
+        ) : (
+          <Pressable style={[styles.button, { backgroundColor: primaryColor }]} onPress={() => void signOut()}>
+            <Text style={styles.buttonText}>Sign out</Text>
+          </Pressable>
+        )}
       </View>
     </ScrollView>
   )

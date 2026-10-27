@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileTokenContext } from "@/lib/mobile-auth-context"
+import { isMobileViewAsSession } from "@/lib/mobile-view-as"
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,6 +14,9 @@ export async function POST(request: NextRequest) {
     }
 
     const decoded = auth.decoded
+    if (isMobileViewAsSession(decoded)) {
+      return NextResponse.json({ success: true, skipped: "view_as" })
+    }
 
     const body = await request.json().catch(() => ({}))
     const expoPushToken = String(body?.expoPushToken || "").trim()

@@ -16,22 +16,27 @@ struct OwnerScheduleRootScreen: View {
                     summary: snapshot.nowSummary,
                     theme: theme,
                     typography: typography,
-                    trailingDetail: snapshot.nextSummary
+                    trailingDetail: snapshot.nextSummary.isEmpty ? nil : snapshot.nextSummary
                 )
 
-                NativeSection(title: "Jump in", theme: theme) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(Array(snapshot.quickActions.enumerated()), id: \.offset) { _, action in
-                                NativeMiniActionCard(item: action, theme: theme)
-                                    .environment(\.nativeTypography, typography)
+                if !snapshot.quickActions.isEmpty {
+                    NativeSection(title: "Jump in", theme: theme) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 12) {
+                                ForEach(Array(snapshot.quickActions.enumerated()), id: \.offset) { _, action in
+                                    NativeMiniActionCard(item: action, theme: theme)
+                                        .environment(\.nativeTypography, typography)
+                                }
                             }
                         }
                     }
                 }
 
-                NativeSection(title: "Today's classes", theme: theme) {
+                NativeSection(title: "Classes", theme: theme) {
                     VStack(spacing: 12) {
+                        if snapshot.timeline.isEmpty {
+                            NativeEmptyStateCard(message: "No classes on this day.", theme: theme, typography: typography)
+                        }
                         ForEach(snapshot.timeline) { block in
                             if let onOpenSession {
                                 Button {
@@ -49,17 +54,20 @@ struct OwnerScheduleRootScreen: View {
                     }
                 }
 
-                NativeSection(title: "Latest messages", theme: theme) {
-                    VStack(spacing: 12) {
-                        ForEach(snapshot.inboxHighlights) { thread in
-                            NativeConversationCard(thread: thread, theme: theme)
-                                .environment(\.nativeTypography, typography)
+                if !snapshot.inboxHighlights.isEmpty {
+                    NativeSection(title: "Latest messages", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(snapshot.inboxHighlights) { thread in
+                                NativeConversationCard(thread: thread, theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                            }
                         }
                     }
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 28)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
         }
     }
 }
@@ -84,6 +92,9 @@ struct TeacherScheduleRootScreen: View {
 
                 NativeSection(title: "Your classes", theme: theme) {
                     VStack(spacing: 12) {
+                        if snapshot.timeline.isEmpty {
+                            NativeEmptyStateCard(message: "No classes on this day.", theme: theme, typography: typography)
+                        }
                         ForEach(snapshot.timeline) { block in
                             if let onOpenSession {
                                 Button {
@@ -101,16 +112,19 @@ struct TeacherScheduleRootScreen: View {
                     }
                 }
 
-                NativeSection(title: "Get ready", theme: theme) {
-                    VStack(spacing: 12) {
-                        ForEach(Array(snapshot.prepActions.enumerated()), id: \.offset) { _, action in
-                            ActionCard(item: action, theme: theme, typography: typography)
+                if !snapshot.prepActions.isEmpty {
+                    NativeSection(title: "Get ready", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(Array(snapshot.prepActions.enumerated()), id: \.offset) { _, action in
+                                ActionCard(item: action, theme: theme, typography: typography)
+                            }
                         }
                     }
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 28)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
         }
     }
 }
@@ -680,17 +694,20 @@ struct OwnerReportsRootScreen: View {
                     }
                 }
 
-                NativeSection(title: "Still to come today", theme: theme) {
-                    VStack(spacing: 12) {
-                        ForEach(snapshot.upcomingClassesSummary) { block in
-                            NativeTimelineCard(block: block, theme: theme)
-                                .environment(\.nativeTypography, typography)
+                if !snapshot.upcomingClassesSummary.isEmpty {
+                    NativeSection(title: "Still to come today", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(snapshot.upcomingClassesSummary) { block in
+                                NativeTimelineCard(block: block, theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                            }
                         }
                     }
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 28)
+            .padding(.top, 20)
+            .padding(.bottom, 24)
         }
     }
 }
@@ -971,6 +988,8 @@ struct ProfileRootScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     var onAction: ((ScreenActionItem) -> Void)? = nil
+    /// Shown straight under the heading (the owner's view switch).
+    var headerAccessory: AnyView? = nil
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -984,6 +1003,10 @@ struct ProfileRootScreen: View {
                     trailingDetail: nil
                 )
 
+                if let headerAccessory {
+                    headerAccessory
+                }
+
                 NativeSection(title: "About you", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.items) { item in
@@ -993,16 +1016,18 @@ struct ProfileRootScreen: View {
                     }
                 }
 
-                NativeSection(title: "Actions", theme: theme) {
-                    VStack(spacing: 12) {
-                        ForEach(Array(snapshot.actions.enumerated()), id: \.offset) { _, action in
-                            if let onAction {
-                                Button { onAction(action) } label: {
+                if !snapshot.actions.isEmpty {
+                    NativeSection(title: "Actions", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(Array(snapshot.actions.enumerated()), id: \.offset) { _, action in
+                                if let onAction {
+                                    Button { onAction(action) } label: {
+                                        ActionCard(item: action, theme: theme, typography: typography)
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
                                     ActionCard(item: action, theme: theme, typography: typography)
                                 }
-                                .buttonStyle(.plain)
-                            } else {
-                                ActionCard(item: action, theme: theme, typography: typography)
                             }
                         }
                     }
@@ -1011,6 +1036,22 @@ struct ProfileRootScreen: View {
             .padding(.horizontal, 20)
             .padding(.top, 28)
         }
+    }
+}
+
+struct NativeEmptyStateCard: View {
+    let message: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        Text(message)
+            .font(NativeTypographyResolver.font(for: .body, typography: typography))
+            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(Color(studioHex: theme.surfaceColorHex))
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -1470,7 +1511,7 @@ struct NativeModuleCardView: View {
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))

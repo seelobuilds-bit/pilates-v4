@@ -1066,36 +1066,41 @@ struct OwnerScheduleLiveScreen: View {
 
     var body: some View {
         NavigationStack {
-            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-                await store.load(date: selectedDate)
-            }) {
-                VStack(spacing: 0) {
-                    NativeDayNavigator(
-                        selectedDate: $selectedDate,
-                        theme: theme,
-                        typography: typography,
-                        onSelectDate: { date in
-                            await store.load(date: date)
-                        }
-                    )
+            VStack(spacing: 0) {
+                NativeDayNavigator(
+                    selectedDate: $selectedDate,
+                    theme: theme,
+                    typography: typography,
+                    onSelectDate: { date in
+                        await store.load(date: date)
+                    }
+                )
 
-                    OwnerScheduleRootScreen(
-                        snapshot: store.snapshot ?? NativePreviewDataFactory.ownerSchedule(),
-                        theme: theme,
-                        typography: typography,
-                        onOpenSession: { selectedSession = $0 }
-                    )
-                    .navigationDestination(item: $selectedSession) { block in
-                        ScheduleDetailLiveScreen(
-                            context: context,
-                            role: .owner,
-                            sessionId: block.id,
-                            titleFallback: block.title,
+                NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+                    await store.load(date: selectedDate)
+                }) {
+                    if let snapshot = store.snapshot {
+                        OwnerScheduleRootScreen(
+                            snapshot: snapshot,
                             theme: theme,
-                            typography: typography
+                            typography: typography,
+                            onOpenSession: { selectedSession = $0 }
                         )
+                        .opacity(store.isLoading ? 0.45 : 1)
+                        .refreshable { await store.load(date: selectedDate) }
                     }
                 }
+            }
+            .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+            .navigationDestination(item: $selectedSession) { block in
+                ScheduleDetailLiveScreen(
+                    context: context,
+                    role: .owner,
+                    sessionId: block.id,
+                    titleFallback: block.title,
+                    theme: theme,
+                    typography: typography
+                )
             }
         }
         .task { if store.snapshot == nil { await store.load(date: selectedDate) } }
@@ -1119,36 +1124,41 @@ struct TeacherScheduleLiveScreen: View {
 
     var body: some View {
         NavigationStack {
-            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-                await store.load(date: selectedDate)
-            }) {
-                VStack(spacing: 0) {
-                    NativeDayNavigator(
-                        selectedDate: $selectedDate,
-                        theme: theme,
-                        typography: typography,
-                        onSelectDate: { date in
-                            await store.load(date: date)
-                        }
-                    )
+            VStack(spacing: 0) {
+                NativeDayNavigator(
+                    selectedDate: $selectedDate,
+                    theme: theme,
+                    typography: typography,
+                    onSelectDate: { date in
+                        await store.load(date: date)
+                    }
+                )
 
-                    TeacherScheduleRootScreen(
-                        snapshot: store.snapshot ?? NativePreviewDataFactory.teacherSchedule(),
-                        theme: theme,
-                        typography: typography,
-                        onOpenSession: { selectedSession = $0 }
-                    )
-                    .navigationDestination(item: $selectedSession) { block in
-                        ScheduleDetailLiveScreen(
-                            context: context,
-                            role: .teacher,
-                            sessionId: block.id,
-                            titleFallback: block.title,
+                NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+                    await store.load(date: selectedDate)
+                }) {
+                    if let snapshot = store.snapshot {
+                        TeacherScheduleRootScreen(
+                            snapshot: snapshot,
                             theme: theme,
-                            typography: typography
+                            typography: typography,
+                            onOpenSession: { selectedSession = $0 }
                         )
+                        .opacity(store.isLoading ? 0.45 : 1)
+                        .refreshable { await store.load(date: selectedDate) }
                     }
                 }
+            }
+            .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+            .navigationDestination(item: $selectedSession) { block in
+                ScheduleDetailLiveScreen(
+                    context: context,
+                    role: .teacher,
+                    sessionId: block.id,
+                    titleFallback: block.title,
+                    theme: theme,
+                    typography: typography
+                )
             }
         }
         .task { if store.snapshot == nil { await store.load(date: selectedDate) } }
@@ -1195,7 +1205,7 @@ struct ScheduleDetailLiveScreen: View {
                             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                                 NativeMetricPanelCard(metric: .init(id: "booked", title: "Booked", value: "\(session.bookedCount)", detail: "\(session.remainingSpots) spots left", tone: .active), theme: theme, typography: typography)
                                 NativeMetricPanelCard(metric: .init(id: "waitlist", title: "Waitlist", value: "\(session.waitlistCount)", detail: "Capacity \(session.capacity)", tone: .calm), theme: theme, typography: typography)
-                                NativeMetricPanelCard(metric: .init(id: "confirmed", title: "Confirmed", value: "\(session.bookingSummary.confirmed)", detail: "Pending \(session.bookingSummary.pending)", tone: .calm), theme: theme, typography: typography)
+                                NativeMetricPanelCard(metric: .init(id: "checked-in", title: "Checked in", value: "\(session.bookingSummary.completed)", detail: "Not yet \(session.bookingSummary.confirmed + session.bookingSummary.pending)", tone: .calm), theme: theme, typography: typography)
                                 NativeMetricPanelCard(metric: .init(id: "cancelled", title: "Cancelled", value: "\(session.bookingSummary.cancelled)", detail: "No-shows \(session.bookingSummary.noShow)", tone: .warning), theme: theme, typography: typography)
                             }
                         }
@@ -1270,21 +1280,25 @@ struct OwnerReportsLiveScreen: View {
     }
 
     var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load(days: selectedDays)
-        }) {
-            VStack(spacing: 0) {
-                NativeQuickRangeSelector(
-                    selectedDays: $selectedDays,
-                    theme: theme,
-                    typography: typography,
-                    options: [1, 7, 30],
-                    onSelect: { days in
-                        await store.load(days: days)
-                    }
-                )
+        VStack(spacing: 0) {
+            NativeQuickRangeSelector(
+                selectedDays: $selectedDays,
+                theme: theme,
+                typography: typography,
+                options: [1, 7, 30],
+                onSelect: { days in
+                    await store.load(days: days)
+                }
+            )
 
-                OwnerReportsRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.ownerReports(), theme: theme, typography: typography)
+            NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+                await store.load(days: selectedDays)
+            }) {
+                if let snapshot = store.snapshot {
+                    OwnerReportsRootScreen(snapshot: snapshot, theme: theme, typography: typography)
+                        .opacity(store.isLoading ? 0.45 : 1)
+                        .refreshable { await store.load(days: selectedDays) }
+                }
             }
         }
         .task { if store.snapshot == nil { await store.load(days: selectedDays) } }
@@ -2185,6 +2199,7 @@ private struct WorkspaceEntityListLiveScreen: View {
     @StateObject private var vaultStore: TeacherVaultStore
     @StateObject private var invoiceStore: TeacherInvoicesStore
     @State private var selectedDetail: DetailRoute?
+    @State private var searchText = ""
 
     init(context: NativeAuthenticatedContext, module: NativeModuleCard, mode: Mode, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -2261,6 +2276,14 @@ private struct WorkspaceEntityListLiveScreen: View {
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
+        .modifier(NativeClientSearchModifier(isEnabled: mode == .clients, text: $searchText))
+        .task(id: searchText) {
+            // Clients are searched on the server, so anyone can be found, not just the newest few hundred.
+            guard mode == .clients, entityStore.snapshot != nil || !searchText.isEmpty else { return }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled else { return }
+            await entityStore.load(search: searchText)
+        }
         .navigationDestination(item: $selectedDetail) { route in
             switch route {
             case let .client(id, title):
@@ -2311,7 +2334,7 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .teacherInvoices:
             await invoiceStore.load()
         default:
-            await entityStore.load()
+            await entityStore.load(search: mode == .clients ? searchText : "")
         }
     }
 
@@ -2332,6 +2355,7 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private var sectionTitle: String {
         switch mode {
+        case .clients where !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty: return "Results"
         case .teacherVault: return "Courses"
         case .teacherInbox: return "Threads"
         default: return "All"
@@ -2340,7 +2364,11 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private func countLabel(for count: Int) -> String {
         switch mode {
-        case .clients: return count == 1 ? "1 client" : "\(count) clients"
+        case .clients:
+            if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return count == 1 ? "1 match" : "\(count) matches"
+            }
+            return count == 1 ? "1 client" : "\(count) clients"
         case .teachers: return count == 1 ? "1 teacher" : "\(count) teachers"
         case .classes: return count == 1 ? "1 type" : "\(count) types"
         case .locations: return count == 1 ? "1 location" : "\(count) locations"
@@ -2383,6 +2411,23 @@ private struct WorkspaceEntityListLiveScreen: View {
             return .leaderboard(row.id, row.title)
         default:
             return nil
+        }
+    }
+}
+
+private struct NativeClientSearchModifier: ViewModifier {
+    let isEnabled: Bool
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+#if os(iOS)
+            content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, email or phone")
+#else
+            content.searchable(text: $text, prompt: "Name, email or phone")
+#endif
+        } else {
+            content
         }
     }
 }
@@ -3061,6 +3106,7 @@ struct LiveProfileScreen: View {
     let context: NativeAuthenticatedContext?
     let theme: StudioTheme
     let typography: StudioTypography
+    var viewSwitch: NativeViewSwitchState? = nil
     let onSignOut: (() -> Void)?
     @State private var clientSheet: ClientProfileSheet?
     @State private var showingDeleteConfirmation = false
@@ -3080,8 +3126,28 @@ struct LiveProfileScreen: View {
                            context != nil {
                             clientSheet = .paymentMethods
                         }
+                    },
+                    headerAccessory: viewSwitch.map {
+                        AnyView(NativeViewSwitchSection(state: $0, theme: theme, typography: typography))
                     }
                 )
+
+                if role == .owner, let ownerDashboardItems {
+                    NativeSection(title: "Studio dashboard", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(ownerDashboardItems) { item in
+                                if let url = URL(string: item.url) {
+                                    Link(destination: url) {
+                                        NativeProfileItemCard(item: .init(id: item.id, label: item.label, value: item.value), theme: theme)
+                                            .environment(\.nativeTypography, typography)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
 
                 if role == .client, let context {
                     ClientPersonalNotesSection(context: context, theme: theme)
@@ -3123,7 +3189,7 @@ struct LiveProfileScreen: View {
                     .padding(.horizontal, 20)
                 }
 
-                if role == .client, context != nil {
+                if role == .client, context != nil, viewSwitch?.isViewingAs != true {
                     NativeSection(title: "Account deletion", theme: theme) {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Permanently remove your sign-in and personal profile. Active renewals will be stopped. Booking, payment, refund, tax, fraud-prevention, and signed waiver records may be retained where legally required.")
@@ -3159,7 +3225,22 @@ struct LiveProfileScreen: View {
                     .padding(.horizontal, 20)
                 }
 
-                if let onSignOut {
+                if let viewSwitch, viewSwitch.isViewingAs {
+                    Button {
+                        viewSwitch.switchTo(.owner)
+                    } label: {
+                        Text("Back to owner view")
+                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(Color(studioHex: theme.primaryColorHex))
+                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 28)
+                } else if let onSignOut {
                     Button(action: onSignOut) {
                         Text("Sign out")
                             .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
@@ -3248,12 +3329,8 @@ struct LiveProfileScreen: View {
                     .init(id: "owner-account", label: "Account", value: user?.email ?? ""),
                     .init(id: "owner-studio", label: "Studio", value: studioName),
                     .init(id: "owner-support", label: "Support", value: support),
-                    .init(id: "owner-brand", label: "Branding", value: "Colours, fonts, logos"),
                 ],
-                actions: [
-                    .init(title: "Customise your brand", subtitle: "Make it yours"),
-                    .init(title: "Studio settings", subtitle: "Features, integrations, and more"),
-                ]
+                actions: []
             )
         case .teacher:
             return ProfileSnapshot(
@@ -3284,6 +3361,16 @@ struct LiveProfileScreen: View {
                 ]
             )
         }
+    }
+
+    /// Owner tools that live on the web dashboard open there instead of dead buttons in the app.
+    private var ownerDashboardItems: [ProfileLinkItem]? {
+        guard let baseURL = context?.baseURL else { return nil }
+        let root = baseURL.absoluteString.hasSuffix("/") ? String(baseURL.absoluteString.dropLast()) : baseURL.absoluteString
+        return [
+            .init(id: "web-dashboard", label: "Dashboard", value: "Open on the web", url: "\(root)/studio"),
+            .init(id: "web-settings", label: "Settings and branding", value: "Open on the web", url: "\(root)/studio/settings"),
+        ]
     }
 
     private var supportSectionItems: [ProfileLinkItem]? {
@@ -3342,7 +3429,7 @@ struct TeacherGrowthLiveScreen: View {
 
     var body: some View {
         NavigationStack {
-            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            NativeStableLoadableContainer(hasLoadedContent: store.response != nil || store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
                 await store.load()
             }) {
                 if let response = store.response {
@@ -3355,8 +3442,8 @@ struct TeacherGrowthLiveScreen: View {
                     .navigationDestination(item: $selectedTrack) { track in
                         TeacherGrowthTrackDetailScreen(track: track, response: response, theme: theme, typography: typography)
                     }
-                } else {
-                    GrowthAcademyRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography, onOpenTrack: { selectedTrack = $0 })
+                } else if let snapshot = store.snapshot {
+                    GrowthAcademyRootScreen(snapshot: snapshot, theme: theme, typography: typography, onOpenTrack: { selectedTrack = $0 })
                 }
             }
         }
@@ -3380,23 +3467,25 @@ struct TeacherClassFlowsLiveScreen: View {
 
     var body: some View {
         NavigationStack {
-            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            NativeStableLoadableContainer(hasLoadedContent: store.snapshot != nil, isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
                 await store.load()
             }) {
-                ClassFlowsRootScreen(
-                    snapshot: store.snapshot ?? NativePreviewDataFactory.teacherClassFlows(),
-                    theme: theme,
-                    typography: typography,
-                    onOpenFlow: { selectedFlow = $0 }
-                )
-                .navigationDestination(item: $selectedFlow) { flow in
-                    TeacherClassFlowDetailLiveScreen(
-                        context: context,
-                        contentId: flow.id,
-                        titleFallback: flow.title,
+                if let snapshot = store.snapshot {
+                    ClassFlowsRootScreen(
+                        snapshot: snapshot,
                         theme: theme,
-                        typography: typography
+                        typography: typography,
+                        onOpenFlow: { selectedFlow = $0 }
                     )
+                    .navigationDestination(item: $selectedFlow) { flow in
+                        TeacherClassFlowDetailLiveScreen(
+                            context: context,
+                            contentId: flow.id,
+                            titleFallback: flow.title,
+                            theme: theme,
+                            typography: typography
+                        )
+                    }
                 }
             }
         }
@@ -3973,6 +4062,7 @@ struct NativeDayNavigator: View {
                     .scrollTargetLayout()
                     .padding(.horizontal, 20)
                 }
+                .frame(height: 74)
                 .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
                 .onAppear {
                     scrollToSelected(using: proxy, animated: false)

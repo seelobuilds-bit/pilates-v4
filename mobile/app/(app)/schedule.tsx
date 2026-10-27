@@ -218,7 +218,8 @@ function WorkspaceScheduleScreen() {
   const router = useRouter()
   const [items, setItems] = useState<MobileScheduleItem[]>([])
   const [search, setSearch] = useState("")
-  const [windowFilter, setWindowFilter] = useState<"ALL" | "TODAY" | "WEEK">("ALL")
+  // Owners and teachers open on today's classes, like the iPhone app, instead of every upcoming class.
+  const [windowFilter, setWindowFilter] = useState<"ALL" | "TODAY" | "WEEK">("TODAY")
   const [selectedDateKey, setSelectedDateKey] = useState<string>("ALL")
   const [showDatePicker, setShowDatePicker] = useState(false)
   const [pickerDraftDate, setPickerDraftDate] = useState<Date | null>(null)
