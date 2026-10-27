@@ -6,6 +6,10 @@ Keep this as the source of truth when rolling recent wave work to production.
 Apply to staging, then production, BEFORE merging the multi-class stories release. Safe to run twice. Run after `add_instagram_auto_stories.sql` (already on production since 3 Oct 2026).
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_instagram_multi_class_stories.sql` - adds `InstagramStorySettings.classesPerStory` (default 1, so nothing changes until an owner picks more), `InstagramStoryPost.classSessionIds`, `source` ('RULE' default) and `createdById`, fills `classSessionIds` for existing stories, and swaps the unique index on `InstagramStoryPost.classSessionId` for a plain one (`InstagramStoryPost_classSessionId_idx`) so an owner can put a class on a second story. The rules still post each class once; the app checks that under a per-studio lock. Every auto stories query reads the new columns, so apply before merging (until then the tab says "almost ready" and the job skips). Nothing posts because of this file.
 
+## Pending: QR codes (26 October 2026)
+Apply to staging, then production, BEFORE merging the QR codes release. Additive and safe to run twice.
+- `prisma/sql/add_qr_codes.sql` - new `QrCode`, `QrCodeScan` and `QrCodeSignup` tables and the `QrCodeDestination` enum (RLS on, anon/authenticated revoked). Marketing > Offers > QR codes, the `/q/{code}` scan link and sign-up counting read them. If the code lands first nothing breaks (the QR section says a database update is needed, scan links answer "not valid", sign-ups are not counted), but apply before merging. Nothing shows until CURRENT turns on `offers.qrCodes` for a studio.
+
 ## Pending: 19 October 2026 security fixes
 Apply to staging, then production. Additive and safe to run twice; can go before or after the release.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_login_attempt_limits.sql` - new `LoginAttemptBucket` table for the shared password-guessing limit on staff, member and app logins (RLS on, anon/authenticated revoked). The code tolerates the table being absent: until it exists logins are simply not limited (one `[login-limit]` warning per server).
