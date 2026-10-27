@@ -104,6 +104,9 @@ jobs:
       - name: Security audit fixes regression
         run: pnpm test:security-audit
 
+      - name: Mobile owner view switch regression
+        run: pnpm test:mobile:view-as
+
       - name: Task Tracker permissions and import regression
         run: pnpm test:task-tracker
 

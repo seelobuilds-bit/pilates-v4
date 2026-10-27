@@ -30,7 +30,8 @@ export type ReportRangePayload = {
 
 export const DEFAULT_REPORT_PERIOD_DAYS = 30
 export const MAX_REPORT_PERIOD_DAYS = 365
-export const DEFAULT_MOBILE_ALLOWED_DAY_PRESETS = [7, 30, 90] as const
+// 1 is the iPhone app's "Today" button; without it the server fell back to 30 days.
+export const DEFAULT_MOBILE_ALLOWED_DAY_PRESETS = [1, 7, 30, 90] as const
 export const DEFAULT_ENTITY_REPORT_PERIOD_DAYS = 30
 export const DEFAULT_ENTITY_ALLOWED_DAY_PRESETS = [7, 30, 90] as const
 
