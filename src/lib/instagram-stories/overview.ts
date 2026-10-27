@@ -2,15 +2,16 @@ import { db } from "@/lib/db"
 import { PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { getStudioFeatures } from "@/lib/studio-features/store"
 import { getAppBaseUrl } from "@/lib/studio-links"
-import type { StoryDesign } from "./design"
+import { storyDesignClasses, type StoryDesign } from "./design"
 import { resolveStoryTransportMode } from "./graph"
 import { buildStoryImageUrl, buildStoryShortLinkUrl } from "./links"
-import { STORY_LIMITS, fillPercent, type StoryPlanDecision } from "./logic"
-import { AUTO_STORIES_SWITCH, loadStoryStudio, planStudioStories } from "./runner"
+import { STORY_LIMITS, fillPercent, storyPostClassIds, type StoryPlanDecision } from "./logic"
+import { AUTO_STORIES_SWITCH, loadClassesAlreadyInStories, loadStoryClasses, loadStoryStudio, planStudioStories } from "./runner"
 import { isMissingStorySchema, loadStorySetup, loadStudioInstagramAccount } from "./store"
 
 // Everything the Auto stories tab shows: the owner's settings and rules, whether CURRENT has the
-// feature on and Instagram is connected, what the sweep would do next, and what it has posted.
+// feature on and Instagram is connected, what the sweep would do next, the classes the owner can
+// pick for a story, and what has been posted.
 
 export async function loadStoryOverview(studioId: string, now = new Date()) {
   const features = await getStudioFeatures(studioId)
@@ -58,17 +59,35 @@ export async function loadStoryOverview(studioId: string, now = new Date()) {
           capacity: row.capacity,
           fill: fillPercent(row.booked, row.capacity),
           decision: item.decision as StoryPlanDecision,
+          storySize: item.storySize ?? null,
           ruleName: item.rule.name,
           checkFrom: item.checkFrom?.toISOString() ?? null,
         }
       })
     : []
 
+  // "Pick classes for a story": every class with a place left in the next seven days.
+  const pickableRows = studio ? (await loadStoryClasses(studio, now, STORY_LIMITS.pickHorizonHours)).filter((row) => row.booked < row.capacity).slice(0, 120) : []
+  const lastStoryAt = await loadClassesAlreadyInStories(studioId, pickableRows.map((row) => row.id))
+  const pickable = pickableRows.map((row) => ({
+    classSessionId: row.id,
+    name: row.name,
+    startTime: row.startTime.toISOString(),
+    timeZone: row.timeZone,
+    teacherFirstName: row.teacherFirstName,
+    locationName: studio && studio.activeLocationCount > 1 ? row.locationName : null,
+    booked: row.booked,
+    capacity: row.capacity,
+    fill: fillPercent(row.booked, row.capacity),
+    lastStoryAt: lastStoryAt.get(row.id)?.toISOString() ?? null,
+  }))
+
   const posts = await db.instagramStoryPost.findMany({ where: { studioId }, orderBy: { createdAt: "desc" }, take: 30 })
-  const bookedNow = posts.length
+  const postClassIds = [...new Set(posts.flatMap((post) => storyPostClassIds(post)))]
+  const bookedNow = postClassIds.length
     ? await db.booking.groupBy({
         by: ["classSessionId"],
-        where: { classSessionId: { in: posts.map((post) => post.classSessionId) }, status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] } },
+        where: { classSessionId: { in: postClassIds }, status: { in: [...PLACE_HOLDING_BOOKING_STATUSES] } },
         _count: { _all: true },
       })
     : []
@@ -83,14 +102,20 @@ export async function loadStoryOverview(studioId: string, now = new Date()) {
     repliesReady: Boolean(setup.repliesReadyAt),
     postsToday: planned?.postsToday ?? null,
     upcoming,
+    pickable,
     posts: posts.map((post) => {
       const design = post.design as unknown as StoryDesign
+      const classIds = storyPostClassIds(post)
+      const classes = storyDesignClasses(design, { classSessionId: post.classSessionId, startTime: post.classStartTime })
+      const counted = classIds.filter((id) => bookedByClass.has(id))
       return {
         id: post.id,
         status: post.status,
+        source: post.source === "OWNER" ? ("OWNER" as const) : ("RULE" as const),
         className: design?.className ?? "Class",
         dateLabel: design?.dateLabel ?? "",
         timeLabel: design?.timeLabel ?? "",
+        classes: classes.map((item) => ({ className: item.className, dateLabel: item.dateLabel, shortDateLabel: item.shortDateLabel, timeLabel: item.timeLabel })),
         callToAction: design?.callToAction ?? null,
         reason: post.reason,
         ruleName: post.ruleName,
@@ -99,7 +124,8 @@ export async function loadStoryOverview(studioId: string, now = new Date()) {
         classStartTime: post.classStartTime.toISOString(),
         bookedAtPost: post.bookedAtPost,
         capacityAtPost: post.capacityAtPost,
-        bookedNow: bookedByClass.get(post.classSessionId) ?? null,
+        // Booked now across the story's classes (null when none of them is still on the timetable).
+        bookedNow: counted.length ? classIds.reduce((sum, id) => sum + (bookedByClass.get(id) ?? 0), 0) : null,
         linkOpens: post.linkOpens,
         replyCount: post.replyCount,
         errorMessage: post.errorMessage,
