@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { ArrowRight, Gift, Link2, QrCode, Sparkles, Tag } from "lucide-react"
+import { ArrowRight, Gift, HeartHandshake, Link2, QrCode, Sparkles, Tag } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { DiscountCodesSection } from "./discount-codes-section"
 import { QrCodesSection } from "./qr-codes-section"
+import { ReferFriendSection } from "./refer-friend-section"
 import { SpecialOfferLinksSection } from "./special-offer-links-section"
 import { WelcomeOfferSection } from "./welcome-offer-section"
 
@@ -20,6 +21,7 @@ export const OFFER_SECTIONS = [
   { key: "gifts", label: "Gift vouchers", icon: Gift },
   // Shown only to studios that have the matching Features & rules switch on (asked from probe).
   { key: "qr", label: "QR codes", icon: QrCode, probe: "/api/studio/qr-codes?probe=1" },
+  { key: "referrals", label: "Refer a friend", icon: HeartHandshake, probe: "/api/studio/referrals?probe=1" },
 ] as const
 
 export type OfferSectionKey = (typeof OFFER_SECTIONS)[number]["key"]
@@ -95,6 +97,7 @@ export function OffersHub({ initialSection }: { initialSection?: string | null }
       {section === "links" ? <SpecialOfferLinksSection /> : null}
       {section === "codes" ? <DiscountCodesSection /> : null}
       {section === "qr" && switchedOn.qr ? <QrCodesSection /> : null}
+      {section === "referrals" && switchedOn.referrals ? <ReferFriendSection /> : null}
       {section === "gifts" ? (
         <div className="space-y-6">
           <div>
