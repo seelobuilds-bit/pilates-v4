@@ -36,7 +36,30 @@ export function normalizeSpecialOfferReturnTo(value: unknown, subdomain: string)
   }
 }
 
-/** Where a member may be sent after setting a password: a gift claim or a special offer, never anywhere else. */
+// Vault video links in emails (/{subdomain}/vault/watch/{videoId}) need a member login too, and
+// most members have never set a password (26 Oct 2026), so they come back to the video afterwards.
+export function buildVaultVideoReturnTo(subdomain: string, videoId: string) {
+  return `/${encodeURIComponent(subdomain)}/vault/watch/${encodeURIComponent(videoId)}`
+}
+
+export function normalizeVaultVideoReturnTo(value: unknown, subdomain: string) {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return null
+  try {
+    const url = new URL(value, "https://vault-return.local")
+    if (url.origin !== "https://vault-return.local") return null
+    const match = url.pathname.match(/^\/([^/]+)\/vault\/watch\/([A-Za-z0-9_-]{8,64})$/)
+    if (!match || match[1] !== encodeURIComponent(subdomain)) return null
+    return buildVaultVideoReturnTo(subdomain, match[2])
+  } catch {
+    return null
+  }
+}
+
+/** Where a member may be sent after setting a password: a gift claim, a special offer or a vault video, never anywhere else. */
 export function normalizeClientAuthReturnTo(value: unknown, subdomain: string) {
-  return normalizeGiftClaimReturnTo(value, subdomain) ?? normalizeSpecialOfferReturnTo(value, subdomain)
+  return (
+    normalizeGiftClaimReturnTo(value, subdomain) ??
+    normalizeSpecialOfferReturnTo(value, subdomain) ??
+    normalizeVaultVideoReturnTo(value, subdomain)
+  )
 }

@@ -33,6 +33,10 @@ Apply to staging, then production, before or together with the matching release.
 Apply to staging, then production, BEFORE merging the auto stories release. Additive and safe to run twice.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_instagram_auto_stories.sql` - new `InstagramStorySettings`, `InstagramStoryRule`, `InstagramStoryPost` and `InstagramStoryReply` tables (RLS on, anon/authenticated revoked). The Auto stories tab, `/api/cron/instagram-stories` and the Instagram webhook (story replies) read them. If code lands first nothing breaks (the tab says "almost ready", the job and webhook skip), but apply before merging. Nothing posts until CURRENT turns on `instagram.autoStories` for a studio and the owner turns stories on.
 
+## Pending: Vault video folders (26 October 2026)
+Apply to staging, then production, BEFORE merging the vault video folders release. Additive and safe to run twice.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_vault_video_watch_percent.sql` - one `VaultProgress.watchedPercent` column (integer, default 0) and an index on `VaultProgress.lessonId`. Every vault progress read selects the column (member folders, ticks, the owner's Watching tab, the "Videos watched" group rules), so apply it before the code deploys.
+
 ## Applied to production
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave2_client_notes_and_cancellation_window.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave3_booking_flow_config.sql`
