@@ -11,7 +11,7 @@ import type { StudioFeatureArea, StudioFeatureDefinition } from "./types"
 export const STUDIO_FEATURE_AREAS: readonly { id: StudioFeatureArea; label: string; description: string }[] = [
   { id: "timetable", label: "Timetable", description: "Classes, repeating classes and what instructors see." },
   { id: "booking", label: "Booking page", description: "What customers see and choose when they book, on the website and in the apps." },
-  { id: "offers", label: "Offers and vouchers", description: "Intro offers, special offer links, voucher codes and QR codes." },
+  { id: "offers", label: "Offers and vouchers", description: "Intro offers, special offer links, voucher codes, QR codes and refer a friend." },
   { id: "marketing", label: "Marketing", description: "Emails, customer groups and the sales that follow them." },
   { id: "texts", label: "Text messages", description: "Texts sent from the studio's own Twilio account." },
   { id: "memberships", label: "Memberships", description: "Pauses, restarts and renewals." },

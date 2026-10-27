@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { parsePromotionAdminFields } from "@/lib/promotion-admin"
 import { PromotionError, validatePromotionCode } from "@/lib/promotions"
 import { getSession } from "@/lib/session"
+import { isMissingReferralTable } from "@/lib/referrals"
 
 export async function GET() {
   const session = await getSession()
@@ -11,17 +12,25 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const promotions = await db.promotion.findMany({
-    where: { studioId: session.user.studioId },
-    orderBy: [{ active: "desc" }, { createdAt: "desc" }],
-    include: {
-      _count: {
-        select: {
-          redemptions: { where: { status: "REDEEMED" } },
-          campaigns: true,
+  const studioId = session.user.studioId
+  const listPromotions = (where: Prisma.PromotionWhereInput) =>
+    db.promotion.findMany({
+      where,
+      orderBy: [{ active: "desc" }, { createdAt: "desc" }],
+      include: {
+        _count: {
+          select: {
+            redemptions: { where: { status: "REDEEMED" } },
+            campaigns: true,
+          },
         },
       },
-    },
+    })
+  // Refer a friend rewards are one-use codes made for one member each; they are listed in Refer a
+  // friend, not here. Before that feature's tables exist, every code is listed as before.
+  const promotions = await listPromotions({ studioId, referralReward: null }).catch((error) => {
+    if (!isMissingReferralTable(error)) throw error
+    return listPromotions({ studioId })
   })
   return NextResponse.json(
     { promotions },

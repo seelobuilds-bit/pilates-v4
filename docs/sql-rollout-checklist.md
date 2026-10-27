@@ -10,6 +10,10 @@ Apply to staging, then production, BEFORE merging the multi-class stories releas
 Apply to staging, then production, BEFORE merging the QR codes release. Additive and safe to run twice.
 - `prisma/sql/add_qr_codes.sql` - new `QrCode`, `QrCodeScan` and `QrCodeSignup` tables and the `QrCodeDestination` enum (RLS on, anon/authenticated revoked). Marketing > Offers > QR codes, the `/q/{code}` scan link and sign-up counting read them. If the code lands first nothing breaks (the QR section says a database update is needed, scan links answer "not valid", sign-ups are not counted), but apply before merging. Nothing shows until CURRENT turns on `offers.qrCodes` for a studio.
 
+## Pending: Refer a friend (26 October 2026)
+Apply to staging, then production, BEFORE merging the Refer a friend release. Additive and safe to run twice.
+- `prisma/sql/add_refer_a_friend.sql` - new `StudioReferralProgram`, `ClientReferralLink`, `ClientReferral` and `ClientReferralReward` tables and three enums (RLS on, anon/authenticated revoked). Marketing > Offers > Refer a friend, the member's account box, the `/r/{code}` invite link, sign-up counting and `/api/cron/referrals` read them, and Marketing > Offers > Discount codes leaves reward codes out of its list (it lists every code as before while the table is missing). Nothing shows until CURRENT turns on `offers.referFriend` for a studio and the studio turns its programme on.
+
 ## Pending: 19 October 2026 security fixes
 Apply to staging, then production. Additive and safe to run twice; can go before or after the release.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_login_attempt_limits.sql` - new `LoginAttemptBucket` table for the shared password-guessing limit on staff, member and app logins (RLS on, anon/authenticated revoked). The code tolerates the table being absent: until it exists logins are simply not limited (one `[login-limit]` warning per server).

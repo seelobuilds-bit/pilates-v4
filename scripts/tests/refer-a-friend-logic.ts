@@ -1,0 +1,248 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+// Refer a friend (Tommy call, 15 Oct 2026; Charlie: "customisable for the studio to build their own"):
+// link codes, the 30-day invite cookie, the studio's programme settings, when a friend counts, how
+// many rewards are owed, the reward code, the emails, and the wiring that keeps checkout untouched.
+
+const root = process.cwd()
+const read = (path: string) => readFileSync(join(root, path), "utf8")
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const Module = require("node:module") as {
+  _resolveFilename: (request: string, parent: unknown, isMain: boolean, options?: unknown) => string
+}
+const originalResolveFilename = Module._resolveFilename
+Module._resolveFilename = function resolveFilename(request: string, parent: unknown, isMain: boolean, options?: unknown) {
+  return originalResolveFilename.call(this, request.startsWith("@/") ? join(root, "src", request.slice(2)) : request, parent, isMain, options)
+}
+/* eslint-disable @typescript-eslint/no-require-imports */
+const referral = require("../../src/lib/referral-logic") as typeof import("../../src/lib/referral-logic")
+const promotions = require("../../src/lib/promotions") as typeof import("../../src/lib/promotions")
+const registry = require("../../src/lib/studio-features/registry") as typeof import("../../src/lib/studio-features/registry")
+const layout = require("../../src/lib/email-layout") as typeof import("../../src/lib/email-layout")
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+// Link codes: the member's first name and four characters nobody misreads.
+const fixed = (values: number[]) => () => Buffer.from(values)
+assert.equal(referral.createReferralLinkCode("Máire-Óg", fixed([0, 1, 2, 3])), "MAIREOG2345")
+assert.equal(referral.createReferralLinkCode("Christopher", fixed([30, 30, 30, 30])), "CHRISTOPHEZZZZ")
+assert.match(referral.createReferralLinkCode("Charlotte"), /^CHARLOTTE[2-9A-HJKMNP-Z]{4}$/)
+assert.equal(referral.createReferralLinkCode("", fixed([0, 0, 0, 0])), "2222")
+for (let index = 0; index < 100; index += 1) {
+  const code = referral.createReferralLinkCode("Mary")
+  assert.match(code, /^MARY[2-9A-HJKMNP-Z]{4}$/)
+  assert.equal(referral.normalizeReferralLinkCode(code.toLowerCase()), code)
+}
+assert.equal(referral.normalizeReferralLinkCode("K7Q"), null, "too short")
+assert.equal(referral.normalizeReferralLinkCode("MARY-7K2Q"), null)
+assert.equal(referral.normalizeReferralLinkCode("MARYELIZABETHA7K2Q"), null, "too long")
+assert.equal(referral.normalizeReferralLinkCode("MARY7K20"), null, "0 is not in the alphabet")
+assert.equal(referral.normalizeReferralLinkCode("../x"), null)
+assert.match(referral.createReferralRewardCode(), /^THANKS-[2-9A-HJKMNP-Z]{6}$/)
+// A reward code is a valid discount code.
+assert.equal(promotions.validatePromotionCode(referral.createReferralRewardCode()).startsWith("THANKS-"), true)
+
+// The invite cookie lasts 30 days.
+assert.equal(referral.referralCookieName("studio_2fa9d0ecdf918d1be82b6a"), "cref_studio_2fa9d0ecdf918d1be82b6a")
+const openedAt = new Date("2026-10-20T10:00:00Z")
+const cookie = referral.referralCookieValue("MARY7K2Q", openedAt)
+assert.deepEqual(referral.parseReferralCookie(cookie, new Date("2026-11-18T10:00:00Z")), { code: "MARY7K2Q", openedAt })
+assert.equal(referral.parseReferralCookie(cookie, new Date("2026-11-20T10:00:01Z")), null)
+assert.equal(referral.parseReferralCookie("MARY7K2Q", new Date()), null)
+assert.equal(referral.parseReferralCookie(null), null)
+
+// Defaults: a free class per friend who books or buys, off until the studio turns it on.
+const defaults = referral.resolveReferralProgram(null)
+assert.equal(defaults.isActive, false)
+assert.equal(defaults.rewardType, "FREE_CLASS")
+assert.equal(defaults.friendsPerReward, 1)
+assert.equal(defaults.maxRewardsPerMember, null)
+assert.equal(defaults.qualifyOn, "FIRST_BOOKING_OR_PURCHASE")
+assert.equal(defaults.rewardValidDays, 90)
+assert.equal(referral.describeReferralOffer(defaults), "When a friend joins and books or buys, you get a free class.")
+// Stored rows with gaps or old values fall back safely.
+const odd = referral.resolveReferralProgram({ rewardType: "SPIN_THE_WHEEL", qualifyOn: "SIGNUP", rewardAppliesTo: [], emailSubject: "  " })
+assert.equal(odd.rewardType, "FREE_CLASS")
+assert.equal(odd.qualifyOn, "FIRST_BOOKING_OR_PURCHASE")
+assert.deepEqual(odd.rewardAppliesTo, ["SINGLE", "INTRO", "PACK", "MEMBERSHIP"])
+assert.equal(odd.emailSubject, referral.DEFAULT_REFERRAL_EMAIL_SUBJECT)
+
+// The studio's form.
+const scope = { friendPromotionIds: ["promo_welcome"] }
+const form = {
+  isActive: true,
+  rewardType: "PERCENT_OFF",
+  rewardPercentOff: "20",
+  rewardAppliesTo: ["PACK", "MEMBERSHIP", "PACK", "NONSENSE"],
+  rewardValidDays: "60",
+  friendsPerReward: "2",
+  maxRewardsPerMember: "5",
+  qualifyOn: "FIRST_PAYMENT",
+  friendPromotionId: "promo_welcome",
+  emailFriendCode: true,
+  shareMessage: " Come with me! ",
+  emailSubject: "",
+  emailBody: "",
+}
+const parsed = referral.parseReferralProgramForm(form, scope)
+assert.equal(parsed.isActive, true)
+assert.equal(parsed.rewardPercentOff, 20)
+assert.deepEqual(parsed.rewardAppliesTo, ["PACK", "MEMBERSHIP"])
+assert.equal(parsed.friendsPerReward, 2)
+assert.equal(parsed.maxRewardsPerMember, 5)
+assert.equal(parsed.shareMessage, "Come with me!")
+assert.equal(parsed.emailSubject, referral.DEFAULT_REFERRAL_EMAIL_SUBJECT, "blank email text goes back to the default")
+assert.equal(referral.describeReferralOffer(parsed), "When 2 friends join and buy something, you get 20% off class packs and memberships.")
+assert.equal(referral.describeReferralReward(parsed), "20% off class packs and memberships", "the reward names what it is for")
+assert.equal(referral.describeReferralOffer({ ...parsed, rewardAppliesTo: ["SINGLE", "INTRO", "PACK", "MEMBERSHIP"], friendsPerReward: 1, qualifyOn: "FIRST_CLASS" }), "When a friend joins and comes to their first class, you get 20% off your next purchase.")
+const free = referral.parseReferralProgramForm({ ...form, rewardType: "FREE_CLASS", rewardPercentOff: null, maxRewardsPerMember: "", friendPromotionId: "" }, scope)
+assert.equal(free.rewardPercentOff, null)
+assert.deepEqual(free.rewardAppliesTo, ["SINGLE"])
+assert.equal(free.maxRewardsPerMember, null)
+assert.equal(free.emailFriendCode, false, "nothing to email without a friend code")
+const refuses = (patch: Record<string, unknown>, pattern: RegExp) =>
+  assert.throws(() => referral.parseReferralProgramForm({ ...form, ...patch }, scope), (error: unknown) => error instanceof referral.ReferralInputError && pattern.test(error.message))
+refuses({ rewardType: "CASH" }, /Choose the reward/)
+refuses({ rewardPercentOff: "100" }, /1 to 99/)
+refuses({ rewardPercentOff: "12.5" }, /whole number/)
+refuses({ rewardAppliesTo: [] }, /at least one/)
+refuses({ friendsPerReward: "0" }, /1 to 10/)
+refuses({ maxRewardsPerMember: "1000" }, /1 to 100/)
+refuses({ rewardValidDays: "3" }, /7 to 365/)
+refuses({ qualifyOn: "SIGNUP" }, /when a friend counts/)
+refuses({ friendPromotionId: "promo_other_studio" }, /active discount codes/)
+refuses({ emailBody: "x".repeat(2001) }, /2000 characters/)
+
+// When a friend counts.
+const now = new Date("2026-10-26T12:00:00Z")
+const past = new Date("2026-10-25T09:00:00Z")
+const future = new Date("2026-10-28T09:00:00Z")
+const none = { bookings: [], paymentsMinor: [] }
+const bookedAhead = { bookings: [{ status: "CONFIRMED", classStartTime: future }], paymentsMinor: [] }
+const attended = { bookings: [{ status: "COMPLETED", classStartTime: past }], paymentsMinor: [] }
+const noShow = { bookings: [{ status: "NO_SHOW", classStartTime: past }], paymentsMinor: [] }
+const cancelled = { bookings: [{ status: "CANCELLED", classStartTime: past }], paymentsMinor: [] }
+const paid = { bookings: [], paymentsMinor: [2100] }
+const freeOnly = { bookings: [], paymentsMinor: [0] }
+assert.equal(referral.friendQualifies("FIRST_BOOKING_OR_PURCHASE", none, now), false)
+assert.equal(referral.friendQualifies("FIRST_BOOKING_OR_PURCHASE", bookedAhead, now), true)
+assert.equal(referral.friendQualifies("FIRST_BOOKING_OR_PURCHASE", paid, now), true)
+assert.equal(referral.friendQualifies("FIRST_BOOKING_OR_PURCHASE", cancelled, now), false)
+assert.equal(referral.friendQualifies("FIRST_PAYMENT", bookedAhead, now), false)
+assert.equal(referral.friendQualifies("FIRST_PAYMENT", freeOnly, now), false)
+assert.equal(referral.friendQualifies("FIRST_PAYMENT", paid, now), true)
+assert.equal(referral.friendQualifies("FIRST_CLASS", bookedAhead, now), false, "a class still ahead doesn't count yet")
+assert.equal(referral.friendQualifies("FIRST_CLASS", attended, now), true)
+assert.equal(referral.friendQualifies("FIRST_CLASS", noShow, now), false)
+assert.equal(referral.friendQualifies("FIRST_CLASS", paid, now), false)
+
+// Rewards owed: one per full group of friends, up to the studio's limit.
+assert.equal(referral.referralRewardsDue({ unrewardedQualified: 1, friendsPerReward: 1, rewardsGiven: 0, maxRewardsPerMember: null }), 1)
+assert.equal(referral.referralRewardsDue({ unrewardedQualified: 3, friendsPerReward: 1, rewardsGiven: 4, maxRewardsPerMember: null }), 3)
+assert.equal(referral.referralRewardsDue({ unrewardedQualified: 1, friendsPerReward: 2, rewardsGiven: 0, maxRewardsPerMember: null }), 0)
+assert.equal(referral.referralRewardsDue({ unrewardedQualified: 5, friendsPerReward: 2, rewardsGiven: 0, maxRewardsPerMember: null }), 2)
+assert.equal(referral.referralRewardsDue({ unrewardedQualified: 5, friendsPerReward: 1, rewardsGiven: 3, maxRewardsPerMember: 4 }), 1)
+assert.equal(referral.referralRewardsDue({ unrewardedQualified: 5, friendsPerReward: 1, rewardsGiven: 4, maxRewardsPerMember: 4 }), 0)
+
+// The reward is an ordinary one-use discount code. A free class covers one drop-in place only,
+// through the existing free-voucher path; it can never make a pack or membership free.
+const created = new Date("2026-10-26T12:00:00Z")
+const freeData = referral.referralRewardPromotionData({ program: free, code: "THANKS-7K2Q9M", memberName: "Mary Kelly", now: created })
+assert.equal(freeData.discountType, "PERCENT_OFF")
+assert.equal(freeData.percentOff, 100)
+assert.deepEqual(freeData.appliesTo, ["SINGLE"])
+assert.equal(freeData.maxRedemptions, 1)
+assert.equal(freeData.maxRedemptionsPerClient, 1)
+assert.equal(freeData.newClientsOnly, false)
+assert.equal(freeData.normalizedCode, "THANKS-7K2Q9M")
+assert.equal(freeData.endsAt.toISOString(), "2026-12-25T12:00:00.000Z", "60 days, as the studio set")
+assert.deepEqual(
+  promotions.calculatePromotionDiscount({ subtotalMinor: 2100, discountType: "PERCENT_OFF", percentOff: 100, amountOffMinor: null, allowFree: true }),
+  { discountAmountMinor: 2100, finalAmountMinor: 0 }
+)
+assert.throws(
+  () => promotions.calculatePromotionDiscount({ subtotalMinor: 9000, discountType: "PERCENT_OFF", percentOff: 100, amountOffMinor: null }),
+  /below the minimum card payment/,
+  "a free-class reward can't be spent on anything that isn't one class place"
+)
+const percentData = referral.referralRewardPromotionData({ program: parsed, code: "THANKS-AAAAAA", memberName: "Mary Kelly", now: created })
+assert.equal(percentData.percentOff, 20)
+assert.deepEqual(percentData.appliesTo, ["PACK", "MEMBERSHIP"])
+assert.equal(percentData.endsAt.toISOString(), "2026-12-25T12:00:00.000Z")
+
+// Emails.
+assert.equal(referral.fillReferralTemplate("Hi {{firstName}}, {{ friendName }} {{unknown}}", { firstName: "Mary", friendName: "Aoife" }), "Hi Mary, Aoife {{unknown}}")
+const theme = layout.resolveEmailTheme(null)
+const email = referral.buildReferralRewardEmail({
+  program: defaults,
+  studioName: "Reformed Pilates",
+  firstName: "Mary",
+  friendName: "Aoife",
+  reward: "a free class",
+  code: "THANKS-7K2Q9M",
+  expiryDate: "24 January 2027",
+  bookingUrl: "https://thecurrent.app/reformed/book?promo=THANKS-7K2Q9M",
+  theme,
+})
+assert.equal(email.subject, "Aoife joined Reformed Pilates: here's a free class")
+assert.match(email.html, /THANKS-7K2Q9M/)
+assert.match(email.html, /24 January 2027/)
+assert.match(email.html, /reformed\/book\?promo=THANKS-7K2Q9M/)
+assert.doesNotMatch(email.html, /\{\{/)
+const escaped = referral.buildReferralRewardEmail({ ...{ program: { emailSubject: "x", emailBody: "<script>alert(1)</script> {{friendName}}" } }, studioName: "S", firstName: "M", friendName: "<b>Aoife</b>", reward: "r", code: "C", expiryDate: "d", bookingUrl: "https://x.test", theme })
+assert.doesNotMatch(escaped.html, /<script>|<b>Aoife/, "studio text and names are escaped")
+const friendEmail = referral.buildReferralFriendCodeEmail({ studioName: "Reformed Pilates", firstName: "Aoife", memberFirstName: "Mary", code: "WELCOME10", value: "10% off", bookingUrl: "https://thecurrent.app/reformed/book?promo=WELCOME10", theme })
+assert.equal(friendEmail.subject, "Mary invited you: 10% off at Reformed Pilates")
+assert.match(friendEmail.html, /WELCOME10/)
+assert.equal(referral.describePromotionValue({ discountType: "AMOUNT_OFF", percentOff: null, amountOffMinor: 500, currency: "gbp" }), "£5.00 off")
+
+// The switch is off for every studio until CURRENT turns it on.
+const feature = registry.getStudioFeatureDefinition("offers.referFriend")
+assert.ok(feature && feature.type === "boolean")
+assert.equal(feature.default, false)
+assert.notEqual(feature.planned, true)
+
+// Wiring.
+const server = read("src/lib/referrals.ts")
+assert.match(server, /isStudioFeatureOn\(studioId, "offers\.referFriend"\)/, "nothing runs without the studio's switch")
+assert.match(server, /program\.isActive \? program : null/, "nothing runs while the studio's programme is off")
+assert.match(server, /status: "QUALIFIED", rewardId: null \},\s*data: \{ status: "REWARDED", rewardId: reward\.id \}/, "a friend is rewarded once")
+assert.match(server, /if \(claimed\.count !== input\.referralIds\.length\) throw new ReferralRewardRaceError\(\)/, "a race throws the whole reward away")
+assert.match(server, /idempotencyKey: `referral-reward-\$\{reward\.id\}`/)
+assert.match(server, /where: \{ id: reward\.id, emailedAt: null, emailAttempts: reward\.emailAttempts \}/, "each reward email attempt is claimed before sending")
+assert.match(server, /referralReward: null/, "another member's reward code is never offered to friends")
+assert.match(server, /export async function recordReferralSignup[\s\S]*?try \{[\s\S]*?\} catch \(error\)/, "recording a friend can't fail the sign-up")
+assert.doesNotMatch(server, /from "\.\/session"|next-auth/, "member and sign-up code never load the studio login")
+const register = read("src/app/api/booking/[subdomain]/register/route.ts")
+assert.match(register, /await recordReferralSignup\(/)
+const cron = read("src/app/api/cron/referrals/route.ts")
+assert.match(cron, /isCronSecretAuthorization\(/)
+assert.match(read("vercel.json"), /"path": "\/api\/cron\/referrals"/)
+const memberRoute = read("src/app/api/booking/[subdomain]/referral/route.ts")
+assert.match(memberRoute, /export async function GET[\s\S]*loadMemberReferralSummary/)
+assert.doesNotMatch(memberRoute.split("export async function POST")[0], /getOrCreateReferralLink\(/, "reading the box never writes")
+const invite = read("src/app/r/[code]/route.ts")
+assert.match(invite, /if \(!program \|\| LINK_PREVIEW_AGENTS\.test/, "previews and switched-off programmes set no cookie")
+const promotionList = read("src/app/api/studio/promotions/route.ts")
+assert.match(promotionList, /referralReward: null/, "reward codes stay out of the Discount codes list")
+assert.match(promotionList, /isMissingReferralTable\(error\)/, "the Discount codes list still works before the database update")
+const hub = read("src/components/studio/offers/offers-hub.tsx")
+assert.match(hub, /probe: "\/api\/studio\/referrals\?probe=1"/)
+const sql = read("prisma/sql/add_refer_a_friend.sql")
+for (const table of ["StudioReferralProgram", "ClientReferralLink", "ClientReferral", "ClientReferralReward"]) {
+  assert.match(sql, new RegExp(`ALTER TABLE public\\."${table}" ENABLE ROW LEVEL SECURITY`))
+  assert.match(sql, new RegExp(`REVOKE ALL PRIVILEGES ON TABLE public\\."${table}" FROM anon, authenticated`))
+}
+// Checkout and the code checks are untouched by Refer a friend.
+for (const path of [
+  "src/app/api/booking/[subdomain]/create-payment-intent/route.ts",
+  "src/app/api/booking/[subdomain]/book/route.ts",
+  "src/lib/promotions.ts",
+  "src/lib/free-class-voucher.ts",
+]) {
+  assert.doesNotMatch(read(path), /referral/i, `${path} must not depend on Refer a friend`)
+}
+
+console.log("PASS: Refer a friend logic (codes, cookie, programme, counting, rewards, emails, switch and wiring)")

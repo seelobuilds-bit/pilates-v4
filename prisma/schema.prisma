@@ -173,6 +173,7 @@ model Studio {
   specialOffers                SpecialOffer[]
   specialOfferRedemptions      SpecialOfferRedemption[]
   qrCodes                      QrCode[]
+  referralProgram              StudioReferralProgram?
   giftPurchases                GiftPurchase[]
   giftPurchaseEvents           GiftPurchaseEvent[]
 
@@ -910,8 +911,9 @@ model Promotion {
   studioId String
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
-  campaigns   Campaign[]
-  redemptions PromotionRedemption[]
+  campaigns      Campaign[]
+  redemptions    PromotionRedemption[]
+  referralReward ClientReferralReward?
 
   @@unique([studioId, normalizedCode])
   @@index([studioId, active, startsAt, endsAt])
@@ -1110,6 +1112,113 @@ model QrCodeSignup {
   studioId String
 
   @@index([qrCodeId, createdAt])
+}
+
+enum ReferralRewardType {
+  FREE_CLASS
+  PERCENT_OFF
+}
+
+enum ReferralQualifyOn {
+  FIRST_BOOKING_OR_PURCHASE
+  FIRST_PAYMENT
+  FIRST_CLASS
+}
+
+enum ClientReferralStatus {
+  JOINED
+  QUALIFIED
+  REWARDED
+}
+
+// A studio's own refer-a-friend programme (Marketing > Offers > Refer a friend). Rewards are
+// ordinary one-use discount codes, so checkout treats them like any other code.
+model StudioReferralProgram {
+  id                  String                  @id @default(cuid())
+  isActive            Boolean                 @default(false)
+  rewardType          ReferralRewardType      @default(FREE_CLASS)
+  rewardPercentOff    Float?
+  rewardAppliesTo     PromotionPurchaseType[] @default([SINGLE, INTRO, PACK, MEMBERSHIP])
+  rewardValidDays     Int                     @default(90)
+  friendsPerReward    Int                     @default(1)
+  maxRewardsPerMember Int?
+  qualifyOn           ReferralQualifyOn       @default(FIRST_BOOKING_OR_PURCHASE)
+  // One of the studio's discount codes, filled in for the friend at checkout.
+  friendPromotionId   String?
+  emailFriendCode     Boolean                 @default(true)
+  shareMessage        String?
+  emailSubject        String?
+  emailBody           String?
+  updatedById         String?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+
+  studioId String @unique
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+}
+
+// A member's personal share link (/r/{code}).
+model ClientReferralLink {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  opens     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  clientId String @unique
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  studioId String
+
+  @@index([studioId, createdAt])
+}
+
+// A friend who made an account through a member's link (one referral per new customer).
+model ClientReferral {
+  id          String               @id @default(cuid())
+  status      ClientReferralStatus @default(JOINED)
+  linkCode    String
+  joinedAt    DateTime             @default(now())
+  qualifiedAt DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  referrerClientId String
+  referrer         Client @relation("ClientReferralsMade", fields: [referrerClientId], references: [id], onDelete: Cascade)
+
+  referredClientId String @unique
+  referred         Client @relation("ClientReferralReceived", fields: [referredClientId], references: [id], onDelete: Cascade)
+
+  rewardId String?
+  reward   ClientReferralReward? @relation(fields: [rewardId], references: [id], onDelete: SetNull)
+
+  studioId String
+
+  @@index([studioId, status])
+  @@index([referrerClientId, status])
+}
+
+// A reward given to a member for their friends: a one-use discount code made just for them.
+model ClientReferralReward {
+  id            String    @id @default(cuid())
+  code          String
+  description   String
+  expiresAt     DateTime?
+  emailedAt     DateTime?
+  emailAttempts Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  promotionId String    @unique
+  promotion   Promotion @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+
+  studioId String
+
+  referrals ClientReferral[]
+
+  @@index([studioId, createdAt])
+  @@index([clientId])
 }
 
 model CampaignDelivery {
@@ -1835,6 +1944,10 @@ model Client {
   specialOfferRedemptions SpecialOfferRedemption[]
   specialOfferRecipients  SpecialOfferRecipient[]
   qrCodeSignup            QrCodeSignup?
+  referralLink            ClientReferralLink?
+  referralsMade           ClientReferral[]         @relation("ClientReferralsMade")
+  referredBy              ClientReferral?          @relation("ClientReferralReceived")
+  referralRewards         ClientReferralReward[]
 
   // Mobile push devices
   mobilePushDevices MobilePushDevice[]
