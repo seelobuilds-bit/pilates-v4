@@ -815,6 +815,13 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_vault_video_watch_percent.sql",
+    probes: [
+      { kind: "column", table: "VaultProgress", column: "watchedPercent" },
+      { kind: "index", name: "VaultProgress_lessonId_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_membership_arrangements.sql",
     probes: [
       { kind: "enum", name: "MembershipArrangementStatus" },

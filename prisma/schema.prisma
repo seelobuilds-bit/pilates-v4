@@ -4924,8 +4924,9 @@ model VaultProgress {
   completedAt DateTime?
 
   // Video progress
-  watchedSeconds Int @default(0)
+  watchedSeconds Int @default(0) // Furthest point reached by normal playback (seeking ahead doesn't count)
   lastPosition   Int @default(0) // Resume position
+  watchedPercent Int @default(0) // Highest share of the video watched, 0-100 (owner's Watching view and marketing groups)
 
   // Quiz/Assignment
   quizScore      Float?
@@ -4942,6 +4943,7 @@ model VaultProgress {
   lesson   VaultLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
 
   @@unique([enrollmentId, lessonId])
+  @@index([lessonId])
 }
 
 // Course bundles/memberships

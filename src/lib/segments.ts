@@ -22,6 +22,14 @@ import {
   parseEmailActivityValue,
 } from "@/lib/segment-email-activity"
 import type { EmailRecipientRow } from "@/lib/marketing/email-recipients-logic"
+import {
+  NO_VAULT_WATCHING,
+  VAULT_VIDEOS_FINISHED_FIELD,
+  VAULT_VIDEOS_STARTED_FIELD,
+  VAULT_WATCH_FIELDS,
+  loadVaultWatchCounts,
+  type VaultWatchCounts,
+} from "@/lib/segment-vault-watching"
 
 const ACTIVE_SEGMENT_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 
@@ -76,6 +84,8 @@ type SegmentSnapshot = {
   attendedClassTypeIds: Set<string>
   attendedClassTypeNames: Set<string>
   lastEmailOpenedAt: Date | null
+  vaultVideosStarted: number
+  vaultVideosFinished: number
 }
 
 export type SegmentClientSummary = {
@@ -408,7 +418,12 @@ async function loadLastEmailOpens(studioId: string, clientIds?: string[]) {
   return lastOpenedAt
 }
 
-function buildSegmentSnapshot(client: SegmentClientRecord, now: Date, lastEmailOpenedAt: Date | null): SegmentSnapshot {
+function buildSegmentSnapshot(
+  client: SegmentClientRecord,
+  now: Date,
+  lastEmailOpenedAt: Date | null,
+  vaultWatching: VaultWatchCounts = NO_VAULT_WATCHING
+): SegmentSnapshot {
   const sortedBookings = [...client.bookings].sort((left, right) => {
     const leftDate = left.classSession.startTime ?? left.createdAt
     const rightDate = right.classSession.startTime ?? right.createdAt
@@ -465,6 +480,8 @@ function buildSegmentSnapshot(client: SegmentClientRecord, now: Date, lastEmailO
     attendedClassTypeIds,
     attendedClassTypeNames,
     lastEmailOpenedAt,
+    vaultVideosStarted: vaultWatching.started,
+    vaultVideosFinished: vaultWatching.finished,
   }
 }
 
@@ -551,6 +568,10 @@ function matchesCondition(
       if (condition.operator === "not_opened_recent") return delta > days
       return false
     }
+    case VAULT_VIDEOS_STARTED_FIELD:
+      return matchesNumericValue(snapshot.vaultVideosStarted, condition.operator, rawValue)
+    case VAULT_VIDEOS_FINISHED_FIELD:
+      return matchesNumericValue(snapshot.vaultVideosFinished, condition.operator, rawValue)
     case "status": {
       const normalized = String(rawValue || "").trim().toLowerCase()
       if (condition.operator !== "eq") return false
@@ -584,6 +605,8 @@ export function describeSegmentCondition(condition: SegmentCondition) {
     location: "Location they book most",
     email_opened: "Email engagement",
     status: "Status",
+    [VAULT_VIDEOS_STARTED_FIELD]: "Videos started",
+    [VAULT_VIDEOS_FINISHED_FIELD]: "Videos watched to the end",
   }
 
   const operatorLabels: Record<string, string> = {
@@ -828,6 +851,7 @@ type SegmentDataNeeds = {
   usedUp: boolean
   emailActivity: boolean
   emailOpens: boolean
+  vaultWatching: boolean
 }
 
 function segmentDataNeeds(rules: SegmentRules): SegmentDataNeeds {
@@ -838,6 +862,7 @@ function segmentDataNeeds(rules: SegmentRules): SegmentDataNeeds {
     usedUp: uses((field) => field === "used_up_product"),
     emailActivity: uses((field) => field === EMAIL_ACTIVITY_FIELD),
     emailOpens: uses((field) => field === "email_opened"),
+    vaultWatching: uses((field) => VAULT_WATCH_FIELDS.has(field)),
   }
 }
 
@@ -878,11 +903,14 @@ function loadSegmentEvaluationContext(studioId: string, needs: SegmentDataNeeds[
           })
         : new Map<string, { total: number }>()
     )
-    const [clients, bookingsByClient, creditSummaries, lastEmailOpens] = await Promise.all([
+    const [clients, bookingsByClient, creditSummaries, lastEmailOpens, vaultWatching] = await Promise.all([
       clientsLoad,
       loadSegmentBookings(studioId, clientIds),
       creditsLoad,
       needs.some((need) => need.emailOpens) ? loadLastEmailOpens(studioId, clientIds) : Promise.resolve(new Map<string, Date>()),
+      needs.some((need) => need.vaultWatching)
+        ? loadVaultWatchCounts(studioId, clientIds)
+        : Promise.resolve(new Map<string, VaultWatchCounts>()),
     ])
     return clients.map((client) =>
       buildSegmentSnapshot(
@@ -892,7 +920,8 @@ function loadSegmentEvaluationContext(studioId: string, needs: SegmentDataNeeds[
           credits: creditSummaries.get(client.id)?.total ?? client.credits,
         },
         now,
-        lastEmailOpens.get(client.id) ?? null
+        lastEmailOpens.get(client.id) ?? null,
+        vaultWatching.get(client.id)
       )
     )
   })()

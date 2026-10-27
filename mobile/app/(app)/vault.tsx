@@ -5,9 +5,8 @@ import { useRouter } from "expo-router"
 import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
+import { ClientVaultFoldersScreen } from "@/src/components/vault/client-vault-folders"
 import type {
-  MobileClientVaultCourseSummary,
-  MobileClientVaultResponse,
   MobileVaultAudience,
   MobileVaultCourseSummary,
   MobileVaultResponse,
@@ -107,37 +106,6 @@ function CourseCard({
   )
 }
 
-function ClientCourseCard({
-  item,
-  onViewDetails,
-}: {
-  item: MobileClientVaultCourseSummary
-  onViewDetails: (courseId: string) => void
-}) {
-  return (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        {item.thumbnailUrl ? <Image source={{ uri: item.thumbnailUrl }} style={styles.courseImage} /> : <View style={styles.imagePlaceholder}><Text style={styles.imagePlaceholderText}>No image</Text></View>}
-        <View style={styles.cardHeaderText}>
-          <Text style={styles.cardTitle}>{item.title}</Text>
-          {item.subtitle ? <Text style={styles.metaText}>{item.subtitle}</Text> : null}
-          {item.category ? <Text style={styles.metaText}>{item.category}</Text> : null}
-          <Text style={styles.priceText}>{item.progressPercent}% complete</Text>
-        </View>
-      </View>
-
-      <View style={styles.pillRow}>
-        <Text style={styles.metaPill}>{item.moduleCount} modules</Text>
-        <Text style={styles.metaPill}>Updated {new Date(item.updatedAt).toLocaleDateString()}</Text>
-      </View>
-
-      <Pressable style={styles.detailsButton} onPress={() => onViewDetails(item.id)}>
-        <Text style={styles.detailsButtonText}>Open</Text>
-      </Pressable>
-    </View>
-  )
-}
-
 const AUDIENCE_OPTIONS: { value: "all" | MobileVaultAudience; label: string }[] = [
   { value: "all", label: "All" },
   { value: "CLIENTS", label: "Clients" },
@@ -145,12 +113,18 @@ const AUDIENCE_OPTIONS: { value: "all" | MobileVaultAudience; label: string }[] 
   { value: "STUDIO_OWNERS", label: "Owners" },
 ]
 
+// Members get the video folders (ClientVaultFoldersScreen); this is the owners' and teachers' course list.
 export default function VaultScreen() {
+  const { user } = useAuth()
+  return user?.role === "CLIENT" ? <ClientVaultFoldersScreen /> : <StaffVaultScreen />
+}
+
+function StaffVaultScreen() {
   const router = useRouter()
   const { token, user } = useAuth()
   const primaryColor = getStudioPrimaryColor()
 
-  const [data, setData] = useState<MobileVaultResponse | MobileClientVaultResponse | null>(null)
+  const [data, setData] = useState<MobileVaultResponse | null>(null)
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<"published" | "all">("published")
   const [audienceFilter, setAudienceFilter] = useState<"all" | MobileVaultAudience>("all")
@@ -160,8 +134,7 @@ export default function VaultScreen() {
   const [error, setError] = useState<string | null>(null)
   const latestLoadIdRef = useRef(0)
 
-  const isClient = user?.role === "CLIENT"
-  const isAllowedRole = user?.role === "OWNER" || user?.role === "TEACHER" || isClient
+  const isAllowedRole = user?.role === "OWNER" || user?.role === "TEACHER"
   const trimmedSearch = search.trim()
 
   const loadVault = useCallback(
@@ -179,7 +152,7 @@ export default function VaultScreen() {
       latestLoadIdRef.current = requestId
       setError(null)
       try {
-        const response = isClient ? await mobileApi.clientVault(token) : await mobileApi.vault(token, {})
+        const response = await mobileApi.vault(token, {})
         if (requestId !== latestLoadIdRef.current) return
         setData(response)
       } catch (err) {
@@ -192,7 +165,7 @@ export default function VaultScreen() {
         setRefreshing(false)
       }
     },
-    [isAllowedRole, isClient, token]
+    [isAllowedRole, token]
   )
 
   useEffect(() => {
@@ -203,7 +176,6 @@ export default function VaultScreen() {
   }, [loadVault])
 
   const studioData = data?.role === "OWNER" || data?.role === "TEACHER" ? data : null
-  const clientData = data?.role === "CLIENT" ? data : null
 
   const searchScopedCourses = useMemo(() => {
     const courses = studioData?.courses || []
@@ -214,16 +186,6 @@ export default function VaultScreen() {
       return haystack.includes(normalized)
     })
   }, [studioData?.courses, trimmedSearch])
-
-  const searchScopedClientCourses = useMemo(() => {
-    const courses = clientData?.courses || []
-    if (!trimmedSearch) return courses
-    const normalized = trimmedSearch.toLowerCase()
-    return courses.filter((course) => {
-      const haystack = `${course.title} ${course.subtitle || ""} ${course.category || ""}`.toLowerCase()
-      return haystack.includes(normalized)
-    })
-  }, [clientData?.courses, trimmedSearch])
 
   const filteredCourses = useMemo(() => {
     return searchScopedCourses.filter((course) => {
@@ -256,14 +218,12 @@ export default function VaultScreen() {
 
   const emptyText = useMemo(() => {
     if (!isAllowedRole) return "Vault is available for studio, teacher, and client accounts only."
-    if (isClient && trimmedSearch) return "No courses matched your search."
-    if (isClient) return "No courses are available in your account yet."
     const hasActiveFilters = statusFilter !== "all" || audienceFilter !== "all"
     if (trimmedSearch && hasActiveFilters) return "No courses matched your search and filters."
     if (trimmedSearch) return "No courses matched your search."
     if (hasActiveFilters) return "No courses matched current filters."
     return "No courses found."
-  }, [audienceFilter, isAllowedRole, isClient, statusFilter, trimmedSearch])
+  }, [audienceFilter, isAllowedRole, statusFilter, trimmedSearch])
 
   const canManagePublishing = user?.role === "OWNER"
   const handleViewDetails = useCallback(
@@ -293,7 +253,7 @@ export default function VaultScreen() {
 
   return (
     <View style={styles.container}>
-      <StudioHero eyebrow="Vault" title="The Vault" summary={isClient ? "Your courses and subscription content" : "Courses, enrollments, and publishing"}>
+      <StudioHero eyebrow="Vault" title="The Vault" summary="Courses, enrollments, and publishing">
         {studioData ? (
           <View style={styles.statsRow}>
             <Text style={styles.statPill}>Courses {studioData.stats.totalCourses}</Text>
@@ -301,18 +261,12 @@ export default function VaultScreen() {
             <Text style={styles.statPill}>Featured {studioData.stats.featuredCourses}</Text>
             <Text style={styles.statPill}>Enrollments {studioData.stats.totalEnrollments}</Text>
           </View>
-        ) : clientData ? (
-          <View style={styles.statsRow}>
-            <Text style={styles.statPill}>Courses {clientData.stats.totalCourses}</Text>
-            <Text style={styles.statPill}>In progress {clientData.stats.inProgressCourses}</Text>
-            <Text style={styles.statPill}>Completed {clientData.stats.completedCourses}</Text>
-          </View>
         ) : null}
       </StudioHero>
 
       <TextInput value={search} onChangeText={setSearch} placeholder="Search courses..." style={styles.searchInput} />
 
-      {!isClient ? (
+      {isAllowedRole ? (
         <>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
             <Pressable
@@ -357,29 +311,6 @@ export default function VaultScreen() {
             <Text style={styles.actionButtonText}>Open more tools</Text>
           </Pressable>
         </View>
-      ) : isClient ? (
-        <FlatList
-          data={searchScopedClientCourses}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => <ClientCourseCard item={item} onViewDetails={handleViewDetails} />}
-          contentContainerStyle={styles.listContent}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadVault(true)} />}
-          ListEmptyComponent={
-            !loading ? (
-              <View style={styles.emptyWrap}>
-                <Text style={styles.emptyText}>{emptyText}</Text>
-                <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }]} onPress={() => router.push("/(app)/schedule")}>
-                  <Text style={styles.actionButtonText}>Book a class</Text>
-                </Pressable>
-              </View>
-            ) : null
-          }
-          ListFooterComponent={
-            <View style={styles.footerSection}>
-              <Text style={styles.metaText}>Open a course to continue lessons and review progress.</Text>
-            </View>
-          }
-        />
       ) : (
         <FlatList
           data={filteredCourses}
