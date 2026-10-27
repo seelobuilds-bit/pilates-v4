@@ -12,7 +12,7 @@ import Combine
 final class ClientTabStoreRegistry: ObservableObject {
     let bookings: ClientBookingsStore?
     let plans: ClientPlansStore?
-    let vault: ClientVaultStore?
+    let vault: ClientVaultFoldersStore?
     let inbox: InboxStore?
 
     private var didStartPrefetch = false
@@ -28,7 +28,7 @@ final class ClientTabStoreRegistry: ObservableObject {
 
         bookings = ClientBookingsStore(baseURL: context.baseURL, token: context.token)
         plans = ClientPlansStore(baseURL: context.baseURL, token: context.token)
-        vault = ClientVaultStore(baseURL: context.baseURL, token: context.token)
+        vault = ClientVaultFoldersStore(client: VaultFolderClient(baseURL: context.baseURL, token: context.token))
         inbox = InboxStore(baseURL: context.baseURL, token: context.token)
     }
 
@@ -52,7 +52,7 @@ final class ClientTabStoreRegistry: ObservableObject {
         }
         if let vault {
             Task {
-                if vault.snapshot == nil, !vault.isLoading {
+                if vault.folders == nil, !vault.isLoading {
                     await vault.load()
                 }
             }
@@ -76,6 +76,7 @@ public struct SwiftUIAppShell: View {
     private let sessionUser: MobileSessionUser?
     private let appMetadata: BrandingFoundation.AppMetadata?
     private let appLinks: AppLinks?
+    private let viewSwitch: NativeViewSwitchState?
     private let onSignOut: (() -> Void)?
     @State private var selectedTab: RootTab
     @StateObject private var clientStores: ClientTabStoreRegistry
@@ -109,6 +110,7 @@ public struct SwiftUIAppShell: View {
         appMetadata: BrandingFoundation.AppMetadata? = nil,
         appLinks: AppLinks? = nil,
         initialTab: RootTab? = nil,
+        viewSwitch: NativeViewSwitchState? = nil,
         onSignOut: (() -> Void)? = nil
     ) {
         self.role = role
@@ -119,6 +121,7 @@ public struct SwiftUIAppShell: View {
         self.sessionUser = sessionUser
         self.appMetadata = appMetadata
         self.appLinks = appLinks
+        self.viewSwitch = viewSwitch
         self.onSignOut = onSignOut
         _clientStores = StateObject(
             wrappedValue: ClientTabStoreRegistry(context: role == .client ? context : nil)
@@ -131,30 +134,37 @@ public struct SwiftUIAppShell: View {
         let workspace = RoleWorkspaceFactory.make(role: role, features: features)
         let metadata = RoleTabMetadataFactory.metadata(for: workspace)
 
-        TabView(selection: $selectedTab) {
-            ForEach(metadata, id: \.tab) { item in
-                CurrentRootScreen(
-                    role: role,
-                    tab: item.tab,
-                    theme: theme,
-                    typography: typography,
-                    context: context,
-                    clientStores: clientStores,
-                    features: features,
-                    sessionUser: sessionUser,
-                    appMetadata: appMetadata,
-                    appLinks: appLinks,
-                    onSignOut: onSignOut
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
-                .tag(item.tab)
-                .tabItem {
-                    Label(item.title, systemImage: item.inactiveSystemImage)
+        VStack(spacing: 0) {
+            if let viewSwitch, viewSwitch.isViewingAs {
+                NativeViewingAsBanner(state: viewSwitch, theme: theme, typography: typography)
+            }
+
+            TabView(selection: $selectedTab) {
+                ForEach(metadata, id: \.tab) { item in
+                    CurrentRootScreen(
+                        role: role,
+                        tab: item.tab,
+                        theme: theme,
+                        typography: typography,
+                        context: context,
+                        clientStores: clientStores,
+                        features: features,
+                        sessionUser: sessionUser,
+                        appMetadata: appMetadata,
+                        appLinks: appLinks,
+                        viewSwitch: viewSwitch,
+                        onSignOut: onSignOut
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+                    .tag(item.tab)
+                    .tabItem {
+                        Label(item.title, systemImage: item.inactiveSystemImage)
+                    }
                 }
             }
+            .tint(Color(studioHex: theme.primaryColorHex))
         }
-        .tint(Color(studioHex: theme.primaryColorHex))
         .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
         .onAppear {
             clientStores.prefetch()
@@ -182,6 +192,7 @@ public struct CurrentRootScreen: View {
     public let appLinks: AppLinks?
     public let onSignOut: (() -> Void)?
     private let clientStores: ClientTabStoreRegistry?
+    private let viewSwitch: NativeViewSwitchState?
 
     public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, appLinks: AppLinks? = nil, onSignOut: (() -> Void)?) {
         self.role = role
@@ -195,9 +206,10 @@ public struct CurrentRootScreen: View {
         self.appLinks = appLinks
         self.onSignOut = onSignOut
         self.clientStores = nil
+        self.viewSwitch = nil
     }
 
-    init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, clientStores: ClientTabStoreRegistry, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, appLinks: AppLinks? = nil, onSignOut: (() -> Void)?) {
+    init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, clientStores: ClientTabStoreRegistry, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, appLinks: AppLinks? = nil, viewSwitch: NativeViewSwitchState? = nil, onSignOut: (() -> Void)?) {
         self.role = role
         self.tab = tab
         self.theme = theme
@@ -209,6 +221,7 @@ public struct CurrentRootScreen: View {
         self.appLinks = appLinks
         self.onSignOut = onSignOut
         self.clientStores = clientStores
+        self.viewSwitch = viewSwitch
     }
 
     public var body: some View {
@@ -234,7 +247,7 @@ public struct CurrentRootScreen: View {
         case (.owner, .workspace):
             WorkspaceLiveScreen(role: .owner, context: context, features: features, theme: theme, typography: typography)
         case (.owner, .profile):
-            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, context: context, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, context: context, theme: theme, typography: typography, viewSwitch: viewSwitch, onSignOut: onSignOut)
         case (.teacher, .schedule):
             if let context {
                 TeacherScheduleLiveScreen(context: context, theme: theme, typography: typography)
@@ -256,7 +269,7 @@ public struct CurrentRootScreen: View {
         case (.teacher, .workspace):
             WorkspaceLiveScreen(role: .teacher, context: context, features: features, theme: theme, typography: typography)
         case (.teacher, .profile):
-            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, context: context, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, context: context, theme: theme, typography: typography, viewSwitch: viewSwitch, onSignOut: onSignOut)
         case (.client, .bookings):
             if let context {
                 ClientBookingsLiveScreen(
@@ -286,7 +299,8 @@ public struct CurrentRootScreen: View {
             }
         case (.client, .vault):
             if let context {
-                ClientVaultLiveScreen(
+                // Video folders with ticks and a player (26 Oct 2026).
+                ClientVaultFoldersLiveScreen(
                     context: context,
                     theme: theme,
                     typography: typography,
@@ -338,7 +352,7 @@ public struct CurrentRootScreen: View {
                 )
             }
         case (.client, .profile):
-            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, context: context, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, context: context, theme: theme, typography: typography, viewSwitch: viewSwitch, onSignOut: onSignOut)
         default:
             let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
             ScrollView(showsIndicators: false) {

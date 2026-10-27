@@ -4,6 +4,7 @@ import {
   spotsLeftLabel,
   storyCallToActionCopy,
   storyDateLabel,
+  storyShortDateLabel,
   storyTimeLabel,
   usesUsDateStyle,
   type StoryCallToAction,
@@ -15,8 +16,23 @@ import {
 
 export type StoryFont = { family: string; sourceUrl: string | null }
 
+/** One class on a story. A story with several classes lists them soonest first. */
+export type StoryDesignClass = {
+  classSessionId: string
+  className: string
+  dateLabel: string
+  shortDateLabel: string
+  timeLabel: string
+  startTime: string
+  teacherName: string | null
+  locationName: string | null
+  spotsLeft: number
+  spotsLabel: string
+}
+
 export type StoryDesign = {
-  version: 1
+  /** 1: one class (saved before stories could hold several). 2: adds `classes`. */
+  version: 1 | 2
   style: StoryDesignStyle
   studioName: string
   logoUrl: string | null
@@ -32,6 +48,27 @@ export type StoryDesign = {
   spotsLabel: string
   callToAction: StoryCallToAction
   cta: { lead: string; link: string | null; linkLead: string | null }
+  /** Every class on the story (version 2). The single-class fields above repeat the first one. */
+  classes?: StoryDesignClass[]
+}
+
+/** The classes on a saved story, also for version 1 designs (one class, start time from the post). */
+export function storyDesignClasses(design: StoryDesign, fallback: { classSessionId: string; startTime: Date }): StoryDesignClass[] {
+  if (Array.isArray(design?.classes) && design.classes.length > 0) return design.classes
+  return [
+    {
+      classSessionId: fallback.classSessionId,
+      className: design?.className ?? "Class",
+      dateLabel: design?.dateLabel ?? "",
+      shortDateLabel: design?.dateLabel ?? "",
+      timeLabel: design?.timeLabel ?? "",
+      startTime: fallback.startTime.toISOString(),
+      teacherName: design?.teacherName ?? null,
+      locationName: design?.locationName ?? null,
+      spotsLeft: design?.spotsLeft ?? 0,
+      spotsLabel: design?.spotsLabel ?? "",
+    },
+  ]
 }
 
 export type StoryBrandSource = {
@@ -171,6 +208,19 @@ export function buildStoryFonts(brand: StoryBrandSource) {
   }
 }
 
+export type StoryDesignClassInput = {
+  id?: string
+  name: string
+  startTime: Date
+  /** The class's own time zone (falls back to the design's). */
+  timeZone?: string
+  capacity: number
+  booked: number
+  teacherFirstName: string | null
+  locationName: string | null
+  showLocation: boolean
+}
+
 export function buildStoryDesign(params: {
   style: StoryDesignStyle
   callToAction: StoryCallToAction
@@ -179,35 +229,49 @@ export function buildStoryDesign(params: {
   timeZone: string
   appBaseUrl: string
   shortCode: string
-  classInfo: {
-    name: string
-    startTime: Date
-    capacity: number
-    booked: number
-    teacherFirstName: string | null
-    locationName: string | null
-    showLocation: boolean
-  }
+  /** One class (the original story)... */
+  classInfo?: StoryDesignClassInput
+  /** ...or several, which are listed soonest first. */
+  classes?: StoryDesignClassInput[]
 }): StoryDesign {
-  const spotsLeft = Math.max(0, params.classInfo.capacity - params.classInfo.booked)
   const usStyle = usesUsDateStyle(params.brand.country)
+  const inputs = (params.classes?.length ? params.classes : params.classInfo ? [params.classInfo] : []).slice().sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
+  if (inputs.length === 0) throw new Error("A story needs at least one class.")
+  const classes: StoryDesignClass[] = inputs.map((input) => {
+    const timeZone = input.timeZone || params.timeZone
+    const spotsLeft = Math.max(0, input.capacity - input.booked)
+    return {
+      classSessionId: input.id ?? "",
+      className: input.name.replace(/\s+/g, " ").trim().slice(0, 60),
+      dateLabel: storyDateLabel(input.startTime, timeZone, usStyle),
+      shortDateLabel: storyShortDateLabel(input.startTime, timeZone, usStyle),
+      timeLabel: storyTimeLabel(input.startTime, timeZone),
+      startTime: input.startTime.toISOString(),
+      teacherName: input.teacherFirstName?.trim() || null,
+      locationName: input.showLocation ? input.locationName?.trim() || null : null,
+      spotsLeft,
+      spotsLabel: spotsLeftLabel(spotsLeft),
+    }
+  })
+  const first = classes[0]
   return {
-    version: 1,
+    version: 2,
     style: params.style,
     studioName: params.brand.name,
     logoUrl: params.brand.brandingConfig?.logoUrl || params.brand.logoUrl || null,
     colors: buildStoryColors(params.style, params.brand),
     fonts: buildStoryFonts(params.brand),
     headline: params.headline,
-    className: params.classInfo.name.replace(/\s+/g, " ").trim().slice(0, 60),
-    dateLabel: storyDateLabel(params.classInfo.startTime, params.timeZone, usStyle),
-    timeLabel: storyTimeLabel(params.classInfo.startTime, params.timeZone),
-    teacherName: params.classInfo.teacherFirstName?.trim() || null,
-    locationName: params.classInfo.showLocation ? params.classInfo.locationName?.trim() || null : null,
-    spotsLeft,
-    spotsLabel: spotsLeftLabel(spotsLeft),
+    className: first.className,
+    dateLabel: first.dateLabel,
+    timeLabel: first.timeLabel,
+    teacherName: first.teacherName,
+    locationName: first.locationName,
+    spotsLeft: first.spotsLeft,
+    spotsLabel: first.spotsLabel,
     callToAction: params.callToAction,
     cta: storyCallToActionCopy(params.callToAction, printedShortLink(params.appBaseUrl, params.shortCode)),
+    classes,
   }
 }
 

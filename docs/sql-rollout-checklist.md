@@ -2,6 +2,18 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
+## Pending: Instagram stories with several classes (26 October 2026)
+Apply to staging, then production, BEFORE merging the multi-class stories release. Safe to run twice. Run after `add_instagram_auto_stories.sql` (already on production since 3 Oct 2026).
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_instagram_multi_class_stories.sql` - adds `InstagramStorySettings.classesPerStory` (default 1, so nothing changes until an owner picks more), `InstagramStoryPost.classSessionIds`, `source` ('RULE' default) and `createdById`, fills `classSessionIds` for existing stories, and swaps the unique index on `InstagramStoryPost.classSessionId` for a plain one (`InstagramStoryPost_classSessionId_idx`) so an owner can put a class on a second story. The rules still post each class once; the app checks that under a per-studio lock. Every auto stories query reads the new columns, so apply before merging (until then the tab says "almost ready" and the job skips). Nothing posts because of this file.
+
+## Pending: QR codes (26 October 2026)
+Apply to staging, then production, BEFORE merging the QR codes release. Additive and safe to run twice.
+- `prisma/sql/add_qr_codes.sql` - new `QrCode`, `QrCodeScan` and `QrCodeSignup` tables and the `QrCodeDestination` enum (RLS on, anon/authenticated revoked). Marketing > Offers > QR codes, the `/q/{code}` scan link and sign-up counting read them. If the code lands first nothing breaks (the QR section says a database update is needed, scan links answer "not valid", sign-ups are not counted), but apply before merging. Nothing shows until CURRENT turns on `offers.qrCodes` for a studio.
+
+## Pending: Refer a friend (26 October 2026)
+Apply to staging, then production, BEFORE merging the Refer a friend release. Additive and safe to run twice.
+- `prisma/sql/add_refer_a_friend.sql` - new `StudioReferralProgram`, `ClientReferralLink`, `ClientReferral` and `ClientReferralReward` tables and three enums (RLS on, anon/authenticated revoked). Marketing > Offers > Refer a friend, the member's account box, the `/r/{code}` invite link, sign-up counting and `/api/cron/referrals` read them, and Marketing > Offers > Discount codes leaves reward codes out of its list (it lists every code as before while the table is missing). Nothing shows until CURRENT turns on `offers.referFriend` for a studio and the studio turns its programme on.
+
 ## Pending: 19 October 2026 security fixes
 Apply to staging, then production. Additive and safe to run twice; can go before or after the release.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_login_attempt_limits.sql` - new `LoginAttemptBucket` table for the shared password-guessing limit on staff, member and app logins (RLS on, anon/authenticated revoked). The code tolerates the table being absent: until it exists logins are simply not limited (one `[login-limit]` warning per server).
@@ -20,6 +32,10 @@ Apply to staging, then production, before or together with the matching release.
 ## Pending: Instagram auto stories (29 September 2026)
 Apply to staging, then production, BEFORE merging the auto stories release. Additive and safe to run twice.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_instagram_auto_stories.sql` - new `InstagramStorySettings`, `InstagramStoryRule`, `InstagramStoryPost` and `InstagramStoryReply` tables (RLS on, anon/authenticated revoked). The Auto stories tab, `/api/cron/instagram-stories` and the Instagram webhook (story replies) read them. If code lands first nothing breaks (the tab says "almost ready", the job and webhook skip), but apply before merging. Nothing posts until CURRENT turns on `instagram.autoStories` for a studio and the owner turns stories on.
+
+## Pending: Vault video folders (26 October 2026)
+Apply to staging, then production, BEFORE merging the vault video folders release. Additive and safe to run twice.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_vault_video_watch_percent.sql` - one `VaultProgress.watchedPercent` column (integer, default 0) and an index on `VaultProgress.lessonId`. Every vault progress read selects the column (member folders, ticks, the owner's Watching tab, the "Videos watched" group rules), so apply it before the code deploys.
 
 ## Applied to production
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave2_client_notes_and_cancellation_window.sql`

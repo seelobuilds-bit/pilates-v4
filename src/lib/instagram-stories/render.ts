@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og"
 import type { ReactElement } from "react"
 import sharp from "sharp"
-import { classNameFontSize, contrastRatio, parseHexColor, type StoryDesign, type StoryFont } from "./design"
+import { classNameFontSize, contrastRatio, mixColors, parseHexColor, type StoryDesign, type StoryDesignClass, type StoryFont } from "./design"
 
 // Draws one story picture: 1080 x 1920 JPEG (Instagram takes JPEG only, 9:16, up to 8 MB).
 // Instagram covers roughly the top 250 and bottom 330 pixels with its own bar and reply box,
@@ -125,62 +125,21 @@ export async function prepareStoryLogo(logoUrl: string | null, background: strin
   }
 }
 
-function fitLogo(logo: PreparedLogo) {
-  const scale = Math.min(460 / logo.width, 190 / logo.height, 1.6)
+function fitLogo(logo: PreparedLogo, maxHeight = 190) {
+  const scale = Math.min(460 / logo.width, maxHeight / logo.height, 1.6)
   return { width: Math.round(logo.width * scale), height: Math.round(logo.height * scale) }
 }
 
-export function buildStoryElement(design: StoryDesign, logo: PreparedLogo | null): Element {
+function storyLogoOrName(design: StoryDesign, logo: PreparedLogo | null, maxHeight: number) {
+  if (!logo) return h("div", { fontFamily: "StoryDisplay", fontSize: 64, color: design.colors.text, letterSpacing: 1 }, design.studioName)
+  const size = fitLogo(logo, maxHeight)
+  return h("img", { ...size, objectFit: "contain" }, undefined, { src: logo.src, ...size })
+}
+
+function storyCallToAction(design: StoryDesign): Element {
   const { colors } = design
-  const display = "StoryDisplay"
   const body = "StoryBody"
-  const detailLine = [design.timeLabel, design.teacherName ? `with ${design.teacherName}` : null].filter(Boolean).join("  ·  ")
-
-  const decorations = [
-    h("div", { position: "absolute", top: -320, right: -360, width: 980, height: 980, borderRadius: 9999, backgroundColor: colors.decoration }),
-    h("div", { position: "absolute", bottom: -260, left: -300, width: 720, height: 720, borderRadius: 9999, backgroundColor: colors.decoration }),
-  ]
-
-  const header = logo
-    ? h("img", { ...fitLogo(logo), objectFit: "contain" }, undefined, { src: logo.src, ...fitLogo(logo) })
-    : h("div", { fontFamily: display, fontSize: 64, color: colors.text, letterSpacing: 1 }, design.studioName)
-
-  const main = h(
-    "div",
-    { display: "flex", flexDirection: "column", alignItems: "flex-start", width: "100%" },
-    [
-      h("div", { fontFamily: body, fontWeight: 700, fontSize: 34, letterSpacing: 7, textTransform: "uppercase", color: colors.muted }, design.headline),
-      h(
-        "div",
-        { fontFamily: display, fontWeight: 700, fontSize: classNameFontSize(design.className), lineHeight: 1.02, color: colors.text, marginTop: 26, maxWidth: 900 },
-        design.className
-      ),
-      h("div", { width: 132, height: 8, borderRadius: 8, backgroundColor: colors.accent, marginTop: 44, marginBottom: 44 }),
-      h("div", { fontFamily: body, fontSize: 52, color: colors.text }, design.dateLabel),
-      h("div", { fontFamily: body, fontWeight: 700, fontSize: 52, color: colors.text, marginTop: 10 }, detailLine),
-      ...(design.locationName ? [h("div", { fontFamily: body, fontSize: 40, color: colors.muted, marginTop: 14 }, design.locationName)] : []),
-      h(
-        "div",
-        {
-          display: "flex",
-          marginTop: 52,
-          paddingTop: 22,
-          paddingBottom: 24,
-          paddingLeft: 46,
-          paddingRight: 46,
-          borderRadius: 9999,
-          backgroundColor: colors.accent,
-          color: colors.accentText,
-          fontFamily: body,
-          fontWeight: 700,
-          fontSize: 44,
-        },
-        design.spotsLabel
-      ),
-    ]
-  )
-
-  const cta = h(
+  return h(
     "div",
     { display: "flex", flexDirection: "column", alignItems: "center", width: "100%" },
     [
@@ -217,6 +176,248 @@ export function buildStoryElement(design: StoryDesign, logo: PreparedLogo | null
         : []),
     ]
   )
+}
+
+function storyDecorations(design: StoryDesign) {
+  return [
+    h("div", { position: "absolute", top: -320, right: -360, width: 980, height: 980, borderRadius: 9999, backgroundColor: design.colors.decoration }),
+    h("div", { position: "absolute", bottom: -260, left: -300, width: 720, height: 720, borderRadius: 9999, backgroundColor: design.colors.decoration }),
+  ]
+}
+
+// A story with several classes has to fit between the logo and the booking line whatever the
+// studio's logo, top line and class names are. Every line is one line high (long text is cut short
+// with "..."), so the height is known in advance; text widths are estimated to pick type sizes (the
+// studio's own fonts are only known when drawing), and the whole list is scaled down until it fits.
+const MULTI_LEFT = 84
+const MULTI_WIDTH = STORY_WIDTH - 2 * MULTI_LEFT
+const ROW_PADDING_X = 34
+/** Average character width as a share of the type size, on the wide side for the studio fonts in use. */
+const CHAR_WIDTH = 0.5
+
+type MultiLayout = {
+  scale: number
+  headlineSize: number
+  rows: { nameSize: number; pillOwnLine: boolean; details: string }[]
+}
+
+const estimateWidth = (text: string, size: number) => text.length * size * CHAR_WIDTH
+/** The biggest size up to `max` at which the text should fit the width, but never below `min`. */
+const sizeToFit = (text: string, width: number, max: number, min: number) => Math.round(Math.max(min, Math.min(max, width / Math.max(1, text.length * CHAR_WIDTH))))
+
+function rowDetails(item: StoryDesignClass) {
+  return [item.teacherName ? `with ${item.teacherName}` : null, item.locationName].filter(Boolean).join("  ·  ")
+}
+
+/** Sizes at one scale, and how tall the headline and cards come out. */
+function measureMultiLayout(design: StoryDesign, classes: StoryDesignClass[], scale: number) {
+  const headlineSize = sizeToFit(design.headline, MULTI_WIDTH, 104 * scale, 52)
+  const leftWidth = Math.round(236 * scale)
+  const rightWidth = MULTI_WIDTH - 2 * ROW_PADDING_X - leftWidth - 22
+  const pillWidth = (text: string) => estimateWidth(text, 30 * scale) + 40 * scale
+  const pillHeight = (30 * 1.2 + 16) * scale
+  const detailsHeight = 32 * 1.25 * scale
+  // The pill goes under the details when they won't share a line (the details would be cut short
+  // otherwise), and then on every card, so the cards match.
+  const pillOwnLine = classes.some((item) => {
+    const details = rowDetails(item)
+    return Boolean(details) && estimateWidth(details, 32 * scale) + 18 + pillWidth(item.spotsLabel) > rightWidth
+  })
+  let height = headlineSize * 1.08 + (34 + 40) * scale + 8
+  const rows = classes.map((item, index) => {
+    const nameSize = sizeToFit(item.className, rightWidth, 56 * scale, 34 * scale)
+    const details = rowDetails(item)
+    const right = nameSize * 1.12 + 12 * scale + (pillOwnLine && details ? detailsHeight + 8 * scale + pillHeight : Math.max(details ? detailsHeight : 0, pillHeight))
+    const left = (28 * 1.2 + 4 + 58 * 1.08) * scale
+    height += Math.max(left, right) + (26 + 28) * scale + (index === 0 ? 0 : 20 * scale)
+    return { nameSize, pillOwnLine: pillOwnLine && Boolean(details), details }
+  })
+  return { layout: { scale, headlineSize, rows } as MultiLayout, height }
+}
+
+/** The biggest scale (fewer classes start bigger) at which everything fits the space. */
+export function fitMultiClassLayout(design: StoryDesign, classes: StoryDesignClass[], available: number) {
+  const start = classes.length <= 2 ? 1.3 : classes.length === 3 ? 1.12 : 1
+  let measured = measureMultiLayout(design, classes, start)
+  for (let scale = start - 0.02; measured.height > available && scale >= 0.6; scale -= 0.02) measured = measureMultiLayout(design, classes, scale)
+  return measured
+}
+
+const ONE_LINE = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as const
+
+/** The card for one class on a story with several: date and time on the left, the class on the right. */
+function classRow(design: StoryDesign, item: StoryDesignClass, layout: MultiLayout, row: MultiLayout["rows"][number], panel: string): Element {
+  const { colors } = design
+  const body = "StoryBody"
+  const display = "StoryDisplay"
+  const scale = layout.scale
+  const pill = h(
+    "div",
+    {
+      display: "flex",
+      flexShrink: 0,
+      paddingTop: Math.round(7 * scale),
+      paddingBottom: Math.round(9 * scale),
+      paddingLeft: Math.round(20 * scale),
+      paddingRight: Math.round(20 * scale),
+      borderRadius: 9999,
+      backgroundColor: colors.accent,
+      color: colors.accentText,
+      fontFamily: body,
+      fontWeight: 700,
+      fontSize: Math.round(30 * scale),
+    },
+    item.spotsLabel
+  )
+  const details = row.details
+    ? h(
+        "div",
+        {
+          ...ONE_LINE,
+          fontFamily: body,
+          fontSize: Math.round(32 * scale),
+          lineHeight: 1.25,
+          color: colors.muted,
+          flexShrink: 1,
+          minWidth: 0,
+          maxWidth: "100%",
+          marginRight: row.pillOwnLine ? 0 : 18,
+        },
+        row.details
+      )
+    : null
+  return h(
+    "div",
+    {
+      display: "flex",
+      alignItems: "center",
+      width: "100%",
+      backgroundColor: panel,
+      borderRadius: 30,
+      paddingTop: Math.round(26 * scale),
+      paddingBottom: Math.round(28 * scale),
+      paddingLeft: ROW_PADDING_X,
+      paddingRight: ROW_PADDING_X,
+    },
+    [
+      h("div", { display: "flex", flexDirection: "column", width: Math.round(236 * scale), flexShrink: 0 }, [
+        h(
+          "div",
+          { fontFamily: body, fontWeight: 700, fontSize: Math.round(28 * scale), letterSpacing: 3, textTransform: "uppercase", color: colors.muted },
+          item.shortDateLabel
+        ),
+        h("div", { fontFamily: body, fontWeight: 700, fontSize: Math.round(58 * scale), lineHeight: 1.08, color: colors.text, marginTop: 4 }, item.timeLabel),
+      ]),
+      h("div", { display: "flex", flexDirection: "column", flexGrow: 1, flexShrink: 1, minWidth: 0, marginLeft: 22 }, [
+        h(
+          "div",
+          { ...ONE_LINE, fontFamily: display, fontWeight: 700, fontSize: row.nameSize, lineHeight: 1.12, color: colors.text, maxWidth: "100%" },
+          item.className
+        ),
+        row.pillOwnLine
+          ? h("div", { display: "flex", flexDirection: "column", alignItems: "flex-start", width: "100%", marginTop: Math.round(12 * scale) }, [
+              details!,
+              h("div", { display: "flex", marginTop: Math.round(8 * scale) }, pill),
+            ])
+          : h("div", { display: "flex", alignItems: "center", width: "100%", marginTop: Math.round(12 * scale) }, [...(details ? [details] : []), pill]),
+      ]),
+    ]
+  )
+}
+
+/**
+ * A story with two to four classes: the top line large, then one card per class (soonest first),
+ * then the same booking line as a one-class story. Laid out for the same safe area.
+ */
+export function buildMultiClassStoryElement(design: StoryDesign, classes: StoryDesignClass[], logo: PreparedLogo | null): Element {
+  const { colors } = design
+  const panel = design.style === "BRAND" ? mixColors(colors.background, colors.text, 0.1) : mixColors(colors.background, "#ffffff", 0.78)
+  const logoHeight = logo ? fitLogo(logo, 130).height : 80
+  const top = 250 + logoHeight + 48
+  const ctaHeight = design.cta.link ? 170 : 64
+  const bottom = 340 + ctaHeight + 44
+  const available = STORY_HEIGHT - top - bottom
+  const { layout } = fitMultiClassLayout(design, classes, available)
+  const scale = layout.scale
+
+  const main = h(
+    "div",
+    { display: "flex", flexDirection: "column", alignItems: "flex-start", width: "100%" },
+    [
+      h(
+        "div",
+        { ...ONE_LINE, fontFamily: "StoryDisplay", fontWeight: 700, fontSize: layout.headlineSize, lineHeight: 1.08, color: colors.text, maxWidth: MULTI_WIDTH },
+        design.headline
+      ),
+      h("div", { width: 132, height: 8, borderRadius: 8, backgroundColor: colors.accent, marginTop: Math.round(34 * scale), marginBottom: Math.round(40 * scale) }),
+      ...classes.map((item, index) =>
+        h("div", { display: "flex", width: "100%", marginTop: index === 0 ? 0 : Math.round(20 * scale) }, classRow(design, item, layout, layout.rows[index], panel))
+      ),
+    ]
+  )
+
+  return h(
+    "div",
+    { display: "flex", position: "relative", width: STORY_WIDTH, height: STORY_HEIGHT, backgroundColor: colors.background, overflow: "hidden" },
+    [
+      ...storyDecorations(design),
+      h("div", { position: "absolute", top: 250, left: 0, width: STORY_WIDTH, display: "flex", justifyContent: "center" }, storyLogoOrName(design, logo, 130)),
+      h(
+        "div",
+        { position: "absolute", top, left: MULTI_LEFT, width: MULTI_WIDTH, height: available, display: "flex", flexDirection: "column", justifyContent: "center" },
+        main
+      ),
+      h("div", { position: "absolute", bottom: 340, left: 60, width: STORY_WIDTH - 120, display: "flex" }, storyCallToAction(design)),
+    ]
+  )
+}
+
+export function buildStoryElement(design: StoryDesign, logo: PreparedLogo | null): Element {
+  if (Array.isArray(design.classes) && design.classes.length > 1) return buildMultiClassStoryElement(design, design.classes, logo)
+  const { colors } = design
+  const display = "StoryDisplay"
+  const body = "StoryBody"
+  const detailLine = [design.timeLabel, design.teacherName ? `with ${design.teacherName}` : null].filter(Boolean).join("  ·  ")
+
+  const decorations = storyDecorations(design)
+  const header = storyLogoOrName(design, logo, 190)
+
+  const main = h(
+    "div",
+    { display: "flex", flexDirection: "column", alignItems: "flex-start", width: "100%" },
+    [
+      h("div", { fontFamily: body, fontWeight: 700, fontSize: 34, letterSpacing: 7, textTransform: "uppercase", color: colors.muted }, design.headline),
+      h(
+        "div",
+        { fontFamily: display, fontWeight: 700, fontSize: classNameFontSize(design.className), lineHeight: 1.02, color: colors.text, marginTop: 26, maxWidth: 900 },
+        design.className
+      ),
+      h("div", { width: 132, height: 8, borderRadius: 8, backgroundColor: colors.accent, marginTop: 44, marginBottom: 44 }),
+      h("div", { fontFamily: body, fontSize: 52, color: colors.text }, design.dateLabel),
+      h("div", { fontFamily: body, fontWeight: 700, fontSize: 52, color: colors.text, marginTop: 10 }, detailLine),
+      ...(design.locationName ? [h("div", { fontFamily: body, fontSize: 40, color: colors.muted, marginTop: 14 }, design.locationName)] : []),
+      h(
+        "div",
+        {
+          display: "flex",
+          marginTop: 52,
+          paddingTop: 22,
+          paddingBottom: 24,
+          paddingLeft: 46,
+          paddingRight: 46,
+          borderRadius: 9999,
+          backgroundColor: colors.accent,
+          color: colors.accentText,
+          fontFamily: body,
+          fontWeight: 700,
+          fontSize: 44,
+        },
+        design.spotsLabel
+      ),
+    ]
+  )
+
+  const cta = storyCallToAction(design)
 
   return h(
     "div",

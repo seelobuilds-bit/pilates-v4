@@ -746,6 +746,44 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_qr_codes.sql",
+    probes: [
+      { kind: "enum", name: "QrCodeDestination" },
+      { kind: "table", table: "QrCode" },
+      { kind: "table", table: "QrCodeScan" },
+      { kind: "table", table: "QrCodeSignup" },
+      { kind: "index", name: "QrCode_shortCode_key" },
+      { kind: "index", name: "QrCodeSignup_clientId_key" },
+      { kind: "constraint", name: "QrCode_studioId_fkey" },
+      { kind: "constraint", name: "QrCodeScan_qrCodeId_fkey" },
+      { kind: "constraint", name: "QrCodeSignup_qrCodeId_fkey" },
+      { kind: "constraint", name: "QrCodeSignup_clientId_fkey" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_refer_a_friend.sql",
+    probes: [
+      { kind: "enum", name: "ReferralRewardType" },
+      { kind: "enum", name: "ReferralQualifyOn" },
+      { kind: "enum", name: "ClientReferralStatus" },
+      { kind: "table", table: "StudioReferralProgram" },
+      { kind: "table", table: "ClientReferralLink" },
+      { kind: "table", table: "ClientReferral" },
+      { kind: "table", table: "ClientReferralReward" },
+      { kind: "index", name: "StudioReferralProgram_studioId_key" },
+      { kind: "index", name: "ClientReferralLink_code_key" },
+      { kind: "index", name: "ClientReferralLink_clientId_key" },
+      { kind: "index", name: "ClientReferral_referredClientId_key" },
+      { kind: "index", name: "ClientReferralReward_promotionId_key" },
+      { kind: "constraint", name: "StudioReferralProgram_studioId_fkey" },
+      { kind: "constraint", name: "ClientReferralLink_clientId_fkey" },
+      { kind: "constraint", name: "ClientReferralReward_promotionId_fkey" },
+      { kind: "constraint", name: "ClientReferral_referrerClientId_fkey" },
+      { kind: "constraint", name: "ClientReferral_referredClientId_fkey" },
+      { kind: "constraint", name: "ClientReferral_rewardId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_login_attempt_limits.sql",
     probes: [
       { kind: "table", table: "LoginAttemptBucket" },
@@ -760,10 +798,27 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "table", table: "InstagramStoryPost" },
       { kind: "table", table: "InstagramStoryReply" },
       { kind: "index", name: "InstagramStorySettings_studioId_key" },
-      { kind: "index", name: "InstagramStoryPost_classSessionId_key" },
       { kind: "index", name: "InstagramStoryPost_shortCode_key" },
       { kind: "index", name: "InstagramStoryReply_postId_platformUserId_key" },
       { kind: "constraint", name: "InstagramStoryReply_postId_fkey" },
+    ],
+  },
+  {
+    // Replaces the first file's unique InstagramStoryPost_classSessionId_key with a plain index.
+    sqlFile: "prisma/sql/add_instagram_multi_class_stories.sql",
+    probes: [
+      { kind: "column", table: "InstagramStorySettings", column: "classesPerStory" },
+      { kind: "column", table: "InstagramStoryPost", column: "classSessionIds" },
+      { kind: "column", table: "InstagramStoryPost", column: "source" },
+      { kind: "column", table: "InstagramStoryPost", column: "createdById" },
+      { kind: "index", name: "InstagramStoryPost_classSessionId_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_vault_video_watch_percent.sql",
+    probes: [
+      { kind: "column", table: "VaultProgress", column: "watchedPercent" },
+      { kind: "index", name: "VaultProgress_lessonId_idx" },
     ],
   },
   {

@@ -172,6 +172,8 @@ model Studio {
   promotionRedemptions         PromotionRedemption[]
   specialOffers                SpecialOffer[]
   specialOfferRedemptions      SpecialOfferRedemption[]
+  qrCodes                      QrCode[]
+  referralProgram              StudioReferralProgram?
   giftPurchases                GiftPurchase[]
   giftPurchaseEvents           GiftPurchaseEvent[]
 
@@ -909,8 +911,9 @@ model Promotion {
   studioId String
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
-  campaigns   Campaign[]
-  redemptions PromotionRedemption[]
+  campaigns      Campaign[]
+  redemptions    PromotionRedemption[]
+  referralReward ClientReferralReward?
 
   @@unique([studioId, normalizedCode])
   @@index([studioId, active, startsAt, endsAt])
@@ -1037,6 +1040,184 @@ model SpecialOfferRecipient {
   client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@unique([offerId, clientId])
+  @@index([clientId])
+}
+
+enum QrCodeDestination {
+  BOOKING_PAGE
+  EVENT
+  SPECIAL_OFFER
+  APP_DOWNLOAD
+}
+
+// A printable QR code for leaflets and posters. It encodes a short link (/q/{shortCode}), so where it
+// points can change after printing. Locations, events, offers and discount codes are kept as plain ids
+// and checked each time the code is scanned, so deleting one never breaks a printed code.
+model QrCode {
+  id                String            @id @default(cuid())
+  name              String
+  shortCode         String            @unique
+  destination       QrCodeDestination @default(BOOKING_PAGE)
+  locationId        String?
+  classSessionId    String?
+  specialOfferId    String?
+  promotionId       String?
+  // Email the discount code to people who sign up after scanning, so they still have it later.
+  emailCodeOnSignup Boolean           @default(true)
+  iosAppUrl         String?
+  androidAppUrl     String?
+  pausedAt          DateTime?
+  archivedAt        DateTime?
+  createdById       String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  scans   QrCodeScan[]
+  signups QrCodeSignup[]
+
+  @@index([studioId, createdAt])
+}
+
+// One row per scan. visitorId is a random id in a first-party cookie (no IP address is kept).
+model QrCodeScan {
+  id        String   @id @default(cuid())
+  visitorId String?
+  device    String?
+  createdAt DateTime @default(now())
+
+  qrCodeId String
+  qrCode   QrCode @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+
+  studioId String
+
+  @@index([qrCodeId, createdAt])
+  @@index([studioId, createdAt])
+}
+
+// A customer who created their account after scanning a QR code (one code per customer).
+model QrCodeSignup {
+  id            String    @id @default(cuid())
+  codeEmailedAt DateTime?
+  createdAt     DateTime  @default(now())
+
+  qrCodeId String
+  qrCode   QrCode @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+
+  clientId String @unique
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  studioId String
+
+  @@index([qrCodeId, createdAt])
+}
+
+enum ReferralRewardType {
+  FREE_CLASS
+  PERCENT_OFF
+}
+
+enum ReferralQualifyOn {
+  FIRST_BOOKING_OR_PURCHASE
+  FIRST_PAYMENT
+  FIRST_CLASS
+}
+
+enum ClientReferralStatus {
+  JOINED
+  QUALIFIED
+  REWARDED
+}
+
+// A studio's own refer-a-friend programme (Marketing > Offers > Refer a friend). Rewards are
+// ordinary one-use discount codes, so checkout treats them like any other code.
+model StudioReferralProgram {
+  id                  String                  @id @default(cuid())
+  isActive            Boolean                 @default(false)
+  rewardType          ReferralRewardType      @default(FREE_CLASS)
+  rewardPercentOff    Float?
+  rewardAppliesTo     PromotionPurchaseType[] @default([SINGLE, INTRO, PACK, MEMBERSHIP])
+  rewardValidDays     Int                     @default(90)
+  friendsPerReward    Int                     @default(1)
+  maxRewardsPerMember Int?
+  qualifyOn           ReferralQualifyOn       @default(FIRST_BOOKING_OR_PURCHASE)
+  // One of the studio's discount codes, filled in for the friend at checkout.
+  friendPromotionId   String?
+  emailFriendCode     Boolean                 @default(true)
+  shareMessage        String?
+  emailSubject        String?
+  emailBody           String?
+  updatedById         String?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+
+  studioId String @unique
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+}
+
+// A member's personal share link (/r/{code}).
+model ClientReferralLink {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  opens     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  clientId String @unique
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  studioId String
+
+  @@index([studioId, createdAt])
+}
+
+// A friend who made an account through a member's link (one referral per new customer).
+model ClientReferral {
+  id          String               @id @default(cuid())
+  status      ClientReferralStatus @default(JOINED)
+  linkCode    String
+  joinedAt    DateTime             @default(now())
+  qualifiedAt DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  referrerClientId String
+  referrer         Client @relation("ClientReferralsMade", fields: [referrerClientId], references: [id], onDelete: Cascade)
+
+  referredClientId String @unique
+  referred         Client @relation("ClientReferralReceived", fields: [referredClientId], references: [id], onDelete: Cascade)
+
+  rewardId String?
+  reward   ClientReferralReward? @relation(fields: [rewardId], references: [id], onDelete: SetNull)
+
+  studioId String
+
+  @@index([studioId, status])
+  @@index([referrerClientId, status])
+}
+
+// A reward given to a member for their friends: a one-use discount code made just for them.
+model ClientReferralReward {
+  id            String    @id @default(cuid())
+  code          String
+  description   String
+  expiresAt     DateTime?
+  emailedAt     DateTime?
+  emailAttempts Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  promotionId String    @unique
+  promotion   Promotion @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+
+  studioId String
+
+  referrals ClientReferral[]
+
+  @@index([studioId, createdAt])
   @@index([clientId])
 }
 
@@ -1762,6 +1943,11 @@ model Client {
   promotionRedemptions    PromotionRedemption[]
   specialOfferRedemptions SpecialOfferRedemption[]
   specialOfferRecipients  SpecialOfferRecipient[]
+  qrCodeSignup            QrCodeSignup?
+  referralLink            ClientReferralLink?
+  referralsMade           ClientReferral[]         @relation("ClientReferralsMade")
+  referredBy              ClientReferral?          @relation("ClientReferralReceived")
+  referralRewards         ClientReferralReward[]
 
   // Mobile push devices
   mobilePushDevices MobilePushDevice[]
@@ -3991,23 +4177,27 @@ model SocialMediaMessage {
   @@index([isRead])
 }
 
-// Auto stories (Marketing > Social > Auto stories): CURRENT posts a branded Instagram story for a
-// class that is still quiet, by the owner's rules. No foreign keys to Studio or ClassSession, so
-// the log outlives a deleted class. prisma/sql/add_instagram_auto_stories.sql creates these.
+// Auto stories (Marketing > Social > Auto stories): CURRENT posts a branded Instagram story for
+// classes that are still quiet, by the owner's rules, or for classes the owner picks. No foreign
+// keys to Studio or ClassSession, so the log outlives a deleted class.
+// prisma/sql/add_instagram_auto_stories.sql creates these; add_instagram_multi_class_stories.sql
+// adds stories with several classes.
 model InstagramStorySettings {
-  id             String    @id @default(cuid())
-  studioId       String    @unique
-  isActive       Boolean   @default(false)
-  maxPerDay      Int       @default(2)
-  quietStart     String    @default("21:00")
-  quietEnd       String    @default("08:00")
-  callToAction   String    @default("REPLY")
-  design         String    @default("BRAND")
-  headline       String    @default("Spaces available")
-  repliesReadyAt DateTime?
-  updatedById    String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id              String    @id @default(cuid())
+  studioId        String    @unique
+  isActive        Boolean   @default(false)
+  maxPerDay       Int       @default(2)
+  quietStart      String    @default("21:00")
+  quietEnd        String    @default("08:00")
+  callToAction    String    @default("REPLY")
+  design          String    @default("BRAND")
+  headline        String    @default("Spaces available")
+  /// Up to this many quiet classes share one automatic story (1 = a story per class).
+  classesPerStory Int       @default(1)
+  repliesReadyAt  DateTime?
+  updatedById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 }
 
 model InstagramStoryRule {
@@ -4027,33 +4217,39 @@ model InstagramStoryRule {
 }
 
 model InstagramStoryPost {
-  id             String    @id @default(cuid())
-  studioId       String
-  classSessionId String    @unique
-  classStartTime DateTime
-  status         String
-  reason         String    @db.Text
-  ruleId         String?
-  ruleName       String?
-  bookedAtPost   Int
-  capacityAtPost Int
-  design         Json
-  shortCode      String    @unique
-  accountId      String?
-  containerId    String?
-  mediaId        String?
-  errorMessage   String?   @db.Text
-  attempts       Int       @default(0)
-  nextAttemptAt  DateTime?
-  postedAt       DateTime?
-  linkOpens      Int       @default(0)
-  replyCount     Int       @default(0)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id              String    @id @default(cuid())
+  studioId        String
+  /// The soonest class in the story. Every class in it is in classSessionIds.
+  classSessionId  String
+  classSessionIds String[]  @default([])
+  /// RULE: posted by the owner's rules. OWNER: classes the owner picked and posted from the tab.
+  source          String    @default("RULE")
+  createdById     String?
+  classStartTime  DateTime
+  status          String
+  reason          String    @db.Text
+  ruleId          String?
+  ruleName        String?
+  bookedAtPost    Int
+  capacityAtPost  Int
+  design          Json
+  shortCode       String    @unique
+  accountId       String?
+  containerId     String?
+  mediaId         String?
+  errorMessage    String?   @db.Text
+  attempts        Int       @default(0)
+  nextAttemptAt   DateTime?
+  postedAt        DateTime?
+  linkOpens       Int       @default(0)
+  replyCount      Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   replies InstagramStoryReply[]
 
   @@index([studioId, createdAt])
+  @@index([classSessionId])
   @@index([mediaId])
   @@index([status, nextAttemptAt])
 }
@@ -4728,8 +4924,9 @@ model VaultProgress {
   completedAt DateTime?
 
   // Video progress
-  watchedSeconds Int @default(0)
+  watchedSeconds Int @default(0) // Furthest point reached by normal playback (seeking ahead doesn't count)
   lastPosition   Int @default(0) // Resume position
+  watchedPercent Int @default(0) // Highest share of the video watched, 0-100 (owner's Watching view and marketing groups)
 
   // Quiz/Assignment
   quizScore      Float?
@@ -4746,6 +4943,7 @@ model VaultProgress {
   lesson   VaultLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
 
   @@unique([enrollmentId, lessonId])
+  @@index([lessonId])
 }
 
 // Course bundles/memberships

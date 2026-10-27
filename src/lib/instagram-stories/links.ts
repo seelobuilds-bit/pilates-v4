@@ -30,3 +30,13 @@ export function buildStoryImageUrl(baseUrl: string, postId: string) {
 export function buildStoryShortLinkUrl(baseUrl: string, shortCode: string) {
   return `${baseUrl.replace(/\/+$/, "")}/s/${shortCode}`
 }
+
+/** The address of one class in a story with several (the DM sends one per class). */
+export function buildStoryClassLinkUrl(baseUrl: string, shortCode: string, position: number) {
+  return `${baseUrl.replace(/\/+$/, "")}/s/${shortCode}/${position}`
+}
+
+/** The studio's booking page, for when every class on a story has started. */
+export function buildStudioTimetableUrl(baseUrl: string, subdomain: string | null | undefined) {
+  return subdomain ? `${baseUrl.replace(/\/+$/, "")}/${encodeURIComponent(subdomain)}/book` : baseUrl.replace(/\/+$/, "")
+}

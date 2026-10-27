@@ -77,9 +77,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS "InstagramStorySettings_studioId_key"
 CREATE INDEX IF NOT EXISTS "InstagramStoryRule_studioId_idx"
   ON "InstagramStoryRule" ("studioId");
 
--- One story per class, ever: this index is what stops a class being posted twice.
-CREATE UNIQUE INDEX IF NOT EXISTS "InstagramStoryPost_classSessionId_key"
-  ON "InstagramStoryPost" ("classSessionId");
+-- A unique index on "classSessionId" used to be created here. add_instagram_multi_class_stories.sql
+-- replaced it with a plain index (a story can now hold several classes), so it is not made again.
 
 CREATE UNIQUE INDEX IF NOT EXISTS "InstagramStoryPost_shortCode_key"
   ON "InstagramStoryPost" ("shortCode");
