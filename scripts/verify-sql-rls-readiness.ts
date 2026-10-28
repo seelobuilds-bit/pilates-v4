@@ -784,12 +784,17 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
-    sqlFile: "prisma/sql/allow_free_class_reward_codes.sql",
+    sqlFile: "prisma/sql/allow_free_class_codes.sql",
     probes: [
       {
         kind: "constraintDefinitionIncludes",
         name: "Promotion_discount_shape_check",
         fragment: '"percentOff" <= (100)',
+      },
+      {
+        kind: "constraintDefinitionIncludes",
+        name: "PromotionRedemption_amounts_check",
+        fragment: '"discountAmountMinor" <= "subtotalMinor"',
       },
     ],
   },
