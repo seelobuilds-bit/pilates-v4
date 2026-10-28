@@ -7,6 +7,7 @@ import {
   currentVaultSubscriptionAccessWhere,
   isVaultBillingInterval,
   sessionCanOwnVaultAudience,
+  vaultPlanCurrency,
   vaultPlanPriceForInterval,
 } from "@/lib/vault-access"
 
@@ -79,7 +80,10 @@ export async function GET(request: NextRequest) {
       })
     )
 
-    return NextResponse.json({ plans: plansWithCourses })
+    // The currency a plan saved now is charged in, so the owner form shows the right symbol.
+    const studio = await db.studio.findUnique({ where: { id: studioId }, select: { stripeCurrency: true } })
+
+    return NextResponse.json({ plans: plansWithCourses, currency: vaultPlanCurrency(undefined, studio?.stripeCurrency) })
   } catch (error) {
     console.error("Failed to fetch subscription plans:", error)
     return NextResponse.json({ error: "Failed to fetch subscription plans" }, { status: 500 })
@@ -117,6 +121,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid audience" }, { status: 400 })
     }
 
+    const studio = await db.studio.findUnique({
+      where: { id: session.user.studioId },
+      select: { stripeCurrency: true }
+    })
+    const planCurrency = vaultPlanCurrency(currency, studio?.stripeCurrency)
+
     // Check if plan exists for this audience
     const existingPlan = await db.vaultSubscriptionPlan.findUnique({
       where: {
@@ -138,7 +148,7 @@ export async function POST(request: NextRequest) {
           monthlyPrice,
           quarterlyPrice,
           yearlyPrice,
-          currency: currency || "USD",
+          currency: planCurrency,
           includesAllCourses: includesAllCourses ?? true,
           includesClasses: includesClasses ?? false,
           classCreditsPerMonth,
@@ -158,7 +168,7 @@ export async function POST(request: NextRequest) {
           monthlyPrice,
           quarterlyPrice,
           yearlyPrice,
-          currency: currency || "USD",
+          currency: planCurrency,
           includesAllCourses: includesAllCourses ?? true,
           includesClasses: includesClasses ?? false,
           classCreditsPerMonth,

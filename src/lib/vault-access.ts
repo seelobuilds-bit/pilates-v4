@@ -1,4 +1,5 @@
 import type { Prisma, VaultAudience } from "@prisma/client"
+import { normalizeCurrencyCode } from "./currency-minor-units"
 
 const CURRENT_VAULT_ACCESS_STATUSES = [
   "active",
@@ -85,4 +86,15 @@ export function vaultPlanPriceForInterval(
   if (interval === "monthly") return plan.monthlyPrice
   if (interval === "quarterly") return plan.quarterlyPrice
   return plan.yearlyPrice
+}
+
+/**
+ * The currency a Vault plan is charged in: the one the request names, otherwise the studio's own
+ * payment currency. Saving used to fall back to USD, which the studios' payment routes don't take,
+ * so the Vault checkout refused every purchase from a plan saved on the owner's Subscription tab.
+ */
+export function vaultPlanCurrency(requested: unknown, studioCurrency: string | null | undefined) {
+  const named = typeof requested === "string" ? requested.trim() : ""
+  if (/^[A-Za-z]{3}$/.test(named)) return named.toUpperCase()
+  return normalizeCurrencyCode(studioCurrency).toUpperCase()
 }
