@@ -784,6 +784,16 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/allow_free_class_reward_codes.sql",
+    probes: [
+      {
+        kind: "constraintDefinitionIncludes",
+        name: "Promotion_discount_shape_check",
+        fragment: '"percentOff" <= (100)',
+      },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_login_attempt_limits.sql",
     probes: [
       { kind: "table", table: "LoginAttemptBucket" },

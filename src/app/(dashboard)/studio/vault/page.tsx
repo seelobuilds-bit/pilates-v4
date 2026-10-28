@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Switch } from "@/components/ui/switch"
 import { VaultWatchingPanel } from "@/components/vault/vault-watching-panel"
 import { uploadFileDirect } from "@/lib/direct-upload"
+import { getCurrencySymbol } from "@/lib/utils"
 import {
   BarChart3,
   CheckCircle,
@@ -61,6 +62,7 @@ interface SubscriptionPlan {
   monthlyPrice: number
   quarterlyPrice: number | null
   yearlyPrice: number | null
+  currency?: string
   features: string[]
   includesClasses: boolean
   classCreditsPerMonth: number | null
@@ -101,6 +103,9 @@ export default function StudioVaultPage() {
     classCreditsPerMonth: 0
   })
   const [savingPlan, setSavingPlan] = useState(false)
+  // Plans are saved in the studio's own currency (from GET /api/vault/subscription).
+  const [planCurrency, setPlanCurrency] = useState("USD")
+  const planSymbol = getCurrencySymbol(planCurrency)
   const [newFeature, setNewFeature] = useState("")
 
   // New folder
@@ -163,6 +168,7 @@ export default function StudioVaultPage() {
       if (subRes.ok) {
         const data = await subRes.json()
         setSubscriptionPlans(data.plans || [])
+        if (data.currency) setPlanCurrency(data.currency)
 
         // Set initial editing plan from selected tier
         const currentPlan = data.plans?.find((p: SubscriptionPlan) => p.audience === selectedTier)
@@ -253,6 +259,7 @@ export default function StudioVaultPage() {
         if (plansRes.ok) {
           const data = await plansRes.json()
           setSubscriptionPlans(data.plans || [])
+          if (data.currency) setPlanCurrency(data.currency)
         }
       }
     } catch (err) {
@@ -481,7 +488,7 @@ export default function StudioVaultPage() {
                     <h4 className="font-semibold text-gray-900">{tier.label}</h4>
                     {plan ? (
                       <div className="mt-2 text-sm text-gray-500">
-                        <p>${plan.monthlyPrice}/mo • {plan.activeSubscribers} subscribers</p>
+                        <p>{getCurrencySymbol(plan.currency || planCurrency)}{plan.monthlyPrice}/mo • {plan.activeSubscribers} subscribers</p>
                         <p>{plan.includedCourses.length} courses included</p>
                       </div>
                     ) : (
@@ -530,7 +537,7 @@ export default function StudioVaultPage() {
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                       <div className="space-y-2">
-                        <Label>Monthly ($)</Label>
+                        <Label>Monthly ({planSymbol})</Label>
                         <Input
                           type="number"
                           value={editingPlan.monthlyPrice}
@@ -538,7 +545,7 @@ export default function StudioVaultPage() {
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label>Quarterly ($)</Label>
+                        <Label>Quarterly ({planSymbol})</Label>
                         <Input
                           type="number"
                           value={editingPlan.quarterlyPrice}
@@ -546,7 +553,7 @@ export default function StudioVaultPage() {
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label>Yearly ($)</Label>
+                        <Label>Yearly ({planSymbol})</Label>
                         <Input
                           type="number"
                           value={editingPlan.yearlyPrice}
@@ -650,7 +657,7 @@ export default function StudioVaultPage() {
                   <p className="text-gray-600 text-sm mb-4">{editingPlan.description || "Plan description..."}</p>
                   
                   <div className="flex items-baseline gap-2 mb-4">
-                    <span className="text-3xl font-bold text-violet-600">${editingPlan.monthlyPrice}</span>
+                    <span className="text-3xl font-bold text-violet-600">{planSymbol}{editingPlan.monthlyPrice}</span>
                     <span className="text-gray-500">/month</span>
                   </div>
 
@@ -689,7 +696,7 @@ export default function StudioVaultPage() {
                     <div className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between">
                       <span className="text-gray-500">Est. Monthly Revenue</span>
                       <span className="font-medium text-green-600">
-                        ${((subscriptionPlans.find(p => p.audience === selectedTier)?.activeSubscribers || 0) * editingPlan.monthlyPrice).toFixed(0)}
+                        {planSymbol}{((subscriptionPlans.find(p => p.audience === selectedTier)?.activeSubscribers || 0) * editingPlan.monthlyPrice).toFixed(0)}
                       </span>
                     </div>
                   </div>

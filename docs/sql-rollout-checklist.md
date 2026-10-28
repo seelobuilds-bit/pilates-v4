@@ -13,6 +13,7 @@ Apply to staging, then production, BEFORE merging the QR codes release. Additive
 ## Pending: Refer a friend (26 October 2026)
 Apply to staging, then production, BEFORE merging the Refer a friend release. Additive and safe to run twice.
 - `prisma/sql/add_refer_a_friend.sql` - new `StudioReferralProgram`, `ClientReferralLink`, `ClientReferral` and `ClientReferralReward` tables and three enums (RLS on, anon/authenticated revoked). Marketing > Offers > Refer a friend, the member's account box, the `/r/{code}` invite link, sign-up counting and `/api/cron/referrals` read them, and Marketing > Offers > Discount codes leaves reward codes out of its list (it lists every code as before while the table is missing). Nothing shows until CURRENT turns on `offers.referFriend` for a studio and the studio turns its programme on.
+- `prisma/sql/allow_free_class_reward_codes.sql` - lets a discount code be 100% off (`Promotion_discount_shape_check` was 1-99%). Without it every free-class Refer a friend reward fails to save and the reward run reports an error. The app still makes a 100% code free only for one place in one drop-in class, and owners' own codes stay 1-99%. Changes one check rule; no rows change.
 
 ## Pending: 19 October 2026 security fixes
 Apply to staging, then production. Additive and safe to run twice; can go before or after the release.

@@ -34,7 +34,7 @@ import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
-import { formatCurrency } from "@/lib/utils"
+import { formatCurrency, getCurrencySymbol } from "@/lib/utils"
 import { buildStripePaymentReturnUrl } from "@/lib/stripe-payment-return"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import {
@@ -4296,11 +4296,11 @@ export default function AccountPage() {
                               )}
                             </div>
                             <div className="mb-4">
-                              <span className="text-3xl font-bold" style={{ color: primaryColor }}>${plan.monthlyPrice}</span>
+                              <span className="text-3xl font-bold" style={{ color: primaryColor }}>{getCurrencySymbol(plan.currency)}{plan.monthlyPrice}</span>
                               <span className="text-gray-500">/month</span>
                               {plan.yearlyPrice && (
                                 <p className="text-sm text-gray-500 mt-1">
-                                  or ${plan.yearlyPrice}/year (save ${(plan.monthlyPrice * 12 - plan.yearlyPrice).toFixed(0)})
+                                  or {getCurrencySymbol(plan.currency)}{plan.yearlyPrice}/year (save {getCurrencySymbol(plan.currency)}{(plan.monthlyPrice * 12 - plan.yearlyPrice).toFixed(0)})
                                 </p>
                               )}
                             </div>
@@ -4370,7 +4370,7 @@ export default function AccountPage() {
                               )}
                             </div>
                             <div className="mb-4">
-                              <span className="text-3xl font-bold text-blue-600">${plan.monthlyPrice}</span>
+                              <span className="text-3xl font-bold text-blue-600">{getCurrencySymbol(plan.currency)}{plan.monthlyPrice}</span>
                               <span className="text-gray-500">/month</span>
                             </div>
                             <ul className="space-y-2 mb-6">
