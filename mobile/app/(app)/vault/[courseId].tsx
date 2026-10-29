@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { useLocalSearchParams } from "expo-router"
 import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useAuth } from "@/src/context/auth-context"
+import { ClientVaultFolderScreen } from "@/src/components/vault/client-vault-folder"
 import { mobileApi } from "@/src/lib/api"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import type { MobileClientVaultCourseDetailResponse, MobileVaultCourseDetailResponse } from "@/src/types/mobile"
@@ -43,7 +44,15 @@ function audienceLabel(audience: string) {
   return "All"
 }
 
+// Members open a video folder here (ClientVaultFolderScreen); owners and teachers see the course details.
 export default function VaultCourseDetailScreen() {
+  const { user } = useAuth()
+  const { courseId } = useLocalSearchParams<{ courseId?: string }>()
+  if (user?.role === "CLIENT") return <ClientVaultFolderScreen folderId={String(courseId || "").trim()} />
+  return <StaffVaultCourseDetailScreen />
+}
+
+function StaffVaultCourseDetailScreen() {
   const { token, user } = useAuth()
   const { courseId } = useLocalSearchParams<{ courseId?: string }>()
   const primaryColor = getStudioPrimaryColor()

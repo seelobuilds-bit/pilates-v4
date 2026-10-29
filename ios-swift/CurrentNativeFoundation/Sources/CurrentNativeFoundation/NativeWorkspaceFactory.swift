@@ -20,9 +20,6 @@ public enum NativeWorkspaceFactory {
             if features.leaderboardsEnabled {
                 modules.append(.init(id: "leaderboards", title: "Leaderboards", subtitle: "See who's on top", systemImage: "trophy.fill"))
             }
-            if features.employeesEnabled || features.timeOffEnabled {
-                modules.append(.init(id: "employees", title: "Employees", subtitle: "Time off and pay", systemImage: "briefcase.fill"))
-            }
             if features.invoicesEnabled {
                 modules.append(.init(id: "invoices", title: "Invoices", subtitle: "Teacher pay runs", systemImage: "doc.text.fill"))
             }
@@ -49,9 +46,6 @@ public enum NativeWorkspaceFactory {
             }
             if features.invoicesEnabled {
                 modules.append(.init(id: "teacher-invoices", title: "Invoices", subtitle: "Your earnings", systemImage: "creditcard.fill"))
-            }
-            if features.timeOffEnabled {
-                modules.append(.init(id: "teacher-timeoff", title: "Time Off", subtitle: "Book time away", systemImage: "calendar.badge.clock"))
             }
 
             return WorkspaceSnapshot(

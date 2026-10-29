@@ -40,6 +40,10 @@
     {
       "path": "/api/cron/instagram-stories",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/referrals",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

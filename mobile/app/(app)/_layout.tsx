@@ -1,7 +1,9 @@
 import { Tabs } from "expo-router"
 import { Ionicons } from "@expo/vector-icons"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { View } from "react-native"
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context"
 import { useAuth } from "@/src/context/auth-context"
+import { ViewingAsBanner } from "@/src/components/view-switch"
 import { mobileConfig } from "@/src/lib/config"
 import { getStudioAppDisplayName, getStudioPrimaryColor, getStudioThemeColors, withOpacity } from "@/src/lib/theme"
 
@@ -18,7 +20,7 @@ function isClient(role: string | undefined | null) {
 }
 
 export default function AppLayout() {
-  const { user, bootstrap } = useAuth()
+  const { user, bootstrap, token, viewingAs } = useAuth()
   const primaryColor = getStudioPrimaryColor()
   const themeColors = getStudioThemeColors()
   const studioName = getStudioAppDisplayName(
@@ -31,7 +33,13 @@ export default function AppLayout() {
   const floatingBackground = withOpacity(themeColors.surface, 0.94)
 
   return (
+    <View style={{ flex: 1, backgroundColor: themeColors.canvas }}>
+      <ViewingAsBanner />
+      {/* The banner already sits under the status bar, so screens below it must not pad for it again. */}
+      <SafeAreaInsetsContext.Provider value={viewingAs ? { ...insets, top: 0 } : insets}>
     <Tabs
+      // A new login (owner, or the side they switched to) starts on fresh screens.
+      key={token ? token.slice(-16) : "signed-out"}
       screenOptions={{
         sceneStyle: { backgroundColor: themeColors.canvas },
         headerStyle: {
@@ -197,7 +205,9 @@ export default function AppLayout() {
         name="class-flows"
         options={{
           title: "Class Flows",
-          href: (isOwner(role) || isTeacher(role)) && features?.classFlowsEnabled !== false ? undefined : null,
+          // Owners open class flows from Workspace; a sixth tab cut every label short ("Workspa…").
+          tabBarLabel: "Flows",
+          href: isTeacher(role) && features?.classFlowsEnabled !== false ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="play-circle" color={color} size={size} />,
         }}
       />
@@ -352,5 +362,7 @@ export default function AppLayout() {
         }}
       />
     </Tabs>
+      </SafeAreaInsetsContext.Provider>
+    </View>
   )
 }

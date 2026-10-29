@@ -7,6 +7,7 @@ import {
   isVaultBillingInterval,
   sessionCanOwnVaultAudience,
   visibleVaultSubscriptionsWhere,
+  vaultPlanCurrency,
   vaultPlanPriceForInterval,
 } from "../../src/lib/vault-access"
 
@@ -186,5 +187,18 @@ assert.match(
   /expiresAt: activeSubscription\.currentPeriodEnd[\s\S]*subscriptionId: activeSubscription\.id/,
   "subscription-created progress enrollment must expire with its source subscription"
 )
+
+// A plan saved without a currency is charged in the studio's own currency, never a USD default.
+assert.equal(vaultPlanCurrency(undefined, "eur"), "EUR")
+assert.equal(vaultPlanCurrency(undefined, "gbp"), "GBP")
+assert.equal(vaultPlanCurrency("", "eur"), "EUR")
+assert.equal(vaultPlanCurrency("gbp", "eur"), "GBP")
+assert.equal(vaultPlanCurrency("not a currency", "eur"), "EUR")
+assert.equal(vaultPlanCurrency(undefined, null), "USD")
+const vaultPlanRouteSource = readSource("src/app/api/vault/subscription/route.ts")
+assert.doesNotMatch(vaultPlanRouteSource, /currency \|\| "USD"/, "Vault plans must not fall back to USD when saved")
+assert.match(vaultPlanRouteSource, /vaultPlanCurrency\(currency, studio\?\.stripeCurrency\)/, "Vault plans are saved in the studio's currency")
+const memberAccountSource = readSource("src/app/(booking)/[subdomain]/account/page.tsx")
+assert.doesNotMatch(memberAccountSource, />\$\{plan\.(monthlyPrice|yearlyPrice)\}/, "member Vault plan cards must show the plan's own currency symbol")
 
 console.log("Vault access security logic tests passed")

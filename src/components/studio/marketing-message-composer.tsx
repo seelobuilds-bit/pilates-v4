@@ -30,6 +30,12 @@ import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import {
+  VaultVideoLinkToolbar,
+  buildVaultVideoEmailBlocks,
+  useMarketingVaultVideoLinks,
+  type MarketingVaultVideoLink,
+} from "@/components/studio/marketing-vault-video-links"
+import {
   buildPlainTextFromMarketingEmailBuilder,
   buildMarketingEmailHtml,
   createMarketingEmailBuilderBlock,
@@ -109,6 +115,7 @@ export function MarketingMessageComposer({
   offerLinks = [],
 }: MarketingMessageComposerProps) {
   const isEmail = channel === "EMAIL"
+  const videoLinks = useMarketingVaultVideoLinks()
   const lastGeneratedHtmlRef = useRef<string | null>(null)
   const emailWorkspaceRef = useRef<HTMLDivElement | null>(null)
   const [builder, setBuilder] = useState<MarketingEmailBuilderDocument>(() =>
@@ -223,6 +230,7 @@ export function MarketingMessageComposer({
           />
           <VariableToolbar variables={availableVariables} onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
           <OfferLinkToolbar offers={offerLinks} onInsert={(url) => onBodyChange(`${body}${body && !/\s$/.test(body) ? " " : ""}${url}`)} />
+          <VaultVideoLinkToolbar videos={videoLinks} onInsert={(video) => onBodyChange(`${body}${body && !/\s$/.test(body) ? " " : ""}${video.url}`)} />
         </div>
 
         <div className="rounded-2xl border border-gray-200 bg-gray-950 p-4">
@@ -403,6 +411,13 @@ export function MarketingMessageComposer({
                     </Button>
                   ))}
                 </div>
+                <div className="mt-2">
+                  <VaultVideoLinkToolbar
+                    videos={videoLinks}
+                    label="Add a video (its folder picture and a Watch button)"
+                    onInsert={(video) => persistBuilder({ ...builder, blocks: [...builder.blocks, ...buildVaultVideoEmailBlocks(video)] })}
+                  />
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -417,6 +432,7 @@ export function MarketingMessageComposer({
                     variables={availableVariables}
                     urlVariables={availableUrlVariables}
                     offerLinks={offerLinks}
+                    videoLinks={videoLinks}
                     onChange={(patch) => {
                       const blocks = builder.blocks.map((item) => (item.id === block.id ? { ...item, ...patch } : item))
                       persistBuilder({ ...builder, blocks })
@@ -451,6 +467,7 @@ export function MarketingMessageComposer({
               />
               <VariableToolbar variables={availableVariables} onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
               <OfferLinkToolbar offers={offerLinks} onInsert={(url) => onBodyChange(`${body}${body && !/\s$/.test(body) ? "\n" : ""}${url}`)} />
+              <VaultVideoLinkToolbar videos={videoLinks} onInsert={(video) => onBodyChange(`${body}${body && !/\s$/.test(body) ? "\n" : ""}${video.url}`)} />
             </TabsContent>
 
             <TabsContent value="html" className="mt-0 space-y-3 rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
@@ -522,6 +539,7 @@ function BuilderBlockEditor({
   variables,
   urlVariables,
   offerLinks,
+  videoLinks,
   onChange,
   onDuplicate,
   onRemove,
@@ -535,6 +553,7 @@ function BuilderBlockEditor({
   variables: readonly string[]
   urlVariables: readonly string[]
   offerLinks: readonly MarketingOfferLink[]
+  videoLinks: readonly MarketingVaultVideoLink[]
   onChange: (patch: Partial<MarketingEmailBuilderBlock>) => void
   onDuplicate: () => void
   onRemove: () => void
@@ -772,6 +791,18 @@ function BuilderBlockEditor({
               }
               const content = block.content || ""
               onChange({ content: `${content}${content && !/\s$/.test(content) ? " " : ""}${url}` })
+            }}
+          />
+          <VaultVideoLinkToolbar
+            videos={videoLinks}
+            compact
+            onInsert={(video) => {
+              if (block.type === "button") {
+                onChange({ url: video.url })
+                return
+              }
+              const content = block.content || ""
+              onChange({ content: `${content}${content && !/\s$/.test(content) ? " " : ""}${video.url}` })
             }}
           />
         </div>

@@ -27,13 +27,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ReferFriendCard } from "@/components/booking/refer-friend-card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
-import { formatCurrency } from "@/lib/utils"
+import { formatCurrency, getCurrencySymbol } from "@/lib/utils"
 import { buildStripePaymentReturnUrl } from "@/lib/stripe-payment-return"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import {
@@ -50,6 +51,7 @@ import {
 } from "@/lib/client-browser-session"
 import { ClientPasswordSettings } from "@/components/booking/client-password-settings"
 import { ClientReceiptsPanel } from "@/components/booking/client-receipts-panel"
+import { VaultWatchAtHomeCard, useVaultVideoFolders } from "@/components/vault/vault-watch-at-home-card"
 import { MembershipPauseRestart } from "@/components/booking/membership-pause-restart"
 import { 
   Calendar, 
@@ -1922,6 +1924,8 @@ export default function AccountPage() {
   const showDeletionRequestPanel = requestSource === "mobile" && accountIntent === "deletion-request"
 
   const [client, setClient] = useState<ClientInfo | null>(null)
+  // Video folders (free and paid) from the Vault; the tab shows for them even without a Vault plan.
+  const vaultVideoFolders = useVaultVideoFolders(subdomain, client?.id)
   const [studio, setStudio] = useState<Studio | null>(null)
   const [bookings, setBookings] = useState<Booking[]>([])
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
@@ -3536,6 +3540,8 @@ export default function AccountPage() {
           </Card>
         </div>
 
+        <ReferFriendCard subdomain={subdomain} studioName={studio.name} primaryColor={primaryColor} />
+
         {/* Main Content Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="app-scrollbar sticky top-2 z-20 flex w-full flex-nowrap justify-start gap-1 overflow-x-auto rounded-2xl border bg-white/95 p-1 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/85">
@@ -3547,7 +3553,7 @@ export default function AccountPage() {
               <MessageSquare className="h-4 w-4" />
               <span>Inbox</span>
             </TabsTrigger>
-            {studio.hasVault && (
+            {(studio.hasVault || vaultVideoFolders.length > 0) && (
               <TabsTrigger value="vault" className="min-h-10 shrink-0 gap-2 px-3 text-xs sm:text-sm">
                 <Video className="h-4 w-4" />
                 <span>Vault</span>
@@ -3806,8 +3812,10 @@ export default function AccountPage() {
           </TabsContent>
 
           {/* Vault Tab */}
-          {studio.hasVault && (
+          {(studio.hasVault || vaultVideoFolders.length > 0) && (
             <TabsContent value="vault" className="space-y-6">
+              <VaultWatchAtHomeCard subdomain={subdomain} folders={vaultVideoFolders} primaryColor={primaryColor} />
+              {studio.hasVault && (
               <Card className="border-0 shadow-sm">
                 <CardHeader className="pb-3">
                   <CardTitle className="flex items-center gap-2 text-lg">
@@ -3866,6 +3874,7 @@ export default function AccountPage() {
                   )}
                 </CardContent>
               </Card>
+              )}
             </TabsContent>
           )}
 
@@ -4287,11 +4296,11 @@ export default function AccountPage() {
                               )}
                             </div>
                             <div className="mb-4">
-                              <span className="text-3xl font-bold" style={{ color: primaryColor }}>${plan.monthlyPrice}</span>
+                              <span className="text-3xl font-bold" style={{ color: primaryColor }}>{getCurrencySymbol(plan.currency)}{plan.monthlyPrice}</span>
                               <span className="text-gray-500">/month</span>
                               {plan.yearlyPrice && (
                                 <p className="text-sm text-gray-500 mt-1">
-                                  or ${plan.yearlyPrice}/year (save ${(plan.monthlyPrice * 12 - plan.yearlyPrice).toFixed(0)})
+                                  or {getCurrencySymbol(plan.currency)}{plan.yearlyPrice}/year (save {getCurrencySymbol(plan.currency)}{(plan.monthlyPrice * 12 - plan.yearlyPrice).toFixed(0)})
                                 </p>
                               )}
                             </div>
@@ -4361,7 +4370,7 @@ export default function AccountPage() {
                               )}
                             </div>
                             <div className="mb-4">
-                              <span className="text-3xl font-bold text-blue-600">${plan.monthlyPrice}</span>
+                              <span className="text-3xl font-bold text-blue-600">{getCurrencySymbol(plan.currency)}{plan.monthlyPrice}</span>
                               <span className="text-gray-500">/month</span>
                             </div>
                             <ul className="space-y-2 mb-6">
@@ -4818,7 +4827,7 @@ export default function AccountPage() {
       <Dialog open={showSubscriptionModal} onOpenChange={(open) => {
         if (!open) handleCancelPayment()
       }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <CreditCard className="h-5 w-5" style={{ color: primaryColor }} />
@@ -4976,7 +4985,7 @@ export default function AccountPage() {
           }
         }}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <CreditCard className="h-5 w-5" style={{ color: primaryColor }} />
@@ -5060,7 +5069,7 @@ export default function AccountPage() {
           }
         }}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <CreditCard className="h-5 w-5" style={{ color: primaryColor }} />

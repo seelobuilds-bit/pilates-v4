@@ -12,6 +12,11 @@ import type {
   MobileClientPlanCancelResponse,
   MobileClientPlansResponse,
   MobileClientVaultResponse,
+  MobileVaultFolderResponse,
+  MobileVaultFoldersResponse,
+  MobileVaultPlaybackResponse,
+  MobileVaultProgressBody,
+  MobileVaultProgressResponse,
   MobileClientsResponse,
   MobileInboxResponse,
   MobileInboxThreadResponse,
@@ -151,6 +156,15 @@ export const mobileApi = {
   register(params: MobileRegistrationRequest & { studioSubdomain: string }) {
     return request<MobileLoginResponse>("/api/mobile/auth/register", {
       method: "POST",
+      body: JSON.stringify(params),
+    })
+  },
+
+  // Owner "View as": a short teacher or member login; see src/lib/mobile-view-as.ts on the server.
+  viewAs(ownerToken: string, params: { view: "TEACHER" | "CLIENT"; email?: string; password?: string }) {
+    return request<MobileLoginResponse>("/api/mobile/auth/view-as", {
+      method: "POST",
+      token: ownerToken,
       body: JSON.stringify(params),
     })
   },
@@ -577,6 +591,35 @@ export const mobileApi = {
     return request<MobileClientVaultResponse>("/api/mobile/client-vault", {
       method: "GET",
       token,
+    })
+  },
+
+  clientVaultFolders(token: string) {
+    return request<MobileVaultFoldersResponse>("/api/mobile/client-vault/folders", {
+      method: "GET",
+      token,
+    })
+  },
+
+  clientVaultFolder(token: string, folderId: string) {
+    return request<MobileVaultFolderResponse>(`/api/mobile/client-vault/folders/${encodeURIComponent(folderId)}`, {
+      method: "GET",
+      token,
+    })
+  },
+
+  clientVaultVideoPlayback(token: string, videoId: string) {
+    return request<MobileVaultPlaybackResponse>(`/api/mobile/client-vault/videos/${encodeURIComponent(videoId)}/play`, {
+      method: "GET",
+      token,
+    })
+  },
+
+  clientVaultVideoProgress(token: string, videoId: string, body: MobileVaultProgressBody) {
+    return request<MobileVaultProgressResponse>(`/api/mobile/client-vault/videos/${encodeURIComponent(videoId)}/progress`, {
+      method: "POST",
+      token,
+      body: JSON.stringify(body),
     })
   },
 

@@ -85,6 +85,8 @@ export default function ReportsScreen() {
   const [activeRangePicker, setActiveRangePicker] = useState<"start" | "end" | null>(null)
   const [pickerDraftDate, setPickerDraftDate] = useState<Date | null>(null)
   const [data, setData] = useState<MobileReportsResponse | null>(null)
+  // When this phone last fetched the numbers (the server's generatedAt is the end of the range, i.e. midnight).
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [reportLoading, setReportLoading] = useState(false)
@@ -129,6 +131,7 @@ export default function ReportsScreen() {
         const response = await mobileApi.reports(token, buildReportRequestParams("CUSTOM", range.start, range.end))
         if (requestId !== latestRequestIdRef.current) return
         setData(response)
+        setLoadedAt(new Date())
       } catch (err) {
         if (requestId !== latestRequestIdRef.current) return
         const message = err instanceof Error ? err.message : "Failed to load reports"
@@ -166,13 +169,13 @@ export default function ReportsScreen() {
         label: "Updated",
         value: reportLoading
           ? "Updating..."
-          : new Date(data.generatedAt).toLocaleTimeString(undefined, {
+          : (loadedAt ?? new Date()).toLocaleTimeString(undefined, {
               hour: "numeric",
               minute: "2-digit",
             }),
       },
     ]
-  }, [appliedRangeDays, appliedRangeLabel, data, reportLoading])
+  }, [appliedRangeDays, appliedRangeLabel, data, loadedAt, reportLoading])
   const visibleMetrics = data?.metrics ?? []
   const topMetric = visibleMetrics[0] || data?.metrics?.[0] || null
 

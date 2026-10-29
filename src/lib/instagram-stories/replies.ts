@@ -2,16 +2,37 @@ import { Prisma, SocialPlatform } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendLiveSocialMessage } from "@/lib/social/live-messaging"
 import { getAppBaseUrl } from "@/lib/studio-links"
-import type { StoryDesign } from "./design"
-import { buildStoryShortLinkUrl } from "./links"
-import { storyReplyMessage } from "./logic"
+import { storyDesignClasses, type StoryDesign } from "./design"
+import { buildStoryClassLinkUrl, buildStoryShortLinkUrl, buildStudioTimetableUrl } from "./links"
+import { storyGroupReplyMessage, storyReplyMessage } from "./logic"
 import { isMissingStorySchema } from "./store"
 
 // "Reply to this story to book": anyone who replies to an auto story gets one DM with the booking
-// link for that exact class. Instagram only lets the account answer someone who wrote first, and
-// only within 24 hours, which a story reply always is.
+// link for that exact class, or for a story with several classes, a link for each one that hasn't
+// started. Instagram only lets the account answer someone who wrote first, and only within 24
+// hours, which a story reply always is.
 
 type ReplyAccount = { id: string; platformUserId: string; accessToken: string }
+
+async function buildReplyContent(post: { studioId: string; shortCode: string; classSessionId: string; classStartTime: Date }, design: StoryDesign) {
+  const baseUrl = getAppBaseUrl()
+  const classes = storyDesignClasses(design, { classSessionId: post.classSessionId, startTime: post.classStartTime })
+  if (classes.length === 1) {
+    return storyReplyMessage({ className: design.className, dateLabel: design.dateLabel, timeLabel: design.timeLabel, bookingUrl: buildStoryShortLinkUrl(baseUrl, post.shortCode) })
+  }
+  const studio = await db.studio.findUnique({ where: { id: post.studioId }, select: { subdomain: true } })
+  return storyGroupReplyMessage({
+    classes: classes.map((item, index) => ({
+      className: item.className,
+      dateLabel: item.dateLabel,
+      timeLabel: item.timeLabel,
+      startTime: new Date(item.startTime),
+      bookingUrl: buildStoryClassLinkUrl(baseUrl, post.shortCode, index + 1),
+    })),
+    timetableUrl: buildStudioTimetableUrl(baseUrl, studio?.subdomain),
+    now: new Date(),
+  })
+}
 
 /**
  * Answers a reply to one of our stories. Returns true when the reply belonged to an auto story that
@@ -24,11 +45,11 @@ export async function answerAutoStoryReply(params: {
   platformUsername: string | null
 }) {
   if (!params.storyId) return false
-  let post: { id: string; studioId: string; shortCode: string; design: Prisma.JsonValue; classStartTime: Date } | null
+  let post: { id: string; studioId: string; shortCode: string; design: Prisma.JsonValue; classStartTime: Date; classSessionId: string } | null
   try {
     post = await db.instagramStoryPost.findFirst({
       where: { mediaId: params.storyId, status: "POSTED" },
-      select: { id: true, studioId: true, shortCode: true, design: true, classStartTime: true },
+      select: { id: true, studioId: true, shortCode: true, design: true, classStartTime: true, classSessionId: true },
     })
   } catch (error) {
     if (isMissingStorySchema(error)) return false
@@ -49,13 +70,7 @@ export async function answerAutoStoryReply(params: {
   }
   await db.instagramStoryPost.update({ where: { id: post.id }, data: { replyCount: { increment: 1 } } })
 
-  const bookingUrl = buildStoryShortLinkUrl(getAppBaseUrl(), post.shortCode)
-  const content = storyReplyMessage({
-    className: design.className,
-    dateLabel: design.dateLabel,
-    timeLabel: design.timeLabel,
-    bookingUrl,
-  })
+  const content = await buildReplyContent(post, design)
   // A network failure must not fail the webhook: Meta would resend it, and the resend is dropped as a duplicate.
   const sent = await sendLiveSocialMessage({
     account: { platform: SocialPlatform.INSTAGRAM, platformUserId: params.account.platformUserId, accessToken: params.account.accessToken },

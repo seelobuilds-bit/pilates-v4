@@ -104,6 +104,9 @@ jobs:
       - name: Security audit fixes regression
         run: pnpm test:security-audit
 
+      - name: Mobile owner view switch regression
+        run: pnpm test:mobile:view-as
+
       - name: Task Tracker permissions and import regression
         run: pnpm test:task-tracker
 
@@ -117,6 +120,10 @@ jobs:
         run: pnpm test:studio-texts
       - name: Instagram auto stories regression
         run: pnpm test:instagram-auto-stories
+      - name: QR codes regression
+        run: pnpm test:qr-codes
+      - name: Refer a friend regression
+        run: pnpm test:refer-a-friend
       - name: Booking page sprint regression
         run: pnpm test:booking-sprint
       - name: Booking events and waiver regression
@@ -505,6 +512,14 @@ jobs:
       - name: Vault direct upload regression
         timeout-minutes: 5
         run: pnpm test:vault-direct-upload
+
+      - name: Vault video folders regression
+        timeout-minutes: 5
+        run: pnpm test:vault-folders
+
+      - name: Vault access and plan currency regression
+        timeout-minutes: 5
+        run: pnpm test:vault:access-security
 
       - name: Build
         timeout-minutes: 10
