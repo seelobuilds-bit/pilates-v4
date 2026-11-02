@@ -65,6 +65,9 @@ export async function GET(
       purpose: claims.purpose,
     }
 
+    await getProviderCheckoutService().confirmReturnedCustomerCardSetup({
+      operationId: checkoutId,
+    })
     const state = await getProviderCheckoutRefreshService().refresh(checkoutId, {
       completeApprovedPayment: true,
     })

@@ -208,6 +208,22 @@ export class ProviderCheckoutRefreshService {
       )
     }
 
+    // An untouched SumUp widget checkout is PENDING even before the buyer
+    // submits anything. A read-only poll must not turn it into an in-flight
+    // charge and prevent cancellation. Never restore an operation already in
+    // progress, or apply this exception to an explicit completion request.
+    if (
+      state.provider === "SUMUP" &&
+      state.operationType === "CREATE_PAYMENT" &&
+      state.status === "REQUIRES_ACTION" &&
+      options.completeApprovedPayment !== true &&
+      result.status === "PROCESSING" &&
+      !result.providerChargeId &&
+      result.rawReference?.checkoutAwaitingPayment === true
+    ) {
+      return state
+    }
+
     try {
       result = await completeApprovedProviderCheckout({
         adapter: execution.adapter,

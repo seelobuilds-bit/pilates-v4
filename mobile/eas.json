@@ -13,6 +13,25 @@
       "distribution": "internal",
       "channel": "preview"
     },
+    "riverflow-sumup-sandbox": {
+      "extends": "preview",
+      "channel": "riverflow-sumup-sandbox",
+      "env": {
+        "ANDROID_STUDIO": "",
+        "EXPO_NO_DOTENV": "1",
+        "EXPO_PROJECT_ID": "",
+        "EXPO_PUBLIC_API_BASE_URL": "https://current-sumup-staging.vercel.app",
+        "EXPO_PUBLIC_STUDIO_SUBDOMAIN": "riverflow-sumup-test",
+        "EXPO_PUBLIC_STUDIO_NAME": "Riverflow SumUp Sandbox",
+        "EXPO_PUBLIC_ALLOW_SUBDOMAIN_OVERRIDE": "0",
+        "IOS_BUNDLE_IDENTIFIER": "app.current.studio.riverflowsumupsandbox",
+        "ANDROID_PACKAGE": "app.current.studio.riverflowsumupsandbox"
+      },
+      "android": {
+        "buildType": "apk",
+        "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a"
+      }
+    },
     "production": {
       "channel": "production",
       "autoIncrement": true

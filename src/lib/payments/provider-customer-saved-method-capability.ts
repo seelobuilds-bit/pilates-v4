@@ -9,6 +9,7 @@ const CUSTOMER_SAVED_METHOD_CHECKOUT_PROVIDERS = new Set<PaymentProviderName>([
   "MOLLIE",
   "SQUARE",
   "PAYPAL",
+  "SUMUP",
 ])
 
 export function providerSupportsCustomerSavedMethodCheckout(

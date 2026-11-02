@@ -110,6 +110,7 @@ async function sumupTests() {
     if (url.endsWith("/v0.1/checkouts") && init.method === "POST") {
       const body = init.body ? JSON.parse(init.body) : {}
       if (body.purpose === "SETUP_RECURRING_PAYMENT") {
+        assert.ok(body.checkout_reference.length <= 48, "SumUp setup references must fit the widget-tested limit")
         setupCreateCount += 1
         setupFingerprint = body.checkout_reference
         const created = {
@@ -243,7 +244,7 @@ async function sumupTests() {
       customerId: "client_current_1",
       savePaymentMethod: true,
     }),
-    /embedded Payment Widget consent flow/
+    /blocked until the studio account is approved and certified/
   )
 
   const customer = await adapter.createCustomer(ctx, {

@@ -239,7 +239,7 @@ for (const page of [bookPage, embedPage]) {
   )
   assert.match(
     page,
-    /fieldset disabled=\{paymentConfigurationLocked\}[\s\S]*Your selected option and amount are locked for this payment attempt/,
+    /fieldset disabled=\{paymentConfigurationLocked\}[\s\S]*disabled=\{changingCheckoutOption \|\| paymentFormBusy\}[\s\S]*handleChangeCheckoutOption/,
     "booking surfaces must lock plan and amount controls while preparing or presenting payment"
   )
 }

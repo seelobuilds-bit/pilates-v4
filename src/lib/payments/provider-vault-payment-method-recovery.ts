@@ -40,7 +40,7 @@ import type {
   ProviderCheckoutPresentation,
   ProviderPaymentMethod,
 } from "./provider-types"
-import { fingerprintProviderSetupMetadata } from "./provider-types"
+import { fingerprintProviderSetupMetadata, matchesProviderSetupFingerprint } from "./provider-types"
 import { assertHostedCheckoutUrl } from "./checkout-contract"
 import { providerHostedOrigins } from "./provider-hosted-origins"
 
@@ -776,6 +776,7 @@ function parseOperationConsent(value: unknown): RecoveryConsent | null {
 }
 
 function assertExactSetup(input: {
+  provider: string
   operation: {
     id: string
     providerResourceId: string | null
@@ -832,8 +833,9 @@ function assertExactSetup(input: {
     method.providerCustomerId !== input.externalCustomerId ||
     method.status !== "ACTIVE" ||
     !method.reusable ||
-    (!exactProviderMetadata &&
-      input.setup.metadata.setupFingerprint !== expectedSetupFingerprint) ||
+    (!exactProviderMetadata && !matchesProviderSetupFingerprint(
+      input.provider, input.setup.metadata.setupFingerprint, expectedSetupFingerprint
+    )) ||
     requestMetadata?.setupRouteId !== input.setupRouteId ||
     requestMetadata.offSessionRouteId !== input.offSessionRouteId ||
     requestMetadata.environment !== input.environment
@@ -2189,6 +2191,7 @@ export async function confirmProviderVaultPaymentMethodRecovery(input: {
     },
   })
   const method = assertExactSetup({
+    provider: execution.context.account.provider,
     operation,
     setup,
     studioId: input.studioId,

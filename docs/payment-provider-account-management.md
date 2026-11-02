@@ -73,6 +73,29 @@ the account cannot be activated as a complete location route. Changing this
 flag is done through verified credential rotation and takes effect server-side
 without an app release.
 
+SumUp customer checkout can save a card through two separate checkouts. The
+embedded widget first completes a reimbursed one-unit verification with explicit
+save consent and bank authentication. The server then verifies the exact
+merchant, customer, purchase, setup and active instrument before charging the
+original purchase with that token. Retries reuse both checkout references;
+terminal purchases are read rather than charged again. Hosted checkout cannot
+bypass this setup. Customer-confirmed saving does not grant automatic-renewal
+authority. This path remains blocked while `recurringPaymentsCertified` is false,
+and its mock tests do not certify an actual merchant.
+
+SumUp checkout references use a conservative 48-character bound. A sandbox
+widget test rejected a 64-character reference with HTTP 500 and reached 3DS
+after shortening the same unpaid setup to 48. Legacy references are checked
+before creating a replacement; an oversized pending legacy checkout requires
+review. Recurring setup recovery accepts the bounded fingerprint only for the
+verified SumUp adapter.
+
+During sandbox key replacement, the replacement key could read the merchant
+and old checkouts but returned 404 for the old key's customer and instruments.
+Do not assume merchant identity alone proves saved-card continuity across API
+keys. Preserve historical credentials and verify customer/instrument access
+before replacing a key used by real memberships.
+
 Direct PayPal is deliberately REST-app-credential-only. Initial account setup
 accepts the studio app's `clientId` and `clientSecret`; after CURRENT generates
 the account-specific webhook URL, the studio registers it on that exact REST
