@@ -59,6 +59,11 @@ import {
   paymentProviderRuntimeEnvironment,
 } from "@/lib/payments/provider-platform-runtime"
 import {
+  mobileBookingOperationKeyBase,
+  mobileBookingRetryKeyPrefix,
+  resolveMobileBookingOperationKey,
+} from "@/lib/payments/mobile-booking-attempt"
+import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
   toPaymentRouteCandidate,
 } from "@/lib/payments/payment-routing-service"
@@ -593,6 +598,29 @@ async function createMobileProviderCheckout({
       }
     : null
 
+  const baseOperationKey = mobileBookingOperationKeyBase({
+    studioId: studio.id,
+    clientId: client.id,
+    paymentAttemptId,
+  })
+  const operationKey = resolveMobileBookingOperationKey({
+    baseKey: baseOperationKey,
+    existing: await db.paymentOperation.findMany({
+      where: {
+        studioId: studio.id,
+        OR: [
+          { operationKey: baseOperationKey },
+          {
+            operationKey: {
+              startsWith: mobileBookingRetryKeyPrefix(baseOperationKey),
+            },
+          },
+        ],
+      },
+      select: { operationKey: true, status: true },
+    }),
+  })
+
   const checkout = await getProviderCheckoutService().start({
     studioId: studio.id,
     clientId: client.id,
@@ -603,7 +631,7 @@ async function createMobileProviderCheckout({
     purpose: "BOOKING",
     origin: "BOOKING",
     collectionMethod: "ONLINE",
-    operationKey: `mobile-booking:${studio.id}:${client.id}:${paymentAttemptId}`,
+    operationKey,
     metadata: {
       bookingSettlementPlanHash,
       classSessionId: classSession.id,
@@ -2444,14 +2472,19 @@ export async function POST(request: NextRequest) {
           })
           const outcomeUnknown =
             code === "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN"
+          // An open checkout from an earlier tap on this class (for example a
+          // different pack) is still live; it closes itself within the hour.
+          const earlierCheckoutOpen = code === "PAYMENT_OPERATION_CONFLICT"
           return NextResponse.json(
             {
               error: outcomeUnknown
                 ? "The payment provider may have received this checkout. Do not start another payment; reopen this class to check the same attempt."
-                : "The selected provider cannot open a safe mobile checkout right now. No legacy payment account was used.",
+                : earlierCheckoutOpen
+                  ? "You still have an unfinished payment open for this class. Finish that payment, or try again in an hour once it has closed."
+                  : "The selected provider cannot open a safe mobile checkout right now. No legacy payment account was used.",
               code,
             },
-            { status: outcomeUnknown ? 409 : 503 }
+            { status: outcomeUnknown || earlierCheckoutOpen ? 409 : 503 }
           )
         }
       }
