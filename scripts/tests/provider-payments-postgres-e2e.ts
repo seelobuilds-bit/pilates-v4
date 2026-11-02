@@ -235,7 +235,8 @@ class FakeProviderAdapter implements PaymentProviderAdapter {
       status: "REQUIRES_ACTION" as const,
       presentation: {
         kind: "EMBEDDED_WEB" as const,
-        sdk: "STRIPE" as const,
+        // The embedded form must come from the account's own processor.
+        sdk: this.provider as "STRIPE" | "SUMUP" | "SQUARE" | "REVOLUT" | "MOLLIE" | "PAYPAL",
         clientSecret: `secret_${digest(providerSetupId)}`,
         publicKey: `pk_${this.provider.toLowerCase()}_e2e`,
         sessionId: providerSetupId,
