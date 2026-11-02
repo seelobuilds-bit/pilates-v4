@@ -29,11 +29,17 @@ import {
   type VaultVideoAccess,
   type VaultViewerAccess,
 } from "./folder-logic"
+import { PLAYBACK_LINK_SECONDS, signStorageObject } from "./storage-links"
+import {
+  SMALLER_VIDEOS_SWITCH,
+  forgetVaultVideoCopy,
+  memberCopyPlayback,
+  sendVaultVideoForCopy,
+  vaultVideoCopyLabel,
+} from "./video-copies"
+import { getStudioFeatures } from "@/lib/studio-features/store"
 
 const SUPABASE_URL = process.env.SUPABASE_URL
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
-/** Signed playback links last long enough for a long video with pauses. */
-const PLAYBACK_LINK_SECONDS = 6 * 60 * 60
 
 const MEMBER_FOLDER_AUDIENCES = ["CLIENTS", "ALL"] as const
 
@@ -59,6 +65,11 @@ const folderVideoSelect = {
   videoDuration: true,
   isPreview: true,
   isPublished: true,
+  muxAssetId: true,
+  muxPlaybackId: true,
+  muxStatus: true,
+  muxSourceUrl: true,
+  muxCheckedAt: true,
 } satisfies Prisma.VaultLessonSelect
 
 type FolderCourse = Prisma.VaultCourseGetPayload<{ select: typeof folderCourseSelect }>
@@ -287,26 +298,6 @@ export async function findMemberVideoFolderSlug(studioId: string, videoId: strin
   return video ? video.module.course.slug : null
 }
 
-async function signStorageObject(bucket: string, path: string) {
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return null
-  const encodedPath = path.split("/").map((segment) => encodeURIComponent(segment)).join("/")
-  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/${encodeURIComponent(bucket)}/${encodedPath}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-      apikey: SUPABASE_SERVICE_ROLE_KEY,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ expiresIn: PLAYBACK_LINK_SECONDS }),
-  })
-  if (!response.ok) {
-    console.error(`[vault] could not sign a playback link (${response.status})`)
-    return null
-  }
-  const body = (await response.json().catch(() => null)) as { signedURL?: unknown } | null
-  return typeof body?.signedURL === "string" ? `${SUPABASE_URL}/storage/v1${body.signedURL}` : null
-}
-
 /**
  * A playable address for one video, only for a member allowed to watch it. Uploads get a
  * short-lived signed storage link, so every player (website and apps) can stream and seek
@@ -331,12 +322,15 @@ export async function getMemberVideoPlayback(
   if (source.kind === "file") return { status: "ok", playback: { kind: "file", url: source.url, trackable: true } }
   // Only this studio's own uploads: the storage key could otherwise sign any studio's private file.
   if (!isStudioStorageObject(source, studioId)) return { status: "unavailable" }
+  // The smaller Mux copy, once it is ready; otherwise the original below.
+  const copy = await memberCopyPlayback(studioId, video)
+  if (copy) return { status: "ok", playback: copy }
   if (source.visibility === "public") {
     const url = buildPublicStorageUrl(source.path, source.bucket)
     return url ? { status: "ok", playback: { kind: "file", url, trackable: true } } : { status: "unavailable" }
   }
 
-  const signed = await signStorageObject(source.bucket, source.path)
+  const signed = await signStorageObject(source.bucket, source.path, PLAYBACK_LINK_SECONDS)
   if (signed) return { status: "ok", playback: { kind: "file", url: signed, trackable: true } }
   // Without storage keys (local development) the original address still plays in the browser.
   if (!SUPABASE_URL) return { status: "ok", playback: { kind: "file", url: source.url, trackable: true } }
@@ -445,6 +439,8 @@ export type OwnerVaultVideo = {
   people: number
   finished: number
   averagePercent: number | null
+  /** The smaller Mux copy, when "Smaller vault videos" is on: being made, ready, or failed. */
+  smallerCopy: "making" | "ready" | "failed" | null
 }
 
 export type OwnerVaultFolder = {
@@ -543,6 +539,7 @@ export async function getOwnerVaultFolder(studioId: string, folderId: string) {
   }
   const people = new Set(watchRows.filter((row) => row.watchedPercent > 0 || row.watchedSeconds > 0).map((row) => row.clientId))
   const studio = await db.studio.findUnique({ where: { id: studioId }, select: { subdomain: true } })
+  const smallerCopiesOn = (await getStudioFeatures(studioId))[SMALLER_VIDEOS_SWITCH] === true
   return {
     studioSubdomain: studio?.subdomain ?? null,
     folder: toOwnerFolder(course, videos, people.size),
@@ -555,6 +552,7 @@ export async function getOwnerVaultFolder(studioId: string, folderId: string) {
       isFree: isFreeVaultVideo(course, video),
       isVisible: video.isPublished,
       ...summarizeVaultVideoWatching(rowsByLesson.get(video.id) || []),
+      smallerCopy: vaultVideoCopyLabel(video, smallerCopiesOn),
     })),
   }
 }
@@ -632,7 +630,12 @@ export async function deleteOwnerVaultFolder(studioId: string, folderId: string)
   if (paid > 0) {
     return { status: "invalid" as const, error: "People have paid for this folder, so it can't be deleted. Hide it instead." }
   }
+  const copies = await db.vaultLesson.findMany({
+    where: { module: { courseId: course.id }, muxAssetId: { not: null } },
+    select: { muxAssetId: true },
+  })
   await db.vaultCourse.delete({ where: { id: course.id } })
+  for (const copy of copies) await forgetVaultVideoCopy(copy.muxAssetId)
   return { status: "ok" as const }
 }
 
@@ -702,13 +705,14 @@ export async function addOwnerVaultVideo(studioId: string, folderId: string, inp
       select: { id: true },
     })
   })
+  await sendVaultVideoForCopy(studioId, video.id)
   return { status: "ok" as const, videoId: video.id }
 }
 
 async function findOwnerVideo(studioId: string, folderId: string, videoId: string) {
   return db.vaultLesson.findFirst({
     where: { id: videoId, module: { courseId: folderId, course: { studioId } } },
-    select: { id: true, module: { select: { course: { select: { id: true, pricingType: true } } } } },
+    select: { id: true, muxAssetId: true, module: { select: { course: { select: { id: true, pricingType: true } } } } },
   })
 }
 
@@ -739,6 +743,7 @@ export async function updateOwnerVaultVideo(studioId: string, folderId: string, 
     if (input.isFree === false) await prepareFolderForPaidVideos(tx, video.module.course)
     await tx.vaultLesson.update({ where: { id: video.id }, data })
   })
+  if (data.videoUrl) await sendVaultVideoForCopy(studioId, video.id)
   return { status: "ok" as const }
 }
 
@@ -746,6 +751,7 @@ export async function deleteOwnerVaultVideo(studioId: string, folderId: string, 
   const video = await findOwnerVideo(studioId, folderId, videoId)
   if (!video) return { status: "not_found" as const }
   await db.vaultLesson.delete({ where: { id: video.id } })
+  await forgetVaultVideoCopy(video.muxAssetId)
   return { status: "ok" as const }
 }
 

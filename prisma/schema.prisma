@@ -4813,6 +4813,13 @@ model VaultLesson {
   // Content
   videoUrl      String?
   videoDuration Int? // Duration in seconds
+  // Smaller streaming copy made by Mux (src/lib/vault/mux.ts). Members get it once it is ready
+  // and muxSourceUrl still matches videoUrl; until then (or if Mux fails) the original plays.
+  muxAssetId    String?
+  muxPlaybackId String?
+  muxStatus     String? // sent, ready, failed
+  muxSourceUrl  String?
+  muxCheckedAt  DateTime?
   textContent   String? @db.Text
   pdfUrl        String?
 
@@ -4837,6 +4844,7 @@ model VaultLesson {
   resources VaultLessonResource[]
 
   @@index([moduleId, order])
+  @@index([muxStatus])
 }
 
 // Lesson resources/attachments

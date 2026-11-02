@@ -44,6 +44,10 @@
     {
       "path": "/api/cron/referrals",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/vault-videos",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

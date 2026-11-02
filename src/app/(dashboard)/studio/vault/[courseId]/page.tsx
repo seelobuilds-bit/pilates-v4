@@ -27,7 +27,14 @@ type OwnerVideo = {
   people: number
   finished: number
   averagePercent: number | null
+  smallerCopy?: "making" | "ready" | "failed" | null
 }
+
+const SMALLER_COPY_LABEL = {
+  making: "Making smaller copy",
+  ready: "Smaller copy ready",
+  failed: "Original plays (smaller copy failed)",
+} as const
 
 type OwnerFolder = {
   id: string
@@ -484,7 +491,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
                     <td className="px-3 py-3">
                       <span className="block font-medium text-gray-900">{video.title}</span>
                       <span className="block text-xs text-gray-500">
-                        {[formatDuration(video.durationSeconds), video.isVisible ? null : "Hidden"].filter(Boolean).join(" · ") || "–"}
+                        {[formatDuration(video.durationSeconds), video.isVisible ? null : "Hidden", video.smallerCopy ? SMALLER_COPY_LABEL[video.smallerCopy] : null].filter(Boolean).join(" · ") || "–"}
                       </span>
                     </td>
                     <td className="px-3 py-3">
