@@ -1,27 +1,14 @@
 import { db } from "@/lib/db"
 import {
-  fingerprintPaymentOperation,
-  type JsonValue,
-} from "./payment-operations"
-import {
   paymentAttemptRetryKeyPrefix,
   planCustomerPaymentAttempt,
 } from "./payment-attempt-keys"
-import { abandonProviderCheckoutOperation } from "./payment-operation-service"
 
-/**
- * Picks the operation key for a customer checkout whose attempt id the
- * browser or app keeps between tries. See planCustomerPaymentAttempt.
- * replaceOpenCheckout is only for flows with no discount-code hold on the
- * checkout, because closing it would release that hold.
- */
-export async function resolveCustomerPaymentAttemptKey(input: {
+async function loadCustomerPaymentAttempts(input: {
   studioId: string
   baseKey: string
-  request: JsonValue
-  replaceOpenCheckout?: boolean
 }) {
-  const existing = await db.paymentOperation.findMany({
+  return db.paymentOperation.findMany({
     where: {
       studioId: input.studioId,
       OR: [
@@ -34,46 +21,47 @@ export async function resolveCustomerPaymentAttemptKey(input: {
       ],
     },
     select: {
-      id: true,
       operationKey: true,
       status: true,
-      requestFingerprint: true,
+      updatedAt: true,
+      payment: { select: { bookingSettlementPlan: true } },
     },
   })
-  const plan = planCustomerPaymentAttempt({
-    baseKey: input.baseKey,
-    requestFingerprint: fingerprintPaymentOperation(input.request),
-    existing,
-  })
-  if (!plan.replaceOperationId) return plan.operationKey
-  if (!input.replaceOpenCheckout) {
-    // Leave the open checkout alone: replaying it gives the same answer as
-    // before this helper existed.
-    return (
-      existing.find((operation) => operation.id === plan.replaceOperationId)
-        ?.operationKey ?? plan.operationKey
-    )
-  }
+}
 
-  // Same step as a customer closing the checkout page: only a checkout still
-  // waiting for card details is closed, and a late provider webhook can still
-  // record money that moved on it.
-  const replaced = await abandonProviderCheckoutOperation({
-    operationId: plan.replaceOperationId,
+/**
+ * Picks the operation key for a customer checkout whose attempt id the
+ * browser or app keeps between tries (see planCustomerPaymentAttempt), and
+ * returns the stored settlement plan when that key is an existing attempt so
+ * time-based plan fields can be reused and an identical request replays.
+ * moveOnFromClosed is false when a discount or offer hold may still be tied
+ * to the closed checkout.
+ */
+export async function resolveCustomerPaymentAttempt(input: {
+  studioId: string
+  baseKey: string
+  moveOnFromClosed?: boolean
+}) {
+  const existing = await loadCustomerPaymentAttempts(input)
+  const operationKey = planCustomerPaymentAttempt({
+    baseKey: input.baseKey,
+    existing,
+    now: new Date(),
+    moveOnFromClosed: input.moveOnFromClosed,
   })
-  if (replaced.changed) return plan.operationKey
-  const previous = await db.paymentOperation.findUnique({
-    where: { id: plan.replaceOperationId },
-    select: { operationKey: true, status: true },
-  })
-  if (
-    !previous ||
-    previous.status === "CANCELED" ||
-    previous.status === "TERMINAL_FAILED"
-  ) {
-    return plan.operationKey
+  const reused = existing.find(
+    (operation) => operation.operationKey === operationKey
+  )
+  return {
+    operationKey,
+    storedSettlementPlan: reused?.payment?.bookingSettlementPlan ?? null,
   }
-  // It moved on (for example to confirmation) in the meantime: replay it so
-  // checkout reports that state instead of opening a second payment.
-  return previous.operationKey
+}
+
+export async function resolveCustomerPaymentAttemptKey(input: {
+  studioId: string
+  baseKey: string
+  moveOnFromClosed?: boolean
+}) {
+  return (await resolveCustomerPaymentAttempt(input)).operationKey
 }

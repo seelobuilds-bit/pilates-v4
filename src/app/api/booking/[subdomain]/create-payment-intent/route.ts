@@ -1040,7 +1040,8 @@ export async function POST(
         const checkoutOperationKey = await resolveCustomerPaymentAttemptKey({
           studioId: studio.id,
           baseKey: `booking:${studio.id}:${client.id}:${paymentAttemptId}`,
-          request: checkoutRequestFingerprint,
+          // A discount or offer hold may still be tied to a closed checkout.
+          moveOnFromClosed: !promotionRedemptionId && !specialOfferRedemptionId,
         })
         const checkoutResult = await getProviderCheckoutService().start({
           studioId: studio.id,
@@ -1502,7 +1503,8 @@ export async function POST(
       const checkoutOperationKey = await resolveCustomerPaymentAttemptKey({
         studioId: studio.id,
         baseKey: `booking:${studio.id}:${client.id}:${paymentAttemptId}`,
-        request: checkoutRequestFingerprint,
+        // A discount or offer hold may still be tied to a closed checkout.
+        moveOnFromClosed: !promotionRedemptionId && !specialOfferRedemptionId,
       })
       const checkoutResult = await getProviderCheckoutService().start({
         studioId: studio.id,

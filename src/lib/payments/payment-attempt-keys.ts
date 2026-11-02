@@ -1,24 +1,17 @@
+import { createHash } from "node:crypto"
+
 const RETRY_SEPARATOR = ":retry-"
+const MAX_READABLE_BASE_KEY_LENGTH = 180
 
-// Finished attempts can never take another payment, so a new tap must open a
-// fresh checkout instead of replaying the closed one.
-const CLOSED_ATTEMPT_STATUSES = new Set(["CANCELED", "TERMINAL_FAILED"])
-
-// Still waiting for the customer to enter payment details. Nothing has been
-// sent for confirmation yet, so it can be set aside when the customer changes
-// what they are buying.
-const REPLACEABLE_ATTEMPT_STATUS = "REQUIRES_ACTION"
+// A provider can still capture a checkout in the minutes before it is marked
+// canceled; the webhook catch-up runs every 5 minutes. Only move on from a
+// canceled attempt once any late payment would have been recorded on it.
+export const CANCELED_ATTEMPT_SETTLE_MS = 10 * 60 * 1000
 
 export type CustomerPaymentAttemptOperation = {
-  id: string
   operationKey: string
   status: string
-  requestFingerprint: string
-}
-
-export type CustomerPaymentAttemptPlan = {
-  operationKey: string
-  replaceOperationId: string | null
+  updatedAt: Date
 }
 
 export function mobileBookingOperationKeyBase(input: {
@@ -40,8 +33,14 @@ export function nextCreditPurchaseAttemptId(attemptId: string) {
   return `${base.slice(0, 100 - suffix.length)}${suffix}`
 }
 
+// Operation keys are capped at 200 characters, so very long base keys get a
+// hashed retry prefix.
 export function paymentAttemptRetryKeyPrefix(baseKey: string) {
-  return `${baseKey}${RETRY_SEPARATOR}`
+  if (baseKey.length <= MAX_READABLE_BASE_KEY_LENGTH) {
+    return `${baseKey}${RETRY_SEPARATOR}`
+  }
+  const digest = createHash("sha256").update(baseKey).digest("hex")
+  return `attempt-retry:${digest}${RETRY_SEPARATOR}`
 }
 
 function attemptSequence(baseKey: string, operationKey: string) {
@@ -53,32 +52,35 @@ function attemptSequence(baseKey: string, operationKey: string) {
   return Number(suffix)
 }
 
-function keyForSequence(baseKey: string, sequence: number) {
-  return sequence === 1
-    ? baseKey
-    : `${paymentAttemptRetryKeyPrefix(baseKey)}${sequence}`
+export function isCustomerPaymentAttemptClosed(
+  operation: { status: string; updatedAt: Date },
+  now: Date
+) {
+  if (operation.status === "TERMINAL_FAILED") return true
+  return (
+    operation.status === "CANCELED" &&
+    now.getTime() - operation.updatedAt.getTime() >= CANCELED_ATTEMPT_SETTLE_MS
+  )
 }
 
 /**
  * Apps and some web pages keep one payment attempt id (per class, offer or
  * course) until a purchase succeeds, so the same id comes back after a
- * checkout expired, failed, or the customer picked something else. Replaying
- * the old attempt would either fail or conflict and leave the customer stuck.
+ * checkout expired or was declined. Replaying that closed attempt left the
+ * customer stuck on an error.
  *
- * - newest attempt closed: open the next numbered retry
- * - same request as the newest attempt: replay it (double taps stay one checkout)
- * - different request while the newest is still waiting for card details:
- *   set it aside and open the next retry
- * - anything already being confirmed: replay, so it is never paid twice
+ * Only a closed attempt moves on to the next numbered retry key. Anything
+ * still open or being confirmed is replayed, so a customer can never end up
+ * with two live checkouts for one attempt.
  */
 export function planCustomerPaymentAttempt(input: {
   baseKey: string
-  requestFingerprint: string
   existing: ReadonlyArray<CustomerPaymentAttemptOperation>
-}): CustomerPaymentAttemptPlan {
-  let latest:
-    | (CustomerPaymentAttemptOperation & { sequence: number })
-    | null = null
+  now: Date
+  moveOnFromClosed?: boolean
+}) {
+  let latest: (CustomerPaymentAttemptOperation & { sequence: number }) | null =
+    null
   for (const operation of input.existing) {
     const sequence = attemptSequence(input.baseKey, operation.operationKey)
     if (sequence === null) continue
@@ -86,16 +88,12 @@ export function planCustomerPaymentAttempt(input: {
       latest = { ...operation, sequence }
     }
   }
-  if (!latest) return { operationKey: input.baseKey, replaceOperationId: null }
-  const next = keyForSequence(input.baseKey, latest.sequence + 1)
-  if (CLOSED_ATTEMPT_STATUSES.has(latest.status)) {
-    return { operationKey: next, replaceOperationId: null }
+  if (!latest) return input.baseKey
+  if (
+    input.moveOnFromClosed !== false &&
+    isCustomerPaymentAttemptClosed(latest, input.now)
+  ) {
+    return `${paymentAttemptRetryKeyPrefix(input.baseKey)}${latest.sequence + 1}`
   }
-  if (latest.requestFingerprint === input.requestFingerprint) {
-    return { operationKey: latest.operationKey, replaceOperationId: null }
-  }
-  if (latest.status === REPLACEABLE_ATTEMPT_STATUS) {
-    return { operationKey: next, replaceOperationId: latest.id }
-  }
-  return { operationKey: latest.operationKey, replaceOperationId: null }
+  return latest.operationKey
 }

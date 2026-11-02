@@ -82,11 +82,11 @@ import { resolveProviderAwareMobileCheckoutPresentation } from "@/lib/payments/m
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { buildPaymentOperationKey } from "@/lib/payments/payment-operations"
 import { createProviderCheckoutEnvelopeFromState } from "@/lib/payments/provider-checkout-service"
+import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-service"
 import {
-  abandonProviderCheckoutOperation,
-  loadProviderCheckoutOperation,
-} from "@/lib/payments/payment-operation-service"
-import { nextCreditPurchaseAttemptId } from "@/lib/payments/payment-attempt-keys"
+  isCustomerPaymentAttemptClosed,
+  nextCreditPurchaseAttemptId,
+} from "@/lib/payments/payment-attempt-keys"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { resolveStandardCreditClassTypes } from "@/lib/standard-credit-price"
 import {
@@ -740,7 +740,7 @@ export async function POST(
             where: { type: "CREATE_PAYMENT" },
             orderBy: { createdAt: "desc" },
             take: 1,
-            select: { id: true, status: true },
+            select: { id: true, status: true, updatedAt: true },
           },
         },
       })
@@ -862,26 +862,26 @@ export async function POST(
       if (existing) {
         const storedPlan = existingStoredPlan!
         const existingOperation = existing.paymentOperations[0]
-        // The app and Vault pages keep one attempt id per offer until a
-        // purchase succeeds. A closed checkout, or an unpaid one for a
-        // different choice, moves on to a fresh attempt instead of leaving
-        // the customer stuck. Offer and discount holds are tied to the old
-        // checkout, so those cases keep the original behaviour.
-        const startFreshAttempt = () =>
-          startProviderNeutralCheckout({
+        // The app keeps one attempt id per offer until a purchase succeeds.
+        // Once that checkout is closed, move on to a fresh attempt instead of
+        // leaving the customer stuck on it. Offer and discount holds can
+        // still be tied to the closed checkout, so those keep the original
+        // behaviour.
+        const sharesDiscountHold =
+          Boolean(input.promotionRedemptionId) &&
+          input.promotionRedemptionId === existing.promotionRedemption?.id
+        if (
+          existingOperation &&
+          isCustomerPaymentAttemptClosed(existingOperation, new Date()) &&
+          !specialOfferRedemptionId &&
+          !sharesDiscountHold &&
+          (input.attemptRetries ?? 0) < MAX_CREDIT_PURCHASE_ATTEMPT_RETRIES
+        ) {
+          return startProviderNeutralCheckout({
             ...input,
             attemptId: nextCreditPurchaseAttemptId(attemptId),
             attemptRetries: (input.attemptRetries ?? 0) + 1,
           })
-        const canMoveOn =
-          !specialOfferRedemptionId &&
-          (input.attemptRetries ?? 0) < MAX_CREDIT_PURCHASE_ATTEMPT_RETRIES
-        if (
-          canMoveOn &&
-          (existingOperation?.status === "CANCELED" ||
-            existingOperation?.status === "TERMINAL_FAILED")
-        ) {
-          return startFreshAttempt()
         }
         const mismatch =
           hashProviderCreditPurchasePlan(storedPlan) !== planHash ||
@@ -898,18 +898,6 @@ export async function POST(
           existing.status === "PARTIALLY_REFUNDED" ||
           !existing.providerAccountId ||
           !existing.paymentOperations[0]
-        if (
-          mismatch &&
-          canMoveOn &&
-          existingOperation?.status === "REQUIRES_ACTION" &&
-          (!input.promotionRedemptionId ||
-            input.promotionRedemptionId !== existing.promotionRedemption?.id)
-        ) {
-          const replaced = await abandonProviderCheckoutOperation({
-            operationId: existingOperation.id,
-          })
-          if (replaced.changed) return startFreshAttempt()
-        }
         if (mismatch) {
           throw new CreditPurchaseAttemptMismatchError(
             "This credit-purchase attempt no longer matches its original payment. Start a new checkout."

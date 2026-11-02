@@ -6,6 +6,7 @@ import { resolveProviderAwareMobileCheckoutPresentation } from "../../src/lib/pa
 import {
   mobileBookingOperationKeyBase,
   nextCreditPurchaseAttemptId,
+  paymentAttemptRetryKeyPrefix,
   planCustomerPaymentAttempt,
 } from "../../src/lib/payments/payment-attempt-keys"
 
@@ -296,67 +297,72 @@ const attemptBase = mobileBookingOperationKeyBase({
   paymentAttemptId: "mobile_attempt_1",
 })
 assert.equal(attemptBase, "mobile-booking:studio_1:client_1:mobile_attempt_1")
-const sameRequest = "a".repeat(64)
-const otherRequest = "b".repeat(64)
-const attempt = (
-  operationKey: string,
-  status: string,
-  requestFingerprint = sameRequest
-) => ({ id: `op_${operationKey}`, operationKey, status, requestFingerprint })
-const planAttempt = (existing: ReturnType<typeof attempt>[], requestFingerprint = sameRequest) =>
-  planCustomerPaymentAttempt({ baseKey: attemptBase, requestFingerprint, existing })
+const now = new Date("2026-11-02T12:00:00Z")
+const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000)
+const attempt = (operationKey: string, status: string, updatedAt = minutesAgo(61)) => ({
+  operationKey,
+  status,
+  updatedAt,
+})
+const planAttempt = (
+  existing: ReturnType<typeof attempt>[],
+  moveOnFromClosed?: boolean
+) => planCustomerPaymentAttempt({ baseKey: attemptBase, existing, now, moveOnFromClosed })
 
-assert.deepEqual(
-  planAttempt([]),
-  { operationKey: attemptBase, replaceOperationId: null },
-  "a first tap uses the attempt id unchanged"
-)
-for (const status of ["RESERVED", "IN_PROGRESS", "REQUIRES_ACTION", "OUTCOME_UNKNOWN", "SUCCEEDED"]) {
-  assert.deepEqual(
+assert.equal(planAttempt([]), attemptBase, "a first tap uses the attempt id unchanged")
+for (const status of ["RESERVED", "IN_PROGRESS", "REQUIRES_ACTION", "RETRYABLE_FAILED", "OUTCOME_UNKNOWN", "SUCCEEDED"]) {
+  assert.equal(
     planAttempt([attempt(attemptBase, status)]),
-    { operationKey: attemptBase, replaceOperationId: null },
-    `a repeated ${status} request must replay, never open a second checkout`
+    attemptBase,
+    `a ${status} attempt is never set aside, so it can never be paid twice`
   )
 }
-for (const status of ["CANCELED", "TERMINAL_FAILED"]) {
-  for (const request of [sameRequest, otherRequest]) {
-    assert.deepEqual(
-      planAttempt([attempt(attemptBase, status)], request),
-      { operationKey: `${attemptBase}:retry-2`, replaceOperationId: null },
-      `an expired or failed (${status}) checkout must not block the next tap`
-    )
-  }
-}
-assert.deepEqual(
-  planAttempt([attempt(attemptBase, "REQUIRES_ACTION")], otherRequest),
-  { operationKey: `${attemptBase}:retry-2`, replaceOperationId: `op_${attemptBase}` },
-  "an unpaid checkout for a different choice is set aside for a fresh one"
+assert.equal(
+  planAttempt([attempt(attemptBase, "CANCELED")]),
+  `${attemptBase}:retry-2`,
+  "an expired checkout must not block the next tap"
 )
-for (const status of ["IN_PROGRESS", "OUTCOME_UNKNOWN", "SUCCEEDED", "RETRYABLE_FAILED", "RESERVED"]) {
-  assert.deepEqual(
-    planAttempt([attempt(attemptBase, status)], otherRequest),
-    { operationKey: attemptBase, replaceOperationId: null },
-    `a ${status} payment is never set aside, so it cannot be paid twice`
-  )
-}
-assert.deepEqual(
+assert.equal(
+  planAttempt([attempt(attemptBase, "TERMINAL_FAILED", minutesAgo(0))]),
+  `${attemptBase}:retry-2`,
+  "a declined checkout moves on straight away"
+)
+assert.equal(
+  planAttempt([attempt(attemptBase, "CANCELED", minutesAgo(9))]),
+  attemptBase,
+  "a just-canceled checkout waits for any late payment to be recorded"
+)
+assert.equal(
+  planAttempt([attempt(attemptBase, "CANCELED")], false),
+  attemptBase,
+  "flows with a discount or offer hold keep replaying the closed checkout"
+)
+assert.equal(
   planAttempt([
     attempt(attemptBase, "CANCELED"),
     attempt(`${attemptBase}:retry-2`, "REQUIRES_ACTION"),
   ]),
-  { operationKey: `${attemptBase}:retry-2`, replaceOperationId: null },
+  `${attemptBase}:retry-2`,
   "a retry that is still open replays instead of opening a third checkout"
 )
-assert.deepEqual(
+assert.equal(
   planAttempt([
     attempt(`${attemptBase}:retry-2`, "CANCELED"),
     attempt(attemptBase, "CANCELED"),
     attempt(`${attemptBase}:retry-x`, "REQUIRES_ACTION"),
     attempt(`${attemptBase}5:retry-9`, "REQUIRES_ACTION"),
   ]),
-  { operationKey: `${attemptBase}:retry-3`, replaceOperationId: null },
+  `${attemptBase}:retry-3`,
   "only this attempt's own numbered retries count"
 )
+const longBase = `vault-course:studio_1:client_1:${"a".repeat(170)}`
+const longRetry = planCustomerPaymentAttempt({
+  baseKey: longBase,
+  existing: [attempt(longBase, "CANCELED")],
+  now,
+})
+assert.ok(longRetry.length <= 200, "retry keys stay inside the 200-character key limit")
+assert.equal(longRetry, `${paymentAttemptRetryKeyPrefix(longBase)}2`)
 
 assert.equal(nextCreditPurchaseAttemptId("mobile_ABC123DEF456"), "mobile_ABC123DEF456_r2")
 assert.equal(nextCreditPurchaseAttemptId("mobile_ABC123DEF456_r2"), "mobile_ABC123DEF456_r3")
@@ -364,17 +370,21 @@ assert.equal(nextCreditPurchaseAttemptId("x".repeat(100)).length, 100)
 assert.match(nextCreditPurchaseAttemptId("x".repeat(100)), /_r2$/)
 assert.equal(nextCreditPurchaseAttemptId(`${"x".repeat(97)}_r9`), `${"x".repeat(96)}_r10`)
 
-assert.match(bookRoute, /resolveCustomerPaymentAttemptKey\(/)
-assert.match(bookRoute, /replaceOpenCheckout: true/)
+assert.match(bookRoute, /resolveCustomerPaymentAttempt\(/)
+assert.match(bookRoute, /storedBenefitStartsAt\(attempt\.storedSettlementPlan\) \|\| new Date\(\)/)
 assert.doesNotMatch(bookRoute, /operationKey: `mobile-booking:/)
-assert.match(bookRoute, /still being confirmed/)
+assert.match(bookRoute, /already have a payment open for this class/)
+for (const source of [bookRoute, creditPurchaseRoute]) {
+  assert.doesNotMatch(source, /abandonProviderCheckoutOperation/, "an open checkout is never closed early: the provider could still take the money")
+}
 assert.match(creditPurchaseRoute, /nextCreditPurchaseAttemptId\(attemptId\)/)
-assert.match(creditPurchaseRoute, /!specialOfferRedemptionId/)
+assert.match(creditPurchaseRoute, /isCustomerPaymentAttemptClosed\(existingOperation, new Date\(\)\)/)
+assert.match(creditPurchaseRoute, /!specialOfferRedemptionId &&\s*!sharesDiscountHold/)
 const webBookingRoute = read("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
 const vaultCheckoutRoute = read("src/app/api/booking/[subdomain]/vault/checkout/route.ts")
 for (const [name, source] of [["website booking", webBookingRoute], ["Vault", vaultCheckoutRoute]] as const) {
   assert.doesNotMatch(source, /operationKey: `/, `${name} checkouts must go through the attempt resolver`)
-  assert.doesNotMatch(source, /replaceOpenCheckout/, `${name} carries discount holds, so it must not close open checkouts`)
 }
+assert.match(webBookingRoute, /moveOnFromClosed: !promotionRedemptionId && !specialOfferRedemptionId/)
 
 console.log("mobile provider checkout cutover logic passed")

@@ -313,7 +313,6 @@ export async function POST(
       const checkoutOperationKey = await resolveCustomerPaymentAttemptKey({
         studioId: studio.id,
         baseKey: `vault-course:${studio.id}:${client.id}:${purchaseAttemptId}`,
-        request: checkoutRequestFingerprint,
       })
       const started = await getProviderCheckoutService().start({
         studioId: studio.id,
@@ -542,7 +541,6 @@ export async function POST(
     const checkoutOperationKey = await resolveCustomerPaymentAttemptKey({
       studioId: studio.id,
       baseKey: `vault-plan:${studio.id}:${client.id}:${purchaseAttemptId}`,
-      request: checkoutRequestFingerprint,
     })
     const started = await getProviderCheckoutService().start({
       studioId: studio.id,
