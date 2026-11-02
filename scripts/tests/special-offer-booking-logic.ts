@@ -249,9 +249,10 @@ assert.match(component, /if \(loadedRef\.current && !offerGone\) setRecheckFaile
 assert.match(component, /We couldn&apos;t check the offer for your account\. Please try again\./)
 assert.match(component, /viewerChecked: Boolean\(data\) && checkedFor === viewerKey && !recheckFailed/)
 
-// Checkout wording: no auto-renew row on an offer, and a space before "Book as normal".
+// Checkout wording: no auto-renew row on an offer (or on a paid-once membership, PR #301), and a
+// space before "Book as normal".
 const panel = read("src/components/booking/booking-checkout-panel.tsx")
-assert.match(panel, /\{hideAutoRenew \? null : \(/)
+assert.match(panel, /\{hideAutoRenew( \|\| paidOnce)? \? null : \(/)
 assert.match(panel, /: ""\}\s*\{" "\}Book as normal after this/)
 
 // Server: a new offer checkout first closes the customer's own unfinished ones for that offer, and an
