@@ -5,8 +5,9 @@ import { requireSecureMobileCheckoutUrl } from "../../mobile/src/lib/secure-chec
 import { resolveProviderAwareMobileCheckoutPresentation } from "../../src/lib/payments/mobile-checkout-presentation"
 import {
   mobileBookingOperationKeyBase,
-  resolveMobileBookingOperationKey,
-} from "../../src/lib/payments/mobile-booking-attempt"
+  nextCreditPurchaseAttemptId,
+  planCustomerPaymentAttempt,
+} from "../../src/lib/payments/payment-attempt-keys"
 
 const root = process.cwd()
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -295,57 +296,85 @@ const attemptBase = mobileBookingOperationKeyBase({
   paymentAttemptId: "mobile_attempt_1",
 })
 assert.equal(attemptBase, "mobile-booking:studio_1:client_1:mobile_attempt_1")
-assert.equal(
-  resolveMobileBookingOperationKey({ baseKey: attemptBase, existing: [] }),
-  attemptBase,
-  "a first tap uses the app's attempt id unchanged"
+const sameRequest = "a".repeat(64)
+const otherRequest = "b".repeat(64)
+const attempt = (
+  operationKey: string,
+  status: string,
+  requestFingerprint = sameRequest
+) => ({ id: `op_${operationKey}`, operationKey, status, requestFingerprint })
+const planAttempt = (existing: ReturnType<typeof attempt>[], requestFingerprint = sameRequest) =>
+  planCustomerPaymentAttempt({ baseKey: attemptBase, requestFingerprint, existing })
+
+assert.deepEqual(
+  planAttempt([]),
+  { operationKey: attemptBase, replaceOperationId: null },
+  "a first tap uses the attempt id unchanged"
 )
 for (const status of ["RESERVED", "IN_PROGRESS", "REQUIRES_ACTION", "OUTCOME_UNKNOWN", "SUCCEEDED"]) {
-  assert.equal(
-    resolveMobileBookingOperationKey({
-      baseKey: attemptBase,
-      existing: [{ operationKey: attemptBase, status }],
-    }),
-    attemptBase,
-    `a ${status} attempt must replay, never open a second checkout`
+  assert.deepEqual(
+    planAttempt([attempt(attemptBase, status)]),
+    { operationKey: attemptBase, replaceOperationId: null },
+    `a repeated ${status} request must replay, never open a second checkout`
   )
 }
 for (const status of ["CANCELED", "TERMINAL_FAILED"]) {
-  assert.equal(
-    resolveMobileBookingOperationKey({
-      baseKey: attemptBase,
-      existing: [{ operationKey: attemptBase, status }],
-    }),
-    `${attemptBase}:retry-2`,
-    `an expired or failed (${status}) checkout must not block the next tap`
+  for (const request of [sameRequest, otherRequest]) {
+    assert.deepEqual(
+      planAttempt([attempt(attemptBase, status)], request),
+      { operationKey: `${attemptBase}:retry-2`, replaceOperationId: null },
+      `an expired or failed (${status}) checkout must not block the next tap`
+    )
+  }
+}
+assert.deepEqual(
+  planAttempt([attempt(attemptBase, "REQUIRES_ACTION")], otherRequest),
+  { operationKey: `${attemptBase}:retry-2`, replaceOperationId: `op_${attemptBase}` },
+  "an unpaid checkout for a different choice is set aside for a fresh one"
+)
+for (const status of ["IN_PROGRESS", "OUTCOME_UNKNOWN", "SUCCEEDED", "RETRYABLE_FAILED", "RESERVED"]) {
+  assert.deepEqual(
+    planAttempt([attempt(attemptBase, status)], otherRequest),
+    { operationKey: attemptBase, replaceOperationId: null },
+    `a ${status} payment is never set aside, so it cannot be paid twice`
   )
 }
-assert.equal(
-  resolveMobileBookingOperationKey({
-    baseKey: attemptBase,
-    existing: [
-      { operationKey: attemptBase, status: "CANCELED" },
-      { operationKey: `${attemptBase}:retry-2`, status: "REQUIRES_ACTION" },
-    ],
-  }),
-  `${attemptBase}:retry-2`,
+assert.deepEqual(
+  planAttempt([
+    attempt(attemptBase, "CANCELED"),
+    attempt(`${attemptBase}:retry-2`, "REQUIRES_ACTION"),
+  ]),
+  { operationKey: `${attemptBase}:retry-2`, replaceOperationId: null },
   "a retry that is still open replays instead of opening a third checkout"
 )
-assert.equal(
-  resolveMobileBookingOperationKey({
-    baseKey: attemptBase,
-    existing: [
-      { operationKey: `${attemptBase}:retry-2`, status: "CANCELED" },
-      { operationKey: attemptBase, status: "CANCELED" },
-      { operationKey: `${attemptBase}:retry-x`, status: "REQUIRES_ACTION" },
-      { operationKey: `${attemptBase}5:retry-9`, status: "REQUIRES_ACTION" },
-    ],
-  }),
-  `${attemptBase}:retry-3`,
+assert.deepEqual(
+  planAttempt([
+    attempt(`${attemptBase}:retry-2`, "CANCELED"),
+    attempt(attemptBase, "CANCELED"),
+    attempt(`${attemptBase}:retry-x`, "REQUIRES_ACTION"),
+    attempt(`${attemptBase}5:retry-9`, "REQUIRES_ACTION"),
+  ]),
+  { operationKey: `${attemptBase}:retry-3`, replaceOperationId: null },
   "only this attempt's own numbered retries count"
 )
-assert.match(bookRoute, /resolveMobileBookingOperationKey\(/)
+
+assert.equal(nextCreditPurchaseAttemptId("mobile_ABC123DEF456"), "mobile_ABC123DEF456_r2")
+assert.equal(nextCreditPurchaseAttemptId("mobile_ABC123DEF456_r2"), "mobile_ABC123DEF456_r3")
+assert.equal(nextCreditPurchaseAttemptId("x".repeat(100)).length, 100)
+assert.match(nextCreditPurchaseAttemptId("x".repeat(100)), /_r2$/)
+assert.equal(nextCreditPurchaseAttemptId(`${"x".repeat(97)}_r9`), `${"x".repeat(96)}_r10`)
+
+assert.match(bookRoute, /resolveCustomerPaymentAttemptKey\(/)
+assert.match(bookRoute, /replaceOpenCheckout: true/)
 assert.doesNotMatch(bookRoute, /operationKey: `mobile-booking:/)
-assert.match(bookRoute, /unfinished payment open for this class/)
+assert.match(bookRoute, /still being confirmed/)
+assert.match(creditPurchaseRoute, /nextCreditPurchaseAttemptId\(attemptId\)/)
+assert.match(creditPurchaseRoute, /!specialOfferRedemptionId/)
+const webBookingRoute = read("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
+const vaultCheckoutRoute = read("src/app/api/booking/[subdomain]/vault/checkout/route.ts")
+for (const [name, source] of [["website booking", webBookingRoute], ["Vault", vaultCheckoutRoute]] as const) {
+  assert.doesNotMatch(source, /operationKey: `/, `${name} checkouts must go through the attempt resolver`)
+  assert.doesNotMatch(source, /replaceOpenCheckout/, `${name} carries discount holds, so it must not close open checkouts`)
+}
 
 console.log("mobile provider checkout cutover logic passed")

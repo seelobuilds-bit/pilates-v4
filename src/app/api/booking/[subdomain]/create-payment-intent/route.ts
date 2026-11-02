@@ -92,6 +92,7 @@ import {
   reserveSpecialOfferForBookingCheckout,
   specialOfferErrorResponse,
 } from "@/lib/special-offers"
+import { resolveCustomerPaymentAttemptKey } from "@/lib/payments/customer-payment-attempt"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -1024,6 +1025,23 @@ export async function POST(
         if (recurringCustomer.requiresPostPaymentSetup) {
           accountUrl.searchParams.set("recurring_setup", "required")
         }
+        const checkoutRequestFingerprint = {
+          version: 1,
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.location.id,
+          amountMinor: recurringAmountMinor,
+          currency,
+          bookingSettlementPlanHash,
+          paymentAttemptId,
+          recurringConsentVersion: consent.version,
+          recurringConsentTermsHash: consent.termsTextHash,
+        }
+        const checkoutOperationKey = await resolveCustomerPaymentAttemptKey({
+          studioId: studio.id,
+          baseKey: `booking:${studio.id}:${client.id}:${paymentAttemptId}`,
+          request: checkoutRequestFingerprint,
+        })
         const checkoutResult = await getProviderCheckoutService().start({
           studioId: studio.id,
           clientId: client.id,
@@ -1034,7 +1052,7 @@ export async function POST(
           purpose: "BOOKING",
           origin: "BOOKING",
           collectionMethod: "ONLINE",
-          operationKey: `booking:${studio.id}:${client.id}:${paymentAttemptId}`,
+          operationKey: checkoutOperationKey,
           metadata: {
             bookingSettlementPlanHash,
             classSessionId: classSession.id,
@@ -1043,18 +1061,7 @@ export async function POST(
             recurringConsentVersion: String(consent.version),
             recurringConsentTermsHash: consent.termsTextHash,
           },
-          requestFingerprintPayload: {
-            version: 1,
-            studioId: studio.id,
-            clientId: client.id,
-            locationId: classSession.location.id,
-            amountMinor: recurringAmountMinor,
-            currency,
-            bookingSettlementPlanHash,
-            paymentAttemptId,
-            recurringConsentVersion: consent.version,
-            recurringConsentTermsHash: consent.termsTextHash,
-          },
+          requestFingerprintPayload: checkoutRequestFingerprint,
           clientReturnUrl: accountUrl.toString(),
           clientCancelUrl: accountUrl.toString(),
           environment: providerEnvironment,
@@ -1475,6 +1482,28 @@ export async function POST(
           accountUrl.searchParams.set("recurring_setup", "required")
         }
       }
+      const checkoutRequestFingerprint = {
+        version: 1,
+        studioId: studio.id,
+        clientId: client.id,
+        locationId: classSession.location.id,
+        amountMinor,
+        currency,
+        bookingSettlementPlanHash,
+        paymentAttemptId,
+        recurringConsentVersion: recurringSetup?.consent.version || null,
+        recurringConsentTermsHash:
+          recurringSetup?.consent.termsTextHash || null,
+        customerSavedMethodConsentVersion:
+          customerSavedMethodConsent?.version || null,
+        customerSavedMethodConsentTermsHash:
+          customerSavedMethodConsent?.termsTextHash || null,
+      }
+      const checkoutOperationKey = await resolveCustomerPaymentAttemptKey({
+        studioId: studio.id,
+        baseKey: `booking:${studio.id}:${client.id}:${paymentAttemptId}`,
+        request: checkoutRequestFingerprint,
+      })
       const checkoutResult = await getProviderCheckoutService().start({
         studioId: studio.id,
         clientId: client.id,
@@ -1485,30 +1514,14 @@ export async function POST(
         purpose: "BOOKING",
         origin: "BOOKING",
         collectionMethod: "ONLINE",
-        operationKey: `booking:${studio.id}:${client.id}:${paymentAttemptId}`,
+        operationKey: checkoutOperationKey,
         metadata: {
           bookingSettlementPlanHash,
           classSessionId: classSession.id,
           locationId: classSession.location.id,
           bookingType,
         },
-        requestFingerprintPayload: {
-          version: 1,
-          studioId: studio.id,
-          clientId: client.id,
-          locationId: classSession.location.id,
-          amountMinor,
-          currency,
-          bookingSettlementPlanHash,
-          paymentAttemptId,
-          recurringConsentVersion: recurringSetup?.consent.version || null,
-          recurringConsentTermsHash:
-            recurringSetup?.consent.termsTextHash || null,
-          customerSavedMethodConsentVersion:
-            customerSavedMethodConsent?.version || null,
-          customerSavedMethodConsentTermsHash:
-            customerSavedMethodConsent?.termsTextHash || null,
-        },
+        requestFingerprintPayload: checkoutRequestFingerprint,
         clientReturnUrl: accountUrl.toString(),
         clientCancelUrl: accountUrl.toString(),
         environment: providerEnvironment,

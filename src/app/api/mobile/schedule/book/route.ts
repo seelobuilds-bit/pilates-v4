@@ -58,11 +58,8 @@ import {
   getProviderCheckoutService,
   paymentProviderRuntimeEnvironment,
 } from "@/lib/payments/provider-platform-runtime"
-import {
-  mobileBookingOperationKeyBase,
-  mobileBookingRetryKeyPrefix,
-  resolveMobileBookingOperationKey,
-} from "@/lib/payments/mobile-booking-attempt"
+import { mobileBookingOperationKeyBase } from "@/lib/payments/payment-attempt-keys"
+import { resolveCustomerPaymentAttemptKey } from "@/lib/payments/customer-payment-attempt"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
   toPaymentRouteCandidate,
@@ -598,27 +595,35 @@ async function createMobileProviderCheckout({
       }
     : null
 
-  const baseOperationKey = mobileBookingOperationKeyBase({
+  const requestFingerprintPayload = {
+    version: 1,
     studioId: studio.id,
     clientId: client.id,
+    classSessionId: classSession.id,
+    locationId: classSession.locationId,
+    amountMinor: selection.amountMinor,
+    currency: selection.currency,
+    bookingSettlementPlanHash,
     paymentAttemptId,
-  })
-  const operationKey = resolveMobileBookingOperationKey({
-    baseKey: baseOperationKey,
-    existing: await db.paymentOperation.findMany({
-      where: {
-        studioId: studio.id,
-        OR: [
-          { operationKey: baseOperationKey },
-          {
-            operationKey: {
-              startsWith: mobileBookingRetryKeyPrefix(baseOperationKey),
-            },
-          },
-        ],
-      },
-      select: { operationKey: true, status: true },
+    recurringConsentVersion: recurringSetup?.consent.version || null,
+    recurringConsentTermsHash:
+      recurringSetup?.consent.termsTextHash || null,
+    customerSavedMethodConsentVersion:
+      customerSavedMethodConsent?.version || null,
+    customerSavedMethodConsentTermsHash:
+      customerSavedMethodConsent?.termsTextHash || null,
+  }
+  const operationKey = await resolveCustomerPaymentAttemptKey({
+    studioId: studio.id,
+    baseKey: mobileBookingOperationKeyBase({
+      studioId: studio.id,
+      clientId: client.id,
+      paymentAttemptId,
     }),
+    request: requestFingerprintPayload,
+    // App bookings carry no discount code, so an unpaid checkout for a
+    // different pack can be closed and replaced.
+    replaceOpenCheckout: true,
   })
 
   const checkout = await getProviderCheckoutService().start({
@@ -639,24 +644,7 @@ async function createMobileProviderCheckout({
       bookingType: selection.bookingType,
       source: "mobile_native_checkout",
     },
-    requestFingerprintPayload: {
-      version: 1,
-      studioId: studio.id,
-      clientId: client.id,
-      classSessionId: classSession.id,
-      locationId: classSession.locationId,
-      amountMinor: selection.amountMinor,
-      currency: selection.currency,
-      bookingSettlementPlanHash,
-      paymentAttemptId,
-      recurringConsentVersion: recurringSetup?.consent.version || null,
-      recurringConsentTermsHash:
-        recurringSetup?.consent.termsTextHash || null,
-      customerSavedMethodConsentVersion:
-        customerSavedMethodConsent?.version || null,
-      customerSavedMethodConsentTermsHash:
-        customerSavedMethodConsent?.termsTextHash || null,
-    },
+    requestFingerprintPayload,
     clientReturnUrl: returnUrl.toString(),
     clientCancelUrl: returnUrl.toString(),
     environment: paymentProviderRuntimeEnvironment(),
@@ -2472,15 +2460,15 @@ export async function POST(request: NextRequest) {
           })
           const outcomeUnknown =
             code === "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN"
-          // An open checkout from an earlier tap on this class (for example a
-          // different pack) is still live; it closes itself within the hour.
+          // An earlier payment for this class is already being confirmed, so
+          // it is never set aside for a new checkout.
           const earlierCheckoutOpen = code === "PAYMENT_OPERATION_CONFLICT"
           return NextResponse.json(
             {
               error: outcomeUnknown
                 ? "The payment provider may have received this checkout. Do not start another payment; reopen this class to check the same attempt."
                 : earlierCheckoutOpen
-                  ? "You still have an unfinished payment open for this class. Finish that payment, or try again in an hour once it has closed."
+                  ? "Your last payment for this class is still being confirmed. Wait a minute, then reopen the class to see if it went through."
                   : "The selected provider cannot open a safe mobile checkout right now. No legacy payment account was used.",
               code,
             },

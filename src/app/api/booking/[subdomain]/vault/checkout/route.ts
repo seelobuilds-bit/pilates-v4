@@ -33,6 +33,7 @@ import {
   isProviderCustomerSavedMethodConsentRequest,
 } from "@/lib/payments/provider-customer-saved-method-consent"
 import { prepareProviderCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method"
+import { resolveCustomerPaymentAttemptKey } from "@/lib/payments/customer-payment-attempt"
 
 const PURCHASE_ATTEMPT_PATTERN = /^[A-Za-z0-9_-]{16,128}$/
 
@@ -296,6 +297,24 @@ export async function POST(
           currency,
           saveRequested: Boolean(customerSavedMethodConsent),
         })
+      const checkoutRequestFingerprint = {
+        version: 1,
+        purpose: "VAULT_COURSE",
+        planHash,
+        studioId: studio.id,
+        clientId: client.id,
+        amountMinor,
+        currency,
+        customerSavedMethodConsentVersion:
+          customerSavedMethodConsent?.version || null,
+        customerSavedMethodConsentTermsHash:
+          customerSavedMethodConsent?.termsTextHash || null,
+      }
+      const checkoutOperationKey = await resolveCustomerPaymentAttemptKey({
+        studioId: studio.id,
+        baseKey: `vault-course:${studio.id}:${client.id}:${purchaseAttemptId}`,
+        request: checkoutRequestFingerprint,
+      })
       const started = await getProviderCheckoutService().start({
         studioId: studio.id,
         clientId: client.id,
@@ -306,25 +325,13 @@ export async function POST(
         purpose: "VAULT_COURSE",
         origin: "IN_APP_PURCHASE",
         collectionMethod: "ONLINE",
-        operationKey: `vault-course:${studio.id}:${client.id}:${purchaseAttemptId}`,
+        operationKey: checkoutOperationKey,
         metadata: {
           purchaseKind: "vault_course",
           courseId: course.id,
           providerVaultSettlementPlanHash: planHash,
         },
-        requestFingerprintPayload: {
-          version: 1,
-          purpose: "VAULT_COURSE",
-          planHash,
-          studioId: studio.id,
-          clientId: client.id,
-          amountMinor,
-          currency,
-          customerSavedMethodConsentVersion:
-            customerSavedMethodConsent?.version || null,
-          customerSavedMethodConsentTermsHash:
-            customerSavedMethodConsent?.termsTextHash || null,
-        },
+        requestFingerprintPayload: checkoutRequestFingerprint,
         clientReturnUrl: returnUrl.toString(),
         clientCancelUrl: returnUrl.toString(),
         environment,
@@ -521,6 +528,22 @@ export async function POST(
       ...consent,
       consentedAt: consent.consentedAt.toISOString(),
     }
+    const checkoutRequestFingerprint = {
+      version: 1,
+      purpose: "VAULT_PLAN_ACCESS",
+      settlementPlanHash,
+      providerAccountId: recurring.route.providerAccountId,
+      providerCustomerRefId: recurring.providerCustomerRefId,
+      studioId: studio.id,
+      clientId: client.id,
+      amountMinor,
+      currency,
+    }
+    const checkoutOperationKey = await resolveCustomerPaymentAttemptKey({
+      studioId: studio.id,
+      baseKey: `vault-plan:${studio.id}:${client.id}:${purchaseAttemptId}`,
+      request: checkoutRequestFingerprint,
+    })
     const started = await getProviderCheckoutService().start({
       studioId: studio.id,
       clientId: client.id,
@@ -531,23 +554,13 @@ export async function POST(
       purpose: "VAULT_PLAN_ACCESS",
       origin: "IN_APP_PURCHASE",
       collectionMethod: "ONLINE",
-      operationKey: `vault-plan:${studio.id}:${client.id}:${purchaseAttemptId}`,
+      operationKey: checkoutOperationKey,
       metadata: {
         purchaseKind: "vault_subscription",
         planId: vaultPlan.id,
         providerVaultSettlementPlanHash: settlementPlanHash,
       },
-      requestFingerprintPayload: {
-        version: 1,
-        purpose: "VAULT_PLAN_ACCESS",
-        settlementPlanHash,
-        providerAccountId: recurring.route.providerAccountId,
-        providerCustomerRefId: recurring.providerCustomerRefId,
-        studioId: studio.id,
-        clientId: client.id,
-        amountMinor,
-        currency,
-      },
+      requestFingerprintPayload: checkoutRequestFingerprint,
       clientReturnUrl: returnUrl.toString(),
       clientCancelUrl: returnUrl.toString(),
       environment,
