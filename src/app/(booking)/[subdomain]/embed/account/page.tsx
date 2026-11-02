@@ -29,6 +29,7 @@ import {
   readStoredClientToken,
   storeClientToken,
 } from "@/lib/client-browser-session"
+import { CheckoutReturnNotice } from "@/components/booking/checkout-return-notice"
 import {
   Calendar,
   MapPin,
@@ -662,6 +663,7 @@ export default function EmbedAccountPage() {
       style={{ "--booking-font-family": embedFontFamily } as React.CSSProperties}
     >
       <div className="mx-auto max-w-lg space-y-4">
+        <CheckoutReturnNotice />
         <div className="flex items-center justify-between">
           <Link href={`/${subdomain}/embed`} className="flex items-center gap-1 text-gray-600 hover:text-gray-900">
             <ChevronLeft className="h-5 w-5" />
