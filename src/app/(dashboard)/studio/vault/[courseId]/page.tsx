@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { UploadProgress } from "@/components/ui/upload-progress"
+import { UploadProgress, type UploadProgressState } from "@/components/ui/upload-progress"
 import { WatchShareBar } from "@/components/vault/vault-watching-panel"
 import { DirectUploadError, uploadFileDirect } from "@/lib/direct-upload"
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, Edit, Eye, Loader2, Play, Plus, Trash2, Upload } from "lucide-react"
@@ -108,7 +108,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
   const [videoForm, setVideoForm] = useState<VideoForm | null>(null)
   const [savingVideo, setSavingVideo] = useState(false)
   const [videoError, setVideoError] = useState<string | null>(null)
-  const [upload, setUpload] = useState<{ fileName: string; progress: number; error?: string | null } | null>(null)
+  const [upload, setUpload] = useState<UploadProgressState | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const videoInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -242,7 +242,9 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
     setVideoError(null)
     const controller = new AbortController()
     uploadAbortRef.current = controller
-    setUpload({ fileName: file.name, progress: 0 })
+    const startedAt = Date.now()
+    const uploadState = { fileName: file.name, totalBytes: file.size, startedAt }
+    setUpload({ ...uploadState, progress: 0 })
     const durationPromise = readVideoDuration(file)
     setVideoForm((current) => (current && !current.title ? { ...current, title: titleFromFileName(file.name) } : current))
     try {
@@ -251,10 +253,10 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
         folder: `vault/${folderId}/lessons`,
         visibility: "private",
         signal: controller.signal,
-        onProgress: (progress) => setUpload({ fileName: file.name, progress }),
+        onProgress: (progress) => setUpload({ ...uploadState, progress, updatedAt: Date.now() }),
       })
       const durationSeconds = await durationPromise
-      setUpload({ fileName: file.name, progress: 1 })
+      setUpload({ ...uploadState, progress: 1 })
       setVideoForm((current) => (current ? { ...current, videoUrl: data.url, durationSeconds } : current))
     } catch (error) {
       const message = error instanceof DirectUploadError || error instanceof Error ? error.message : "The video didn't upload. Please try again."
@@ -548,7 +550,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
                 <Label>Video file</Label>
                 {upload ? (
                   <div className="w-full">
-                    <UploadProgress fileName={upload.fileName} progress={upload.progress} error={upload.error} />
+                    <UploadProgress {...upload} />
                   </div>
                 ) : null}
                 {upload?.error ? <p className="text-sm text-red-600">{upload.error}</p> : null}
