@@ -58,11 +58,8 @@ import {
   getProviderCheckoutService,
   paymentProviderRuntimeEnvironment,
 } from "@/lib/payments/provider-platform-runtime"
-import {
-  mobileBookingOperationKeyBase,
-  mobileBookingRetryKeyPrefix,
-  resolveMobileBookingOperationKey,
-} from "@/lib/payments/mobile-booking-attempt"
+import { mobileBookingOperationKeyBase } from "@/lib/payments/payment-attempt-keys"
+import { resolveCustomerPaymentAttempt } from "@/lib/payments/customer-payment-attempt"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
   toPaymentRouteCandidate,
@@ -383,6 +380,18 @@ function resolveMobileBookingSelection({
   }
 }
 
+function storedBenefitStartsAt(plan: unknown) {
+  if (!plan || typeof plan !== "object" || Array.isArray(plan)) return null
+  const benefit = (plan as { benefit?: unknown }).benefit
+  if (!benefit || typeof benefit !== "object" || Array.isArray(benefit)) {
+    return null
+  }
+  const startsAt = (benefit as { startsAt?: unknown }).startsAt
+  if (typeof startsAt !== "string") return null
+  const parsed = new Date(startsAt)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
 async function createMobileProviderCheckout({
   studio,
   client,
@@ -430,7 +439,19 @@ async function createMobileProviderCheckout({
     creditFundedSeatCount: selection.bookingType === "single" ? 0 : 1,
     currency: selection.currency,
   })
-  const benefitStartsAt = new Date()
+  // The app re-sends one attempt id per class until it books. Reusing the
+  // start date stored on that attempt keeps a repeat tap for the same choice
+  // identical, so it reopens the same checkout instead of conflicting.
+  const attempt = await resolveCustomerPaymentAttempt({
+    studioId: studio.id,
+    baseKey: mobileBookingOperationKeyBase({
+      studioId: studio.id,
+      clientId: client.id,
+      paymentAttemptId,
+    }),
+  })
+  const benefitStartsAt =
+    storedBenefitStartsAt(attempt.storedSettlementPlan) || new Date()
   const recurringOffer =
     selection.bookingType === "recurring" &&
     "billingInterval" in selection.bookingOffer
@@ -598,29 +619,24 @@ async function createMobileProviderCheckout({
       }
     : null
 
-  const baseOperationKey = mobileBookingOperationKeyBase({
+  const requestFingerprintPayload = {
+    version: 1,
     studioId: studio.id,
     clientId: client.id,
+    classSessionId: classSession.id,
+    locationId: classSession.locationId,
+    amountMinor: selection.amountMinor,
+    currency: selection.currency,
+    bookingSettlementPlanHash,
     paymentAttemptId,
-  })
-  const operationKey = resolveMobileBookingOperationKey({
-    baseKey: baseOperationKey,
-    existing: await db.paymentOperation.findMany({
-      where: {
-        studioId: studio.id,
-        OR: [
-          { operationKey: baseOperationKey },
-          {
-            operationKey: {
-              startsWith: mobileBookingRetryKeyPrefix(baseOperationKey),
-            },
-          },
-        ],
-      },
-      select: { operationKey: true, status: true },
-    }),
-  })
-
+    recurringConsentVersion: recurringSetup?.consent.version || null,
+    recurringConsentTermsHash:
+      recurringSetup?.consent.termsTextHash || null,
+    customerSavedMethodConsentVersion:
+      customerSavedMethodConsent?.version || null,
+    customerSavedMethodConsentTermsHash:
+      customerSavedMethodConsent?.termsTextHash || null,
+  }
   const checkout = await getProviderCheckoutService().start({
     studioId: studio.id,
     clientId: client.id,
@@ -631,7 +647,7 @@ async function createMobileProviderCheckout({
     purpose: "BOOKING",
     origin: "BOOKING",
     collectionMethod: "ONLINE",
-    operationKey,
+    operationKey: attempt.operationKey,
     metadata: {
       bookingSettlementPlanHash,
       classSessionId: classSession.id,
@@ -639,24 +655,7 @@ async function createMobileProviderCheckout({
       bookingType: selection.bookingType,
       source: "mobile_native_checkout",
     },
-    requestFingerprintPayload: {
-      version: 1,
-      studioId: studio.id,
-      clientId: client.id,
-      classSessionId: classSession.id,
-      locationId: classSession.locationId,
-      amountMinor: selection.amountMinor,
-      currency: selection.currency,
-      bookingSettlementPlanHash,
-      paymentAttemptId,
-      recurringConsentVersion: recurringSetup?.consent.version || null,
-      recurringConsentTermsHash:
-        recurringSetup?.consent.termsTextHash || null,
-      customerSavedMethodConsentVersion:
-        customerSavedMethodConsent?.version || null,
-      customerSavedMethodConsentTermsHash:
-        customerSavedMethodConsent?.termsTextHash || null,
-    },
+    requestFingerprintPayload,
     clientReturnUrl: returnUrl.toString(),
     clientCancelUrl: returnUrl.toString(),
     environment: paymentProviderRuntimeEnvironment(),
@@ -2472,15 +2471,16 @@ export async function POST(request: NextRequest) {
           })
           const outcomeUnknown =
             code === "CHECKOUT_PROVIDER_OUTCOME_UNKNOWN"
-          // An open checkout from an earlier tap on this class (for example a
-          // different pack) is still live; it closes itself within the hour.
+          // An earlier checkout for this class is still open (for example
+          // for a different pack). It is never closed early, because the
+          // customer may still be paying it; it closes itself within the hour.
           const earlierCheckoutOpen = code === "PAYMENT_OPERATION_CONFLICT"
           return NextResponse.json(
             {
               error: outcomeUnknown
                 ? "The payment provider may have received this checkout. Do not start another payment; reopen this class to check the same attempt."
                 : earlierCheckoutOpen
-                  ? "You still have an unfinished payment open for this class. Finish that payment, or try again in an hour once it has closed."
+                  ? "You already have a payment open for this class. Finish that one, or choose the same option again to reopen it. A different option can be picked once it closes, within the hour."
                   : "The selected provider cannot open a safe mobile checkout right now. No legacy payment account was used.",
               code,
             },

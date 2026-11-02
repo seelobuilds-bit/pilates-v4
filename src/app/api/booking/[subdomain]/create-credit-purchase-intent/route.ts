@@ -83,6 +83,10 @@ import { inferLocationCurrency } from "@/lib/location-currency"
 import { buildPaymentOperationKey } from "@/lib/payments/payment-operations"
 import { createProviderCheckoutEnvelopeFromState } from "@/lib/payments/provider-checkout-service"
 import { loadProviderCheckoutOperation } from "@/lib/payments/payment-operation-service"
+import {
+  isCustomerPaymentAttemptClosed,
+  nextCreditPurchaseAttemptId,
+} from "@/lib/payments/payment-attempt-keys"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { resolveStandardCreditClassTypes } from "@/lib/standard-credit-price"
 import {
@@ -97,6 +101,8 @@ import {
 } from "@/lib/special-offers"
 
 class CreditPurchaseAttemptMismatchError extends Error {}
+
+const MAX_CREDIT_PURCHASE_ATTEMPT_RETRIES = 20
 
 const MOBILE_NATIVE_RETURN_URL_PATTERN =
   /^[a-z][a-z0-9+.-]*:\/\/stripe-redirect$/i
@@ -672,8 +678,11 @@ export async function POST(
       finalAmountMinor: number
       discountAmountMinor: number
       promotionRedemptionId: string | null
-    }) => {
-      if (!purchaseAttemptId) {
+      attemptId?: string
+      attemptRetries?: number
+    }): Promise<NextResponse> => {
+      const attemptId = input.attemptId ?? purchaseAttemptId
+      if (!attemptId) {
         throw new CreditPurchaseAttemptMismatchError(
           "A durable purchase attempt is required"
         )
@@ -711,7 +720,7 @@ export async function POST(
           clientId: client.id,
           bookingSettlementPlan: {
             path: ["purchaseAttemptId"],
-            equals: purchaseAttemptId,
+            equals: attemptId,
           },
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -731,7 +740,7 @@ export async function POST(
             where: { type: "CREATE_PAYMENT" },
             orderBy: { createdAt: "desc" },
             take: 1,
-            select: { id: true },
+            select: { id: true, status: true, updatedAt: true },
           },
         },
       })
@@ -768,7 +777,7 @@ export async function POST(
       const plan = buildProviderCreditPurchasePlan({
         purchaseKind:
           purchaseFor === "gift" ? "gift_credits" : "credits_only",
-        purchaseAttemptId,
+        purchaseAttemptId: attemptId,
         purchaseStartedAt: stablePurchaseStartedAt.toISOString(),
         studioId: studio.id,
         clientId: client.id,
@@ -852,6 +861,28 @@ export async function POST(
       const existing = existingAttempts[0]
       if (existing) {
         const storedPlan = existingStoredPlan!
+        const existingOperation = existing.paymentOperations[0]
+        // The app keeps one attempt id per offer until a purchase succeeds.
+        // Once that checkout is closed, move on to a fresh attempt instead of
+        // leaving the customer stuck on it. Offer and discount holds can
+        // still be tied to the closed checkout, so those keep the original
+        // behaviour.
+        const sharesDiscountHold =
+          Boolean(input.promotionRedemptionId) &&
+          input.promotionRedemptionId === existing.promotionRedemption?.id
+        if (
+          existingOperation &&
+          isCustomerPaymentAttemptClosed(existingOperation, new Date()) &&
+          !specialOfferRedemptionId &&
+          !sharesDiscountHold &&
+          (input.attemptRetries ?? 0) < MAX_CREDIT_PURCHASE_ATTEMPT_RETRIES
+        ) {
+          return startProviderNeutralCheckout({
+            ...input,
+            attemptId: nextCreditPurchaseAttemptId(attemptId),
+            attemptRetries: (input.attemptRetries ?? 0) + 1,
+          })
+        }
         const mismatch =
           hashProviderCreditPurchasePlan(storedPlan) !== planHash ||
           existing.bookingSettlementPlanHash !== planHash ||
@@ -1001,12 +1032,12 @@ export async function POST(
         operationKey: buildPaymentOperationKey({
           type: "credit-purchase",
           studioId: studio.id,
-          resourceId: `${client.id}:${purchaseAttemptId}`,
+          resourceId: `${client.id}:${attemptId}`,
         }),
         metadata: {
           purchaseKind: plan.purchaseKind,
           providerCreditSettlementPlanHash: planHash,
-          creditPurchaseAttemptId: purchaseAttemptId,
+          creditPurchaseAttemptId: attemptId,
           ...(recurringSetup
             ? {
                 recurringConsentVersion: String(
