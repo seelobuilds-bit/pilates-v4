@@ -231,6 +231,51 @@ async function main() {
     await assert.rejects(() => reader.retrievePayment(context, "checkout:conflict_test"), /review/,
       "conflicting or multiple successful attempts must not silently pick a charge or allow an unpaid retry")
   }
+  // A renewing membership saves its card in the same form as its first
+  // payment (like Stripe): the verified setup token becomes the renewal mandate.
+  const recurringRequest: ProviderPaymentRequest = {
+    ...request, savePaymentMethodFor: "MERCHANT", storedCredentialUsage: "RECURRING",
+  }
+  const membership = harness()
+  const started = await membership.adapter.createCheckoutSession(context, recurringRequest)
+  if (started.presentation.kind !== "EMBEDDED_WEB") throw new Error("Expected widget")
+  assert.equal(started.presentation.clientSecret, "setup_test", "The membership form verifies the card first")
+  assert.equal(started.presentation.providerConfig?.cardSetupUsage, "RECURRING")
+  assert.equal(membership.purchases(), 0)
+  await assert.rejects(() => membership.adapter.completeEmbeddedCheckout(context, started.providerPaymentId, "setup_test", recurringRequest), /bank's card verification/)
+  membership.completeSetup()
+  const paid = await membership.adapter.completeEmbeddedCheckout(context, started.providerPaymentId, "setup_test", recurringRequest)
+  assert.equal(paid.status, "SUCCEEDED")
+  assert.equal(paid.customerId, "customer_test")
+  assert.ok(paid.paymentMethodId?.startsWith("sumup:"))
+  assert.equal(paid.mandateId, "fixture-card-token", "The verified recurring setup is the renewal mandate")
+  assert.equal(membership.purchases(), 1, "The first period is charged exactly once")
+  await membership.adapter.completeEmbeddedCheckout(context, started.providerPaymentId, "setup_test", recurringRequest)
+  assert.equal(membership.purchases(), 1, "A completed membership payment is never charged twice")
+  const inactiveMandate = harness()
+  await inactiveMandate.adapter.createCheckoutSession(context, recurringRequest)
+  inactiveMandate.completeSetup()
+  Object.assign(inactiveMandate.checkouts.get("setup_test")!, { mandate: { status: "inactive", merchant_code: "M_TEST" } })
+  await assert.rejects(() => inactiveMandate.adapter.completeEmbeddedCheckout(context, "checkout:purchase_test", "setup_test", recurringRequest))
+  assert.equal(inactiveMandate.purchases(), 0, "No mandate, no membership charge")
+  const unstated = harness()
+  const unstatedStart = await unstated.adapter.createCheckoutSession(context, { ...recurringRequest, savePaymentMethodFor: undefined })
+  if (unstatedStart.presentation.kind !== "EMBEDDED_WEB") throw new Error("Expected widget")
+  assert.equal(unstatedStart.presentation.providerConfig?.cardSetupUsage, "RECURRING", "An unstated owner is the studio's renewal authority")
+  for (const unsafe of [
+    { ...recurringRequest, storedCredentialUsage: undefined },
+    { ...recurringRequest, storedCredentialUsage: "UNSCHEDULED" as const },
+    { ...recurringRequest, presentationPreference: "HOSTED_REDIRECT" as const },
+    { ...recurringRequest, customerId: null },
+  ]) {
+    const refused = harness()
+    await assert.rejects(() => refused.adapter.createCheckoutSession(context, unsafe))
+    assert.equal(refused.writes.length, 0)
+  }
+  const uncertified = harness()
+  await assert.rejects(() => uncertified.adapter.createCheckoutSession(pending, recurringRequest), /approved and certified/)
+  assert.equal(uncertified.writes.length, 0)
+
   console.log("SumUp separate save-then-pay identity, approval, recovery and duplicate-charge safeguards passed")
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

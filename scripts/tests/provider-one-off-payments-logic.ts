@@ -94,8 +94,28 @@ assert.equal(providerCheckoutReturnNotice({ purpose: "VAULT_PLAN_ACCESS", status
 assert.equal(providerCheckoutReturnNotice({ purpose: "BOOKING", status: null }), null)
 assert.equal(providerCheckoutReturnNotice({ purpose: null, status: "SUCCEEDED" }), null)
 assert.equal(providerCheckoutReturnNotice({ purpose: "BOOKING", status: "SOMETHING_ELSE" }), null)
-const account = source("src/app/(booking)/[subdomain]/account/page.tsx")
-assert.match(account, /providerCheckoutReturnNotice\(\{\n\s+purpose: searchParams\.get\("provider_checkout_purpose"\),\n\s+status: searchParams\.get\("provider_checkout_status"\),/)
+const notice = source("src/components/booking/checkout-return-notice.tsx")
+assert.match(notice, /providerCheckoutReturnNotice\(\{\n\s+purpose: searchParams\.get\("provider_checkout_purpose"\),\n\s+status: searchParams\.get\("provider_checkout_status"\),/)
+for (const path of [
+  "src/app/(booking)/[subdomain]/account/page.tsx",
+  "src/app/(booking)/[subdomain]/embed/account/page.tsx",
+]) {
+  assert.match(source(path), /<CheckoutReturnNotice/, path)
+}
+// Website embeds come back to the slim embed account page, not the full one.
+// A purchase that still needs the separate renewal set-up step keeps the full
+// account page, which is the only one that offers that step.
+const bookingIntent = source("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
+assert.match(bookingIntent, /body\?\.returnSource === "embed" && !recurringCustomer\?\.requiresPostPaymentSetup\n\s+\? "embed\/account"/)
+assert.match(bookingIntent, /body\?\.returnSource === "embed" && !recurringSetup\?\.customer\.requiresPostPaymentSetup\n\s+\? "embed\/account"/)
+assert.match(
+  source("src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts"),
+  /requiresPostPaymentSetup\) \{\n\s+\/\/ The slim embed account page has no renewal set-up step\.\n\s+returnUrl\.pathname = `\/\$\{encodeURIComponent\(subdomain\)\}\/account`/
+)
+assert.match(
+  source("src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts"),
+  /returnSource === "embed" \? "embed\/account" : "account"/
+)
 
 // A credit or gift purchase confirmation can be asked for again after a
 // remount, so the "Credits Added" / "Gift Sent" screen always appears.

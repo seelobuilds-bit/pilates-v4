@@ -1029,8 +1029,14 @@ export async function POST(
               ? "EMBEDDED_WEB"
               : "HOSTED_REDIRECT",
         }) : null
+        // The slim embed account page has no renewal set-up step, so a purchase
+        // that still needs one returns to the full account page.
         const accountUrl = new URL(
-          `/${encodeURIComponent(subdomain)}/account`,
+          `/${encodeURIComponent(subdomain)}/${
+            body?.returnSource === "embed" && !recurringCustomer?.requiresPostPaymentSetup
+              ? "embed/account"
+              : "account"
+          }`,
           configuredBaseUrl
         )
         accountUrl.searchParams.set("payment_return", "booking")
@@ -1498,7 +1504,14 @@ export async function POST(
             }),
           }
         : null
-      const accountUrl = new URL(`/${encodeURIComponent(subdomain)}/account`, configuredBaseUrl)
+      const accountUrl = new URL(
+        `/${encodeURIComponent(subdomain)}/${
+          body?.returnSource === "embed" && !recurringSetup?.customer.requiresPostPaymentSetup
+            ? "embed/account"
+            : "account"
+        }`,
+        configuredBaseUrl
+      )
       accountUrl.searchParams.set("payment_return", "booking")
       if (recurringSetup) {
         accountUrl.searchParams.set("tab", "subscriptions")

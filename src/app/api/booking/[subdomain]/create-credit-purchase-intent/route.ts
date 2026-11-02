@@ -863,7 +863,7 @@ export async function POST(
         checkoutOrigin
       )
       if (providerCreditPurchaseAutoRenews(plan)) {
-        returnUrl.pathname = `/${encodeURIComponent(subdomain)}/account`
+        returnUrl.pathname = `/${encodeURIComponent(subdomain)}/${returnSource === "embed" ? "embed/account" : "account"}`
         returnUrl.search = ""
         returnUrl.searchParams.set("tab", "subscriptions")
         returnUrl.searchParams.set("payment_return", "credits")
@@ -1028,6 +1028,8 @@ export async function POST(
           })
         : null
       if (recurringSetup?.customer.requiresPostPaymentSetup) {
+        // The slim embed account page has no renewal set-up step.
+        returnUrl.pathname = `/${encodeURIComponent(subdomain)}/account`
         returnUrl.searchParams.set("recurring_setup", "required")
       }
       const started = await getProviderCheckoutService().start({

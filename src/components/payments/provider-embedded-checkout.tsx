@@ -1543,7 +1543,9 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
 
   return <div className="space-y-4">
     {customerCardSetupId ? <p className="text-sm text-gray-600">
-      First verify your card with your bank. SumUp makes a temporary {temporaryAuthorisation} authorisation and immediately reverses it, then we take your {formattedAmount(props.checkout)} purchase payment. Saving this card does not enable automatic renewals.
+      {props.presentation.providerConfig?.cardSetupUsage === "RECURRING"
+        ? <>Your bank checks your card first. SumUp makes a temporary {temporaryAuthorisation} authorisation and reverses it straight away. Then we take your {formattedAmount(props.checkout)} payment and keep this card for your renewals.</>
+        : <>First verify your card with your bank. SumUp makes a temporary {temporaryAuthorisation} authorisation and immediately reverses it, then we take your {formattedAmount(props.checkout)} purchase payment. Saving this card does not enable automatic renewals.</>}
     </p> : null}
     <div id={id} className="min-h-40" />
     <Button type="button" className="w-full" disabled={!ready || props.processing} onClick={() => {
