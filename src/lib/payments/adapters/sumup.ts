@@ -420,6 +420,26 @@ function assertCustomerCardSetup(context: ProviderExecutionContext, purchase: Re
   ) throw new Error("SumUp card setup does not match this purchase")
 }
 
+// The one SumUp widget form that verifies a card (SETUP_RECURRING_PAYMENT) and
+// then pays the bound purchase with the new token. A customer "save my card"
+// purchase and the first payment of a renewing membership both use it, so a
+// membership saves its card in the same step as its first payment.
+type EmbeddedCardSetupRequest = {
+  savePaymentMethod?: boolean
+  savePaymentMethodFor?: "CUSTOMER" | "MERCHANT" | null
+  customerId?: string | null
+  storedCredentialUsage?: string | null
+}
+
+function embeddedCardSetupUsage(request: EmbeddedCardSetupRequest) {
+  if (!request.savePaymentMethod || !request.customerId) return null
+  // An unstated owner means the studio's renewal authority, as in the checkout service.
+  const saveFor = request.savePaymentMethodFor || "MERCHANT"
+  if (saveFor === "CUSTOMER" && !request.storedCredentialUsage) return "CUSTOMER" as const
+  if (saveFor === "MERCHANT" && request.storedCredentialUsage === "RECURRING") return "RECURRING" as const
+  return null
+}
+
 async function findCustomerCardSetup(http: ProviderHttpClient, context: ProviderExecutionContext, purchase: Record<string, unknown>) {
   const matches = await sumupCollectionRequest(http, context,
     `/v0.1/checkouts?${new URLSearchParams({ checkout_reference: customerCardSetupReference(context, purchase) })}`)
@@ -485,6 +505,7 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
   readonly capabilities = SUMUP_PROVIDER_CAPABILITIES
   readonly refundSettlementObservation = "RECONCILIATION" as const
   readonly embeddedCheckoutCanSaveCustomerPaymentMethod = true as const
+  readonly embeddedCheckoutCanSavePaymentMethod = true as const
 
   private assertSavedCardsCertified(context: ProviderExecutionContext) {
     if (context.account.publicConfig?.recurringPaymentsCertified !== true) {
@@ -565,9 +586,10 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
     }
     if (request.captureMode === "MANUAL") throw new Error("SumUp hosted checkout does not expose manual capture")
     const useEmbedded = request.presentationPreference === "EMBEDDED_WEB"
+    const cardSetupUsage = embeddedCardSetupUsage(request)
     if (request.savePaymentMethod) {
       this.assertSavedCardsCertified(context)
-      if (!useEmbedded || request.savePaymentMethodFor !== "CUSTOMER" || !request.customerId || request.storedCredentialUsage) {
+      if (!useEmbedded || !cardSetupUsage) {
         throw new Error("SumUp card saving requires separate customer-present widget verification")
       }
     }
@@ -610,7 +632,7 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
               currency: normalizePaymentCurrency(request.currency).toUpperCase(),
               amountMinor: request.amountMinor,
               environment: context.account.environment,
-              ...(customerSetup ? { customerCardSetupId: stringAt(customerSetup, "id"), temporaryAuthorizationAmount: 1 } : {}),
+              ...(customerSetup ? { customerCardSetupId: stringAt(customerSetup, "id"), temporaryAuthorizationAmount: 1, cardSetupUsage } : {}),
               ...(typeof context.account.publicConfig?.merchantCountry === "string"
                 ? {
                     merchantCountry:
@@ -672,7 +694,8 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
   ) {
     assertStudioOwnedAccount(context)
     this.assertSavedCardsCertified(context)
-    if (!request.savePaymentMethod || request.savePaymentMethodFor !== "CUSTOMER" || !request.customerId || request.storedCredentialUsage) {
+    const cardSetupUsage = embeddedCardSetupUsage(request)
+    if (!cardSetupUsage || !request.customerId) {
       throw new Error("SumUp customer card-saving consent is missing")
     }
     const reference = parseSumupResourceId(providerPaymentId)
@@ -691,16 +714,19 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
     }
     const verified = await this.retrievePaymentMethodSetup(context, `checkout:${providerConfirmationToken}`)
     if (verified.status !== "SUCCEEDED" || verified.providerCustomerId !== request.customerId ||
-        !verified.paymentMethod?.customerInitiatedReusable || verified.paymentMethod.status !== "ACTIVE") {
+        !verified.paymentMethod?.customerInitiatedReusable || verified.paymentMethod.status !== "ACTIVE" ||
+        (cardSetupUsage === "RECURRING" && (!verified.paymentMethod.reusable || !verified.providerMandateId))) {
       throw new DefinitiveProviderPaymentFailure("SUMUP", "CARD_SETUP_NOT_CONFIRMED", "Finish your bank's card verification before paying. No purchase charge was made.")
     }
+    // The customer is present and has just passed the bank check, so the first
+    // charge is customer-initiated even when the card is kept for renewals.
     const result = await this.completeCustomerInitiatedSavedPayment(context, providerPaymentId, {
-      ...request, savePaymentMethod: false, savePaymentMethodFor: null,
+      ...request, savePaymentMethod: false, savePaymentMethodFor: null, storedCredentialUsage: undefined,
       paymentMethodId: verified.paymentMethod.providerPaymentMethodId,
     })
     return { ...result, customerId: request.customerId,
       paymentMethodId: result.paymentMethodId || verified.paymentMethod.providerPaymentMethodId,
-      mandateId: null }
+      mandateId: cardSetupUsage === "RECURRING" ? verified.providerMandateId : null }
   }
 
   async cancelPayment(context: ProviderExecutionContext, providerPaymentId: string) {

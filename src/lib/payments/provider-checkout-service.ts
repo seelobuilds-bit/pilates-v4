@@ -1205,11 +1205,14 @@ export class ProviderCheckoutService {
       return null
     }
     const request = verifiedEmbeddedRequest(stored.embeddedRequest, state)
-    if (
-      !request.savePaymentMethod ||
-      request.savePaymentMethodFor !== "CUSTOMER" ||
-      request.storedCredentialUsage
-    ) {
+    // A "save my card" purchase, or the first payment of a renewing membership
+    // that keeps its card in the same SumUp form.
+    const customerSave =
+      request.savePaymentMethodFor === "CUSTOMER" && !request.storedCredentialUsage
+    const recurringSave =
+      (request.savePaymentMethodFor || "MERCHANT") === "MERCHANT" &&
+      request.storedCredentialUsage === "RECURRING"
+    if (!request.savePaymentMethod || (!customerSave && !recurringSave)) {
       return null
     }
     const setupId = stored.presentation.providerConfig?.customerCardSetupId
