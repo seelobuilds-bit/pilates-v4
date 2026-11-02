@@ -343,12 +343,19 @@ private struct VaultVideoPlayerView: View {
     }
 
     var body: some View {
+        #if os(iOS)
         VaultSystemPlayer(tracker: tracker)
             .onDisappear {
                 if !tracker.isFullScreen { tracker.stop() }
             }
+        #else
+        VideoPlayer(player: tracker.player)
+            .onDisappear { tracker.stop() }
+        #endif
     }
 }
+
+#if os(iOS)
 
 /// Apple's standard player screen. Unlike SwiftUI's VideoPlayer on iPhone it has a full-screen
 /// button, and full screen turns sideways with the phone (2 Nov 2026, Tommy asked).
@@ -389,6 +396,7 @@ private struct VaultSystemPlayer: UIViewControllerRepresentable {
         }
     }
 }
+#endif
 
 struct ClientVaultFoldersLiveScreen: View {
     let context: NativeAuthenticatedContext
