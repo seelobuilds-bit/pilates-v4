@@ -218,6 +218,33 @@ export async function resolvePaymentRouteFromDatabase(input: {
   })
 }
 
+/**
+ * False when the location takes one-off payments only (an ON_SESSION route
+ * with no current renewal route). Any unretired renewal route, even a broken
+ * one, counts as configured so recurring checkout fails closed on it instead
+ * of quietly selling a non-renewing membership.
+ */
+export async function paymentRouteRenewalsConfigured(input: {
+  studioId: string
+  locationId?: string | null
+  currency: string
+  environment: PaymentProviderEnvironment
+}) {
+  const locationId = input.locationId?.trim() || null
+  const count = await db.paymentRoute.count({
+    where: {
+      studioId: input.studioId,
+      locationId,
+      locationScopeKey: paymentLocationScopeKey(locationId),
+      currency: input.currency.toLowerCase(),
+      purpose: { in: ["SAVED_METHOD_SETUP", "OFF_SESSION"] },
+      environment: input.environment,
+      status: { not: "RETIRED" },
+    },
+  })
+  return count > 0
+}
+
 function routeLockKey(input: {
   studioId: string
   environment: PaymentProviderEnvironment
@@ -484,6 +511,39 @@ export function activateStudioPaymentAccountRoutes(input: StudioPaymentRouteActi
     ...input,
     purposes: STUDIO_PAYMENT_ACCOUNT_ROUTE_PURPOSES,
   })
+}
+
+/**
+ * One-off payments only: the account takes every customer payment at the
+ * location, but cannot save cards or renew (for example SumUp before it
+ * approves saved cards). Memberships are sold as a single paid period and
+ * auto-renew packs as ordinary packs. Activating the full bundle later adds
+ * the saved-card and renewal routes on the same account.
+ *
+ * Refused while the location still has saved-card or renewal routes, so a
+ * location can never take first payments on one account and renew on another.
+ */
+export async function activateStudioOneOffPaymentAccountRoute(
+  input: StudioPaymentRouteActivationInput
+) {
+  const locationScopeKey = paymentLocationScopeKey(input.locationId?.trim() || null)
+  const recurringRoutes = await db.paymentRoute.count({
+    where: {
+      studioId: input.studioId,
+      locationScopeKey,
+      currency: input.currency.trim().toLowerCase(),
+      environment: input.environment,
+      purpose: { in: ["SAVED_METHOD_SETUP", "OFF_SESSION"] },
+      status: { not: "RETIRED" },
+    },
+  })
+  if (recurringRoutes > 0) {
+    throw new PaymentRouteResolutionError(
+      "PAYMENT_ROUTE_SCOPE_MISMATCH",
+      "This location already renews through another payment account. Stop using that account here first."
+    )
+  }
+  return activateStudioPaymentRoute({ ...input, purpose: "ON_SESSION" })
 }
 
 export async function retireStudioPaymentRoute(input: {

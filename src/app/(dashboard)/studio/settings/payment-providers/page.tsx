@@ -149,8 +149,21 @@ function accountSupportsAllPaymentFunctions(account: Account) {
   )
 }
 
+// Can take every one-off payment, but can't save cards or renew yet (for
+// example SumUp before it approves saved cards). Memberships are then sold
+// one paid period at a time.
+function accountSupportsOneOffPaymentsOnly(account: Account) {
+  return (
+    !accountSupportsAllPaymentFunctions(account) &&
+    accountSupportsRoutePurpose(account, "ON_SESSION")
+  )
+}
+
 function accountReadinessLabel(account: Account) {
   if (!account.acceptsNewPayments) return "New payments stopped"
+  if (accountSupportsOneOffPaymentsOnly(account)) {
+    return "Ready for one-off payments. Memberships are paid once until saved cards and renewals are approved"
+  }
   if (!accountSupportsAllPaymentFunctions(account)) {
     return "Connected, but complete location routing is blocked by missing capabilities"
   }
@@ -215,6 +228,17 @@ export default function PaymentProviderSettingsPage() {
         account.environment === runtimeEnvironment &&
         accountHasClientRoutableCredential(account) &&
         accountSupportsAllPaymentFunctions(account)
+    ),
+    [accounts, runtimeEnvironment]
+  )
+  const locationRouteAccounts = useMemo(
+    () => accounts.filter(
+      (account) =>
+        account.status === "ACTIVE" &&
+        account.environment === runtimeEnvironment &&
+        accountHasClientRoutableCredential(account) &&
+        (accountSupportsAllPaymentFunctions(account) ||
+          accountSupportsOneOffPaymentsOnly(account))
     ),
     [accounts, runtimeEnvironment]
   )
@@ -296,9 +320,9 @@ export default function PaymentProviderSettingsPage() {
   }, [selectedRouteAccount?.id])
 
   useEffect(() => {
-    if (eligibleRouteAccounts.some((account) => account.id === routeAccountId)) return
-    setRouteAccountId(eligibleRouteAccounts[0]?.id || "")
-  }, [eligibleRouteAccounts, routeAccountId])
+    if (locationRouteAccounts.some((account) => account.id === routeAccountId)) return
+    setRouteAccountId(locationRouteAccounts[0]?.id || "")
+  }, [locationRouteAccounts, routeAccountId])
 
   const accountNames = useMemo(
     () => new Map(accounts.map((account) => [account.id, `${account.label} · ${label(account.provider)}`])),
@@ -323,6 +347,8 @@ export default function PaymentProviderSettingsPage() {
     return [...grouped.entries()].map(([key, bundleRoutes]) => {
       const accountIds = new Set(bundleRoutes.map((route) => route.providerAccountId))
       const purposes = new Set(bundleRoutes.map((route) => route.purpose))
+      const oneOffOnly =
+        accountIds.size === 1 && purposes.size === 1 && purposes.has("ON_SESSION")
       return {
         key,
         routes: bundleRoutes,
@@ -330,9 +356,11 @@ export default function PaymentProviderSettingsPage() {
         providerAccountId: accountIds.size === 1
           ? bundleRoutes[0].providerAccountId
           : null,
+        oneOffOnly,
         ready:
-          accountIds.size === 1 &&
-          REQUIRED_ROUTE_PURPOSES.every((purpose) => purposes.has(purpose)),
+          oneOffOnly ||
+          (accountIds.size === 1 &&
+            REQUIRED_ROUTE_PURPOSES.every((purpose) => purposes.has(purpose))),
       }
     })
   }, [routes])
@@ -504,11 +532,14 @@ export default function PaymentProviderSettingsPage() {
       selectedRouteAccount.status !== "ACTIVE" ||
       selectedRouteAccount.environment !== runtimeEnvironment ||
       !accountHasClientRoutableCredential(selectedRouteAccount) ||
-      !accountSupportsAllPaymentFunctions(selectedRouteAccount)
+      !(accountSupportsAllPaymentFunctions(selectedRouteAccount) ||
+        accountSupportsOneOffPaymentsOnly(selectedRouteAccount))
     ) {
       setNotice({ kind: "error", text: `Choose an active ${runtimeEnvironment === "LIVE" ? "live" : "sandbox / test"} processor account for this server.` })
       return
     }
+    const oneOffOnly = accountSupportsOneOffPaymentsOnly(selectedRouteAccount)
+    if (oneOffOnly && !window.confirm("This account can't save cards or take renewals yet. It will take every payment at this location, and new memberships will be paid once and end at the end of their period. Continue?")) return
     setBusy("route")
     try {
       await responseJson(await fetch("/api/studio/payment-providers/routes", {
@@ -518,10 +549,17 @@ export default function PaymentProviderSettingsPage() {
           locationId: routeLocationId === "GLOBAL" ? null : routeLocationId,
           currency: routeCurrency.trim().toUpperCase(),
           environment: runtimeEnvironment,
-          applyToAllPaymentFunctions: true,
+          ...(oneOffOnly
+            ? { paymentFunctions: "ONE_OFF_ONLY" }
+            : { applyToAllPaymentFunctions: true }),
         }),
       }))
-      setNotice({ kind: "ok", text: "This account now handles checkout, saved cards, renewals, refunds, and reporting for the selected location. No app release is needed." })
+      setNotice({
+        kind: "ok",
+        text: oneOffOnly
+          ? "This account now takes every payment, refund and report for the selected location. Memberships are paid once until saved cards and renewals are approved; then use this button again to switch renewals on."
+          : "This account now handles checkout, saved cards, renewals, refunds, and reporting for the selected location. No app release is needed.",
+      })
       await reload()
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to activate route" })
@@ -750,18 +788,18 @@ export default function PaymentProviderSettingsPage() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Processor account for each location</CardTitle><CardDescription>Choose one account. It will handle card payments, saved cards, Current-managed memberships, credit packs, refunds, and reporting for that location.</CardDescription>{runtimeEnvironment ? <p className="text-sm text-gray-600">This server is in <span className="font-medium text-gray-900">{runtimeEnvironment === "LIVE" ? "live" : "sandbox / test"}</span> payment mode. Only a fully capable matching account can be selected.</p> : <p className="text-sm text-red-700">The server payment mode could not be confirmed. Account activation is disabled.</p>}</CardHeader>
+          <CardHeader><CardTitle>Processor account for each location</CardTitle><CardDescription>Choose one account. It will handle card payments, saved cards, Current-managed memberships, credit packs, refunds, and reporting for that location.</CardDescription>{runtimeEnvironment ? <p className="text-sm text-gray-600">This server is in <span className="font-medium text-gray-900">{runtimeEnvironment === "LIVE" ? "live" : "sandbox / test"}</span> payment mode. An account that can&apos;t save cards yet can still take one-off payments.</p> : <p className="text-sm text-red-700">The server payment mode could not be confirmed. Account activation is disabled.</p>}</CardHeader>
           <CardContent className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-2 lg:col-span-2"><Label>Processor account</Label><Select value={routeAccountId} onValueChange={setRouteAccountId}><SelectTrigger><SelectValue placeholder="Choose an account" /></SelectTrigger><SelectContent>{eligibleRouteAccounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.label} · {label(account.provider)} · {account.environment}</SelectItem>)}</SelectContent></Select></div>
+              <div className="space-y-2 lg:col-span-2"><Label>Processor account</Label><Select value={routeAccountId} onValueChange={setRouteAccountId}><SelectTrigger><SelectValue placeholder="Choose an account" /></SelectTrigger><SelectContent>{locationRouteAccounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.label} · {label(account.provider)} · {account.environment}{accountSupportsOneOffPaymentsOnly(account) ? " · one-off payments only" : ""}</SelectItem>)}</SelectContent></Select></div>
               <div className="space-y-2"><Label>Location</Label><Select value={routeLocationId} onValueChange={setRouteLocationId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="GLOBAL">Studio-level / transactions without a location</SelectItem>{locations.map((location) => <SelectItem key={location.id} value={location.id}>{location.name}</SelectItem>)}</SelectContent></Select></div>
               <div className="space-y-2"><Label>Currency</Label><Input value={routeCurrency} maxLength={3} onChange={(event) => setRouteCurrency(event.target.value.toUpperCase())} /></div>
             </div>
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">One click applies this account to customer checkout, securely saving or replacing a card, and automatic rebilling. Those functions cannot be split across processors.</div>
-            <Button onClick={activateRoute} disabled={!selectedRouteAccount || !runtimeEnvironment || selectedRouteAccount.status !== "ACTIVE" || selectedRouteAccount.environment !== runtimeEnvironment || !accountHasClientRoutableCredential(selectedRouteAccount) || !accountSupportsAllPaymentFunctions(selectedRouteAccount) || busy === "route"}>{busy === "route" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Use this account for the location</Button>
+            <Button onClick={activateRoute} disabled={!selectedRouteAccount || !runtimeEnvironment || selectedRouteAccount.status !== "ACTIVE" || selectedRouteAccount.environment !== runtimeEnvironment || !accountHasClientRoutableCredential(selectedRouteAccount) || !(accountSupportsAllPaymentFunctions(selectedRouteAccount) || accountSupportsOneOffPaymentsOnly(selectedRouteAccount)) || busy === "route"}>{busy === "route" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Use this account for the location</Button>
             <div className="space-y-2 border-t pt-4">{routeBundles.length === 0 ? <p className="text-sm text-gray-500">No location processor accounts configured.</p> : routeBundles.map((bundle) => {
               const route = bundle.representative
-              return <div key={bundle.key} className={`flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between ${bundle.ready ? "bg-white" : "border-red-200 bg-red-50"}`}><div className="text-sm"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{bundle.providerAccountId ? accountNames.get(bundle.providerAccountId) || bundle.providerAccountId : "Conflicting processor accounts"}</span><Badge className={bundle.ready ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}>{bundle.ready ? "Everything active" : "Needs repair"}</Badge></div><p className="mt-1 text-xs text-gray-500">{locations.find((location) => location.id === route.locationId)?.name || "Studio-level / transactions without a location"} · {route.currency.toUpperCase()} · {route.environment}</p>{!bundle.ready && <p className="mt-1 text-xs text-red-700">Checkout, saved-card setup, and rebilling are not all pinned to one account. Re-activate the intended account to repair this safely.</p>}</div><Button size="sm" variant="outline" onClick={() => void retireRouteBundle(route)} disabled={busy === `route:${route.id}`}>Stop for this location</Button></div>
+              return <div key={bundle.key} className={`flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between ${bundle.ready ? "bg-white" : "border-red-200 bg-red-50"}`}><div className="text-sm"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{bundle.providerAccountId ? accountNames.get(bundle.providerAccountId) || bundle.providerAccountId : "Conflicting processor accounts"}</span><Badge className={bundle.ready ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}>{bundle.oneOffOnly ? "One-off payments (memberships paid once)" : bundle.ready ? "Everything active" : "Needs repair"}</Badge></div><p className="mt-1 text-xs text-gray-500">{locations.find((location) => location.id === route.locationId)?.name || "Studio-level / transactions without a location"} · {route.currency.toUpperCase()} · {route.environment}</p>{!bundle.ready && <p className="mt-1 text-xs text-red-700">Checkout, saved-card setup, and rebilling are not all pinned to one account. Re-activate the intended account to repair this safely.</p>}</div><Button size="sm" variant="outline" onClick={() => void retireRouteBundle(route)} disabled={busy === `route:${route.id}`}>Stop for this location</Button></div>
             })}</div>
             <div className="space-y-4 border-t pt-5">
               <div>

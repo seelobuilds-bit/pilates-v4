@@ -56,6 +56,7 @@ import {
 } from "@/lib/payments/provider-credit-purchase"
 import {
   createProviderRecurringConsentEvidence,
+  ONE_PAID_PERIOD_RECURRING_ACQUISITION,
   prepareProviderRecurringCheckoutCustomer,
 } from "@/lib/payments/provider-recurring-checkout"
 import {
@@ -76,6 +77,7 @@ import {
 } from "@/lib/payments/payment-routing"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+  paymentRouteRenewalsConfigured,
   toPaymentRouteCandidate,
 } from "@/lib/payments/payment-routing-service"
 import { resolveProviderAwareMobileCheckoutPresentation } from "@/lib/payments/mobile-checkout-presentation"
@@ -631,6 +633,16 @@ export async function POST(
     )
     const genericRouteConfigured =
       providerRouteMatchesCurrency && !emergencyBackupRequested
+    // A one-off-only processor (no renewal route) sells memberships one paid
+    // period at a time and auto-renew packs as ordinary packs.
+    const providerRenewsPayments = genericRouteConfigured
+      ? await paymentRouteRenewalsConfigured({
+          studioId: studio.id,
+          locationId: location.id,
+          currency,
+          environment: providerEnvironment,
+        })
+      : true
     if (
       providerRouteCandidates.length > 0 &&
       !configuredRouteMatchesCurrency &&
@@ -804,7 +816,7 @@ export async function POST(
               recurringIntervalCount: bookingOffer.intervalCount,
               currentIntervalEnd: stableIntervalEnd.toISOString(),
             }
-          : bookingType === "pack" && autoRenew
+          : bookingType === "pack" && autoRenew && providerRenewsPayments
           ? {
               autoRenew: true as const,
               renewalAmountMinor: subtotalMinor,
@@ -959,7 +971,9 @@ export async function POST(
           provider: resolvedProviderRoute.provider,
           nativeReturnUrl,
         })
-      const recurringSetup = providerCreditPurchaseAutoRenews(plan)
+      const onePaidPeriod =
+        providerCreditPurchaseAutoRenews(plan) && !providerRenewsPayments
+      const recurringSetup = providerCreditPurchaseAutoRenews(plan) && !onePaidPeriod
         ? {
             consent: createProviderRecurringConsentEvidence({
               request: body?.recurringConsent,
@@ -998,7 +1012,7 @@ export async function POST(
             }),
           }
         : null
-      const customerSavedMethods = !recurringSetup
+      const customerSavedMethods = !recurringSetup && !onePaidPeriod
         ? await prepareProviderCustomerSavedMethodCheckout({
             studioId: studio.id,
             client: {
@@ -1128,7 +1142,9 @@ export async function POST(
                   setupRouteId: recurringSetup.customer.setupRoute.routeId,
                 },
               }
-            : {}),
+            : onePaidPeriod
+              ? { recurringAcquisition: ONE_PAID_PERIOD_RECURRING_ACQUISITION }
+              : {}),
         },
         paymentData: {
           subtotalAmountMinor: subtotalMinor,
@@ -1159,7 +1175,7 @@ export async function POST(
         bookingType,
         offerId: bookingOffer.id,
         creditsPurchased,
-        autoRenew: providerCreditPurchaseAutoRenews(plan),
+        autoRenew: providerCreditPurchaseAutoRenews(plan) && !onePaidPeriod,
         locationName: location.name,
         classTypeName: classType.name,
         purchaseFor,

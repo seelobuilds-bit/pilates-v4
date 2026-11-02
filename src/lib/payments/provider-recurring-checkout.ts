@@ -195,6 +195,32 @@ async function persistExactProviderCustomer(input: {
   }
 }
 
+/**
+ * Stored on a membership/auto-renew checkout taken through a one-off-only
+ * processor (no renewal route). The payment buys one period; finalization
+ * then ends the plan at that period instead of asking for renewal setup.
+ */
+export const ONE_PAID_PERIOD_RECURRING_ACQUISITION = Object.freeze({
+  version: 1,
+  onePaidPeriod: true,
+})
+
+export function checkoutRequestIsOnePaidPeriod(requestMetadata: unknown) {
+  if (!requestMetadata || typeof requestMetadata !== "object" || Array.isArray(requestMetadata)) {
+    return false
+  }
+  const context = (requestMetadata as Record<string, unknown>).context
+  if (!context || typeof context !== "object" || Array.isArray(context)) return false
+  const acquisition = (context as Record<string, unknown>).recurringAcquisition
+  return Boolean(
+    acquisition &&
+      typeof acquisition === "object" &&
+      !Array.isArray(acquisition) &&
+      (acquisition as Record<string, unknown>).version === 1 &&
+      (acquisition as Record<string, unknown>).onePaidPeriod === true
+  )
+}
+
 export async function prepareProviderRecurringCheckoutCustomer(input: {
   studioId: string
   client: {

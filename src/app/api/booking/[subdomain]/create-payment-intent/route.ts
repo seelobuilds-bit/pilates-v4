@@ -66,6 +66,7 @@ import {
   reservePromotionForCheckout,
 } from "@/lib/promotions"
 import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
+import { paymentRouteRenewalsConfigured } from "@/lib/payments/payment-routing-service"
 import {
   getProviderCheckoutService,
   paymentProviderRuntimeEnvironment,
@@ -75,6 +76,7 @@ import { ProviderExecutionResolutionError } from "@/lib/payments/provider-execut
 import { legacyStudioStripeInfrastructureEnabled } from "@/lib/payments/legacy-studio-stripe-infrastructure"
 import {
   createProviderRecurringConsentEvidence,
+  ONE_PAID_PERIOD_RECURRING_ACQUISITION,
   prepareProviderRecurringCheckoutCustomer,
   ProviderRecurringCheckoutError,
 } from "@/lib/payments/provider-recurring-checkout"
@@ -495,6 +497,16 @@ export async function POST(
         )
       }
     }
+    // A one-off-only processor (no renewal route) sells memberships one paid
+    // period at a time and auto-renew packs as ordinary packs.
+    const providerRenewsPayments = genericRouteConfigured
+      ? await paymentRouteRenewalsConfigured({
+          studioId: studio.id,
+          locationId: classSession.location.id,
+          currency: requestedCurrency,
+          environment: providerEnvironment,
+        })
+      : true
     const paymentRoute = genericRouteConfigured
       ? null
       : resolveStripePaymentRoute(studio, {
@@ -563,11 +575,12 @@ export async function POST(
         ? bookingOffer.packSize
         : normalizeRequestedPackSize(rawPackSize, bookingFlow.packSizes)
     const autoRenew =
-      bookingType === "pack" && "autoRenewEnabled" in bookingOffer
+      providerRenewsPayments &&
+      (bookingType === "pack" && "autoRenewEnabled" in bookingOffer
         ? bookingOffer.autoRenewEnabled && rawAutoRenew === true
         : bookingType === "pack"
           ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
-          : false
+          : false)
 
     if (orderedClassSessions.some((session) => new Date(session.startTime) < new Date())) {
       return NextResponse.json({ error: "One of the selected classes has already started" }, { status: 400 })
@@ -985,7 +998,7 @@ export async function POST(
         if (!configuredBaseUrl) {
           throw new Error("Provider checkout base URL is not configured")
         }
-        const consent = createProviderRecurringConsentEvidence({
+        const consent = providerRenewsPayments ? createProviderRecurringConsentEvidence({
           request: body?.recurringConsent,
           checkoutBaseUrl: configuredBaseUrl,
           source: body?.returnSource === "embed" ? "web_embed" : "web_booking",
@@ -999,8 +1012,8 @@ export async function POST(
             billingIntervalCount: bookingOffer.intervalCount,
             bookingSettlementPlanHash,
           },
-        })
-        const recurringCustomer = await prepareProviderRecurringCheckoutCustomer({
+        }) : null
+        const recurringCustomer = providerRenewsPayments ? await prepareProviderRecurringCheckoutCustomer({
           studioId: studio.id,
           client: {
             id: client.id,
@@ -1015,14 +1028,14 @@ export async function POST(
             body?.checkoutPresentation === "EMBEDDED_WEB"
               ? "EMBEDDED_WEB"
               : "HOSTED_REDIRECT",
-        })
+        }) : null
         const accountUrl = new URL(
           `/${encodeURIComponent(subdomain)}/account`,
           configuredBaseUrl
         )
         accountUrl.searchParams.set("payment_return", "booking")
         accountUrl.searchParams.set("tab", "subscriptions")
-        if (recurringCustomer.requiresPostPaymentSetup) {
+        if (recurringCustomer?.requiresPostPaymentSetup) {
           accountUrl.searchParams.set("recurring_setup", "required")
         }
         const checkoutRequestFingerprint = {
@@ -1034,8 +1047,8 @@ export async function POST(
           currency,
           bookingSettlementPlanHash,
           paymentAttemptId,
-          recurringConsentVersion: consent.version,
-          recurringConsentTermsHash: consent.termsTextHash,
+          recurringConsentVersion: consent?.version ?? null,
+          recurringConsentTermsHash: consent?.termsTextHash ?? null,
         }
         const checkoutOperationKey = await resolveCustomerPaymentAttemptKey({
           studioId: studio.id,
@@ -1059,8 +1072,12 @@ export async function POST(
             classSessionId: classSession.id,
             locationId: classSession.location.id,
             bookingType: "recurring",
-            recurringConsentVersion: String(consent.version),
-            recurringConsentTermsHash: consent.termsTextHash,
+            ...(consent
+              ? {
+                  recurringConsentVersion: String(consent.version),
+                  recurringConsentTermsHash: consent.termsTextHash,
+                }
+              : {}),
           },
           requestFingerprintPayload: checkoutRequestFingerprint,
           clientReturnUrl: accountUrl.toString(),
@@ -1071,35 +1088,41 @@ export async function POST(
               ? "EMBEDDED_WEB"
               : "HOSTED_REDIRECT",
           savePaymentMethod:
-            recurringCustomer.checkoutCanSavePaymentMethod,
+            recurringCustomer?.checkoutCanSavePaymentMethod ?? false,
           storedCredentialUsage:
-            recurringCustomer.checkoutCanSavePaymentMethod
+            recurringCustomer?.checkoutCanSavePaymentMethod
               ? "RECURRING"
               : undefined,
           expectedProviderAccountId:
-            recurringCustomer.route.providerAccountId,
-          providerCustomerId: recurringCustomer.externalCustomerId,
+            recurringCustomer?.route.providerAccountId,
+          providerCustomerId: recurringCustomer?.externalCustomerId,
           localMetadata: {
             version: 1,
             subdomain,
             trackingCode: attributedTrackingCode,
             bookingSettlementPlanHash,
-            recurringConsent: {
-              version: consent.version,
-              source: consent.source,
-              termsTextHash: consent.termsTextHash,
-              termsUrl: consent.termsUrl,
-              consentedAt: consent.consentedAt.toISOString(),
-              evidence: consent.evidence,
-            },
-            recurringAcquisition: {
-              version: 1,
-              checkoutCanSavePaymentMethod:
-                recurringCustomer.checkoutCanSavePaymentMethod,
-              requiresPostPaymentSetup:
-                recurringCustomer.requiresPostPaymentSetup,
-              setupRouteId: recurringCustomer.setupRoute.routeId,
-            },
+            ...(consent
+              ? {
+                  recurringConsent: {
+                    version: consent.version,
+                    source: consent.source,
+                    termsTextHash: consent.termsTextHash,
+                    termsUrl: consent.termsUrl,
+                    consentedAt: consent.consentedAt.toISOString(),
+                    evidence: consent.evidence,
+                  },
+                }
+              : {}),
+            recurringAcquisition: recurringCustomer
+              ? {
+                  version: 1,
+                  checkoutCanSavePaymentMethod:
+                    recurringCustomer.checkoutCanSavePaymentMethod,
+                  requiresPostPaymentSetup:
+                    recurringCustomer.requiresPostPaymentSetup,
+                  setupRouteId: recurringCustomer.setupRoute.routeId,
+                }
+              : ONE_PAID_PERIOD_RECURRING_ACQUISITION,
           },
           paymentData: {
             subtotalAmountMinor: recurringSubtotalMinor,
@@ -1111,7 +1134,7 @@ export async function POST(
             bookingSettlementPlanHash,
             promotionRedemptionId: promotion?.redemptionId || null,
             initialProviderCustomerRefId:
-              recurringCustomer.providerCustomerRefId,
+              recurringCustomer?.providerCustomerRefId,
           },
         })
         return NextResponse.json({
@@ -1123,7 +1146,7 @@ export async function POST(
           offerId: bookingOffer.id,
           creditsPurchased: creditsPerInterval,
           quantity: seatQuantity,
-          autoRenew: true,
+          autoRenew: providerRenewsPayments,
         })
       }
 

@@ -62,6 +62,7 @@ import { mobileBookingOperationKeyBase } from "@/lib/payments/payment-attempt-ke
 import { resolveCustomerPaymentAttempt } from "@/lib/payments/customer-payment-attempt"
 import {
   PAYMENT_ROUTE_CANDIDATE_INCLUDE,
+  paymentRouteRenewalsConfigured,
   toPaymentRouteCandidate,
 } from "@/lib/payments/payment-routing-service"
 import { resolveProviderAwareMobileCheckoutPresentation } from "@/lib/payments/mobile-checkout-presentation"
@@ -74,6 +75,7 @@ import {
 import { prepareProviderCustomerSavedMethodCheckout } from "@/lib/payments/provider-customer-saved-method"
 import {
   createProviderRecurringConsentEvidence,
+  ONE_PAID_PERIOD_RECURRING_ACQUISITION,
   prepareProviderRecurringCheckoutCustomer,
   providerRecurringConsentTermsHash,
 } from "@/lib/payments/provider-recurring-checkout"
@@ -396,7 +398,7 @@ async function createMobileProviderCheckout({
   studio,
   client,
   classSession,
-  selection,
+  selection: requestedSelection,
   paymentAttemptId,
   savePaymentMethod,
   customerSavedMethodConsentRequest,
@@ -415,8 +417,20 @@ async function createMobileProviderCheckout({
   checkoutPresentation: "HOSTED_REDIRECT" | "EMBEDDED_WEB" | "NATIVE_SDK"
   nativeReturnUrl: string | null
 }) {
+  // A one-off-only processor (no renewal route) sells memberships one paid
+  // period at a time and auto-renew packs as ordinary packs.
+  const renewsPayments = await paymentRouteRenewalsConfigured({
+    studioId: studio.id,
+    locationId: classSession.locationId,
+    currency: requestedSelection.currency,
+    environment: paymentProviderRuntimeEnvironment(),
+  })
+  const selection = renewsPayments || !requestedSelection.autoRenew
+    ? requestedSelection
+    : { ...requestedSelection, autoRenew: false }
+  const onePaidPeriod = !renewsPayments && selection.bookingType === "recurring"
   const recurringRequested =
-    selection.bookingType === "recurring" || selection.autoRenew
+    (selection.bookingType === "recurring" || selection.autoRenew) && !onePaidPeriod
   const presentationPreference = checkoutPresentation
   if (recurringRequested && savePaymentMethod) {
     return {
@@ -705,7 +719,9 @@ async function createMobileProviderCheckout({
               setupRouteId: recurringSetup.customer.setupRoute.routeId,
             },
           }
-        : {}),
+        : onePaidPeriod
+          ? { recurringAcquisition: ONE_PAID_PERIOD_RECURRING_ACQUISITION }
+          : {}),
       ...(customerSavedMethodConsent
         ? {
             customerSavedMethodConsent: {
