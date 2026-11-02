@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import type { PaymentProviderAdapter, ProviderAccountHealth } from "../provider-adapter"
 import {
   DefinitiveProviderPaymentFailure,
@@ -53,6 +53,28 @@ const SUMUP_APPROVAL_GATED_RECURRING_CAPABILITIES = new Set<PaymentProviderCapab
 ])
 
 const SUMUP_API_BASE = "https://api.sumup.com"
+// The API documents 64, but the sandbox widget returned HTTP 500 at 64 and
+// successfully entered 3DS at 48 on the same unpaid setup. Use the proven bound.
+const SUMUP_CHECKOUT_REFERENCE_MAX_LENGTH = 48
+
+function checkoutReferences(idempotencyKey: string) {
+  // Read the former reference too: changing the write limit must never create
+  // another payment when an older checkout already exists.
+  return [...new Set([
+    boundedIdempotencyKey(idempotencyKey, SUMUP_CHECKOUT_REFERENCE_MAX_LENGTH),
+    boundedIdempotencyKey(idempotencyKey, 64),
+    boundedIdempotencyKey(idempotencyKey, 90),
+  ])]
+}
+
+async function findCheckoutReferences(http: ProviderHttpClient, context: ProviderExecutionContext, references: string[]) {
+  const matches: unknown[] = []
+  for (const reference of references) {
+    matches.push(...await sumupCollectionRequest(http, context,
+      `/v0.1/checkouts?${new URLSearchParams({ checkout_reference: reference })}`))
+  }
+  return matches
+}
 
 function sumupHeaders(context: ProviderExecutionContext) {
   const credentialField = context.credentials.apiKey ? "apiKey" : "accessToken"
@@ -124,6 +146,39 @@ function sumupPaymentStatus(value: string | null): ProviderPaymentResult["status
   }
 }
 
+function checkoutTransaction(checkout: Record<string, unknown>): Record<string, unknown> | null {
+  const transactions = Array.isArray(checkout.transactions)
+    ? checkout.transactions.filter(isRecord) : []
+  const explicitId = stringAt(checkout, "transaction_id")
+  // SumUp can return attempts newest first. Array position does not establish
+  // which attempt paid the checkout, and a failed attempt must not mask PAID.
+  const checkoutStatus = sumupPaymentStatus(stringAt(checkout, "status"))
+  const successful = transactions.filter((row) => sumupPaymentStatus(stringAt(row, "status")) === "SUCCEEDED")
+  if ((checkoutStatus === "FAILED" || checkoutStatus === "CANCELED") && successful.length) {
+    throw new Error("SumUp checkout and successful payment attempt conflict and need review")
+  }
+  if (explicitId) {
+    const exact = transactions.find((row) => stringAt(row, "id") === explicitId) || null
+    if (checkoutStatus === "SUCCEEDED" && exact && sumupPaymentStatus(stringAt(exact, "status")) !== "SUCCEEDED") {
+      throw new Error("SumUp paid checkout points to an unconfirmed payment attempt and needs review")
+    }
+    return exact
+  }
+  const candidates = transactions.filter((row) =>
+    sumupPaymentStatus(stringAt(row, "status")) === checkoutStatus
+  )
+  if (checkoutStatus === "SUCCEEDED" && transactions.length && candidates.length !== 1) {
+    throw new Error("SumUp paid checkout has ambiguous successful payment attempts and needs review")
+  }
+  if (candidates.length === 1) return candidates[0]
+  if (!candidates.length) return null
+  const dated = candidates.map((row) => ({ row, date: safeDate(stringAt(row, "timestamp")) }))
+  if (dated.some(({ date }) => !date)) return null
+  dated.sort((left, right) => right.date!.getTime() - left.date!.getTime())
+  if (dated[0].date!.getTime() === dated[1].date!.getTime()) return null
+  return dated[0].row
+}
+
 function checkoutPaymentResult(
   context: ProviderExecutionContext,
   checkout: Record<string, unknown>
@@ -131,11 +186,13 @@ function checkoutPaymentResult(
   const checkoutId = stringAt(checkout, "id")
   const currencyText = stringAt(checkout, "currency")
   if (!checkoutId || !currencyText) throw new Error("SumUp returned an incomplete checkout")
+  if (stringAt(checkout, "merchant_code") !== merchantCode(context)) {
+    throw new Error("SumUp checkout belongs to a different merchant")
+  }
   const currency = normalizePaymentCurrency(currencyText)
-  const transactions = Array.isArray(checkout.transactions) ? checkout.transactions : []
-  const latest = transactions.length && isRecord(transactions.at(-1)) ? transactions.at(-1) as Record<string, unknown> : null
+  const latest = checkoutTransaction(checkout)
   const transactionId = stringAt(checkout, "transaction_id") || stringAt(latest, "id")
-  const status = stringAt(latest, "status") || stringAt(checkout, "status")
+  const status = stringAt(checkout, "status")
   return {
     provider: "SUMUP",
     accountScopeId: context.account.accountScopeId,
@@ -168,6 +225,10 @@ function checkoutPaymentResult(
     rawReference: {
       checkoutReference: stringAt(checkout, "checkout_reference"),
       checkoutStatus: stringAt(checkout, "status"),
+      checkoutAwaitingPayment:
+        stringAt(checkout, "status") === "PENDING" &&
+        Array.isArray(checkout.transactions) && checkout.transactions.length === 0 &&
+        !transactionId,
       transactionId,
       transactionCode: stringAt(checkout, "transaction_code") || stringAt(latest, "transaction_code"),
     },
@@ -332,6 +393,43 @@ function merchantCode(context: ProviderExecutionContext) {
   return value
 }
 
+// SumUp cannot save a card and take the purchase in one API request. Bind a
+// separate, reimbursed setup to the immutable purchase before charging it.
+function customerCardSetupReference(context: ProviderExecutionContext, checkout: Record<string, unknown>) {
+  const id = stringAt(checkout, "id")
+  const customer = stringAt(checkout, "customer_id")
+  const currency = normalizePaymentCurrency(stringAt(checkout, "currency") || "")
+  if (!id || !customer || stringAt(checkout, "merchant_code") !== merchantCode(context)) {
+    throw new Error("SumUp card setup has no matching purchase identity")
+  }
+  return `customer_save_${createHash("sha256").update(JSON.stringify([
+    merchantCode(context), id, customer, currency, amountToMinor(checkout.amount, currency),
+  ])).digest("hex")}`.slice(0, SUMUP_CHECKOUT_REFERENCE_MAX_LENGTH)
+}
+
+function assertCustomerCardSetup(context: ProviderExecutionContext, purchase: Record<string, unknown>, setup: Record<string, unknown>) {
+  const currency = normalizePaymentCurrency(stringAt(purchase, "currency") || "")
+  if (
+    !stringAt(setup, "id") ||
+    stringAt(setup, "checkout_reference") !== customerCardSetupReference(context, purchase) ||
+    stringAt(setup, "merchant_code") !== merchantCode(context) ||
+    stringAt(setup, "customer_id") !== stringAt(purchase, "customer_id") ||
+    stringAt(setup, "purpose") !== "SETUP_RECURRING_PAYMENT" ||
+    normalizePaymentCurrency(stringAt(setup, "currency") || "") !== currency ||
+    amountToMinor(setup.amount, currency) !== decimalStringToMinor("1", currency)
+  ) throw new Error("SumUp card setup does not match this purchase")
+}
+
+async function findCustomerCardSetup(http: ProviderHttpClient, context: ProviderExecutionContext, purchase: Record<string, unknown>) {
+  const matches = await sumupCollectionRequest(http, context,
+    `/v0.1/checkouts?${new URLSearchParams({ checkout_reference: customerCardSetupReference(context, purchase) })}`)
+  if (matches.length > 1) throw new Error("SumUp returned duplicate card setups for one purchase")
+  if (!matches.length) return null
+  if (!isRecord(matches[0])) throw new Error("SumUp returned an invalid card setup")
+  assertCustomerCardSetup(context, purchase, matches[0])
+  return matches[0]
+}
+
 async function createSumupCheckout(
   http: ProviderHttpClient,
   context: ProviderExecutionContext,
@@ -340,13 +438,10 @@ async function createSumupCheckout(
   webhookUrl: string
 ) {
   const currency = normalizePaymentCurrency(request.currency)
-  const checkoutReference = boundedIdempotencyKey(request.idempotencyKey, 90)
+  const references = checkoutReferences(request.idempotencyKey)
+  const checkoutReference = references[0]
   const amountMinor = assertPositiveMinorAmount(request.amountMinor)
-  const matches = await sumupCollectionRequest(
-    http,
-    context,
-    `/v0.1/checkouts?${new URLSearchParams({ checkout_reference: checkoutReference })}`
-  )
+  const matches = await findCheckoutReferences(http, context, references)
   if (matches.length > 1) {
     throw new Error("SumUp returned duplicate checkouts for one Current payment")
   }
@@ -356,7 +451,7 @@ async function createSumupCheckout(
     const existingCurrency = normalizePaymentCurrency(stringAt(existing, "currency") || "")
     const existingPurpose = stringAt(existing, "purpose") || "CHECKOUT"
     if (
-      stringAt(existing, "checkout_reference") !== checkoutReference ||
+      !references.includes(stringAt(existing, "checkout_reference") || "") ||
       stringAt(existing, "merchant_code") !== merchantCode(context) ||
       amountToMinor(existing.amount, existingCurrency) !== amountMinor ||
       existingCurrency !== currency ||
@@ -364,6 +459,10 @@ async function createSumupCheckout(
       (request.customerId && stringAt(existing, "customer_id") !== request.customerId)
     ) {
       throw new Error("SumUp checkout reference is already attached to a different payment")
+    }
+    if ((stringAt(existing, "checkout_reference") || "").length > SUMUP_CHECKOUT_REFERENCE_MAX_LENGTH &&
+        checkoutPaymentResult(context, existing).status === "PROCESSING") {
+      throw new Error("This existing SumUp checkout has an oversized legacy reference and needs review. No replacement payment was created.")
     }
     return existing
   }
@@ -385,6 +484,7 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
   readonly provider = "SUMUP" as const
   readonly capabilities = SUMUP_PROVIDER_CAPABILITIES
   readonly refundSettlementObservation = "RECONCILIATION" as const
+  readonly embeddedCheckoutCanSaveCustomerPaymentMethod = true as const
 
   private assertSavedCardsCertified(context: ProviderExecutionContext) {
     if (context.account.publicConfig?.recurringPaymentsCertified !== true) {
@@ -464,14 +564,35 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
       throw new Error("SumUp native checkout is not enabled in this web adapter")
     }
     if (request.captureMode === "MANUAL") throw new Error("SumUp hosted checkout does not expose manual capture")
-    if (request.savePaymentMethod) {
-      throw new Error("SumUp recurring setup requires its embedded Payment Widget consent flow")
-    }
     const useEmbedded = request.presentationPreference === "EMBEDDED_WEB"
+    if (request.savePaymentMethod) {
+      this.assertSavedCardsCertified(context)
+      if (!useEmbedded || request.savePaymentMethodFor !== "CUSTOMER" || !request.customerId || request.storedCredentialUsage) {
+        throw new Error("SumUp card saving requires separate customer-present widget verification")
+      }
+    }
     const checkout = await createSumupCheckout(this.http, context, request, true, this.webhookUrl(context))
     const result = checkoutPaymentResult(context, checkout)
     const url = stringAt(checkout, "hosted_checkout_url")
     if (!url) throw new Error("SumUp did not return a Hosted Checkout URL")
+    let customerSetup: Record<string, unknown> | null = null
+    if (request.savePaymentMethod && result.status === "PROCESSING") {
+      customerSetup = await findCustomerCardSetup(this.http, context, checkout)
+      if (!customerSetup) {
+        customerSetup = await sumupRequest(this.http, context, "POST", "/v0.1/checkouts", {
+          checkout_reference: customerCardSetupReference(context, checkout),
+          amount: 1,
+          currency: normalizePaymentCurrency(request.currency).toUpperCase(),
+          merchant_code: merchantCode(context),
+          customer_id: request.customerId,
+          purpose: "SETUP_RECURRING_PAYMENT",
+          description: "Verify card before purchase (temporary authorisation)",
+          redirect_url: request.returnUrl,
+          return_url: this.webhookUrl(context),
+        })
+        assertCustomerCardSetup(context, checkout, customerSetup)
+      }
+    }
     return {
       provider: "SUMUP" as const,
       accountScopeId: context.account.accountScopeId,
@@ -482,13 +603,14 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
         ? {
             kind: "EMBEDDED_WEB" as const,
             sdk: "SUMUP" as const,
-            clientSecret: result.providerPaymentId.slice("checkout:".length),
+            clientSecret: customerSetup ? stringAt(customerSetup, "id")! : result.providerPaymentId.slice("checkout:".length),
             publicKey: "",
             sessionId: result.providerPaymentId.slice("checkout:".length),
             providerConfig: {
               currency: normalizePaymentCurrency(request.currency).toUpperCase(),
               amountMinor: request.amountMinor,
               environment: context.account.environment,
+              ...(customerSetup ? { customerCardSetupId: stringAt(customerSetup, "id"), temporaryAuthorizationAmount: 1 } : {}),
               ...(typeof context.account.publicConfig?.merchantCountry === "string"
                 ? {
                     merchantCountry:
@@ -505,7 +627,7 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
                   }
                 : {}),
             },
-            fallbackUrl: url,
+            ...(request.savePaymentMethod ? {} : { fallbackUrl: url }),
           }
         : { kind: "HOSTED_REDIRECT" as const, url },
       expiresAt: safeDate(stringAt(checkout, "valid_until")),
@@ -522,10 +644,63 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
         await sumupRequest(this.http, context, "GET", `/v2.1/merchants/${encodeURIComponent(merchantCode(context))}/transactions?${query}`)
       )
     }
-    return checkoutPaymentResult(
-      context,
-      await sumupRequest(this.http, context, "GET", `/v0.1/checkouts/${encodeURIComponent(reference.id)}`)
-    )
+    const checkout = await sumupRequest(this.http, context, "GET", `/v0.1/checkouts/${encodeURIComponent(reference.id)}`)
+    if (stringAt(checkout, "id") !== reference.id) throw new Error("SumUp returned a different checkout")
+    const result = checkoutPaymentResult(context, checkout)
+    // A token charge need not echo the token. Recover only the setup bound to
+    // this exact purchase, never a customer's most recent or same-amount card.
+    if (result.status === "SUCCEEDED" && !result.paymentMethodId && result.customerId &&
+        stringAt(checkout, "purpose") !== "SETUP_RECURRING_PAYMENT" &&
+        context.account.publicConfig?.recurringPaymentsCertified === true) {
+      const setup = await findCustomerCardSetup(this.http, context, checkout)
+      if (setup) {
+        const verified = await this.retrievePaymentMethodSetup(context, `checkout:${stringAt(setup, "id")}`)
+        if (verified.status === "SUCCEEDED" && verified.providerCustomerId === result.customerId &&
+            verified.paymentMethod?.status === "ACTIVE" && verified.paymentMethod.customerInitiatedReusable) {
+          return { ...result, paymentMethodId: verified.paymentMethod.providerPaymentMethodId, mandateId: null }
+        }
+      }
+    }
+    return result
+  }
+
+  async completeEmbeddedCheckout(
+    context: ProviderExecutionContext,
+    providerPaymentId: string,
+    providerConfirmationToken: string,
+    request: Parameters<NonNullable<PaymentProviderAdapter["completeEmbeddedCheckout"]>>[3]
+  ) {
+    assertStudioOwnedAccount(context)
+    this.assertSavedCardsCertified(context)
+    if (!request.savePaymentMethod || request.savePaymentMethodFor !== "CUSTOMER" || !request.customerId || request.storedCredentialUsage) {
+      throw new Error("SumUp customer card-saving consent is missing")
+    }
+    const reference = parseSumupResourceId(providerPaymentId)
+    if (reference.kind !== "checkout") throw new Error("SumUp purchase checkout reference is invalid")
+    const purchase = await sumupRequest(this.http, context, "GET", `/v0.1/checkouts/${encodeURIComponent(reference.id)}`)
+    const current = checkoutPaymentResult(context, purchase)
+    if (current.providerPaymentId !== providerPaymentId || current.customerId !== request.customerId ||
+        current.amountMinor !== request.amountMinor || current.currency !== normalizePaymentCurrency(request.currency) ||
+        !checkoutReferences(request.idempotencyKey).includes(String(current.rawReference?.checkoutReference || ""))) {
+      throw new Error("SumUp purchase identity changed before card verification")
+    }
+    if (current.status !== "PROCESSING" && current.status !== "REQUIRES_ACTION") return this.retrievePayment(context, providerPaymentId)
+    const setup = await findCustomerCardSetup(this.http, context, purchase)
+    if (!setup || stringAt(setup, "id") !== providerConfirmationToken) {
+      throw new Error("SumUp confirmation belongs to a different card setup")
+    }
+    const verified = await this.retrievePaymentMethodSetup(context, `checkout:${providerConfirmationToken}`)
+    if (verified.status !== "SUCCEEDED" || verified.providerCustomerId !== request.customerId ||
+        !verified.paymentMethod?.customerInitiatedReusable || verified.paymentMethod.status !== "ACTIVE") {
+      throw new DefinitiveProviderPaymentFailure("SUMUP", "CARD_SETUP_NOT_CONFIRMED", "Finish your bank's card verification before paying. No purchase charge was made.")
+    }
+    const result = await this.completeCustomerInitiatedSavedPayment(context, providerPaymentId, {
+      ...request, savePaymentMethod: false, savePaymentMethodFor: null,
+      paymentMethodId: verified.paymentMethod.providerPaymentMethodId,
+    })
+    return { ...result, customerId: request.customerId,
+      paymentMethodId: result.paymentMethodId || verified.paymentMethod.providerPaymentMethodId,
+      mandateId: null }
   }
 
   async cancelPayment(context: ProviderExecutionContext, providerPaymentId: string) {
@@ -625,8 +800,7 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
       current.amountMinor !== request.amountMinor ||
       current.currency !== normalizePaymentCurrency(request.currency) ||
       current.customerId !== request.customerId ||
-      current.rawReference?.checkoutReference !==
-        boundedIdempotencyKey(request.idempotencyKey, 90)
+      !checkoutReferences(request.idempotencyKey).includes(String(current.rawReference?.checkoutReference || ""))
     ) {
       throw new Error("SumUp saved-card checkout identity does not match")
     }
@@ -829,15 +1003,13 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
       consentVersion: String(request.consentVersion),
       consentTextHash: request.consentTextHash,
     }
-    const setupFingerprint = `setup_${createHash("sha256")
+    const legacySetupFingerprint = `setup_${createHash("sha256")
       .update(fingerprintProviderSetupMetadata(metadata))
       .digest("hex")}`
+    const setupFingerprint = legacySetupFingerprint.slice(0, SUMUP_CHECKOUT_REFERENCE_MAX_LENGTH)
     const currency = normalizePaymentCurrency(request.currency)
-    const matches = await sumupCollectionRequest(
-      this.http,
-      context,
-      `/v0.1/checkouts?${new URLSearchParams({ checkout_reference: setupFingerprint })}`
-    )
+    const setupReferences = [...new Set([setupFingerprint, legacySetupFingerprint.slice(0, 64), legacySetupFingerprint])]
+    const matches = await findCheckoutReferences(this.http, context, setupReferences)
     if (matches.length > 1) {
       throw new Error("SumUp returned duplicate checkouts for one recurring setup")
     }
@@ -848,7 +1020,7 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
       if (!isRecord(existing)) throw new Error("SumUp returned an invalid existing setup checkout")
       const existingCurrency = normalizePaymentCurrency(stringAt(existing, "currency") || "")
       if (
-        stringAt(existing, "checkout_reference") !== setupFingerprint ||
+        !setupReferences.includes(stringAt(existing, "checkout_reference") || "") ||
         stringAt(existing, "merchant_code") !== merchantCode(context) ||
         amountToMinor(existing.amount, existingCurrency) !== setupAmountMinor ||
         existingCurrency !== currency ||
@@ -856,6 +1028,10 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
         stringAt(existing, "purpose") !== "SETUP_RECURRING_PAYMENT"
       ) {
         throw new Error("SumUp setup reference is already attached to a different recurring mandate")
+      }
+      if ((stringAt(existing, "checkout_reference") || "").length > SUMUP_CHECKOUT_REFERENCE_MAX_LENGTH &&
+          checkoutPaymentResult(context, existing).status === "PROCESSING") {
+        throw new Error("This existing SumUp setup has an oversized legacy reference and needs review. No replacement setup was created.")
       }
       checkout = existing
     } else {
@@ -872,7 +1048,7 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
       })
     }
     const checkoutId = stringAt(checkout, "id")
-    if (!checkoutId || stringAt(checkout, "checkout_reference") !== setupFingerprint) {
+    if (!checkoutId || !setupReferences.includes(stringAt(checkout, "checkout_reference") || "")) {
       throw new Error("SumUp returned an invalid recurring setup checkout")
     }
     return {
@@ -985,6 +1161,31 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
       "DELETE",
       `/v0.1/customers/${encodeURIComponent(stored.customerId)}/payment-instruments/${encodeURIComponent(stored.token)}`
     )
+  }
+
+  async createWebhookConnectionCheck(
+    context: ProviderExecutionContext,
+    input: { currency: string }
+  ) {
+    assertStudioOwnedAccount(context)
+    const currency = normalizePaymentCurrency(input.currency)
+    // A 1.00 checkout that nobody pays: it never charges anyone and SumUp
+    // lets it lapse. Its notification proves the key, the merchant and
+    // Current's webhook URL work together before the first real payment.
+    const checkout = await sumupRequest(this.http, context, "POST", "/v0.1/checkouts", {
+      checkout_reference: `current-connection-check-${randomBytes(8).toString("hex")}`,
+      amount: Number(minorToDecimalString(100, currency)),
+      currency: currency.toUpperCase(),
+      merchant_code: merchantCode(context),
+      description: "Current connection check (not charged)",
+      return_url: this.webhookUrl(context),
+      purpose: "CHECKOUT",
+    })
+    const checkoutId = stringAt(checkout, "id")
+    if (!checkoutId || stringAt(checkout, "merchant_code") !== merchantCode(context)) {
+      throw new Error("SumUp did not create the connection check")
+    }
+    return { rawBody: JSON.stringify({ event_type: "CHECKOUT_STATUS_CHANGED", id: checkoutId }) }
   }
 
   async verifyAndNormalizeWebhook(

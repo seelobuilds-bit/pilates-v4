@@ -631,6 +631,8 @@ interface StudioData {
     currency: string
     provider: string
     customerSavedMethodCheckout: boolean
+    // false: the processor takes one-off payments only (memberships paid once)
+    renewals?: boolean
   }>
   bookingFlowConfig?: StudioBookingFlowConfig
   giftCreditConfig?: GiftCreditConfig
@@ -662,10 +664,32 @@ function resolveDisplayCurrency(studioData: StudioData | null, locationId?: stri
   return normalizeCurrencyCode(locationCurrency || studioData?.stripeCurrency || studioData?.defaultCurrency)
 }
 
-function customerSavedMethodCheckoutAvailable(
+function selectedPaymentRouteProvider(
   studioData: StudioData | null,
   locationId: string | null,
   currency: string
+) {
+  const routes = studioData?.paymentRouteProviders || []
+  const normalizedCurrency = normalizeCurrencyCode(currency)
+  return (
+    routes.find(
+      (route) =>
+        route.locationId === locationId &&
+        normalizeCurrencyCode(route.currency) === normalizedCurrency
+    ) ||
+    routes.find(
+      (route) =>
+        route.locationId === null &&
+        normalizeCurrencyCode(route.currency) === normalizedCurrency
+    )
+  )
+}
+
+function customerSavedMethodCheckoutAvailable(
+  studioData: StudioData | null,
+  locationId: string | null,
+  currency: string,
+  provider?: string
 ) {
   const routes = studioData?.paymentRouteProviders || []
   const normalizedCurrency = normalizeCurrencyCode(currency)
@@ -679,7 +703,8 @@ function customerSavedMethodCheckoutAvailable(
       route.locationId === null &&
       normalizeCurrencyCode(route.currency) === normalizedCurrency
   )
-  return (exact || fallback)?.customerSavedMethodCheckout === true
+  const route = exact || fallback
+  return route?.customerSavedMethodCheckout === true && (!provider || route.provider === provider)
 }
 
 function clientHasMembershipBookingWindowAccess(client: ClientInfo | null, locationId?: string | null) {
@@ -1082,6 +1107,7 @@ export default function BookingPage() {
   const [changingCheckoutOption, setChangingCheckoutOption] = useState(false)
   const [changeCheckoutOptionError, setChangeCheckoutOptionError] = useState<string | null>(null)
   const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
+  const [saveNewCard, setSaveNewCard] = useState(true)
   const [paymentIntentRetryKey, setPaymentIntentRetryKey] = useState(0)
   const [promotionCode, setPromotionCode] = useState(promotionCodeFromUrl)
   const [appliedPromotion, setAppliedPromotion] = useState<AppliedPromotion | null>(null)
@@ -1099,6 +1125,14 @@ export default function BookingPage() {
   const activeTrackingCode = trackingCodeFromUrl || storedTrackingCode
   const selectedPaymentLocationId = selectedSlot?.location.id || selectedLocation?.id || null
   const selectedDisplayCurrency = resolveDisplayCurrency(studioData, selectedPaymentLocationId)
+  const canChooseCardSaving = customerSavedMethodCheckoutAvailable(
+    studioData, selectedPaymentLocationId, selectedDisplayCurrency, "SUMUP"
+  )
+  // One-off-only processor: no card saving, no renewals, memberships paid once.
+  const paidOnce =
+    selectedPaymentRouteProvider(studioData, selectedPaymentLocationId, selectedDisplayCurrency)
+      ?.renewals === false
+  const shouldSaveNewCard = !paidOnce && (!canChooseCardSaving || saveNewCard)
   const paymentConfigurationLocked =
     paymentIntentRequested && !paymentError
 
@@ -1289,6 +1323,7 @@ export default function BookingPage() {
     }
     providerCreditReturnHandledRef.current = providerCheckoutId
     let active = true
+    let settled = false
     async function loadSettledCreditPurchase() {
       try {
         const response = await fetch(
@@ -1339,9 +1374,14 @@ export default function BookingPage() {
         }
       }
     }
-    void loadSettledCreditPurchase()
+    void loadSettledCreditPurchase().finally(() => {
+      settled = true
+    })
     return () => {
       active = false
+      // A remount before the answer arrives (React dev mode runs effects twice)
+      // must be able to ask again, or the confirmation screen never shows.
+      if (!settled) providerCreditReturnHandledRef.current = null
     }
   }, [providerCheckoutId, providerCheckoutPurpose, providerCheckoutStatus, subdomain])
 
@@ -2439,7 +2479,7 @@ export default function BookingPage() {
                   bookingType,
                   offerId: selectedBookingOffer?.id,
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
-                  autoRenew: bookingType === "pack" ? autoRenew : undefined,
+                  autoRenew: bookingType === "pack" ? autoRenew && !paidOnce : undefined,
                   creditQuantity: bookingType === "single" ? creditQuantity : undefined,
                   purchaseFor: isGiftPurchase ? "gift" : "self",
                   currency: selectedDisplayCurrency,
@@ -2447,14 +2487,16 @@ export default function BookingPage() {
                   returnSource: "book",
                   checkoutPresentation: "EMBEDDED_WEB",
                   recurringConsent:
-                    bookingType === "recurring" ||
-                    (bookingType === "pack" && autoRenew)
+                    !paidOnce &&
+                    (bookingType === "recurring" ||
+                      (bookingType === "pack" && autoRenew))
                       ? {
                           accepted: true,
                           version: PROVIDER_RECURRING_CONSENT_VERSION,
                         }
                       : undefined,
                   customerSavedMethodConsent:
+                    shouldSaveNewCard &&
                     bookingType !== "recurring" &&
                     !(bookingType === "pack" && autoRenew)
                       ? {
@@ -2478,19 +2520,21 @@ export default function BookingPage() {
                   bookingType,
                   offerId: selectedBookingOffer?.id,
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
-                  autoRenew: bookingType === "pack" ? autoRenew : undefined,
+                  autoRenew: bookingType === "pack" ? autoRenew && !paidOnce : undefined,
                   currency: selectedDisplayCurrency,
                   returnSource: "book",
                   checkoutPresentation: "EMBEDDED_WEB",
                   recurringConsent:
-                    bookingType === "recurring" ||
-                    (bookingType === "pack" && autoRenew)
+                    !paidOnce &&
+                    (bookingType === "recurring" ||
+                      (bookingType === "pack" && autoRenew))
                       ? {
                           accepted: true,
                           version: PROVIDER_RECURRING_CONSENT_VERSION,
                         }
                       : undefined,
                   customerSavedMethodConsent:
+                    shouldSaveNewCard &&
                     bookingType !== "recurring" &&
                     !(bookingType === "pack" && autoRenew)
                       ? {
@@ -2598,6 +2642,7 @@ export default function BookingPage() {
     clientSecret,
     providerCheckout,
     paymentIntentRequested,
+    shouldSaveNewCard,
     paymentIntentRetryKey,
     activeTrackingCode,
     bookingType,
@@ -3496,7 +3541,7 @@ export default function BookingPage() {
         defaultMode: creditDefaultMode,
       }
     : resolvedBookingFlow
-  const checkoutBookingFlow = isGiftPurchase
+  const baseCheckoutBookingFlow = isGiftPurchase
     ? {
         ...resolvedBookingFlow,
         enabledModes: giftEnabledModes,
@@ -3511,6 +3556,13 @@ export default function BookingPage() {
           defaultMode: "single" as const,
         }
       : personalCreditBookingFlow
+  const checkoutBookingFlow = paidOnce
+    ? {
+        ...baseCheckoutBookingFlow,
+        autoRenewPackEnabled: false,
+        packOffers: baseCheckoutBookingFlow.packOffers.map((offer) => ({ ...offer, autoRenewEnabled: false })),
+      }
+    : baseCheckoutBookingFlow
   const selectedBookingSlots = !isCreditCheckout && selectedScheduleSlots.length > 0 ? selectedScheduleSlots : selectedSlot ? [selectedSlot] : []
   const bookedClassCount = Math.max(
     1,
@@ -4160,6 +4212,7 @@ export default function BookingPage() {
               onQuantityChange={isCreditCheckout ? setCreditQuantity : setSeatQuantity}
               creditsOnly={isCreditCheckout}
               giftPurchase={isCreditCheckout && purchaseFor === "gift"}
+              paidOnce={paidOnce}
               hideQuantitySelector={isMultiClassCheckout || extraPlaceMode || specialOffer.active}
               hideAutoRenew={specialOffer.active}
               reservedClassCount={isMultiClassCheckout ? bookedClassCount : seatQuantity}
@@ -4454,6 +4507,9 @@ export default function BookingPage() {
                       <div className="mb-4">
                         <CustomerSavedMethodConsent
                           accentColor={primaryColor}
+                          checked={saveNewCard}
+                          onCheckedChange={canChooseCardSaving ? setSaveNewCard : undefined}
+                          disabled={paymentConfigurationLocked}
                         />
                       </div>
                     ) : null}
@@ -4475,10 +4531,11 @@ export default function BookingPage() {
                             onClick={() => setPaymentIntentRequested(true)}
                             disabled={isGiftPurchase && !giftRecipientComplete}
                           >
-                            {bookingType === "recurring" ||
-                            (bookingType === "pack" && autoRenew)
+                            {!paidOnce &&
+                            (bookingType === "recurring" ||
+                              (bookingType === "pack" && autoRenew))
                               ? "Authorise and continue to payment"
-                              : customerSavedMethodConsentAvailable
+                              : customerSavedMethodConsentAvailable && shouldSaveNewCard
                                 ? "Save card and continue to payment"
                               : "Confirm and continue to payment"}
                           </Button>

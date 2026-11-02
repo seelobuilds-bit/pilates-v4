@@ -275,3 +275,83 @@ export async function markProviderInitialRecurringSetupRequired(input: {
     return agreement
   })
 }
+
+/**
+ * A membership or auto-renew pack bought through a one-off-only processor
+ * (one that cannot save cards yet): the payment buys one period and the plan
+ * ends there, like any membership the client chose not to renew. No renewal
+ * authority, setup prompt or staff review is created.
+ */
+export async function markProviderRecurringPurchaseOnePaidPeriod(input: {
+  studioId: string
+  clientId: string
+  planId: string
+  planKind: "MEMBERSHIP" | "PACK"
+  paymentId: string
+  providerAccountId: string
+  settlementPlanHash: string
+  settlementPlanHashKey:
+    | "bookingSettlementPlanHash"
+    | "providerCreditSettlementPlanHash"
+  identityKey: InitialRecurringIdentityKey
+}) {
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${input.planId} FOR UPDATE`
+    )
+    const plan = await tx.clientBookingPlan.findFirst({
+      where: {
+        id: input.planId,
+        studioId: input.studioId,
+        clientId: input.clientId,
+        kind: input.planKind,
+        status: "pending_payment",
+        autoRenew: false,
+        stripeProcessor: "PROVIDER_NEUTRAL",
+        source: "provider_neutral_setup",
+        cancelledAt: null,
+      },
+      select: { id: true, metadata: true },
+    })
+    if (!plan) return false
+    const metadata = jsonRecord(plan.metadata)
+    const identity = jsonRecord(metadata[input.identityKey])
+    if (
+      metadata.initialPaymentId !== input.paymentId ||
+      metadata.providerAccountId !== input.providerAccountId ||
+      metadata[input.settlementPlanHashKey] !== input.settlementPlanHash ||
+      identity.intentOwner !== true ||
+      identity.activationState !== "PENDING_AUTHORITY"
+    ) {
+      throw new Error("One-period plan no longer matches its paid checkout")
+    }
+    const updated = await tx.clientBookingPlan.updateMany({
+      where: {
+        id: plan.id,
+        status: "pending_payment",
+        autoRenew: false,
+        source: "provider_neutral_setup",
+      },
+      data: {
+        // A pack keeps its credits and simply never refills; a membership
+        // runs to the end of its paid period.
+        status: input.planKind === "MEMBERSHIP" ? "ending" : "cancelled",
+        autoRenew: false,
+        nextChargeAt: null,
+        source: "provider_neutral_one_period",
+        metadata: {
+          ...metadata,
+          [input.identityKey]: {
+            ...identity,
+            intentOwner: true,
+            activationState: "ONE_PAID_PERIOD",
+          },
+        } as Prisma.InputJsonObject,
+      },
+    })
+    if (updated.count !== 1) {
+      throw new Error("One-period plan changed before it could be closed")
+    }
+    return true
+  })
+}

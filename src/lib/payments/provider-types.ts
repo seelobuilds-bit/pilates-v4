@@ -483,3 +483,11 @@ export function fingerprintProviderSetupMetadata(
   // this stable canonical value is hashed by adapters with Node crypto.
   return canonicalProviderSetupValue(metadata)
 }
+
+export function matchesProviderSetupFingerprint(provider: string, actual: string | undefined, expected: string) {
+  if (actual === expected) return true
+  // SumUp echoes its bounded checkout reference. Other processors must still
+  // match the full fingerprint; never accept an arbitrary short prefix.
+  return provider === "SUMUP" && /^setup_[a-f0-9]{64}$/.test(expected) &&
+    [48, 64].some((length) => actual === expected.slice(0, length))
+}

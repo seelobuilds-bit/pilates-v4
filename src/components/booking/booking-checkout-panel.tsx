@@ -85,6 +85,7 @@ export function BookingCheckoutPanel({
   giftPurchase = false,
   hideQuantitySelector = false,
   hideAutoRenew = false,
+  paidOnce = false,
   reservedClassCount,
   getTotalPrice,
   pricingBreakdown,
@@ -125,6 +126,9 @@ export function BookingCheckoutPanel({
   hideQuantitySelector?: boolean
   // Special offers never renew, so the "Auto-renew pack: Disabled" row is only noise there.
   hideAutoRenew?: boolean
+  // The studio's payment account can't take future payments yet (e.g. SumUp
+  // before saved cards are approved): memberships are paid once and end.
+  paidOnce?: boolean
   reservedClassCount?: number
   getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
   pricingBreakdown?: PricingBreakdownItem[]
@@ -171,7 +175,7 @@ export function BookingCheckoutPanel({
     ? Math.max(selectedPackOffer.packSize - bookedCreditCount, 0)
     : 0
   const recurringConsentRequired =
-    (bookingType === "recurring" || (bookingType === "pack" && autoRenew))
+    !paidOnce && (bookingType === "recurring" || (bookingType === "pack" && autoRenew))
 
   return (
     <Card className="border-0 shadow-none bg-transparent">
@@ -245,7 +249,9 @@ export function BookingCheckoutPanel({
               </p>
               <p className="flex items-center gap-2">
                 <Check className="h-4 w-4" style={accentTextStyle} />
-                Billed {describeSubscriptionCadence(selectedSubscriptionOffer).toLowerCase()} - cancel anytime
+                {paidOnce
+                  ? "Paid once for this period - it doesn't renew automatically"
+                  : `Billed ${describeSubscriptionCadence(selectedSubscriptionOffer).toLowerCase()} - cancel anytime`}
               </p>
               <p className="flex items-center gap-2">
                 <Check className="h-4 w-4" style={accentTextStyle} />
@@ -308,7 +314,7 @@ export function BookingCheckoutPanel({
                   : " at a fixed pack price."}
               </p>
             </div>
-            {hideAutoRenew ? null : (
+            {hideAutoRenew || paidOnce ? null : (
             <div className="flex flex-col gap-3 rounded-lg border bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-2 sm:items-center">
                 <RefreshCw className="h-4 w-4 text-gray-400" />
@@ -331,7 +337,7 @@ export function BookingCheckoutPanel({
               )}
             </div>
             )}
-            <p className={`${hideAutoRenew ? "" : "mt-3 "}text-xs text-gray-500`}>
+            <p className={`${hideAutoRenew || paidOnce ? "" : "mt-3 "}text-xs text-gray-500`}>
               {creditsOnly
                 ? `All ${selectedPackOffer.packSize} credit${selectedPackOffer.packSize === 1 ? "" : "s"} will be added to your account for future bookings.`
                 : `${bookedCreditCount} class${bookedCreditCount === 1 ? " will" : "es will"} be booked now, and the remaining ${remainingPackCredits} credit${remainingPackCredits === 1 ? "" : "s"} will be added to your account for future bookings.`}

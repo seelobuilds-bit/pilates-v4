@@ -102,6 +102,36 @@ function harness(
 }
 
 async function main() {
+  const untouchedSumup = {
+    provider: "SUMUP", accountScopeId: "acct_1",
+    providerPaymentId: "checkout:sumup_1", providerChargeId: null,
+    status: "PROCESSING", amountMinor: 2500, currency: "eur",
+    rawReference: { checkoutAwaitingPayment: true },
+  }
+  const sumupState = state({
+    provider: "SUMUP", providerResourceId: "checkout:sumup_1",
+    providerTransactionId: "checkout:sumup_1", providerSessionId: "sumup_1",
+  })
+  const untouched = harness(untouchedSumup, sumupState)
+  assert.equal((await new ProviderCheckoutRefreshService(untouched.dependencies as never)
+    .refresh("operation_1")).status, "REQUIRES_ACTION")
+  assert.equal(untouched.retrievalIds.length, 1, "the provider must prove the checkout is untouched")
+  assert.equal(untouched.writes.length, 0, "an unpaid status poll preserves customer action")
+  assert.equal(untouched.completionCalls.length, 0, "a status poll never attempts a charge")
+
+  for (const [result, initial, options] of [
+    [untouchedSumup, sumupState, { completeApprovedPayment: true }],
+    [untouchedSumup, state({ ...sumupState, status: "IN_PROGRESS" }), {}],
+    [{ ...untouchedSumup, providerChargeId: "transaction_1" }, sumupState, {}],
+    [{ ...untouchedSumup, rawReference: {} }, sumupState, {}],
+    [{ ...untouchedSumup, provider: "STRIPE", providerPaymentId: "pi_1" }, state(), {}],
+  ] as const) {
+    const processing = harness(result, initial)
+    assert.equal((await new ProviderCheckoutRefreshService(processing.dependencies as never)
+      .refresh("operation_1", options)).status, "IN_PROGRESS",
+    "submitted, uncertain and non-SumUp payments keep their existing processing behaviour")
+  }
+
   const success = harness({
     provider: "STRIPE",
     accountScopeId: "acct_1",

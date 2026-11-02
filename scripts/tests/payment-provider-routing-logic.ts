@@ -435,5 +435,14 @@ const routeApi = readFileSync(
 )
 assert.match(routeApi, /await activateStudioPaymentAccountRoutes\(/)
 assert.match(routeApi, /body\?\.applyToAllPaymentFunctions !== true/)
+// One-off payments only: a single ON_SESSION route, refused while the
+// location still renews through another account.
+assert.match(routeApi, /body\?\.paymentFunctions === "ONE_OFF_ONLY"/)
+assert.match(routeApi, /await activateStudioOneOffPaymentAccountRoute\(/)
+const oneOffActivation = routingService.slice(
+  routingService.indexOf("export async function activateStudioOneOffPaymentAccountRoute(")
+)
+assert.match(oneOffActivation, /purpose: \{ in: \["SAVED_METHOD_SETUP", "OFF_SESSION"\] \}/)
+assert.match(oneOffActivation, /activateStudioPaymentRoute\(\{ \.\.\.input, purpose: "ON_SESSION" \}\)/)
 
 console.log("strict provider payment routing logic passed")

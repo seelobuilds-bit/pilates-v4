@@ -17,9 +17,15 @@ import {
   createVerifiedProviderBillingAgreement,
   recordVerifiedStoredPaymentAuthority,
 } from "./provider-recurring-billing-service"
-import { parsePersistedRecurringConsent } from "./provider-recurring-checkout"
+import {
+  checkoutRequestIsOnePaidPeriod,
+  parsePersistedRecurringConsent,
+} from "./provider-recurring-checkout"
 import { getPaymentProviderExecutionResolver } from "./provider-platform-runtime"
-import { markProviderInitialRecurringSetupRequired } from "./provider-initial-recurring-setup"
+import {
+  markProviderInitialRecurringSetupRequired,
+  markProviderRecurringPurchaseOnePaidPeriod,
+} from "./provider-initial-recurring-setup"
 import type { PaymentProviderName } from "./provider-types"
 import { parsePersistedCustomerSavedMethodConsent } from "./provider-customer-saved-method-consent"
 import { recordVerifiedCustomerSavedPaymentMethod } from "./provider-customer-saved-method"
@@ -610,12 +616,26 @@ export async function finalizeGenericBookingCheckout(operationId: string) {
       )
     }
 
+    // Bought through a one-off-only processor: one paid period, no renewal.
+    const onePaidPeriod = checkoutRequestIsOnePaidPeriod(operation.requestMetadata)
     const activationEligible =
       localPlan.status === "pending_payment" &&
       localPlan.autoRenew === false &&
       localPlan.source === "provider_neutral_setup" &&
       renewalIdentity.intentOwner === true
-    if (activationEligible) {
+    if (activationEligible && onePaidPeriod) {
+      await markProviderRecurringPurchaseOnePaidPeriod({
+        studioId: payment.studioId,
+        clientId: payment.clientId,
+        planId: localPlan.id,
+        planKind: expectedKind,
+        paymentId: payment.id,
+        providerAccountId: operation.providerAccount.id,
+        settlementPlanHash: payment.bookingSettlementPlanHash,
+        settlementPlanHashKey: "bookingSettlementPlanHash",
+        identityKey: "providerBookingRenewalIdentity",
+      })
+    } else if (activationEligible) {
       const activationTermsMatch =
         localPlan.pricePerCycle !== null &&
         normalizeCurrencyCode(localPlan.currency) === plan.currency &&

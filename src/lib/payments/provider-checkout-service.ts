@@ -1191,6 +1191,37 @@ export class ProviderCheckoutService {
     }
   }
 
+  async confirmReturnedCustomerCardSetup(input: { operationId: string }) {
+    const state = await this.dependencies.load(input.operationId)
+    if (!state || state.provider !== "SUMUP" || state.status !== "REQUIRES_ACTION") {
+      return null
+    }
+    const stored = parseStoredCheckoutMetadata(state.responseMetadata)
+    if (
+      !stored ||
+      stored.presentation.kind !== "EMBEDDED_WEB" ||
+      stored.presentation.sdk !== "SUMUP"
+    ) {
+      return null
+    }
+    const request = verifiedEmbeddedRequest(stored.embeddedRequest, state)
+    if (
+      !request.savePaymentMethod ||
+      request.savePaymentMethodFor !== "CUSTOMER" ||
+      request.storedCredentialUsage
+    ) {
+      return null
+    }
+    const setupId = stored.presentation.providerConfig?.customerCardSetupId
+    if (typeof setupId !== "string" || !setupId) return null
+    // 3DS can replace the widget page entirely. Only the signed customer return
+    // may resume this already-consented purchase; webhook/status reads cannot.
+    return this.confirmEmbedded({
+      operationId: input.operationId,
+      providerConfirmationToken: setupId,
+    })
+  }
+
   async confirmEmbedded(input: {
     operationId: string
     providerConfirmationToken: string

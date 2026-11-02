@@ -100,16 +100,18 @@ function SumUpSetup(props: SetupProps & { presentation: EmbeddedSetupPresentatio
   ])
   useEffect(() => {
     let active = true
+    let widget: { unmount?(): void } | undefined
     const mount = () => {
       if (!active) return
-      const sumup = (window as unknown as { SumUpCard?: { mount(options: Record<string, unknown>): void } }).SumUpCard
+      const sumup = (window as unknown as { SumUpCard?: { mount(options: Record<string, unknown>): { unmount?(): void } } }).SumUpCard
       if (!sumup) return setError("SumUp's secure card form could not be loaded.")
-      sumup.mount({
+      widget = sumup.mount({
         id: mountId,
         checkoutId: props.presentation.clientSecret,
+        onPaymentMethodsLoad: () => ["card"],
         onResponse: (type: unknown) => {
           if (type === "success") void confirm()
-          else if (type === "error") setError("SumUp could not verify this card.")
+          else if (type === "error" || type === "fail" || type === "invalid") setError("SumUp could not verify this card. Complete your bank's verification and try again.")
         },
       })
     }
@@ -126,7 +128,7 @@ function SumUpSetup(props: SetupProps & { presentation: EmbeddedSetupPresentatio
       script.addEventListener("error", () => setError("SumUp's secure card form could not be loaded."), { once: true })
       document.head.appendChild(script)
     }
-    return () => { active = false }
+    return () => { active = false; widget?.unmount?.() }
   }, [confirm, mountId, props.presentation.clientSecret])
   return <div className="space-y-4">
     <p className="text-sm text-stone-600">SumUp makes a small temporary authorisation and immediately reverses it while verifying this card.</p>

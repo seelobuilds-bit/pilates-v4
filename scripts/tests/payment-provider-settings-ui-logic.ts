@@ -104,8 +104,18 @@ assert.match(
 )
 assert.match(
   page,
-  /!accountSupportsAllPaymentFunctions\(selectedRouteAccount\)/,
-  "a stale account without every required payment capability must be refused"
+  /!\(accountSupportsAllPaymentFunctions\(selectedRouteAccount\) \|\|\s+accountSupportsOneOffPaymentsOnly\(selectedRouteAccount\)\)/,
+  "a stale account without every required payment capability (or the one-off checkout set) must be refused"
+)
+assert.match(
+  page,
+  /function accountSupportsOneOffPaymentsOnly\(account: Account\) \{\n  return \(\n    !accountSupportsAllPaymentFunctions\(account\) &&\n    accountSupportsRoutePurpose\(account, "ON_SESSION"\)/,
+  "one-off-only routing needs the complete customer checkout, refund and reconciliation set"
+)
+assert.match(
+  page,
+  /paymentFunctions: "ONE_OFF_ONLY"/,
+  "an account that cannot save cards yet is routed for one-off payments only"
 )
 assert.doesNotMatch(
   page,
@@ -185,7 +195,7 @@ assert.match(
   "route activation must send the confirmed server payment environment"
 )
 assert.match(page, /This server is in/)
-assert.match(page, /Only a fully capable matching account can be selected/)
+assert.match(page, /An account that can&apos;t save cards yet can still take one-off payments/)
 assert.doesNotMatch(page, /All \/ no location/)
 assert.match(page, /Studio-level \/ transactions without a location/)
 assert.match(page, /cards are never copied between processors/i)

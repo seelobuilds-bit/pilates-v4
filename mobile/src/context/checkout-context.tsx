@@ -18,6 +18,7 @@ const CheckoutContext = createContext<CheckoutPresenter | null>(null)
 
 export function CheckoutProvider({ children }: { children: React.ReactNode }) {
   const [webUrl, setWebUrl] = useState<string | null>(null)
+  const [webApplePayEnabled, setWebApplePayEnabled] = useState(false)
   const pending = useRef<{ resolve: () => void; reject: (error: Error) => void } | null>(null)
   const busy = useRef(false)
   const colors = getStudioThemeColors()
@@ -26,6 +27,7 @@ export function CheckoutProvider({ children }: { children: React.ReactNode }) {
     const current = pending.current
     pending.current = null
     setWebUrl(null)
+    setWebApplePayEnabled(false)
     current?.resolve()
   }, [])
 
@@ -40,13 +42,14 @@ export function CheckoutProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  const presentWeb = useCallback(async (url: string) => {
+  const presentWeb = useCallback(async (url: string, enableApplePay = false) => {
     const safeUrl = requireSecureMobileCheckoutUrl(url).toString()
     if (busy.current) throw new Error("Another checkout is already open.")
     busy.current = true
     try {
       await new Promise<void>((resolve, reject) => {
         pending.current = { resolve, reject }
+        setWebApplePayEnabled(enableApplePay)
         setWebUrl(safeUrl)
       })
     } finally { busy.current = false }
@@ -80,7 +83,9 @@ export function CheckoutProvider({ children }: { children: React.ReactNode }) {
   const present = useCallback(async (checkout: MobileProviderCheckoutEnvelope, purpose: "BOOKING" | "CREDIT_PURCHASE", paymentId?: string) => {
     const presentation = resolveNativeCheckout(checkout, purpose, paymentId, mobileConfig.apiBaseUrl)
     if (presentation.kind === "stripe") await presentCard(presentation.paymentSheet)
-    if (presentation.kind === "web") await presentWeb(presentation.url)
+    // SumUp's iOS wallet needs WebView's script-free Apple Pay mode. Other
+    // providers keep their existing presentation and cookie/script behaviour.
+    if (presentation.kind === "web") await presentWeb(presentation.url, checkout.provider === "SUMUP")
   }, [presentCard, presentWeb])
 
   return <CheckoutContext.Provider value={{ presentWeb, presentCard, present }}>
@@ -94,6 +99,8 @@ export function CheckoutProvider({ children }: { children: React.ReactNode }) {
         {webUrl && <WebView source={{ uri: webUrl }} style={{ flex: 1 }} startInLoadingState
           renderLoading={() => <ActivityIndicator style={{ position: "absolute", alignSelf: "center", top: "50%" }} color={primary} />}
           originWhitelist={["*"]} mixedContentMode="never" allowFileAccess={false}
+          paymentRequestEnabled
+          enableApplePay={webApplePayEnabled}
           setSupportMultipleWindows={false} javaScriptCanOpenWindowsAutomatically={false}
           onShouldStartLoadWithRequest={(request) => {
             const action = checkoutNavigationAction(request.url)

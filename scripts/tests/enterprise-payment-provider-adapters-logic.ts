@@ -110,6 +110,7 @@ async function sumupTests() {
     if (url.endsWith("/v0.1/checkouts") && init.method === "POST") {
       const body = init.body ? JSON.parse(init.body) : {}
       if (body.purpose === "SETUP_RECURRING_PAYMENT") {
+        assert.ok(body.checkout_reference.length <= 48, "SumUp setup references must fit the widget-tested limit")
         setupCreateCount += 1
         setupFingerprint = body.checkout_reference
         const created = {
@@ -243,7 +244,7 @@ async function sumupTests() {
       customerId: "client_current_1",
       savePaymentMethod: true,
     }),
-    /embedded Payment Widget consent flow/
+    /blocked until the studio account is approved and certified/
   )
 
   const customer = await adapter.createCustomer(ctx, {
@@ -456,9 +457,47 @@ async function sumupTests() {
   assert.ok(calls.some((call) => call.url.includes("transactions/history") && call.url.includes("types%5B%5D=PAYMENT")))
 }
 
+// "Check connection": SumUp has no dashboard test event, so Current creates a
+// checkout nobody pays and replays its notification. It must never charge,
+// save a card or point anywhere but Current's own webhook URL.
+async function sumupConnectionCheckTests() {
+  const posts: Array<{ url: string; body: Record<string, unknown> }> = []
+  const adapter = new SumUpPaymentProviderAdapter(async (url, init) => {
+    assert.equal(init.method, "POST")
+    const body = JSON.parse(init.body || "{}") as Record<string, unknown>
+    posts.push({ url, body })
+    return new JsonResponse(200, { id: "check_1", merchant_code: "MH4H92C7", status: "PENDING", amount: 1, currency: "EUR" })
+  }, () => "https://current.test")
+  const result = await adapter.createWebhookConnectionCheck(
+    context("SUMUP", { apiKey: "sumup_studio_api_key" }, "MH4H92C7"),
+    { currency: "eur" }
+  )
+  assert.deepEqual(JSON.parse(result.rawBody), { event_type: "CHECKOUT_STATUS_CHANGED", id: "check_1" })
+  assert.equal(posts.length, 1)
+  assert.match(posts[0].url, /\/v0\.1\/checkouts$/)
+  assert.equal(posts[0].body.return_url, "https://current.test/api/payments/webhooks/SUMUP/account_SUMUP")
+  assert.equal(posts[0].body.amount, 1)
+  assert.equal(posts[0].body.currency, "EUR")
+  assert.equal(posts[0].body.customer_id, undefined)
+  assert.equal(posts[0].body.redirect_url, undefined)
+  assert.match(String(posts[0].body.checkout_reference), /^current-connection-check-[0-9a-f]{16}$/)
+
+  const wrongMerchant = new SumUpPaymentProviderAdapter(
+    async () => new JsonResponse(200, { id: "check_2", merchant_code: "OTHER" }),
+    () => "https://current.test"
+  )
+  await assert.rejects(
+    wrongMerchant.createWebhookConnectionCheck(
+      context("SUMUP", { apiKey: "sumup_studio_api_key" }, "MH4H92C7"),
+      { currency: "eur" }
+    ),
+    /did not create the connection check/
+  )
+}
 
 async function main() {
   await sumupTests()
+  await sumupConnectionCheckTests()
   console.log("SumUp payment provider adapter logic passed")
 }
 

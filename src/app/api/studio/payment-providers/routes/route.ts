@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import {
+  activateStudioOneOffPaymentAccountRoute,
   activateStudioPaymentAccountRoutes,
   assertPaymentRouteRuntimeEnvironment,
   listStudioPaymentRoutes,
@@ -45,7 +46,11 @@ export async function POST(request: NextRequest) {
     if (typeof body?.providerAccountId !== "string" || !body.providerAccountId.trim()) {
       return NextResponse.json({ error: "Payment provider account is required" }, { status: 400 })
     }
-    if (body?.applyToAllPaymentFunctions !== true) {
+    // "One-off payments only" is for an account that cannot save cards yet
+    // (SumUp before it approves saved cards): it takes every payment at the
+    // location, and memberships are sold one paid period at a time.
+    const oneOffOnly = body?.paymentFunctions === "ONE_OFF_ONLY"
+    if (body?.applyToAllPaymentFunctions !== true && !oneOffOnly) {
       return NextResponse.json(
         {
           error:
@@ -59,14 +64,17 @@ export async function POST(request: NextRequest) {
       requested: environment,
       runtime: paymentProviderRuntimeEnvironment(),
     })
-    const routes = await activateStudioPaymentAccountRoutes({
+    const activation = {
       studioId: auth.studioId,
       userId: auth.userId,
       providerAccountId: body.providerAccountId.trim(),
       locationId: optionalId(body.locationId),
       currency: normalizePaymentCurrency(body.currency),
       environment,
-    })
+    }
+    const routes = oneOffOnly
+      ? [await activateStudioOneOffPaymentAccountRoute(activation)]
+      : await activateStudioPaymentAccountRoutes(activation)
     return NextResponse.json({ routes }, { status: 201 })
   } catch (error) {
     return routeError(error)
