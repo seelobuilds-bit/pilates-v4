@@ -830,6 +830,17 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_vault_video_mux.sql",
+    probes: [
+      { kind: "column", table: "VaultLesson", column: "muxAssetId" },
+      { kind: "column", table: "VaultLesson", column: "muxPlaybackId" },
+      { kind: "column", table: "VaultLesson", column: "muxStatus" },
+      { kind: "column", table: "VaultLesson", column: "muxSourceUrl" },
+      { kind: "column", table: "VaultLesson", column: "muxCheckedAt" },
+      { kind: "index", name: "VaultLesson_muxStatus_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_vault_video_watch_percent.sql",
     probes: [
       { kind: "column", table: "VaultProgress", column: "watchedPercent" },
