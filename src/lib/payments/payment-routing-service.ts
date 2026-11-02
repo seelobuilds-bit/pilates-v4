@@ -540,7 +540,7 @@ export async function activateStudioOneOffPaymentAccountRoute(
   if (recurringRoutes > 0) {
     throw new PaymentRouteResolutionError(
       "PAYMENT_ROUTE_SCOPE_MISMATCH",
-      "This location already renews through another payment account. Stop using that account here first."
+      "This location already renews memberships through another payment account. Switching it to a one-off-only account would stop those renewals, so use the location switch instead."
     )
   }
   return activateStudioPaymentRoute({ ...input, purpose: "ON_SESSION" })

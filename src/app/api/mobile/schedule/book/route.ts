@@ -2365,10 +2365,23 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // A one-off-only processor sells memberships paid once. The app's
+    // future-payments consent would be wrong there, so the web checkout
+    // (which says "paid once") takes these purchases.
+    const oneOffOnlyProcessor =
+      genericRouteConfigured &&
+      recurringPaymentRequested &&
+      !(await paymentRouteRenewalsConfigured({
+        studioId: studio.id,
+        locationId: classSession.locationId,
+        currency: bookingSelection.currency,
+        environment: paymentProviderRuntimeEnvironment(),
+      }))
+
     if (
       !canUseCredit &&
       recurringPaymentRequested &&
-      !nativeRecurringConsentAccepted
+      (!nativeRecurringConsentAccepted || oneOffOnlyProcessor)
     ) {
       // Mobile does not collect the versioned recurring-payment consent used
       // by the provider-neutral billing agreement flow. Hand the exact
