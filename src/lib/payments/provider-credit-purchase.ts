@@ -22,7 +22,11 @@ import {
   verifyAndPersistCustomerSavedMethod,
   verifyAndPersistRecurringAuthority,
 } from "./provider-booking-finalization"
-import { markProviderInitialRecurringSetupRequired } from "./provider-initial-recurring-setup"
+import { checkoutRequestIsOnePaidPeriod } from "./provider-recurring-checkout"
+import {
+  markProviderInitialRecurringSetupRequired,
+  markProviderRecurringPurchaseOnePaidPeriod,
+} from "./provider-initial-recurring-setup"
 import { createVerifiedProviderBillingAgreement } from "./provider-recurring-billing-service"
 import { normalizePaymentCurrency, type PaymentProviderName } from "./provider-types"
 
@@ -1660,11 +1664,34 @@ export async function finalizeGenericCreditCheckout(
       }
     }
 
+    const recurringPlanKind =
+      plan.bookingType === "recurring" ? "MEMBERSHIP" : "PACK"
+    // Bought through a one-off-only processor: one paid period, no renewal.
+    if (checkoutRequestIsOnePaidPeriod(seed.requestMetadata)) {
+      await markProviderRecurringPurchaseOnePaidPeriod({
+        studioId: plan.studioId,
+        clientId: plan.clientId,
+        planId: result.recurringPlanId,
+        planKind: recurringPlanKind,
+        paymentId: seed.payment.id,
+        providerAccountId: seed.providerAccount.id,
+        settlementPlanHash: planHash,
+        settlementPlanHashKey: "providerCreditSettlementPlanHash",
+        identityKey: "providerCreditRenewalIdentity",
+      })
+      return {
+        kind: result.kind,
+        paymentId: result.paymentId,
+        creditsPurchased: result.creditsPurchased,
+        locationName: result.locationName,
+        offerLabel: result.offerLabel,
+        balanceAfter: result.balanceAfter,
+        replay: result.replay,
+      }
+    }
     let recurringAuthority: Awaited<
       ReturnType<typeof verifyAndPersistRecurringAuthority>
     >
-    const recurringPlanKind =
-      plan.bookingType === "recurring" ? "MEMBERSHIP" : "PACK"
     try {
       recurringAuthority = await verifyAndPersistRecurringAuthority({
         operation: {

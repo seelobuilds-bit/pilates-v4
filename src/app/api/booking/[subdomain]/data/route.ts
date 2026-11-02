@@ -69,7 +69,7 @@ export async function GET(
         },
         paymentRoutes: {
           where: {
-            purpose: { in: ["ON_SESSION", "SAVED_METHOD_SETUP"] },
+            purpose: { in: ["ON_SESSION", "SAVED_METHOD_SETUP", "OFF_SESSION"] },
             environment: providerEnvironment,
           },
           include: PAYMENT_ROUTE_CANDIDATE_INCLUDE,
@@ -213,10 +213,21 @@ export async function GET(
                 candidate.locationScopeKey === route.locationScopeKey &&
                 candidate.currency.toLowerCase() === route.currency.toLowerCase()
             )
+            // Same rule as checkout: no unretired renewal route means the
+            // processor takes one-off payments only (memberships paid once).
+            const renewals = studio.paymentRoutes.some(
+              (candidate) =>
+                (candidate.purpose === "SAVED_METHOD_SETUP" ||
+                  candidate.purpose === "OFF_SESSION") &&
+                candidate.status !== "RETIRED" &&
+                candidate.locationScopeKey === route.locationScopeKey &&
+                candidate.currency.toLowerCase() === route.currency.toLowerCase()
+            )
             return {
               locationId: route.locationId,
               currency: route.currency.toLowerCase(),
               provider: route.providerAccount.provider,
+              renewals,
               customerSavedMethodCheckout:
                 Boolean(savedMethodRoute) &&
                 providerAccountSupportsCustomerSavedMethodCheckout({

@@ -619,6 +619,8 @@ interface StudioData {
     currency: string
     provider: string
     customerSavedMethodCheckout: boolean
+    // false: the processor takes one-off payments only (memberships paid once)
+    renewals?: boolean
   }>
   bookingFlowConfig?: StudioBookingFlowConfig
   giftCreditConfig?: GiftCreditConfig
@@ -648,6 +650,27 @@ function resolveDisplayCurrency(studioData: StudioData | null, locationId?: stri
     ? studioData?.locationCurrencies?.find((entry) => entry.locationId === locationId)?.currency
     : null
   return normalizeCurrencyCode(locationCurrency || studioData?.stripeCurrency || studioData?.defaultCurrency)
+}
+
+function selectedPaymentRouteProvider(
+  studioData: StudioData | null,
+  locationId: string | null,
+  currency: string
+) {
+  const routes = studioData?.paymentRouteProviders || []
+  const normalizedCurrency = normalizeCurrencyCode(currency)
+  return (
+    routes.find(
+      (route) =>
+        route.locationId === locationId &&
+        normalizeCurrencyCode(route.currency) === normalizedCurrency
+    ) ||
+    routes.find(
+      (route) =>
+        route.locationId === null &&
+        normalizeCurrencyCode(route.currency) === normalizedCurrency
+    )
+  )
 }
 
 function customerSavedMethodCheckoutAvailable(
@@ -1014,7 +1037,11 @@ export default function BookingPage() {
   const canChooseCardSaving = customerSavedMethodCheckoutAvailable(
     studioData, selectedPaymentLocationId, selectedDisplayCurrency, "SUMUP"
   )
-  const shouldSaveNewCard = !canChooseCardSaving || saveNewCard
+  // One-off-only processor: no card saving, no renewals, memberships paid once.
+  const paidOnce =
+    selectedPaymentRouteProvider(studioData, selectedPaymentLocationId, selectedDisplayCurrency)
+      ?.renewals === false
+  const shouldSaveNewCard = !paidOnce && (!canChooseCardSaving || saveNewCard)
   const paymentConfigurationLocked =
     paymentIntentRequested && !paymentError
 
@@ -1270,6 +1297,7 @@ export default function BookingPage() {
     }
     providerCreditReturnHandledRef.current = providerCheckoutId
     let active = true
+    let settled = false
     async function loadSettledCreditPurchase() {
       try {
         const response = await fetch(
@@ -1320,9 +1348,14 @@ export default function BookingPage() {
         }
       }
     }
-    void loadSettledCreditPurchase()
+    void loadSettledCreditPurchase().finally(() => {
+      settled = true
+    })
     return () => {
       active = false
+      // A remount before the answer arrives (React dev mode runs effects twice)
+      // must be able to ask again, or the confirmation screen never shows.
+      if (!settled) providerCreditReturnHandledRef.current = null
     }
   }, [
     embedClientToken,
@@ -2312,15 +2345,16 @@ export default function BookingPage() {
                   bookingType,
                   offerId: selectedBookingOffer?.id,
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
-                  autoRenew: bookingType === "pack" ? autoRenew : undefined,
+                  autoRenew: bookingType === "pack" ? autoRenew && !paidOnce : undefined,
                   creditQuantity: bookingType === "single" ? creditQuantity : undefined,
                   purchaseFor: isGiftPurchase ? "gift" : "self",
                   currency: selectedDisplayCurrency,
                   returnSource: "embed",
                   checkoutPresentation: "EMBEDDED_WEB",
                   recurringConsent:
-                    bookingType === "recurring" ||
-                    (bookingType === "pack" && autoRenew)
+                    !paidOnce &&
+                    (bookingType === "recurring" ||
+                      (bookingType === "pack" && autoRenew))
                       ? {
                           accepted: true,
                           version: PROVIDER_RECURRING_CONSENT_VERSION,
@@ -2351,13 +2385,14 @@ export default function BookingPage() {
                   bookingType,
                   offerId: selectedBookingOffer?.id,
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
-                  autoRenew: bookingType === "pack" ? autoRenew : undefined,
+                  autoRenew: bookingType === "pack" ? autoRenew && !paidOnce : undefined,
                   currency: selectedDisplayCurrency,
                   returnSource: "embed",
                   checkoutPresentation: "EMBEDDED_WEB",
                   recurringConsent:
-                    bookingType === "recurring" ||
-                    (bookingType === "pack" && autoRenew)
+                    !paidOnce &&
+                    (bookingType === "recurring" ||
+                      (bookingType === "pack" && autoRenew))
                       ? {
                           accepted: true,
                           version: PROVIDER_RECURRING_CONSENT_VERSION,
@@ -3347,7 +3382,7 @@ export default function BookingPage() {
         defaultMode: creditDefaultMode,
       }
     : resolvedBookingFlow
-  const checkoutBookingFlow = isGiftPurchase
+  const baseCheckoutBookingFlow = isGiftPurchase
     ? {
         ...resolvedBookingFlow,
         enabledModes: giftEnabledModes,
@@ -3362,6 +3397,13 @@ export default function BookingPage() {
           defaultMode: "single" as const,
         }
       : personalCreditBookingFlow
+  const checkoutBookingFlow = paidOnce
+    ? {
+        ...baseCheckoutBookingFlow,
+        autoRenewPackEnabled: false,
+        packOffers: baseCheckoutBookingFlow.packOffers.map((offer) => ({ ...offer, autoRenewEnabled: false })),
+      }
+    : baseCheckoutBookingFlow
   const selectedBookingSlots = !isCreditCheckout && selectedScheduleSlots.length > 0 ? selectedScheduleSlots : selectedSlot ? [selectedSlot] : []
   const bookedClassCount = Math.max(
     1,
@@ -3999,6 +4041,7 @@ export default function BookingPage() {
               onQuantityChange={isCreditCheckout ? setCreditQuantity : setSeatQuantity}
               creditsOnly={isCreditCheckout}
               giftPurchase={isCreditCheckout && purchaseFor === "gift"}
+              paidOnce={paidOnce}
               hideQuantitySelector={isMultiClassCheckout || extraPlaceMode}
               reservedClassCount={isMultiClassCheckout ? bookedClassCount : seatQuantity}
               getTotalPrice={(mode, offerId, nextPackSize) => calculateCheckoutPriceFor(mode, offerId, nextPackSize)}
@@ -4306,8 +4349,9 @@ export default function BookingPage() {
                             onClick={() => setPaymentIntentRequested(true)}
                             disabled={isGiftPurchase && !giftRecipientComplete}
                           >
-                            {bookingType === "recurring" ||
-                            (bookingType === "pack" && autoRenew)
+                            {!paidOnce &&
+                            (bookingType === "recurring" ||
+                              (bookingType === "pack" && autoRenew))
                               ? "Authorise and continue to payment"
                               : customerSavedMethodConsentAvailable && shouldSaveNewCard
                                 ? "Save card and continue to payment"

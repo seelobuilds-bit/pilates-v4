@@ -49,6 +49,7 @@ import {
   storeClientToken,
   storedClientAuthHeaders,
 } from "@/lib/client-browser-session"
+import { providerCheckoutReturnNotice } from "@/lib/payments/provider-checkout-return-notice"
 import { ClientPasswordSettings } from "@/components/booking/client-password-settings"
 import { ClientReceiptsPanel } from "@/components/booking/client-receipts-panel"
 import { VaultWatchAtHomeCard, useVaultVideoFolders } from "@/components/vault/vault-watch-at-home-card"
@@ -2052,6 +2053,18 @@ export default function AccountPage() {
     if (searchParams.get("tab") === "receipts") setActiveTab("receipts")
   }, [searchParams])
 
+  const [checkoutReturnNoticeDismissed, setCheckoutReturnNoticeDismissed] = useState(false)
+  const checkoutReturnNotice = useMemo(
+    () =>
+      checkoutReturnNoticeDismissed
+        ? null
+        : providerCheckoutReturnNotice({
+            purpose: searchParams.get("provider_checkout_purpose"),
+            status: searchParams.get("provider_checkout_status"),
+          }),
+    [checkoutReturnNoticeDismissed, searchParams]
+  )
+
   useEffect(() => {
     if (searchParams.get("recurring_setup") !== "required") return
     setActiveTab("subscriptions")
@@ -3413,6 +3426,36 @@ export default function AccountPage() {
       </div>
 
       <div className="container mx-auto px-4 py-8 max-w-6xl">
+        {checkoutReturnNotice ? (
+          <div
+            role={checkoutReturnNotice.tone === "error" ? "alert" : "status"}
+            className={`mb-6 flex items-start gap-3 rounded-lg border p-4 text-sm ${
+              checkoutReturnNotice.tone === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                : checkoutReturnNotice.tone === "error"
+                  ? "border-red-200 bg-red-50 text-red-900"
+                  : "border-amber-200 bg-amber-50 text-amber-900"
+            }`}
+          >
+            {checkoutReturnNotice.tone === "success" ? (
+              <CheckCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            )}
+            <div className="flex-1">
+              <p className="font-semibold">{checkoutReturnNotice.title}</p>
+              <p className="mt-1">{checkoutReturnNotice.message}</p>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              className="shrink-0 opacity-70 hover:opacity-100"
+              onClick={() => setCheckoutReturnNoticeDismissed(true)}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ) : null}
         {/* Welcome Banner */}
         <Card className="border-0 shadow-sm mb-8 overflow-hidden">
           <div className="p-6 md:p-8" style={{ background: `linear-gradient(135deg, ${primaryColor} 0%, ${primaryColor}dd 100%)` }}>

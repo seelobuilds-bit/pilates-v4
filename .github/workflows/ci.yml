@@ -240,6 +240,12 @@ jobs:
       - name: Credit purchase cutover regression
         run: pnpm test:payments:credit-checkout
 
+      - name: One-off-only processor regression
+        run: |
+          pnpm test:payments:one-off-only
+          pnpm test:payments:provider-routing
+          pnpm test:payments:provider-settings-ui
+
       - name: Gift claim password recovery regression
         run: pnpm test:gifts:forgot-password
 
