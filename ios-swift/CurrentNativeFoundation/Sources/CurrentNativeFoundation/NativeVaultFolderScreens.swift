@@ -265,6 +265,8 @@ final class VaultPlaybackTracker: ObservableObject {
     private var lastReported: (furthest: Double, position: Double) = (-1, -1)
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    /// While Apple's full-screen player is up, the inline view may report it disappeared; keep playing.
+    var isFullScreen = false
 
     init(url: URL, resumeSeconds: Int, watchedSeconds: Int, reportEverySeconds: Int, onReport: @escaping (Double, Double, Double?) -> Void) {
         player = AVPlayer(url: url)
@@ -341,8 +343,50 @@ private struct VaultVideoPlayerView: View {
     }
 
     var body: some View {
-        VideoPlayer(player: tracker.player)
-            .onDisappear { tracker.stop() }
+        VaultSystemPlayer(tracker: tracker)
+            .onDisappear {
+                if !tracker.isFullScreen { tracker.stop() }
+            }
+    }
+}
+
+/// Apple's standard player screen. Unlike SwiftUI's VideoPlayer on iPhone it has a full-screen
+/// button, and full screen turns sideways with the phone (2 Nov 2026, Tommy asked).
+private struct VaultSystemPlayer: UIViewControllerRepresentable {
+    let tracker: VaultPlaybackTracker
+
+    func makeCoordinator() -> Coordinator { Coordinator(tracker: tracker) }
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = tracker.player
+        controller.delegate = context.coordinator
+        controller.entersFullScreenWhenPlaybackBegins = false
+        controller.exitsFullScreenWhenPlaybackEnds = true
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        context.coordinator.tracker = tracker
+        if controller.player !== tracker.player { controller.player = tracker.player }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, @preconcurrency AVPlayerViewControllerDelegate {
+        var tracker: VaultPlaybackTracker
+
+        init(tracker: VaultPlaybackTracker) { self.tracker = tracker }
+
+        func playerViewController(_ playerViewController: AVPlayerViewController, willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+            tracker.isFullScreen = true
+        }
+
+        func playerViewController(_ playerViewController: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+            let tracker = tracker
+            coordinator.animate(alongsideTransition: nil) { _ in
+                MainActor.assumeIsolated { tracker.isFullScreen = false }
+            }
+        }
     }
 }
 
