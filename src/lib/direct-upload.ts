@@ -2,6 +2,8 @@
 // Vercel function (~4.5MB request limit). /api/upload/direct checks the file and returns
 // a signed upload token; files over one chunk use Supabase's resumable (TUS) upload in
 // 6MB pieces, so a dropped connection retries the current piece instead of starting over.
+// A piece that stops moving for STALL_TIMEOUT_MS is treated as a dropped connection too:
+// on studio or phone Wi-Fi the request can freeze without ever erroring.
 
 export type DirectUploadResult = {
   url: string
@@ -38,6 +40,7 @@ type XhrResponse = {
 // Supabase's resumable endpoint only accepts 6MB chunks (the last one may be smaller).
 export const RESUMABLE_CHUNK_BYTES = 6 * 1024 * 1024
 const MAX_ATTEMPTS_PER_CHUNK = 6
+export const STALL_TIMEOUT_MS = 45_000
 
 export class DirectUploadError extends Error {
   constructor(message: string) {
@@ -88,27 +91,52 @@ function sendXhr(args: {
   body?: Blob | null
   signal?: AbortSignal
   onUploadProgress?: (loadedBytes: number) => void
+  /** Give up (as a dropped connection) when nothing has moved for this long. */
+  stallMs?: number
 }) {
   return new Promise<XhrResponse>((resolve, reject) => {
     if (args.signal?.aborted) return reject(new UploadAborted())
     const xhr = new XMLHttpRequest()
     xhr.open(args.method, args.url)
     for (const [name, value] of Object.entries(args.headers)) xhr.setRequestHeader(name, value)
-    if (args.onUploadProgress) {
-      const report = args.onUploadProgress
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable) report(event.loaded)
-      }
+
+    let stalled = false
+    let stallTimer: ReturnType<typeof setTimeout> | undefined
+    const resetStallTimer = () => {
+      if (!args.stallMs) return
+      clearTimeout(stallTimer)
+      stallTimer = setTimeout(() => {
+        stalled = true
+        xhr.abort()
+      }, args.stallMs)
     }
+    const report = args.onUploadProgress
+    xhr.upload.onprogress = (event) => {
+      resetStallTimer()
+      if (report && event.lengthComputable) report(event.loaded)
+    }
+    xhr.onprogress = resetStallTimer
+
     const onAbort = () => xhr.abort()
     args.signal?.addEventListener("abort", onAbort, { once: true })
-    xhr.onload = () => {
+    const finish = () => {
+      clearTimeout(stallTimer)
       args.signal?.removeEventListener("abort", onAbort)
+    }
+    xhr.onload = () => {
+      finish()
       resolve({ status: xhr.status, body: xhr.responseText, header: (name) => xhr.getResponseHeader(name) })
     }
-    xhr.onerror = () => reject(new NetworkDropped())
-    xhr.ontimeout = () => reject(new NetworkDropped())
-    xhr.onabort = () => reject(new UploadAborted())
+    xhr.onerror = () => {
+      finish()
+      reject(new NetworkDropped())
+    }
+    xhr.ontimeout = xhr.onerror
+    xhr.onabort = () => {
+      finish()
+      reject(stalled && !args.signal?.aborted ? new NetworkDropped() : new UploadAborted())
+    }
+    resetStallTimer()
     xhr.send(args.body ?? null)
   })
 }
@@ -154,6 +182,7 @@ async function uploadInOneRequest(file: File, signed: SignedUpload, options: Dir
         },
         body: file,
         signal: options.signal,
+        stallMs: STALL_TIMEOUT_MS,
         onUploadProgress: (loaded) => options.onProgress?.(Math.min(loaded / file.size, 0.99)),
       })
       if (res.status >= 200 && res.status < 300) return
@@ -188,6 +217,7 @@ async function uploadResumable(file: File, initial: SignedUpload, options: Direc
       "x-upsert": "false",
     },
     signal: options.signal,
+    stallMs: STALL_TIMEOUT_MS,
   })
   const location = created.header("Location")
   if (created.status !== 201 || !location) {
@@ -213,6 +243,7 @@ async function uploadResumable(file: File, initial: SignedUpload, options: Direc
         },
         body: file.slice(chunkStart, chunkStart + RESUMABLE_CHUNK_BYTES),
         signal: options.signal,
+        stallMs: STALL_TIMEOUT_MS,
         onUploadProgress: (loaded) => options.onProgress?.(Math.min((chunkStart + loaded) / file.size, 0.99)),
       })
       if (res.status === 204) {
@@ -239,7 +270,7 @@ async function uploadResumable(file: File, initial: SignedUpload, options: Direc
     if (attempt >= MAX_ATTEMPTS_PER_CHUNK) throw new NetworkDropped()
     await wait(Math.min(1000 * 2 ** (attempt - 1), 15000), options.signal)
     try {
-      const head = await sendXhr({ method: "HEAD", url: uploadUrl, headers: tusHeaders(), signal: options.signal })
+      const head = await sendXhr({ method: "HEAD", url: uploadUrl, headers: tusHeaders(), signal: options.signal, stallMs: STALL_TIMEOUT_MS })
       const serverOffset = Number(head.header("Upload-Offset"))
       if (head.status >= 200 && head.status < 300 && Number.isFinite(serverOffset)) offset = serverOffset
     } catch (error) {

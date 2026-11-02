@@ -41,3 +41,93 @@ const responseBody = route.slice(route.indexOf("signedUploadUrl:"))
 assert.ok(!responseBody.includes("SUPABASE_SERVICE_ROLE_KEY"), "the response never contains the service key")
 
 console.log("vault direct upload checks passed")
+
+// 5. A piece that freezes (no progress, no error) is retried from where storage got to (2 Nov 2026:
+//    a 13 minute Reformed video sat at 1% because the first piece hung with nothing to notice it).
+async function frozenPieceIsRetried() {
+  assert.equal(directUpload.STALL_TIMEOUT_MS, 45_000)
+  const realSetTimeout = global.setTimeout
+  // Run the 45s stall timer and retry waits 1000x faster.
+  global.setTimeout = ((fn: () => void, ms?: number) => realSetTimeout(fn, (ms ?? 0) / 1000)) as typeof setTimeout
+
+  const requests: string[] = []
+  let serverOffset = 0
+  let frozeOnce = false
+  class FakeXhr {
+    method = ""
+    status = 0
+    responseText = ""
+    headers: Record<string, string> = {}
+    upload: { onprogress: ((event: { lengthComputable: boolean; loaded: number }) => void) | null } = { onprogress: null }
+    onprogress: (() => void) | null = null
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    ontimeout: (() => void) | null = null
+    onabort: (() => void) | null = null
+    open(method: string) { this.method = method }
+    setRequestHeader(name: string, value: string) { this.headers[name] = value }
+    getResponseHeader(name: string) { return this.headers[`res:${name}`] ?? null }
+    abort() { this.onabort?.() }
+    respond(status: number, headers: Record<string, string> = {}) {
+      this.status = status
+      for (const [name, value] of Object.entries(headers)) this.headers[`res:${name}`] = value
+      realSetTimeout(() => this.onload?.(), 1)
+    }
+    send(body: Blob | null) {
+      requests.push(this.method)
+      if (this.method === "POST") return this.respond(201, { Location: "https://storage.test/upload/abc" })
+      if (this.method === "HEAD") return this.respond(200, { "Upload-Offset": String(serverOffset) })
+      if (this.method === "PATCH") {
+        if (!frozeOnce && serverOffset > 0) {
+          frozeOnce = true
+          this.upload.onprogress?.({ lengthComputable: true, loaded: 1024 })
+          return // never answers
+        }
+        serverOffset += body?.size ?? 0
+        this.upload.onprogress?.({ lengthComputable: true, loaded: body?.size ?? 0 })
+        return this.respond(204, { "Upload-Offset": String(serverOffset) })
+      }
+      throw new Error(`unexpected ${this.method}`)
+    }
+  }
+  Object.assign(global, {
+    XMLHttpRequest: FakeXhr,
+    window: { addEventListener() {}, removeEventListener() {} },
+    fetch: async () => new Response(JSON.stringify({
+      token: "t", url: null, path: "studio/s/vault/f/lessons/v.mp4", bucket: "uploads-private", visibility: "private",
+      filename: "v.mp4", size: 0, type: "video/mp4", signedUploadUrl: "https://storage.test/put", resumableUploadUrl: "https://storage.test/upload",
+    }), { status: 200 }),
+  })
+
+  const file = new File([new Uint8Array(directUpload.RESUMABLE_CHUNK_BYTES * 2 + 100)], "v.mp4", { type: "video/mp4" })
+  const progress: number[] = []
+  try {
+    await directUpload.uploadFileDirect(file, { onProgress: (fraction) => progress.push(fraction) })
+  } finally {
+    global.setTimeout = realSetTimeout
+  }
+  assert.equal(serverOffset, file.size, "every byte reached storage")
+  assert.ok(frozeOnce, "the second piece froze once")
+  assert.deepEqual(requests, ["POST", "PATCH", "PATCH", "HEAD", "PATCH", "PATCH"], "frozen piece -> ask storage -> carry on")
+  assert.equal(progress.at(-1), 1)
+}
+
+// 6. Big uploads show how much has gone up and roughly how long is left.
+async function progressDetail() {
+  /* eslint-disable-next-line @typescript-eslint/no-require-imports */
+  const progress = require("../../src/components/ui/upload-progress") as typeof import("../../src/components/ui/upload-progress")
+  assert.equal(progress.formatUploadBytes(180 * 1024 ** 2), "180 MB")
+  assert.equal(progress.formatUploadBytes(1.5 * 1024 ** 3), "1.5 GB")
+  assert.equal(progress.describeTimeLeft(0.01, 0, 60_000), null, "too early to guess")
+  assert.equal(progress.describeTimeLeft(0.1, 0, 60_000), "about 9 min left")
+  assert.equal(progress.describeTimeLeft(0.9, 0, 60_000), "less than a minute left")
+  assert.equal(progress.describeTimeLeft(0.01 * 5, 0, 10 * 60_000), "about 3 hours left")
+}
+
+frozenPieceIsRetried()
+  .then(progressDetail)
+  .then(() => console.log("vault upload stall + progress checks passed"))
+  .catch((error) => {
+    console.error(error)
+    process.exit(1)
+  })
