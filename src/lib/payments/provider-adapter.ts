@@ -270,6 +270,15 @@ export interface PaymentProviderAdapter {
     request: ProviderWebhookRequest
   ): Promise<ProviderWebhookEvent[]>
 
+  // For processors with no dashboard "send test event" (SumUp): create a
+  // resource that is never charged and return the exact notification body the
+  // processor would send for it, so the owner can finish webhook setup before
+  // the account takes its first real payment.
+  createWebhookConnectionCheck?(
+    context: ProviderExecutionContext,
+    input: { currency: string }
+  ): Promise<{ rawBody: string }>
+
   reconcile?(
     context: ProviderExecutionContext,
     window: ProviderReconciliationWindow

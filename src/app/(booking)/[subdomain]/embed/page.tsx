@@ -1297,6 +1297,7 @@ export default function BookingPage() {
     }
     providerCreditReturnHandledRef.current = providerCheckoutId
     let active = true
+    let settled = false
     async function loadSettledCreditPurchase() {
       try {
         const response = await fetch(
@@ -1347,9 +1348,14 @@ export default function BookingPage() {
         }
       }
     }
-    void loadSettledCreditPurchase()
+    void loadSettledCreditPurchase().finally(() => {
+      settled = true
+    })
     return () => {
       active = false
+      // A remount before the answer arrives (React dev mode runs effects twice)
+      // must be able to ask again, or the confirmation screen never shows.
+      if (!settled) providerCreditReturnHandledRef.current = null
     }
   }, [
     embedClientToken,

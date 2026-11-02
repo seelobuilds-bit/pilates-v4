@@ -2401,8 +2401,9 @@ export async function POST(request: NextRequest) {
         success: false,
         requiresWebCheckout: true,
         checkoutUrl,
-        message:
-          "Continue in secure web checkout to review and accept the recurring payment terms.",
+        message: oneOffOnlyProcessor
+          ? "Continue in secure web checkout to pay. This membership is paid once and doesn't renew automatically."
+          : "Continue in secure web checkout to review and accept the recurring payment terms.",
       })
     }
 

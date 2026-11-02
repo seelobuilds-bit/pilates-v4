@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import type { PaymentProviderAdapter, ProviderAccountHealth } from "../provider-adapter"
 import {
   DefinitiveProviderPaymentFailure,
@@ -1161,6 +1161,31 @@ export class SumUpPaymentProviderAdapter implements PaymentProviderAdapter {
       "DELETE",
       `/v0.1/customers/${encodeURIComponent(stored.customerId)}/payment-instruments/${encodeURIComponent(stored.token)}`
     )
+  }
+
+  async createWebhookConnectionCheck(
+    context: ProviderExecutionContext,
+    input: { currency: string }
+  ) {
+    assertStudioOwnedAccount(context)
+    const currency = normalizePaymentCurrency(input.currency)
+    // A 1.00 checkout that nobody pays: it never charges anyone and SumUp
+    // lets it lapse. Its notification proves the key, the merchant and
+    // Current's webhook URL work together before the first real payment.
+    const checkout = await sumupRequest(this.http, context, "POST", "/v0.1/checkouts", {
+      checkout_reference: `current-connection-check-${randomBytes(8).toString("hex")}`,
+      amount: Number(minorToDecimalString(100, currency)),
+      currency: currency.toUpperCase(),
+      merchant_code: merchantCode(context),
+      description: "Current connection check (not charged)",
+      return_url: this.webhookUrl(context),
+      purpose: "CHECKOUT",
+    })
+    const checkoutId = stringAt(checkout, "id")
+    if (!checkoutId || stringAt(checkout, "merchant_code") !== merchantCode(context)) {
+      throw new Error("SumUp did not create the connection check")
+    }
+    return { rawBody: JSON.stringify({ event_type: "CHECKOUT_STATUS_CHANGED", id: checkoutId }) }
   }
 
   async verifyAndNormalizeWebhook(

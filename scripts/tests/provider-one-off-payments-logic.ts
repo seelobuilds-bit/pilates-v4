@@ -5,6 +5,7 @@ import {
   checkoutRequestIsOnePaidPeriod,
   ONE_PAID_PERIOD_RECURRING_ACQUISITION,
 } from "../../src/lib/payments/provider-recurring-checkout"
+import { providerCheckoutReturnNotice } from "../../src/lib/payments/provider-checkout-return-notice"
 
 // A location whose processor takes one-off payments only (no renewal route,
 // e.g. SumUp before saved cards are approved) sells memberships one paid
@@ -77,5 +78,32 @@ for (const path of [
 const data = source("src/app/api/booking/[subdomain]/data/route.ts")
 assert.match(data, /purpose: \{ in: \["ON_SESSION", "SAVED_METHOD_SETUP", "OFF_SESSION"\] \}/)
 assert.match(data, /renewals,/)
+
+// The app hands one-off-only memberships to the web checkout with wording
+// that matches (paid once, no renewal consent).
+const mobileBook = source("src/app/api/mobile/schedule/book/route.ts")
+assert.match(mobileBook, /message: oneOffOnlyProcessor\n\s+\? "Continue in secure web checkout to pay\. This membership is paid once/)
+
+// Processor redirects (3D Secure and hosted pages) land on the account page;
+// it tells the customer what happened instead of showing nothing.
+assert.equal(providerCheckoutReturnNotice({ purpose: "BOOKING", status: "SUCCEEDED" })?.tone, "success")
+assert.match(providerCheckoutReturnNotice({ purpose: "BOOKING", status: "FAILED" })!.message, /haven't been charged and nothing was booked/)
+assert.match(providerCheckoutReturnNotice({ purpose: "CREDIT_PURCHASE", status: "PROCESSING" })!.message, /don't pay again/)
+assert.match(providerCheckoutReturnNotice({ purpose: "BOOKING", status: "MANUAL_REVIEW" })!.message, /don't pay again/)
+assert.equal(providerCheckoutReturnNotice({ purpose: "VAULT_PLAN_ACCESS", status: "FAILED" }), null)
+assert.equal(providerCheckoutReturnNotice({ purpose: "BOOKING", status: null }), null)
+assert.equal(providerCheckoutReturnNotice({ purpose: null, status: "SUCCEEDED" }), null)
+assert.equal(providerCheckoutReturnNotice({ purpose: "BOOKING", status: "SOMETHING_ELSE" }), null)
+const account = source("src/app/(booking)/[subdomain]/account/page.tsx")
+assert.match(account, /providerCheckoutReturnNotice\(\{\n\s+purpose: searchParams\.get\("provider_checkout_purpose"\),\n\s+status: searchParams\.get\("provider_checkout_status"\),/)
+
+// A credit or gift purchase confirmation can be asked for again after a
+// remount, so the "Credits Added" / "Gift Sent" screen always appears.
+for (const path of [
+  "src/app/(booking)/[subdomain]/book/page.tsx",
+  "src/app/(booking)/[subdomain]/embed/page.tsx",
+]) {
+  assert.match(source(path), /if \(!settled\) providerCreditReturnHandledRef\.current = null/, path)
+}
 
 console.log("one-off-only provider payment logic passed")
