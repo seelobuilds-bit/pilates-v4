@@ -268,6 +268,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       ? {
           label: "Client note for teachers",
           content: client.classNotes.trim(),
+          editField: "classNotes",
         }
       : null,
     legacyStaffNotes?.trim()

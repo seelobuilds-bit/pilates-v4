@@ -1097,6 +1097,7 @@ export default function ClientDetailPage({
       ? {
           label: "Client note for teachers",
           content: client.classNotes.trim(),
+          editField: "classNotes",
         }
       : null,
     legacyStaffNotes?.trim()
