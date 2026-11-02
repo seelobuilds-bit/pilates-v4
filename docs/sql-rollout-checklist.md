@@ -2,6 +2,10 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
+## Pending: Smaller vault videos (2 November 2026)
+Apply to staging, then production, BEFORE merging the smaller vault videos release. Additive and safe to run twice.
+- `prisma/sql/add_vault_video_mux.sql` - five nullable `VaultLesson` columns (`muxAssetId`, `muxPlaybackId`, `muxStatus`, `muxSourceUrl`, `muxCheckedAt`) and an index on `muxStatus`. Every vault video read selects them, so apply before merging. Nothing is sent to Mux until the four `MUX_*` keys are set in Vercel and CURRENT turns on `vault.smallerVideos` for a studio.
+
 ## Pending: Instagram stories with several classes (26 October 2026)
 Apply to staging, then production, BEFORE merging the multi-class stories release. Safe to run twice. Run after `add_instagram_auto_stories.sql` (already on production since 3 Oct 2026).
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_instagram_multi_class_stories.sql` - adds `InstagramStorySettings.classesPerStory` (default 1, so nothing changes until an owner picks more), `InstagramStoryPost.classSessionIds`, `source` ('RULE' default) and `createdById`, fills `classSessionIds` for existing stories, and swaps the unique index on `InstagramStoryPost.classSessionId` for a plain one (`InstagramStoryPost_classSessionId_idx`) so an owner can put a class on a second story. The rules still post each class once; the app checks that under a per-studio lock. Every auto stories query reads the new columns, so apply before merging (until then the tab says "almost ready" and the job skips). Nothing posts because of this file.

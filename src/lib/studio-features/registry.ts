@@ -6,6 +6,7 @@ import { offersFeatures } from "./areas/offers"
 import { staffFeatures } from "./areas/staff"
 import { textsFeatures } from "./areas/texts"
 import { timetableFeatures } from "./areas/timetable"
+import { vaultFeatures } from "./areas/vault"
 import type { StudioFeatureArea, StudioFeatureDefinition } from "./types"
 
 export const STUDIO_FEATURE_AREAS: readonly { id: StudioFeatureArea; label: string; description: string }[] = [
@@ -17,6 +18,7 @@ export const STUDIO_FEATURE_AREAS: readonly { id: StudioFeatureArea; label: stri
   { id: "memberships", label: "Memberships", description: "Pauses, restarts and renewals." },
   { id: "staff", label: "Staff tools", description: "The inbox and other tools for the studio team." },
   { id: "instagram", label: "Instagram", description: "Stories CURRENT posts on the studio's own Instagram account." },
+  { id: "vault", label: "The Vault", description: "Videos the studio uploads for members to watch." },
 ]
 
 export const STUDIO_FEATURES = [
@@ -28,6 +30,7 @@ export const STUDIO_FEATURES = [
   ...membershipsFeatures,
   ...staffFeatures,
   ...instagramFeatures,
+  ...vaultFeatures,
 ] as const satisfies readonly StudioFeatureDefinition[]
 
 type RegisteredFeature = (typeof STUDIO_FEATURES)[number]
