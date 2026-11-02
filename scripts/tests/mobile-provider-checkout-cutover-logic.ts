@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { requireSecureMobileCheckoutUrl } from "../../mobile/src/lib/secure-checkout-url"
 import { resolveProviderAwareMobileCheckoutPresentation } from "../../src/lib/payments/mobile-checkout-presentation"
+import {
+  mobileBookingOperationKeyBase,
+  resolveMobileBookingOperationKey,
+} from "../../src/lib/payments/mobile-booking-attempt"
 
 const root = process.cwd()
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -284,5 +288,64 @@ assert.equal(
   "EMBEDDED_WEB",
   "native Stripe checkout must fail over to secure embedded fields without a return URL"
 )
+
+const attemptBase = mobileBookingOperationKeyBase({
+  studioId: "studio_1",
+  clientId: "client_1",
+  paymentAttemptId: "mobile_attempt_1",
+})
+assert.equal(attemptBase, "mobile-booking:studio_1:client_1:mobile_attempt_1")
+assert.equal(
+  resolveMobileBookingOperationKey({ baseKey: attemptBase, existing: [] }),
+  attemptBase,
+  "a first tap uses the app's attempt id unchanged"
+)
+for (const status of ["RESERVED", "IN_PROGRESS", "REQUIRES_ACTION", "OUTCOME_UNKNOWN", "SUCCEEDED"]) {
+  assert.equal(
+    resolveMobileBookingOperationKey({
+      baseKey: attemptBase,
+      existing: [{ operationKey: attemptBase, status }],
+    }),
+    attemptBase,
+    `a ${status} attempt must replay, never open a second checkout`
+  )
+}
+for (const status of ["CANCELED", "TERMINAL_FAILED"]) {
+  assert.equal(
+    resolveMobileBookingOperationKey({
+      baseKey: attemptBase,
+      existing: [{ operationKey: attemptBase, status }],
+    }),
+    `${attemptBase}:retry-2`,
+    `an expired or failed (${status}) checkout must not block the next tap`
+  )
+}
+assert.equal(
+  resolveMobileBookingOperationKey({
+    baseKey: attemptBase,
+    existing: [
+      { operationKey: attemptBase, status: "CANCELED" },
+      { operationKey: `${attemptBase}:retry-2`, status: "REQUIRES_ACTION" },
+    ],
+  }),
+  `${attemptBase}:retry-2`,
+  "a retry that is still open replays instead of opening a third checkout"
+)
+assert.equal(
+  resolveMobileBookingOperationKey({
+    baseKey: attemptBase,
+    existing: [
+      { operationKey: `${attemptBase}:retry-2`, status: "CANCELED" },
+      { operationKey: attemptBase, status: "CANCELED" },
+      { operationKey: `${attemptBase}:retry-x`, status: "REQUIRES_ACTION" },
+      { operationKey: `${attemptBase}5:retry-9`, status: "REQUIRES_ACTION" },
+    ],
+  }),
+  `${attemptBase}:retry-3`,
+  "only this attempt's own numbered retries count"
+)
+assert.match(bookRoute, /resolveMobileBookingOperationKey\(/)
+assert.doesNotMatch(bookRoute, /operationKey: `mobile-booking:/)
+assert.match(bookRoute, /unfinished payment open for this class/)
 
 console.log("mobile provider checkout cutover logic passed")
