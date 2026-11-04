@@ -273,6 +273,9 @@ jobs:
       - name: Accountant export regression
         run: pnpm test:reporting:accountant-export
 
+      - name: Accountancy dual statements (one per business)
+        run: pnpm test:accountancy:businesses
+
       - name: Reporting drilldown aggregation regression
         run: pnpm test:reporting:drilldown-aggregation
 

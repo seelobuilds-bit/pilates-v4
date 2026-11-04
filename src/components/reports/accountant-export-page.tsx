@@ -19,6 +19,8 @@ type ExportCurrency = {
   inStudio: { count: number; amount: string }
   vat: { ratePercent: number; amount: string; exVat: string } | null
   paidInto: Array<{ label: string; kind: string; count: number; net: string }>
+  /** The business that takes money in this currency; each has its own statement. */
+  business?: { key: string; name: string } | null
 }
 
 type ExportResponse = {
@@ -30,6 +32,7 @@ type ExportResponse = {
   basis: string
   feesNote: string
   availableMonths: Array<{ value: string; label: string }>
+  businesses?: Array<{ key: string; name: string; currency: string }>
   currencies: ExportCurrency[]
   transactionCount: number
   warnings: string[]
@@ -94,6 +97,9 @@ export function AccountantExportPage({ apiPath, backHref }: { apiPath: string; b
             <h1 className="text-2xl font-bold text-gray-900">Monthly export for your accountant</h1>
             <p className="max-w-xl text-sm text-gray-500">
               Sales, refunds and where the money was paid into, for one month. Download it as a spreadsheet file or print it.
+              {(data?.businesses?.length ?? 0) > 1
+                ? " Each of your businesses also has its own statement, so each set of accounts gets only its own sales."
+                : ""}
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -153,9 +159,16 @@ export function AccountantExportPage({ apiPath, backHref }: { apiPath: string; b
                 {data.currencies.map((totals) => (
                   <Card key={totals.currency} className="border-0 shadow-sm">
                     <CardContent className="p-5">
-                      <h2 className="mb-2 font-semibold text-gray-900">
-                        {totals.name} ({totals.currency.toUpperCase()})
+                      <h2 className="font-semibold text-gray-900">
+                        {totals.business ? totals.business.name : `${totals.name} (${totals.currency.toUpperCase()})`}
                       </h2>
+                      {totals.business ? (
+                        <p className="mb-2 text-xs text-gray-500">
+                          {totals.name} ({totals.currency.toUpperCase()})
+                        </p>
+                      ) : (
+                        <div className="mb-2" />
+                      )}
                       <Row label={`Sales (${count(totals.sales.count)})`} value={totals.sales.amount} />
                       <Row label={`Refunds (${count(totals.refunds.count)})`} value={totals.refunds.amount} />
                       <Row label="Net sales" value={totals.net} strong />
@@ -180,6 +193,26 @@ export function AccountantExportPage({ apiPath, backHref }: { apiPath: string; b
                           </div>
                         ))}
                       </div>
+                      {totals.business && (data.businesses?.length ?? 0) > 1 ? (
+                        <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-3">
+                          <Button asChild size="sm" className="bg-violet-600 hover:bg-violet-700">
+                            <a
+                              href={`${apiPath}?${fileQuery}business=${encodeURIComponent(totals.business.key)}&format=print`}
+                              target="_blank"
+                              rel="noopener"
+                            >
+                              <Printer className="mr-2 h-4 w-4" />
+                              Statement for this business
+                            </a>
+                          </Button>
+                          <Button asChild size="sm" variant="outline" className="bg-white">
+                            <a href={`${apiPath}?${fileQuery}business=${encodeURIComponent(totals.business.key)}&format=csv`} download>
+                              <Download className="mr-2 h-4 w-4" />
+                              CSV
+                            </a>
+                          </Button>
+                        </div>
+                      ) : null}
                     </CardContent>
                   </Card>
                 ))}

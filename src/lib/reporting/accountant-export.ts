@@ -318,6 +318,19 @@ export function buildAccountantExport(input: {
   }
 }
 
+/**
+ * One business's own statement ("dual statements" for studios that trade as two businesses):
+ * only the sales and refunds taken in that business's currency.
+ */
+export function accountantReportForBusiness(report: AccountantExport, business: { currency: string }): AccountantExport {
+  const currency = normalizeCurrencyCode(business.currency)
+  return {
+    ...report,
+    currencies: report.currencies.filter((totals) => totals.currency === currency),
+    events: report.events.filter((event) => event.currency === currency),
+  }
+}
+
 // ----------------------------------------------------------------------------- CSV
 
 export function formatMinorAsDecimal(minor: number, currency: string) {
