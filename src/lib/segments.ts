@@ -30,6 +30,13 @@ import {
   loadVaultWatchCounts,
   type VaultWatchCounts,
 } from "@/lib/segment-vault-watching"
+import {
+  CAME_THROUGH_FIELD,
+  describeCameThroughCondition,
+  matchesCameThroughCondition,
+  type CameThroughSource,
+} from "@/lib/segment-came-through"
+import { loadCameThroughSources, type CameThroughLookup } from "@/lib/segment-came-through-sources"
 
 const ACTIVE_SEGMENT_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 
@@ -86,7 +93,11 @@ type SegmentSnapshot = {
   lastEmailOpenedAt: Date | null
   vaultVideosStarted: number
   vaultVideosFinished: number
+  /** Which links (refer-a-friend, affiliate, QR code) brought them in; only read for "Came through" rules. */
+  cameThrough: ReadonlySet<CameThroughSource>
 }
+
+const NO_CAME_THROUGH: ReadonlySet<CameThroughSource> = new Set()
 
 export type SegmentClientSummary = {
   id: string
@@ -422,7 +433,8 @@ function buildSegmentSnapshot(
   client: SegmentClientRecord,
   now: Date,
   lastEmailOpenedAt: Date | null,
-  vaultWatching: VaultWatchCounts = NO_VAULT_WATCHING
+  vaultWatching: VaultWatchCounts = NO_VAULT_WATCHING,
+  cameThrough: ReadonlySet<CameThroughSource> = NO_CAME_THROUGH
 ): SegmentSnapshot {
   const sortedBookings = [...client.bookings].sort((left, right) => {
     const leftDate = left.classSession.startTime ?? left.createdAt
@@ -482,6 +494,7 @@ function buildSegmentSnapshot(
     lastEmailOpenedAt,
     vaultVideosStarted: vaultWatching.started,
     vaultVideosFinished: vaultWatching.finished,
+    cameThrough,
   }
 }
 
@@ -515,6 +528,9 @@ function matchesCondition(
   const rawValue = condition.value
   if (SEGMENT_PURCHASE_FIELDS.has(condition.field)) {
     return matchesPurchaseCondition(purchases, condition, now)
+  }
+  if (condition.field === CAME_THROUGH_FIELD) {
+    return matchesCameThroughCondition(snapshot.cameThrough, condition.operator, rawValue)
   }
   if (condition.field === EMAIL_ACTIVITY_FIELD) {
     const source = parseEmailActivityValue(rawValue)
@@ -588,6 +604,7 @@ export function describeSegmentCondition(condition: SegmentCondition) {
   const purchaseDescription = describePurchaseCondition(condition)
   if (purchaseDescription) return purchaseDescription
   if (condition.field === EMAIL_ACTIVITY_FIELD) return describeEmailActivityCondition(condition)
+  if (condition.field === CAME_THROUGH_FIELD) return describeCameThroughCondition(condition)
   const storedValueLabel = typeof condition.valueLabel === "string" ? condition.valueLabel.trim() : ""
   const displayValue =
     storedValueLabel ||
@@ -852,6 +869,7 @@ type SegmentDataNeeds = {
   emailActivity: boolean
   emailOpens: boolean
   vaultWatching: boolean
+  cameThrough: boolean
 }
 
 function segmentDataNeeds(rules: SegmentRules): SegmentDataNeeds {
@@ -863,6 +881,7 @@ function segmentDataNeeds(rules: SegmentRules): SegmentDataNeeds {
     emailActivity: uses((field) => field === EMAIL_ACTIVITY_FIELD),
     emailOpens: uses((field) => field === "email_opened"),
     vaultWatching: uses((field) => VAULT_WATCH_FIELDS.has(field)),
+    cameThrough: uses((field) => field === CAME_THROUGH_FIELD),
   }
 }
 
@@ -903,7 +922,7 @@ function loadSegmentEvaluationContext(studioId: string, needs: SegmentDataNeeds[
           })
         : new Map<string, { total: number }>()
     )
-    const [clients, bookingsByClient, creditSummaries, lastEmailOpens, vaultWatching] = await Promise.all([
+    const [clients, bookingsByClient, creditSummaries, lastEmailOpens, vaultWatching, cameThrough] = await Promise.all([
       clientsLoad,
       loadSegmentBookings(studioId, clientIds),
       creditsLoad,
@@ -911,6 +930,9 @@ function loadSegmentEvaluationContext(studioId: string, needs: SegmentDataNeeds[
       needs.some((need) => need.vaultWatching)
         ? loadVaultWatchCounts(studioId, clientIds)
         : Promise.resolve(new Map<string, VaultWatchCounts>()),
+      needs.some((need) => need.cameThrough)
+        ? loadCameThroughSources(studioId, clientIds)
+        : Promise.resolve<CameThroughLookup>(new Map()),
     ])
     return clients.map((client) =>
       buildSegmentSnapshot(
@@ -921,7 +943,8 @@ function loadSegmentEvaluationContext(studioId: string, needs: SegmentDataNeeds[
         },
         now,
         lastEmailOpens.get(client.id) ?? null,
-        vaultWatching.get(client.id)
+        vaultWatching.get(client.id),
+        cameThrough.get(client.id)
       )
     )
   })()

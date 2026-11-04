@@ -388,6 +388,9 @@ jobs:
       - name: Joins-a-group send once regression
         run: pnpm test:marketing:segment-rejoin
 
+      - name: Came through a friend or affiliate groups + membership offer email
+        run: pnpm test:marketing:referral-membership
+
       - name: Reporting social regression
         run: pnpm test:reporting:social
 

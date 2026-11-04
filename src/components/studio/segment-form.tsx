@@ -29,6 +29,12 @@ import {
   segmentProductKey,
   type SegmentProduct,
 } from "@/lib/segment-purchases"
+import {
+  CAME_THROUGH_FIELD,
+  CAME_THROUGH_OPERATORS,
+  CAME_THROUGH_OPTIONS,
+  CAME_THROUGH_PRESETS,
+} from "@/lib/segment-came-through"
 
 type SegmentCondition = {
   id: string
@@ -101,6 +107,7 @@ const fieldOptions = [
   { value: EMAIL_ACTIVITY_FIELD, label: "Email results" },
   { value: "vault_videos_finished", label: "Videos watched to the end" },
   { value: "vault_videos_started", label: "Videos started" },
+  { value: CAME_THROUGH_FIELD, label: "How they found you" },
 ] as const
 
 /** Fields whose value is picked from the product list. */
@@ -185,6 +192,7 @@ const operatorOptions: Record<string, { value: string; label: string }[]> = {
     { value: "within_days", label: "Finished it in the last X days" },
     { value: "ever", label: "Finished it at any time" },
   ],
+  [CAME_THROUGH_FIELD]: CAME_THROUGH_OPERATORS.map((operator) => ({ value: operator.value, label: operator.label })),
   [EMAIL_ACTIVITY_FIELD]: EMAIL_ACTIVITY_OPERATORS.map((operator) => ({
     value: operator.value,
     label: {
@@ -213,6 +221,8 @@ const FIELD_HELP: Record<string, string> = {
     "Vault videos this customer has pressed play on. Pair \u201cat least 1\u201d with \u201cVideos watched to the end: exactly 0\u201d to find people who dipped in but didn\u2019t finish.",
   used_up_product:
     "Finished means every credit from that purchase is used and the last class booked with it has happened. Add \u201cCredits Balance: Less than or equal to 0\u201d to leave out people who still have other credits.",
+  [CAME_THROUGH_FIELD]:
+    "A friend's link is a member's refer-a-friend link. An affiliate link is a teacher's link to one of your online courses. A QR code counts when they made their account after scanning it. Add \u201cMembership: Does not have an active membership\u201d to leave out people who already have one.",
   [EMAIL_ACTIVITY_FIELD]:
     "Only people who were sent that email can match. \u201cBooked from it\u201d means they used its offer or discount code, or clicked a link in it and booked within 7 days. Opening alone doesn\u2019t count. Opens and clicks are counted from 21 September 2026, when tracking started.",
 }
@@ -539,7 +549,14 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                   : operatorOptions[patch.field]?.length === 1
                 ? operatorOptions[patch.field][0].value
                 : ""
-          next.value = patch.field === "bought_since_intro" ? "pack_or_membership" : patch.field === "purchase_recent" ? "pack_or_membership:30" : ""
+          next.value =
+            patch.field === "bought_since_intro"
+              ? "pack_or_membership"
+              : patch.field === "purchase_recent"
+                ? "pack_or_membership:30"
+                : patch.field === CAME_THROUGH_FIELD
+                  ? "friend"
+                  : ""
           next.valueLabel = undefined
         }
         if (patch.operator && shouldHideValue(next)) {
@@ -590,7 +607,11 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
     updateCondition(condition.id, { value: `${kind}:${days}` })
   }
 
-  const applyPreset = (preset: typeof INTRO_NOT_MOVED_ON_PRESET | typeof FINISHED_INTRO_PRESET) => {
+  const applyPreset = (preset: {
+    name: string
+    description: string
+    rules: { conditions: ReadonlyArray<{ field: string; operator: string; value?: string | null }> }
+  }) => {
     setName(preset.name)
     setDescription(preset.description)
     setMatchType("all")
@@ -601,7 +622,11 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
           field: condition.field,
           operator: condition.operator,
           value: condition.value ?? "",
-          valueLabel: PRODUCT_FIELDS.has(condition.field) ? "Any intro offer" : undefined,
+          valueLabel: PRODUCT_FIELDS.has(condition.field)
+            ? "Any intro offer"
+            : condition.field === "class_type" && condition.value === ANY_CLASS_TYPE_VALUE
+              ? ANY_CLASS_TYPE_LABEL
+              : undefined,
         })
       )
     )
@@ -754,6 +779,24 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                   Use this segment
                 </Button>
               </div>
+              <p className="border-t border-gray-100 pt-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                How they found you
+              </p>
+              {CAME_THROUGH_PRESETS.map((preset) => (
+                <div
+                  key={preset.key}
+                  className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                  data-testid={`segment-preset-${preset.key}`}
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-gray-900">{preset.name}</p>
+                    <p className="text-sm text-gray-500">{preset.description}</p>
+                  </div>
+                  <Button type="button" variant="outline" onClick={() => applyPreset(preset)} className="shrink-0">
+                    Use this segment
+                  </Button>
+                </div>
+              ))}
             </CardContent>
           </Card>
         ) : null}
@@ -1126,6 +1169,19 @@ export function SegmentForm({ mode, segmentId }: { mode: "create" | "edit"; segm
                             )
                           })()
                         )
+                      ) : condition.field === CAME_THROUGH_FIELD ? (
+                        <Select value={condition.value} onValueChange={(value) => updateCondition(condition.id, { value })}>
+                          <SelectTrigger aria-label="Which link">
+                            <SelectValue placeholder="Select a link" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {CAME_THROUGH_OPTIONS.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label[0].toUpperCase() + option.label.slice(1)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       ) : condition.field === "bought_since_intro" ? (
                         <Select value={condition.value} onValueChange={(value) => updateCondition(condition.id, { value })}>
                           <SelectTrigger aria-label="What counts as buying again">

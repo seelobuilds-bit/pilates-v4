@@ -365,6 +365,7 @@
     "test:marketing:upgrade-2026-09-29": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-upgrade-2026-09-29-logic.ts",
     "test:marketing:email-sales": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/email-sales-attribution-logic.ts",
     "test:marketing:segment-rejoin": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-segment-rejoin-logic.ts",
+    "test:marketing:referral-membership": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/referral-membership-followup-logic.ts",
     "test:automation:bulk-sync": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-bulk-sync-logic.ts",
     "test:automation:review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-review-logic.ts",
     "test:automation:trigger-settings-ui": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-trigger-settings-ui-logic.ts",

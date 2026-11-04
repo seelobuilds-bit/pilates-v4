@@ -47,7 +47,21 @@ import {
   splitDelayMinutes,
   toDelayMinutes,
 } from "@/lib/automation-delay"
-import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
+import {
+  buildMarketingEmailHtml,
+  buildPlainTextFromMarketingEmailBuilder,
+  parseMarketingEmailBuilderDocument,
+  type MarketingPreviewBranding,
+} from "@/lib/marketing-message-preview"
+import { ReferralMembershipRecipe } from "@/components/studio/referral-membership-recipe"
+import {
+  REFERRAL_MEMBERSHIP_AUTOMATION_DEFAULTS,
+  REFERRAL_MEMBERSHIP_RECIPE_KEY,
+  buildReferralMembershipEmail,
+  referralMembershipTiming,
+  setReferralMembershipOfferUrl,
+  type ReferralMembershipTiming,
+} from "@/lib/marketing/referral-membership-recipe"
 import {
   describeUnsupportedAutomationVariables,
   findUnsupportedAutomationVariables,
@@ -226,9 +240,40 @@ function makeStep(index: number): StepForm {
   }
 }
 
+/** Step 1 of the ready-made membership offer email, with the chosen offer on its button. */
+function referralMembershipStep(
+  current: StepForm | undefined,
+  input: { timing: ReferralMembershipTiming; offerUrl?: string | null; branding: MarketingPreviewBranding | null }
+): StepForm {
+  const defaults = REFERRAL_MEMBERSHIP_AUTOMATION_DEFAULTS
+  const saved = current ? parseMarketingEmailBuilderDocument(current.htmlBody) : null
+  const builder =
+    input.offerUrl !== undefined
+      ? setReferralMembershipOfferUrl(saved || buildReferralMembershipEmail(), input.offerUrl)
+      : saved || buildReferralMembershipEmail()
+  const subject = current?.subject || defaults.subject
+  const preheader = current?.preheader ?? defaults.preheader
+  const body = buildPlainTextFromMarketingEmailBuilder(builder)
+  const delay = splitDelayMinutes(referralMembershipTiming(input.timing).delayDays * 24 * 60)
+  return {
+    id: current?.id || "step-1",
+    channel: "EMAIL",
+    delayValue: current && input.offerUrl !== undefined ? current.delayValue : delay.value,
+    delayUnit: current && input.offerUrl !== undefined ? current.delayUnit : delay.unit,
+    subject,
+    preheader: preheader || defaults.preheader,
+    body,
+    htmlBody: buildMarketingEmailHtml({ subject, preheader, body, branding: input.branding, builder, renderMode: "template" }),
+    emailMode: "builder",
+  }
+}
+
 export default function NewAutomationPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  // ?recipe=referral-membership: the ready-made membership offer for friends and affiliate sign-ups.
+  const referralRecipe = searchParams.get("recipe") === REFERRAL_MEMBERSHIP_RECIPE_KEY
+  const [recipeTiming, setRecipeTiming] = useState<ReferralMembershipTiming>("first_class")
 
   const [name, setName] = useState("")
   const [trigger, setTrigger] = useState<TriggerValue>("WELCOME")
@@ -263,7 +308,44 @@ export default function NewAutomationPage() {
     [locations]
   )
 
+  // Fill in the ready-made membership offer once. It is still saved as a draft (off).
   useEffect(() => {
+    if (!referralRecipe) return
+    const defaults = REFERRAL_MEMBERSHIP_AUTOMATION_DEFAULTS
+    setName((current) => current || defaults.name)
+    setTrigger(defaults.trigger)
+    setStopOnBooking(defaults.stopOnBooking)
+    setStopOnReply(defaults.stopOnReply)
+    setRepeatOnRejoin(defaults.repeatOnRejoin)
+    setSteps([referralMembershipStep(undefined, { timing: "first_class", branding: null })])
+  }, [referralRecipe])
+
+  // The ready-made group for the chosen timing is picked as soon as it exists.
+  const recipeGroupId = useMemo(() => {
+    if (!referralRecipe) return null
+    const groupName = referralMembershipTiming(recipeTiming).group.name.toLowerCase()
+    return segments.find((segment) => segment.name.trim().toLowerCase() === groupName)?.id || null
+  }, [referralRecipe, recipeTiming, segments])
+  useEffect(() => {
+    if (recipeGroupId) setSegmentIds([recipeGroupId])
+  }, [recipeGroupId])
+
+  const changeRecipeTiming = (timing: ReferralMembershipTiming) => {
+    setRecipeTiming(timing)
+    const delay = splitDelayMinutes(referralMembershipTiming(timing).delayDays * 24 * 60)
+    setSteps((prev) => prev.map((step, index) => (index === 0 ? { ...step, delayValue: delay.value, delayUnit: delay.unit } : step)))
+  }
+
+  const changeRecipeOffer = (offerUrl: string | null) => {
+    setSteps((prev) =>
+      prev.map((step, index) =>
+        index === 0 && step.channel === "EMAIL" ? referralMembershipStep(step, { timing: recipeTiming, offerUrl, branding }) : step
+      )
+    )
+  }
+
+  useEffect(() => {
+    if (referralRecipe) return
     const triggerFromQuery = searchParams.get("trigger")
     if (!triggerFromQuery) return
 
@@ -271,7 +353,7 @@ export default function NewAutomationPage() {
     if (!matched) return
 
     setTrigger(matched.value)
-  }, [searchParams])
+  }, [referralRecipe, searchParams])
 
   useEffect(() => {
     async function fetchDependencies() {
@@ -501,6 +583,20 @@ export default function NewAutomationPage() {
       </div>
 
       <div className="max-w-[1600px] space-y-6">
+        {referralRecipe ? (
+          <ReferralMembershipRecipe
+            segments={segments}
+            selectedSegmentIds={segmentIds}
+            timing={recipeTiming}
+            onTimingChange={changeRecipeTiming}
+            onGroupCreated={(segment) => {
+              setSegments((prev) => [segment, ...prev.filter((item) => item.id !== segment.id)])
+              setSegmentIds([segment.id])
+            }}
+            onOfferUrlChange={changeRecipeOffer}
+          />
+        ) : null}
+
         <Card className="border-0 shadow-sm">
           <CardContent className="space-y-5 p-6">
             <div className="flex items-center gap-2">
