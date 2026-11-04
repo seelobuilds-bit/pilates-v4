@@ -16,7 +16,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useAuth } from "@/src/context/auth-context"
 import { mobileConfig } from "@/src/lib/config"
-import { mobileApi } from "@/src/lib/api"
+import { ApiError, mobileApi } from "@/src/lib/api"
 import { validateRegistration } from "@/src/lib/registration"
 import type { PublicStudioAppConfigResponse } from "@/src/types/mobile"
 import { getStudioAppDisplayName, getStudioPrimaryColor, getStudioThemeColors, mobileTheme, setStudioRuntimeBrandingFoundation, withOpacity } from "@/src/lib/theme"
@@ -38,6 +38,7 @@ export default function LoginScreen() {
   const [studioSubdomain, setStudioSubdomain] = useState(mobileConfig.studioSubdomain)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [forgotPassword, setForgotPassword] = useState(false)
   const themeColors = getStudioThemeColors()
   const primaryColor = getStudioPrimaryColor()
   const canSubmit = email.trim().length > 0 && password.length > 0 && studioSubdomain.trim().length > 0 && !submitting &&
@@ -108,6 +109,13 @@ export default function LoginScreen() {
               <Text style={styles.warning}>Studio override is enabled for internal testing.</Text>
             ) : null}
 
+            {forgotPassword ? (
+              <ForgotPasswordCard
+                initialEmail={email.trim()}
+                studioSubdomain={studioSubdomain.trim().toLowerCase()}
+                onBack={(typedEmail) => { if (typedEmail) setEmail(typedEmail); setForgotPassword(false); setError(null) }}
+              />
+            ) : (
             <View style={[styles.formCard, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
               {registration && <>
                 <View style={styles.nameRow}>
@@ -163,6 +171,11 @@ export default function LoginScreen() {
                   onChangeText={setPassword}
                   style={[styles.input, { borderColor: themeColors.borderMuted, color: themeColors.text, backgroundColor: themeColors.surface }]}
                 />
+                {!registration && (
+                  <Pressable accessibilityRole="button" disabled={submitting} onPress={() => { setForgotPassword(true); setError(null) }} style={styles.forgotLink}>
+                    <Text style={[styles.forgotText, { color: primaryColor }]}>Forgot password?</Text>
+                  </Pressable>
+                )}
               </View>
 
               {registration && <>
@@ -188,10 +201,74 @@ export default function LoginScreen() {
                 <Text style={[styles.modeText, { color: primaryColor }]}>{registration ? "Already have an account? Sign in" : "New here? Create an account"}</Text>
               </Pressable>
             </View>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  )
+}
+
+// Members only: sends the same reset email as the studio website, and never says whether the email has an account.
+function ForgotPasswordCard({ initialEmail, studioSubdomain, onBack }: { initialEmail: string; studioSubdomain: string; onBack: (email: string) => void }) {
+  const [email, setEmail] = useState(initialEmail)
+  const [sending, setSending] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const themeColors = getStudioThemeColors()
+  const primaryColor = getStudioPrimaryColor()
+  const canSend = email.trim().length > 0 && studioSubdomain.length > 0 && !sending
+
+  async function handleSend() {
+    if (!canSend) return
+    if (!email.includes("@")) { setError("Enter a valid email address."); return }
+    setSending(true)
+    setError(null)
+    try {
+      await mobileApi.requestPasswordReset({ email: email.trim(), studioSubdomain })
+      setSent(true)
+    } catch (err) {
+      // A 429 carries a plain "try again later" message from the server; anything else gets a generic retry line.
+      setError(err instanceof ApiError && err.status === 429 ? err.message : "Something went wrong. Please try again.")
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <View style={[styles.formCard, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
+      <Text accessibilityRole="header" style={[styles.forgotTitle, { color: themeColors.text }]}>Reset your password</Text>
+      {sent ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.subtitle, { color: themeColors.textMuted }]}>{"If that email has an account, we've sent a link to reset your password. Check your inbox and spam folder."}</Text>
+      ) : (
+        <>
+          <Text style={[styles.subtitle, { color: themeColors.textMuted }]}>{"Enter your email and we'll send you a link to set a new password."}</Text>
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.fieldLabel, { color: themeColors.textMuted }]}>Email</Text>
+            <TextInput
+              accessibilityLabel="Email"
+              autoComplete="email"
+              autoCapitalize="none"
+              keyboardType="email-address"
+              editable={!sending}
+              placeholder="you@example.com"
+              placeholderTextColor={themeColors.textSubtle}
+              value={email}
+              onChangeText={setEmail}
+              onSubmitEditing={() => void handleSend()}
+              style={[styles.input, { borderColor: themeColors.borderMuted, color: themeColors.text, backgroundColor: themeColors.surface }]}
+            />
+          </View>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <Pressable accessibilityRole="button" onPress={() => void handleSend()} disabled={!canSend} style={[styles.button, { backgroundColor: primaryColor }, !canSend && styles.buttonDisabled]}>
+            <Text style={styles.buttonText}>{sending ? "Sending..." : "Send reset link"}</Text>
+          </Pressable>
+        </>
+      )}
+      <Pressable accessibilityRole="button" disabled={sending} onPress={() => onBack(email.trim())} style={styles.modeButton}>
+        <Text style={[styles.modeText, { color: primaryColor }]}>Back to sign in</Text>
+      </Pressable>
+    </View>
   )
 }
 
@@ -280,4 +357,7 @@ const styles = StyleSheet.create({
   legalLinks: { flexDirection: "row", justifyContent: "center", gap: 24 },
   modeButton: { paddingVertical: 12 },
   modeText: { fontSize: 16, fontWeight: "600", textAlign: "center" },
+  forgotLink: { alignSelf: "flex-end", paddingVertical: 4 },
+  forgotText: { fontSize: 14, fontWeight: "600" },
+  forgotTitle: { fontSize: 22, fontWeight: "700", textAlign: "center" },
 })

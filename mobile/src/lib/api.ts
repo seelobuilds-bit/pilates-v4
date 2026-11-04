@@ -154,6 +154,14 @@ export const mobileApi = {
     })
   },
 
+  // Members only: the same reset email the studio website sends. The reply never says whether the email has an account.
+  requestPasswordReset(params: { email: string; studioSubdomain: string }) {
+    return request<{ message?: string }>(`/api/booking/${encodeURIComponent(params.studioSubdomain)}/forgot-password`, {
+      method: "POST",
+      body: JSON.stringify({ email: params.email }),
+    })
+  },
+
   register(params: MobileRegistrationRequest & { studioSubdomain: string }) {
     return request<MobileLoginResponse>("/api/mobile/auth/register", {
       method: "POST",
