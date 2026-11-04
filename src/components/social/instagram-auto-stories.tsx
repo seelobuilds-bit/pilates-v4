@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { AlertCircle, CheckCircle, Clock, ExternalLink, Instagram, Loader2, Plus, Send, Sparkles, Trash2 } from "lucide-react"
+import { AlertCircle, CheckCircle, Clock, ExternalLink, ImagePlus, Instagram, Loader2, Plus, Send, Sparkles, Star, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -97,6 +97,7 @@ type Overview = {
     timeLabel: string
     classes: { className: string; dateLabel: string; shortDateLabel: string; timeLabel: string }[]
     callToAction: CallToAction | null
+    backgroundKind?: "PLAIN" | "PHOTO"
     reason: string
     ruleName: string | null
     createdAt: string
@@ -113,7 +114,54 @@ type Overview = {
   }[]
 }
 
-const CALL_TO_ACTION_OPTIONS: { value: CallToAction; label: string; description: string }[] = [
+type BackgroundSettings = { mode: "PLAIN" | "PHOTO"; defaultPhotoId: string | null; rotate: boolean; overlay: "DARK" | "LIGHT" }
+
+type Backgrounds = {
+  ready: boolean
+  settings: BackgroundSettings
+  photos: { id: string; url: string; width: number; height: number; createdAt: string }[]
+  limits: { maxPhotos: number; maxUploadBytes: number; minShortSide: number }
+}
+
+/** "DEFAULT" = the studio's usual background, "PLAIN", or a photo id. */
+type BackgroundChoice = string
+
+const UPLOAD_LONG_SIDE = 2560
+
+/**
+ * Shrinks a photo in the browser before it is sent (phone photos are often bigger than a request
+ * can carry). Anything the browser can open works, including iPhone HEIC photos in Safari.
+ */
+async function shrinkPhoto(file: File, maxBytes: number): Promise<Blob> {
+  const url = URL.createObjectURL(file)
+  try {
+    const image = new Image()
+    image.src = url
+    try {
+      await image.decode()
+    } catch {
+      throw new Error("This photo can't be opened in this browser. Save it as a JPEG or PNG and try again (iPhone HEIC photos open in Safari).")
+    }
+    const scale = Math.min(1, UPLOAD_LONG_SIDE / Math.max(image.naturalWidth, image.naturalHeight))
+    const canvas = document.createElement("canvas")
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+    const context = canvas.getContext("2d")
+    if (!context) throw new Error("This browser can't prepare the photo. Try another browser.")
+    context.fillStyle = "#ffffff"
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    for (const quality of [0.88, 0.78, 0.68]) {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality))
+      if (blob && blob.size <= maxBytes) return blob
+    }
+    throw new Error("That photo is too big. Try a smaller one.")
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+const CALL_TO_ACTION_OPTIONS:{ value: CallToAction; label: string; description: string }[] = [
   {
     value: "REPLY",
     label: "Reply to book",
@@ -257,6 +305,74 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
   const [confirmingPost, setConfirmingPost] = useState(false)
   const [posting, setPosting] = useState(false)
   const [postMessage, setPostMessage] = useState<{ tone: "good" | "bad"; text: string } | null>(null)
+  const [backgrounds, setBackgrounds] = useState<Backgrounds | null>(null)
+  const [backgroundBusy, setBackgroundBusy] = useState<string | null>(null)
+  const [backgroundMessage, setBackgroundMessage] = useState<{ tone: "good" | "bad"; text: string } | null>(null)
+  // Bumped whenever the background settings change, so the preview is drawn again.
+  const [backgroundVersion, setBackgroundVersion] = useState(0)
+  const [postBackground, setPostBackground] = useState<BackgroundChoice>("DEFAULT")
+
+  const loadBackgrounds = useCallback(async () => {
+    try {
+      const response = await fetch("/api/studio/instagram-stories/backgrounds", { cache: "no-store" })
+      const data = await response.json()
+      if (response.ok) setBackgrounds(data as Backgrounds)
+    } catch {
+      // The story photos are optional: without them stories use the plain background.
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadBackgrounds()
+  }, [loadBackgrounds])
+
+  async function changeBackgrounds(busy: string, request: () => Promise<Response>, success?: string) {
+    setBackgroundBusy(busy)
+    setBackgroundMessage(null)
+    try {
+      const response = await request()
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(data?.error || "Could not save the background.")
+      setBackgrounds(data as Backgrounds)
+      setBackgroundVersion((value) => value + 1)
+      if (success) setBackgroundMessage({ tone: "good", text: success })
+      // A photo picked for "Post a story now" that has been removed goes back to the usual background.
+      setPostBackground((current) => (current === "DEFAULT" || current === "PLAIN" || (data as Backgrounds).photos.some((photo) => photo.id === current) ? current : "DEFAULT"))
+    } catch (error) {
+      setBackgroundMessage({ tone: "bad", text: error instanceof Error ? error.message : "Could not save the background." })
+    } finally {
+      setBackgroundBusy(null)
+    }
+  }
+
+  function saveBackgroundSettings(patch: Partial<BackgroundSettings>) {
+    if (!backgrounds) return
+    const next = { ...backgrounds.settings, ...patch }
+    void changeBackgrounds("settings", () =>
+      fetch("/api/studio/instagram-stories/backgrounds", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: next }) })
+    )
+  }
+
+  async function addBackgroundPhoto(file: File) {
+    if (!backgrounds) return
+    setBackgroundBusy("upload")
+    setBackgroundMessage(null)
+    let blob: Blob
+    try {
+      blob = await shrinkPhoto(file, backgrounds.limits.maxUploadBytes)
+    } catch (error) {
+      setBackgroundBusy(null)
+      setBackgroundMessage({ tone: "bad", text: error instanceof Error ? error.message : "Could not read the photo." })
+      return
+    }
+    const form = new FormData()
+    form.append("file", blob, "story-photo.jpg")
+    await changeBackgrounds("upload", () => fetch("/api/studio/instagram-stories/backgrounds", { method: "POST", body: form }), "Photo added.")
+  }
+
+  function removeBackgroundPhoto(photoId: string) {
+    void changeBackgrounds("remove", () => fetch(`/api/studio/instagram-stories/backgrounds?photoId=${encodeURIComponent(photoId)}`, { method: "DELETE" }), "Photo removed.")
+  }
 
   const applyOverview = useCallback((data: Overview) => {
     setOverview(data)
@@ -286,8 +402,10 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
     const params = new URLSearchParams({ design: settings.design, cta: settings.callToAction, headline: settings.headline, classesPerStory: String(settings.classesPerStory) })
     if (picked.length > 0) params.set("classSessionIds", picked.join(","))
     else if (previewClassId) params.set("classSessionId", previewClassId)
+    params.set("background", postBackground)
+    if (backgroundVersion > 0) params.set("v", String(backgroundVersion))
     return `/api/studio/instagram-stories/preview?${params.toString()}`
-  }, [settings, previewClassId, picked])
+  }, [settings, previewClassId, picked, postBackground, backgroundVersion])
 
   // Wait for typing to settle before drawing a new preview.
   const [debouncedPreviewUrl, setDebouncedPreviewUrl] = useState<string | null>(null)
@@ -339,7 +457,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
       const response = await fetch("/api/studio/instagram-stories/post", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ classSessionIds: picked }),
+        body: JSON.stringify({ classSessionIds: picked, background: postBackground }),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data?.error || "Could not post the story.")
@@ -354,6 +472,8 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
               : { tone: "good", text: "Sent. Instagram is finishing it: it should be up within a few minutes." }
       )
       setPicked([])
+      // With photos taking turns, the next story has a new photo.
+      setBackgroundVersion((value) => value + 1)
       // Keep any unsaved rule changes; only the lists and log are refreshed then.
       if (data?.overview) {
         if (dirty) setOverview(data.overview as Overview)
@@ -437,6 +557,15 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
   }
   const visibleDays = showAllDays ? pickDays : pickDays.slice(0, PICKER_DAYS_SHOWN)
   const pickedClasses = picked.map((id) => pickable.find((item) => item.classSessionId === id)).filter((item): item is (typeof pickable)[number] => Boolean(item))
+  const storyPhotos = backgrounds?.ready ? backgrounds.photos : []
+  const backgroundSettings = backgrounds?.settings
+  const usualPhotoId = backgroundSettings?.mode === "PHOTO" ? backgroundSettings.defaultPhotoId ?? storyPhotos[0]?.id ?? null : null
+  const usualBackgroundLabel =
+    backgroundSettings?.mode === "PHOTO" && storyPhotos.length > 0
+      ? backgroundSettings.rotate && storyPhotos.length > 1
+        ? "Usual: next photo in turn"
+        : "Usual: your photo"
+      : "Usual: plain"
 
   return (
     <div className="space-y-6">
@@ -563,6 +692,33 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                       {showAllDays ? "Show fewer days" : `Show all ${pickDays.length} days`}
                     </Button>
                   )}
+                </div>
+              )}
+
+              {storyPhotos.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-gray-500">Background for this story</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Chip active={postBackground === "DEFAULT"} onClick={() => setPostBackground("DEFAULT")}>
+                      {usualBackgroundLabel}
+                    </Chip>
+                    <Chip active={postBackground === "PLAIN"} onClick={() => setPostBackground("PLAIN")}>
+                      Plain
+                    </Chip>
+                    {storyPhotos.map((photo, index) => (
+                      <button
+                        key={photo.id}
+                        type="button"
+                        onClick={() => setPostBackground(photo.id)}
+                        aria-label={`Photo ${index + 1}`}
+                        aria-pressed={postBackground === photo.id}
+                        className={`h-12 w-9 overflow-hidden rounded-md border-2 transition-colors ${postBackground === photo.id ? "border-violet-600" : "border-transparent hover:border-gray-300"}`}
+                      >
+                        { }
+                        <img src={photo.url} alt="" className="h-full w-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -768,6 +924,139 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
               </div>
             </CardContent>
           </Card>
+
+          {backgrounds && (
+            <Card className="border-0 shadow-sm">
+              <CardContent className="space-y-4 p-6">
+                <div>
+                  <h3 className="font-semibold text-gray-900">Background</h3>
+                  <p className="text-sm text-gray-500">Put your stories on a photo of your studio, or keep the plain design. Changes here save straight away.</p>
+                </div>
+                {!backgrounds.ready ? (
+                  <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">Story photos are almost ready: CURRENT is finishing a database update. Until then stories use the plain design.</p>
+                ) : (
+                  <>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {(
+                        [
+                          { value: "PLAIN", label: "Plain", description: "The design above: your colour or a light background." },
+                          { value: "PHOTO", label: "Your photo", description: "A photo behind the text. CURRENT darkens or lightens it so the text always reads." },
+                        ] as const
+                      ).map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          disabled={backgroundBusy !== null || (option.value === "PHOTO" && storyPhotos.length === 0)}
+                          onClick={() => saveBackgroundSettings({ mode: option.value })}
+                          className={`rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed ${
+                            backgrounds.settings.mode === option.value ? "border-violet-600 bg-violet-50" : "border-gray-200 hover:border-gray-300"
+                          }`}
+                        >
+                          <p className="text-sm font-medium text-gray-900">{option.label}</p>
+                          <p className="mt-1 text-xs text-gray-500">{option.description}</p>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-gray-500">
+                        Your story photos ({storyPhotos.length} of {backgrounds.limits.maxPhotos})
+                      </p>
+                      <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+                        {storyPhotos.map((photo, index) => {
+                          const isUsual = backgrounds.settings.mode === "PHOTO" && !(backgrounds.settings.rotate && storyPhotos.length > 1) && usualPhotoId === photo.id
+                          return (
+                            <div key={photo.id} className="space-y-1">
+                              <div className={`relative aspect-[9/16] overflow-hidden rounded-lg border-2 ${isUsual ? "border-violet-600" : "border-transparent"}`}>
+                                { }
+                                <img src={photo.url} alt={`Story photo ${index + 1}`} className="h-full w-full object-cover" />
+                                <button
+                                  type="button"
+                                  onClick={() => removeBackgroundPhoto(photo.id)}
+                                  disabled={backgroundBusy !== null}
+                                  aria-label={`Remove photo ${index + 1}`}
+                                  className="absolute right-1 top-1 rounded-full bg-white/90 p-1 text-gray-600 shadow hover:text-red-600"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                              {isUsual ? (
+                                <p className="flex items-center gap-1 text-xs font-medium text-violet-700">
+                                  <Star className="h-3 w-3" /> Used
+                                </p>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={backgroundBusy !== null}
+                                  onClick={() => saveBackgroundSettings({ mode: "PHOTO", defaultPhotoId: photo.id, rotate: false })}
+                                  className="text-xs text-violet-700 hover:underline disabled:opacity-50"
+                                >
+                                  Use this one
+                                </button>
+                              )}
+                            </div>
+                          )
+                        })}
+                        {storyPhotos.length < backgrounds.limits.maxPhotos && (
+                          <label
+                            className={`flex aspect-[9/16] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-gray-200 text-center text-xs text-gray-500 hover:border-gray-300 ${
+                              backgroundBusy !== null ? "pointer-events-none opacity-60" : ""
+                            }`}
+                          >
+                            {backgroundBusy === "upload" ? <Loader2 className="h-5 w-5 animate-spin text-violet-600" /> : <ImagePlus className="h-5 w-5" />}
+                            {backgroundBusy === "upload" ? "Adding..." : "Add photo"}
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+                              className="sr-only"
+                              onChange={(event) => {
+                                const file = event.target.files?.[0]
+                                event.target.value = ""
+                                if (file) void addBackgroundPhoto(file)
+                              }}
+                            />
+                          </label>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-500">
+                        Upright photos fill the story best; wide ones are cut to the middle. Camera details such as location are removed when a photo is added.
+                      </p>
+                    </div>
+
+                    {storyPhotos.length > 1 && (
+                      <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 p-3">
+                        <div>
+                          <p className="text-sm font-medium text-gray-900">Take turns</p>
+                          <p className="text-xs text-gray-500">Automatic stories use your photos one after another instead of always the same one.</p>
+                        </div>
+                        <Switch
+                          checked={backgrounds.settings.rotate}
+                          disabled={backgroundBusy !== null || backgrounds.settings.mode !== "PHOTO"}
+                          onCheckedChange={(checked) => saveBackgroundSettings({ rotate: checked })}
+                          aria-label="Take turns with the photos"
+                        />
+                      </div>
+                    )}
+
+                    {storyPhotos.length > 0 && (
+                      <div className="space-y-2">
+                        <p className="text-xs font-medium text-gray-500">Over the photo</p>
+                        <div className="flex flex-wrap gap-2">
+                          <Chip active={backgrounds.settings.overlay === "DARK"} onClick={() => saveBackgroundSettings({ overlay: "DARK" })}>
+                            Darker, white text
+                          </Chip>
+                          <Chip active={backgrounds.settings.overlay === "LIGHT"} onClick={() => saveBackgroundSettings({ overlay: "LIGHT" })}>
+                            Lighter, dark text
+                          </Chip>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+                {backgroundMessage && <p className={`text-sm ${backgroundMessage.tone === "good" ? "text-emerald-700" : "text-red-700"}`}>{backgroundMessage.text}</p>}
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         <div className="space-y-6">
@@ -878,6 +1167,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                           ? post.classes.map((item) => `${item.className} ${item.shortDateLabel} ${item.timeLabel}`).join(" · ")
                           : `Class ${post.dateLabel} at ${post.timeLabel}`}
                         {` · ${post.postedAt ? "posted" : "picked"} ${classWhen(post.postedAt || post.createdAt, overview.timeZone)}`}
+                        {post.backgroundKind === "PHOTO" && " · on your photo"}
                       </p>
                       <p className="text-gray-700">{post.reason}</p>
                       {post.errorMessage && <p className="text-xs text-red-700">{post.errorMessage}</p>}

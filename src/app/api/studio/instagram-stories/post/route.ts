@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import { parseStoryBackgroundChoice } from "@/lib/instagram-stories/backgrounds"
 import { StoryInputError, parseStoryPickInput } from "@/lib/instagram-stories/logic"
 import { loadStoryOverview } from "@/lib/instagram-stories/overview"
 import { AUTO_STORIES_SWITCH, postOwnerStory } from "@/lib/instagram-stories/runner"
@@ -34,12 +35,15 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null)
   try {
     const { classSessionIds } = parseStoryPickInput(body)
+    // "DEFAULT" (the studio's usual background), "PLAIN", or one of the studio's photo ids.
+    const background = parseStoryBackgroundChoice(body && typeof body === "object" ? (body as Record<string, unknown>).background : undefined)
     const owner = await db.user.findUnique({ where: { id: session.user.id }, select: { firstName: true } })
     const result = await postOwnerStory({
       studioId,
       userId: session.user.id,
       ownerName: owner?.firstName ?? null,
       classSessionIds,
+      background,
       // Leave room in the minute for the reply; the every-ten-minutes job finishes anything slower.
       deadline: Date.now() + 40_000,
     })

@@ -1,4 +1,5 @@
 import { EMBED_FONT_OPTIONS } from "../embed-fonts"
+import type { StoryBackground, StoryPhotoOverlay } from "./backgrounds"
 import {
   printedShortLink,
   spotsLeftLabel,
@@ -50,6 +51,11 @@ export type StoryDesign = {
   cta: { lead: string; link: string | null; linkLead: string | null }
   /** Every class on the story (version 2). The single-class fields above repeat the first one. */
   classes?: StoryDesignClass[]
+  /**
+   * The background the story was drawn on. Missing on stories saved before photo backgrounds
+   * (they are plain). With a photo, `colors` are the photo colours (`colors.background` is the wash).
+   */
+  background?: StoryBackground
 }
 
 /** The classes on a saved story, also for version 1 designs (one class, start time from the post). */
@@ -175,6 +181,22 @@ export function buildStoryColors(style: StoryDesignStyle, brand: StoryBrandSourc
   }
 }
 
+/**
+ * Colours for a story on a photo. The photo is washed with `background` (dark and tinted with the
+ * brand colour, or light) until the text reads; the accent stays the brand colour where it can.
+ */
+export function buildPhotoStoryColors(overlay: StoryPhotoOverlay, brand: StoryBrandSource) {
+  const primary = parseHexColor(brand.brandingConfig?.primaryColor) ? brand.brandingConfig!.primaryColor! : parseHexColor(brand.primaryColor) ? brand.primaryColor! : DEFAULT_PRIMARY
+  if (overlay === "LIGHT") {
+    const background = mixColors(primary, WHITE, 0.93)
+    const accent = ensureContrast(primary, background, 3)
+    return { background, text: INK, muted: mixColors(INK, background, 0.3), accent, accentText: readableTextOn(accent), decoration: background }
+  }
+  const background = mixColors(primary, "#000000", 0.84)
+  const accent = contrastRatio(primary, background) >= 3 ? primary : WHITE
+  return { background, text: WHITE, muted: mixColors(WHITE, background, 0.22), accent, accentText: readableTextOn(accent), decoration: background }
+}
+
 // Fonts that are not on Google Fonts get the closest Google font, so every studio has a real typeface.
 const NON_GOOGLE_FONT_FALLBACK: Record<string, string> = {
   inter: "Inter",
@@ -233,6 +255,8 @@ export function buildStoryDesign(params: {
   classInfo?: StoryDesignClassInput
   /** ...or several, which are listed soonest first. */
   classes?: StoryDesignClassInput[]
+  /** Plain (the design colour) when left out. */
+  background?: StoryBackground
 }): StoryDesign {
   const usStyle = usesUsDateStyle(params.brand.country)
   const inputs = (params.classes?.length ? params.classes : params.classInfo ? [params.classInfo] : []).slice().sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
@@ -259,7 +283,7 @@ export function buildStoryDesign(params: {
     style: params.style,
     studioName: params.brand.name,
     logoUrl: params.brand.brandingConfig?.logoUrl || params.brand.logoUrl || null,
-    colors: buildStoryColors(params.style, params.brand),
+    colors: params.background?.kind === "PHOTO" ? buildPhotoStoryColors(params.background.overlay, params.brand) : buildStoryColors(params.style, params.brand),
     fonts: buildStoryFonts(params.brand),
     headline: params.headline,
     className: first.className,
@@ -272,6 +296,7 @@ export function buildStoryDesign(params: {
     callToAction: params.callToAction,
     cta: storyCallToActionCopy(params.callToAction, printedShortLink(params.appBaseUrl, params.shortCode)),
     classes,
+    background: params.background ?? { kind: "PLAIN" },
   }
 }
 

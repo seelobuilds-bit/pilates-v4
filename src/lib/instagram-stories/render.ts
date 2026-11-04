@@ -1,7 +1,9 @@
 import { ImageResponse } from "next/og"
 import type { ReactElement } from "react"
 import sharp from "sharp"
-import { classNameFontSize, contrastRatio, mixColors, parseHexColor, type StoryDesign, type StoryDesignClass, type StoryFont } from "./design"
+import { PUBLIC_STORAGE_BUCKET } from "../storage"
+import { isAllowedStoryPhotoUrl, storyDesignBackground, storyPhotoOverlayAlpha } from "./backgrounds"
+import { classNameFontSize, contrastRatio, mixColors, parseHexColor, relativeLuminance, type StoryDesign, type StoryDesignClass, type StoryFont } from "./design"
 
 // Draws one story picture: 1080 x 1920 JPEG (Instagram takes JPEG only, 9:16, up to 8 MB).
 // Instagram covers roughly the top 250 and bottom 330 pixels with its own bar and reply box,
@@ -329,9 +331,13 @@ function classRow(design: StoryDesign, item: StoryDesignClass, layout: MultiLayo
  * A story with two to four classes: the top line large, then one card per class (soonest first),
  * then the same booking line as a one-class story. Laid out for the same safe area.
  */
-export function buildMultiClassStoryElement(design: StoryDesign, classes: StoryDesignClass[], logo: PreparedLogo | null): Element {
+export function buildMultiClassStoryElement(design: StoryDesign, classes: StoryDesignClass[], logo: PreparedLogo | null, options: StoryElementOptions = {}): Element {
   const { colors } = design
-  const panel = design.style === "BRAND" ? mixColors(colors.background, colors.text, 0.1) : mixColors(colors.background, "#ffffff", 0.78)
+  const panel = options.onPhoto
+    ? photoPanelColor(design)
+    : design.style === "BRAND"
+      ? mixColors(colors.background, colors.text, 0.1)
+      : mixColors(colors.background, "#ffffff", 0.78)
   const logoHeight = logo ? fitLogo(logo, 130).height : 80
   const top = 250 + logoHeight + 48
   const ctaHeight = design.cta.link ? 170 : 64
@@ -358,9 +364,9 @@ export function buildMultiClassStoryElement(design: StoryDesign, classes: StoryD
 
   return h(
     "div",
-    { display: "flex", position: "relative", width: STORY_WIDTH, height: STORY_HEIGHT, backgroundColor: colors.background, overflow: "hidden" },
+    { display: "flex", position: "relative", width: STORY_WIDTH, height: STORY_HEIGHT, ...(options.onPhoto ? {} : { backgroundColor: colors.background }), overflow: "hidden" },
     [
-      ...storyDecorations(design),
+      ...(options.onPhoto ? [] : storyDecorations(design)),
       h("div", { position: "absolute", top: 250, left: 0, width: STORY_WIDTH, display: "flex", justifyContent: "center" }, storyLogoOrName(design, logo, 130)),
       h(
         "div",
@@ -372,14 +378,24 @@ export function buildMultiClassStoryElement(design: StoryDesign, classes: StoryD
   )
 }
 
-export function buildStoryElement(design: StoryDesign, logo: PreparedLogo | null): Element {
-  if (Array.isArray(design.classes) && design.classes.length > 1) return buildMultiClassStoryElement(design, design.classes, logo)
+export type StoryElementOptions = {
+  /** Drawn over a photo: the picture itself stays see-through and has no circles. */
+  onPhoto?: boolean
+}
+
+/** The see-through card behind each class on a photo story. */
+function photoPanelColor(design: StoryDesign) {
+  return relativeLuminance(design.colors.text) > 0.5 ? "rgba(0, 0, 0, 0.32)" : "rgba(255, 255, 255, 0.62)"
+}
+
+export function buildStoryElement(design: StoryDesign, logo: PreparedLogo | null, options: StoryElementOptions = {}): Element {
+  if (Array.isArray(design.classes) && design.classes.length > 1) return buildMultiClassStoryElement(design, design.classes, logo, options)
   const { colors } = design
   const display = "StoryDisplay"
   const body = "StoryBody"
   const detailLine = [design.timeLabel, design.teacherName ? `with ${design.teacherName}` : null].filter(Boolean).join("  ·  ")
 
-  const decorations = storyDecorations(design)
+  const decorations = options.onPhoto ? [] : storyDecorations(design)
   const header = storyLogoOrName(design, logo, 190)
 
   const main = h(
@@ -426,7 +442,7 @@ export function buildStoryElement(design: StoryDesign, logo: PreparedLogo | null
       position: "relative",
       width: STORY_WIDTH,
       height: STORY_HEIGHT,
-      backgroundColor: colors.background,
+      ...(options.onPhoto ? {} : { backgroundColor: colors.background }),
       overflow: "hidden",
     },
     [
@@ -438,22 +454,143 @@ export function buildStoryElement(design: StoryDesign, logo: PreparedLogo | null
   )
 }
 
-/** The finished JPEG for a saved design. Offline (for the regression test) skips fonts and logo downloads. */
-export async function renderStoryJpeg(design: StoryDesign, options: { offline?: boolean } = {}): Promise<Buffer> {
-  const [displayFonts, bodyFonts, logo] = options.offline
-    ? [[], [], null]
-    : await Promise.all([
-        loadStoryFont(design.fonts.display, "StoryDisplay"),
-        loadStoryFont(design.fonts.body, "StoryBody"),
-        prepareStoryLogo(design.logoUrl, design.colors.background, design.colors.text),
-      ])
+/** Instagram refuses story pictures over 8 MB; stay well under it. */
+export const STORY_MAX_JPEG_BYTES = 7_500_000
+/** A story photo bigger than this is not drawn (the stored copies are about 1 MB). */
+const MAX_PHOTO_DOWNLOAD_BYTES = 15_000_000
+const PHOTO_TIMEOUT_MS = 8000
+
+async function readCapped(response: Response, maxBytes: number) {
+  const declared = Number(response.headers.get("content-length") || 0)
+  if (declared > maxBytes || !response.body) return null
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined)
+      return null
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks)
+}
+
+/**
+ * Downloads a story photo: only from the story photo folder in our own storage, with a time limit
+ * and a size cap. Null (the story is then drawn plain) when it can't be had.
+ */
+export async function loadStoryPhoto(url: string): Promise<Buffer | null> {
+  if (!isAllowedStoryPhotoUrl(url, { supabaseUrl: process.env.SUPABASE_URL, bucket: PUBLIC_STORAGE_BUCKET })) {
+    console.warn("[instagram-stories] Story photo address refused; drawing the plain background")
+    return null
+  }
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS), redirect: "error", cache: "no-store" })
+    if (!response.ok) return null
+    return await readCapped(response, MAX_PHOTO_DOWNLOAD_BYTES)
+  } catch (error) {
+    console.warn("[instagram-stories] Could not load the story photo; drawing the plain background", error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
+function hexOf(r: number, g: number, b: number) {
+  return `#${[r, g, b].map((part) => part.toString(16).padStart(2, "0")).join("")}`
+}
+
+/**
+ * The photo cut to fill the story (the middle is kept), washed until the text reads. The wash is
+ * worked out from the part of the photo the text sits on, and is a little stronger at the top and
+ * bottom, where the logo and the booking line are.
+ */
+export async function preparePhotoBackdrop(photo: Buffer, wash: string, text: string) {
+  const cover = await sharp(photo, { limitInputPixels: 80_000_000 })
+    .rotate()
+    .resize(STORY_WIDTH, STORY_HEIGHT, { fit: "cover", position: "centre" })
+    .removeAlpha()
+    .toColourspace("srgb")
+    .png()
+    .toBuffer()
+  // Squares of about 60 pixels over the part of the story with text on it.
+  const { data, info } = await sharp(cover)
+    .extract({ left: 0, top: 230, width: STORY_WIDTH, height: 1370 })
+    .resize(18, 23, { fit: "fill" })
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const samples: string[] = []
+  for (let index = 0; index + 2 < data.length; index += info.channels) samples.push(hexOf(data[index], data[index + 1], data[index + 2]))
+  const alpha = storyPhotoOverlayAlpha(samples, wash, text)
+  const at = (extra: number) => Math.min(1, alpha + extra).toFixed(3)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${STORY_WIDTH}" height="${STORY_HEIGHT}">
+<defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="${wash}" stop-opacity="${at(0.18)}"/>
+<stop offset="0.24" stop-color="${wash}" stop-opacity="${at(0)}"/>
+<stop offset="0.68" stop-color="${wash}" stop-opacity="${at(0)}"/>
+<stop offset="1" stop-color="${wash}" stop-opacity="${at(0.24)}"/>
+</linearGradient></defs>
+<rect width="100%" height="100%" fill="url(#wash)"/>
+</svg>`
+  const backdrop = await sharp(cover).composite([{ input: Buffer.from(svg) }]).png().toBuffer()
+  return { backdrop, alpha }
+}
+
+async function encodeStoryJpeg(input: Buffer, flattenOn: string) {
+  let jpeg: Buffer = Buffer.alloc(0)
+  for (const quality of [90, 82, 74, 64, 54]) {
+    jpeg = await sharp(input).flatten({ background: flattenOn }).toColourspace("srgb").jpeg({ quality, progressive: false, chromaSubsampling: "4:2:0" }).toBuffer()
+    if (jpeg.byteLength <= STORY_MAX_JPEG_BYTES) break
+  }
+  return jpeg
+}
+
+export type StoryRenderOptions = {
+  /** Offline (for the regression test) skips fonts, logo and photo downloads. */
+  offline?: boolean
+  /** Supplies the photo instead of downloading it (the regression test's sample photo). */
+  loadPhoto?: (url: string) => Promise<Buffer | null>
+}
+
+export type StoryPictureBackground = "plain" | "photo" | "photo_unavailable"
+
+/**
+ * The finished JPEG for a saved design, and what it was drawn on. A photo that can't be loaded
+ * never stops the story: it is drawn on the plain background instead ("photo_unavailable").
+ */
+export async function renderStoryPicture(design: StoryDesign, options: StoryRenderOptions = {}): Promise<{ jpeg: Buffer; background: StoryPictureBackground; overlay: number | null }> {
+  const wanted = storyDesignBackground(design)
+  const photoLoader = options.loadPhoto ?? (options.offline ? null : loadStoryPhoto)
+  const [displayFonts, bodyFonts, logo, photo] = await Promise.all([
+    options.offline ? [] : loadStoryFont(design.fonts.display, "StoryDisplay"),
+    options.offline ? [] : loadStoryFont(design.fonts.body, "StoryBody"),
+    options.offline ? null : prepareStoryLogo(design.logoUrl, design.colors.background, design.colors.text),
+    wanted.kind === "PHOTO" && photoLoader ? photoLoader(wanted.url).catch(() => null) : null,
+  ])
   // Without a studio font the renderer's own sans-serif is used for that line.
   const fonts = [...displayFonts, ...bodyFonts]
-  const image = new ImageResponse(buildStoryElement(design, logo) as unknown as ReactElement, {
+  const backdrop = photo
+    ? await preparePhotoBackdrop(photo, design.colors.background, design.colors.text).catch((error) => {
+        console.warn("[instagram-stories] Could not use the story photo; drawing the plain background", error instanceof Error ? error.message : error)
+        return null
+      })
+    : null
+  const image = new ImageResponse(buildStoryElement(design, logo, { onPhoto: Boolean(backdrop) }) as unknown as ReactElement, {
     width: STORY_WIDTH,
     height: STORY_HEIGHT,
     ...(fonts.length > 0 ? { fonts } : {}),
   })
   const png = Buffer.from(await image.arrayBuffer())
-  return sharp(png).flatten({ background: design.colors.background }).toColourspace("srgb").jpeg({ quality: 90, progressive: false, chromaSubsampling: "4:2:0" }).toBuffer()
+  if (!backdrop) {
+    return { jpeg: await encodeStoryJpeg(png, design.colors.background), background: wanted.kind === "PHOTO" ? "photo_unavailable" : "plain", overlay: null }
+  }
+  const layered = await sharp(backdrop.backdrop).composite([{ input: png }]).png().toBuffer()
+  return { jpeg: await encodeStoryJpeg(layered, design.colors.background), background: "photo", overlay: backdrop.alpha }
+}
+
+/** The finished JPEG for a saved design. Offline (for the regression test) skips fonts and logo downloads. */
+export async function renderStoryJpeg(design: StoryDesign, options: StoryRenderOptions = {}): Promise<Buffer> {
+  return (await renderStoryPicture(design, options)).jpeg
 }

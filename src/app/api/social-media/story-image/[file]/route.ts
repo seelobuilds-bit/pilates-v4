@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import type { StoryDesign } from "@/lib/instagram-stories/design"
 import { verifyStoryImageSignature } from "@/lib/instagram-stories/links"
-import { renderStoryJpeg } from "@/lib/instagram-stories/render"
+import { renderStoryPicture } from "@/lib/instagram-stories/render"
 
 // The picture for one auto story, drawn from the design saved with it. Instagram fetches it by
 // this address when the story is posted, and the studio's log shows it. The address is signed.
@@ -22,14 +22,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!post) return notFound()
 
   try {
-    const jpeg = await renderStoryJpeg(post.design as unknown as StoryDesign)
+    const { jpeg, background } = await renderStoryPicture(post.design as unknown as StoryDesign)
     return new NextResponse(new Uint8Array(jpeg), {
       status: 200,
       headers: {
         "content-type": "image/jpeg",
         "content-length": String(jpeg.byteLength),
-        // The saved design never changes, so the picture can be kept.
-        "cache-control": "public, max-age=86400, immutable",
+        // The saved design never changes, so the picture can be kept, unless its photo couldn't be
+        // loaded this time (it was drawn plain instead): then it is drawn again next time.
+        "cache-control": background === "photo_unavailable" ? "public, max-age=60" : "public, max-age=86400, immutable",
         "x-robots-tag": "noindex, nofollow",
       },
     })

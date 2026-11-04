@@ -122,6 +122,8 @@ jobs:
         run: pnpm test:instagram-auto-stories
       - name: Instagram story replies regression
         run: pnpm test:instagram-story-replies
+      - name: Instagram story backgrounds regression
+        run: pnpm test:instagram-story-backgrounds
       - name: QR codes regression
         run: pnpm test:qr-codes
       - name: Refer a friend regression
