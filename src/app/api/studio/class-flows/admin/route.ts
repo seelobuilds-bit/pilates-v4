@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { summarizeClassFlowAdminOverview } from "@/lib/class-flows/analytics"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { signClassFlowMediaLinks, withClassFlowPlaybackLinks } from "@/lib/class-flows/media-links"
 import {
   isClassFlowsFeatureEnabled,
   isTeacherClassFlowContributionEnabled,
@@ -95,8 +96,16 @@ export async function GET() {
       trainingRequests
     )
 
+    const mediaLinks = await signClassFlowMediaLinks(
+      session.user.studioId,
+      categories.flatMap((category) => category.contents)
+    )
+
     return NextResponse.json({
-      categories,
+      categories: categories.map((category) => ({
+        ...category,
+        contents: category.contents.map((content) => withClassFlowPlaybackLinks(content, mediaLinks)),
+      })),
       stats,
       trainingRequests,
       teachers: studioTeachers.map((teacher) => ({

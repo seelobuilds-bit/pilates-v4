@@ -6,7 +6,6 @@ export default function ClassFlowsPage() {
       adminEndpoint="/api/studio/class-flows/admin"
       contentEndpoint="/api/studio/class-flows/content"
       trainingRequestEndpoint="/api/class-flows/training-requests"
-      uploadEndpoint="/api/upload"
       readOnly={false}
     />
   )
