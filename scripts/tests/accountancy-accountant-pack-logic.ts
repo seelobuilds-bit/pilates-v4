@@ -162,6 +162,7 @@ const eurSummary: AccountancyBusinessMonth = {
   businessKey: "eur",
   currency: "eur",
   month: "2026-10",
+  salesVatRatePercent: 13.5,
   income: { sources: [], salesMinor: 500000, refundsMinor: 5000, netMinor: 495000, vatMinor: 58899 },
   costs: { byCategory: [], grossMinor: 250000, vatMinor: 10000, wagesMinor: 150000 },
   profitMinor: 196101,
