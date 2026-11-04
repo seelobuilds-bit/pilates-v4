@@ -34,7 +34,7 @@ export function BookingOptions({ options, title, subtitle, quantity = 1, onClose
         {option?.autoRenewAvailable && <View style={styles.row}><Text style={{ flex: 1, color: colors.text }}>Automatically refill this pack</Text><Switch accessibilityLabel="Automatically refill this pack" value={autoRenew} onValueChange={setAutoRenew} trackColor={{ true: primary }} /></View>}
         {consent && <View style={[styles.option, { backgroundColor: withOpacity(primary, 0.06), borderColor: colors.border }]}>
           <Text style={[styles.heading, { color: colors.text }]}>{consent.recurringConsentAccepted ? "Future payments are included" : consent.savePaymentMethod ? "Card saved for faster checkout" : "Secure card payment"}</Text>
-          <Text style={{ color: colors.textMuted, lineHeight: 20 }}>{consent.recurringConsentAccepted ? recurringDisclosure : consent.savePaymentMethod ? savedCardDisclosure : "This processor supports secure in-app card payment, but it does not offer saved cards for this purchase."}</Text>
+          <Text style={{ color: colors.textMuted, lineHeight: 20 }}>{consent.recurringConsentAccepted ? recurringDisclosure : consent.savePaymentMethod ? savedCardDisclosure : "Pay securely by card without leaving the app. Your card will not be saved for this purchase."}</Text>
         </View>}
         <Text style={{ color: colors.textMuted }}>Continue to enter card details securely without leaving the app.</Text>
       </ScrollView>
