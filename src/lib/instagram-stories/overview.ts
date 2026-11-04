@@ -2,6 +2,7 @@ import { db } from "@/lib/db"
 import { PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { getStudioFeatures } from "@/lib/studio-features/store"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { storyDesignBackground } from "./backgrounds"
 import { storyDesignClasses, type StoryDesign } from "./design"
 import { resolveStoryTransportMode } from "./graph"
 import { buildStoryImageUrl, buildStoryShortLinkUrl } from "./links"
@@ -117,6 +118,7 @@ export async function loadStoryOverview(studioId: string, now = new Date()) {
         timeLabel: design?.timeLabel ?? "",
         classes: classes.map((item) => ({ className: item.className, dateLabel: item.dateLabel, shortDateLabel: item.shortDateLabel, timeLabel: item.timeLabel })),
         callToAction: design?.callToAction ?? null,
+        backgroundKind: storyDesignBackground(design).kind,
         reason: post.reason,
         ruleName: post.ruleName,
         createdAt: post.createdAt.toISOString(),

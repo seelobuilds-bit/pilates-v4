@@ -4557,6 +4557,38 @@ model InstagramStoryReply {
   @@unique([postId, platformUserId])
 }
 
+/// Auto stories: how the story background is chosen (prisma/sql/add_instagram_story_backgrounds.sql).
+/// mode PLAIN = the design colour (as before), PHOTO = one of the studio's own photos.
+model InstagramStoryBackgroundSettings {
+  id             String   @id @default(cuid())
+  studioId       String   @unique
+  mode           String   @default("PLAIN")
+  defaultPhotoId String?
+  /// Rule stories take the photos in turn instead of always the default one.
+  rotate         Boolean  @default(false)
+  /// DARK or LIGHT wash over the photo so the class text reads.
+  overlay        String   @default("DARK")
+  rotationCursor Int      @default(0)
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+/// A photo the owner uploaded for story backgrounds (studio/<studioId>/instagram-story-backgrounds/ in the public bucket).
+model InstagramStoryBackgroundPhoto {
+  id          String   @id @default(cuid())
+  studioId    String
+  url         String
+  storagePath String
+  width       Int
+  height      Int
+  bytes       Int
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([studioId, createdAt])
+}
+
 // ==========================================
 // SOCIAL MEDIA TRAINING SYSTEM
 // ==========================================

@@ -5,6 +5,8 @@ import { NOT_CANCELLED_BY_STUDIO, PLACE_HOLDING_BOOKING_STATUSES, isCancelledByS
 import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
 import { getAppBaseUrl } from "@/lib/studio-links"
 import { resolveClassSessionTimeZone, resolveStudioTimeZone } from "@/lib/timezone"
+import { resolveStoryBackground } from "./background-store"
+import type { StoryBackground, StoryBackgroundChoice } from "./backgrounds"
 import { buildStoryDesign } from "./design"
 import {
   createStoryContainer,
@@ -253,8 +255,11 @@ export function buildStoryDesignForClasses(params: {
   settings: Pick<StorySettings, "design" | "callToAction" | "headline">
   classRows: StoryClassRow[]
   shortCode: string
+  /** Plain when left out. */
+  background?: StoryBackground
 }) {
   return buildStoryDesign({
+    background: params.background,
     style: params.settings.design,
     callToAction: params.settings.callToAction,
     headline: params.settings.headline,
@@ -311,6 +316,7 @@ async function claimStoryPost(params: {
   createdById?: string | null
   accountId: string | null
   now: Date
+  background?: StoryBackground
 }): Promise<ClaimResult> {
   const rows = [...params.classRows].sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
   const classIds = rows.map((row) => row.id)
@@ -343,7 +349,13 @@ async function claimStoryPost(params: {
             ruleName: ruleNames.length ? ruleNames.join(", ").slice(0, 200) : null,
             bookedAtPost: rows.reduce((sum, row) => sum + row.booked, 0),
             capacityAtPost: rows.reduce((sum, row) => sum + row.capacity, 0),
-            design: buildStoryDesignForClasses({ studio: params.studio, settings: params.settings, classRows: rows, shortCode }) as unknown as Prisma.InputJsonValue,
+            design: buildStoryDesignForClasses({
+              studio: params.studio,
+              settings: params.settings,
+              classRows: rows,
+              shortCode,
+              background: params.background,
+            }) as unknown as Prisma.InputJsonValue,
             shortCode,
             accountId: params.accountId,
             nextAttemptAt: new Date(params.now.getTime() + LEASE_MS),
@@ -574,6 +586,8 @@ export async function runStudioStories(studioId: string, now: Date, deadline: nu
     chosen.length === 1
       ? describeStoryReason({ className: rows[0].name, booked: rows[0].booked, capacity: rows[0].capacity, startTime: rows[0].startTime, now, rule: chosen[0].item.rule })
       : describeGroupStoryReason(reasonClasses(studio, rows, new Map(chosen.map((entry) => [entry.row.id, entry.item.rule]))))
+  // The studio's usual background: plain, its chosen photo, or the next photo in turn.
+  const background = await resolveStoryBackground(studioId)
   const claim = await claimStoryPost({
     studio,
     settings: setup.settings,
@@ -583,9 +597,11 @@ export async function runStudioStories(studioId: string, now: Date, deadline: nu
     rules: chosen.map((entry) => entry.item.rule),
     accountId: account?.id ?? null,
     now,
+    background: background.background,
   })
   const post = claim.post
   if (!post) return { studioId, continued, posted: null, waiting }
+  await background.advance()
   const finished =
     mode === "log-only"
       ? await updatePost(post.id, { status: "SIMULATED", postedAt: now, nextAttemptAt: null })
@@ -610,6 +626,8 @@ export async function postOwnerStory(params: {
   userId: string
   ownerName: string | null
   classSessionIds: string[]
+  /** The background the owner picked for this story (their usual one when left out). */
+  background?: StoryBackgroundChoice
   now?: Date
   deadline: number
   mode?: StoryTransportMode
@@ -643,6 +661,7 @@ export async function postOwnerStory(params: {
     )
   }
 
+  const background = await resolveStoryBackground(params.studioId, params.background ?? "DEFAULT")
   const claim = await claimStoryPost({
     studio,
     settings: setup.settings,
@@ -652,7 +671,9 @@ export async function postOwnerStory(params: {
     createdById: params.userId,
     accountId: account?.id ?? null,
     now,
+    background: background.background,
   })
+  if (claim.post) await background.advance()
   if (!claim.post) {
     throw new StoryInputError(
       claim.refusal === "story_in_progress" ? "Another story is still on its way to Instagram. Try again in a minute." : "Could not start the story. Try again.",
