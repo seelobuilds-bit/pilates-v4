@@ -24,6 +24,7 @@ import { AlertCircle, Loader2, Lock } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { sumupApplePayPlacement } from "@/lib/payments/sumup-payment-host"
 
 type RevolutCardSubmit = NonNullable<
   Parameters<RevolutCheckoutCardField["submit"]>[0]
@@ -76,6 +77,9 @@ export type ProviderCheckoutEnvelope = {
   amount?: { minor: number; currency: string } | null
   presentation: HostedPresentation | EmbeddedPresentation | null
   presentUrl?: string
+  // SumUp only, when its own payment address is set up: the same payment page
+  // there, where Apple Pay works. See src/lib/payments/sumup-payment-host.ts.
+  walletHandoffUrl?: string
   statusUrl: string
   completeUrl: string
   abandonUrl: string
@@ -1462,6 +1466,20 @@ function PayPalCardCheckout(props: CheckoutFormProps) {
   </div>
 }
 
+// Safari with Apple Pay. Inside a studio website's frame Safari may refuse to
+// answer (it throws), so the button is still offered there.
+function browserMayOfferApplePay() {
+  const session = (window as unknown as {
+    ApplePaySession?: { canMakePayments?(): boolean }
+  }).ApplePaySession
+  if (!session) return false
+  try {
+    return session.canMakePayments?.() === true
+  } catch {
+    return true
+  }
+}
+
 function SumUpCardCheckout(props: CheckoutFormProps) {
   const id = useMemo(() => `sumup-checkout-${props.presentation.sessionId.replace(/[^A-Za-z0-9_-]/g, "")}`, [props.presentation.sessionId])
   const cardRef = useRef<{ submit?(): void; unmount?(): void } | null>(null)
@@ -1486,9 +1504,28 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
       : ["card", "apple_pay", "google_pay"],
     [customerCardSetupId, props.checkout.purpose]
   )
+  const walletHandoffUrl = props.checkout.walletHandoffUrl
+  const [applePayHandoffUrl, setApplePayHandoffUrl] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
+    // Apple Pay only works where SumUp's Apple Pay file is served. On the main
+    // site (Stripe's file) SumUp's box leaves Apple Pay out and a button opens
+    // the same payment on SumUp's payment address instead.
+    const applePayHandoff =
+      allowedPaymentMethods.includes("apple_pay") &&
+      sumupApplePayPlacement({
+        walletHandoffUrl,
+        pageHost: window.location.hostname,
+      }) === "HANDOFF"
+    const methodsHere = applePayHandoff
+      ? allowedPaymentMethods.filter((method) => method !== "apple_pay")
+      : allowedPaymentMethods
+    setApplePayHandoffUrl(
+      applePayHandoff && walletHandoffUrl && browserMayOfferApplePay()
+        ? walletHandoffUrl
+        : null
+    )
     void loadExternalScript({
       source: "https://gateway.sumup.com/gateway/ecom/card/v2/sdk.js",
       marker: "sumup-card-v2",
@@ -1516,7 +1553,7 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
               },
             }
           : {}),
-        onPaymentMethodsLoad: () => allowedPaymentMethods,
+        onPaymentMethodsLoad: () => methodsHere,
         onLoad: () => active && setReady(true),
         onResponse: (type: unknown) => {
           if (type === "success") {
@@ -1539,7 +1576,7 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
       cardRef.current?.unmount?.()
       cardRef.current = null
     }
-  }, [allowedPaymentMethods, customerCardSetupId, googlePayMerchantId, googlePayMerchantName, id, merchantCountry, props.checkout, props.onError, props.presentation.clientSecret, props.setProcessing])
+  }, [allowedPaymentMethods, customerCardSetupId, googlePayMerchantId, googlePayMerchantName, id, merchantCountry, props.checkout, props.onError, props.presentation.clientSecret, props.setProcessing, walletHandoffUrl])
 
   return <div className="space-y-4">
     {customerCardSetupId ? <p className="text-sm text-gray-600">
@@ -1547,6 +1584,15 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
         ? <>Your bank checks your card first. SumUp makes a temporary {temporaryAuthorisation} authorisation and reverses it straight away. Then we take your {formattedAmount(props.checkout)} payment and keep this card for your renewals.</>
         : <>First verify your card with your bank. SumUp makes a temporary {temporaryAuthorisation} authorisation and immediately reverses it, then we take your {formattedAmount(props.checkout)} purchase payment. Saving this card does not enable automatic renewals.</>}
     </p> : null}
+    {applePayHandoffUrl ? <a
+      href={applePayHandoffUrl}
+      // Leaves a studio website's frame too: Apple Pay needs the whole window.
+      target="_top"
+      aria-disabled={props.processing}
+      className={`flex min-h-11 w-full items-center justify-center rounded-md bg-black px-4 text-sm font-semibold text-white ${props.processing ? "pointer-events-none opacity-50" : ""}`}
+    >
+      Pay with Apple Pay
+    </a> : null}
     <div id={id} className="min-h-40" />
     <Button type="button" className="w-full" disabled={!ready || props.processing} onClick={() => {
       props.setProcessing(true)

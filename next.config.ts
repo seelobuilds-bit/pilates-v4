@@ -1,4 +1,8 @@
 import type { NextConfig } from "next";
+import {
+  sumupApplePayFileRewrites,
+  sumupPaymentHostRedirects,
+} from "./src/lib/payments/sumup-payment-host";
 
 const nextConfig: NextConfig = {
   /* config options here */
@@ -7,16 +11,19 @@ const nextConfig: NextConfig = {
   skipTrailingSlashRedirect: true,
   // SumUp issues a different Apple verification file. Keep the existing
   // processor file on every other host, including the shared staging domain.
+  // SumUp's file is served only on SumUp's own payment addresses: the sandbox
+  // test address and, once set, SUMUP_PAYMENT_HOST (src/lib/payments/sumup-payment-host.ts).
   async rewrites() {
     return {
-      beforeFiles: [{
-        source: "/.well-known/apple-developer-merchantid-domain-association",
-        has: [{ type: "host", value: "current-sumup-staging\\.vercel\\.app" }],
-        destination: "/.well-known/sumup-apple-pay-domain-association",
-      }],
+      beforeFiles: sumupApplePayFileRewrites(),
       afterFiles: [],
       fallback: [],
     }
+  },
+  // The SumUp payment address only shows the payment step; any other page on
+  // it goes to the main site. No rules at all while SUMUP_PAYMENT_HOST is unset.
+  async redirects() {
+    return sumupPaymentHostRedirects()
   },
   async headers() {
     // A special offer's link token is in the address of its pages (/{subdomain}/offer/{token}, which

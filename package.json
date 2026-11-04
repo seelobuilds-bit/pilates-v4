@@ -40,6 +40,7 @@
     "test:payments:provider-contract": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/payment-provider-contract-logic.ts",
     "test:payments:one-off-only": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-one-off-payments-logic.ts",
     "test:payments:sumup-customer-save": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/sumup-customer-save-logic.ts",
+    "test:payments:sumup-payment-host": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/sumup-payment-host-logic.ts",
     "test:payments:capability-parity": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/payment-provider-capability-parity-logic.ts",
     "test:payments:readiness-matrix": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/payment-provider-readiness-matrix-logic.ts",
     "test:payments:provider-execution": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/payment-provider-execution-resolver-logic.ts",

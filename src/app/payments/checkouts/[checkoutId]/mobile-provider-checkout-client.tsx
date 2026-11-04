@@ -7,8 +7,12 @@ import {
 
 export function MobileProviderCheckoutClient({
   checkout,
+  mode = "APP",
 }: {
   checkout: ProviderCheckoutEnvelope
+  // WEB: a customer sent here from the booking page or a studio website to pay
+  // with Apple Pay on SumUp's payment address. APP: inside the phone apps.
+  mode?: "APP" | "WEB"
 }) {
   return (
     <main className="min-h-screen bg-gray-50 px-4 py-6 text-gray-950 sm:px-6">
@@ -21,14 +25,23 @@ export function MobileProviderCheckoutClient({
             Complete your payment
           </h1>
           <p className="text-sm text-gray-600">
-            Pay without leaving the app. Your card details go directly to the
-            selected processor.
+            {mode === "WEB"
+              ? "When you have paid you go straight back to the booking page."
+              : "Pay without leaving the app. Your card details go directly to the selected processor."}
           </p>
         </div>
 
         <ProviderEmbeddedCheckout
           checkout={checkout}
-          onCancel={() => window.location.assign("current-checkout://cancel")}
+          onCancel={() => {
+            if (mode !== "WEB") {
+              window.location.assign("current-checkout://cancel")
+            } else if (checkout.cancelUrl) {
+              window.location.assign(checkout.cancelUrl)
+            } else {
+              window.history.back()
+            }
+          }}
         />
       </div>
     </main>
