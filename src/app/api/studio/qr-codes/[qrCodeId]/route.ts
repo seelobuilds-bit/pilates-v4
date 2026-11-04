@@ -4,6 +4,7 @@ import { parseQrCodeForm, QrCodeInputError } from "@/lib/qr-code-logic"
 import {
   isMissingQrCodeTable,
   loadQrCodeChoices,
+  loadQrStudioSubdomain,
   presentQrCode,
   qrFormScope,
   QR_CODES_SCHEMA_PENDING_MESSAGE,
@@ -90,7 +91,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     if (Object.keys(input).length === 1 && typeof input.paused === "boolean") {
       const code = await db.qrCode.update({ where: { id: existing.id }, data: { pausedAt: input.paused ? existing.pausedAt || new Date() : null } })
-      return NextResponse.json({ code: presentQrCode(code, undefined) }, { headers: NO_STORE })
+      return NextResponse.json({ code: presentQrCode(code, undefined, await loadQrStudioSubdomain(access.studioId)) }, { headers: NO_STORE })
     }
 
     const choices = await loadQrCodeChoices(access.studioId)
@@ -105,7 +106,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       promotionIds: keep(scope.promotionIds, existing.promotionId),
     })
     const code = await db.qrCode.update({ where: { id: existing.id }, data: fields })
-    return NextResponse.json({ code: presentQrCode(code, undefined) }, { headers: NO_STORE })
+    return NextResponse.json({ code: presentQrCode(code, undefined, await loadQrStudioSubdomain(access.studioId)) }, { headers: NO_STORE })
   } catch (error) {
     return errorResponse(error, "update")
   }

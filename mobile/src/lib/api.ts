@@ -71,6 +71,7 @@ import type {
   MobileClientVaultCourseDetailResponse,
   MobileVaultResponse,
   PublicStudioAppConfigResponse,
+  MobileQrCodeOpenResponse,
 } from "@/src/types/mobile"
 
 interface ApiRequestOptions extends RequestInit {
@@ -191,6 +192,14 @@ export const mobileApi = {
         method: "GET",
       }
     )
+  },
+
+  // A scanned QR code opened the app; no sign-in needed (see src/app/api/mobile/qr/[code] on the website).
+  openQrCode(code: string, params: { studioSubdomain: string; device: "android" | "ios"; screens: string[] }) {
+    return request<MobileQrCodeOpenResponse>(`/api/mobile/qr/${encodeURIComponent(code)}`, {
+      method: "POST",
+      body: JSON.stringify(params),
+    })
   },
 
   studioBranding(token: string) {

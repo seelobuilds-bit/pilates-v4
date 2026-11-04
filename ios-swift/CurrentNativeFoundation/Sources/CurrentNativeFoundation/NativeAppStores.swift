@@ -238,6 +238,8 @@ public struct NativeAppHostView: View {
     @State private var switchingView: AppRole?
     @State private var viewSignIn: AppRole?
     @State private var viewSwitchErrorMessage: String?
+    @StateObject private var incomingLinks = NativeIncomingLinkRouter()
+    @Environment(\.openURL) private var openURL
     private let authClient: NativeBootstrapClientProtocol
     private let viewSwitchClient: NativeViewSwitchClientProtocol
     private let lockedStudioAppDisplayName: String?
@@ -391,6 +393,30 @@ public struct NativeAppHostView: View {
 #else
             _ = url
 #endif
+            // A scanned QR code for this studio (see NativeIncomingLinks.swift).
+            if let link = NativeIncomingLink.parse(
+                url,
+                studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
+                hosts: NativeIncomingLink.hosts(baseURL: configStore.baseURL),
+                urlScheme: Self.appURLScheme
+            ) {
+                incomingLinks.receive(link)
+            }
+        }
+        .environment(\.nativeIncomingLinkRouter, incomingLinks)
+        .task(id: incomingLinks.pendingLink) {
+            await incomingLinks.resolvePending(
+                baseURL: configStore.baseURL,
+                studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
+                role: sessionStore.role
+            )
+        }
+        .onChange(of: incomingLinks.waitingToShow) { _, _ in showWaitingIncomingLink() }
+        .onChange(of: sessionStore.token) { _, _ in showWaitingIncomingLink() }
+        .onChange(of: incomingLinks.webPage) { _, page in
+            guard let page else { return }
+            incomingLinks.webPage = nil
+            openURL(page)
         }
         .task {
             if let lockedStudioSubdomain {
@@ -414,6 +440,18 @@ public struct NativeAppHostView: View {
                 }
             }
         }
+    }
+
+    /// A scanned class or timetable waits on the sign-in screen and opens once someone is signed in.
+    private func showWaitingIncomingLink() {
+        guard let role = sessionStore.role, sessionStore.token != nil else { return }
+        incomingLinks.showWaiting(role: role, baseURL: configStore.baseURL)
+    }
+
+    /// The app's own URL scheme from Info.plist (e.g. "reformedpilates").
+    private static var appURLScheme: String? {
+        let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        return types?.lazy.compactMap { ($0["CFBundleURLSchemes"] as? [String])?.first }.first
     }
 
     /// Owners can switch sides; everyone else gets no switch at all.

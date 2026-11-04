@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import QRCode from "qrcode"
 import { db } from "@/lib/db"
 import { qrDownloadFileName } from "@/lib/qr-code-logic"
-import { isMissingQrCodeTable, qrCodeShortUrl } from "@/lib/qr-codes"
+import { isMissingQrCodeTable, loadQrStudioSubdomain, qrCodeShortUrl } from "@/lib/qr-codes"
 import { requireQrCodeStudioAccess } from "@/lib/qr-code-studio"
 
 export const runtime = "nodejs"
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const format = request.nextUrl.searchParams.get("format") === "png" ? "png" : "svg"
     const download = request.nextUrl.searchParams.get("download") === "1"
-    const url = qrCodeShortUrl(code.shortCode)
+    const url = qrCodeShortUrl(code.shortCode, await loadQrStudioSubdomain(access.studioId))
     // "Q" survives a crease or a bit of dirt on a leaflet; a four-module quiet zone is the print standard.
     const options = { errorCorrectionLevel: "Q" as const, margin: 4, color: { dark: "#000000", light: "#ffffff" } }
     const headers: Record<string, string> = { "Cache-Control": "private, no-store" }
