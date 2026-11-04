@@ -5,6 +5,7 @@ import { getSession } from "@/lib/session"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
+import { teacherVisibleClientPhone } from "@/lib/teacher-client-contact"
 
 export const dynamic = "force-dynamic"
 
@@ -190,7 +191,11 @@ export async function GET(
           client: {
             ...booking.client,
             email: moduleAccess.teacherInboxEnabled ? booking.client.email : null,
-            phone: moduleAccess.teacherInboxEnabled ? booking.client.phone : null,
+            // Everyone booked into the instructor's own class has booked with them.
+            phone: teacherVisibleClientPhone(booking.client.phone, {
+              teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
+              bookedWithTeacher: canManageClass,
+            }),
           },
         })),
         ...alertCounts,

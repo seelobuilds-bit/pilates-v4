@@ -34,6 +34,7 @@ import {
   X,
 } from "lucide-react"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
+import { phoneLinkTarget } from "@/lib/teacher-client-contact"
 
 const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 type TeacherProfileBookingMode = "existing_external" | "existing_card" | "existing_credit" | "existing_comp"
@@ -632,10 +633,16 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 <span className="truncate">{client.email}</span>
               </span>
               )}
-              {teacherInboxEnabled && client.phone && (
+              {client.phone && (
                 <span className="flex items-center gap-1">
                   <Phone className="h-4 w-4" />
-                  {client.phone}
+                  {phoneLinkTarget(client.phone) ? (
+                    <a href={`tel:${phoneLinkTarget(client.phone)}`} className="text-violet-700 hover:underline">
+                      {client.phone}
+                    </a>
+                  ) : (
+                    client.phone
+                  )}
                 </span>
               )}
             </div>
@@ -935,7 +942,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                     <p>{client.email}</p>
                   </div>
                 )}
-                {teacherInboxEnabled && client.phone && (
+                {client.phone && (
                   <div>
                     <Label className="text-xs text-gray-500">Phone</Label>
                     <p>{client.phone}</p>

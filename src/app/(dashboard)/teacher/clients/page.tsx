@@ -257,7 +257,7 @@ export default function TeacherClientsPage() {
                       {teacherInboxEnabled && client.email && (
                         <p className="truncate text-sm text-gray-500">{client.email}</p>
                       )}
-                      {teacherInboxEnabled && client.phone && (
+                      {client.phone && (
                         <p className="text-xs text-gray-400">{client.phone}</p>
                       )}
                       <p className="mt-1 text-xs text-gray-500 sm:hidden">

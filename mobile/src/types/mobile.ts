@@ -377,9 +377,12 @@ export interface MobileScheduleDetailResponse {
     createdAt: string
     cancelledAt: string | null
     client: {
+      id?: string
       firstName: string
       lastName: string
       email: string
+      /** Teachers see it for everyone booked into their own class. */
+      phone?: string | null
     }
   }[]
 }

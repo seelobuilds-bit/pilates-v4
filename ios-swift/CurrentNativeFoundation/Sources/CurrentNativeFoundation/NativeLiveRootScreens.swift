@@ -4373,6 +4373,14 @@ private struct NativeRecentBookingCard: View {
                     .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textMutedHex))
             }
+            if let phone = booking.client.phone?.trimmingCharacters(in: .whitespacesAndNewlines), !phone.isEmpty {
+                NativeClientPhoneRow(
+                    phone: phone,
+                    name: "\(booking.client.firstName) \(booking.client.lastName)",
+                    theme: theme,
+                    typography: typography
+                )
+            }
 
             HStack {
                 Text(statusLabel)
@@ -4547,3 +4555,46 @@ private struct NativeComposerBar: View {
     }
 }
 #endif
+
+/// A client's phone number with Call and Text buttons that open the phone's own apps.
+private struct NativeClientPhoneRow: View {
+    let phone: String
+    let name: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "phone.fill")
+                .font(.caption)
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            Text(phone)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+            if let callURL = NativeClientPhone.callURL(phone) {
+                Link(destination: callURL) {
+                    Text("Call")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography).weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color(studioHex: theme.subtleColorHex), in: Capsule())
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                }
+                .accessibilityLabel("Call \(name)")
+            }
+            if let textURL = NativeClientPhone.textURL(phone) {
+                Link(destination: textURL) {
+                    Text("Text")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography).weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color(studioHex: theme.subtleColorHex), in: Capsule())
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                }
+                .accessibilityLabel("Text \(name)")
+            }
+        }
+    }
+}

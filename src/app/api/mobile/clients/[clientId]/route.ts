@@ -5,6 +5,7 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { roundCurrency } from "@/lib/reporting/metrics"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { teacherVisibleClientPhone } from "@/lib/teacher-client-contact"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import {
   clientCreditResponseFields,
@@ -155,7 +156,14 @@ export async function GET(
         firstName: client.firstName,
         lastName: client.lastName,
         email: decoded.role === "TEACHER" && moduleAccess?.teacherInboxEnabled === false ? null : client.email,
-        phone: decoded.role === "TEACHER" && moduleAccess?.teacherInboxEnabled === false ? null : client.phone,
+        // A teacher only gets here for a client booked into one of their classes (checked above).
+        phone:
+          decoded.role === "TEACHER"
+            ? teacherVisibleClientPhone(client.phone, {
+                teacherInboxEnabled: moduleAccess?.teacherInboxEnabled === true,
+                bookedWithTeacher: true,
+              })
+            : client.phone,
         ...clientCreditResponseFields(creditSnapshot),
         isActive: client.isActive,
         createdAt: client.createdAt.toISOString(),

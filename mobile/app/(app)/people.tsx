@@ -26,12 +26,9 @@ function ClientCard({ item, showContact }: { item: MobileClientSummary; showCont
           {item.isActive ? "Active" : "Inactive"}
         </Text>
       </View>
-      {showContact ? (
-        <>
-          <Text style={styles.metaText}>{item.email || "No email"}</Text>
-          <Text style={styles.metaText}>{item.phone || "No phone"}</Text>
-        </>
-      ) : null}
+      {showContact ? <Text style={styles.metaText}>{item.email || "No email"}</Text> : null}
+      {/* Teachers see phone numbers for everyone booked into their classes, inbox or not. */}
+      <Text style={styles.metaText}>{item.phone || "No phone"}</Text>
       <View style={styles.statsRow}>
         <Text style={styles.statPill}>Bookings: {item.totalBookings}</Text>
         <Text style={styles.statPill}>Last: {formatDateTime(item.lastBookingAt)}</Text>
