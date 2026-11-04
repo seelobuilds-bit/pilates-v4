@@ -370,6 +370,45 @@ public final class TeacherTimeOffStore: ObservableObject {
     }
 }
 
+/// "New message" for owners and instructors: finds customers this login may message.
+/// The server applies the studio's "Who instructors can message" rule.
+@MainActor
+public final class InboxClientSearchStore: ObservableObject {
+    @Published public private(set) var results: [MobileInboxClientSearchResult] = []
+    @Published public private(set) var isSearching = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    public init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    public func search(_ query: String) async {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else {
+            results = []
+            errorMessage = nil
+            return
+        }
+        isSearching = true
+        defer { isSearching = false }
+        do {
+            let response = try await client.searchInboxClients(baseURL: baseURL, bearerToken: token, search: trimmed)
+            results = response.clients
+            errorMessage = nil
+        } catch {
+            guard !nativeRequestWasCancelled(error) else { return }
+            results = []
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
 @MainActor
 public final class InboxThreadStore: ObservableObject {
     @Published public private(set) var snapshot: InboxThreadSnapshot?
@@ -1698,7 +1737,8 @@ enum NativeLiveMapper {
                     title: response.studio.name,
                     preview: latest?.body ?? "No messages yet",
                     timestampLabel: relativeTime(latest?.createdAt),
-                    unreadCount: messages.filter { $0.direction == "INBOUND" }.count
+                    // INBOUND are the member's own messages, so they were never unread.
+                    unreadCount: 0
                 )
             ]
         } else {
@@ -1718,14 +1758,21 @@ enum NativeLiveMapper {
             : [response.client.email, response.client.phone].compactMap { $0 }.joined(separator: " • ")
         let summary = summarySource.isEmpty ? "Conversation" : summarySource
         let availableChannels: [NativeInboxChannel] = response.role == .client ? [.chat] : [.chat, .email, .sms]
+        // One conversation per member, shared by the owner and every instructor: each message
+        // shows the name of the person who wrote it. A member's own messages are theirs ("You").
+        let isClient = response.role == .client
         let messages = response.messages.map { message in
-            NativeThreadMessage(
+            let writtenByMember = message.direction == "INBOUND"
+            let name = message.fromName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            return NativeThreadMessage(
                 id: message.id,
                 body: message.body,
                 timestampLabel: relativeTime(message.createdAt),
                 channelLabel: message.channel.capitalized,
-                isOutgoing: message.direction == "OUTBOUND",
-                senderLabel: message.fromName ?? (message.direction == "OUTBOUND" ? response.studio.name : title)
+                isOutgoing: isClient ? writtenByMember : !writtenByMember,
+                senderLabel: isClient && writtenByMember
+                    ? "You"
+                    : (name ?? (writtenByMember ? title : response.studio.name))
             )
         }
         return InboxThreadSnapshot(

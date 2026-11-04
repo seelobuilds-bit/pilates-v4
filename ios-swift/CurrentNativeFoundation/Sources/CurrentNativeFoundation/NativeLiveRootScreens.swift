@@ -1314,6 +1314,7 @@ struct InboxLiveScreen: View {
     let summary: String
     @StateObject private var store: InboxStore
     @State private var selectedThread: NativeConversationPreview?
+    @State private var isComposingNewMessage = false
 
     init(
         context: NativeAuthenticatedContext,
@@ -1355,11 +1356,109 @@ struct InboxLiveScreen: View {
                         typography: typography
                     )
                 }
+                .toolbar {
+                    if role != .client {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button {
+                                isComposingNewMessage = true
+                            } label: {
+                                Label("New message", systemImage: "square.and.pencil")
+                            }
+                            .accessibilityIdentifier("inbox-new-message")
+                        }
+                    }
+                }
+                .sheet(isPresented: $isComposingNewMessage) {
+                    InboxNewMessageSheet(context: context, theme: theme, typography: typography) { client in
+                        isComposingNewMessage = false
+                        // Opens their conversation; a first message starts it.
+                        selectedThread = NativeConversationPreview(
+                            id: client.id,
+                            title: client.name,
+                            preview: client.email,
+                            timestampLabel: "",
+                            unreadCount: 0
+                        )
+                    }
+                }
             }
         }
         .task {
             if store.snapshot == nil, !store.isLoading {
                 await store.load(title: title, summary: summary)
+            }
+        }
+    }
+}
+
+/// Owners and instructors pick a customer to message. Shows only customers the studio's
+/// "Who instructors can message" rule allows (checked on the server).
+private struct InboxNewMessageSheet: View {
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onSelect: (MobileInboxClientSearchResult) -> Void
+    @StateObject private var store: InboxClientSearchStore
+    @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
+
+    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography, onSelect: @escaping (MobileInboxClientSearchResult) -> Void) {
+        self.theme = theme
+        self.typography = typography
+        self.onSelect = onSelect
+        _store = StateObject(wrappedValue: InboxClientSearchStore(baseURL: context.baseURL, token: context.token))
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
+                    Text("Type at least 2 letters of a name or email.")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                } else if let errorMessage = store.errorMessage {
+                    Text(errorMessage)
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(.red)
+                } else if store.results.isEmpty && !store.isSearching {
+                    Text("No clients found.")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                ForEach(store.results) { client in
+                    Button {
+                        onSelect(client)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(client.name)
+                                .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                            Text(client.email)
+                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        }
+                    }
+                }
+            }
+            .overlay {
+                if store.isSearching && store.results.isEmpty {
+                    ProgressView()
+                }
+            }
+            .searchable(text: $query, prompt: "Find a client")
+            .task(id: query) {
+                // Wait for typing to pause before asking the server.
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                guard !Task.isCancelled else { return }
+                await store.search(query)
+            }
+            .navigationTitle("New message")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
             }
         }
     }

@@ -20,6 +20,7 @@ import type {
   MobileClientsResponse,
   MobileInboxResponse,
   MobileInboxThreadResponse,
+  MobileInboxClientSearchResponse,
   MobileInvoiceDetailResponse,
   MobileInvoicesResponse,
   MobileLeaderboardDetailResponse,
@@ -665,6 +666,15 @@ export const mobileApi = {
   inboxThread(token: string, clientId: string) {
     const search = new URLSearchParams({ clientId })
     return request<MobileInboxThreadResponse>(`/api/mobile/inbox/thread?${search.toString()}`, {
+      method: "GET",
+      token,
+    })
+  },
+
+  // "New message": customers the signed-in owner or instructor may message (2+ letters).
+  inboxClients(token: string, searchText: string) {
+    const search = new URLSearchParams({ search: searchText })
+    return request<MobileInboxClientSearchResponse>(`/api/mobile/inbox/clients?${search.toString()}`, {
       method: "GET",
       token,
     })
