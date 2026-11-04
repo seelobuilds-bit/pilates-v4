@@ -276,16 +276,17 @@ export async function updateReceipt(studioId: string, receiptId: string, body: u
     if (currency && !context.businessCurrencies.includes(currency)) throw new ReceiptError("Pick one of your businesses")
   }
   const moneyCurrency = currency ?? context.businessCurrencies[0] ?? "eur"
-  const readMoney = (key: "totalMinor" | "vatMinor", label: string) => {
-    if (!(key in input)) return receipt[key]
+  // `total` and `vat` are amounts as typed ("12.50"); stored in cents/pence.
+  const readMoney = (key: "total" | "vat", field: "totalMinor" | "vatMinor", label: string) => {
+    if (!(key in input)) return receipt[field]
     const value = input[key]
     if (value === null || value === "") return null
     const minor = parseMoneyInput(value, moneyCurrency)
     if (minor === null || minor < 0) throw new ReceiptError(`The ${label} isn't an amount of money`)
     return minor
   }
-  const totalMinor = readMoney("totalMinor", "total")
-  const vatMinor = readMoney("vatMinor", "VAT")
+  const totalMinor = readMoney("total", "totalMinor", "total")
+  const vatMinor = readMoney("vat", "vatMinor", "VAT")
   if (vatMinor !== null && totalMinor !== null && vatMinor > totalMinor) throw new ReceiptError("The VAT can't be more than the total")
 
   const dateText = receiptDate ? toDateOnly(receiptDate) : null

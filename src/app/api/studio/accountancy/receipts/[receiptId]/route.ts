@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic"
 
 type Params = { params: Promise<{ receiptId: string }> }
 
-// PATCH { receiptDate?, supplier?, category?, currency?, totalMinor?, vatMinor? }: edit the details.
+// PATCH { receiptDate?, supplier?, category?, currency?, total?, vat? }: edit the details
+// (total and VAT as typed, e.g. "12.50").
 // The file is renamed and moved so it always matches its date, type and supplier.
 export async function PATCH(request: NextRequest, { params }: Params) {
   const owner = await requireAccountancyOwner()
