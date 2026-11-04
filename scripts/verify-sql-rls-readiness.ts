@@ -806,6 +806,19 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_instagram_story_backgrounds.sql",
+    probes: [
+      { kind: "table", table: "InstagramStoryBackgroundSettings" },
+      { kind: "table", table: "InstagramStoryBackgroundPhoto" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_instagram_login_ids.sql",
+    probes: [
+      { kind: "table", table: "InstagramLoginId" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_accountancy.sql",
     probes: [
       { kind: "enum", name: "AccountingCostCategory" },

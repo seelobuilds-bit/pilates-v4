@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import { resolveStoryBackground } from "@/lib/instagram-stories/background-store"
+import { parseStoryBackgroundChoice, type StoryBackgroundChoice } from "@/lib/instagram-stories/backgrounds"
 import { STORY_CALLS_TO_ACTION, STORY_DESIGNS, STORY_LIMITS } from "@/lib/instagram-stories/logic"
 import { renderStoryJpeg } from "@/lib/instagram-stories/render"
 import { buildStoryDesignForClasses, loadStoryClasses, loadStoryStudio, type StoryClassRow } from "@/lib/instagram-stories/runner"
@@ -64,6 +66,14 @@ export async function GET(request: NextRequest) {
   }
   if (rows.length === 0) rows = Array.from({ length: picked.length || perStory }, (_, index) => madeUpClass(now, studio.timeZone, index))
 
-  const jpeg = await renderStoryJpeg(buildStoryDesignForClasses({ studio, settings: { design, callToAction, headline }, classRows: rows, shortCode: "abc234" }))
+  // The background the next story would get ("DEFAULT"), plain, or one photo. The rotation is not moved on.
+  let choice: StoryBackgroundChoice = "DEFAULT"
+  try {
+    choice = parseStoryBackgroundChoice(search.get("background") || undefined)
+  } catch {
+    choice = "DEFAULT"
+  }
+  const { background } = await resolveStoryBackground(studioId, choice)
+  const jpeg = await renderStoryJpeg(buildStoryDesignForClasses({ studio, settings: { design, callToAction, headline }, classRows: rows, shortCode: "abc234", background }))
   return new NextResponse(new Uint8Array(jpeg), { headers: { "content-type": "image/jpeg", "cache-control": "private, no-store" } })
 }

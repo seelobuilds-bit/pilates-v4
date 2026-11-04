@@ -5,6 +5,21 @@ import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 import {
+  CALLBACK_ORIGIN_MESSAGES,
+  INSTAGRAM_CONNECT_ERRORS,
+  INSTAGRAM_CONNECT_PREVIEW_MESSAGE,
+  checkCallbackOrigin,
+  checkConnectSession,
+  describeInstagramConnectError,
+  isInstagramConnectSite,
+} from "@/lib/social/instagram-connect"
+import {
+  instagramChangesAllowed,
+  saveInstagramLoginIds,
+  setStudioRepliesReady,
+  subscribeInstagramReplies,
+} from "@/lib/social/instagram-account-admin"
+import {
   exchangeInstagramCode,
   getSocialOauthDebugLines,
   getProviderConfig,
@@ -36,12 +51,20 @@ function formatOauthErrorMessage(error: unknown) {
   return message.slice(0, 240)
 }
 
+/** Instagram errors are shown in plain words; the raw text goes into the technical details. */
+function errorRedirect(request: NextRequest, platform: string, returnPath: string, raw: string, debug?: string) {
+  if (platform !== "INSTAGRAM") return buildRedirectUrl(request, returnPath, "error", raw, debug)
+  const friendly = describeInstagramConnectError(raw)
+  const details = [friendly.message === raw ? null : `Instagram said: ${raw}`, debug].filter(Boolean).join("\n")
+  return buildRedirectUrl(request, returnPath, "error", friendly.message, details || undefined)
+}
+
 function buildInstagramOauthDebugOutput(
   request: NextRequest,
   authorizeRedirectUri: string | null | undefined,
   error?: unknown
 ) {
-  const tokenExchangeRedirectUri = resolveCallbackUrl(request, "INSTAGRAM")
+  const tokenExchangeRedirectUri = authorizeRedirectUri || resolveCallbackUrl(request, "INSTAGRAM")
   const tokenConfig = getProviderConfig("INSTAGRAM")
   const normalizedAuthorizeRedirectUri = authorizeRedirectUri || "(missing from OAuth state)"
   const extraLines = getSocialOauthDebugLines(error)
@@ -70,14 +93,34 @@ export async function GET(
   const statePayload = parseSignedSocialOauthState(request.nextUrl.searchParams.get("state"))
   const fallbackPath = platform === "TIKTOK" ? "/teacher/social" : "/studio/marketing/social"
   if (!statePayload) {
-    return buildRedirectUrl(request, fallbackPath, "error", "Invalid or expired OAuth state")
+    return errorRedirect(request, platform, fallbackPath, "Invalid or expired OAuth state")
   }
   if (statePayload.platform !== platform) {
     return buildRedirectUrl(request, statePayload.returnPath, "error", "OAuth platform mismatch")
   }
 
+  // The login must come back to the same copy of CURRENT it started on. Checked before anything
+  // else touches the database, so a preview can never save a connection into live (or the reverse).
+  if (platform === "INSTAGRAM" && !isInstagramConnectSite(request.nextUrl.origin)) {
+    return buildRedirectUrl(request, statePayload.returnPath, "error", INSTAGRAM_CONNECT_PREVIEW_MESSAGE)
+  }
+  const originCheck = checkCallbackOrigin({
+    authorizeRedirectUri: statePayload.authorizeRedirectUri,
+    callbackOrigin: request.nextUrl.origin,
+  })
+  if (!originCheck.ok) {
+    return buildRedirectUrl(
+      request,
+      statePayload.returnPath,
+      "error",
+      CALLBACK_ORIGIN_MESSAGES[originCheck.reason],
+      `started at: ${statePayload.authorizeRedirectUri || "(missing)"}\nreturned to: ${request.nextUrl.origin}`
+    )
+  }
+
   const session = await getSession()
-  if (!session?.user?.id || session.user.id !== statePayload.userId) {
+  // The person, studio and role must still match the signed state from when Connect was pressed.
+  if (!session?.user?.id || !checkConnectSession(session.user, statePayload)) {
     return buildRedirectUrl(request, statePayload.returnPath, "error", "Session expired, please try again")
   }
   const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
@@ -94,9 +137,12 @@ export async function GET(
     return buildRedirectUrl(request, statePayload.returnPath, "error", `Missing config: ${missingEnv.join(", ")}`)
   }
 
-  const providerError = request.nextUrl.searchParams.get("error_description") || request.nextUrl.searchParams.get("error")
+  const providerError =
+    request.nextUrl.searchParams.get("error_description") ||
+    request.nextUrl.searchParams.get("error_reason") ||
+    request.nextUrl.searchParams.get("error")
   if (providerError) {
-    return buildRedirectUrl(request, statePayload.returnPath, "error", providerError)
+    return errorRedirect(request, platform, statePayload.returnPath, providerError)
   }
 
   const code = request.nextUrl.searchParams.get("code")
@@ -104,10 +150,49 @@ export async function GET(
     return buildRedirectUrl(request, statePayload.returnPath, "error", "Missing OAuth code")
   }
 
+  const ownerStudioId = statePayload.ownerType === "STUDIO" ? statePayload.studioId : null
+  const ownerTeacherId = statePayload.ownerType === "TEACHER" ? statePayload.teacherId : null
+
   try {
     const tokenData = platform === "INSTAGRAM"
-      ? await exchangeInstagramCode(request, code)
-      : await exchangeTikTokCode(request, code)
+      ? await exchangeInstagramCode(request, code, statePayload.authorizeRedirectUri)
+      : await exchangeTikTokCode(request, code, statePayload.authorizeRedirectUri)
+
+    if (platform === "INSTAGRAM") {
+      // An Instagram account belongs to one CURRENT owner at a time: never take it from another
+      // studio or teacher, even a disconnected one, because its flows and saved messages would move
+      // with it. That owner disconnects it first (or CURRENT support does).
+      const existing = await db.socialMediaAccount.findUnique({
+        where: { platform_platformUserId: { platform: SocialPlatform.INSTAGRAM, platformUserId: tokenData.platformUserId } },
+        select: { studioId: true, teacherId: true },
+      })
+      const ownedHere = existing && existing.studioId === ownerStudioId && existing.teacherId === ownerTeacherId
+      if (existing && !ownedHere) {
+        return buildRedirectUrl(request, statePayload.returnPath, "error", INSTAGRAM_CONNECT_ERRORS.already_connected_elsewhere)
+      }
+      // One studio Instagram account per studio (teachers' own accounts are separate).
+      if (ownerStudioId) {
+        const other = await db.socialMediaAccount.findFirst({
+          where: {
+            studioId: ownerStudioId,
+            teacherId: null,
+            platform: SocialPlatform.INSTAGRAM,
+            isActive: true,
+            NOT: { platformUserId: tokenData.platformUserId },
+          },
+          select: { username: true },
+        })
+        if (other) {
+          return buildRedirectUrl(
+            request,
+            statePayload.returnPath,
+            "error",
+            INSTAGRAM_CONNECT_ERRORS.studio_has_account,
+            `connected now: @${other.username}\ntried: @${tokenData.username}`
+          )
+        }
+      }
+    }
 
     await db.socialMediaAccount.upsert({
       where: {
@@ -128,8 +213,8 @@ export async function GET(
         followingCount: tokenData.followingCount,
         postsCount: tokenData.postsCount,
         lastSyncedAt: new Date(),
-        studioId: statePayload.ownerType === "STUDIO" ? statePayload.studioId : null,
-        teacherId: statePayload.ownerType === "TEACHER" ? statePayload.teacherId : null,
+        studioId: ownerStudioId,
+        teacherId: ownerTeacherId,
       },
       create: {
         platform: platform as SocialPlatform,
@@ -145,16 +230,25 @@ export async function GET(
         postsCount: tokenData.postsCount,
         isActive: true,
         lastSyncedAt: new Date(),
-        studioId: statePayload.ownerType === "STUDIO" ? statePayload.studioId : null,
-        teacherId: statePayload.ownerType === "TEACHER" ? statePayload.teacherId : null,
+        studioId: ownerStudioId,
+        teacherId: ownerTeacherId,
       },
       select: { id: true },
     })
 
-    const successMessage =
-      platform === "INSTAGRAM"
-        ? "Connected Instagram professional account"
-        : tokenData.platformUserId
+    let successMessage = tokenData.platformUserId
+    if (platform === "INSTAGRAM") {
+      await saveInstagramLoginIds(tokenData.platformUserId, tokenData.loginUserIds)
+      // Replies (story replies and DM flows) only reach CURRENT once the account is subscribed.
+      const repliesOn = await subscribeInstagramReplies(tokenData.accessToken)
+      if (ownerStudioId) await setStudioRepliesReady(ownerStudioId, repliesOn ? new Date() : null)
+      // Test copies (staging, local) never change anything in Instagram, so they don't mention replies.
+      successMessage = !instagramChangesAllowed()
+        ? `Connected @${tokenData.username}.`
+        : repliesOn
+          ? `Connected @${tokenData.username}. Replies are switched on.`
+          : `Connected @${tokenData.username}. Replies will switch on shortly.`
+    }
 
     return buildRedirectUrl(request, statePayload.returnPath, "connected", successMessage)
   } catch (error) {
@@ -164,12 +258,6 @@ export async function GET(
         ? buildInstagramOauthDebugOutput(request, statePayload.authorizeRedirectUri, error)
         : undefined
 
-    return buildRedirectUrl(
-      request,
-      statePayload.returnPath,
-      "error",
-      formatOauthErrorMessage(error),
-      debugOutput
-    )
+    return errorRedirect(request, platform, statePayload.returnPath, formatOauthErrorMessage(error), debugOutput)
   }
 }

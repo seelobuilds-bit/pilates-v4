@@ -115,3 +115,13 @@ export async function subscribeAccountToMessages(accessToken: string) {
     ? { ok: false as const, error: "Instagram did not turn on replies for this account.", transient: false, tokenInvalid: false }
     : { ok: true as const }
 }
+
+/**
+ * Asks Meta to stop sending this account's messages to CURRENT. Meta documents the POST above for
+ * Instagram Login but not this DELETE (it exists for Facebook Pages), so callers treat it as best-effort.
+ */
+export async function unsubscribeAccountFromMessages(accessToken: string) {
+  const url = new URL(`${graphBaseUrl()}/me/subscribed_apps`)
+  url.searchParams.set("access_token", accessToken)
+  return callGraph<{ success?: boolean }>(url.toString(), { method: "DELETE" })
+}
