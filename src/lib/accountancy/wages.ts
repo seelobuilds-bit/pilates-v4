@@ -13,6 +13,8 @@ import type { WageCostRow } from "./wages-costs"
 // - Holiday pay: holiday hours x hourly rate. Per-class staff without an hourly rate get their
 //   average pay per class hour over the 13 weeks before the month. Salary already covers holidays.
 // - Sick days are recorded, not paid extra.
+// - Unpaid leave: nothing for hourly or per-class staff (they aren't paid for hours they don't
+//   work). For a salary it is taken off at their hourly rate when one is set.
 // - Employer costs on top (PRSI / National Insurance / pension) = (base + holiday pay) x percent.
 
 export type StaffPayType = "HOURLY" | "PER_CLASS" | "SALARY"
@@ -72,6 +74,8 @@ export type WageClassSession = {
   /** The class type's length in minutes, used when the session's own times look wrong. */
   classTypeDurationMinutes: number | null
   notes: string | null
+  /** The class name, shown when the owner checks the classes counted. */
+  className?: string | null
 }
 
 export type WageTimeEntry = {
@@ -101,7 +105,10 @@ export type WagePersonMonth = {
   holidayHours: number
   sickDays: number
   unpaidLeaveHours: number
+  /** Pay for hours, classes or salary, after any unpaid leave taken off a salary. */
   basePayMinor: number
+  /** Taken off a salary for unpaid leave (already out of basePayMinor). */
+  unpaidLeaveDeductionMinor: number
   holidayPayMinor: number
   employerCostMinor: number
   totalMinor: number
@@ -130,16 +137,33 @@ export type HolidayBalance = {
 
 const dateFormatters = new Map<string, Intl.DateTimeFormat>()
 
-/** The calendar day (YYYY-MM-DD) a moment falls on in a time zone. */
-export function localDateIn(moment: Date, timeZone: string) {
+function localParts(moment: Date, timeZone: string) {
   let formatter = dateFormatters.get(timeZone)
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
+    formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
     dateFormatters.set(timeZone, formatter)
   }
   const parts = formatter.formatToParts(moment)
   const read = (type: string) => parts.find((part) => part.type === type)?.value ?? "00"
-  return `${read("year")}-${read("month")}-${read("day")}`
+  return { date: `${read("year")}-${read("month")}-${read("day")}`, time: `${read("hour")}:${read("minute")}` }
+}
+
+/** The calendar day (YYYY-MM-DD) a moment falls on in a time zone. */
+export function localDateIn(moment: Date, timeZone: string) {
+  return localParts(moment, timeZone).date
+}
+
+/** The month (YYYY-MM) a moment falls in, in a time zone. */
+export function localMonthIn(moment: Date, timeZone: string) {
+  return localDateIn(moment, timeZone).slice(0, 7)
 }
 
 export function shiftDate(date: string, days: number) {
@@ -217,14 +241,29 @@ export function classDurationHours(session: Pick<WageClassSession, "startTime" |
   return minutes && minutes > 0 ? minutes / 60 : 1
 }
 
-export type TaughtClass = { teacherId: string; date: string; hours: number }
+export type TaughtClass = {
+  teacherId: string
+  /** Local day, YYYY-MM-DD. */
+  date: string
+  /** Local start time, HH:MM. */
+  time: string
+  hours: number
+  name: string | null
+}
 
 /** Classes that happened (not cancelled by the studio), dated in the studio's time zone. */
 export function prepareTaughtClasses(sessions: readonly WageClassSession[], timeZone: string): Map<string, TaughtClass[]> {
   const byTeacher = new Map<string, TaughtClass[]>()
   for (const session of sessions) {
     if (isCancelledByStudio(session.notes)) continue
-    const taught = { teacherId: session.teacherId, date: localDateIn(session.startTime, timeZone), hours: classDurationHours(session) }
+    const local = localParts(session.startTime, timeZone)
+    const taught: TaughtClass = {
+      teacherId: session.teacherId,
+      date: local.date,
+      time: local.time,
+      hours: classDurationHours(session),
+      name: session.className ?? null,
+    }
     const list = byTeacher.get(session.teacherId)
     if (list) list.push(taught)
     else byTeacher.set(session.teacherId, [taught])
@@ -232,22 +271,28 @@ export function prepareTaughtClasses(sessions: readonly WageClassSession[], time
   return byTeacher
 }
 
-/** Classes a person taught between two local days (inclusive) while they were on the books. */
+/** The classes a person taught between two local days (inclusive) while they were on the books, in time order. */
+export function listClassesTaught(
+  profile: Pick<WageProfile, "teacherId" | "startDate" | "endDate">,
+  taughtByTeacher: ReadonlyMap<string, readonly TaughtClass[]>,
+  fromDate: string,
+  toDate: string
+): TaughtClass[] {
+  if (!profile.teacherId) return []
+  return (taughtByTeacher.get(profile.teacherId) ?? [])
+    .filter((taught) => taught.date >= fromDate && taught.date <= toDate && profileCoversDate(profile, taught.date))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
+}
+
+/** How many classes, and hours of classes, a person taught between two local days (inclusive). */
 export function classesTaughtBetween(
   profile: Pick<WageProfile, "teacherId" | "startDate" | "endDate">,
   taughtByTeacher: ReadonlyMap<string, readonly TaughtClass[]>,
   fromDate: string,
   toDate: string
 ) {
-  let count = 0
-  let hours = 0
-  if (!profile.teacherId) return { count, hours }
-  for (const taught of taughtByTeacher.get(profile.teacherId) ?? []) {
-    if (taught.date < fromDate || taught.date > toDate || !profileCoversDate(profile, taught.date)) continue
-    count += 1
-    hours += taught.hours
-  }
-  return { count, hours }
+  const list = listClassesTaught(profile, taughtByTeacher, fromDate, toDate)
+  return { count: list.length, hours: list.reduce((total, taught) => total + taught.hours, 0) }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -297,6 +342,7 @@ export function computePersonMonth(
   const hourly = profile.hourlyRateMinor && profile.hourlyRateMinor > 0 ? profile.hourlyRateMinor : null
 
   let base = 0
+  let unpaidLeaveDeduction = 0
   let holidayRate: number | null = null
   let holidayRateSource: HolidayRateSource = "none"
 
@@ -322,9 +368,14 @@ export function computePersonMonth(
       if (average === null && holidayHours > 0) warnings.push("No classes taught recently, so their holiday pay can't be worked out.")
     }
   } else {
-    base = profile.annualSalaryMinor ? salaryForMonth(profile.annualSalaryMinor, month, profile.startDate, profile.endDate) : 0
+    const salary = profile.annualSalaryMinor ? salaryForMonth(profile.annualSalaryMinor, month, profile.startDate, profile.endDate) : 0
     holidayRateSource = "salary"
     if (!profile.annualSalaryMinor) warnings.push("No yearly salary set.")
+    if (unpaidLeaveHours > 0) {
+      if (hourly) unpaidLeaveDeduction = Math.min(salary, unpaidLeaveHours * hourly)
+      else warnings.push("Unpaid leave isn't taken off their salary. Add an hourly rate to their pay so it can be.")
+    }
+    base = salary - unpaidLeaveDeduction
   }
 
   const basePayMinor = Math.round(base)
@@ -347,6 +398,7 @@ export function computePersonMonth(
     sickDays,
     unpaidLeaveHours: roundHours(unpaidLeaveHours),
     basePayMinor,
+    unpaidLeaveDeductionMinor: Math.round(unpaidLeaveDeduction),
     holidayPayMinor,
     employerCostMinor,
     totalMinor: basePayMinor + holidayPayMinor + employerCostMinor,
@@ -394,6 +446,8 @@ export type WageReport = {
   people: WagePersonMonth[]
   /** Holiday balance at the end of the last month, for everyone in it. */
   balances: HolidayBalance[]
+  /** Classes that happened, by instructor, dated in the studio's time zone. */
+  taught: ReadonlyMap<string, readonly TaughtClass[]>
 }
 
 /** Everyone's pay for each month, plus holiday balances at the end of the last month. */
@@ -436,7 +490,7 @@ export function buildWageReport(input: {
         .filter((profile) => profileInMonth(profile, lastMonth))
         .map((profile) => holidayBalance(profile, lastDayOf(lastMonth), taughtByTeacher, entriesByProfile.get(profile.id) ?? []))
     : []
-  return { people, balances }
+  return { people, balances, taught: taughtByTeacher }
 }
 
 const CURRENCY_ORDER = ["gbp", "eur"]

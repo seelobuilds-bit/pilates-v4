@@ -92,12 +92,21 @@ export const WAGE_PROFILE_SELECT = {
   teacherId: true,
 } as const
 
-/** Everyone's wages for each month in the range (four queries however many months). */
-export async function loadWageReport(studioId: string, range: { fromMonth: string; toMonth: string }): Promise<LoadedWageReport> {
-  const months = monthsBetween(range.fromMonth, range.toMonth)
+/** The studio's time zone: months, days and "today" on the Wages tab follow it. */
+export async function loadStudioTimeZone(studioId: string) {
   const studio = await db.studio.findUnique({ where: { id: studioId }, select: { timezone: true, country: true } })
-  const timeZone = resolveStudioTimeZone({ studioTimeZone: studio?.timezone, country: studio?.country })
-  if (months.length === 0) return { timeZone, months, profiles: [], entries: [], people: [], balances: [] }
+  return resolveStudioTimeZone({ studioTimeZone: studio?.timezone, country: studio?.country })
+}
+
+/** Everyone's wages for each month in the range (four queries however many months). */
+export async function loadWageReport(
+  studioId: string,
+  range: { fromMonth: string; toMonth: string },
+  now = new Date()
+): Promise<LoadedWageReport> {
+  const months = monthsBetween(range.fromMonth, range.toMonth)
+  const timeZone = await loadStudioTimeZone(studioId)
+  if (months.length === 0) return { timeZone, months, profiles: [], entries: [], people: [], balances: [], taught: new Map() }
 
   const { fromDate, toDate } = wageDataWindow(months[0], months[months.length - 1])
   const profiles = (await db.staffWageProfile.findMany({ where: { studioId }, select: WAGE_PROFILE_SELECT })).map(toWageProfile)
@@ -117,14 +126,15 @@ export async function loadWageReport(studioId: string, range: { fromMonth: strin
           where: {
             studioId,
             teacherId: { in: teacherIds },
-            // A day either side; the exact local days are picked in ./wages.ts.
+            // A day either side; the exact local days are picked in ./wages.ts. Classes that
+            // haven't started yet aren't taught yet, so this month's figures are "so far".
             startTime: {
               gte: new Date(`${shiftDate(fromDate, -1)}T00:00:00.000Z`),
-              lt: new Date(`${shiftDate(toDate, 2)}T00:00:00.000Z`),
+              lt: new Date(Math.min(Date.parse(`${shiftDate(toDate, 2)}T00:00:00.000Z`), now.getTime())),
             },
             ...NOT_CANCELLED_BY_STUDIO,
           },
-          select: { teacherId: true, startTime: true, endTime: true, notes: true, classType: { select: { duration: true } } },
+          select: { teacherId: true, startTime: true, endTime: true, notes: true, classType: { select: { name: true, duration: true } } },
         }),
   ])
 
@@ -145,6 +155,7 @@ export async function loadWageReport(studioId: string, range: { fromMonth: strin
       endTime: row.endTime,
       notes: row.notes,
       classTypeDurationMinutes: row.classType?.duration ?? null,
+      className: row.classType?.name ?? null,
     })),
     timeZone,
     months,

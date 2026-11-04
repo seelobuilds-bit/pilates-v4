@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { isAccountancyOwner, requireAccountancyOwner } from "@/lib/accountancy/access"
-import { WAGE_PROFILE_SELECT, toWageProfile } from "@/lib/accountancy/wages-costs"
+import { localDateIn } from "@/lib/accountancy/wages"
+import { WAGE_PROFILE_SELECT, loadStudioTimeZone, toWageProfile } from "@/lib/accountancy/wages-costs"
 import { isUniqueClash, parseProfileForStudio, readJsonObject, wagesError, wagesJson } from "@/lib/accountancy/wages-api"
 import type { StaffListView } from "@/lib/accountancy/wages-views"
 
@@ -13,7 +14,7 @@ export async function GET() {
   if (!isAccountancyOwner(owner)) return owner
 
   try {
-    const [profiles, teachers] = await Promise.all([
+    const [profiles, teachers, timeZone] = await Promise.all([
       db.staffWageProfile.findMany({ where: { studioId: owner.studioId }, select: WAGE_PROFILE_SELECT, orderBy: { displayName: "asc" } }),
       db.teacher.findMany({
         where: { studioId: owner.studioId },
@@ -27,6 +28,7 @@ export async function GET() {
           payRate: { select: { type: true, rate: true } },
         },
       }),
+      loadStudioTimeZone(owner.studioId),
     ])
     const teacherOptions = teachers
       .map((teacher) => ({
@@ -43,6 +45,7 @@ export async function GET() {
     const body: StaffListView = {
       profiles: profiles.map((row) => ({ ...toWageProfile(row), teacherName: row.teacherId ? nameById.get(row.teacherId) ?? null : null })),
       teachers: teacherOptions,
+      today: localDateIn(new Date(), timeZone),
     }
     return wagesJson(body)
   } catch (error) {

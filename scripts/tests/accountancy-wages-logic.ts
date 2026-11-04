@@ -5,6 +5,8 @@ import {
   computePersonMonth,
   defaultHolidayAccrualPercent,
   holidayBalance,
+  listClassesTaught,
+  localMonthIn,
   prepareTaughtClasses,
   profileInMonth,
   salaryForMonth,
@@ -16,6 +18,7 @@ import {
   type WageTimeEntry,
 } from "../../src/lib/accountancy/wages"
 import { buildWagesCsv } from "../../src/lib/accountancy/wages-csv"
+import { parseTimeEntryInput, parseWageProfileInput } from "../../src/lib/accountancy/wages-input"
 
 // Staff wages (Accountancy > Wages, Nov 2026): pay follows classes taught, other hours worked and
 // holidays taken, per person per month, with euro and sterling kept apart.
@@ -273,6 +276,89 @@ assert.deepEqual(wageDataWindow("2026-02", "2026-03"), { fromDate: "2025-11-02",
   assert.ok(lines[0].startsWith('"Month","Business","Currency","Person"'))
   assert.ok(lines.some((line) => line.includes('"Reformed Enniskillen","GBP","Beth"') && line.endsWith(",18.00,0.00,1.80,19.80")))
   assert.ok(lines.some((line) => line.includes('"Shapecrest - Donegal Town","EUR","Cara"') && line.endsWith(",60.00,0.00,0.00,60.00")))
+}
+
+// --- Unpaid leave: taken off a salary at the hourly rate, nothing to take off hourly pay ------
+{
+  const salaried = profile({ payType: "SALARY", annualSalaryMinor: 3_600_000, hourlyRateMinor: 2000 })
+  const month = computePersonMonth(salaried, "2026-11", { classes: { count: 0, hours: 0 }, entries: [entry("2026-11-09", "UNPAID_LEAVE", 8)] })
+  assert.equal(month.unpaidLeaveHours, 8)
+  assert.equal(month.unpaidLeaveDeductionMinor, 16000)
+  assert.equal(month.basePayMinor, 300_000 - 16000)
+  assert.equal(month.totalMinor, 284_000)
+  const noRate = computePersonMonth({ ...salaried, hourlyRateMinor: null }, "2026-11", { classes: { count: 0, hours: 0 }, entries: [entry("2026-11-09", "UNPAID_LEAVE", 8)] })
+  assert.equal(noRate.basePayMinor, 300_000)
+  assert.ok(noRate.warnings.some((warning) => warning.includes("Unpaid leave")))
+  const hourly = computePersonMonth(profile(), "2026-11", { classes: { count: 0, hours: 0 }, entries: [entry("2026-11-02", "WORKED", 5), entry("2026-11-09", "UNPAID_LEAVE", 8)] })
+  assert.equal(hourly.basePayMinor, 10000)
+  assert.equal(hourly.unpaidLeaveDeductionMinor, 0)
+}
+
+// --- The classes counted, for the owner to check: local day and time, in order ---------------
+{
+  const taught = prepareTaughtClasses(
+    [session("2026-07-02T08:00:00Z", 60, { className: "Reformer" }), session("2026-06-30T23:30:00Z", 45, { className: "Late" })],
+    DUBLIN
+  )
+  const list = listClassesTaught(profile(), taught, "2026-07-01", "2026-07-31")
+  assert.deepEqual(
+    list.map((item) => [item.date, item.time, item.name, item.hours]),
+    [
+      ["2026-07-01", "00:30", "Late", 0.75],
+      ["2026-07-02", "09:00", "Reformer", 1],
+    ]
+  )
+  assert.equal(localMonthIn(new Date("2026-10-31T23:30:00Z"), DUBLIN), "2026-10")
+  assert.equal(localMonthIn(new Date("2026-06-30T23:30:00Z"), LONDON), "2026-07")
+}
+
+// --- What the owner types: time entries ------------------------------------------------------
+{
+  const week = parseTimeEntryInput({ profileId: "p1", kind: "HOLIDAY", date: "2026-11-06", hours: "6", days: 5, skipWeekends: true })
+  assert.ok(week.ok)
+  if (week.ok) {
+    assert.deepEqual(
+      week.data.dates.map((date) => date.toISOString().slice(0, 10)),
+      ["2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"],
+      "Friday then Monday to Thursday"
+    )
+  }
+  const everyDay = parseTimeEntryInput({ profileId: "p1", kind: "HOLIDAY", date: "2026-11-06", hours: "6", days: "3" })
+  assert.ok(everyDay.ok && everyDay.data.dates.length === 3 && everyDay.data.dates[2].toISOString().startsWith("2026-11-08"))
+  // Over the end of the month and the clock change, dates stay whole days.
+  const overMonth = parseTimeEntryInput({ profileId: "p1", kind: "HOLIDAY", date: "2026-10-30", hours: "4", days: 3 })
+  assert.ok(overMonth.ok && overMonth.data.dates.map((date) => date.toISOString()).join() === "2026-10-30T00:00:00.000Z,2026-10-31T00:00:00.000Z,2026-11-01T00:00:00.000Z")
+  assert.equal(parseTimeEntryInput({ profileId: "p1", kind: "SICK", date: "2026-11-06", hours: "" }).ok, true, "sick days need no hours")
+  assert.equal(parseTimeEntryInput({ profileId: "p1", kind: "UNPAID_LEAVE", date: "2026-11-06", hours: "" }).ok, false)
+  assert.equal(parseTimeEntryInput({ profileId: "p1", kind: "WORKED", date: "2026-11-06", hours: "0" }).ok, false)
+  assert.equal(parseTimeEntryInput({ profileId: "p1", kind: "WORKED", date: "2026-11-06", hours: "25" }).ok, false)
+  assert.equal(parseTimeEntryInput({ profileId: "p1", kind: "WORKED", date: "2026-02-30", hours: "2" }).ok, false)
+  const commaHours = parseTimeEntryInput({ profileId: "p1", kind: "WORKED", date: "2026-11-06", hours: "2,5", days: 9 }, { single: true })
+  assert.ok(commaHours.ok && commaHours.data.hours === 2.5 && commaHours.data.dates.length === 1, "editing one entry ignores days in a row")
+  assert.equal(parseTimeEntryInput({ profileId: "p1", kind: "HOLIDAY", date: "2026-11-07", hours: "6", skipWeekends: true }).ok, false, "a Saturday on its own with skip weekends")
+}
+
+// --- What the owner types: pay set-up --------------------------------------------------------
+{
+  const options = { currencies: ["gbp", "eur"], defaultAccrual: defaultHolidayAccrualPercent }
+  const hourly = parseWageProfileInput({ displayName: "  Aoife  ", currency: "EUR", payType: "HOURLY", hourlyRate: "22,50", perClassRate: "30" }, options)
+  assert.ok(hourly.ok)
+  if (hourly.ok) {
+    assert.equal(hourly.data.displayName, "Aoife")
+    assert.equal(hourly.data.hourlyRateMinor, 2250)
+    assert.equal(hourly.data.perClassRateMinor, null, "a per-class rate is dropped for hourly pay")
+    assert.equal(hourly.data.holidayAccrualPercent, 8)
+    assert.equal(hourly.data.countClassesAsHours, false, "no instructor linked, no classes to count")
+  }
+  const uk = parseWageProfileInput({ displayName: "Beth", currency: "gbp", payType: "PER_CLASS", perClassRate: "35", teacherId: "t2" }, options)
+  assert.ok(uk.ok && uk.data.holidayAccrualPercent === 12.07 && uk.data.perClassRateMinor === 3500 && uk.data.countClassesAsHours)
+  assert.equal(parseWageProfileInput({ displayName: "X", currency: "usd", payType: "HOURLY", hourlyRate: "10" }, options).ok, false, "a business the studio doesn't have")
+  assert.equal(parseWageProfileInput({ displayName: "X", currency: "eur", payType: "SALARY" }, options).ok, false)
+  assert.equal(parseWageProfileInput({ displayName: "X", currency: "eur", payType: "HOURLY", hourlyRate: "10", holidayAccrualPercent: "120" }, options).ok, false)
+  assert.equal(
+    parseWageProfileInput({ displayName: "X", currency: "eur", payType: "HOURLY", hourlyRate: "10", startDate: "2026-05-01", endDate: "2026-04-01" }, options).ok,
+    false
+  )
 }
 
 // --- Prefill from the instructor's existing pay ----------------------------------------------

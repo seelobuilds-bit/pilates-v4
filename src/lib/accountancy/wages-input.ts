@@ -100,19 +100,37 @@ export function parseWageProfileInput(body: Record<string, unknown>, options: { 
 
 export type TimeEntryData = { profileId: string; dates: Date[]; kind: StaffTimeKind; hours: number; note: string | null }
 
-/** One entry, or the same entry on several days in a row (a week's holiday). */
-export function parseTimeEntryInput(body: Record<string, unknown>): Result<TimeEntryData> {
+function isWeekend(date: Date) {
+  const day = date.getUTCDay()
+  return day === 0 || day === 6
+}
+
+/**
+ * One entry, or the same entry on several days in a row (a week's holiday). `days` counts the
+ * days added; with `skipWeekends` Saturdays and Sundays are stepped over (and not counted).
+ * `single: true` (editing one entry) takes one date only.
+ */
+export function parseTimeEntryInput(body: Record<string, unknown>, options: { single?: boolean } = {}): Result<TimeEntryData> {
   const profileId = typeof body.profileId === "string" ? body.profileId.trim() : ""
   if (!profileId) return { ok: false, error: "Pick the person." }
   const kind = STAFF_TIME_KINDS.find((value) => value === body.kind)
   if (!kind) return { ok: false, error: "Pick what to add." }
   const start = parseDateOnly(body.date)
   if (!start) return { ok: false, error: "Pick a date." }
-  const rawHours = body.hours === "" || body.hours === undefined || body.hours === null ? (kind === "SICK" ? 0 : NaN) : Number(String(body.hours).replace(",", "."))
+  const blank = body.hours === "" || body.hours === undefined || body.hours === null
+  const rawHours = blank ? (kind === "SICK" ? 0 : NaN) : Number(String(body.hours).replace(",", ".").trim())
+  if (blank && kind !== "SICK") return { ok: false, error: "Add how many hours." }
   if (!Number.isFinite(rawHours) || rawHours < 0 || rawHours > 24) return { ok: false, error: "Hours must be between 0 and 24 a day." }
-  if ((kind === "WORKED" || kind === "HOLIDAY") && rawHours === 0) return { ok: false, error: "Add how many hours." }
-  const days = body.days === undefined || body.days === "" ? 1 : Number(body.days)
+  if (kind !== "SICK" && rawHours === 0) return { ok: false, error: "Add how many hours." }
+
+  const days = options.single || body.days === undefined || body.days === "" ? 1 : Number(body.days)
   if (!Number.isInteger(days) || days < 1 || days > 31) return { ok: false, error: "Days in a row must be between 1 and 31." }
-  const dates = Array.from({ length: days }, (_, index) => new Date(start.getTime() + index * 86_400_000))
+  const skipWeekends = !options.single && body.skipWeekends === true
+  if (skipWeekends && days === 1 && isWeekend(start)) return { ok: false, error: "That date is a Saturday or Sunday. Untick 'Skip weekends' to add it." }
+  const dates: Date[] = []
+  for (let cursor = start; dates.length < days; cursor = new Date(cursor.getTime() + 86_400_000)) {
+    if (skipWeekends && isWeekend(cursor)) continue
+    dates.push(cursor)
+  }
   return { ok: true, data: { profileId, dates, kind, hours: Math.round(rawHours * 100) / 100, note: text(body.note, 300) } }
 }
