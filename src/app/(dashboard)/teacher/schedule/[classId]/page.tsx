@@ -31,8 +31,12 @@ import {
   RotateCcw,
   User,
   Trash2,
-  UserX
+  UserX,
+  Phone,
+  ArrowRightLeft
 } from "lucide-react"
+import { MoveBookingDialog } from "@/components/schedule/move-booking-dialog"
+import { phoneLinkTarget } from "@/lib/teacher-client-contact"
 
 type BookingStatus = "CONFIRMED" | "COMPLETED" | "NO_SHOW"
 type TeacherAddBookingMode =
@@ -101,6 +105,8 @@ interface ClassSession {
     adminNotes?: string | null
   } | null
   teacherInboxEnabled: boolean
+  /** Features & rules > Timetable > "Instructors can cancel and move clients" (own classes only). */
+  canChangeBookings?: boolean
 }
 
 function getBookingStatusLabel(status: BookingStatus) {
@@ -166,6 +172,7 @@ export default function TeacherClassDetailPage({
   const [submittingSwap, setSubmittingSwap] = useState(false)
   const [swapFeedback, setSwapFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null)
+  const [movingBooking, setMovingBooking] = useState<{ id: string; clientName: string } | null>(null)
 
   const fetchData = useCallback(async () => {
     try {
@@ -639,6 +646,21 @@ export default function TeacherClassDetailPage({
         </div>
       )}
 
+      {movingBooking && classSession.canManageClass && classSession.canChangeBookings && (
+        <MoveBookingDialog
+          classId={classSession.id}
+          bookingId={movingBooking.id}
+          clientName={movingBooking.clientName}
+          timeZone={getClassSessionTimeZone(classSession)}
+          onClose={() => setMovingBooking(null)}
+          onMoved={(message) => {
+            setMovingBooking(null)
+            void fetchData()
+            alert(message)
+          }}
+        />
+      )}
+
       {showAddBookingModal && classSession.canManageClass && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4">
           <Card className="mx-auto my-4 w-full max-w-[640px] shadow-xl sm:my-8">
@@ -1061,6 +1083,34 @@ export default function TeacherClassDetailPage({
                         <div className="min-w-0 flex-1">{clientSummary}</div>
                       )}
                       <div className="flex flex-col gap-2 sm:items-end">
+                        {booking.client.phone ? (
+                          <div className="flex flex-wrap items-center gap-2 text-sm">
+                            {phoneLinkTarget(booking.client.phone) ? (
+                              <>
+                                <a
+                                  href={`tel:${phoneLinkTarget(booking.client.phone)}`}
+                                  className="inline-flex items-center gap-1 font-medium text-violet-700 hover:underline"
+                                  aria-label={`Call ${attendeeName || accountHolderName}`}
+                                >
+                                  <Phone className="h-3.5 w-3.5" />
+                                  {booking.client.phone}
+                                </a>
+                                <a
+                                  href={`sms:${phoneLinkTarget(booking.client.phone)}`}
+                                  className="text-xs text-gray-500 hover:underline"
+                                  aria-label={`Text ${attendeeName || accountHolderName}`}
+                                >
+                                  Text
+                                </a>
+                              </>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-gray-600">
+                                <Phone className="h-3.5 w-3.5" />
+                                {booking.client.phone}
+                              </span>
+                            )}
+                          </div>
+                        ) : null}
                         <Badge variant="outline" className={`w-fit ${getBookingStatusBadgeClass(booking.status)}`}>
                           {getBookingStatusLabel(booking.status)}
                         </Badge>
@@ -1102,17 +1152,31 @@ export default function TeacherClassDetailPage({
                               Reset
                             </Button>
                           ) : null}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="border-red-200 text-red-600 hover:bg-red-50"
-                            disabled={updatingBookingId === booking.id}
-                            onClick={() => handleCancelBooking(booking.id, `${booking.client.firstName} ${booking.client.lastName}`)}
-                          >
-                            <Trash2 className="h-4 w-4 mr-1" />
-                            Cancel
-                          </Button>
+                          {classSession.canChangeBookings && booking.status === "CONFIRMED" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={updatingBookingId === booking.id}
+                              onClick={() => setMovingBooking({ id: booking.id, clientName: attendeeName || accountHolderName })}
+                            >
+                              <ArrowRightLeft className="h-4 w-4 mr-1" />
+                              Move
+                            </Button>
+                          ) : null}
+                          {classSession.canChangeBookings ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="border-red-200 text-red-600 hover:bg-red-50"
+                              disabled={updatingBookingId === booking.id}
+                              onClick={() => handleCancelBooking(booking.id, `${booking.client.firstName} ${booking.client.lastName}`)}
+                            >
+                              <Trash2 className="h-4 w-4 mr-1" />
+                              Cancel
+                            </Button>
+                          ) : null}
                         </div> : null}
                       </div>
                     </div>

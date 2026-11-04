@@ -37,6 +37,7 @@ import {
   AlertCircle,
   Instagram,
   Users,
+  HeartHandshake,
 } from "lucide-react"
 
 interface Automation {
@@ -237,6 +238,16 @@ const defaultAutomationTemplates = [
     title: "Class Pack Running Low",
     trigger: "CREDITS_LOW",
     description: "Nudge clients to top up when their class pack is nearly used",
+    emailEnabled: true,
+    smsEnabled: false
+  },
+  {
+    icon: HeartHandshake,
+    iconBg: "bg-rose-50",
+    title: "Membership Offer for Referred Friends",
+    trigger: "SEGMENT_JOINED",
+    href: "/studio/marketing/automations/new?recipe=referral-membership",
+    description: "Offer a membership to people who came through a friend or affiliate link, until they buy one",
     emailEnabled: true,
     smsEnabled: false
   }
@@ -754,7 +765,7 @@ export default function MarketingPage() {
                       return (
                         <Link
                           key={idx}
-                          href={`/studio/marketing/automations/new?trigger=${template.trigger}`}
+                          href={"href" in template && template.href ? template.href : `/studio/marketing/automations/new?trigger=${template.trigger}`}
                           className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-4 border border-dashed border-gray-200 rounded-xl hover:border-violet-300 hover:bg-violet-50/50 transition-colors group"
                         >
                           <div className="flex items-center gap-4">

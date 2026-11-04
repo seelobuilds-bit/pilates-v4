@@ -5,7 +5,7 @@ import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable,
 import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
-import type { MobileConversationSummary, MobileInboxMessage } from "@/src/types/mobile"
+import type { MobileConversationSummary, MobileInboxClientSearchResponse, MobileInboxMessage } from "@/src/types/mobile"
 
 function formatTimestamp(iso: string) {
   const date = new Date(iso)
@@ -55,17 +55,35 @@ function ConversationCard({
   )
 }
 
+// The owner and every instructor write into one conversation per customer, so each message
+// shows who wrote it: the customer sees the instructor's name, staff see each other's names.
+function messageSenderLabel(item: MobileInboxMessage, isClientView: boolean, currentUserName: string) {
+  const name = item.fromName?.trim() || ""
+  if (isClientView) {
+    return item.direction === "INBOUND" ? "You" : name || "Studio"
+  }
+  if (item.direction === "INBOUND") return name || "Client"
+  if (!name) return "Studio"
+  return name === currentUserName ? "You" : name
+}
+
+function newConversationFor(clientId: string, clientName = "Client", clientEmail = ""): MobileConversationSummary {
+  return { clientId, clientName, clientEmail, clientPhone: null, messageCount: 0, unreadCount: 0, lastMessage: null }
+}
+
 function MessageCard({
   item,
   primaryColor,
   isClientView,
+  currentUserName = "",
 }: {
   item: MobileInboxMessage
   primaryColor: string
   isClientView: boolean
+  currentUserName?: string
 }) {
   const authoredByCurrentUser = isClientView ? item.direction === "INBOUND" : item.direction === "OUTBOUND"
-  const senderLabel = authoredByCurrentUser ? "You" : isClientView ? "Studio" : "Client"
+  const senderLabel = messageSenderLabel(item, isClientView, currentUserName)
 
   return (
     <View style={[styles.messageRow, authoredByCurrentUser ? styles.messageRowCurrent : styles.messageRowOther]}>
@@ -113,10 +131,16 @@ export default function InboxScreen() {
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [clientChannelFilter, setClientChannelFilter] = useState<"ALL" | "CHAT" | "EMAIL" | "SMS">("ALL")
   const handledRouteClientIdRef = useRef<string | null>(null)
+  const [newMessageOpen, setNewMessageOpen] = useState(false)
+  const [clientQuery, setClientQuery] = useState("")
+  const [clientResults, setClientResults] = useState<MobileInboxClientSearchResponse["clients"]>([])
+  const [clientSearching, setClientSearching] = useState(false)
+  const [clientSearchError, setClientSearchError] = useState<string | null>(null)
   const latestInboxLoadIdRef = useRef(0)
   const latestThreadLoadIdRef = useRef(0)
 
   const isClient = useMemo(() => user?.role === "CLIENT", [user?.role])
+  const currentUserName = useMemo(() => `${user?.firstName || ""} ${user?.lastName || ""}`.trim(), [user?.firstName, user?.lastName])
   const searchNormalized = search.trim().toLowerCase()
   const routeClientId = useMemo(() => {
     const raw = params.clientId
@@ -228,6 +252,13 @@ export default function InboxScreen() {
         const response = await mobileApi.inboxThread(token, clientId)
         if (requestId !== latestThreadLoadIdRef.current) return
         setThreadMessages(response.messages)
+        // A conversation opened from a client card or "New message" has no name yet.
+        const clientName = `${response.client.firstName} ${response.client.lastName}`.trim()
+        setActiveConversation((current) =>
+          current && current.clientId === clientId
+            ? { ...current, clientName: clientName || current.clientName, clientEmail: response.client.email || current.clientEmail }
+            : current
+        )
       } catch (err) {
         if (requestId !== latestThreadLoadIdRef.current) return
         const message = err instanceof Error ? err.message : "Failed to load conversation"
@@ -297,7 +328,7 @@ export default function InboxScreen() {
   }, [loadInbox])
 
   useEffect(() => {
-    if (isClient || !routeClientId || conversations.length === 0) {
+    if (isClient || !routeClientId || loading) {
       return
     }
 
@@ -305,15 +336,57 @@ export default function InboxScreen() {
       return
     }
 
+    // "Message" on a client card: open their conversation, or start one if they have none yet.
     const matched = conversations.find((conversation) => conversation.clientId === routeClientId)
-    if (!matched) {
+    handledRouteClientIdRef.current = routeClientId
+    openConversation(matched ?? newConversationFor(routeClientId))
+    router.replace("/(app)/inbox")
+  }, [conversations, isClient, loading, openConversation, routeClientId, router])
+
+  // "New message": find any customer this login may message (the server applies the studio's rule).
+  useEffect(() => {
+    if (isClient || !newMessageOpen || !token) return
+    const query = clientQuery.trim()
+    if (query.length < 2) {
+      setClientResults([])
+      setClientSearchError(null)
       return
     }
+    let active = true
+    const timeout = setTimeout(() => {
+      setClientSearching(true)
+      mobileApi
+        .inboxClients(token, query)
+        .then((response) => {
+          if (!active) return
+          setClientResults(response.clients || [])
+          setClientSearchError(null)
+        })
+        .catch((err) => {
+          if (!active) return
+          setClientResults([])
+          setClientSearchError(err instanceof Error ? err.message : "Search failed")
+        })
+        .finally(() => {
+          if (active) setClientSearching(false)
+        })
+    }, 300)
+    return () => {
+      active = false
+      clearTimeout(timeout)
+    }
+  }, [clientQuery, isClient, newMessageOpen, token])
 
-    handledRouteClientIdRef.current = routeClientId
-    openConversation(matched)
-    router.replace("/(app)/inbox")
-  }, [conversations, isClient, openConversation, routeClientId, router])
+  const startConversationWith = useCallback(
+    (client: MobileInboxClientSearchResponse["clients"][number]) => {
+      const existing = conversations.find((conversation) => conversation.clientId === client.id)
+      setNewMessageOpen(false)
+      setClientQuery("")
+      setClientResults([])
+      openConversation(existing ?? newConversationFor(client.id, client.name, client.email))
+    },
+    [conversations, openConversation]
+  )
 
   const keyboardVerticalOffset = Platform.select({
     ios: 96,
@@ -351,7 +424,7 @@ export default function InboxScreen() {
           <FlatList
             data={threadMessages}
             keyExtractor={(item) => item.id}
-            renderItem={({ item }) => <MessageCard item={item} primaryColor={primaryColor} isClientView={false} />}
+            renderItem={({ item }) => <MessageCard item={item} primaryColor={primaryColor} isClientView={false} currentUserName={currentUserName} />}
             style={styles.list}
             contentContainerStyle={styles.threadListContent}
             keyboardShouldPersistTaps="handled"
@@ -499,6 +572,36 @@ export default function InboxScreen() {
               </Pressable>
             </View>
           ) : (
+            <>
+            <Pressable
+              style={[styles.newMessageButton, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.1) }]}
+              onPress={() => setNewMessageOpen((open) => !open)}
+            >
+              <Text style={[styles.newMessageButtonText, { color: primaryColor }]}>{newMessageOpen ? "Close" : "New message"}</Text>
+            </Pressable>
+            {newMessageOpen ? (
+              <View style={styles.newMessagePanel}>
+                <TextInput
+                  value={clientQuery}
+                  onChangeText={setClientQuery}
+                  placeholder="Find a client by name or email..."
+                  style={styles.searchInput}
+                  autoFocus
+                  autoCorrect={false}
+                />
+                {clientSearching ? <Text style={styles.helperText}>Searching...</Text> : null}
+                {clientSearchError ? <Text style={styles.error}>{clientSearchError}</Text> : null}
+                {!clientSearching && clientQuery.trim().length >= 2 && clientResults.length === 0 && !clientSearchError ? (
+                  <Text style={styles.helperText}>No clients found.</Text>
+                ) : null}
+                {clientResults.map((client) => (
+                  <Pressable key={client.id} style={styles.card} onPress={() => startConversationWith(client)}>
+                    <Text style={styles.cardTitle}>{client.name}</Text>
+                    <Text style={styles.cardMeta}>{client.email}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
             <View style={styles.unreadRow}>
               <Pressable
                 style={[
@@ -519,6 +622,7 @@ export default function InboxScreen() {
                 <Text style={[styles.unreadChipText, unreadOnly && [styles.unreadChipTextActive, { color: primaryColor }]]}>{`Unread (${unreadConversationCount})`}</Text>
               </Pressable>
             </View>
+            </>
           )}
         </View>
 
@@ -611,6 +715,19 @@ const styles = StyleSheet.create({
   subtitle: {
     color: mobileTheme.colors.textMuted,
     marginBottom: 4,
+  },
+  newMessageButton: {
+    alignSelf: "flex-start",
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  newMessageButtonText: {
+    fontWeight: "700",
+  },
+  newMessagePanel: {
+    gap: 6,
   },
   helperText: {
     color: mobileTheme.colors.textSubtle,

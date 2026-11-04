@@ -350,6 +350,9 @@ public struct NativeAppHostView: View {
                         },
                         onRegister: { registration in
                             await register(registration)
+                        },
+                        onRequestPasswordReset: { email in
+                            await requestPasswordReset(email: email)
                         }
                     )
                 } else if lockedStudioAppDisplayName != nil {
@@ -548,6 +551,20 @@ public struct NativeAppHostView: View {
             authErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         isAuthenticating = false
+    }
+
+    /// Returns an error message, or nil once the server accepted the request.
+    private func requestPasswordReset(email: String) async -> String? {
+        do {
+            try await authClient.requestPasswordReset(
+                baseURL: configStore.baseURL,
+                email: email,
+                studioSubdomain: lockedStudioSubdomain ?? studioSubdomain
+            )
+            return nil
+        } catch {
+            return NativePasswordResetCopy.failureMessage(for: error)
+        }
     }
 
     private func validatedWebURL(_ rawValue: String?) -> URL? {
@@ -788,8 +805,10 @@ struct NativeLoginView: View {
     let onBack: (() -> Void)?
     let onSignIn: (_ email: String, _ password: String) async -> Void
     let onRegister: (_ request: NativeRegistrationRequest) async -> Void
+    let onRequestPasswordReset: ((_ email: String) async -> String?)?
 
     @State private var mode: NativeAuthenticationMode
+    @State private var isShowingPasswordReset = false
     @State private var firstName = ""
     @State private var lastName = ""
     @State private var email = ""
@@ -816,7 +835,8 @@ struct NativeLoginView: View {
         initialMode: NativeAuthenticationMode = .signIn,
         onBack: (() -> Void)?,
         onSignIn: @escaping (_ email: String, _ password: String) async -> Void,
-        onRegister: @escaping (_ request: NativeRegistrationRequest) async -> Void
+        onRegister: @escaping (_ request: NativeRegistrationRequest) async -> Void,
+        onRequestPasswordReset: ((_ email: String) async -> String?)? = nil
     ) {
         _subdomain = subdomain
         self.studioName = studioName
@@ -832,6 +852,7 @@ struct NativeLoginView: View {
         self.onBack = onBack
         self.onSignIn = onSignIn
         self.onRegister = onRegister
+        self.onRequestPasswordReset = onRequestPasswordReset
     }
 
     private var isRegistering: Bool { mode == .registration }
@@ -894,6 +915,22 @@ struct NativeLoginView: View {
 
                     nativeSecureField(label: "Password", placeholder: isRegistering ? "At least 8 characters" : "Your password", text: $password)
 
+                    if !isRegistering, onRequestPasswordReset != nil {
+                        Button {
+                            validationError = nil
+                            isShowingPasswordReset = true
+                        } label: {
+                            Text("Forgot password?")
+                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isLoading)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.top, -6)
+                        .accessibilityIdentifier("login.forgot-password")
+                    }
+
                     if isRegistering {
                         nativeSecureField(label: "Confirm password", placeholder: "Repeat password", text: $passwordConfirmation)
 
@@ -946,6 +983,18 @@ struct NativeLoginView: View {
             }
         }
         .ignoresSafeArea(.container, edges: .top)
+        .sheet(isPresented: $isShowingPasswordReset) {
+            NativePasswordResetSheet(
+                initialEmail: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                theme: theme,
+                typography: typography,
+                onCancel: { isShowingPasswordReset = false },
+                onSend: { resetEmail in
+                    guard let onRequestPasswordReset else { return NativePasswordResetCopy.genericFailure }
+                    return await onRequestPasswordReset(resetEmail)
+                }
+            )
+        }
     }
 
     private var header: some View {

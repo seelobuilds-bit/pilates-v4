@@ -20,6 +20,7 @@ import type {
   MobileClientsResponse,
   MobileInboxResponse,
   MobileInboxThreadResponse,
+  MobileInboxClientSearchResponse,
   MobileInvoiceDetailResponse,
   MobileInvoicesResponse,
   MobileLeaderboardDetailResponse,
@@ -51,6 +52,9 @@ import type {
   MobilePushStatus,
   MobileReportsResponse,
   MobileScheduleDetailResponse,
+  MobileStaffCancelBookingResponse,
+  MobileStaffMoveBookingResponse,
+  MobileStaffMoveTargetsResponse,
   MobileScheduleResponse,
   MobileSessionUser,
   MobileClientPersonalNotes,
@@ -153,6 +157,14 @@ export const mobileApi = {
     })
   },
 
+  // Members only: the same reset email the studio website sends. The reply never says whether the email has an account.
+  requestPasswordReset(params: { email: string; studioSubdomain: string }) {
+    return request<{ message?: string }>(`/api/booking/${encodeURIComponent(params.studioSubdomain)}/forgot-password`, {
+      method: "POST",
+      body: JSON.stringify({ email: params.email }),
+    })
+  },
+
   register(params: MobileRegistrationRequest & { studioSubdomain: string }) {
     return request<MobileLoginResponse>("/api/mobile/auth/register", {
       method: "POST",
@@ -238,6 +250,28 @@ export const mobileApi = {
     return request<MobileScheduleDetailResponse>(`/api/mobile/schedule/${sessionId}`, {
       method: "GET",
       token,
+    })
+  },
+
+  staffCancelBooking(token: string, sessionId: string, bookingId: string) {
+    return request<MobileStaffCancelBookingResponse>(`/api/mobile/schedule/${sessionId}/bookings/${bookingId}`, {
+      method: "DELETE",
+      token,
+    })
+  },
+
+  staffMoveTargets(token: string, sessionId: string, bookingId: string) {
+    return request<MobileStaffMoveTargetsResponse>(`/api/mobile/schedule/${sessionId}/bookings/${bookingId}/move`, {
+      method: "GET",
+      token,
+    })
+  },
+
+  staffMoveBooking(token: string, sessionId: string, bookingId: string, toClassSessionId: string) {
+    return request<MobileStaffMoveBookingResponse>(`/api/mobile/schedule/${sessionId}/bookings/${bookingId}/move`, {
+      method: "POST",
+      token,
+      body: JSON.stringify({ toClassSessionId }),
     })
   },
 
@@ -665,6 +699,15 @@ export const mobileApi = {
   inboxThread(token: string, clientId: string) {
     const search = new URLSearchParams({ clientId })
     return request<MobileInboxThreadResponse>(`/api/mobile/inbox/thread?${search.toString()}`, {
+      method: "GET",
+      token,
+    })
+  },
+
+  // "New message": customers the signed-in owner or instructor may message (2+ letters).
+  inboxClients(token: string, searchText: string) {
+    const search = new URLSearchParams({ search: searchText })
+    return request<MobileInboxClientSearchResponse>(`/api/mobile/inbox/clients?${search.toString()}`, {
       method: "GET",
       token,
     })

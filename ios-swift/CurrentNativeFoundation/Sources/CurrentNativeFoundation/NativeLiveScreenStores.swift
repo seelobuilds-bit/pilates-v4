@@ -119,6 +119,8 @@ public final class ScheduleDetailStore: ObservableObject {
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
     @Published public private(set) var mutatingBookingId: String?
+    /// A plain-words result of the last cancel or move, shown above the class list.
+    @Published public private(set) var noticeMessage: String?
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
@@ -167,6 +169,50 @@ public final class ScheduleDetailStore: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    /// Take a client out of the class. The class credit goes back to them (server side, same as the website).
+    public func cancelBooking(bookingId: String) async {
+        guard mutatingBookingId == nil else { return }
+        mutatingBookingId = bookingId
+        defer { mutatingBookingId = nil }
+        do {
+            let result = try await client.staffCancelBooking(baseURL: baseURL, bearerToken: token, sessionId: sessionId, bookingId: bookingId)
+            noticeMessage = result.message ?? (result.restoredCredit ? "Booking cancelled and the credit was given back." : "Booking cancelled.")
+            errorMessage = nil
+        } catch {
+            noticeMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        await reloadQuietly()
+    }
+
+    public func loadMoveTargets(bookingId: String) async throws -> MobileStaffMoveTargetsResponse {
+        try await client.fetchStaffMoveTargets(baseURL: baseURL, bearerToken: token, sessionId: sessionId, bookingId: bookingId)
+    }
+
+    /// Move a client to another class with the same credit. Returns true when the move finished.
+    @discardableResult
+    public func moveBooking(bookingId: String, to target: MobileStaffMoveTarget) async -> Bool {
+        guard mutatingBookingId == nil else { return false }
+        mutatingBookingId = bookingId
+        defer { mutatingBookingId = nil }
+        var moved = false
+        do {
+            _ = try await client.staffMoveBooking(baseURL: baseURL, bearerToken: token, sessionId: sessionId, bookingId: bookingId, toClassSessionId: target.id)
+            noticeMessage = "Moved to \(target.className), \(NativeLiveMapper.dayLabel(target.startTime)) \(NativeLiveMapper.timeLabel(target.startTime)), with the same credit."
+            moved = true
+        } catch {
+            noticeMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        // Reload either way: a refused move can still have changed the list (for example put back).
+        await reloadQuietly()
+        return moved
+    }
+
+    private func reloadQuietly() async {
+        if let fresh = try? await client.fetchScheduleDetail(baseURL: baseURL, bearerToken: token, sessionId: sessionId) {
+            response = fresh
         }
     }
 }
@@ -366,6 +412,45 @@ public final class TeacherTimeOffStore: ObservableObject {
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return false
+        }
+    }
+}
+
+/// "New message" for owners and instructors: finds customers this login may message.
+/// The server applies the studio's "Who instructors can message" rule.
+@MainActor
+public final class InboxClientSearchStore: ObservableObject {
+    @Published public private(set) var results: [MobileInboxClientSearchResult] = []
+    @Published public private(set) var isSearching = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    public init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    public func search(_ query: String) async {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else {
+            results = []
+            errorMessage = nil
+            return
+        }
+        isSearching = true
+        defer { isSearching = false }
+        do {
+            let response = try await client.searchInboxClients(baseURL: baseURL, bearerToken: token, search: trimmed)
+            results = response.clients
+            errorMessage = nil
+        } catch {
+            guard !nativeRequestWasCancelled(error) else { return }
+            results = []
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 }
@@ -1698,7 +1783,8 @@ enum NativeLiveMapper {
                     title: response.studio.name,
                     preview: latest?.body ?? "No messages yet",
                     timestampLabel: relativeTime(latest?.createdAt),
-                    unreadCount: messages.filter { $0.direction == "INBOUND" }.count
+                    // INBOUND are the member's own messages, so they were never unread.
+                    unreadCount: 0
                 )
             ]
         } else {
@@ -1718,14 +1804,21 @@ enum NativeLiveMapper {
             : [response.client.email, response.client.phone].compactMap { $0 }.joined(separator: " • ")
         let summary = summarySource.isEmpty ? "Conversation" : summarySource
         let availableChannels: [NativeInboxChannel] = response.role == .client ? [.chat] : [.chat, .email, .sms]
+        // One conversation per member, shared by the owner and every instructor: each message
+        // shows the name of the person who wrote it. A member's own messages are theirs ("You").
+        let isClient = response.role == .client
         let messages = response.messages.map { message in
-            NativeThreadMessage(
+            let writtenByMember = message.direction == "INBOUND"
+            let name = message.fromName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            return NativeThreadMessage(
                 id: message.id,
                 body: message.body,
                 timestampLabel: relativeTime(message.createdAt),
                 channelLabel: message.channel.capitalized,
-                isOutgoing: message.direction == "OUTBOUND",
-                senderLabel: message.fromName ?? (message.direction == "OUTBOUND" ? response.studio.name : title)
+                isOutgoing: isClient ? writtenByMember : !writtenByMember,
+                senderLabel: isClient && writtenByMember
+                    ? "You"
+                    : (name ?? (writtenByMember ? title : response.studio.name))
             )
         }
         return InboxThreadSnapshot(

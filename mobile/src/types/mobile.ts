@@ -370,6 +370,8 @@ export interface MobileScheduleDetailResponse {
   availabilityLabel?: string
   canJoinWaitlist?: boolean
   waitlist?: { id: string; status: string; position: number } | null
+  /** Staff only: may take clients out of this class or move them (owner, or a teacher when the studio allows it). */
+  canChangeBookings?: boolean
   recentBookings?: {
     id: string
     status: "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW"
@@ -377,9 +379,12 @@ export interface MobileScheduleDetailResponse {
     createdAt: string
     cancelledAt: string | null
     client: {
+      id?: string
       firstName: string
       lastName: string
       email: string
+      /** Teachers see it for everyone booked into their own class. */
+      phone?: string | null
     }
   }[]
 }
@@ -429,6 +434,16 @@ export interface MobileInboxThreadResponse {
     phone: string | null
   }
   messages: MobileInboxMessage[]
+}
+
+export interface MobileInboxClientSearchResponse {
+  clients: {
+    id: string
+    firstName: string
+    lastName: string
+    name: string
+    email: string
+  }[]
 }
 
 export interface MobileClientSummary {
@@ -2135,4 +2150,34 @@ export interface MobileVaultProgressResponse {
   watchedPercent?: number
   resumeSeconds?: number
   watchedSeconds?: number
+}
+
+export interface MobileStaffCancelBookingResponse {
+  success: boolean
+  bookingId: string
+  restoredCredit: boolean
+  waitlistNotifiedCount: number
+  message?: string
+}
+
+export interface MobileStaffMoveTarget {
+  id: string
+  startTime: string
+  endTime: string
+  className: string
+  teacherName: string
+  locationName: string
+  spotsLeft: number
+}
+
+export interface MobileStaffMoveTargetsResponse {
+  blocker: string | null
+  targets: MobileStaffMoveTarget[]
+}
+
+export interface MobileStaffMoveBookingResponse {
+  success: boolean
+  fromBookingId: string
+  toBookingId: string
+  message?: string
 }
