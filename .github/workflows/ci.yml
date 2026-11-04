@@ -278,6 +278,9 @@ jobs:
       - name: Accountancy dual statements (one per business)
         run: pnpm test:accountancy:businesses
 
+      - name: Accountancy receipts (naming, filing, reading)
+        run: pnpm test:accountancy:receipts
+
       - name: Reporting drilldown aggregation regression
         run: pnpm test:reporting:drilldown-aggregation
 
