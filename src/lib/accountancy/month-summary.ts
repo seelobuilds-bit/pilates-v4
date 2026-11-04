@@ -1,3 +1,4 @@
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { db } from "@/lib/db"
 import { getStudioFeatures } from "@/lib/studio-features/store"
 import { getDatePartsInTimeZone, resolveStudioTimeZone } from "@/lib/timezone"
@@ -14,6 +15,7 @@ import { loadWageCosts } from "./wages-costs"
 
 export type IncomeSourceKey =
   | "classes"
+  | "events"
   | "class_packs"
   | "memberships"
   | "gift_cards"
@@ -131,6 +133,8 @@ export async function loadAccountancySummary(
         refundedAt: true,
         providerAccount: { select: { label: true } },
         refunds: { select: { id: true, amountMinor: true, status: true, completedAt: true, requestedAt: true } },
+        // One booking is enough to tell an event (retreat, workshop) from a normal class.
+        bookings: { take: 1, select: { classSession: { select: { classType: { select: { bookingFlowConfig: true } } } } } },
       },
     }),
     loadSalesVatRates(studioId),
@@ -146,7 +150,11 @@ export async function loadAccountancySummary(
     businesses,
     months,
     timeZone,
-    payments: payments.map((payment) => ({ ...payment, reference: null })),
+    payments: payments.map(({ bookings, ...payment }) => ({
+      ...payment,
+      reference: null,
+      isEvent: classEventSettingsFromConfig(bookings[0]?.classSession.classType.bookingFlowConfig).isEvent,
+    })),
     costs,
     expenses,
     wages,

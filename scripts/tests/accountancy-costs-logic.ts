@@ -165,6 +165,8 @@ assert.equal(incomeSourceFor({ origin: "CREDIT_PURCHASE", paidIntoKind: "current
 assert.equal(incomeSourceFor({ origin: "MEMBERSHIP", paidIntoKind: "in_studio" }), "in_studio")
 assert.equal(incomeSourceFor({ origin: "MEMBERSHIP", paidIntoKind: "previous_system" }), "previous_system")
 assert.equal(incomeSourceFor({ origin: "TAP_TO_PAY", paidIntoKind: "own_account" }), "other")
+assert.equal(incomeSourceFor({ origin: "BOOKING", paidIntoKind: "own_account", isEvent: true }), "events")
+assert.equal(incomeSourceFor({ origin: "BOOKING", paidIntoKind: "in_studio", isEvent: true }), "in_studio")
 assert.deepEqual(monthsBetween("2025-11", "2026-02"), ["2025-11", "2025-12", "2026-01", "2026-02"])
 assert.deepEqual(monthsBetween("2026-02", "2025-11"), [])
 
@@ -206,6 +208,16 @@ const summary = buildAccountancySummary({
       status: "PARTIALLY_REFUNDED",
       refunds: [{ id: "r1", amountMinor: 2_270, status: "SUCCEEDED", completedAt: new Date("2026-11-02T09:00:00Z"), requestedAt: new Date("2026-11-02T09:00:00Z") }],
     }),
+    // A September sale refunded in October: only October gets the refund, September isn't asked for.
+    payment({
+      id: "eur-sept",
+      amountMinor: 5_000,
+      status: "REFUNDED",
+      settledAt: new Date("2026-09-20T10:00:00Z"),
+      createdAt: new Date("2026-09-20T10:00:00Z"),
+      refunds: [{ id: "r0", amountMinor: 5_000, status: "SUCCEEDED", completedAt: new Date("2026-10-03T09:00:00Z"), requestedAt: new Date("2026-10-03T09:00:00Z") }],
+    }),
+    payment({ id: "eur-retreat", amountMinor: 20_000, isEvent: true, settledAt: new Date("2026-11-03T10:00:00Z") }),
     payment({ id: "gbp-member", currency: "gbp", origin: "MEMBERSHIP", amountMinor: 12_000 }),
     // 23:30 UTC on 31 Oct is 31 Oct in Dublin (GMT): October.
     payment({ id: "gbp-cash", currency: "gbp", origin: "BOOKING", collectionMethod: "EXTERNAL", amountMinor: 1_200, settledAt: new Date("2026-10-31T23:30:00Z") }),
@@ -218,14 +230,15 @@ const summary = buildAccountancySummary({
 })
 const row = (key: string, month: string) => summary.rows.find((r) => r.businessKey === key && r.month === month)!
 const eurOct = row("eur", "2026-10")
-assert.equal(eurOct.income.netMinor, 22_700)
-assert.deepEqual(eurOct.income.sources.map((s) => [s.key, s.netMinor]), [["classes", 11_350], ["class_packs", 11_350]])
-assert.equal(eurOct.income.vatMinor, 2_700)
+assert.equal(eurOct.income.netMinor, 22_700 - 5_000)
+assert.equal(eurOct.income.refundsMinor, 5_000)
+assert.deepEqual(eurOct.income.sources.map((s) => [s.key, s.netMinor]), [["classes", 11_350 - 5_000], ["class_packs", 11_350]])
+assert.equal(eurOct.income.vatMinor, 2_105, "13.5% inside €177.00")
 assert.equal(eurOct.costs.grossMinor, 50_000, "euro rent only; no sterling insurance or wages")
-assert.equal(eurOct.profitMinor, 22_700 - 2_700 - 50_000)
-assert.equal(eurOct.vatToPayMinor, 2_700)
+assert.equal(eurOct.profitMinor, 17_700 - 2_105 - 50_000)
+assert.equal(eurOct.vatToPayMinor, 2_105)
 const eurNov = row("eur", "2026-11")
-assert.deepEqual(eurNov.income.sources.map((s) => [s.key, s.netMinor]), [["class_packs", -2_270]], "a refund reduces the source of its payment")
+assert.deepEqual(eurNov.income.sources.map((s) => [s.key, s.netMinor]), [["events", 20_000], ["class_packs", -2_270]], "a refund reduces the source of its payment")
 assert.equal(eurNov.costs.grossMinor, 50_000, "rent on the 1st is due by the 4th")
 const gbpOct = row("gbp", "2026-10")
 assert.equal(gbpOct.income.netMinor, 13_200)
@@ -240,8 +253,8 @@ assert.ok(summary.rows.every((r) => r.currency === r.businessKey))
 
 // Adding up months: fine within one business, refused across currencies.
 const eurTotals = combineBusinessMonths([eurOct, eurNov])!
-assert.equal(eurTotals.income.netMinor, 22_700 - 2_270)
-assert.deepEqual(eurTotals.income.sources.map((s) => [s.key, s.netMinor]), [["classes", 11_350], ["class_packs", 9_080]])
+assert.equal(eurTotals.income.netMinor, 17_700 + 20_000 - 2_270)
+assert.deepEqual(eurTotals.income.sources.map((s) => [s.key, s.netMinor]), [["classes", 6_350], ["class_packs", 9_080], ["events", 20_000]])
 assert.equal(eurTotals.profitMinor, eurOct.profitMinor + eurNov.profitMinor)
 assert.throws(() => combineBusinessMonths([eurOct, gbpOct] as AccountancyBusinessMonth[]), /can't be added together/)
 assert.equal(combineBusinessMonths([gbpOct])!.vatToPayMinor, null)

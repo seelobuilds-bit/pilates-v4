@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { ACCOUNTANCY_NO_STORE, isAccountancyOwner, requireAccountancyOwner } from "@/lib/accountancy/access"
+import { isoDay } from "@/lib/accountancy/costs"
 import { parseRegularCostInput } from "@/lib/accountancy/costs-input"
 import { loadCostsContext } from "@/lib/accountancy/costs-store"
 import { parseDateOnly } from "@/lib/accountancy/money"
@@ -29,6 +30,13 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     return NextResponse.json({ ok: true }, { headers: ACCOUNTANCY_NO_STORE })
   }
   if (body?.action === "restart") {
+    // Starting again only undoes a stop that hasn't happened yet. After the last payment has gone,
+    // clearing the end date would bring back every month in between as unpaid rent.
+    const { today } = await loadCostsContext(owner.studioId)
+    if (existing.endDate && isoDay(existing.endDate) < today) {
+      const stopped = existing.endDate.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+      return error(`This cost stopped on ${stopped}. If it has started again, add it as a new regular cost.`)
+    }
     await db.accountingRecurringCost.update({ where: { id }, data: { endDate: null, isActive: true } })
     return NextResponse.json({ ok: true }, { headers: ACCOUNTANCY_NO_STORE })
   }

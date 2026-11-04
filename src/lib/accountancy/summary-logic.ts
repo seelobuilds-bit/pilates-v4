@@ -1,5 +1,12 @@
 import { normalizeCurrencyCode } from "../currency-minor-units"
-import { type AccountantExportPayment, buildAccountantExport, isAccountantMonth, shiftAccountantMonth } from "../reporting/accountant-export"
+import {
+  type AccountantExportPayment,
+  accountantMonthOf,
+  accountantRefundsFor,
+  buildAccountantExport,
+  isAccountantMonth,
+  shiftAccountantMonth,
+} from "../reporting/accountant-export"
 import type { AccountingBusiness } from "./businesses"
 import { type CostMonthTotals, type PaidCostLike, type RegularCostLike, costsByMonth } from "./costs"
 import { COST_CATEGORY_LABELS, vatInsideGross } from "./money"
@@ -12,6 +19,7 @@ import type { WageCostRow } from "./wages-costs"
 
 export const INCOME_SOURCE_LABELS: Record<IncomeSourceKey, string> = {
   classes: "Classes",
+  events: "Events",
   class_packs: "Class packs",
   memberships: "Memberships",
   gift_cards: "Gift cards",
@@ -33,12 +41,14 @@ const ORIGIN_SOURCES: Record<string, IncomeSourceKey> = {
   VAULT: "videos",
 }
 
-export type SummaryPayment = AccountantExportPayment & { origin: string }
+/** `isEvent`: a class booking for an event (retreat, workshop); see class-event-settings.ts. */
+export type SummaryPayment = AccountantExportPayment & { origin: string; isEvent?: boolean }
 
 /** Where a payment's money came from. Paid-in-the-studio and old-system sales come first. */
-export function incomeSourceFor(payment: { origin: string; paidIntoKind: string }): IncomeSourceKey {
+export function incomeSourceFor(payment: { origin: string; paidIntoKind: string; isEvent?: boolean }): IncomeSourceKey {
   if (payment.paidIntoKind === "in_studio") return "in_studio"
   if (payment.paidIntoKind === "previous_system") return "previous_system"
+  if (payment.origin === "BOOKING" && payment.isEvent) return "events"
   return ORIGIN_SOURCES[payment.origin] ?? "other"
 }
 
@@ -59,16 +69,34 @@ export type IncomeMonth = {
   netMinor: number
 }
 
+/**
+ * The months (in the studio's time zone) a payment touches: the month it was paid and each
+ * month money went back. Lets the summary hand each month only its own payments, instead of
+ * running every payment through every month.
+ */
+export function paymentMonths(payment: AccountantExportPayment, timeZone: string): Set<string> {
+  const months = new Set([accountantMonthOf(payment.settledAt ?? payment.createdAt, timeZone)])
+  for (const refund of accountantRefundsFor(payment)) months.add(accountantMonthOf(refund.at, timeZone))
+  return months
+}
+
 /** Sales and refunds per currency per month (keyed `${currency}|${month}`), split by source. */
 export function incomeByMonth(input: { months: readonly string[]; timeZone: string; payments: readonly SummaryPayment[] }) {
-  const origins = new Map(input.payments.map((payment) => [payment.id, payment.origin]))
+  const byId = new Map(input.payments.map((payment) => [payment.id, payment]))
+  const perMonth = new Map<string, SummaryPayment[]>(input.months.map((month) => [month, []]))
+  for (const payment of input.payments) {
+    for (const month of paymentMonths(payment, input.timeZone)) perMonth.get(month)?.push(payment)
+  }
   const result = new Map<string, IncomeMonth>()
   for (const month of input.months) {
-    const report = buildAccountantExport({ month, timeZone: input.timeZone, payments: input.payments })
+    const payments = perMonth.get(month) ?? []
+    if (payments.length === 0) continue
+    const report = buildAccountantExport({ month, timeZone: input.timeZone, payments })
     for (const event of report.events) {
       const key = `${event.currency}|${month}`
       const totals = result.get(key) ?? { currency: event.currency, month, sources: new Map(), salesMinor: 0, refundsMinor: 0, netMinor: 0 }
-      const source = incomeSourceFor({ origin: origins.get(event.paymentId) ?? "", paidIntoKind: event.paidIntoKind })
+      const payment = byId.get(event.paymentId)
+      const source = incomeSourceFor({ origin: payment?.origin ?? "", isEvent: payment?.isEvent, paidIntoKind: event.paidIntoKind })
       totals.sources.set(source, (totals.sources.get(source) ?? 0) + event.amountMinor)
       if (event.kind === "Sale") totals.salesMinor += event.amountMinor
       else totals.refundsMinor += -event.amountMinor
