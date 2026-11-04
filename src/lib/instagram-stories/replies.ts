@@ -50,7 +50,7 @@ export async function buildReplyContent(post: ReplyPost, design: StoryDesign, no
       className: item.saved.className,
       dateLabel: item.saved.dateLabel,
       timeLabel: item.saved.timeLabel,
-      startTime: new Date(item.saved.startTime),
+      startTime: item.startTime,
       bookingUrl: buildStoryClassLinkUrl(baseUrl, post.shortCode, item.position),
     })),
     timetableUrl: availability.timetableUrl,

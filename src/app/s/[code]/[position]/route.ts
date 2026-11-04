@@ -18,14 +18,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const base = getAppBaseUrl(request.nextUrl.origin)
   const classSessionId = story.classIds[position - 1]
   const availability = await loadStoryAvailability({ post: story.post, baseUrl: base, withAlternatives: false }).catch(() => null)
-  const state = availability?.classes.find((item) => item.position === position)?.state
+  const live = availability?.classes.find((item) => item.position === position)
   let target: URL
-  if (state && state !== "open") {
+  if (live && live.state !== "open") {
     target = new URL(storyPagePath(story.subdomain, story.post.shortCode), base)
   } else {
+    // The live start time (the studio may have moved the class); the saved one only if the check failed.
     const saved = storyDesignClasses(story.post.design as unknown as StoryDesign, { classSessionId: story.post.classSessionId, startTime: story.post.classStartTime })
     const startIso = saved.find((item) => item.classSessionId === classSessionId)?.startTime ?? (position === 1 ? story.post.classStartTime.toISOString() : null)
-    target = new URL(storyClassBookingPath({ subdomain: story.subdomain, studioId: story.post.studioId, classSessionId, startTime: startIso ? new Date(startIso) : null }), base)
+    const startTime = live?.startTime ?? (startIso ? new Date(startIso) : null)
+    target = new URL(storyClassBookingPath({ subdomain: story.subdomain, studioId: story.post.studioId, classSessionId, startTime }), base)
   }
   await countStoryLinkOpen(request, story.post.id)
   return storyLinkRedirect(target)

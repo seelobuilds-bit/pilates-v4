@@ -1,5 +1,7 @@
+import { isInstantWithinAdvanceBookingWindow } from "../booking-window"
 import { getDatePartsInTimeZone } from "../timezone"
-import { spotsLeftLabel } from "./logic"
+import type { StoryDesignClass } from "./design"
+import { spotsLeftLabel, storyDateLabel, storyShortDateLabel, storyTimeLabel } from "./logic"
 
 // What a "Reply to book" DM (and the story's short link) offers. Only classes someone can still
 // book: not cancelled, not hidden from the booking page, not started (with a short cut-off), and
@@ -52,6 +54,22 @@ export function storyClassState(session: StoryClassStatus | null, visibility: St
   return "open"
 }
 
+/**
+ * A class as saved on the story, with the date and time it has now: the studio may have moved it
+ * since the story went up, and the DM, links and story page must follow the class, not the picture.
+ * Unchanged when the class is gone (removed from the timetable) or still at the saved time.
+ */
+export function storyClassAsNow(saved: StoryDesignClass, live: { startTime: Date; timeZone: string } | null, usStyle: boolean): StoryDesignClass {
+  if (!live || live.startTime.getTime() === new Date(saved.startTime).getTime()) return saved
+  return {
+    ...saved,
+    startTime: live.startTime.toISOString(),
+    dateLabel: storyDateLabel(live.startTime, live.timeZone, usStyle),
+    shortDateLabel: storyShortDateLabel(live.startTime, live.timeZone, usStyle),
+    timeLabel: storyTimeLabel(live.startTime, live.timeZone),
+  }
+}
+
 /** What the story page shows next to a class. */
 export function storyClassStateLabel(state: StoryClassState, spotsLeft: number) {
   switch (state) {
@@ -83,6 +101,13 @@ export type StoryAlternativeCandidate = {
 
 export type StoryAlternativeTarget = { classTypeId: string; teacherId: string | null; startTime: Date; timeZone: string }
 
+/**
+ * The studio's normal booking window (Booking flow: how many days ahead, and "bookings open from"),
+ * the one the public timetable and checkout use for someone without a membership. Suggestions stay
+ * inside it, even though their signed links could open further ahead.
+ */
+export type StoryBookingWindow = { maxAdvanceBookingDays: number; bookingStartDate: string | null }
+
 function minuteOfDay(start: Date, timeZone: string) {
   const [hour, minute] = getDatePartsInTimeZone(start, timeZone).time.split(":").map(Number)
   return hour * 60 + minute
@@ -94,16 +119,18 @@ function timeOfDayGap(a: number, b: number) {
 }
 
 /**
- * Up to three other classes with space in the next week, for someone whose story class is full or
- * over. Same class type first, then the same teacher, then a similar time of day; the soonest first
- * within each. `candidates` should already be the stories' own list (loadStoryClasses: not
- * cancelled, not hidden, names hidden when the studio hides them); hidden ones are dropped again here.
+ * Up to three other classes with space in the next week (and inside the studio's normal booking
+ * window), for someone whose story class is full or over. Same class type first, then the same
+ * teacher, then a similar time of day; the soonest first within each. `candidates` should already
+ * be the stories' own list (loadStoryClasses: not cancelled, not hidden, names hidden when the
+ * studio hides them); hidden ones are dropped again here.
  */
 export function chooseStoryAlternatives<C extends StoryAlternativeCandidate>(params: {
   targets: readonly StoryAlternativeTarget[]
   candidates: readonly C[]
   excludeIds: Iterable<string>
   visibility: StoryVisibility
+  bookingWindow: StoryBookingWindow
   now: Date
   limit?: number
   horizonDays?: number
@@ -124,7 +151,14 @@ export function chooseStoryAlternatives<C extends StoryAlternativeCandidate>(par
         candidate.booked < candidate.capacity &&
         start >= earliest &&
         start <= latest &&
-        !isHiddenFromBookingPage(candidate, params.visibility)
+        !isHiddenFromBookingPage(candidate, params.visibility) &&
+        isInstantWithinAdvanceBookingWindow({
+          instant: candidate.startTime,
+          timeZone: candidate.timeZone,
+          maxAdvanceBookingDays: params.bookingWindow.maxAdvanceBookingDays,
+          bookingStartDate: params.bookingWindow.bookingStartDate,
+          now: params.now,
+        })
       )
     })
     .map((candidate) => {

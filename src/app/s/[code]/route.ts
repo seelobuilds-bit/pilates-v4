@@ -18,9 +18,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (story.classIds.length === 1) {
     // If the live check fails, the class's booking page as before (it still refuses a started class).
     const availability = await loadStoryAvailability({ post: story.post, baseUrl: base, withAlternatives: false }).catch(() => null)
-    if (!availability || availability.classes[0]?.state === "open") {
+    const live = availability?.classes[0]
+    if (!live || live.state === "open") {
       target = new URL(
-        storyClassBookingPath({ subdomain: story.subdomain, studioId: story.post.studioId, classSessionId: story.post.classSessionId, startTime: story.post.classStartTime }),
+        // The live start time: the studio may have moved the class since the story went up.
+        storyClassBookingPath({ subdomain: story.subdomain, studioId: story.post.studioId, classSessionId: story.post.classSessionId, startTime: live?.startTime ?? story.post.classStartTime }),
         base
       )
     }

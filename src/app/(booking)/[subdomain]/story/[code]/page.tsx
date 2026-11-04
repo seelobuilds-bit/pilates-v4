@@ -39,7 +39,7 @@ export default async function StoryClassesPage({ params }: { params: Promise<{ s
     item: item.saved,
     state: item.state,
     label: storyClassStateLabel(item.state, item.spotsLeft),
-    href: storyClassBookingPath({ subdomain: story.subdomain, studioId: post.studioId, classSessionId: item.classSessionId, startTime: new Date(item.saved.startTime), now }),
+    href: storyClassBookingPath({ subdomain: story.subdomain, studioId: post.studioId, classSessionId: item.classSessionId, startTime: item.startTime, now }),
   }))
   const noneOpen = rows.every((row) => row.state !== "open")
   const sorry = noneOpen ? storyUnavailableSorry(availability.unavailableReason ?? "unavailable", rows.length) : null

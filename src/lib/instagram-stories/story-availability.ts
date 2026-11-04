@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client"
+import { getBookingStartDate, getMaxAdvanceBookingDays } from "@/lib/booking-window"
 import { PLACE_HOLDING_BOOKING_STATUSES, isCancelledByStudio } from "@/lib/class-capacity"
 import { db } from "@/lib/db"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
@@ -8,6 +9,7 @@ import { storyPostClassIds, storyShortDateLabel, storyTimeLabel, usesUsDateStyle
 import {
   STORY_ALTERNATIVE_HORIZON_DAYS,
   chooseStoryAlternatives,
+  storyClassAsNow,
   storyClassState,
   storyUnavailableReason,
   type StoryAlternativeLine,
@@ -34,7 +36,10 @@ export type StoryClassAvailability = {
   /** 1-based, as in /s/<code>/<n>. */
   position: number
   classSessionId: string
+  /** The class as saved on the story, with the date and time it has now (storyClassAsNow). */
   saved: StoryDesignClass
+  /** The class's start now (the studio may have moved it since the story); the saved time if it was removed. */
+  startTime: Date
   state: StoryClassState
   spotsLeft: number
 }
@@ -48,6 +53,15 @@ export type StoryAvailability = {
   alternatives: StoryAlternative[]
   unavailableReason: StoryUnavailableReason | null
   timetableUrl: string
+}
+
+function classTimeZone(session: { timezone: string | null; location: { timezone: string | null } }, studio: { timeZone: string; country: string }) {
+  return resolveClassSessionTimeZone({
+    classSessionTimeZone: session.timezone,
+    locationTimeZone: session.location.timezone,
+    studioTimeZone: studio.timeZone,
+    country: studio.country,
+  })
 }
 
 export async function loadStoryAvailability(params: { post: StoryAvailabilityPost; baseUrl: string; now?: Date; withAlternatives?: boolean }): Promise<StoryAvailability | null> {
@@ -82,10 +96,17 @@ export async function loadStoryAvailability(params: { post: StoryAvailabilityPos
       visibility,
       now
     )
+    // The studio may have moved the class since the story went up: say (and link) the time it is now.
+    const savedClass = storyClassAsNow(
+      saved.find((item) => item.classSessionId === classSessionId) ?? saved[index] ?? saved[0],
+      session ? { startTime: session.startTime, timeZone: classTimeZone(session, studio) } : null,
+      usesUsDateStyle(studio.country)
+    )
     return {
       position: index + 1,
       classSessionId,
-      saved: saved.find((item) => item.classSessionId === classSessionId) ?? saved[index] ?? saved[0],
+      saved: savedClass,
+      startTime: session?.startTime ?? new Date(savedClass.startTime),
       state,
       spotsLeft: session ? Math.max(0, session.capacity - booked) : 0,
     }
@@ -98,19 +119,22 @@ export async function loadStoryAvailability(params: { post: StoryAvailabilityPos
   }
 
   // The stories' own list of classes: the same hidden class types, events and teachers left out, the same name stand-ins.
-  const candidates = await loadStoryClasses(studio, now, STORY_ALTERNATIVE_HORIZON_DAYS * 24)
+  const [candidates, appConfig] = await Promise.all([
+    loadStoryClasses(studio, now, STORY_ALTERNATIVE_HORIZON_DAYS * 24),
+    db.studioAppConfig.findUnique({ where: { studioId: studio.id }, select: { bookingFlowConfig: true } }),
+  ])
+  // The normal (non-member) window the public timetable and checkout use.
+  const bookingWindow = {
+    maxAdvanceBookingDays: getMaxAdvanceBookingDays(appConfig?.bookingFlowConfig),
+    bookingStartDate: getBookingStartDate(appConfig?.bookingFlowConfig),
+  }
   const targets = sessions.map((session) => ({
     classTypeId: session.classTypeId,
     teacherId: session.teacherId,
     startTime: session.startTime,
-    timeZone: resolveClassSessionTimeZone({
-      classSessionTimeZone: session.timezone,
-      locationTimeZone: session.location.timezone,
-      studioTimeZone: studio.timeZone,
-      country: studio.country,
-    }),
+    timeZone: classTimeZone(session, studio),
   }))
-  const picked = chooseStoryAlternatives<StoryClassRow>({ targets, candidates, excludeIds: ids, visibility, now })
+  const picked = chooseStoryAlternatives<StoryClassRow>({ targets, candidates, excludeIds: ids, visibility, bookingWindow, now })
   const usStyle = usesUsDateStyle(studio.country)
   const base = params.baseUrl.replace(/\/+$/, "")
   const alternatives = picked.map((row) => ({

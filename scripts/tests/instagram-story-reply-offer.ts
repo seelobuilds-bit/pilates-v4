@@ -1,11 +1,13 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import path from "node:path"
+import type { StoryDesignClass } from "../../src/lib/instagram-stories/design"
 import {
   INSTAGRAM_DM_MAX_LENGTH,
   STORY_OFFER_CUTOFF_MINUTES,
   chooseStoryAlternatives,
   storyAlternativesReplyMessage,
+  storyClassAsNow,
   storyClassState,
   storyClassStateLabel,
   storyUnavailableReason,
@@ -104,8 +106,9 @@ const candidate = (id: string, overrides: Partial<Candidate> = {}): Candidate =>
 })
 // The story's class: Reformer with Anna, Tuesday 6pm (full).
 const target = { classTypeId: "reformer", teacherId: "anna", startTime: at("2026-11-10T18:00:00Z"), timeZone: TZ }
+const wideWindow = { maxAdvanceBookingDays: 30, bookingStartDate: null }
 const pick = (candidates: Candidate[], extra: Partial<Parameters<typeof chooseStoryAlternatives>[0]> = {}) =>
-  chooseStoryAlternatives({ targets: [target], candidates, excludeIds: ["story-class"], visibility: visible, now, ...extra }).map((item) => item.id)
+  chooseStoryAlternatives({ targets: [target], candidates, excludeIds: ["story-class"], visibility: visible, bookingWindow: wideWindow, now, ...extra }).map((item) => item.id)
 
 check("suggestions prefer the same class type, then the same teacher, then a similar time of day", () => {
   const candidates = [
@@ -153,6 +156,72 @@ check("suggestions never include hidden class types, hidden events or hidden tea
     candidate("shown", { startTime: at("2026-11-12T18:00:00Z") }),
   ]
   assert.deepEqual(pick(candidates, { visibility: { hiddenClassTypeIds: ["private-event"], hiddenTeacherIds: ["secret"] } }), ["shown"])
+})
+
+check("suggestions stay inside the studio's normal booking window (days ahead and 'bookings open from')", () => {
+  const candidates = [
+    candidate("today", { startTime: at("2026-11-10T18:00:00Z") }),
+    candidate("tomorrow", { startTime: at("2026-11-11T18:00:00Z") }),
+    candidate("in-two-days", { startTime: at("2026-11-12T18:00:00Z") }),
+    candidate("in-five-days", { startTime: at("2026-11-15T18:00:00Z") }),
+  ]
+  // A 2-day window is today and tomorrow (the same rule the timetable and checkout use).
+  assert.deepEqual(pick(candidates, { bookingWindow: { maxAdvanceBookingDays: 2, bookingStartDate: null } }), ["today", "tomorrow"])
+  assert.deepEqual(pick(candidates, { bookingWindow: { maxAdvanceBookingDays: 1, bookingStartDate: null } }), ["today"])
+  // Bookings open from 12 Nov for 3 days: 12-14 Nov only.
+  assert.deepEqual(pick(candidates, { bookingWindow: { maxAdvanceBookingDays: 3, bookingStartDate: "2026-11-12" } }), ["in-two-days"])
+  // A window longer than a week is still capped at 7 days.
+  assert.deepEqual(pick([...candidates, candidate("in-eight-days", { startTime: at("2026-11-18T18:00:00Z") })], { limit: 9 }), ["today", "tomorrow", "in-two-days", "in-five-days"])
+})
+
+// ---- A class moved after the story went up --------------------------------------------------------
+// Saved on the story for 9am today (already started by 10am), then moved by the studio to 6pm.
+const savedAtNine: StoryDesignClass = {
+  classSessionId: "story-class",
+  className: "Reformer Flow",
+  dateLabel: "Tuesday 10 November",
+  shortDateLabel: "Tue 10 Nov",
+  timeLabel: "9am",
+  startTime: "2026-11-10T09:00:00.000Z",
+  teacherName: "Anna",
+  locationName: null,
+  spotsLeft: 6,
+  spotsLabel: "6 spots left",
+}
+
+check("a class the studio moved is judged, described and linked by its live start time", () => {
+  const moved = storyClassAsNow(savedAtNine, { startTime: at("2026-11-10T18:00:00Z"), timeZone: TZ }, false)
+  assert.equal(moved.startTime, "2026-11-10T18:00:00.000Z")
+  assert.equal(moved.timeLabel, "6pm", "the DM and story page say the time it is now")
+  assert.equal(moved.dateLabel, "Tuesday 10 November")
+  assert.equal(moved.className, "Reformer Flow", "everything else stays as on the story")
+  assert.equal(storyClassState(session({ startTime: at("2026-11-10T18:00:00Z") }), visible, now), "open", "not 'finished' by the old 9am")
+
+  const nextDay = storyClassAsNow(savedAtNine, { startTime: at("2026-11-12T19:30:00Z"), timeZone: TZ }, false)
+  assert.deepEqual([nextDay.dateLabel, nextDay.shortDateLabel, nextDay.timeLabel], ["Thursday 12 November", "Thu 12 Nov", "7:30pm"])
+  const us = storyClassAsNow(savedAtNine, { startTime: at("2026-11-12T19:30:00Z"), timeZone: "America/New_York" }, true)
+  assert.deepEqual([us.dateLabel, us.shortDateLabel, us.timeLabel], ["Thursday, November 12", "Thu, Nov 12", "2:30pm"], "the class's own time zone and date style")
+
+  // Moved earlier: the old time is still ahead, but the class has started.
+  assert.equal(storyClassAsNow({ ...savedAtNine, startTime: "2026-11-10T18:00:00.000Z" }, { startTime: minutesFromNow(-5), timeZone: TZ }, false).timeLabel, "9:55am")
+  assert.equal(storyClassState(session({ startTime: minutesFromNow(-5) }), visible, now), "finished")
+
+  assert.equal(storyClassAsNow(savedAtNine, { startTime: at("2026-11-10T09:00:00Z"), timeZone: TZ }, false), savedAtNine, "not moved: unchanged")
+  assert.equal(storyClassAsNow(savedAtNine, null, false), savedAtNine, "removed from the timetable: the saved details")
+})
+
+check("the story page, both short links and the DM use the live start time, not the saved one", () => {
+  const availability = read("src/lib/instagram-stories/story-availability.ts")
+  assert.match(availability, /storyClassAsNow\(/)
+  assert.match(availability, /startTime: session\?\.startTime \?\? new Date\(savedClass\.startTime\)/, "the live start time is passed on")
+  const page = read("src/app/(booking)/[subdomain]/story/[code]/page.tsx")
+  assert.match(page, /startTime: item\.startTime, now/, "the Book button uses the live time")
+  assert.doesNotMatch(page, /saved\.startTime|post\.classStartTime/)
+  assert.match(read("src/app/s/[code]/route.ts"), /startTime: live\?\.startTime \?\? story\.post\.classStartTime/)
+  assert.match(read("src/app/s/[code]/[position]/route.ts"), /const startTime = live\?\.startTime \?\?/)
+  const replies = read("src/lib/instagram-stories/replies.ts")
+  assert.match(replies, /startTime: item\.startTime,/)
+  assert.doesNotMatch(replies, /item\.saved\.startTime/)
 })
 
 check("nothing bookable in the next 7 days means no suggestions", () => {
@@ -232,6 +301,7 @@ check("the DM, both short links and the story page all use the same live check",
   const availability = read("src/lib/instagram-stories/story-availability.ts")
   assert.match(availability, /PLACE_HOLDING_BOOKING_STATUSES/, "places counted like every other full check")
   assert.match(availability, /loadStoryClasses\(studio/, "suggestions come from the stories' own eligible classes")
+  assert.match(availability, /getMaxAdvanceBookingDays\(appConfig\?\.bookingFlowConfig\)[\s\S]*getBookingStartDate\(appConfig\?\.bookingFlowConfig\)[\s\S]*bookingWindow, now/, "suggestions use the studio's normal booking window")
   assert.match(read("src/lib/instagram-stories/runner.ts"), /teacherId: session\.teacherId/)
   assert.match(read("package.json"), /"test:instagram-story-replies"/)
   assert.match(read(".github/workflows/ci.yml"), /pnpm test:instagram-story-replies/)
