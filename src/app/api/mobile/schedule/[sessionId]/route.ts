@@ -6,6 +6,7 @@ import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { teacherVisibleClientPhone } from "@/lib/teacher-client-contact"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 import { resolveFutureMembershipBookingReservation } from "@/lib/client-booking-plans"
 import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
@@ -206,6 +207,7 @@ export async function GET(
                 firstName: true,
                 lastName: true,
                 email: true,
+                phone: true,
               },
             },
           },
@@ -404,9 +406,18 @@ export async function GET(
         createdAt: booking.createdAt.toISOString(),
         cancelledAt: booking.cancelledAt?.toISOString() || null,
         client: {
+          id: booking.clientId,
           firstName: booking.client.firstName,
           lastName: booking.client.lastName,
           email: decoded.role === "TEACHER" && moduleAccess?.teacherInboxEnabled === false ? "" : booking.client.email,
+          // A teacher only ever reaches their own class here, so everyone listed booked with them.
+          phone:
+            decoded.role === "TEACHER"
+              ? teacherVisibleClientPhone(booking.client.phone, {
+                  teacherInboxEnabled: moduleAccess?.teacherInboxEnabled === true,
+                  bookedWithTeacher: true,
+                })
+              : booking.client.phone?.trim() || null,
         },
       })),
     })

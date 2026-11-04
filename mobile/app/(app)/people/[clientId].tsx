@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native"
+import { ClientPhoneActions } from "@/src/components/client-phone-actions"
 import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
@@ -115,12 +116,16 @@ export default function ClientDetailScreen() {
         {data?.client ? (
           <>
             <Text style={styles.nameText}>{data.client.firstName} {data.client.lastName}</Text>
-            {canMessageClient ? (
-              <>
-                <Text style={styles.metaText}>{data.client.email || "No email"}</Text>
-                <Text style={styles.metaText}>{data.client.phone || "No phone"}</Text>
-              </>
-            ) : null}
+            {canMessageClient ? <Text style={styles.metaText}>{data.client.email || "No email"}</Text> : null}
+            {data.client.phone ? (
+              <ClientPhoneActions
+                phone={data.client.phone}
+                name={`${data.client.firstName} ${data.client.lastName}`.trim()}
+                primaryColor={primaryColor}
+              />
+            ) : (
+              <Text style={styles.metaText}>No phone</Text>
+            )}
             <Text style={styles.metaText}>Credits {data.client.credits}</Text>
             <Text style={styles.metaText}>Created {new Date(data.client.createdAt).toLocaleDateString()}</Text>
             <Text style={[styles.activePill, data.client.isActive ? styles.activeYes : styles.activeNo]}>

@@ -224,9 +224,12 @@ public struct MobileScheduleDetailRecentBooking: Decodable, Sendable, Identifiab
 }
 
 public struct MobileScheduleDetailRecentBookingClient: Decodable, Sendable {
+    public let id: String?
     public let firstName: String
     public let lastName: String
     public let email: String
+    /// Teachers see it for everyone booked into their own class. Older servers leave it out.
+    public let phone: String?
 }
 
 public struct MobileAttendanceMutationResponse: Decodable, Sendable {
