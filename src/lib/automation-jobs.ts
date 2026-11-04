@@ -509,8 +509,9 @@ async function cancelPendingJobsForTrigger(params: {
 
 function logAutomationWriteRetry(label: string) {
   return (attempt: number, error: unknown) => {
-    const message = error instanceof Error ? error.message.split("\n").find((line) => line.trim()) : String(error)
-    console.warn(`[automation] ${label} hit a write conflict (attempt ${attempt}); retrying`, message)
+    const message = error instanceof Error ? error.message : String(error)
+    const reason = message.match(/40P01|40001|deadlock detected|could not serialize access/i)?.[0] || "write conflict"
+    console.warn(`[automation] ${label} hit a write conflict (${reason}, attempt ${attempt}); retrying`)
   }
 }
 
