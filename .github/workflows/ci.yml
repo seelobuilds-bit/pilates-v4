@@ -281,6 +281,9 @@ jobs:
       - name: Accountancy receipts (naming, filing, reading)
         run: pnpm test:accountancy:receipts
 
+      - name: Accountancy costs, VAT and profit
+        run: pnpm test:accountancy:costs
+
       - name: Reporting drilldown aggregation regression
         run: pnpm test:reporting:drilldown-aggregation
 
