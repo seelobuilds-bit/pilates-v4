@@ -60,20 +60,21 @@ function storageConfig() {
   return { url, headers: { Authorization: `Bearer ${key}`, apikey: key } }
 }
 
-/** The file's bytes from private storage. */
+/** The file's bytes from private storage (throws if it can't be read within 30 seconds). */
 export async function readReceiptFile(receipt: Pick<ReceiptForPack, "storageBucket" | "storagePath">): Promise<Buffer> {
-  const response = await fetchReceiptObject(receipt)
+  const response = await fetchReceiptObject(receipt, AbortSignal.timeout(30_000))
   if (!response.ok) throw new Error(`Could not read the receipt file (storage ${response.status})`)
   return Buffer.from(await response.arrayBuffer())
 }
 
 /** The raw storage response, for streaming a file to the browser. */
-export async function fetchReceiptObject(receipt: Pick<ReceiptForPack, "storageBucket" | "storagePath">) {
+export async function fetchReceiptObject(receipt: Pick<ReceiptForPack, "storageBucket" | "storagePath">, signal?: AbortSignal) {
   const { url, headers } = storageConfig()
   return fetch(`${url}/storage/v1/object/${encodeURIComponent(receipt.storageBucket)}/${encodeStoragePath(receipt.storagePath)}`, {
     method: "GET",
     headers,
     cache: "no-store",
+    signal,
   })
 }
 
