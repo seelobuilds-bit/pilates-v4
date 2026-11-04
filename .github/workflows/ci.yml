@@ -124,6 +124,8 @@ jobs:
         run: pnpm test:qr-codes
       - name: Refer a friend regression
         run: pnpm test:refer-a-friend
+      - name: Refer a friend and affiliate reports
+        run: pnpm test:referral-affiliate-reports
       - name: Booking page sprint regression
         run: pnpm test:booking-sprint
       - name: Booking events and waiver regression
