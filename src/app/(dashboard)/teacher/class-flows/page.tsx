@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { getClassFlowDisplayIcon } from "@/lib/class-flows/presentation"
+import { DirectUploadError, uploadFileDirect } from "@/lib/direct-upload"
+import { UploadProgress, type UploadProgressState } from "@/components/ui/upload-progress"
 import { 
   FileText, 
   Video, 
@@ -52,6 +54,9 @@ interface Content {
   videoUrl: string | null
   thumbnailUrl: string | null
   pdfUrl: string | null
+  /** Signed storage links for playing uploaded files (the saved addresses stay for editing). */
+  playbackVideoUrl?: string | null
+  playbackPdfUrl?: string | null
   articleContent: string | null
   duration: number | null
   tags: string[]
@@ -160,6 +165,7 @@ export default function TeacherClassFlowsPage() {
   const [uploadingVideo, setUploadingVideo] = useState(false)
   const [uploadingPdf, setUploadingPdf] = useState(false)
   const [uploadingThumbnail, setUploadingThumbnail] = useState(false)
+  const [videoUpload, setVideoUpload] = useState<UploadProgressState | null>(null)
   const [uploadMode, setUploadMode] = useState<"upload" | "link">("upload")
   const videoInputRef = useRef<HTMLInputElement>(null)
   const pdfInputRef = useRef<HTMLInputElement>(null)
@@ -236,6 +242,7 @@ export default function TeacherClassFlowsPage() {
       isFeatured: false,
     })
     setUploadMode("upload")
+    setVideoUpload(null)
   }
 
   function isUploadedAsset(url: string | null | undefined): boolean {
@@ -243,46 +250,47 @@ export default function TeacherClassFlowsPage() {
     return url.startsWith("/uploads") || url.startsWith("/api/media") || url.startsWith("http://") || url.startsWith("https://")
   }
 
-  async function handleFileUpload(file: File, type: "video" | "pdf" | "thumbnail") {
-    const formData = new FormData()
-    formData.append("file", file)
-    formData.append("type", type)
-    formData.append("visibility", "private")
-
+  // Files go straight from the browser to storage: Vercel refuses uploads over ~4.5MB,
+  // and phone videos are usually 50MB to 1GB.
+  async function handleFileUpload(
+    file: File,
+    type: "video" | "pdf" | "thumbnail",
+    onProgress?: (fraction: number) => void
+  ) {
     try {
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      })
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => null)
-        throw new Error(data?.error || "Upload failed")
-      }
-
-      const data = await res.json()
-      return data.url as string
+      const data = await uploadFileDirect(file, { type, visibility: "private", onProgress })
+      return data.url
     } catch (error) {
       console.error("Upload error:", error)
-      setContributionMessage(error instanceof Error ? error.message : "Upload failed")
+      setContributionMessage(error instanceof DirectUploadError || error instanceof Error ? error.message : "Upload failed")
       return null
     }
   }
 
   async function onVideoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
+    e.target.value = ""
     if (!file) return
 
+    setContributionMessage(null)
     setUploadingVideo(true)
-    const url = await handleFileUpload(file, "video")
+    const uploadState = { fileName: file.name, totalBytes: file.size, startedAt: Date.now() }
+    setVideoUpload({ ...uploadState, progress: 0 })
+    const url = await handleFileUpload(file, "video", (progress) =>
+      setVideoUpload({ ...uploadState, progress, updatedAt: Date.now() })
+    )
     if (url) {
       setContributionForm((prev) => ({ ...prev, videoUrl: url }))
+      setVideoUpload(null)
+    } else {
+      setVideoUpload({ ...uploadState, progress: 0, error: "The video didn't upload. Please try again." })
     }
     setUploadingVideo(false)
   }
 
   async function onPdfFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
+    e.target.value = ""
     if (!file) return
 
     setUploadingPdf(true)
@@ -295,6 +303,7 @@ export default function TeacherClassFlowsPage() {
 
   async function onThumbnailFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
+    e.target.value = ""
     if (!file) return
 
     setUploadingThumbnail(true)
@@ -624,7 +633,13 @@ export default function TeacherClassFlowsPage() {
                       allowFullScreen
                     />
                   ) : (
-                    <video src={selectedContent.videoUrl} controls className="w-full h-full" />
+                    <video
+                      src={selectedContent.playbackVideoUrl || selectedContent.videoUrl}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-full"
+                    />
                   )}
                 </div>
               )}
@@ -633,7 +648,7 @@ export default function TeacherClassFlowsPage() {
                   <FileText className="h-16 w-16 text-red-500 mx-auto mb-4" />
                   <h3 className="font-semibold text-gray-900 mb-2">PDF Document</h3>
                   <Button asChild>
-                    <a href={selectedContent.pdfUrl} target="_blank" rel="noopener noreferrer">
+                    <a href={selectedContent.playbackPdfUrl || selectedContent.pdfUrl} target="_blank" rel="noopener noreferrer">
                       <Download className="h-4 w-4 mr-2" />
                       Download PDF
                     </a>
@@ -677,12 +692,12 @@ export default function TeacherClassFlowsPage() {
                   )}
                 </div>
                 <p className="text-gray-600 mb-4">{selectedContent.description}</p>
-                {selectedContent.duration && (
+                {selectedContent.duration ? (
                   <div className="flex items-center gap-2 text-sm text-gray-500">
                     <Clock className="h-4 w-4" />
                     {selectedContent.duration} minutes
                   </div>
-                )}
+                ) : null}
               </CardContent>
             </Card>
           </div>
@@ -1422,7 +1437,7 @@ export default function TeacherClassFlowsPage() {
                           <input
                             ref={videoInputRef}
                             type="file"
-                            accept="video/mp4,video/webm,video/quicktime"
+                            accept="video/*"
                             onChange={onVideoFileChange}
                             className="hidden"
                           />
@@ -1458,12 +1473,17 @@ export default function TeacherClassFlowsPage() {
                               ) : (
                                 <div className="flex flex-col items-center">
                                   <Upload className="mb-2 h-6 w-6" />
-                                  <span>Click to upload video</span>
-                                  <span className="text-xs text-gray-400">MP4, WebM, MOV</span>
+                                  <span>Record or choose a video</span>
+                                  <span className="text-xs text-gray-400">MP4, MOV or WebM. On a phone you can film it now.</span>
                                 </div>
                               )}
                             </Button>
                           )}
+                          {videoUpload ? (
+                            <div className="mt-3">
+                              <UploadProgress {...videoUpload} />
+                            </div>
+                          ) : null}
                         </div>
                       ) : (
                         <Input
@@ -1688,7 +1708,11 @@ export default function TeacherClassFlowsPage() {
                   >
                     Cancel
                   </Button>
-                  <Button onClick={() => void submitContribution()} disabled={savingContribution} className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+                  <Button
+                    onClick={() => void submitContribution()}
+                    disabled={savingContribution || uploadingVideo || uploadingPdf || uploadingThumbnail}
+                    className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+                  >
                     {savingContribution ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                     {editingContributionId ? "Save Changes" : "Add Content"}
                   </Button>

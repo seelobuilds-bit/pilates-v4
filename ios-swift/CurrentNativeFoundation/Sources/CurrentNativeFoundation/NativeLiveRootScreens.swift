@@ -3633,6 +3633,28 @@ private struct TeacherClassFlowDetailLiveScreen: View {
                             }
                         }
 
+                        // The server sends full signed links, so the video or PDF opens straight in Safari.
+                        let resourceLinks: [(id: String, label: String, url: URL)] = [
+                            ("video", "Watch video", response.content.videoUrl),
+                            ("pdf", "Open PDF", response.content.pdfUrl),
+                        ].compactMap { item in
+                            guard let raw = item.2, let url = URL(string: raw), url.scheme == "https" || url.scheme == "http" else { return nil }
+                            return (item.0, item.1, url)
+                        }
+                        if !resourceLinks.isEmpty {
+                            NativeSection(title: "Open", theme: theme) {
+                                VStack(spacing: 12) {
+                                    ForEach(resourceLinks, id: \.id) { link in
+                                        Link(destination: link.url) {
+                                            NativeProfileItemCard(item: .init(id: link.id, label: link.label, value: "Opens in Safari"), theme: theme)
+                                                .environment(\.nativeTypography, typography)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+
                         if let articlePreview = response.content.articlePreview, !articlePreview.isEmpty {
                             NativeSection(title: "Preview", theme: theme) {
                                 Text(articlePreview)

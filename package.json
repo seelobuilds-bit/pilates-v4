@@ -325,6 +325,7 @@
     "test:vault:analytics": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-analytics-logic.ts",
     "test:vault:response": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-response-logic.ts",
     "test:class-flows:analytics": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/class-flow-analytics-logic.ts",
+    "test:class-flows:media-uploads": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/class-flow-media-uploads-logic.ts",
     "test:class-flows:response": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/class-flow-response-logic.ts",
     "test:website-marketing:analytics": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/website-marketing-analytics-logic.ts",
     "test:website-analytics:response": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/website-analytics-response-logic.ts",

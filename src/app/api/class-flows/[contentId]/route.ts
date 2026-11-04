@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { isClassFlowsFeatureEnabled } from "@/lib/class-flows/access"
 import { getSession } from "@/lib/session"
+import { signClassFlowMediaLinks, withClassFlowPlaybackLinks } from "@/lib/class-flows/media-links"
 import { publicTeacherSelect } from "@/lib/teacher-public-select"
 
 // GET - Fetch single content item
@@ -66,10 +67,12 @@ export async function GET(
       take: 4
     })
 
+    const mediaLinks = await signClassFlowMediaLinks(session.user.studioId, [content, ...related])
+
     return NextResponse.json({
-      content,
+      content: withClassFlowPlaybackLinks(content, mediaLinks),
       progress,
-      related
+      related: related.map((item) => withClassFlowPlaybackLinks(item, mediaLinks)),
     })
   } catch (error) {
     console.error("Failed to fetch content:", error)
