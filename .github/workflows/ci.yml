@@ -530,6 +530,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:teacher:client-phones
 
+      - name: Instructor cancel and move regression
+        timeout-minutes: 5
+        run: pnpm test:instructor:cancel-move
+
       - name: Demo feature visibility regression
         timeout-minutes: 5
         run: pnpm test:demo-feature-visibility

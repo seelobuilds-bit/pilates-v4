@@ -4,6 +4,9 @@ import { z } from "zod"
 import { resyncReviewRequestAutomationJobsForClient } from "@/lib/automation-jobs"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
+import { resolveMobileBookingChangeScope } from "@/lib/mobile-staff-booking-scope"
+import { cancelStaffClassBooking, staffCancelBookingErrorResponse } from "@/lib/staff-booking-cancellation"
+import { announceOpenSpotToWaitlist } from "@/lib/waitlist-open-spot-announcement"
 
 const attendanceUpdateSchema = z.object({
   status: z.enum(["CONFIRMED", "COMPLETED", "NO_SHOW"]),
@@ -99,5 +102,49 @@ export async function PATCH(
   } catch (error) {
     console.error("Mobile attendance update error:", error)
     return NextResponse.json({ error: "Failed to update attendance" }, { status: 500 })
+  }
+}
+
+// Take a client out of a class from the app. Same staff removal as the website: the class credit
+// goes back to the client; a card payment is not refunded automatically.
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ sessionId: string; bookingId: string }> }
+) {
+  try {
+    const scope = await resolveMobileBookingChangeScope(request.headers.get("authorization"))
+    if (!scope.ok) return scope.response
+
+    const { sessionId, bookingId } = await params
+    const result = await cancelStaffClassBooking({
+      studioId: scope.studioId,
+      actorUserId: scope.actorUserId,
+      classSessionId: sessionId,
+      bookingId,
+      allowedTeacherId: scope.allowedTeacherId,
+      source: scope.source,
+    })
+
+    if (result.kind !== "CANCELLED") {
+      const response = staffCancelBookingErrorResponse(result)
+      return NextResponse.json({ error: response.error }, { status: response.status })
+    }
+
+    const waitlistNotifiedCount = await announceOpenSpotToWaitlist({
+      studioId: scope.studioId,
+      classSessionId: sessionId,
+      requestOrigin: request.nextUrl.origin,
+    })
+
+    return NextResponse.json({
+      success: true,
+      bookingId: result.bookingId,
+      restoredCredit: result.restoredCredit,
+      waitlistNotifiedCount,
+      message: result.restoredCredit ? "Booking cancelled and the credit was given back." : "Booking cancelled.",
+    })
+  } catch (error) {
+    console.error("Mobile staff cancel booking error:", error)
+    return NextResponse.json({ error: "Failed to cancel booking" }, { status: 500 })
   }
 }
