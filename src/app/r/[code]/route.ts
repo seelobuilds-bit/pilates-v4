@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { normalizeReferralLinkCode, referralCookieName, referralCookieValue, REFERRAL_ATTRIBUTION_DAYS } from "@/lib/referral-logic"
 import { isMissingReferralTable, loadLiveReferralProgram, resolveReferralTarget } from "@/lib/referrals"
+import { recordReferralVersionUse } from "@/lib/referral-split-test"
 import { getAppBaseUrl } from "@/lib/studio-links"
 
 // A member's share link ("thecurrent.app/r/MARY7K2Q"). It remembers the member for 30 days so the
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const code = normalizeReferralLinkCode(rawCode)
   const link = code
     ? await db.clientReferralLink
-        .findUnique({ where: { code }, select: { id: true, code: true, studioId: true, client: { select: { isActive: true, studio: { select: { id: true, subdomain: true } } } } } })
+        .findUnique({ where: { code }, select: { id: true, code: true, studioId: true, clientId: true, client: { select: { isActive: true, studio: { select: { id: true, subdomain: true } } } } } })
         .catch((error) => {
           if (!isMissingReferralTable(error)) console.error("Failed to open referral link:", error)
           return null
@@ -42,5 +43,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     maxAge: REFERRAL_ATTRIBUTION_DAYS * 24 * 60 * 60,
   })
   await db.clientReferralLink.update({ where: { id: link.id }, data: { opens: { increment: 1 } } }).catch(() => null)
+  // While a split test runs, the open also counts for the member's version (never throws).
+  await recordReferralVersionUse({ studioId: studio.id, link, opened: true })
   return response
 }

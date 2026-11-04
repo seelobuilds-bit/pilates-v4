@@ -244,19 +244,23 @@ export function describeReferralOffer(program: ReferralProgramSettings) {
   return `When ${friends} and ${program.friendsPerReward === 1 ? action : actionPlural}, you get ${reward}${anyPurchase}.`
 }
 
-/** The discount code row made for one reward. Free classes cover one drop-in place (the free-voucher path). */
+/**
+ * The discount code row made for one reward. Free classes cover one drop-in place each (the
+ * free-voucher path); a bigger reward of several free classes is one code that works that many times.
+ */
 export function referralRewardPromotionData(input: {
-  program: Pick<ReferralProgramSettings, "rewardType" | "rewardPercentOff" | "rewardAppliesTo" | "rewardValidDays">
+  program: Pick<ReferralProgramSettings, "rewardType" | "rewardPercentOff" | "rewardAppliesTo" | "rewardValidDays"> & { freeClasses?: number }
   code: string
   memberName: string
   now: Date
 }) {
   const free = input.program.rewardType === "FREE_CLASS"
+  const uses = free && input.program.freeClasses && input.program.freeClasses > 1 ? Math.floor(input.program.freeClasses) : 1
   return {
     name: `Refer a friend reward: ${input.memberName}`.slice(0, 120),
     code: input.code,
     normalizedCode: input.code,
-    description: "Made automatically by Refer a friend. One use, for this member.",
+    description: uses > 1 ? `Made automatically by Refer a friend. ${uses} free classes, for this member.` : "Made automatically by Refer a friend. One use, for this member.",
     discountType: "PERCENT_OFF" as const,
     percentOff: free ? 100 : input.program.rewardPercentOff,
     amountOffMinor: null,
@@ -264,8 +268,8 @@ export function referralRewardPromotionData(input: {
     active: true,
     startsAt: input.now,
     endsAt: new Date(input.now.getTime() + input.program.rewardValidDays * 24 * 60 * 60 * 1000),
-    maxRedemptions: 1,
-    maxRedemptionsPerClient: 1,
+    maxRedemptions: uses,
+    maxRedemptionsPerClient: uses,
     newClientsOnly: false,
     releaseOnFreeCancel: true,
     appliesTo: free ? (["SINGLE"] as ReferralPurchaseType[]) : [...input.program.rewardAppliesTo],
