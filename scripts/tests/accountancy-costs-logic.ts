@@ -15,7 +15,7 @@ import { buildCostsCsv } from "../../src/lib/accountancy/costs-csv"
 import { locationsForBusiness, parseExpenseInput, parseRegularCostInput } from "../../src/lib/accountancy/costs-input"
 import type { AccountancyBusinessMonth } from "../../src/lib/accountancy/month-summary"
 import { buildAccountancySummary, incomeSourceFor, monthsBetween, profitAndVat, type SummaryPayment } from "../../src/lib/accountancy/summary-logic"
-import { combineBusinessMonths, sourceShares, vatPeriodsForYear } from "../../src/lib/accountancy/summary-totals"
+import { combineBusinessMonths, sourceShares, vatLinesForYear, vatPeriodsForYear } from "../../src/lib/accountancy/summary-totals"
 
 // Costs, VAT and profit (Reports > Accountancy, Nov 2026). Regular costs like rent count every
 // month they fall due unless a paid cost covers them; profit and VAT follow each business's own
@@ -267,6 +267,13 @@ assert.deepEqual(irish[1], { key: "2026-03", label: "Mar–Apr 2026", months: ["
 const uk = vatPeriodsForYear("UK", 2026)
 assert.equal(uk.length, 4)
 assert.deepEqual(uk[3].months, ["2026-10", "2026-11", "2026-12"])
+// VAT lines: per month, or per period; a period still running is marked, later ones are left out.
+const eurMonths = summary.rows.filter((r) => r.businessKey === "eur")
+assert.deepEqual(vatLinesForYear(eurMonths, { vatCountry: "IE", year: 2026, byPeriod: false }).map((l) => l.label), ["Oct 2026", "Nov 2026"])
+const eurPeriods = vatLinesForYear(eurMonths, { vatCountry: "IE", year: 2026, byPeriod: true })
+assert.deepEqual(eurPeriods.map((l) => [l.label, l.partial]), [["Sep–Oct 2026", true], ["Nov–Dec 2026", true]])
+assert.equal(eurPeriods[1].totals.vatToPayMinor, eurNov.vatToPayMinor)
+assert.deepEqual(vatLinesForYear(eurMonths, { vatCountry: "UK", year: 2026, byPeriod: true }).map((l) => l.label), ["Oct–Dec 2026"])
 
 // --- Typed input ----------------------------------------------------------------------------------
 const context = { businesses, locations: [{ id: "enn", name: "Enniskillen" }, { id: "don", name: "Donegal Town" }] }

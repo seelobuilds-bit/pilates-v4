@@ -101,3 +101,40 @@ export function vatPeriodsForYear(vatCountry: "UK" | "IE" | null, year: number):
   }
   return periods
 }
+
+export type VatLine = {
+  key: string
+  label: string
+  /** True when the period isn't over yet (it runs past this month). */
+  partial: boolean
+  totals: BusinessPeriodTotals
+}
+
+/**
+ * One business's VAT lines for a year: a line per month, or a line per VAT period (two months
+ * in Ireland, three in the UK). Periods with no months yet are left out.
+ */
+export function vatLinesForYear(
+  rows: readonly AccountancyBusinessMonth[],
+  input: { vatCountry: "UK" | "IE" | null; year: number; byPeriod: boolean }
+): VatLine[] {
+  const byMonth = new Map(rows.map((row) => [row.month, row]))
+  if (!input.byPeriod) {
+    return [...rows]
+      .filter((row) => row.month.startsWith(`${input.year}-`))
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .map((row) => ({
+        key: row.month,
+        label: `${MONTH_SHORT[Number(row.month.slice(5, 7)) - 1]} ${row.month.slice(0, 4)}`,
+        partial: false,
+        totals: combineBusinessMonths([row])!,
+      }))
+  }
+  const lines: VatLine[] = []
+  for (const period of vatPeriodsForYear(input.vatCountry, input.year)) {
+    const present = period.months.map((month) => byMonth.get(month)).filter((row): row is AccountancyBusinessMonth => Boolean(row))
+    if (present.length === 0) continue
+    lines.push({ key: period.key, label: period.label, partial: present.length < period.months.length, totals: combineBusinessMonths(present)! })
+  }
+  return lines
+}
