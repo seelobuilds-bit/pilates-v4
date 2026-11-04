@@ -264,6 +264,7 @@
     "test:reporting:revenue": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reporting-revenue-logic.ts",
     "test:reporting:revenue-summary": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reporting-revenue-summary-logic.ts",
     "test:reporting:accountant-export": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/accountant-export-logic.ts",
+    "test:accountancy:businesses": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/accountancy-businesses-logic.ts",
     "test:reporting:studio-report-request": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reporting-studio-report-request-logic.ts",
     "test:reporting:studio-report-request-args": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reporting-studio-report-request-args-logic.ts",
     "test:reporting:studio-report-payload": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reporting-studio-report-payload-logic.ts",
