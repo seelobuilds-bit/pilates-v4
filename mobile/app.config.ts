@@ -22,6 +22,9 @@ const nativeStudioSegment = nativeIdentifierSegment(studioSubdomain, "studio")
 const studioName = androidRelease?.runtimeDisplayName || process.env.EXPO_PUBLIC_STUDIO_NAME || "Current Studio"
 const primaryColor = androidRelease?.primaryColor || process.env.EXPO_PUBLIC_BRAND_PRIMARY || "#7c3aed"
 const apiBaseUrl = androidRelease?.baseURL || process.env.EXPO_PUBLIC_API_BASE_URL || "https://www.thecurrent.app"
+// QR codes print www.thecurrent.app/{studio}/q/{code}; this app opens only its own studio's codes.
+// The website proves the link belongs to this app with /.well-known/assetlinks.json (src/lib/app-links.ts).
+const appLinkHost = new URL(apiBaseUrl).host
 
 const iosBundleIdentifier =
   process.env.IOS_BUNDLE_IDENTIFIER || `app.current.studio.${nativeStudioSegment}`
@@ -64,6 +67,14 @@ const config: ExpoConfig = {
     },
     edgeToEdgeEnabled: true,
     predictiveBackGestureEnabled: false,
+    intentFilters: [
+      {
+        action: "VIEW",
+        autoVerify: true,
+        data: [{ scheme: "https", host: appLinkHost, pathPrefix: `/${studioSubdomain}/q/` }],
+        category: ["BROWSABLE", "DEFAULT"],
+      },
+    ],
   },
   web: {
     output: "static",

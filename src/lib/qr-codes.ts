@@ -10,15 +10,19 @@ import {
   buildQrSignupCodeEmail,
   describePromotionDiscount,
   parseQrAttributionCookie,
+  resolveQrAppOpen,
   resolveQrTarget,
+  type QrAppScreen,
   type QrCodeDestinationValue,
   type QrMoney,
   type QrScanDevice,
+  type QrTargetInput,
 } from "./qr-code-logic"
 import { specialOfferState } from "./special-offers"
 import { loadStudioEmailBranding } from "./studio-email-branding"
 import { isStudioFeatureOn } from "./studio-features/store"
 import { getAppBaseUrl } from "./studio-links"
+import { appLinkBaseUrl, studioQrLinkPath } from "./app-links"
 import { paymentAmountMinor } from "./payment-receipts/receipt-format"
 
 // Staff side and scan side of QR codes (Marketing > Offers > QR codes). The pure rules live in
@@ -35,8 +39,19 @@ export function isMissingQrCodeTable(error: unknown) {
   return error.code === "P2010" && (error.meta as { code?: string } | undefined)?.code === "42P01"
 }
 
-export function qrCodeShortUrl(shortCode: string) {
-  return `${getAppBaseUrl()}/q/${shortCode}`
+/**
+ * The link printed in a QR code. It carries the studio ("www.thecurrent.app/reformed/q/k7q2mxp4")
+ * so the studio's own phone app can open it when installed (src/lib/app-links.ts). Codes printed
+ * before November 2026 hold the short /q/{code} link, which keeps working on the website.
+ */
+export function qrCodeShortUrl(shortCode: string, subdomain: string) {
+  return `${appLinkBaseUrl()}${studioQrLinkPath(subdomain, shortCode)}`
+}
+
+/** The studio's address on the platform, for building its QR code links. */
+export async function loadQrStudioSubdomain(studioId: string) {
+  const studio = await db.studio.findUnique({ where: { id: studioId }, select: { subdomain: true } })
+  return studio?.subdomain || ""
 }
 
 function promotionIsUsable(
@@ -260,12 +275,12 @@ type QrCodeRow = {
   createdAt: Date
 }
 
-export function presentQrCode(code: QrCodeRow, stats: QrCodeStats | undefined) {
+export function presentQrCode(code: QrCodeRow, stats: QrCodeStats | undefined, subdomain: string) {
   return {
     id: code.id,
     name: code.name,
     shortCode: code.shortCode,
-    url: qrCodeShortUrl(code.shortCode),
+    url: qrCodeShortUrl(code.shortCode, subdomain),
     destination: code.destination,
     locationId: code.locationId,
     classSessionId: code.classSessionId,
@@ -280,13 +295,13 @@ export function presentQrCode(code: QrCodeRow, stats: QrCodeStats | undefined) {
   }
 }
 
-/** Where a scan of this code goes right now (see resolveQrTarget for the fallbacks). */
-export async function resolveQrScanTarget(
+/** Everything a scan of this code needs to know right now (live event, offer, code, switch). */
+async function loadQrTargetInput(
   code: QrCodeRow & { studioId: string; archivedAt: Date | null },
   subdomain: string,
   device: QrScanDevice,
-  now = new Date()
-) {
+  now: Date
+): Promise<QrTargetInput> {
   const stopped = Boolean(code.pausedAt || code.archivedAt) || !(await isStudioFeatureOn(code.studioId, "offers.qrCodes"))
   const [location, session, offer, promotion] = stopped
     ? [null, null, null, null]
@@ -297,7 +312,7 @@ export async function resolveQrScanTarget(
         code.classSessionId
           ? db.classSession.findFirst({
               where: { id: code.classSessionId, studioId: code.studioId, startTime: { gt: now }, ...NOT_CANCELLED_BY_STUDIO },
-              select: { id: true },
+              select: { id: true, startTime: true },
             })
           : null,
         code.specialOfferId
@@ -316,21 +331,46 @@ export async function resolveQrScanTarget(
           : null,
       ])
 
-  return resolveQrTarget({
+  return {
     subdomain,
     destination: code.destination,
     stopped,
     device,
     locationId: location?.id || null,
     event: session
-      ? { classSessionId: session.id, linkCode: signClassBookingLink({ studioId: code.studioId, classSessionId: session.id }) }
+      ? {
+          classSessionId: session.id,
+          linkCode: signClassBookingLink({ studioId: code.studioId, classSessionId: session.id }),
+          startsAt: session.startTime.toISOString(),
+        }
       : null,
     offerLinkToken: offer && specialOfferState(offer, now) === "LIVE" ? offer.linkToken : null,
     promotionCode: promotionIsUsable(promotion, now) ? promotion!.code : null,
     iosAppUrl: code.iosAppUrl,
     androidAppUrl: code.androidAppUrl,
     shortCode: code.shortCode,
-  })
+  }
+}
+
+/** Where a scan of this code goes right now (see resolveQrTarget for the fallbacks). */
+export async function resolveQrScanTarget(
+  code: QrCodeRow & { studioId: string; archivedAt: Date | null },
+  subdomain: string,
+  device: QrScanDevice,
+  now = new Date()
+) {
+  return resolveQrTarget(await loadQrTargetInput(code, subdomain, device, now))
+}
+
+/** What the studio's own app shows when it opened this code's link (see resolveQrAppOpen). */
+export async function resolveQrAppOpenForCode(
+  code: QrCodeRow & { studioId: string; archivedAt: Date | null },
+  subdomain: string,
+  device: QrScanDevice,
+  app: { subdomain: string; screens: ReadonlySet<QrAppScreen> },
+  now = new Date()
+) {
+  return resolveQrAppOpen(await loadQrTargetInput(code, subdomain, device, now), app)
 }
 
 /**
