@@ -219,7 +219,7 @@ const FIELD_HELP: Record<string, string> = {
   purchase_recent: "Counts purchases the customer paid for. Automatic renewals, staff-added credits and refunds don't count.",
   location: "The location each customer books most.",
   active_membership:
-    "An active membership is one that is running or set to end. A paused membership is not active, so “Does not have an active membership” includes people who paused theirs. Pick “Has no membership, not even a paused one” to leave them out.",
+    "An active membership is one that is running or set to end. A paused membership is not active, so “Does not have an active membership” includes people who paused theirs. Pick “Has no membership, not even a paused one” to leave them out (it also leaves out anyone whose membership is waiting on a renewal payment).",
   vault_videos_finished:
     "Vault videos this customer watched at least 90% of, across all folders. For example \u201cat least 3\u201d for people keen enough for a class or subscription offer.",
   vault_videos_started:

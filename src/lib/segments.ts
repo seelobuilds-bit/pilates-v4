@@ -522,7 +522,17 @@ type SegmentMembershipHistory = SegmentPurchaseHistory & { hasPausedMembership: 
 
 const NO_PURCHASES: SegmentMembershipHistory = { purchases: [], hasActiveMembership: false, hasPausedMembership: false }
 
-const PAUSED_MEMBERSHIP_PLAN_STATUS = "paused"
+// Memberships that are not "active" but still belong to the client: paused, or held up by a renewal
+// payment (charging, card needs updating or confirming, under review). The "not even a paused one"
+// rule counts all of them, so someone whose renewal just failed is not offered a new membership.
+const HELD_MEMBERSHIP_PLAN_STATUSES = [
+  "paused",
+  "billing",
+  "pending_payment",
+  "payment_method_required",
+  "authentication_required",
+  "manual_review",
+] as const
 
 function isNoMembershipAtAllCondition(condition: Pick<SegmentCondition, "field" | "operator">) {
   return condition.field === "active_membership" && condition.operator === NO_MEMBERSHIP_AT_ALL_OPERATOR
@@ -788,8 +798,8 @@ async function loadSegmentPurchaseHistories(
       where: {
         studioId,
         kind: "MEMBERSHIP",
-        // Paused plans are read only for the "not even a paused one" rule; "active" still means active or ending.
-        status: { in: [...ACTIVE_MEMBERSHIP_PLAN_STATUSES, PAUSED_MEMBERSHIP_PLAN_STATUS] },
+        // Paused or payment-held plans are read only for the "not even a paused one" rule; "active" still means active or ending.
+        status: { in: [...ACTIVE_MEMBERSHIP_PLAN_STATUSES, ...HELD_MEMBERSHIP_PLAN_STATUSES] },
         ...(clientIds && clientIds.length > 0 ? { clientId: { in: clientIds } } : {}),
       },
       select: { clientId: true, status: true },
@@ -822,9 +832,8 @@ async function loadSegmentPurchaseHistories(
   }
   const activeStatuses: ReadonlySet<string> = new Set(ACTIVE_MEMBERSHIP_PLAN_STATUSES)
   const withMembership = new Set(memberships.filter((row) => activeStatuses.has(row.status)).map((row) => row.clientId))
-  const withPausedMembership = new Set(
-    memberships.filter((row) => row.status === PAUSED_MEMBERSHIP_PLAN_STATUS).map((row) => row.clientId)
-  )
+  const heldStatuses: ReadonlySet<string> = new Set(HELD_MEMBERSHIP_PLAN_STATUSES)
+  const withPausedMembership = new Set(memberships.filter((row) => heldStatuses.has(row.status)).map((row) => row.clientId))
   return (clientId: string): SegmentMembershipHistory => ({
     purchases: purchasesByClient.get(clientId) || [],
     hasActiveMembership: withMembership.has(clientId),
