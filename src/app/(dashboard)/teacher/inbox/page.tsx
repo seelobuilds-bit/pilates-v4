@@ -119,6 +119,10 @@ export default function TeacherInboxPage() {
   const [clients, setClients] = useState<Client[]>([])
   const [showClientDropdown, setShowClientDropdown] = useState(false)
   const [selectedClient, setSelectedClient] = useState<Client | null>(null)
+  // "allClients": the studio lets instructors message any of its customers, so "New message"
+  // searches the whole studio. "bookedClients": only customers who booked this teacher's classes.
+  const [messagingAccess, setMessagingAccess] = useState<"allClients" | "bookedClients">("bookedClients")
+  const [studioClientResults, setStudioClientResults] = useState<Client[]>([])
   
   // Social inbox state
   const [socialAccounts, setSocialAccounts] = useState<Array<{
@@ -155,6 +159,7 @@ export default function TeacherInboxPage() {
       const res = await fetch('/api/teacher/inbox')
       if (res.ok) {
         const data = await res.json()
+        setMessagingAccess(data.access === "allClients" ? "allClients" : "bookedClients")
         // Transform the data to match conversation format
         const convs: Conversation[] = (data.conversations || []).map((c: {
           clientId: string
@@ -403,12 +408,41 @@ export default function TeacherInboxPage() {
     }
   }, [inboxTab, socialEnabled, fetchSocialConversations])
 
+  // Full access: search every customer of the studio (server side, at least 2 letters).
+  useEffect(() => {
+    if (messagingAccess !== "allClients") return
+    const search = deferredClientSearch.trim()
+    if (search.length < 2) {
+      setStudioClientResults([])
+      return
+    }
+    const controller = new AbortController()
+    fetch(`/api/teacher/clients/search?search=${encodeURIComponent(search)}`, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : { clients: [] }))
+      .then((data: { clients?: Array<{ id: string; firstName: string; lastName: string; email: string | null; phone: string | null }> }) => {
+        setStudioClientResults((data.clients || []).map((client) => ({
+          id: client.id,
+          firstName: client.firstName,
+          lastName: client.lastName,
+          email: client.email || "",
+          phone: client.phone || undefined,
+        })))
+      })
+      .catch((err) => {
+        if ((err as Error)?.name !== "AbortError") console.error("Failed to search clients:", err)
+      })
+    return () => controller.abort()
+  }, [deferredClientSearch, messagingAccess])
+
   // Filter clients based on search
-  const filteredClients = useMemo(() => clients.filter(client => {
-    const fullName = `${client.firstName} ${client.lastName}`.toLowerCase()
-    const search = deferredClientSearch.toLowerCase()
-    return fullName.includes(search) || client.email.toLowerCase().includes(search)
-  }), [clients, deferredClientSearch])
+  const filteredClients = useMemo(() => {
+    if (messagingAccess === "allClients") return studioClientResults
+    return clients.filter(client => {
+      const fullName = `${client.firstName} ${client.lastName}`.toLowerCase()
+      const search = deferredClientSearch.toLowerCase()
+      return fullName.includes(search) || client.email.toLowerCase().includes(search)
+    })
+  }, [clients, deferredClientSearch, messagingAccess, studioClientResults])
 
   // Filter conversations
   const filteredConversations = useMemo(() => conversations.filter(conv => {
@@ -804,7 +838,9 @@ export default function TeacherInboxPage() {
                       )}
                     </div>
                     <p className="text-xs text-gray-400 mt-2">
-                      💡 Only clients who have attended your classes are shown
+                      {messagingAccess === "allClients"
+                        ? "Type at least 2 letters to search every client of the studio. Your message joins the studio's conversation with them."
+                        : "💡 Only clients who have attended your classes are shown"}
                     </p>
                   </div>
                 )}
