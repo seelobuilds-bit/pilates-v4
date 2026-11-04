@@ -18,14 +18,6 @@ export function minorToInput(minor: number | null | undefined, currency: string)
   return (minor / multiplier).toFixed(multiplier === 1 ? 0 : 2)
 }
 
-export function currentMonthKey(now = new Date()) {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
-}
-
-export function todayKey(now = new Date()) {
-  return `${currentMonthKey(now)}-${String(now.getDate()).padStart(2, "0")}`
-}
-
 export function formatMonthLabel(month: string) {
   const date = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1))
   return date.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })

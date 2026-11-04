@@ -95,7 +95,9 @@ export function StaffDialog(props: {
   const chooseTeacher = (teacherId: string) => {
     const teacher = props.teachers.find((item) => item.id === teacherId)
     const next = { ...form, teacherId, countClassesAsHours: teacherId ? true : form.countClassesAsHours }
-    const suggested = teacher ? suggestPayFromTeacher(teacher, form.currency) : null
+    // Fill pay from the instructor's pay rate only when nothing has been typed yet.
+    const nothingTyped = !form.hourlyRate.trim() && !form.perClassRate.trim() && !form.annualSalary.trim()
+    const suggested = teacher && nothingTyped ? suggestPayFromTeacher(teacher, form.currency) : null
     if (teacher) {
       if (!form.displayName.trim()) next.displayName = teacher.name
       if (!form.role.trim()) next.role = "Instructor"
@@ -236,8 +238,9 @@ export function StaffDialog(props: {
               <Label htmlFor="wage-accrual">Holiday pay builds up (%)</Label>
               <Input id="wage-accrual" inputMode="decimal" value={form.holidayAccrualPercent} onChange={(event) => set("holidayAccrualPercent", event.target.value)} />
               <p className="text-xs text-gray-500">
-                For every hour worked they earn this much paid holiday
-                {currencyWord ? ` (usually ${defaultHolidayAccrualPercent(form.currency)}% in ${currencyWord})` : ""}.
+                {form.payType === "SALARY"
+                  ? "Their salary already covers holidays. This is only used to show holiday built up on hours you add."
+                  : `Paid holiday they earn on each hour worked${currencyWord ? ` (usually ${defaultHolidayAccrualPercent(form.currency)}% in ${currencyWord})` : ""}.`}
               </p>
             </div>
             <div className="space-y-1.5">
@@ -259,6 +262,18 @@ export function StaffDialog(props: {
               <Input id="wage-end" type="date" value={form.endDate} onChange={(event) => set("endDate", event.target.value)} />
             </div>
           </div>
+
+          <details className="rounded-md bg-gray-50 p-3 text-xs text-gray-600">
+            <summary className="cursor-pointer font-medium text-gray-700">Which holiday rule?</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-4">
+              <li>Ireland: 8% of the hours they work, up to 4 working weeks a year.</li>
+              <li>
+                Northern Ireland and the rest of the UK: 5.6 weeks a year. For people on irregular or part-year hours this is usually
+                worked out as 12.07% of the hours they work.
+              </li>
+              <li>If your accountant or payroll uses something else, type that in. It only changes this person.</li>
+            </ul>
+          </details>
 
           {error ? <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
         </div>

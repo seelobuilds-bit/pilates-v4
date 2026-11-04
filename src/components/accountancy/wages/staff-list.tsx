@@ -1,6 +1,6 @@
 "use client"
 
-import { Pencil, UserPlus } from "lucide-react"
+import { Pencil, Trash2, UserPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import type { AccountingBusiness } from "@/lib/accountancy/businesses"
@@ -21,6 +21,17 @@ function payLine(profile: Profile) {
   return `${money(profile.hourlyRateMinor) ?? "No rate set"} an hour`
 }
 
+function detailsLine(profile: Profile) {
+  const parts = [profile.payType === "SALARY" ? "Holiday in salary" : `Holiday builds up at ${profile.holidayAccrualPercent}%`]
+  if (profile.employerCostPercent > 0) parts.push(`Employer costs ${profile.employerCostPercent}%`)
+  if (profile.teacherId) {
+    parts.push(`Classes from ${profile.teacherName ? `${profile.teacherName}'s` : "their"} timetable${profile.countClassesAsHours ? "" : " (not counted as hours)"}`)
+  }
+  if (profile.startDate) parts.push(`Started ${formatDayLabel(profile.startDate)}`)
+  if (profile.endDate) parts.push(`Last day ${formatDayLabel(profile.endDate)}`)
+  return parts.join(" · ")
+}
+
 export function StaffList(props: {
   staff: StaffListView | null
   businesses: AccountingBusiness[]
@@ -29,6 +40,7 @@ export function StaffList(props: {
   onEdit: (profile: Profile) => void
   onStop: (profile: Profile) => void
   onRestart: (profile: Profile) => void
+  onRemove: (profile: Profile) => void
 }) {
   const businessName = new Map(props.businesses.map((business) => [business.currency, business.name]))
   const profiles = props.staff?.profiles ?? []
@@ -46,13 +58,9 @@ export function StaffList(props: {
           {PAY_TYPE_LABELS[profile.payType]}: {payLine(profile)}
           {props.businesses.length > 1 ? ` · ${businessName.get(profile.currency) ?? profile.currency.toUpperCase()}` : ""}
         </p>
-        <p className="text-xs text-gray-500">
-          Holiday builds up {profile.holidayAccrualPercent}% · Employer costs {profile.employerCostPercent}%
-          {profile.teacherName ? ` · Classes from ${profile.teacherName}'s timetable${profile.countClassesAsHours ? "" : " (not counted as hours)"}` : ""}
-          {profile.endDate ? ` · Last day ${formatDayLabel(profile.endDate)}` : ""}
-        </p>
+        <p className="text-xs text-gray-500">{detailsLine(profile)}</p>
       </div>
-      <div className="flex shrink-0 gap-2">
+      <div className="flex shrink-0 flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={() => props.onEdit(profile)}>
           <Pencil className="mr-1.5 h-3.5 w-3.5" />
           Edit
@@ -66,6 +74,15 @@ export function StaffList(props: {
             Start again
           </Button>
         )}
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Take ${profile.displayName} off the wages list`}
+          disabled={props.busyId === profile.id}
+          onClick={() => props.onRemove(profile)}
+        >
+          <Trash2 className="h-4 w-4 text-gray-500" />
+        </Button>
       </div>
     </li>
   )
@@ -76,7 +93,7 @@ export function StaffList(props: {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-semibold text-gray-900">Staff</h3>
-            <p className="text-xs text-gray-500">Everyone you pay, and how.</p>
+            <p className="text-xs text-gray-500">Everyone you pay, and how. When someone leaves, use Stop so past months still add up.</p>
           </div>
           <Button size="sm" className="bg-violet-600 hover:bg-violet-700" onClick={props.onAdd}>
             <UserPlus className="mr-1.5 h-4 w-4" />
@@ -85,14 +102,17 @@ export function StaffList(props: {
         </div>
         {props.staff === null ? (
           <p className="text-sm text-gray-500">Loading...</p>
-        ) : current.length === 0 && stopped.length === 0 ? (
-          <p className="text-sm text-gray-500">No one yet. Add your instructors and other staff to see what wages cost each month.</p>
+        ) : profiles.length === 0 ? (
+          <p className="text-sm text-gray-500">
+            No one yet. Add your instructors and other staff to see what wages cost each month. Link an instructor and their classes are
+            counted from your timetable for you.
+          </p>
         ) : (
           <>
-            <ul className="divide-y divide-gray-100">{current.map(row)}</ul>
+            {current.length > 0 ? <ul className="divide-y divide-gray-100">{current.map(row)}</ul> : null}
             {stopped.length > 0 ? (
-              <details className="text-sm">
-                <summary className="cursor-pointer text-gray-600">Stopped ({stopped.length})</summary>
+              <details className="text-sm" open={current.length === 0}>
+                <summary className="cursor-pointer py-2 text-gray-600">Stopped ({stopped.length})</summary>
                 <ul className="divide-y divide-gray-100">{stopped.map(row)}</ul>
               </details>
             ) : null}
