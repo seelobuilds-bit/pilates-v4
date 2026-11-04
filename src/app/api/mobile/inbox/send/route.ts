@@ -6,6 +6,8 @@ import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { cancelPendingAutomationJobsForReply } from "@/lib/automation-jobs"
 import { recordInboxStaffReplyIfEnabled } from "@/lib/inbox-follow-up"
+import { loadStaffRecipientUserIdsForClient, teacherCanAccessClient } from "@/lib/teacher-client-access"
+import { staffSenderName } from "@/lib/teacher-client-access-logic"
 
 export async function POST(request: NextRequest) {
   try {
@@ -40,7 +42,7 @@ export async function POST(request: NextRequest) {
 
     if (decoded.role === "CLIENT") {
       const clientId = decoded.clientId || decoded.sub
-      const [client, teacherRecipients, owner] = await Promise.all([
+      const [client, owner] = await Promise.all([
         db.client.findFirst({
           where: {
             id: clientId,
@@ -51,15 +53,6 @@ export async function POST(request: NextRequest) {
             firstName: true,
             lastName: true,
             email: true,
-          },
-        }),
-        db.teacher.findMany({
-          where: {
-            studioId: studio.id,
-            isActive: true,
-          },
-          select: {
-            userId: true,
           },
         }),
         db.studio.findUnique({
@@ -102,13 +95,12 @@ export async function POST(request: NextRequest) {
       }
 
       try {
-        const recipientUserIds = Array.from(
-          new Set(
-            [owner?.ownerId, ...teacherRecipients.map((teacher) => teacher.userId)].filter(
-              (userId): userId is string => Boolean(userId)
-            )
-          )
-        )
+        // The owner and every instructor who can open this conversation.
+        const recipientUserIds = await loadStaffRecipientUserIdsForClient({
+          studioId: studio.id,
+          clientId: client.id,
+          ownerUserId: owner?.ownerId ?? null,
+        })
 
         await sendMobilePushNotification({
           studioId: studio.id,
@@ -145,18 +137,15 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Access denied" }, { status: 403 })
       }
 
-      const hasBooking = await db.booking.findFirst({
-        where: {
-          studioId: studio.id,
-          clientId,
-          classSession: {
-            teacherId: decoded.teacherId,
-          },
-        },
-        select: { id: true },
+      // Any customer of this studio, or only customers who booked this teacher's classes,
+      // depending on the studio's "Who instructors can message" choice. Never another studio's.
+      const allowed = await teacherCanAccessClient({
+        studioId: studio.id,
+        teacherId: decoded.teacherId,
+        clientId,
       })
 
-      if (!hasBooking) {
+      if (!allowed) {
         return NextResponse.json({ error: "Access denied" }, { status: 403 })
       }
     }
@@ -184,6 +173,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (channel === "CHAT") {
+      // The customer sees the name of the person who wrote, as in the web inboxes.
+      const sender = await db.user.findUnique({
+        where: { id: decoded.sub },
+        select: { firstName: true, lastName: true },
+      })
+      const senderName = staffSenderName(sender ?? decoded, studio.name)
+
       const createdMessage = await db.message.create({
         data: {
           channel: "CHAT",
@@ -192,7 +188,7 @@ export async function POST(request: NextRequest) {
           body: message,
           fromAddress: `chat@${studio.subdomain}.thecurrent.app`,
           toAddress: client.email || client.phone || `client-${client.id}`,
-          fromName: decoded.role === "TEACHER" ? "Your teacher" : studio.name,
+          fromName: senderName,
           toName: `${client.firstName} ${client.lastName}`,
           threadId: `s_${studio.id}_c_${client.id}`,
           studioId: studio.id,
@@ -207,7 +203,7 @@ export async function POST(request: NextRequest) {
           studioId: studio.id,
           clientIds: [client.id],
           category: "INBOX",
-          title: `Message from ${decoded.role === "TEACHER" ? "your teacher" : studio.name}`,
+          title: `New message from ${senderName}`,
           body: message,
           data: {
             type: "mobile_inbox_message",
@@ -220,6 +216,7 @@ export async function POST(request: NextRequest) {
         console.error("Mobile inbox push notify (client recipient) failed:", pushError)
       }
 
+      await recordInboxStaffReplyIfEnabled({ studioId: studio.id, clientId: client.id, userId: decoded.sub })
       return NextResponse.json({ success: true, messageId: createdMessage.id })
     }
 

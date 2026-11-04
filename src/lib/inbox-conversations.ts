@@ -4,6 +4,8 @@ import { Prisma } from "@prisma/client"
 type InboxConversationFilters = {
   studioId: string
   clientIds?: string[]
+  /** Newest conversations only. Left out, every conversation is returned. */
+  limit?: number
 }
 
 export type InboxConversationSummary = {
@@ -36,6 +38,9 @@ export async function loadInboxConversationSummaries(
 ): Promise<InboxConversationSummary[]> {
   const clientFilter = filters.clientIds?.length
     ? Prisma.sql`AND m."clientId" IN (${Prisma.join(filters.clientIds)})`
+    : Prisma.empty
+  const limitClause = filters.limit && filters.limit > 0
+    ? Prisma.sql`LIMIT ${Math.floor(filters.limit)}`
     : Prisma.empty
 
   type ConversationRow = {
@@ -103,6 +108,7 @@ export async function loadInboxConversationSummaries(
     INNER JOIN latest ON latest."clientId" = summary."clientId"
     INNER JOIN "Client" c ON c.id = summary."clientId" AND c."studioId" = ${filters.studioId}
     ORDER BY summary."latestCreatedAt" DESC, c."firstName" ASC, c."lastName" ASC
+    ${limitClause}
   `)
 
   return rows.map((row) => ({

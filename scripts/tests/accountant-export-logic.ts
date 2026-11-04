@@ -253,7 +253,12 @@ const studioRoute = readFileSync("src/app/api/studio/reports/accountant/route.ts
 assert.match(studioRoute, /session\.user\.role !== "OWNER"/)
 assert.match(studioRoute, /requireStudioFeatureGate\(studioId, "reportsEnabled", "Reports"\)/)
 const reportsPage = readFileSync("src/app/(dashboard)/studio/reports/page.tsx", "utf8")
-assert.match(reportsPage, /href="\/studio\/reports\/accountant"/, "Reports links to the export")
+assert.match(reportsPage, /<AccountancyReportsLink \/>/, "Reports shows the accountancy link")
+assert.match(
+  readFileSync("src/components/accountancy/reports-link.tsx", "utf8"),
+  /href="\/studio\/reports\/accountant"/,
+  "Reports still links to the export while the Accountancy tab is off"
+)
 assert.match(readFileSync("src/app/demo/reports/page.tsx", "utf8"), /href="\/demo\/reports\/accountant"/, "the demo copy links to its own export")
 
 console.log("Accountant export logic passed")

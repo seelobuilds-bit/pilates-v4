@@ -11,6 +11,18 @@ export const staffFeatures = [
     refs: ["RRF-042"],
   },
   {
+    key: "staff.instructorMessaging",
+    area: "staff",
+    type: "choice",
+    default: "allClients",
+    options: [
+      { value: "allClients", label: "Any customer of the studio" },
+      { value: "bookedClients", label: "Only customers who booked their classes" },
+    ],
+    label: "Who instructors can message",
+    description: "Instructors read and reply to customer chats in the teacher inbox and the apps. Every customer has one conversation with the studio, shared by the owner and all instructors, and each message shows the name of the person who wrote it. Instructors never see customers of another studio.",
+  },
+  {
     key: "staff.vatRateEur",
     area: "staff",
     type: "choice",

@@ -2,10 +2,12 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getStudioFeatures } from "@/lib/studio-features/store"
 import { resolveStudioTimeZone } from "@/lib/timezone"
+import { type AccountingBusiness, buildStudioBusinesses, businessFileSlug } from "@/lib/accountancy/businesses"
 import {
   ACCOUNTANT_EXPORT_CASH_STATUSES,
   type AccountantExport,
   accountantExportFileName,
+  accountantReportForBusiness,
   accountantMonthOf,
   accountantMonthRangeUtc,
   buildAccountantExport,
@@ -42,7 +44,7 @@ export async function loadAccountantExport(studioId: string, requestedMonth: str
       : defaultAccountantMonth(now, timeZone)
   const { start, end } = accountantMonthRangeUtc(month, timeZone)
 
-  const [payments, stripeAccounts, features, firstPayment] = await Promise.all([
+  const [payments, stripeAccounts, features, firstPayment, locations] = await Promise.all([
     db.payment.findMany({
       where: {
         studioId,
@@ -87,13 +89,27 @@ export async function loadAccountantExport(studioId: string, requestedMonth: str
         },
       },
     }),
-    db.studioStripeAccount.findMany({ where: { studioId }, select: { stripeAccountId: true, label: true } }),
+    db.studioStripeAccount.findMany({
+      where: { studioId },
+      select: {
+        stripeAccountId: true,
+        label: true,
+        currency: true,
+        businessName: true,
+        isDefault: true,
+        disabledAt: true,
+        status: true,
+        createdAt: true,
+        locationId: true,
+      },
+    }),
     getStudioFeatures(studioId),
     db.payment.findFirst({
       where: { studioId, status: { in: [...ACCOUNTANT_EXPORT_CASH_STATUSES] } },
       orderBy: { createdAt: "asc" },
       select: { createdAt: true, settledAt: true },
     }),
+    db.location.findMany({ where: { studioId }, select: { id: true, name: true } }),
   ])
 
   const report = buildAccountantExport({
@@ -118,8 +134,16 @@ export async function loadAccountantExport(studioId: string, requestedMonth: str
   }
   if (!availableMonths.includes(month)) availableMonths.push(month)
 
-  return { studioName: studio.name, report, availableMonths, currentMonth }
+  const businesses = buildStudioBusinesses({
+    studioName: studio.name,
+    accounts: stripeAccounts,
+    locations,
+    extraCurrencies: report.currencies.map((totals) => totals.currency),
+  })
+
+  return { studioName: studio.name, report, availableMonths, currentMonth, businesses }
 }
+
 
 function escapeHtml(value: string) {
   return value
@@ -152,8 +176,15 @@ const count = (value: number) => value.toLocaleString("en-GB")
 
 export const ACCOUNTANT_FEES_TEXT = "Card fees and bank payout dates are not recorded in CURRENT; see your Stripe statement."
 
-export function buildAccountantExportPrintHtml(input: { studioName: string; report: AccountantExport; generatedAt: Date }) {
-  const { report, studioName } = input
+export function buildAccountantExportPrintHtml(input: {
+  studioName: string
+  report: AccountantExport
+  generatedAt: Date
+  /** Set when this is one business's own statement (studios that trade as more than one business). */
+  business?: AccountingBusiness | null
+}) {
+  const { report, studioName, business } = input
+  const heading = business ? business.name : studioName
   const money = formatAccountantMoney
   const blocks = report.currencies.length
     ? report.currencies
@@ -197,7 +228,7 @@ export function buildAccountantExportPrintHtml(input: { studioName: string; repo
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${escapeHtml(studioName)} · sales for ${escapeHtml(report.monthLabel)}</title>
+<title>${escapeHtml(heading)} · sales for ${escapeHtml(report.monthLabel)}</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #111827; margin: 0; background: #fff; }
   main { max-width: 720px; margin: 0 auto; padding: 32px 20px 48px; }
@@ -219,8 +250,8 @@ export function buildAccountantExportPrintHtml(input: { studioName: string; repo
 <body>
 <main>
   <div class="bar"><button type="button" onclick="window.print()">Print or save as PDF</button></div>
-  <h1>${escapeHtml(studioName)}: sales for ${escapeHtml(report.monthLabel)}</h1>
-  <p class="sub">Monthly export for your accountant, prepared by CURRENT on ${escapeHtml(input.generatedAt.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: report.timeZone }))}.</p>
+  <h1>${escapeHtml(heading)}: sales for ${escapeHtml(report.monthLabel)}</h1>
+  <p class="sub">${business ? `${escapeHtml(studioName)} · ` : ""}Monthly ${business ? "sales statement" : "export"} for your accountant, prepared by CURRENT on ${escapeHtml(input.generatedAt.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: report.timeZone }))}.</p>
   ${blocks}
   <p class="notes">${escapeHtml(accountantBasisText(report.timeZone))} ${escapeHtml(ACCOUNTANT_FEES_TEXT)} Every sale and refund is listed in the CSV download.</p>
 </main>
@@ -232,22 +263,38 @@ export function buildAccountantExportPrintHtml(input: { studioName: string; repo
 export async function respondWithAccountantExport(studioId: string, searchParams: URLSearchParams) {
   const loaded = await loadAccountantExport(studioId, searchParams.get("month"))
   if (!loaded) return NextResponse.json({ error: "Studio not found" }, { status: 404 })
-  const { studioName, report, availableMonths, currentMonth } = loaded
+  const { studioName, availableMonths, currentMonth, businesses } = loaded
+  // ?business=<key> gives one business its own statement; without it every business is shown.
+  const requestedBusiness = searchParams.get("business")
+  const business = requestedBusiness ? businesses.find((item) => item.key === requestedBusiness) ?? null : null
+  if (requestedBusiness && !business) {
+    return NextResponse.json({ error: "That business was not found for this studio." }, { status: 404 })
+  }
+  const filtered = business ? accountantReportForBusiness(loaded.report, business) : loaded.report
+  // Show businesses in one order everywhere (sterling first for Reformed: Enniskillen, then Donegal Town).
+  const businessOrder = (currency: string) => {
+    const index = businesses.findIndex((item) => item.currency === currency)
+    return index === -1 ? businesses.length : index
+  }
+  const report = {
+    ...filtered,
+    currencies: [...filtered.currencies].sort((a, b) => businessOrder(a.currency) - businessOrder(b.currency)),
+  }
   const format = searchParams.get("format")
   const noStore = { "Cache-Control": "private, no-store" }
 
   if (format === "csv") {
-    return new NextResponse(buildAccountantExportCsv(report, studioName), {
+    return new NextResponse(buildAccountantExportCsv(report, business ? `${business.name} (${studioName})` : studioName), {
       headers: {
         ...noStore,
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${accountantExportFileName(studioName, report.month)}"`,
+        "Content-Disposition": `attachment; filename="${accountantExportFileName(business ? businessFileSlug(business.name) : studioName, report.month)}"`,
       },
     })
   }
 
   if (format === "print") {
-    return new NextResponse(buildAccountantExportPrintHtml({ studioName, report, generatedAt: new Date() }), {
+    return new NextResponse(buildAccountantExportPrintHtml({ studioName, report, generatedAt: new Date(), business }), {
       headers: { ...noStore, "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex" },
     })
   }
@@ -262,9 +309,14 @@ export async function respondWithAccountantExport(studioId: string, searchParams
       basis: accountantBasisText(report.timeZone),
       feesNote: ACCOUNTANT_FEES_TEXT,
       availableMonths: availableMonths.map((value) => ({ value, label: formatAccountantMonth(value) })),
+      businesses: businesses.map((item) => ({ key: item.key, name: item.name, currency: item.currency })),
       currencies: report.currencies.map((totals) => ({
         currency: totals.currency,
         name: CURRENCY_NAMES[totals.currency] || totals.currency.toUpperCase(),
+        business: (() => {
+          const match = businesses.find((item) => item.currency === totals.currency)
+          return match ? { key: match.key, name: match.name } : null
+        })(),
         sales: { count: totals.sales.count, amount: formatAccountantMoney(totals.sales.minor, totals.currency) },
         refunds: { count: totals.refunds.count, amount: formatAccountantMoney(-totals.refunds.minor, totals.currency) },
         net: formatAccountantMoney(totals.netMinor, totals.currency),
