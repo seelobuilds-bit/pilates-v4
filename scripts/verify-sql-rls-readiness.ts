@@ -799,6 +799,13 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_referral_tiers_split_test.sql",
+    probes: [
+      { kind: "table", table: "StudioReferralRewardOptions" },
+      { kind: "table", table: "ClientReferralVersion" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_accountancy.sql",
     probes: [
       { kind: "enum", name: "AccountingCostCategory" },

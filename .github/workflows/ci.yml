@@ -128,6 +128,8 @@ jobs:
         run: pnpm test:refer-a-friend
       - name: Refer a friend and affiliate reports
         run: pnpm test:referral-affiliate-reports
+      - name: Refer a friend bigger rewards and split test regression
+        run: pnpm test:referral-tiers
       - name: Booking page sprint regression
         run: pnpm test:booking-sprint
       - name: Booking events and waiver regression

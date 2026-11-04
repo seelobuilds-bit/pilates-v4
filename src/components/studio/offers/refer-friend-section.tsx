@@ -11,8 +11,20 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { formatCurrency } from "@/lib/utils"
+import {
+  PURCHASE_TYPES,
+  RewardTiersEditor,
+  SplitTestCard,
+  tiersBody,
+  tiersForm,
+  versionBBody,
+  versionBForm,
+  type PurchaseType,
+  type RewardOptionsView,
+  type TiersForm,
+  type VersionBForm,
+} from "./refer-friend-rewards"
 
-type PurchaseType = "SINGLE" | "INTRO" | "PACK" | "MEMBERSHIP"
 type Program = {
   isActive: boolean
   rewardType: "FREE_CLASS" | "PERCENT_OFF"
@@ -35,6 +47,7 @@ type Overview = {
   totals: { links: number; opens: number; joined: number; counted: number; rewards: number; used: number; money: Record<string, number> }
   members: Array<{ id: string; name: string; email: string; opens: number; joined: number; counted: number; rewards: number; used: number }>
   referrals: Array<{ id: string; joinedAt: string; referrer: { id: string; name: string }; friend: { id: string; name: string }; status: string; statusLabel: string }>
+  rewardOptions: RewardOptionsView
 }
 type ProgramForm = Omit<Program, "rewardPercentOff" | "maxRewardsPerMember" | "rewardValidDays" | "friendsPerReward" | "friendPromotionId"> & {
   rewardPercentOff: string
@@ -42,14 +55,10 @@ type ProgramForm = Omit<Program, "rewardPercentOff" | "maxRewardsPerMember" | "r
   rewardValidDays: string
   friendsPerReward: string
   friendPromotionId: string
+  baseFreeClasses: string
+  tiers: TiersForm
+  versionB: VersionBForm
 }
-
-const PURCHASE_TYPES: ReadonlyArray<{ value: PurchaseType; label: string }> = [
-  { value: "SINGLE", label: "Drop-in classes" },
-  { value: "INTRO", label: "Intro offer" },
-  { value: "PACK", label: "Class packs" },
-  { value: "MEMBERSHIP", label: "Memberships" },
-]
 
 const QUALIFY_OPTIONS: ReadonlyArray<{ value: Program["qualifyOn"]; title: string; detail: string }> = [
   { value: "FIRST_BOOKING_OR_PURCHASE", title: "Books or buys", detail: "As soon as the friend books a class or pays for something." },
@@ -57,7 +66,7 @@ const QUALIFY_OPTIONS: ReadonlyArray<{ value: Program["qualifyOn"]; title: strin
   { value: "FIRST_CLASS", title: "Comes to a class", detail: "Only after the friend's first class has happened." },
 ]
 
-function toForm(program: Program): ProgramForm {
+function toForm(program: Program, options: RewardOptionsView): ProgramForm {
   return {
     ...program,
     rewardPercentOff: program.rewardPercentOff ? String(program.rewardPercentOff) : "20",
@@ -65,6 +74,9 @@ function toForm(program: Program): ProgramForm {
     rewardValidDays: String(program.rewardValidDays),
     friendsPerReward: String(program.friendsPerReward),
     friendPromotionId: program.friendPromotionId || "",
+    baseFreeClasses: String(options.baseFreeClasses || 1),
+    tiers: tiersForm(options.tiers),
+    versionB: versionBForm(options.versionB),
   }
 }
 
@@ -83,10 +95,12 @@ export function ReferFriendSection() {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const [testBusy, setTestBusy] = useState(false)
+  const [testError, setTestError] = useState<string | null>(null)
 
   function show(data: Overview) {
     setOverview(data)
-    setForm(toForm(data.program))
+    setForm(toForm(data.program, data.rewardOptions))
   }
 
   useEffect(() => {
@@ -104,24 +118,59 @@ export function ReferFriendSection() {
     setSaveError(null)
     setSaved(false)
     try {
+      const { baseFreeClasses, tiers, versionB, ...program } = next
       const response = await fetch("/api/studio/referrals", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...next,
+          ...program,
           rewardPercentOff: next.rewardType === "PERCENT_OFF" ? next.rewardPercentOff : null,
           maxRewardsPerMember: next.maxRewardsPerMember || null,
+          // Bigger rewards and Version B only once the database update has run.
+          ...(overview?.rewardOptions.ready ? { rewardOptions: { baseFreeClasses, tiers: tiersBody(tiers), versionB: versionBBody(versionB) } } : {}),
         }),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.error || "The programme could not be saved.")
       show(data)
       setSaved(true)
+      return true
     } catch (reason) {
       setSaveError(reason instanceof Error ? reason.message : "The programme could not be saved.")
+      return false
     } finally {
       setSaving(false)
     }
+  }
+
+  async function changeTest(body: { action: "startSplitTest" } | { action: "endSplitTest"; winner: "A" | "B" }) {
+    setTestBusy(true)
+    setTestError(null)
+    try {
+      const response = await fetch("/api/studio/referrals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || "The split test could not be changed.")
+      show(data)
+    } catch (reason) {
+      setTestError(reason instanceof Error ? reason.message : "The split test could not be changed.")
+    } finally {
+      setTestBusy(false)
+    }
+  }
+
+  async function startTest() {
+    if (!form) return
+    setTestError(null)
+    if (await save(form)) await changeTest({ action: "startSplitTest" })
+    else setTestError("Fix the programme above first, then start the test.")
+  }
+
+  function endTest(winner: "A" | "B") {
+    const message =
+      winner === "B"
+        ? "End the test and give everyone Version B's reward from now on? Rewards already sent stay as they are."
+        : "End the test and give everyone Version A's reward from now on? Rewards already sent stay as they are."
+    if (window.confirm(message)) void changeTest({ action: "endSplitTest", winner })
   }
 
   if (pageError) return <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{pageError}</p>
@@ -178,7 +227,7 @@ export function ReferFriendSection() {
             </div>
             <div>
               <h3 className="font-semibold text-gray-900">Your programme</h3>
-              <p className="text-sm text-gray-500">Members will read: &quot;{overview.offer}&quot;</p>
+              <p className="text-sm text-gray-500">{overview.rewardOptions.splitTest.active ? "Version A members" : "Members"} will read: &quot;{overview.offer}&quot;</p>
             </div>
           </div>
 
@@ -200,6 +249,13 @@ export function ReferFriendSection() {
             </div>
           </div>
 
+          {form.rewardType === "FREE_CLASS" && overview.rewardOptions.ready ? (
+            <div className="max-w-[160px] space-y-2">
+              <Label htmlFor="referral-free-classes">Free classes</Label>
+              <Input id="referral-free-classes" type="number" min={1} max={5} value={form.baseFreeClasses} onChange={(event) => set({ baseFreeClasses: event.target.value })} />
+            </div>
+          ) : null}
+
           {form.rewardType === "PERCENT_OFF" ? (
             <div className="grid gap-4 md:grid-cols-[160px_1fr]">
               <div className="space-y-2">
@@ -218,6 +274,10 @@ export function ReferFriendSection() {
                 </div>
               </div>
             </div>
+          ) : null}
+
+          {overview.rewardOptions.ready ? (
+            <RewardTiersEditor name="referral-a-tiers" value={form.tiers} onChange={(tiers) => set({ tiers })} />
           ) : null}
 
           <div className="grid gap-4 md:grid-cols-3">
@@ -276,6 +336,7 @@ export function ReferFriendSection() {
           <div className="space-y-2">
             <Label htmlFor="referral-share">Message members share with their link</Label>
             <Textarea id="referral-share" rows={2} maxLength={300} value={form.shareMessage} onChange={(event) => set({ shareMessage: event.target.value })} />
+            <p className="text-xs text-gray-500">You can use {"{{studioName}}"} and {"{{reward}}"} (the member&apos;s reward, in their split test version when a test is running).</p>
           </div>
 
           <div className="space-y-2">
@@ -306,6 +367,16 @@ export function ReferFriendSection() {
           </div>
         </CardContent>
       </Card>
+
+      <SplitTestCard
+        options={overview.rewardOptions}
+        versionB={form.versionB}
+        onVersionBChange={(versionB) => set({ versionB })}
+        busy={testBusy || saving}
+        error={testError}
+        onStart={() => void startTest()}
+        onEnd={endTest}
+      />
 
       <Card className="border-0 shadow-sm">
         <CardContent className="p-5 sm:p-6">

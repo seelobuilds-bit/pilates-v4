@@ -10,7 +10,6 @@ import {
   createReferralRewardCode,
   describePromotionValue,
   describeReferralOffer,
-  describeReferralReward,
   formatReferralDate,
   friendQualifies,
   parseReferralCookie,
@@ -20,6 +19,8 @@ import {
   resolveReferralProgram,
   type ReferralProgramSettings,
 } from "./referral-logic"
+import { describeOfferForSetup, describeRewardSetup, type ReferralRewardChoice } from "./referral-tiers"
+import { loadMemberRewardSetup, loadReferralRewardPlan, recordReferralVersionUse } from "./referral-split-test"
 import { loadStudioEmailBranding } from "./studio-email-branding"
 import { isStudioFeatureOn } from "./studio-features/store"
 import { getAppBaseUrl } from "./studio-links"
@@ -132,7 +133,7 @@ export async function getOrCreateReferralLink(studioId: string, client: { id: st
 export async function loadMemberReferralSummary(studio: { id: string; timezone: string | null }, clientId: string, now = new Date()) {
   const program = await loadLiveReferralProgram(studio.id)
   if (!program) return { enabled: false as const }
-  const [link, referrals, rewards] = await Promise.all([
+  const [link, referrals, rewards, rewardSetup] = await Promise.all([
     db.clientReferralLink.findUnique({ where: { clientId } }),
     db.clientReferral.findMany({ where: { studioId: studio.id, referrerClientId: clientId }, select: { status: true } }),
     db.clientReferralReward.findMany({
@@ -146,12 +147,15 @@ export async function loadMemberReferralSummary(studio: { id: string; timezone: 
         promotion: { select: { redemptions: { where: { status: "REDEEMED" }, select: { id: true } } } },
       },
     }),
+    // The member's reward set-up: bigger rewards and their split test version, when the studio uses them.
+    loadMemberRewardSetup(studio.id, program, clientId),
   ])
+  const rewardWords = describeRewardSetup(rewardSetup.setup)
   return {
     enabled: true as const,
-    offer: describeReferralOffer(program),
-    reward: describeReferralReward(program),
-    shareMessage: program.shareMessage,
+    offer: describeOfferForSetup(program, rewardSetup.setup),
+    reward: rewardWords,
+    shareMessage: program.shareMessage.replace(/\{\{\s*reward\s*\}\}/g, rewardWords),
     link: link ? { code: link.code, url: referralShareUrl(link.code) } : null,
     friendsJoined: referrals.length,
     friendsCounted: referrals.filter((referral) => referral.status !== "JOINED").length,
@@ -184,9 +188,11 @@ export async function recordReferralSignup(input: {
     if (!program) return null
     const link = await db.clientReferralLink.findUnique({
       where: { code: parsed.code },
-      select: { code: true, studioId: true, clientId: true, client: { select: { isActive: true, firstName: true } } },
+      select: { id: true, code: true, studioId: true, clientId: true, client: { select: { isActive: true, firstName: true } } },
     })
     if (!link || link.studioId !== input.studio.id || link.clientId === input.client.id || !link.client.isActive) return null
+    // While a split test runs, the member's version is written on their link (never throws).
+    await recordReferralVersionUse({ studioId: input.studio.id, link })
     const referral = await db.clientReferral
       .create({
         data: { studioId: input.studio.id, referrerClientId: link.clientId, referredClientId: input.client.id, linkCode: link.code },
@@ -241,6 +247,8 @@ function friendNames(names: string[]) {
 async function grantReward(input: {
   studioId: string
   program: ReferralProgramSettings
+  /** The reward for this group of friends (the studio's one reward unless it uses bigger rewards or a test). */
+  reward: { choice: ReferralRewardChoice; description: string }
   member: { id: string; firstName: string; lastName: string; email: string }
   referralIds: string[]
   now: Date
@@ -252,7 +260,12 @@ async function grantReward(input: {
         const promotion = await tx.promotion.create({
           data: {
             studioId: input.studioId,
-            ...referralRewardPromotionData({ program: input.program, code, memberName: personName(input.member), now: input.now }),
+            ...referralRewardPromotionData({
+              program: { ...input.reward.choice, rewardValidDays: input.program.rewardValidDays },
+              code,
+              memberName: personName(input.member),
+              now: input.now,
+            }),
           },
         })
         const reward = await tx.clientReferralReward.create({
@@ -261,7 +274,7 @@ async function grantReward(input: {
             clientId: input.member.id,
             promotionId: promotion.id,
             code,
-            description: describeReferralReward(input.program),
+            description: input.reward.description,
             expiresAt: promotion.endsAt,
           },
         })
@@ -376,10 +389,13 @@ export async function processReferrals(now = new Date()) {
       const counted = await db.clientReferral.findMany({
         where: { studioId, status: "QUALIFIED", rewardId: null },
         orderBy: [{ qualifiedAt: "asc" }, { id: "asc" }],
-        select: { id: true, referrerClientId: true },
+        select: { id: true, referrerClientId: true, referredClientId: true },
       })
       const byMember = new Map<string, string[]>()
       for (const referral of counted) byMember.set(referral.referrerClientId, [...(byMember.get(referral.referrerClientId) || []), referral.id])
+      const friendByReferral = new Map(counted.map((referral) => [referral.id, referral.referredClientId]))
+      // First the groups of friends that earn a reward now (the same rules as always)...
+      const dueGroups: Array<{ member: { id: string; firstName: string; lastName: string; email: string }; batch: string[] }> = []
       for (const [memberId, referralIds] of byMember) {
         const member = await db.client.findFirst({
           where: { id: memberId, studioId, isActive: true },
@@ -394,8 +410,29 @@ export async function processReferrals(now = new Date()) {
           maxRewardsPerMember: program.maxRewardsPerMember,
         })
         for (let index = 0; index < due; index += 1) {
-          const batch = referralIds.slice(index * program.friendsPerReward, (index + 1) * program.friendsPerReward)
-          const reward = await grantReward({ studioId, program, member, referralIds: batch, now })
+          dueGroups.push({ member, batch: referralIds.slice(index * program.friendsPerReward, (index + 1) * program.friendsPerReward) })
+        }
+      }
+      // ...then which reward each group earns: the one reward as before, unless the studio gives
+      // bigger rewards for packs/memberships or runs a split test (decided now, from what the friends
+      // bought so far; only the friends being rewarded are looked up). If that can't be worked out,
+      // nobody is rewarded this run (never a wrong reward): they are tried again next run, and the
+      // reward emails below still go.
+      const rewardPlan = dueGroups.length
+        ? await loadReferralRewardPlan(
+            studioId,
+            program,
+            dueGroups.flatMap((group) => group.batch.map((id) => friendByReferral.get(id) || "")).filter(Boolean)
+          ).catch((error) => {
+            summary.errors += 1
+            console.error(`Referral rewards held back this run for studio ${studioId}:`, error)
+            return null
+          })
+        : null
+      if (rewardPlan) {
+        for (const { member, batch } of dueGroups) {
+          const choice = rewardPlan.rewardFor(member.id, batch.map((id) => friendByReferral.get(id) || ""))
+          const reward = await grantReward({ studioId, program, reward: choice, member, referralIds: batch, now })
           if (reward) summary.rewardsGiven += 1
         }
       }

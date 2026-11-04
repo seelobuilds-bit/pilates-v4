@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { privateJson } from "@/lib/private-api-response"
 import { getOrCreateReferralLink, isMissingReferralTable, loadLiveReferralProgram, loadMemberReferralSummary } from "@/lib/referrals"
+import { recordReferralVersionUse } from "@/lib/referral-split-test"
 
 // The signed-in member's Refer a friend box: their link, how the reward works and their rewards.
 // GET only reads; POST makes the member's link the first time they ask for it.
@@ -41,7 +42,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!(await loadLiveReferralProgram(member.studio.id))) {
       return privateJson({ error: "Refer a friend isn't available at this studio right now." }, { status: 404 })
     }
-    await getOrCreateReferralLink(member.studio.id, member.client)
+    const link = await getOrCreateReferralLink(member.studio.id, member.client)
+    // While a split test runs, the member's version is written on their link (never throws).
+    await recordReferralVersionUse({ studioId: member.studio.id, link })
     return privateJson(await loadMemberReferralSummary(member.studio, member.client.id))
   } catch (error) {
     if (isMissingReferralTable(error)) return privateJson({ error: "Refer a friend isn't available yet." }, { status: 404 })

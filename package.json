@@ -405,6 +405,7 @@
     "test:qr-codes": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/qr-codes-logic.ts",
     "test:refer-a-friend": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/refer-a-friend-logic.ts",
     "test:referral-affiliate-reports": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/referral-affiliate-reports-logic.ts",
+    "test:referral-tiers": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/referral-tiers-split-test-logic.ts",
     "test:instagram-auto-stories": "npx ts-node --compiler-options '{\"module\":\"CommonJS\",\"jsx\":\"react-jsx\"}' scripts/tests/instagram-auto-stories-logic.ts",
     "test:instagram-story-replies": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/instagram-story-reply-offer.ts",
     "test:booking-sprint": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-sprint-2026-09-25-logic.ts",
