@@ -8,13 +8,16 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   REFERRAL_MEMBERSHIP_TIMINGS,
+  findChangedReferralMembershipGroup,
+  findReferralMembershipGroup,
   offerBlocksGroup,
   referralMembershipCodeLink,
   referralMembershipTiming,
+  type ReferralMembershipGroupOption,
   type ReferralMembershipTiming,
 } from "@/lib/marketing/referral-membership-recipe"
 
-type SegmentOption = { id: string; name: string; clientCount: number }
+type SegmentOption = { id: string; name: string; clientCount: number; rules?: ReferralMembershipGroupOption["rules"] }
 
 type OfferOption = { id: string; name: string; url: string; state: string; audience?: string; segmentIds?: string[] }
 type CodeOption = { id: string; code: string; name: string; active: boolean; appliesTo?: string[]; newClientsOnly?: boolean; endsAt?: string | null }
@@ -76,9 +79,11 @@ export function ReferralMembershipRecipe({
   }, [])
 
   const selectedTiming = referralMembershipTiming(timing)
-  const group = useMemo(
-    () => segments.find((segment) => segment.name.trim().toLowerCase() === selectedTiming.group.name.toLowerCase()) || null,
-    [segments, selectedTiming]
+  // Only a group with every ready-made rule counts (see isReferralMembershipGroup), never a name match alone.
+  const group = useMemo(() => findReferralMembershipGroup(segments, selectedTiming.value), [segments, selectedTiming])
+  const changedGroup = useMemo(
+    () => (group ? null : findChangedReferralMembershipGroup(segments, selectedTiming.value)),
+    [group, segments, selectedTiming]
   )
   const watchingGroup = Boolean(group && selectedSegmentIds.includes(group.id))
   const chosenOffer = choice.startsWith("offer:") ? offers.find((offer) => `offer:${offer.id}` === choice) || null : null
@@ -116,7 +121,12 @@ export function ReferralMembershipRecipe({
         setCreateError(data?.error || "The group could not be added. Please try again.")
         return
       }
-      onGroupCreated({ id: data.segment.id, name: data.segment.name, clientCount: Number(data.segment.clientCount) || 0 })
+      onGroupCreated({
+        id: data.segment.id,
+        name: data.segment.name,
+        clientCount: Number(data.segment.clientCount) || 0,
+        rules: preset.rules,
+      })
     } catch {
       setCreateError("The group could not be added. Please try again.")
     } finally {
@@ -171,7 +181,11 @@ export function ReferralMembershipRecipe({
             </p>
           ) : (
             <div className="mt-2 space-y-2">
-              <p className="text-gray-600">You don&apos;t have this ready-made group yet. Add it and it is picked for you.</p>
+              <p className="text-gray-600">
+                {changedGroup
+                  ? "Your group with this name has different rules, so it could email people who already have a membership. Add the ready-made one and it is picked for you."
+                  : "You don't have this ready-made group yet. Add it and it is picked for you."}
+              </p>
               <Button type="button" variant="outline" onClick={() => void createGroup()} disabled={creating}>
                 {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 Add this group

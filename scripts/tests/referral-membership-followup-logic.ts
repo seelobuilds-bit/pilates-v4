@@ -27,6 +27,9 @@ const ago = (days: number) => new Date(now.getTime() - days * DAY)
 type FixtureClient = { id: string; firstName: string; bookedDaysAgo?: number[] }
 let fixtureClients: FixtureClient[] = []
 let fixtureMembers: string[] = []
+let fixturePausedMembers: string[] = []
+let fixtureSegments: Array<{ id: string; studioId: string; name: string; description: string | null; rules: unknown }> = []
+let membershipStatusesAsked: string[] = []
 let fixtureReferrals: Array<{ referredClientId: string; studioId: string }> = []
 let fixtureEnrollments: Array<{ clientId: string | null; affiliateLinkId: string | null; studioId: string }> = []
 let fixtureQrSignups: Array<{ clientId: string; studioId: string }> = []
@@ -62,11 +65,18 @@ const dbStub = {
   },
   studio: { findUnique: async () => null },
   clientBookingPlan: {
-    findMany: async (args: { where?: { clientId?: unknown } }) => {
+    findMany: async (args: { where?: { clientId?: unknown; status?: unknown } }) => {
       const only = inList(args?.where?.clientId)
-      return fixtureMembers.filter((id) => !only || only.includes(id)).map((clientId) => ({ clientId }))
+      const statuses = inList(args?.where?.status) || []
+      membershipStatusesAsked = statuses
+      const plans = [
+        ...fixtureMembers.map((clientId) => ({ clientId, status: "active" })),
+        ...fixturePausedMembers.map((clientId) => ({ clientId, status: "paused" })),
+      ]
+      return plans.filter((plan) => statuses.includes(plan.status) && (!only || only.includes(plan.clientId)))
     },
   },
+  segment: { findMany: async () => fixtureSegments },
   clientReferral: {
     findMany: async (args: { where: { studioId: string; referredClientId?: unknown } }) => {
       sourceQueries += 1
@@ -118,7 +128,7 @@ const dbModulePath = require.resolve(join(root, "src", "lib", "db"))
 require.cache[dbModulePath] = { id: dbModulePath, filename: dbModulePath, loaded: true, exports: { db: dbStub } } as unknown as NodeJS.Module
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { evaluateSegmentRulesForStudio, describeSegmentCondition } = require("../../src/lib/segments") as typeof import("../../src/lib/segments")
+const { evaluateSegmentRulesForStudio, describeSegmentCondition, getSegmentSummaries } = require("../../src/lib/segments") as typeof import("../../src/lib/segments")
 const cameThrough = require("../../src/lib/segment-came-through") as typeof import("../../src/lib/segment-came-through")
 const recipe = require("../../src/lib/marketing/referral-membership-recipe") as typeof import("../../src/lib/marketing/referral-membership-recipe")
 const preview = require("../../src/lib/marketing-message-preview") as typeof import("../../src/lib/marketing-message-preview")
@@ -222,6 +232,51 @@ async function main() {
   assert.deepEqual(await members(recipe.referralMembershipTiming("signup").group.rules, ["ana"]), [])
   fixtureMembers = ["cat"]
 
+  // --- review fix 3: a paused membership counts as having a membership for these groups ------------
+  // hal came through a friend, has been to a class and has paused their membership.
+  fixtureClients.push({ id: "hal", firstName: "Hal", bookedDaysAgo: [4] })
+  fixtureReferrals.push({ referredClientId: "hal", studioId: "studio_1" })
+  fixturePausedMembers = ["hal"]
+  assert.deepEqual(await members(cameThrough.CAME_THROUGH_NO_MEMBERSHIP_PRESET.rules), ["ana", "bea", "gus"], "a paused member is never offered a membership")
+  assert.deepEqual(await members(cameThrough.CAME_THROUGH_FIRST_CLASS_NO_MEMBERSHIP_PRESET.rules), ["ana"])
+  assert.ok(membershipStatusesAsked.includes("paused"), "paused plans are read")
+  assert.ok(membershipStatusesAsked.includes("active") && membershipStatusesAsked.includes("ending"))
+  // The shared rule studios already use is unchanged: paused still isn't "active".
+  const sharedNoActive = {
+    operator: "AND",
+    conditions: [
+      { field: CAME_THROUGH_FIELD, operator: "is", value: "friend" },
+      { field: "active_membership", operator: "has_not", value: null },
+    ],
+  }
+  assert.deepEqual(await members(sharedNoActive), ["ana", "gus", "hal"], "existing 'Does not have an active membership' groups keep their members")
+  assert.deepEqual(
+    await members({ operator: "AND", conditions: [{ field: "active_membership", operator: "has", value: null }] }),
+    ["cat"],
+    "existing 'Has an active membership' groups don't gain paused members"
+  )
+  // Paused and then back to active: still has a membership. Paused plan ended: offered again.
+  fixtureMembers = ["cat", "hal"]
+  assert.deepEqual(await members(cameThrough.CAME_THROUGH_FIRST_CLASS_NO_MEMBERSHIP_PRESET.rules, ["hal"]), [])
+  fixtureMembers = ["cat"]
+  fixturePausedMembers = []
+  assert.deepEqual(await members(cameThrough.CAME_THROUGH_FIRST_CLASS_NO_MEMBERSHIP_PRESET.rules, ["hal"]), ["hal"])
+  fixturePausedMembers = ["hal"]
+  assert.equal(
+    describeSegmentCondition({ field: "active_membership", operator: cameThrough.NO_MEMBERSHIP_AT_ALL_OPERATOR, value: null }),
+    "Has no membership, not even a paused one"
+  )
+  assert.equal(describeSegmentCondition({ field: "active_membership", operator: "has_not", value: null }), "Does not have an active membership")
+  assert.equal(cameThrough.matchesNoMembershipAtAll({ hasActiveMembership: false, hasPausedMembership: true }), false)
+  assert.equal(cameThrough.matchesNoMembershipAtAll({ hasActiveMembership: true, hasPausedMembership: false }), false)
+  assert.equal(cameThrough.matchesNoMembershipAtAll({ hasActiveMembership: false, hasPausedMembership: false }), true)
+  const segmentForm = readSource("src/components/studio/segment-form.tsx")
+  assert.match(
+    segmentForm,
+    /active_membership: \[[\s\S]{0,300}value: NO_MEMBERSHIP_AT_ALL_OPERATOR, label: NO_MEMBERSHIP_AT_ALL_LABEL/,
+    "studios can pick the stricter rule in the group builder (so editing a ready-made group keeps it)"
+  )
+
   const jobsSource = readSource("src/lib/automation-jobs.ts")
   assert.match(
     jobsSource,
@@ -241,9 +296,11 @@ async function main() {
   assert.equal(recipe.referralMembershipTiming("nonsense").value, "first_class")
   for (const timing of recipe.REFERRAL_MEMBERSHIP_TIMINGS) {
     assert.equal(
-      timing.group.rules.conditions.some((condition) => condition.field === "active_membership" && condition.operator === "has_not"),
+      timing.group.rules.conditions.some(
+        (condition) => condition.field === "active_membership" && condition.operator === cameThrough.NO_MEMBERSHIP_AT_ALL_OPERATOR
+      ),
       true,
-      "every timing watches a no-membership group, which is what stops it"
+      "every timing watches a group with no membership, not even a paused one, which is what stops it"
     )
     assert.ok(timing.delayDays > 0, "a step needs a delay above 0")
   }
@@ -305,6 +362,93 @@ async function main() {
   assert.equal(recipe.offerBlocksGroup({ audience: "RECIPIENTS", segmentIds: [] }, "seg_1"), true)
   assert.equal(recipe.offerBlocksGroup({ audience: "RECIPIENTS", segmentIds: ["seg_1"] }, "seg_1"), false)
   assert.equal(recipe.offerBlocksGroup({ audience: "RECIPIENTS", segmentIds: ["seg_1"] }, null), true)
+
+  // --- review fix 1: only a group with every ready-made rule is picked by itself -------------------
+  const firstClass = cameThrough.CAME_THROUGH_FIRST_CLASS_NO_MEMBERSHIP_PRESET
+  const signup = cameThrough.CAME_THROUGH_NO_MEMBERSHIP_PRESET
+  const withConditions = (conditions: ReadonlyArray<{ field: string; operator: string; value: string | null }>, operator = "AND") => ({
+    operator,
+    conditions,
+  })
+  const drop = (field: string) => firstClass.rules.conditions.filter((condition) => condition.field !== field)
+  assert.equal(recipe.isReferralMembershipGroup(firstClass.rules, "first_class"), true)
+  assert.equal(recipe.isReferralMembershipGroup(signup.rules, "signup"), true)
+  assert.equal(recipe.isReferralMembershipGroup(withConditions(drop("active_membership")), "first_class"), false, "no membership rule")
+  assert.equal(recipe.isReferralMembershipGroup(withConditions(drop(CAME_THROUGH_FIELD)), "first_class"), false, "no came-through rule")
+  assert.equal(recipe.isReferralMembershipGroup(withConditions(drop("class_type")), "first_class"), false, "first-class timing needs the class rule")
+  assert.equal(
+    recipe.isReferralMembershipGroup(withConditions(firstClass.rules.conditions, "OR"), "first_class"),
+    false,
+    "an 'any of these' group matches people with a membership"
+  )
+  assert.equal(
+    recipe.isReferralMembershipGroup(
+      withConditions(
+        firstClass.rules.conditions.map((condition) =>
+          condition.field === "active_membership" ? { ...condition, operator: "has_not" } : condition
+        )
+      ),
+      "first_class"
+    ),
+    false,
+    "the older rule lets paused members in, so it doesn't count"
+  )
+  assert.equal(
+    recipe.isReferralMembershipGroup(
+      withConditions(
+        firstClass.rules.conditions.map((condition) =>
+          condition.field === CAME_THROUGH_FIELD ? { ...condition, operator: "is_not" } : condition
+        )
+      ),
+      "first_class"
+    ),
+    false
+  )
+  assert.equal(
+    recipe.isReferralMembershipGroup(
+      withConditions([...firstClass.rules.conditions, { field: "total_bookings", operator: "lte", value: "3" }]),
+      "first_class"
+    ),
+    true,
+    "an extra rule only narrows an 'all of these' group"
+  )
+  assert.equal(recipe.isReferralMembershipGroup(null, "first_class"), false, "a group whose rules weren't loaded is never picked")
+
+  // Through the real group summaries the builder loads (they now carry the saved rules).
+  fixtureSegments = [
+    { id: "seg_partial", studioId: "studio_1", name: firstClass.name, description: null, rules: JSON.stringify(withConditions(drop("active_membership"))) },
+    { id: "seg_signup", studioId: "studio_1", name: signup.name, description: null, rules: JSON.stringify(signup.rules) },
+  ]
+  const summaries = await getSegmentSummaries("studio_1")
+  assert.deepEqual(summaries.find((segment) => segment.id === "seg_signup")?.rules, signup.rules)
+  assert.equal(recipe.findReferralMembershipGroup(summaries, "first_class"), null, "same name, missing the membership rule: not picked")
+  assert.equal(recipe.findChangedReferralMembershipGroup(summaries, "first_class")?.id, "seg_partial", "the set-up box can say why")
+  assert.equal(recipe.findReferralMembershipGroup(summaries, "signup")?.id, "seg_signup")
+  assert.equal(
+    recipe.findReferralMembershipGroup([{ id: "seg_x", name: "Some other name", rules: signup.rules }], "signup"),
+    null,
+    "a different group is never picked by its rules alone"
+  )
+  fixtureSegments.push({ id: "seg_full", studioId: "studio_1", name: firstClass.name, description: null, rules: firstClass.rules })
+  assert.equal(recipe.findReferralMembershipGroup(await getSegmentSummaries("studio_1"), "first_class")?.id, "seg_full", "the full group wins over the partial one")
+  fixtureSegments = []
+
+  // --- review fix 2: changing the timing never leaves the old timing's group selected --------------
+  const onlySignup = [{ id: "seg_signup", name: signup.name, rules: signup.rules }]
+  assert.deepEqual(recipe.referralMembershipSegmentIds(onlySignup, "signup"), ["seg_signup"])
+  assert.deepEqual(recipe.referralMembershipSegmentIds(onlySignup, "first_class"), [], "no group for the new timing: nothing selected")
+  assert.deepEqual(recipe.referralMembershipSegmentIds([], "signup"), [])
+  assert.match(
+    draftPage,
+    /const changeRecipeTiming = \(timing: ReferralMembershipTiming\) => \{[\s\S]{0,300}setSegmentIds\(referralMembershipSegmentIds\(segments, timing\)\)/,
+    "the builder replaces the selected group on every timing change"
+  )
+  assert.match(draftPage, /findReferralMembershipGroup\(segments, recipeTiming\)/, "the builder auto-picks with the strict check")
+  assert.doesNotMatch(
+    readSource("src/components/studio/referral-membership-recipe.tsx"),
+    /segments\.find\(\(segment\) => segment\.name/,
+    "the set-up box doesn't match groups by name alone"
+  )
 
   console.log("referral membership follow-up logic: ok")
 }

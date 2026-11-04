@@ -34,6 +34,8 @@ import {
   CAME_THROUGH_OPERATORS,
   CAME_THROUGH_OPTIONS,
   CAME_THROUGH_PRESETS,
+  NO_MEMBERSHIP_AT_ALL_LABEL,
+  NO_MEMBERSHIP_AT_ALL_OPERATOR,
 } from "@/lib/segment-came-through"
 
 type SegmentCondition = {
@@ -187,6 +189,7 @@ const operatorOptions: Record<string, { value: string; label: string }[]> = {
   active_membership: [
     { value: "has", label: "Has an active membership" },
     { value: "has_not", label: "Does not have an active membership" },
+    { value: NO_MEMBERSHIP_AT_ALL_OPERATOR, label: NO_MEMBERSHIP_AT_ALL_LABEL },
   ],
   used_up_product: [
     { value: "within_days", label: "Finished it in the last X days" },
@@ -215,6 +218,8 @@ const FIELD_HELP: Record<string, string> = {
     "Only customers who bought the intro offer. Gifts they received, credits added by staff and refunded purchases don't count.",
   purchase_recent: "Counts purchases the customer paid for. Automatic renewals, staff-added credits and refunds don't count.",
   location: "The location each customer books most.",
+  active_membership:
+    "An active membership is one that is running or set to end. A paused membership is not active, so “Does not have an active membership” includes people who paused theirs. Pick “Has no membership, not even a paused one” to leave them out.",
   vault_videos_finished:
     "Vault videos this customer watched at least 90% of, across all folders. For example \u201cat least 3\u201d for people keen enough for a class or subscription offer.",
   vault_videos_started:
@@ -222,7 +227,7 @@ const FIELD_HELP: Record<string, string> = {
   used_up_product:
     "Finished means every credit from that purchase is used and the last class booked with it has happened. Add \u201cCredits Balance: Less than or equal to 0\u201d to leave out people who still have other credits.",
   [CAME_THROUGH_FIELD]:
-    "A friend's link is a member's refer-a-friend link. An affiliate link is a teacher's link to one of your online courses. A QR code counts when they made their account after scanning it. Add \u201cMembership: Does not have an active membership\u201d to leave out people who already have one.",
+    "A friend's link is a member's refer-a-friend link. An affiliate link is a teacher's link to one of your online courses. A QR code counts when they made their account after scanning it. Add \u201cMembership: Has no membership, not even a paused one\u201d to leave out people who already have one.",
   [EMAIL_ACTIVITY_FIELD]:
     "Only people who were sent that email can match. \u201cBooked from it\u201d means they used its offer or discount code, or clicked a link in it and booked within 7 days. Opening alone doesn\u2019t count. Opens and clicks are counted from 21 September 2026, when tracking started.",
 }

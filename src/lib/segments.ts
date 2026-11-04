@@ -32,8 +32,11 @@ import {
 } from "@/lib/segment-vault-watching"
 import {
   CAME_THROUGH_FIELD,
+  NO_MEMBERSHIP_AT_ALL_LABEL,
+  NO_MEMBERSHIP_AT_ALL_OPERATOR,
   describeCameThroughCondition,
   matchesCameThroughCondition,
+  matchesNoMembershipAtAll,
   type CameThroughSource,
 } from "@/lib/segment-came-through"
 import { loadCameThroughSources, type CameThroughLookup } from "@/lib/segment-came-through-sources"
@@ -124,6 +127,8 @@ export type SegmentSummary = {
   countFailed?: boolean
   lastCalculated: string | null
   conditions: string[]
+  /** The saved rules, so screens can check what a group really does (not just its name). */
+  rules: SegmentRules
 }
 
 export function coerceSegmentRules(input: unknown): SegmentRules {
@@ -512,7 +517,16 @@ export function matchesLocationValue(
   return Boolean(snapshot.preferredLocationName && snapshot.preferredLocationName.trim().toLowerCase() === value.toLowerCase())
 }
 
-const NO_PURCHASES: SegmentPurchaseHistory = { purchases: [], hasActiveMembership: false }
+/** Purchase history plus whether a membership is paused (only read by the "not even a paused one" rule). */
+type SegmentMembershipHistory = SegmentPurchaseHistory & { hasPausedMembership: boolean }
+
+const NO_PURCHASES: SegmentMembershipHistory = { purchases: [], hasActiveMembership: false, hasPausedMembership: false }
+
+const PAUSED_MEMBERSHIP_PLAN_STATUS = "paused"
+
+function isNoMembershipAtAllCondition(condition: Pick<SegmentCondition, "field" | "operator">) {
+  return condition.field === "active_membership" && condition.operator === NO_MEMBERSHIP_AT_ALL_OPERATOR
+}
 
 /** Per email (see emailActivitySourceKey): who was sent it and what they did, by client id. */
 type EmailActivityLookup = Map<string, Map<string, EmailRecipientRow>>
@@ -522,10 +536,13 @@ function matchesCondition(
   snapshot: SegmentSnapshot,
   condition: SegmentCondition,
   now: Date,
-  purchases: SegmentPurchaseHistory = NO_PURCHASES,
+  purchases: SegmentMembershipHistory = NO_PURCHASES,
   emailActivity: EmailActivityLookup = NO_EMAIL_ACTIVITY
 ) {
   const rawValue = condition.value
+  if (isNoMembershipAtAllCondition(condition)) {
+    return matchesNoMembershipAtAll(purchases)
+  }
   if (SEGMENT_PURCHASE_FIELDS.has(condition.field)) {
     return matchesPurchaseCondition(purchases, condition, now)
   }
@@ -601,6 +618,7 @@ function matchesCondition(
 }
 
 export function describeSegmentCondition(condition: SegmentCondition) {
+  if (isNoMembershipAtAllCondition(condition)) return NO_MEMBERSHIP_AT_ALL_LABEL
   const purchaseDescription = describePurchaseCondition(condition)
   if (purchaseDescription) return purchaseDescription
   if (condition.field === EMAIL_ACTIVITY_FIELD) return describeEmailActivityCondition(condition)
@@ -770,11 +788,12 @@ async function loadSegmentPurchaseHistories(
       where: {
         studioId,
         kind: "MEMBERSHIP",
-        status: { in: [...ACTIVE_MEMBERSHIP_PLAN_STATUSES] },
+        // Paused plans are read only for the "not even a paused one" rule; "active" still means active or ending.
+        status: { in: [...ACTIVE_MEMBERSHIP_PLAN_STATUSES, PAUSED_MEMBERSHIP_PLAN_STATUS] },
         ...(clientIds && clientIds.length > 0 ? { clientId: { in: clientIds } } : {}),
       },
-      select: { clientId: true },
-      distinct: ["clientId"],
+      select: { clientId: true, status: true },
+      distinct: ["clientId", "status"],
     }),
     options.specialOffers ? loadRedeemedSpecialOffers(studioId, clientIds) : Promise.resolve([] as SegmentSpecialOfferRow[]),
     options.usedUp ? loadPurchaseFinishTimes(studioId, clientIds, options.now || new Date()) : Promise.resolve(new Map<string, Date>()),
@@ -801,10 +820,15 @@ async function loadSegmentPurchaseHistories(
       finishedAt: finishedAtByPayment.get(row.id) || null,
     })
   }
-  const withMembership = new Set(memberships.map((row) => row.clientId))
-  return (clientId: string): SegmentPurchaseHistory => ({
+  const activeStatuses: ReadonlySet<string> = new Set(ACTIVE_MEMBERSHIP_PLAN_STATUSES)
+  const withMembership = new Set(memberships.filter((row) => activeStatuses.has(row.status)).map((row) => row.clientId))
+  const withPausedMembership = new Set(
+    memberships.filter((row) => row.status === PAUSED_MEMBERSHIP_PLAN_STATUS).map((row) => row.clientId)
+  )
+  return (clientId: string): SegmentMembershipHistory => ({
     purchases: purchasesByClient.get(clientId) || [],
     hasActiveMembership: withMembership.has(clientId),
+    hasPausedMembership: withPausedMembership.has(clientId),
   })
 }
 
@@ -1056,6 +1080,7 @@ export async function getSegmentSummaries(studioId: string): Promise<SegmentSumm
         countFailed: true,
         lastCalculated: null,
         conditions: coerceSegmentRules(segment.rules).conditions.map(describeSegmentCondition),
+        rules: coerceSegmentRules(segment.rules),
       }
     }
     return {
@@ -1066,6 +1091,7 @@ export async function getSegmentSummaries(studioId: string): Promise<SegmentSumm
       clientCount: result.value.clients.length,
       lastCalculated: new Date().toISOString(),
       conditions: result.value.rules.conditions.map(describeSegmentCondition),
+      rules: result.value.rules,
     }
   })
 }

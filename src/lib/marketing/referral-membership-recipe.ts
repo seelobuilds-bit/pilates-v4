@@ -50,6 +50,59 @@ export function referralMembershipTiming(value: string | null | undefined) {
   return REFERRAL_MEMBERSHIP_TIMINGS.find((timing) => timing.value === value) || REFERRAL_MEMBERSHIP_TIMINGS[0]
 }
 
+type GroupRules = {
+  operator?: string | null
+  conditions?: ReadonlyArray<{ field: string; operator: string; value?: string | number | null }> | null
+}
+export type ReferralMembershipGroupOption = { id: string; name: string; rules?: GroupRules | null }
+
+const ruleKey = (condition: { field: string; operator: string; value?: string | number | null }) =>
+  `${condition.field}|${condition.operator}|${condition.value == null ? "" : String(condition.value).trim()}`
+
+/**
+ * True only when a group really does what the ready-made group for this timing does: an "all of
+ * these" group that has every one of its rules, including "came through a friend or affiliate" AND
+ * "has no membership, not even a paused one". Extra rules only narrow an "all" group, so they are
+ * fine. A group that matches partly (same name but a rule missing or changed, or "any of these")
+ * could email people who already have a membership, so it is never picked by itself.
+ */
+export function isReferralMembershipGroup(rules: GroupRules | null | undefined, timing: ReferralMembershipTiming) {
+  if (!rules || rules.operator !== "AND" || !Array.isArray(rules.conditions)) return false
+  const have = new Set(rules.conditions.map(ruleKey))
+  return referralMembershipTiming(timing).group.rules.conditions.every((condition) => have.has(ruleKey(condition)))
+}
+
+/** The studio's ready-made group for this timing: same name and the full set of rules, or none. */
+export function findReferralMembershipGroup<T extends ReferralMembershipGroupOption>(
+  segments: readonly T[],
+  timing: ReferralMembershipTiming
+): T | null {
+  const name = referralMembershipTiming(timing).group.name.toLowerCase()
+  return (
+    segments.find((segment) => segment.name.trim().toLowerCase() === name && isReferralMembershipGroup(segment.rules, timing)) || null
+  )
+}
+
+/** A group with the ready-made name whose rules were changed, so the set-up box can say why it isn't picked. */
+export function findChangedReferralMembershipGroup<T extends ReferralMembershipGroupOption>(
+  segments: readonly T[],
+  timing: ReferralMembershipTiming
+): T | null {
+  const name = referralMembershipTiming(timing).group.name.toLowerCase()
+  return (
+    segments.find((segment) => segment.name.trim().toLowerCase() === name && !isReferralMembershipGroup(segment.rules, timing)) || null
+  )
+}
+
+/**
+ * The groups the automation watches after the studio picks a timing: that timing's ready-made group,
+ * or nothing when they don't have it yet (so the previous timing's group is never left selected).
+ */
+export function referralMembershipSegmentIds(segments: readonly ReferralMembershipGroupOption[], timing: ReferralMembershipTiming) {
+  const group = findReferralMembershipGroup(segments, timing)
+  return group ? [group.id] : []
+}
+
 /** What the builder fills in. Saved as a draft: it never sends until the studio switches it on. */
 export const REFERRAL_MEMBERSHIP_AUTOMATION_DEFAULTS = {
   name: "Membership offer for friends and affiliate sign-ups",

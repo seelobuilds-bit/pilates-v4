@@ -59,7 +59,20 @@ export type CameThroughPreset = {
   rules: { operator: "AND"; conditions: PresetCondition[] }
 }
 
-const NO_MEMBERSHIP: PresetCondition = { field: "active_membership", operator: "has_not", value: null }
+/**
+ * "Membership: Has no membership, not even a paused one". The older "Does not have an active
+ * membership" rule lets in people whose membership is paused, and studios' own groups already use
+ * it, so it is left as it is. A membership offer must not go to someone who has only paused theirs,
+ * so the ready-made no-membership groups below use this stricter rule instead.
+ */
+export const NO_MEMBERSHIP_AT_ALL_OPERATOR = "has_none"
+export const NO_MEMBERSHIP_AT_ALL_LABEL = "Has no membership, not even a paused one"
+
+export function matchesNoMembershipAtAll(membership: { hasActiveMembership: boolean; hasPausedMembership?: boolean }) {
+  return !membership.hasActiveMembership && !membership.hasPausedMembership
+}
+
+const NO_MEMBERSHIP: PresetCondition = { field: "active_membership", operator: NO_MEMBERSHIP_AT_ALL_OPERATOR, value: null }
 // Keep in sync with SEGMENT_ANY_CLASS_TYPE_VALUE in segments.ts (server-only).
 const BEEN_TO_A_CLASS: PresetCondition = { field: "class_type", operator: "attended", value: "__any__" }
 
@@ -92,7 +105,7 @@ export const CAME_THROUGH_NO_MEMBERSHIP_PRESET: CameThroughPreset = {
   key: "came-through-no-membership",
   name: "Came through a friend or affiliate, no membership yet",
   description:
-    "Came through a friend's refer-a-friend link or an affiliate link and doesn't have an active membership. They drop out as soon as they buy one.",
+    "Came through a friend's refer-a-friend link or an affiliate link and doesn't have a membership, not even a paused one. They drop out as soon as they buy one.",
   rules: {
     operator: "AND",
     conditions: [{ field: CAME_THROUGH_FIELD, operator: "is", value: "friend_or_affiliate" }, NO_MEMBERSHIP],
@@ -104,7 +117,7 @@ export const CAME_THROUGH_FIRST_CLASS_NO_MEMBERSHIP_PRESET: CameThroughPreset = 
   key: "came-through-first-class-no-membership",
   name: "Came through a friend or affiliate, been to a class, no membership yet",
   description:
-    "Came through a friend's refer-a-friend link or an affiliate link, has been to at least one class and doesn't have an active membership. They join after their first class and drop out as soon as they buy a membership.",
+    "Came through a friend's refer-a-friend link or an affiliate link, has been to at least one class and doesn't have a membership, not even a paused one. They join after their first class and drop out as soon as they buy a membership.",
   rules: {
     operator: "AND",
     conditions: [{ field: CAME_THROUGH_FIELD, operator: "is", value: "friend_or_affiliate" }, BEEN_TO_A_CLASS, NO_MEMBERSHIP],

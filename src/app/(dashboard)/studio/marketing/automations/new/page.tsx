@@ -58,8 +58,11 @@ import {
   REFERRAL_MEMBERSHIP_AUTOMATION_DEFAULTS,
   REFERRAL_MEMBERSHIP_RECIPE_KEY,
   buildReferralMembershipEmail,
+  findReferralMembershipGroup,
+  referralMembershipSegmentIds,
   referralMembershipTiming,
   setReferralMembershipOfferUrl,
+  type ReferralMembershipGroupOption,
   type ReferralMembershipTiming,
 } from "@/lib/marketing/referral-membership-recipe"
 import {
@@ -196,6 +199,7 @@ type SegmentOption = {
   id: string
   name: string
   clientCount: number
+  rules?: ReferralMembershipGroupOption["rules"]
 }
 
 type FormTemplateOption = {
@@ -320,18 +324,21 @@ export default function NewAutomationPage() {
     setSteps([referralMembershipStep(undefined, { timing: "first_class", branding: null })])
   }, [referralRecipe])
 
-  // The ready-made group for the chosen timing is picked as soon as it exists.
-  const recipeGroupId = useMemo(() => {
-    if (!referralRecipe) return null
-    const groupName = referralMembershipTiming(recipeTiming).group.name.toLowerCase()
-    return segments.find((segment) => segment.name.trim().toLowerCase() === groupName)?.id || null
-  }, [referralRecipe, recipeTiming, segments])
+  // The ready-made group for the chosen timing is picked as soon as it exists. Only a group with
+  // every one of its rules counts (came through a friend or affiliate AND no membership, not even a
+  // paused one), never just one with the same name.
+  const recipeGroupId = useMemo(
+    () => (referralRecipe ? findReferralMembershipGroup(segments, recipeTiming)?.id || null : null),
+    [referralRecipe, recipeTiming, segments]
+  )
   useEffect(() => {
     if (recipeGroupId) setSegmentIds([recipeGroupId])
   }, [recipeGroupId])
 
   const changeRecipeTiming = (timing: ReferralMembershipTiming) => {
     setRecipeTiming(timing)
+    // The new timing's group, or none yet: the old timing's group must not stay selected.
+    setSegmentIds(referralMembershipSegmentIds(segments, timing))
     const delay = splitDelayMinutes(referralMembershipTiming(timing).delayDays * 24 * 60)
     setSteps((prev) => prev.map((step, index) => (index === 0 ? { ...step, delayValue: delay.value, delayUnit: delay.unit } : step)))
   }
