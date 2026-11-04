@@ -162,6 +162,8 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "moduleAccess", file: "src/app/api/mobile/inbox/route.ts", feature: "teacherInboxEnabled", status: 403 },
   { mode: "moduleAccess", file: "src/app/api/mobile/inbox/send/route.ts", feature: "teacherInboxEnabled", status: 403 },
   { mode: "moduleAccess", file: "src/app/api/mobile/inbox/thread/route.ts", feature: "teacherInboxEnabled", status: 403 },
+  { mode: "moduleAccess", file: "src/app/api/mobile/inbox/clients/route.ts", feature: "inboxEnabled", status: 404 },
+  { mode: "moduleAccess", file: "src/app/api/mobile/inbox/clients/route.ts", feature: "teacherInboxEnabled", status: 403 },
   { mode: "moduleAccess", file: "src/app/api/teacher/inbox/route.ts", feature: "teacherInboxEnabled", status: 403 },
   { mode: "moduleAccess", file: "src/app/api/teacher/messages/bulk/route.ts", feature: "teacherInboxEnabled", status: 403 },
 

@@ -273,6 +273,9 @@ jobs:
       - name: Accountant export regression
         run: pnpm test:reporting:accountant-export
 
+      - name: Accountancy dual statements (one per business)
+        run: pnpm test:accountancy:businesses
+
       - name: Reporting drilldown aggregation regression
         run: pnpm test:reporting:drilldown-aggregation
 
@@ -398,6 +401,9 @@ jobs:
       - name: Class flow analytics regression
         run: pnpm test:class-flows:analytics
 
+      - name: Class flow video uploads regression
+        run: pnpm test:class-flows:media-uploads
+
       - name: Website and marketing analytics regression
         run: pnpm test:website-marketing:analytics
 
@@ -415,6 +421,9 @@ jobs:
 
       - name: Inbox follow-up regression
         run: pnpm test:inbox:follow-up
+
+      - name: Instructor messaging access regression
+        run: pnpm test:inbox:teacher-access
 
       - name: Support conversation regression
         run: pnpm test:support-conversations
