@@ -254,7 +254,7 @@ export function StaffDialog(props: {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="wage-start">Start date (optional)</Label>
+              <Label htmlFor="wage-start">Start date{form.payType === "SALARY" ? "" : " (optional)"}</Label>
               <Input id="wage-start" type="date" value={form.startDate} onChange={(event) => set("startDate", event.target.value)} />
             </div>
             <div className="space-y-1.5">

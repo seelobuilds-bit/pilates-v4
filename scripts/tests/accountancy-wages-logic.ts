@@ -354,11 +354,27 @@ assert.deepEqual(wageDataWindow("2026-02", "2026-03"), { fromDate: "2025-11-02",
   assert.ok(uk.ok && uk.data.holidayAccrualPercent === 12.07 && uk.data.perClassRateMinor === 3500 && uk.data.countClassesAsHours)
   assert.equal(parseWageProfileInput({ displayName: "X", currency: "usd", payType: "HOURLY", hourlyRate: "10" }, options).ok, false, "a business the studio doesn't have")
   assert.equal(parseWageProfileInput({ displayName: "X", currency: "eur", payType: "SALARY" }, options).ok, false)
+  assert.equal(parseWageProfileInput({ displayName: "X", currency: "eur", payType: "SALARY", annualSalary: "30000" }, options).ok, false, "a salary needs a start date")
+  assert.equal(parseWageProfileInput({ displayName: "X", currency: "eur", payType: "SALARY", annualSalary: "30000", startDate: "2026-09-01" }, options).ok, true)
   assert.equal(parseWageProfileInput({ displayName: "X", currency: "eur", payType: "HOURLY", hourlyRate: "10", holidayAccrualPercent: "120" }, options).ok, false)
   assert.equal(
     parseWageProfileInput({ displayName: "X", currency: "eur", payType: "HOURLY", hourlyRate: "10", startDate: "2026-05-01", endDate: "2026-04-01" }, options).ok,
     false
   )
+}
+
+// --- People with nothing that month are left out of the totals and the spreadsheet -----------
+{
+  const report = buildWageReport({
+    profiles: [profile({ id: "p1", teacherId: "t1" }), profile({ id: "p2", displayName: "Idle", teacherId: "t9" })],
+    sessions: [session("2026-11-03T09:00:00Z")],
+    entries: [],
+    timeZone: DUBLIN,
+    months: ["2026-11"],
+  })
+  assert.equal(report.people.length, 2, "both still show on the month screen")
+  assert.equal(summariseWageCosts(report.people)[0].people, 1)
+  assert.equal(buildWagesCsv(report.people).trim().split("\r\n").length, 2)
 }
 
 // --- Prefill from the instructor's existing pay ----------------------------------------------

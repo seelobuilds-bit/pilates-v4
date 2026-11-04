@@ -493,6 +493,18 @@ export function buildWageReport(input: {
   return { people, balances, taught: taughtByTeacher }
 }
 
+/** Whether anything happened for this person this month: pay, hours, classes, holiday or time off. */
+export function personMonthHasActivity(person: WagePersonMonth) {
+  return (
+    person.totalMinor !== 0 ||
+    person.classCount > 0 ||
+    person.hoursWorked > 0 ||
+    person.holidayHours > 0 ||
+    person.sickDays > 0 ||
+    person.unpaidLeaveHours > 0
+  )
+}
+
 const CURRENCY_ORDER = ["gbp", "eur"]
 
 function currencyRank(currency: string) {
@@ -500,10 +512,14 @@ function currencyRank(currency: string) {
   return index === -1 ? 99 : index
 }
 
-/** One row per month per currency (business). Euro and sterling are never added together. */
+/**
+ * One row per month per currency (business). Euro and sterling are never added together.
+ * People with nothing that month (no pay, hours or time off) aren't counted.
+ */
 export function summariseWageCosts(people: readonly WagePersonMonth[]): WageCostRow[] {
   const rows = new Map<string, WageCostRow>()
   for (const person of people) {
+    if (!personMonthHasActivity(person)) continue
     const key = `${person.month}|${person.currency}`
     const row = rows.get(key) ?? {
       month: person.month,

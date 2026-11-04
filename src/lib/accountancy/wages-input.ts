@@ -76,6 +76,8 @@ export function parseWageProfileInput(body: Record<string, unknown>, options: { 
   const endDate = optionalDate(body.endDate, "The end date")
   if (!endDate.ok) return endDate
   if (startDate.data && endDate.data && endDate.data < startDate.data) return { ok: false, error: "The end date is before the start date." }
+  // Without a start date a salary would be counted in every month before they were added.
+  if (payType === "SALARY" && !startDate.data) return { ok: false, error: "Add the date their salary started." }
 
   const teacherId = typeof body.teacherId === "string" && body.teacherId.trim() ? body.teacherId.trim() : null
   return {

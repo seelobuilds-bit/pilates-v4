@@ -1,8 +1,9 @@
 import { getCurrencyMinorUnitMultiplier, normalizeCurrencyCode } from "../currency-minor-units"
-import { PAY_TYPE_LABELS, type WagePersonMonth } from "./wages"
+import { PAY_TYPE_LABELS, personMonthHasActivity, type WagePersonMonth } from "./wages"
 
 // The wages spreadsheet for the accountant: one line per person per month, with the business
-// (currency) on every line so euro and sterling wages are never added together.
+// (currency) on every line so euro and sterling wages are never added together. People with
+// nothing that month (no pay, hours or time off) are left out.
 
 function csvText(value: string) {
   // Spreadsheet programs run cells that start with = + - @ as formulas.
@@ -45,7 +46,7 @@ export function buildWagesCsv(
     "Total cost",
   ]
   const lines = [header.map(csvText).join(",")]
-  const sorted = [...people].sort(
+  const sorted = people.filter(personMonthHasActivity).sort(
     (a, b) => a.month.localeCompare(b.month) || a.currency.localeCompare(b.currency) || a.displayName.localeCompare(b.displayName)
   )
   for (const person of sorted) {

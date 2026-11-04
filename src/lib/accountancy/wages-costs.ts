@@ -172,5 +172,6 @@ export async function loadWageCosts(studioId: string, range: { fromMonth: string
 /** The wages spreadsheet (one line per person per month) for the accountant's pack. */
 export async function loadWagesCsv(studioId: string, range: { fromMonth: string; toMonth: string }) {
   const [report, { businesses }] = await Promise.all([loadWageReport(studioId, range), loadStudioBusinesses(studioId)])
-  return { csv: buildWagesCsv(report.people, { businesses }), rows: report.people.length }
+  const csv = buildWagesCsv(report.people, { businesses })
+  return { csv, rows: csv.trim().split("\r\n").length - 1 }
 }

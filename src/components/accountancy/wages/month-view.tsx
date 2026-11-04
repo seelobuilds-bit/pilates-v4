@@ -167,7 +167,10 @@ export function WagesMonthPanel(props: {
   const balanceById = new Map(view.balances.map((balance) => [balance.profileId, balance]))
   const classesById = new Map<string, WageClassView[]>()
   for (const item of view.classes) classesById.set(item.profileId, [...(classesById.get(item.profileId) ?? []), item])
-  const currencies = view.costs.map((row) => row.currency)
+  // Businesses in the usual order, then any other currency someone is paid in.
+  const order = businesses.map((business) => business.currency)
+  const rank = (currency: string) => (order.indexOf(currency) === -1 ? order.length : order.indexOf(currency))
+  const currencies = [...new Set(view.people.map((person) => person.currency))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   const soFar = view.month === view.today.slice(0, 7)
   const future = view.month > view.today.slice(0, 7)
 
