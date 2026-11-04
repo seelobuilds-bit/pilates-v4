@@ -224,9 +224,12 @@ public struct MobileScheduleDetailRecentBooking: Decodable, Sendable, Identifiab
 }
 
 public struct MobileScheduleDetailRecentBookingClient: Decodable, Sendable {
+    public let id: String?
     public let firstName: String
     public let lastName: String
     public let email: String
+    /// Teachers see it for everyone booked into their own class. Older servers leave it out.
+    public let phone: String?
 }
 
 public struct MobileAttendanceMutationResponse: Decodable, Sendable {
@@ -443,6 +446,19 @@ public struct MobileInboxMessageSummary: Decodable, Sendable {
     public let channel: String
     public let body: String
     public let createdAt: String
+}
+
+/// "New message": customers the signed-in owner or instructor may message.
+public struct MobileInboxClientSearchResponse: Decodable, Sendable {
+    public let clients: [MobileInboxClientSearchResult]
+}
+
+public struct MobileInboxClientSearchResult: Decodable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let firstName: String
+    public let lastName: String
+    public let name: String
+    public let email: String
 }
 
 public struct MobileInboxMessage: Decodable, Sendable, Identifiable {
@@ -1865,6 +1881,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse
     func fetchInboxThread(baseURL: URL, bearerToken: String, clientId: String?) async throws -> MobileInboxThreadResponse
     func sendInboxMessage(baseURL: URL, bearerToken: String, clientId: String?, channel: String, message: String, subject: String?) async throws -> MobileInboxSendResponse
+    func searchInboxClients(baseURL: URL, bearerToken: String, search: String) async throws -> MobileInboxClientSearchResponse
     func fetchTeacherTimeOff(baseURL: URL, bearerToken: String) async throws -> MobileTeacherTimeOffResponse
     func fetchOwnerTimeOff(baseURL: URL, bearerToken: String) async throws -> MobileOwnerTimeOffResponse
     func createTeacherTimeOffRequest(
@@ -1958,6 +1975,10 @@ public protocol NativeFeatureClientProtocol: Sendable {
 }
 
 public extension NativeFeatureClientProtocol {
+    func searchInboxClients(baseURL: URL, bearerToken: String, search: String) async throws -> MobileInboxClientSearchResponse {
+        throw NativeBootstrapClientError.message("Client search is not available in this client.")
+    }
+
     func deleteAccount(baseURL: URL, bearerToken: String) async throws -> MobileAccountDeletionResponse {
         throw NativeBootstrapClientError.message("Account deletion is not available in this client.")
     }
@@ -2059,6 +2080,13 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         )
         let body = try JSONEncoder().encode(payload)
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func searchInboxClients(baseURL: URL, bearerToken: String, search: String) async throws -> MobileInboxClientSearchResponse {
+        var components = URLComponents(url: baseURL.appending(path: "/api/mobile/inbox/clients"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "search", value: search)]
+        guard let url = components?.url else { throw NativeBootstrapClientError.invalidBaseURL }
+        return try await send(url: url, method: "GET", bearerToken: bearerToken)
     }
 
     public func fetchTeacherTimeOff(baseURL: URL, bearerToken: String) async throws -> MobileTeacherTimeOffResponse {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useLocalSearchParams } from "expo-router"
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native"
+import { ClientPhoneActions } from "@/src/components/client-phone-actions"
 import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { mobileConfig } from "@/src/lib/config"
@@ -365,7 +366,12 @@ export default function ScheduleSessionDetailScreen() {
                   <View key={booking.id} style={styles.bookingRow}>
                     <Text style={styles.rowLabel}>{booking.client.firstName} {booking.client.lastName}</Text>
                     <Text style={styles.metaText}>{formatStatus(booking.status)} - {formatDateTime(booking.createdAt)}</Text>
-                    <Text style={styles.metaText}>{booking.client.email}</Text>
+                    {booking.client.email ? <Text style={styles.metaText}>{booking.client.email}</Text> : null}
+                    <ClientPhoneActions
+                      phone={booking.client.phone}
+                      name={`${booking.client.firstName} ${booking.client.lastName}`.trim()}
+                      primaryColor={primaryColor}
+                    />
                   </View>
                 ))
               ) : (

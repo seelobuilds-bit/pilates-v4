@@ -4,6 +4,7 @@ import { markInboundMessagesOpened } from "@/lib/inbox-conversations"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { teacherCanAccessClient } from "@/lib/teacher-client-access"
 
 export async function GET(request: NextRequest) {
   try {
@@ -46,18 +47,15 @@ export async function GET(request: NextRequest) {
           return NextResponse.json({ error: "Access denied" }, { status: 403 })
         }
 
-        const hasBooking = await db.booking.findFirst({
-          where: {
-            studioId: studio.id,
-            clientId: resolvedClientId,
-            classSession: {
-              teacherId: decoded.teacherId,
-            },
-          },
-          select: { id: true },
+        // Any customer of this studio, or only customers who booked this teacher's classes,
+        // depending on the studio's "Who instructors can message" choice. Never another studio's.
+        const allowed = await teacherCanAccessClient({
+          studioId: studio.id,
+          teacherId: decoded.teacherId,
+          clientId: resolvedClientId,
         })
 
-        if (!hasBooking) {
+        if (!allowed) {
           return NextResponse.json({ error: "Access denied" }, { status: 403 })
         }
       }
@@ -90,7 +88,8 @@ export async function GET(request: NextRequest) {
         studioId: studio.id,
         clientId: client.id,
       },
-      orderBy: { createdAt: "asc" },
+      // Newest 400, shown oldest first.
+      orderBy: { createdAt: "desc" },
       take: 400,
       select: {
         id: true,
@@ -108,7 +107,7 @@ export async function GET(request: NextRequest) {
       role: decoded.role,
       studio: studioSummary,
       client,
-      messages: messages.map((message) => ({
+      messages: messages.reverse().map((message) => ({
         id: message.id,
         channel: message.channel,
         direction: message.direction,

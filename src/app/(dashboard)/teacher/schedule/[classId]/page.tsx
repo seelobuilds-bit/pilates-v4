@@ -31,8 +31,10 @@ import {
   RotateCcw,
   User,
   Trash2,
-  UserX
+  UserX,
+  Phone
 } from "lucide-react"
+import { phoneLinkTarget } from "@/lib/teacher-client-contact"
 
 type BookingStatus = "CONFIRMED" | "COMPLETED" | "NO_SHOW"
 type TeacherAddBookingMode =
@@ -1061,6 +1063,34 @@ export default function TeacherClassDetailPage({
                         <div className="min-w-0 flex-1">{clientSummary}</div>
                       )}
                       <div className="flex flex-col gap-2 sm:items-end">
+                        {booking.client.phone ? (
+                          <div className="flex flex-wrap items-center gap-2 text-sm">
+                            {phoneLinkTarget(booking.client.phone) ? (
+                              <>
+                                <a
+                                  href={`tel:${phoneLinkTarget(booking.client.phone)}`}
+                                  className="inline-flex items-center gap-1 font-medium text-violet-700 hover:underline"
+                                  aria-label={`Call ${attendeeName || accountHolderName}`}
+                                >
+                                  <Phone className="h-3.5 w-3.5" />
+                                  {booking.client.phone}
+                                </a>
+                                <a
+                                  href={`sms:${phoneLinkTarget(booking.client.phone)}`}
+                                  className="text-xs text-gray-500 hover:underline"
+                                  aria-label={`Text ${attendeeName || accountHolderName}`}
+                                >
+                                  Text
+                                </a>
+                              </>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-gray-600">
+                                <Phone className="h-3.5 w-3.5" />
+                                {booking.client.phone}
+                              </span>
+                            )}
+                          </div>
+                        ) : null}
                         <Badge variant="outline" className={`w-fit ${getBookingStatusBadgeClass(booking.status)}`}>
                           {getBookingStatusLabel(booking.status)}
                         </Badge>

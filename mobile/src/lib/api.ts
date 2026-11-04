@@ -20,6 +20,7 @@ import type {
   MobileClientsResponse,
   MobileInboxResponse,
   MobileInboxThreadResponse,
+  MobileInboxClientSearchResponse,
   MobileInvoiceDetailResponse,
   MobileInvoicesResponse,
   MobileLeaderboardDetailResponse,
@@ -150,6 +151,14 @@ export const mobileApi = {
     return request<MobileLoginResponse>("/api/mobile/auth/login", {
       method: "POST",
       body: JSON.stringify(params),
+    })
+  },
+
+  // Members only: the same reset email the studio website sends. The reply never says whether the email has an account.
+  requestPasswordReset(params: { email: string; studioSubdomain: string }) {
+    return request<{ message?: string }>(`/api/booking/${encodeURIComponent(params.studioSubdomain)}/forgot-password`, {
+      method: "POST",
+      body: JSON.stringify({ email: params.email }),
     })
   },
 
@@ -665,6 +674,15 @@ export const mobileApi = {
   inboxThread(token: string, clientId: string) {
     const search = new URLSearchParams({ clientId })
     return request<MobileInboxThreadResponse>(`/api/mobile/inbox/thread?${search.toString()}`, {
+      method: "GET",
+      token,
+    })
+  },
+
+  // "New message": customers the signed-in owner or instructor may message (2+ letters).
+  inboxClients(token: string, searchText: string) {
+    const search = new URLSearchParams({ search: searchText })
+    return request<MobileInboxClientSearchResponse>(`/api/mobile/inbox/clients?${search.toString()}`, {
       method: "GET",
       token,
     })

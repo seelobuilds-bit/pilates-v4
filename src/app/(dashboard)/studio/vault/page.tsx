@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Switch } from "@/components/ui/switch"
 import { VaultWatchingPanel } from "@/components/vault/vault-watching-panel"
+import { AffiliateReport } from "@/components/studio/owner-reports/affiliate-report"
 import { uploadFileDirect } from "@/lib/direct-upload"
 import { getCurrencySymbol } from "@/lib/utils"
 import {
@@ -21,6 +22,7 @@ import {
   CheckCircle,
   Crown,
   Folder,
+  Link2,
   Loader2,
   Lock,
   Plus,
@@ -377,6 +379,10 @@ export default function StudioVaultPage() {
             <Crown className="h-4 w-4 mr-2" />
             Subscription
           </TabsTrigger>
+          <TabsTrigger value="affiliates" className="shrink-0">
+            <Link2 className="h-4 w-4 mr-2" />
+            Affiliates
+          </TabsTrigger>
         </TabsList>
 
         {/* Folders Tab */}
@@ -706,6 +712,9 @@ export default function StudioVaultPage() {
           </div>
         </TabsContent>
 
+        <TabsContent value="affiliates">
+          <AffiliateReport />
+        </TabsContent>
       </Tabs>
 
       {/* New folder */}

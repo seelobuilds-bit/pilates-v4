@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { buildMobileClassFlowDetailResponse } from "@/lib/class-flows/response"
+import { signClassFlowMediaLinks, withClassFlowAppLinks } from "@/lib/class-flows/media-links"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
@@ -153,11 +154,14 @@ export async function GET(
           })
         : []
 
+    // The apps open the video or PDF outside the app, so they get full signed links.
+    const mediaLinks = await signClassFlowMediaLinks(studio.id, [content])
+
     return NextResponse.json(
       buildMobileClassFlowDetailResponse({
         role: decoded.role,
         studio: toMobileStudioSummary(studio),
-        content,
+        content: withClassFlowAppLinks(content, mediaLinks, request.nextUrl.origin),
         categoryContentCount,
         relatedRows,
         progressRows,

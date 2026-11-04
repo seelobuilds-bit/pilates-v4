@@ -416,7 +416,7 @@ public struct NativeBookingOptionsSheet: View {
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
                     } else {
                         Label(
-                            "This processor supports secure in-app card payment, but it does not offer saved cards for this purchase.",
+                            "Pay securely by card without leaving the app. Your card will not be saved for this purchase.",
                             systemImage: "creditcard"
                         )
                         .font(.caption)
@@ -811,7 +811,7 @@ private struct NativeCreditPurchaseSheet: View {
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
                     } else {
                         Label(
-                            "This processor supports secure in-app card payment, but it does not offer saved cards for this purchase.",
+                            "Pay securely by card without leaving the app. Your card will not be saved for this purchase.",
                             systemImage: "creditcard"
                         )
                         .font(.caption)
@@ -1314,6 +1314,7 @@ struct InboxLiveScreen: View {
     let summary: String
     @StateObject private var store: InboxStore
     @State private var selectedThread: NativeConversationPreview?
+    @State private var isComposingNewMessage = false
 
     init(
         context: NativeAuthenticatedContext,
@@ -1355,11 +1356,109 @@ struct InboxLiveScreen: View {
                         typography: typography
                     )
                 }
+                .toolbar {
+                    if role != .client {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button {
+                                isComposingNewMessage = true
+                            } label: {
+                                Label("New message", systemImage: "square.and.pencil")
+                            }
+                            .accessibilityIdentifier("inbox-new-message")
+                        }
+                    }
+                }
+                .sheet(isPresented: $isComposingNewMessage) {
+                    InboxNewMessageSheet(context: context, theme: theme, typography: typography) { client in
+                        isComposingNewMessage = false
+                        // Opens their conversation; a first message starts it.
+                        selectedThread = NativeConversationPreview(
+                            id: client.id,
+                            title: client.name,
+                            preview: client.email,
+                            timestampLabel: "",
+                            unreadCount: 0
+                        )
+                    }
+                }
             }
         }
         .task {
             if store.snapshot == nil, !store.isLoading {
                 await store.load(title: title, summary: summary)
+            }
+        }
+    }
+}
+
+/// Owners and instructors pick a customer to message. Shows only customers the studio's
+/// "Who instructors can message" rule allows (checked on the server).
+private struct InboxNewMessageSheet: View {
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onSelect: (MobileInboxClientSearchResult) -> Void
+    @StateObject private var store: InboxClientSearchStore
+    @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
+
+    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography, onSelect: @escaping (MobileInboxClientSearchResult) -> Void) {
+        self.theme = theme
+        self.typography = typography
+        self.onSelect = onSelect
+        _store = StateObject(wrappedValue: InboxClientSearchStore(baseURL: context.baseURL, token: context.token))
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
+                    Text("Type at least 2 letters of a name or email.")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                } else if let errorMessage = store.errorMessage {
+                    Text(errorMessage)
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(.red)
+                } else if store.results.isEmpty && !store.isSearching {
+                    Text("No clients found.")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                ForEach(store.results) { client in
+                    Button {
+                        onSelect(client)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(client.name)
+                                .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                            Text(client.email)
+                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        }
+                    }
+                }
+            }
+            .overlay {
+                if store.isSearching && store.results.isEmpty {
+                    ProgressView()
+                }
+            }
+            .searchable(text: $query, prompt: "Find a client")
+            .task(id: query) {
+                // Wait for typing to pause before asking the server.
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                guard !Task.isCancelled else { return }
+                await store.search(query)
+            }
+            .navigationTitle("New message")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
             }
         }
     }
@@ -3633,6 +3732,28 @@ private struct TeacherClassFlowDetailLiveScreen: View {
                             }
                         }
 
+                        // The server sends full signed links, so the video or PDF opens straight in Safari.
+                        let resourceLinks: [(id: String, label: String, url: URL)] = [
+                            ("video", "Watch video", response.content.videoUrl),
+                            ("pdf", "Open PDF", response.content.pdfUrl),
+                        ].compactMap { item in
+                            guard let raw = item.2, let url = URL(string: raw), url.scheme == "https" || url.scheme == "http" else { return nil }
+                            return (item.0, item.1, url)
+                        }
+                        if !resourceLinks.isEmpty {
+                            NativeSection(title: "Open", theme: theme) {
+                                VStack(spacing: 12) {
+                                    ForEach(resourceLinks, id: \.id) { link in
+                                        Link(destination: link.url) {
+                                            NativeProfileItemCard(item: .init(id: link.id, label: link.label, value: "Opens in Safari"), theme: theme)
+                                                .environment(\.nativeTypography, typography)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+
                         if let articlePreview = response.content.articlePreview, !articlePreview.isEmpty {
                             NativeSection(title: "Preview", theme: theme) {
                                 Text(articlePreview)
@@ -4252,6 +4373,14 @@ private struct NativeRecentBookingCard: View {
                     .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textMutedHex))
             }
+            if let phone = booking.client.phone?.trimmingCharacters(in: .whitespacesAndNewlines), !phone.isEmpty {
+                NativeClientPhoneRow(
+                    phone: phone,
+                    name: "\(booking.client.firstName) \(booking.client.lastName)",
+                    theme: theme,
+                    typography: typography
+                )
+            }
 
             HStack {
                 Text(statusLabel)
@@ -4426,3 +4555,46 @@ private struct NativeComposerBar: View {
     }
 }
 #endif
+
+/// A client's phone number with Call and Text buttons that open the phone's own apps.
+private struct NativeClientPhoneRow: View {
+    let phone: String
+    let name: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "phone.fill")
+                .font(.caption)
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            Text(phone)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+            if let callURL = NativeClientPhone.callURL(phone) {
+                Link(destination: callURL) {
+                    Text("Call")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography).weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color(studioHex: theme.subtleColorHex), in: Capsule())
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                }
+                .accessibilityLabel("Call \(name)")
+            }
+            if let textURL = NativeClientPhone.textURL(phone) {
+                Link(destination: textURL) {
+                    Text("Text")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography).weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color(studioHex: theme.subtleColorHex), in: Capsule())
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                }
+                .accessibilityLabel("Text \(name)")
+            }
+        }
+    }
+}

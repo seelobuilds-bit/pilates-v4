@@ -81,6 +81,7 @@ public protocol NativeBootstrapClientProtocol: Sendable {
     func fetchAuthenticatedBootstrap(baseURL: URL, bearerToken: String) async throws -> AuthenticatedStudioBootstrap
     func login(baseURL: URL, email: String, password: String, studioSubdomain: String) async throws -> NativeLoginResponse
     func register(baseURL: URL, request: NativeRegistrationRequest, studioSubdomain: String) async throws -> NativeLoginResponse
+    func requestPasswordReset(baseURL: URL, email: String, studioSubdomain: String) async throws
     func fetchCurrentSession(baseURL: URL, bearerToken: String) async throws -> MobileSessionUser
 }
 
@@ -154,6 +155,19 @@ public struct NativeBootstrapClient: NativeBootstrapClientProtocol, Sendable {
         return try decoder.decode(NativeLoginResponse.self, from: data)
     }
 
+    /// Members only: the same reset email the studio website sends. A success reply never says whether the email has an account.
+    public func requestPasswordReset(baseURL: URL, email: String, studioSubdomain: String) async throws {
+        let subdomain = studioSubdomain.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studioSubdomain
+        let requestURL = baseURL.appending(path: "/api/booking/\(subdomain)/forgot-password")
+        var request = URLRequest(url: requestURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(PasswordResetPayload(email: email))
+
+        let (data, response) = try await session.data(for: request)
+        try validate(response: response, data: data)
+    }
+
     public func fetchCurrentSession(baseURL: URL, bearerToken: String) async throws -> MobileSessionUser {
         let requestURL = baseURL.appending(path: "/api/mobile/auth/me")
         var request = URLRequest(url: requestURL)
@@ -194,6 +208,10 @@ private extension NativeBootstrapClient {
         let email: String
         let password: String
         let studioSubdomain: String
+    }
+
+    struct PasswordResetPayload: Encodable {
+        let email: String
     }
 
     struct RegistrationPayload: Encodable {

@@ -3,8 +3,9 @@ import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { teacherVisibleClientPhone } from "@/lib/teacher-client-contact"
 
-function buildSearchWhere(search: string, includeContactFields: boolean) {
+function buildSearchWhere(search: string, includeEmail: boolean, includePhone = includeEmail) {
   const normalized = search.trim()
   if (!normalized) {
     return undefined
@@ -15,11 +16,11 @@ function buildSearchWhere(search: string, includeContactFields: boolean) {
     { lastName: { contains: normalized, mode: "insensitive" as const } },
   ]
 
-  if (includeContactFields) {
-    textFields.push(
-      { email: { contains: normalized, mode: "insensitive" as const } },
-      { phone: { contains: normalized, mode: "insensitive" as const } }
-    )
+  if (includeEmail) {
+    textFields.push({ email: { contains: normalized, mode: "insensitive" as const } })
+  }
+  if (includePhone) {
+    textFields.push({ phone: { contains: normalized, mode: "insensitive" as const } })
   }
 
   return {
@@ -109,7 +110,8 @@ export async function GET(request: NextRequest) {
     }
 
     const moduleAccess = await getStudioModuleAccess(studio.id)
-    const searchWhere = buildSearchWhere(search, moduleAccess.teacherInboxEnabled)
+    // Teachers only ever list clients booked into their own classes, so they can search by phone too.
+    const searchWhere = buildSearchWhere(search, moduleAccess.teacherInboxEnabled, true)
     const teacherBookings = await db.booking.findMany({
       where: {
         studioId: studio.id,
@@ -166,7 +168,10 @@ export async function GET(request: NextRequest) {
           firstName: booking.client.firstName,
           lastName: booking.client.lastName,
           email: moduleAccess.teacherInboxEnabled ? booking.client.email : null,
-          phone: moduleAccess.teacherInboxEnabled ? booking.client.phone : null,
+          phone: teacherVisibleClientPhone(booking.client.phone, {
+            teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
+            bookedWithTeacher: true,
+          }),
           isActive: booking.client.isActive,
           totalBookings: 1,
           lastBookingAt: booking.createdAt.toISOString(),

@@ -7,6 +7,7 @@ import {
 } from "@/lib/class-flows/access"
 import { publicTeacherSelect } from "@/lib/teacher-public-select"
 import { canChangeClassFlowContent } from "@/lib/class-flows/content-update"
+import { signClassFlowMediaLinks, withClassFlowPlaybackLinks } from "@/lib/class-flows/media-links"
 
 // GET - Fetch all class flow categories with content
 export async function GET(request: NextRequest) {
@@ -98,10 +99,15 @@ export async function GET(request: NextRequest) {
       take: 6
     })
 
+    const mediaLinks = await signClassFlowMediaLinks(session.user.studioId, [
+      ...categories.flatMap((category) => category.contents),
+      ...featuredRows,
+    ])
+
     const categoriesWithPermissions = categories.map((category) => ({
       ...category,
       contents: category.contents.map((content) => ({
-        ...content,
+        ...withClassFlowPlaybackLinks(content, mediaLinks),
         canEdit:
           session.user.role === "OWNER" ||
           (permissions.canContribute && canChangeClassFlowContent(session.user, content)),
@@ -109,7 +115,7 @@ export async function GET(request: NextRequest) {
     }))
 
     const featured = featuredRows.map((content) => ({
-      ...content,
+      ...withClassFlowPlaybackLinks(content, mediaLinks),
       canEdit:
         session.user.role === "OWNER" ||
         (permissions.canContribute && canChangeClassFlowContent(session.user, content)),
@@ -126,18 +132,3 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch class flows" }, { status: 500 })
   }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
