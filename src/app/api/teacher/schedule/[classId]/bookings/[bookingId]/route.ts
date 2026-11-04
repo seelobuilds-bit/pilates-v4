@@ -4,6 +4,7 @@ import { resyncReviewRequestAutomationJobsForClient } from "@/lib/automation-job
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { cancelStaffClassBooking, staffCancelBookingErrorResponse } from "@/lib/staff-booking-cancellation"
+import { INSTRUCTOR_BOOKING_CHANGES_OFF_MESSAGE, instructorBookingChangesAllowed } from "@/lib/staff-booking-move"
 import { announceOpenSpotToWaitlist } from "@/lib/waitlist-open-spot-announcement"
 
 const ATTENDANCE_STATUSES = new Set<BookingStatus>(["CONFIRMED", "COMPLETED", "NO_SHOW"])
@@ -97,6 +98,9 @@ export async function DELETE(
 
   if (!session?.user?.teacherId || !session.user.studioId || !session.user.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (!(await instructorBookingChangesAllowed(session.user.studioId))) {
+    return NextResponse.json({ error: INSTRUCTOR_BOOKING_CHANGES_OFF_MESSAGE }, { status: 403 })
   }
 
   try {

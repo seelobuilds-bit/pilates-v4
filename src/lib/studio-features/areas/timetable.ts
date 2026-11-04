@@ -24,4 +24,14 @@ export const timetableFeatures = [
     refs: ["RRF-023"],
     planned: false,
   },
+  {
+    key: "timetable.instructorBookingChanges",
+    area: "timetable",
+    type: "boolean",
+    default: true,
+    label: "Instructors can cancel and move clients",
+    description:
+      "Instructors can take a client out of one of their own classes, or move them to another of their classes, on the website and in the apps. The class credit goes back, or moves with them, exactly as when the studio does it. Card-paid places are left for the studio. Off: instructors can still check clients in and mark no-shows.",
+    planned: false,
+  },
 ] as const satisfies readonly StudioFeatureDefinition[]

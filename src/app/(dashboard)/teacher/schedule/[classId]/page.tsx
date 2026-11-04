@@ -32,8 +32,10 @@ import {
   User,
   Trash2,
   UserX,
-  Phone
+  Phone,
+  ArrowRightLeft
 } from "lucide-react"
+import { MoveBookingDialog } from "@/components/schedule/move-booking-dialog"
 import { phoneLinkTarget } from "@/lib/teacher-client-contact"
 
 type BookingStatus = "CONFIRMED" | "COMPLETED" | "NO_SHOW"
@@ -103,6 +105,8 @@ interface ClassSession {
     adminNotes?: string | null
   } | null
   teacherInboxEnabled: boolean
+  /** Features & rules > Timetable > "Instructors can cancel and move clients" (own classes only). */
+  canChangeBookings?: boolean
 }
 
 function getBookingStatusLabel(status: BookingStatus) {
@@ -168,6 +172,7 @@ export default function TeacherClassDetailPage({
   const [submittingSwap, setSubmittingSwap] = useState(false)
   const [swapFeedback, setSwapFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null)
+  const [movingBooking, setMovingBooking] = useState<{ id: string; clientName: string } | null>(null)
 
   const fetchData = useCallback(async () => {
     try {
@@ -639,6 +644,21 @@ export default function TeacherClassDetailPage({
             </CardContent>
           </Card>
         </div>
+      )}
+
+      {movingBooking && classSession.canManageClass && classSession.canChangeBookings && (
+        <MoveBookingDialog
+          classId={classSession.id}
+          bookingId={movingBooking.id}
+          clientName={movingBooking.clientName}
+          timeZone={getClassSessionTimeZone(classSession)}
+          onClose={() => setMovingBooking(null)}
+          onMoved={(message) => {
+            setMovingBooking(null)
+            void fetchData()
+            alert(message)
+          }}
+        />
       )}
 
       {showAddBookingModal && classSession.canManageClass && (
@@ -1132,17 +1152,31 @@ export default function TeacherClassDetailPage({
                               Reset
                             </Button>
                           ) : null}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="border-red-200 text-red-600 hover:bg-red-50"
-                            disabled={updatingBookingId === booking.id}
-                            onClick={() => handleCancelBooking(booking.id, `${booking.client.firstName} ${booking.client.lastName}`)}
-                          >
-                            <Trash2 className="h-4 w-4 mr-1" />
-                            Cancel
-                          </Button>
+                          {classSession.canChangeBookings && booking.status === "CONFIRMED" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={updatingBookingId === booking.id}
+                              onClick={() => setMovingBooking({ id: booking.id, clientName: attendeeName || accountHolderName })}
+                            >
+                              <ArrowRightLeft className="h-4 w-4 mr-1" />
+                              Move
+                            </Button>
+                          ) : null}
+                          {classSession.canChangeBookings ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="border-red-200 text-red-600 hover:bg-red-50"
+                              disabled={updatingBookingId === booking.id}
+                              onClick={() => handleCancelBooking(booking.id, `${booking.client.firstName} ${booking.client.lastName}`)}
+                            >
+                              <Trash2 className="h-4 w-4 mr-1" />
+                              Cancel
+                            </Button>
+                          ) : null}
                         </div> : null}
                       </div>
                     </div>

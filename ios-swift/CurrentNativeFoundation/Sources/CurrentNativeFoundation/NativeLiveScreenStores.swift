@@ -119,6 +119,8 @@ public final class ScheduleDetailStore: ObservableObject {
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
     @Published public private(set) var mutatingBookingId: String?
+    /// A plain-words result of the last cancel or move, shown above the class list.
+    @Published public private(set) var noticeMessage: String?
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
@@ -167,6 +169,50 @@ public final class ScheduleDetailStore: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    /// Take a client out of the class. The class credit goes back to them (server side, same as the website).
+    public func cancelBooking(bookingId: String) async {
+        guard mutatingBookingId == nil else { return }
+        mutatingBookingId = bookingId
+        defer { mutatingBookingId = nil }
+        do {
+            let result = try await client.staffCancelBooking(baseURL: baseURL, bearerToken: token, sessionId: sessionId, bookingId: bookingId)
+            noticeMessage = result.message ?? (result.restoredCredit ? "Booking cancelled and the credit was given back." : "Booking cancelled.")
+            errorMessage = nil
+        } catch {
+            noticeMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        await reloadQuietly()
+    }
+
+    public func loadMoveTargets(bookingId: String) async throws -> MobileStaffMoveTargetsResponse {
+        try await client.fetchStaffMoveTargets(baseURL: baseURL, bearerToken: token, sessionId: sessionId, bookingId: bookingId)
+    }
+
+    /// Move a client to another class with the same credit. Returns true when the move finished.
+    @discardableResult
+    public func moveBooking(bookingId: String, to target: MobileStaffMoveTarget) async -> Bool {
+        guard mutatingBookingId == nil else { return false }
+        mutatingBookingId = bookingId
+        defer { mutatingBookingId = nil }
+        var moved = false
+        do {
+            _ = try await client.staffMoveBooking(baseURL: baseURL, bearerToken: token, sessionId: sessionId, bookingId: bookingId, toClassSessionId: target.id)
+            noticeMessage = "Moved to \(target.className), \(NativeLiveMapper.dayLabel(target.startTime)) \(NativeLiveMapper.timeLabel(target.startTime)), with the same credit."
+            moved = true
+        } catch {
+            noticeMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        // Reload either way: a refused move can still have changed the list (for example put back).
+        await reloadQuietly()
+        return moved
+    }
+
+    private func reloadQuietly() async {
+        if let fresh = try? await client.fetchScheduleDetail(baseURL: baseURL, bearerToken: token, sessionId: sessionId) {
+            response = fresh
         }
     }
 }

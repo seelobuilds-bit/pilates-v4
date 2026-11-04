@@ -7,6 +7,7 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { teacherVisibleClientPhone } from "@/lib/teacher-client-contact"
+import { instructorBookingChangesAllowed } from "@/lib/staff-booking-move"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 import { resolveFutureMembershipBookingReservation } from "@/lib/client-booking-plans"
 import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
@@ -397,8 +398,15 @@ export async function GET(
       })
     }
 
+    // Owners can always take someone out of a class or move them; teachers when the studio allows it
+    // (Features & rules > Timetable > "Instructors can cancel and move clients").
+    const canChangeBookings =
+      session.startTime > new Date() &&
+      (decoded.role === "OWNER" || (decoded.role === "TEACHER" && (await instructorBookingChangesAllowed(studio.id))))
+
     return NextResponse.json({
       ...basePayload,
+      canChangeBookings,
       recentBookings: session.bookings.map((booking) => ({
         id: booking.id,
         status: booking.status,
