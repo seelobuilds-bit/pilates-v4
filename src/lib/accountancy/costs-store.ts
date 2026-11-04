@@ -199,6 +199,8 @@ export async function loadUpcomingCosts(studioId: string, today: string, days = 
   }))
 }
 
+export type UpcomingCostView = Awaited<ReturnType<typeof loadUpcomingCosts>>[number]
+
 /** A regular cost id from a request, checked against the studio and the cost's business. */
 export async function checkRegularCostLink(studioId: string, value: unknown, currency: string) {
   if (value === undefined || value === null || value === "" || value === "none") return { ok: true as const, id: null }

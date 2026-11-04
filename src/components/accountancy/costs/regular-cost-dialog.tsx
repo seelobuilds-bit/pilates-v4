@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { COSTS_API, Choice, ErrorNote, Field, NONE, type RegularCostRow, labelsToOptions, moneyInput, sendJson, vatChoices } from "./shared"
+import { COSTS_API, Choice, ErrorNote, Field, NONE, type RegularCostRow, labelsToOptions, moneyInput, sendJson, vatChoices, WAGES_HINT } from "./shared"
 
 // Add or change a regular cost: rent, rates, a direct debit or a standing order. The parent
 // mounts it fresh each time it opens, so the form starts from the cost being changed.
@@ -125,7 +125,7 @@ export function RegularCostDialog({
               />
             </Field>
           ) : null}
-          {placeOptions.length > 0 ? (
+          {placeOptions.length > 1 ? (
             <Field label="Location (optional)">
               <Choice
                 label="Location"
@@ -135,7 +135,7 @@ export function RegularCostDialog({
               />
             </Field>
           ) : null}
-          <Field label="Type of cost">
+          <Field label="Type of cost" hint={form.category === "WAGES" ? WAGES_HINT : undefined}>
             <Choice label="Type of cost" value={form.category} onChange={(value) => set({ category: value })} options={labelsToOptions(COST_CATEGORY_LABELS)} />
           </Field>
           <Field label="How it's paid">
