@@ -416,7 +416,7 @@ public struct NativeBookingOptionsSheet: View {
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
                     } else {
                         Label(
-                            "This processor supports secure in-app card payment, but it does not offer saved cards for this purchase.",
+                            "Pay securely by card without leaving the app. Your card will not be saved for this purchase.",
                             systemImage: "creditcard"
                         )
                         .font(.caption)
@@ -811,7 +811,7 @@ private struct NativeCreditPurchaseSheet: View {
                         .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
                     } else {
                         Label(
-                            "This processor supports secure in-app card payment, but it does not offer saved cards for this purchase.",
+                            "Pay securely by card without leaving the app. Your card will not be saved for this purchase.",
                             systemImage: "creditcard"
                         )
                         .font(.caption)
