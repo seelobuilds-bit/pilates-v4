@@ -416,6 +416,9 @@ jobs:
       - name: Inbox follow-up regression
         run: pnpm test:inbox:follow-up
 
+      - name: Instructor messaging access regression
+        run: pnpm test:inbox:teacher-access
+
       - name: Support conversation regression
         run: pnpm test:support-conversations
 

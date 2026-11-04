@@ -4,6 +4,7 @@ import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { cancelPendingAutomationJobsForReply } from "@/lib/automation-jobs"
+import { loadStaffRecipientUserIdsForClient } from "@/lib/teacher-client-access"
 
 export async function GET(
   request: NextRequest,
@@ -170,17 +171,12 @@ export async function POST(
     }
 
     try {
-      const teachers = await db.teacher.findMany({
-        where: {
-          studioId: studio.id,
-          isActive: true,
-        },
-        select: {
-          userId: true,
-        },
+      // The owner and every instructor who can open this conversation.
+      const recipientUserIds = await loadStaffRecipientUserIdsForClient({
+        studioId: studio.id,
+        clientId: client.id,
+        ownerUserId: studio.ownerId,
       })
-
-      const recipientUserIds = Array.from(new Set([studio.ownerId, ...teachers.map((teacher) => teacher.userId)]))
 
       await sendMobilePushNotification({
         studioId: studio.id,

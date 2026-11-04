@@ -4,6 +4,9 @@ import { loadInboxConversationSummaries } from "@/lib/inbox-conversations"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { loadTeacherInboxClientFilter } from "@/lib/teacher-client-access"
+
+const TEACHER_INBOX_LIST_LIMIT = 300
 
 export async function GET(request: NextRequest) {
   try {
@@ -80,27 +83,20 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: "Access denied" }, { status: 403 })
       }
 
-      const bookings = await db.booking.findMany({
-        where: {
-          studioId: studio.id,
-          classSession: {
-            teacherId: decoded.teacherId,
-          },
-        },
-        select: {
-          clientId: true,
-        },
-        distinct: ["clientId"],
-        take: 300,
-      })
-
-      const clientIds = bookings.map((booking) => booking.clientId)
-      conversations = clientIds.length
-        ? await loadInboxConversationSummaries({
-            studioId: studio.id,
-            clientIds,
-          })
-        : []
+      // Every conversation at the studio, or only customers who booked this teacher's classes,
+      // depending on the studio's "Who instructors can message" choice.
+      const { clientIds } = await loadTeacherInboxClientFilter({ studioId: studio.id, teacherId: decoded.teacherId })
+      if (clientIds === null) {
+        conversations = await loadInboxConversationSummaries({ studioId: studio.id, limit: TEACHER_INBOX_LIST_LIMIT })
+      } else {
+        conversations = clientIds.length
+          ? await loadInboxConversationSummaries({
+              studioId: studio.id,
+              clientIds,
+              limit: TEACHER_INBOX_LIST_LIMIT,
+            })
+          : []
+      }
     }
 
     return NextResponse.json({
