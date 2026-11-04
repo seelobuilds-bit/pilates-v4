@@ -2,8 +2,8 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
-## Pending: Accountancy (4 November 2026)
-Apply to staging, then production, BEFORE merging the Accountancy groundwork (the dual statements PR needs no SQL). Additive and safe to run twice.
+## Applied: Accountancy (4 November 2026)
+Applied to staging, then production, on 4 November 2026 before merging the Accountancy groundwork (the dual statements PR needed no SQL). All seven tables have RLS on and 0 anon/authenticated grants on both. Additive and safe to run twice.
 - `prisma/sql/add_accountancy.sql` - six enums and seven new tables: `AccountingRecurringCost` (rent, rates, direct debits, standing orders), `AccountingExpense`, `AccountingReceipt`, `StaffWageProfile`, `StaffTimeEntry`, `AccountantSettings` and `AccountantMonthlySend` (RLS on, anon/authenticated revoked). Only Reports > Accountancy and the monthly accountant email read them, and both stay hidden until CURRENT turns on `accounts.accountancyTab` for a studio. The foreign keys to `Studio`, `Location` and `Teacher` live only in this file (the Prisma models hold plain ids), so never `prisma db push` against staging or production.
 
 ## Pending: Smaller vault videos (2 November 2026)
