@@ -16,11 +16,11 @@ function statusBadge(item: AccountantSendHistoryItem) {
   return <Badge className="border-0 bg-red-50 text-red-700 hover:bg-red-50">Not sent</Badge>
 }
 
-const HOW: Record<string, string> = { schedule: "Monthly email", manual: "Sent by you", test: "Test to you" }
+const HOW: Record<string, string> = { schedule: "Monthly email", manual: "Sent by hand", test: "Test" }
 
 export function SendHistory({ items }: { items: AccountantSendHistoryItem[] }) {
   if (items.length === 0) {
-    return <p className="text-sm text-gray-500">Nothing has been sent yet.</p>
+    return <p className="text-sm text-gray-500">Nothing has been sent yet, not even a test.</p>
   }
   return (
     <ul className="divide-y divide-gray-100">

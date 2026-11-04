@@ -15,9 +15,9 @@ import {
 } from "@/lib/accountancy/accountant-settings"
 
 // Who the accountant is, when the pack goes and what is in it. Editing only changes the draft;
-// the section saves it.
+// the section saves it. Switching the email on or off is the box at the top, not here.
 
-export type AccountantDraft = Omit<AccountantSettingsValue, "accountantName"> & { accountantName: string }
+export type AccountantDraft = Omit<AccountantSettingsValue, "accountantName" | "isEnabled"> & { accountantName: string }
 
 const DAYS = Array.from({ length: ACCOUNTANT_SEND_DAY_MAX - ACCOUNTANT_SEND_DAY_MIN + 1 }, (_, index) => index + ACCOUNTANT_SEND_DAY_MIN)
 
@@ -54,15 +54,6 @@ export function AccountantForm(props: {
 
   return (
     <div className="space-y-5">
-      <SwitchRow
-        id="accountant-enabled"
-        label="Send it every month"
-        hint="Off until you switch it on. Nothing goes to your accountant while it's off."
-        checked={draft.isEnabled}
-        disabled={props.disabled}
-        onChange={(value) => set("isEnabled", value)}
-      />
-
       <div className="space-y-1.5">
         <Label htmlFor="accountant-name">Accountant&apos;s name</Label>
         <Input
@@ -76,7 +67,7 @@ export function AccountantForm(props: {
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="accountant-email-0">Email {emails.length > 1 ? "addresses" : "address"}</Label>
+        <Label htmlFor="accountant-email-0">Accountant&apos;s email {emails.length > 1 ? "addresses" : "address"}</Label>
         <div className="space-y-2">
           {emails.map((email, index) => (
             <div key={index} className="flex gap-2">
@@ -114,7 +105,7 @@ export function AccountantForm(props: {
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="accountant-day">Day of the month</Label>
+        <Label htmlFor="accountant-day">Day of the month to send</Label>
         <Select value={String(draft.sendDay)} disabled={props.disabled} onValueChange={(value) => set("sendDay", Number(value))}>
           <SelectTrigger id="accountant-day" className="w-full sm:w-48">
             <SelectValue />
@@ -127,13 +118,13 @@ export function AccountantForm(props: {
             ))}
           </SelectContent>
         </Select>
-        <p className="text-xs text-gray-500">On the {ordinalDay(draft.sendDay)} we send last month&apos;s pack.</p>
+        <p className="text-xs text-gray-500">On the {ordinalDay(draft.sendDay)} of each month we send the month before.</p>
       </div>
 
       <SwitchRow
         id="accountant-receipts"
         label="Attach receipts"
-        hint="The month's receipts go in the email. Very large ones are listed by name instead."
+        hint="The month's receipts go in the email. If they don't all fit, the rest are listed by name."
         checked={draft.includeReceipts}
         disabled={props.disabled}
         onChange={(value) => set("includeReceipts", value)}
@@ -141,7 +132,7 @@ export function AccountantForm(props: {
       <SwitchRow
         id="accountant-copy"
         label="Send a copy to me"
-        hint={props.ownerEmail ? `You get the same email at ${props.ownerEmail}.` : "You get the same email."}
+        hint={props.ownerEmail ? `You get the same email at ${props.ownerEmail}.` : "You get the same email as your accountant."}
         checked={draft.copyOwner}
         disabled={props.disabled}
         onChange={(value) => set("copyOwner", value)}
