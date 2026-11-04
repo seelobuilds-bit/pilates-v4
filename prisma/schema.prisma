@@ -1876,6 +1876,250 @@ model TeacherInvoice {
   @@index([studioId, invoiceNumber])
 }
 
+// ----------------------------------------------------------------------------- Accountancy
+// Reports > Accountancy: costs, receipts, staff wages and the monthly pack for the studio's
+// accountant. Money is kept in minor units (cents/pence) and every row carries its currency,
+// because a studio can trade as more than one business (one per currency; see
+// src/lib/accountancy/businesses.ts). These tables hold plain ids, not Prisma relations, so the
+// models stay in one block; prisma/sql/add_accountancy.sql adds the foreign keys.
+
+enum AccountingCostCategory {
+  RENT
+  RATES
+  UTILITIES
+  WAGES
+  INSURANCE
+  EQUIPMENT
+  MAINTENANCE
+  MARKETING
+  SOFTWARE
+  PROFESSIONAL_FEES
+  BANK_AND_CARD_FEES
+  SUPPLIES
+  TRAVEL
+  LOAN
+  TAX
+  OTHER
+}
+
+enum AccountingPaymentMethod {
+  DIRECT_DEBIT
+  STANDING_ORDER
+  CARD
+  BANK_TRANSFER
+  CASH
+  OTHER
+}
+
+enum AccountingFrequency {
+  WEEKLY
+  FORTNIGHTLY
+  FOUR_WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum AccountingReceiptReadStatus {
+  PENDING
+  READ
+  NEEDS_CHECK
+  CONFIRMED
+  FAILED
+}
+
+enum StaffPayType {
+  HOURLY
+  PER_CLASS
+  SALARY
+}
+
+enum StaffTimeKind {
+  WORKED
+  HOLIDAY
+  SICK
+  UNPAID_LEAVE
+}
+
+/// A cost that repeats: rent, rates, direct debits and standing orders.
+model AccountingRecurringCost {
+  id             String                  @id @default(cuid())
+  name           String
+  payee          String?
+  category       AccountingCostCategory  @default(OTHER)
+  method         AccountingPaymentMethod @default(DIRECT_DEBIT)
+  /// Amount each time, including VAT, in minor units.
+  amountMinor    Int
+  currency       String
+  vatRatePercent Float?
+  frequency      AccountingFrequency     @default(MONTHLY)
+  /// First payment date; later ones follow the frequency from here.
+  startDate      DateTime                @db.Date
+  endDate        DateTime?               @db.Date
+  notes          String?
+  isActive       Boolean                 @default(true)
+  createdById    String?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  studioId   String
+  locationId String?
+
+  expenses AccountingExpense[]
+
+  @@index([studioId, isActive])
+}
+
+/// One cost that has been paid (entered by hand, from a receipt, or from a regular cost).
+model AccountingExpense {
+  id             String                  @id @default(cuid())
+  date           DateTime                @db.Date
+  supplier       String
+  description    String?
+  category       AccountingCostCategory  @default(OTHER)
+  method         AccountingPaymentMethod @default(CARD)
+  /// Total paid, including VAT, in minor units.
+  amountMinor    Int
+  /// VAT inside amountMinor, when known.
+  vatMinor       Int?
+  vatRatePercent Float?
+  currency       String
+  notes          String?
+  createdById    String?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  studioId        String
+  locationId      String?
+  recurringCostId String?
+  recurringCost   AccountingRecurringCost? @relation(fields: [recurringCostId], references: [id], onDelete: SetNull)
+  receiptId       String?                  @unique
+  receipt         AccountingReceipt?       @relation(fields: [receiptId], references: [id], onDelete: SetNull)
+
+  @@index([studioId, date])
+  @@index([recurringCostId, date])
+}
+
+/// A photo or PDF of a receipt, renamed "<date> <type> <supplier>" and filed by month.
+model AccountingReceipt {
+  id               String                      @id @default(cuid())
+  storageBucket    String
+  storagePath      String
+  originalFileName String
+  /// e.g. "2026-11-03 Rent - Main Street Properties.jpg"
+  fileName         String
+  mimeType         String
+  sizeBytes        Int
+  receiptDate      DateTime?                   @db.Date
+  /// The monthly folder, YYYY-MM: the receipt's date, else the month it was uploaded.
+  folderMonth      String
+  category         AccountingCostCategory      @default(OTHER)
+  supplier         String?
+  totalMinor       Int?
+  vatMinor         Int?
+  currency         String?
+  readStatus       AccountingReceiptReadStatus @default(PENDING)
+  /// How the date was found: "ai", "photo", "manual" or "upload".
+  readSource       String?
+  readDetails      Json?
+  uploadedById     String?
+  createdAt        DateTime                    @default(now())
+  updatedAt        DateTime                    @updatedAt
+
+  studioId   String
+  locationId String?
+
+  expense AccountingExpense?
+
+  @@index([studioId, folderMonth])
+}
+
+/// How a member of staff is paid. Linked to an instructor when they teach classes.
+model StaffWageProfile {
+  id                    String       @id @default(cuid())
+  displayName           String
+  role                  String?
+  payType               StaffPayType @default(HOURLY)
+  hourlyRateMinor       Int?
+  perClassRateMinor     Int?
+  annualSalaryMinor     Int?
+  currency              String
+  /// Holiday pay built up on hours worked: 8% in Ireland, 12.07% in the UK for irregular hours.
+  holidayAccrualPercent Float        @default(8)
+  /// Employer's PRSI / National Insurance and pension on top of pay, as a percent.
+  employerCostPercent   Float        @default(0)
+  /// Count the instructor's taught classes as hours worked.
+  countClassesAsHours   Boolean      @default(true)
+  startDate             DateTime?    @db.Date
+  endDate               DateTime?    @db.Date
+  isActive              Boolean      @default(true)
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  studioId   String
+  teacherId  String?
+  locationId String?
+
+  timeEntries StaffTimeEntry[]
+
+  @@unique([studioId, teacherId])
+  @@index([studioId, isActive])
+}
+
+/// Hours worked outside classes, holidays taken and sick days.
+model StaffTimeEntry {
+  id          String        @id @default(cuid())
+  date        DateTime      @db.Date
+  kind        StaffTimeKind @default(WORKED)
+  hours       Float
+  note        String?
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  studioId  String
+  profileId String
+  profile   StaffWageProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, date])
+  @@index([studioId, date])
+}
+
+/// Who the studio's accountant is and when the monthly pack goes to them.
+model AccountantSettings {
+  studioId         String   @id
+  accountantName   String?
+  accountantEmails String[] @default([])
+  /// Day of the month the pack is sent, 1 to 28, for the month before.
+  sendDay          Int      @default(5)
+  isEnabled        Boolean  @default(false)
+  includeReceipts  Boolean  @default(true)
+  copyOwner        Boolean  @default(true)
+  lastSentMonth    String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+/// Each monthly pack sent (or tried) to the accountant.
+model AccountantMonthlySend {
+  id         String    @id @default(cuid())
+  /// The month the pack covers, YYYY-MM.
+  month      String
+  /// "SENT", "FAILED" or "SKIPPED".
+  status     String
+  /// "schedule", "manual" or "test".
+  trigger    String
+  recipients String[]  @default([])
+  emailId    String?
+  error      String?
+  sentAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  studioId String
+
+  @@index([studioId, month])
+}
+
 model Client {
   id                        String    @id @default(cuid())
   email                     String
