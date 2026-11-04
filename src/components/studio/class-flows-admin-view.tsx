@@ -12,6 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { getClassFlowDisplayIcon } from "@/lib/class-flows/presentation"
+import { DirectUploadError, uploadFileDirect } from "@/lib/direct-upload"
+import { UploadProgress, type UploadProgressState } from "@/components/ui/upload-progress"
 import { 
   FileText, 
   Video, 
@@ -53,6 +55,9 @@ interface Content {
   videoUrl: string | null
   thumbnailUrl: string | null
   pdfUrl: string | null
+  /** Signed storage links for playing uploaded files (the saved addresses stay for editing). */
+  playbackVideoUrl?: string | null
+  playbackPdfUrl?: string | null
   duration: number | null
   tags: string[]
   isPublished: boolean
@@ -128,7 +133,6 @@ type ClassFlowsAdminViewProps = {
   adminEndpoint: string
   contentEndpoint?: string
   trainingRequestEndpoint?: string
-  uploadEndpoint?: string
   readOnly?: boolean
 }
 
@@ -200,7 +204,6 @@ export default function ClassFlowsAdminView({
   adminEndpoint,
   contentEndpoint = "/api/studio/class-flows/content",
   trainingRequestEndpoint = "/api/class-flows/training-requests",
-  uploadEndpoint = "/api/upload",
   readOnly = false,
 }: ClassFlowsAdminViewProps) {
   const [loading, setLoading] = useState(true)
@@ -252,6 +255,7 @@ export default function ClassFlowsAdminView({
   const [uploadingVideo, setUploadingVideo] = useState(false)
   const [uploadingPdf, setUploadingPdf] = useState(false)
   const [uploadingThumbnail, setUploadingThumbnail] = useState(false)
+  const [videoUpload, setVideoUpload] = useState<UploadProgressState | null>(null)
   const [uploadMode, setUploadMode] = useState<"upload" | "link">("upload")
   
   // File input refs
@@ -268,72 +272,88 @@ export default function ClassFlowsAdminView({
     return url.startsWith("/uploads") || url.startsWith("/api/media") || url.startsWith("http://") || url.startsWith("https://")
   }
 
-  async function handleFileUpload(file: File, type: "video" | "pdf" | "thumbnail") {
+  // Files go straight from the browser to storage: Vercel refuses uploads over ~4.5MB,
+  // and phone videos are usually 50MB to 1GB.
+  async function handleFileUpload(
+    file: File,
+    type: "video" | "pdf" | "thumbnail",
+    onProgress?: (fraction: number) => void
+  ) {
     if (readOnly) {
       showReadOnlyNotice()
       return null
     }
 
-    const formData = new FormData()
-    formData.append("file", file)
-    formData.append("type", type)
-    formData.append("visibility", "private")
-
     try {
-      const res = await fetch(uploadEndpoint, {
-        method: "POST",
-        body: formData
-      })
-
-      if (res.ok) {
-        const data = await res.json()
-        return data.url
-      } else {
-        const error = await res.json()
-        alert(error.error || "Upload failed")
-        return null
-      }
+      const data = await uploadFileDirect(file, { type, visibility: "private", onProgress })
+      return data.url
     } catch (error) {
       console.error("Upload error:", error)
-      alert("Upload failed")
-      return null
+      if (type !== "video") {
+        alert(error instanceof DirectUploadError || error instanceof Error ? error.message : "Upload failed")
+      }
+      throw error
     }
   }
 
   async function onVideoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
+    e.target.value = ""
     if (!file) return
-    
+
     setUploadingVideo(true)
-    const url = await handleFileUpload(file, "video")
-    if (url) {
-      setNewContent({ ...newContent, videoUrl: url })
+    const uploadState = { fileName: file.name, totalBytes: file.size, startedAt: Date.now() }
+    setVideoUpload({ ...uploadState, progress: 0 })
+    try {
+      const url = await handleFileUpload(file, "video", (progress) =>
+        setVideoUpload({ ...uploadState, progress, updatedAt: Date.now() })
+      )
+      if (url) {
+        setNewContent((prev) => ({ ...prev, videoUrl: url }))
+      }
+      setVideoUpload(null)
+    } catch (error) {
+      const message = error instanceof DirectUploadError || error instanceof Error ? error.message : "The video didn't upload. Please try again."
+      setVideoUpload({ ...uploadState, progress: 0, error: message })
+    } finally {
+      setUploadingVideo(false)
     }
-    setUploadingVideo(false)
   }
 
   async function onPdfFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
+    e.target.value = ""
     if (!file) return
-    
+
     setUploadingPdf(true)
-    const url = await handleFileUpload(file, "pdf")
-    if (url) {
-      setNewContent({ ...newContent, pdfUrl: url })
+    try {
+      const url = await handleFileUpload(file, "pdf")
+      if (url) {
+        setNewContent((prev) => ({ ...prev, pdfUrl: url }))
+      }
+    } catch {
+      // The message was already shown.
+    } finally {
+      setUploadingPdf(false)
     }
-    setUploadingPdf(false)
   }
 
   async function onThumbnailFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
+    e.target.value = ""
     if (!file) return
-    
+
     setUploadingThumbnail(true)
-    const url = await handleFileUpload(file, "thumbnail")
-    if (url) {
-      setNewContent({ ...newContent, thumbnailUrl: url })
+    try {
+      const url = await handleFileUpload(file, "thumbnail")
+      if (url) {
+        setNewContent((prev) => ({ ...prev, thumbnailUrl: url }))
+      }
+    } catch {
+      // The message was already shown.
+    } finally {
+      setUploadingThumbnail(false)
     }
-    setUploadingThumbnail(false)
   }
 
   const fetchData = useCallback(async () => {
@@ -538,6 +558,7 @@ export default function ClassFlowsAdminView({
     })
     setEditingContentId(null)
     setUploadMode("upload")
+    setVideoUpload(null)
   }
 
   function closeContentModal() {
@@ -2016,7 +2037,7 @@ export default function ClassFlowsAdminView({
                           <input
                             ref={videoInputRef}
                             type="file"
-                            accept="video/mp4,video/webm,video/quicktime"
+                            accept="video/*"
                             onChange={onVideoFileChange}
                             className="hidden"
                           />
@@ -2052,12 +2073,17 @@ export default function ClassFlowsAdminView({
                               ) : (
                                 <div className="flex flex-col items-center">
                                   <Upload className="h-6 w-6 mb-2" />
-                                  <span>Click to upload video</span>
-                                  <span className="text-xs text-gray-400">MP4, WebM, MOV (max 50MB)</span>
+                                  <span>Record or choose a video</span>
+                                  <span className="text-xs text-gray-400">MP4, MOV or WebM. On a phone you can film it now.</span>
                                 </div>
                               )}
                             </Button>
                           )}
+                          {videoUpload ? (
+                            <div className="mt-3">
+                              <UploadProgress {...videoUpload} />
+                            </div>
+                          ) : null}
                         </div>
                       ) : (
                         <Input
@@ -2250,7 +2276,7 @@ export default function ClassFlowsAdminView({
                   <Button variant="outline" onClick={closeContentModal} className="w-full sm:w-auto">Cancel</Button>
                   <Button 
                     onClick={createContent} 
-                    disabled={saving || !newContent.title || !newContent.categoryId}
+                    disabled={saving || uploadingVideo || uploadingPdf || uploadingThumbnail || !newContent.title || !newContent.categoryId}
                     className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
                   >
                     {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : editingContentId ? "Save Changes" : "Add Content"}
@@ -2304,11 +2330,17 @@ export default function ClassFlowsAdminView({
                         allowFullScreen
                       />
                     ) : (
-                      <video src={previewContent.videoUrl} controls className="h-full w-full" />
+                      <video
+                        src={previewContent.playbackVideoUrl || previewContent.videoUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="h-full w-full"
+                      />
                     )}
                   </div>
                   <Button asChild variant="outline">
-                    <a href={previewContent.videoUrl} target="_blank" rel="noopener noreferrer">
+                    <a href={previewContent.playbackVideoUrl || previewContent.videoUrl} target="_blank" rel="noopener noreferrer">
                       <ExternalLink className="mr-2 h-4 w-4" />
                       Open video
                     </a>
@@ -2323,7 +2355,7 @@ export default function ClassFlowsAdminView({
                     <p className="text-sm text-gray-600">PDF preview opens in a new tab.</p>
                   </div>
                   <Button asChild variant="outline">
-                    <a href={previewContent.pdfUrl} target="_blank" rel="noopener noreferrer">
+                    <a href={previewContent.playbackPdfUrl || previewContent.pdfUrl} target="_blank" rel="noopener noreferrer">
                       <ExternalLink className="mr-2 h-4 w-4" />
                       Open PDF
                     </a>

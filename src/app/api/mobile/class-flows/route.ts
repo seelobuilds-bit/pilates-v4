@@ -2,6 +2,7 @@ import { ContentType, DifficultyLevel, Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildMobileClassFlowsCatalogResponse } from "@/lib/class-flows/response"
+import { signClassFlowMediaLinks, withClassFlowAppLinks } from "@/lib/class-flows/media-links"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
@@ -172,6 +173,13 @@ export async function GET(request: NextRequest) {
       take: 6,
     })
 
+    // The apps open videos and PDFs outside the app, so they get full signed links.
+    const mediaLinks = await signClassFlowMediaLinks(studio.id, [
+      ...categories.flatMap((category) => category.contents),
+      ...featured,
+    ])
+    const origin = request.nextUrl.origin
+
     return NextResponse.json(
       buildMobileClassFlowsCatalogResponse({
         role: decoded.role,
@@ -183,8 +191,11 @@ export async function GET(request: NextRequest) {
           featuredOnly,
           search,
         },
-        categories,
-        featured,
+        categories: categories.map((category) => ({
+          ...category,
+          contents: category.contents.map((content) => withClassFlowAppLinks(content, mediaLinks, origin)),
+        })),
+        featured: featured.map((content) => withClassFlowAppLinks(content, mediaLinks, origin)),
         progressRows,
         recentRequests,
       })
