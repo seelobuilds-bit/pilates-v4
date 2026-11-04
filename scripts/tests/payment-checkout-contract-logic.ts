@@ -133,7 +133,13 @@ assert.match(embeddedClient, /paypal\.Applepay\(\)|paypal\.Applepay/)
 assert.match(embeddedClient, /paypal\.Googlepay\(\)|paypal\.Googlepay/)
 assert.match(embeddedClient, /confirmed\.status === "PAYER_ACTION_REQUIRED"/)
 assert.match(embeddedClient, /configuredAmountMinor === checkoutAmount\.minor/)
-assert.match(embeddedClient, /onPaymentMethodsLoad: \(\) => allowedPaymentMethods/)
+assert.match(embeddedClient, /onPaymentMethodsLoad: \(\) => methodsHere/)
 assert.match(embeddedClient, /\["card", "apple_pay", "google_pay"\]/)
+// SumUp leaves Apple Pay out only where its payment address says so (see
+// scripts/tests/sumup-payment-host-logic.ts); otherwise every method stays.
+assert.match(
+  embeddedClient,
+  /const methodsHere = applePayHandoff\s*\?\s*allowedPaymentMethods\.filter\(\(method\) => method !== "apple_pay"\)\s*:\s*allowedPaymentMethods/
+)
 
 console.log("provider-neutral checkout contract logic passed")

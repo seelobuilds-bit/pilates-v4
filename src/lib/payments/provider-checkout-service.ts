@@ -41,6 +41,7 @@ import {
   providerSettlementRetryAt,
 } from "./provider-settlement-retry"
 import { providerPaymentResultMatchesExactReference } from "./provider-payment-reference"
+import { sumupWalletHandoffUrl } from "./sumup-payment-host"
 import { isDefinitiveProviderPaymentFailure } from "./provider-errors"
 
 export type ProviderCheckoutStoredState = Readonly<{
@@ -660,6 +661,15 @@ function envelope(input: {
       "The secure checkout presentation is unavailable"
     )
   }
+  // SumUp only (and only when SUMUP_PAYMENT_HOST is set): where its Apple Pay
+  // step can run. Every other processor's envelope is unchanged.
+  const walletHandoffUrl =
+    status === "REQUIRES_ACTION" && presentation?.kind === "EMBEDDED_WEB"
+      ? sumupWalletHandoffUrl({
+          provider: input.provider,
+          presentUrl: input.urls.presentUrl,
+        })
+      : null
   return createCheckoutEnvelope({
     version: 1,
     checkoutId: input.operationId,
@@ -669,6 +679,7 @@ function envelope(input: {
     amount: { minor: input.amountMinor, currency: input.currency },
     presentation,
     presentUrl: input.urls.presentUrl,
+    ...(walletHandoffUrl ? { walletHandoffUrl } : {}),
     statusUrl: input.urls.statusUrl,
     completeUrl: input.urls.completeUrl,
     abandonUrl: input.urls.abandonUrl,

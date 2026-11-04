@@ -1,10 +1,12 @@
 import { NextRequest } from "next/server"
-import { STORY_LINK_UTM, countStoryLinkOpen, findStoryByShortCode, plainLinkResponse, storyClassBookingPath, storyLinkRedirect } from "@/lib/instagram-stories/short-link"
+import { countStoryLinkOpen, findStoryByShortCode, plainLinkResponse, storyClassBookingPath, storyLinkRedirect, storyPagePath } from "@/lib/instagram-stories/short-link"
+import { loadStoryAvailability } from "@/lib/instagram-stories/story-availability"
 import { getAppBaseUrl } from "@/lib/studio-links"
 
 // The short booking link printed on an auto story ("thecurrent.app/s/k7q2mx") and sent to people
-// who reply to it. It opens the booking page on that class; after the class it opens the timetable.
-// A story with several classes opens a page listing them, each with its own Book button.
+// who reply to it. It opens the booking page on that class. A story with several classes, or a class
+// that is full, finished or cancelled by now, opens the story's page instead: each class with its
+// live state and, when none can be booked, other classes with space.
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params
@@ -12,15 +14,18 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!story) return plainLinkResponse("This booking link is not valid.", 404)
 
   const base = getAppBaseUrl(request.nextUrl.origin)
-  let target: URL
-  if (story.classIds.length > 1) {
-    target = new URL(`/${encodeURIComponent(story.subdomain)}/story/${story.post.shortCode}`, base)
-    for (const [key, value] of Object.entries(STORY_LINK_UTM)) target.searchParams.set(key, value)
-  } else {
-    target = new URL(
-      storyClassBookingPath({ subdomain: story.subdomain, studioId: story.post.studioId, classSessionId: story.post.classSessionId, startTime: story.post.classStartTime }),
-      base
-    )
+  let target = new URL(storyPagePath(story.subdomain, story.post.shortCode), base)
+  if (story.classIds.length === 1) {
+    // If the live check fails, the class's booking page as before (it still refuses a started class).
+    const availability = await loadStoryAvailability({ post: story.post, baseUrl: base, withAlternatives: false }).catch(() => null)
+    const live = availability?.classes[0]
+    if (!live || live.state === "open") {
+      target = new URL(
+        // The live start time: the studio may have moved the class since the story went up.
+        storyClassBookingPath({ subdomain: story.subdomain, studioId: story.post.studioId, classSessionId: story.post.classSessionId, startTime: live?.startTime ?? story.post.classStartTime }),
+        base
+      )
+    }
   }
   await countStoryLinkOpen(request, story.post.id)
   return storyLinkRedirect(target)

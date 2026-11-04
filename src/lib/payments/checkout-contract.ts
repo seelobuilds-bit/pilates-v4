@@ -91,6 +91,12 @@ export type CheckoutEnvelope = {
    * data themselves.
    */
   presentUrl: string
+  /**
+   * SumUp only, and only when SUMUP_PAYMENT_HOST is set: the same signed
+   * payment page on SumUp's own payment address, where Apple Pay works.
+   * Never present for any other processor.
+   */
+  walletHandoffUrl?: string
   statusUrl: string
   completeUrl: string
   abandonUrl: string
@@ -216,6 +222,12 @@ export function createCheckoutEnvelope(input: CheckoutEnvelope): CheckoutEnvelop
   parseHttpsUrl(input.presentUrl, "presentUrl")
   parseHttpsUrl(input.completeUrl, "completeUrl")
   parseHttpsUrl(input.abandonUrl, "abandonUrl")
+  if (input.walletHandoffUrl !== undefined) {
+    if (input.provider !== "SUMUP") {
+      throw new CheckoutContractError("Only SumUp checkouts use the wallet payment address")
+    }
+    parseHttpsUrl(input.walletHandoffUrl, "walletHandoffUrl")
+  }
   if (input.cancelUrl) parseHttpsUrl(input.cancelUrl, "cancelUrl")
   if ((input.status === "SUCCEEDED" || input.status === "FAILED" || input.status === "CANCELED") && input.presentation) {
     throw new CheckoutContractError("Terminal checkout responses cannot request another presentation")

@@ -246,8 +246,8 @@ const MEMBER_AND_PUBLIC_SOURCES = [
 
 // Mutating calls whose address is not written in the file itself; each one is checked below.
 const REVIEWED_DYNAMIC_ADDRESSES = new Set([
-  "src/components/payments/provider-embedded-checkout.tsx checkout.abandonUrl",
-  "src/components/payments/provider-embedded-checkout.tsx checkout.completeUrl",
+  "src/components/payments/provider-embedded-checkout.tsx callUrl(checkout.abandonUrl)", // same link; on SumUp's payment address only the host changes
+  "src/components/payments/provider-embedded-checkout.tsx callUrl(checkout.completeUrl)",
   "src/components/payments/provider-payment-method-setup.tsx input.endpoint",
   "src/app/(booking)/[subdomain]/payment-return/payment-return-client.tsx stripePaymentConfirmationPath(subdomain, kind)",
 ])
