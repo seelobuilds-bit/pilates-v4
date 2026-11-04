@@ -4,9 +4,11 @@ import {
   accountantPackDueMonth,
   accountantPackFileName,
   accountantPackLastMonth,
+  accountantPackMonthChoices,
   accountantPackSubject,
   attachmentBytes,
   buildAccountantPackEmail,
+  isSendableAccountantMonth,
   nextAccountantPackText,
   packBusinessFigures,
   plainAccountantPackError,
@@ -73,9 +75,32 @@ const DUBLIN = "Europe/Dublin"
   assert.equal(nextAccountantPackText({ ...base, now: at("2026-11-02T10:00:00Z"), lastSentMonth: "2026-09" }), "October's pack goes on 5 November.")
   assert.equal(nextAccountantPackText({ ...base, now: at("2026-11-06T10:00:00Z"), lastSentMonth: "2026-10" }), "November's pack goes on 5 December.")
   assert.equal(nextAccountantPackText({ ...base, now: at("2026-12-20T10:00:00Z"), lastSentMonth: "2026-11" }), "December's pack goes on 5 January.")
-  assert.match(nextAccountantPackText({ ...base, now: at("2026-11-10T10:00:00Z"), lastSentMonth: "2026-09" }), /October's pack goes out with the next morning's run/)
-  assert.match(nextAccountantPackText({ ...base, isEnabled: false, now: at("2026-11-10T10:00:00Z"), lastSentMonth: null }), /off/)
+  // Due already: the daily run (07:00 UTC) sends it this morning or tomorrow morning.
+  assert.equal(nextAccountantPackText({ ...base, now: at("2026-11-10T10:00:00Z"), lastSentMonth: "2026-09" }), "October's pack goes tomorrow morning.")
+  assert.equal(nextAccountantPackText({ ...base, now: at("2026-11-10T05:00:00Z"), lastSentMonth: "2026-09" }), "October's pack goes this morning.")
+  assert.match(nextAccountantPackText({ ...base, isEnabled: false, now: at("2026-11-10T10:00:00Z"), lastSentMonth: null }), /^Off\. Nothing goes/)
+  assert.match(nextAccountantPackText({ ...base, isEnabled: false, hasEmails: false, now: at("2026-11-10T10:00:00Z"), lastSentMonth: null }), /^Off\. Add your accountant's email address/)
   assert.match(nextAccountantPackText({ ...base, hasEmails: false, now: at("2026-11-10T10:00:00Z"), lastSentMonth: null }), /email address/)
+}
+
+{
+  // Sending by hand: only finished months, the last 12, in the studio's time zone.
+  const now = at("2026-11-04T12:00:00Z")
+  const months = accountantPackMonthChoices(now, DUBLIN)
+  assert.equal(months.length, 12)
+  assert.equal(months[0], "2026-10")
+  assert.equal(months[11], "2025-11")
+  assert.ok(isSendableAccountantMonth("2026-10", now, DUBLIN))
+  assert.ok(isSendableAccountantMonth("2025-11", now, DUBLIN))
+  assert.ok(!isSendableAccountantMonth("2026-11", now, DUBLIN), "this month has not finished")
+  assert.ok(!isSendableAccountantMonth("2026-12", now, DUBLIN))
+  assert.ok(!isSendableAccountantMonth("2025-10", now, DUBLIN), "more than 12 months ago")
+  for (const bad of ["2026-13", "2026-1", "26-10", "", null, 202610, "2026-10'--"]) {
+    assert.ok(!isSendableAccountantMonth(bad, now, DUBLIN), `${String(bad)} should be refused`)
+  }
+  // 23:30 UTC on 31 Dec is already 1 Jan in Dublin? No (winter, UTC+0); in Sydney it is.
+  assert.equal(accountantPackMonthChoices(at("2026-12-31T23:30:00Z"), DUBLIN)[0], "2026-11")
+  assert.equal(accountantPackMonthChoices(at("2026-12-31T23:30:00Z"), "Australia/Sydney")[0], "2026-12")
 }
 
 // ----------------------------------------------------------------------------- Files
@@ -156,7 +181,9 @@ const eurSummary: AccountancyBusinessMonth = {
   assert.match(eurText, /Refunds=-€50\.00/)
   assert.match(eurText, /Net sales=€4,950\.00/)
   assert.match(eurText, /VAT on sales=€588\.99/)
-  assert.match(eurText, /Costs=€1,000\.00/)
+  assert.match(eurText, /VAT on costs=€100\.00/)
+  assert.match(eurText, /VAT to pay=€488\.99/)
+  assert.match(eurText, /Costs \(incl\. VAT\)=€1,000\.00/)
   assert.match(eurText, /Wages=€1,500\.00/)
   assert.match(eurText, /Profit \(VAT taken out\)=€1,961\.01/)
   assert.match(eurText, /Receipts attached=3/)
@@ -213,6 +240,7 @@ const eurSummary: AccountancyBusinessMonth = {
     receiptsTooBig: ["big scan.pdf"],
     receiptsUnreadable: [],
     receiptsWithoutBusiness: 0,
+    receiptsUrl: "https://www.thecurrent.app/studio/reports/accountancy#receipts",
     includeReceipts: true,
     isTest: false,
   })
@@ -223,7 +251,8 @@ const eurSummary: AccountancyBusinessMonth = {
   assert.match(email.text, /Shapecrest - Donegal Town \(EUR\)/)
   assert.match(email.text, /Sent by CURRENT for Reformed\. Card fees are on the Stripe statement\./)
   assert.match(email.text, /big scan\.pdf/)
-  assert.match(email.text, /see the Receipts tab/)
+  assert.match(email.text, /Reformed can download it from the Receipts tab in CURRENT \(studio login needed\)/)
+  assert.match(email.html, /studio\/reports\/accountancy#receipts/)
   assert.doesNotMatch(email.text, /TEST/)
   // Each block holds only its own currency.
   const gbpBlock = email.text.slice(email.text.indexOf("Reformed Enniskillen (GBP)"), email.text.indexOf("Shapecrest - Donegal Town (EUR)"))
@@ -253,6 +282,8 @@ const eurSummary: AccountancyBusinessMonth = {
   assert.match(test.text, /Hello,/)
   assert.match(test.text, /statements and spreadsheets are attached/)
   assert.match(test.text, /a\.jpg/)
+  assert.match(test.text, /can download it from the Receipts tab/)
+  assert.doesNotMatch(test.text, /studio login needed/)
   assert.doesNotMatch(test.html, /<Studio>/)
   assert.doesNotMatch(test.text, /trades as/)
 }
@@ -300,6 +331,13 @@ const eurSummary: AccountancyBusinessMonth = {
   }
   const noEmail = validateAccountantSettingsInput({ isEnabled: true })
   assert.ok(!noEmail.ok && /email address/.test(noEmail.error))
+  // Off by default; emptying the list while on is refused with a plain way out.
+  assert.equal(DEFAULT_ACCOUNTANT_SETTINGS.isEnabled, false)
+  assert.deepEqual(DEFAULT_ACCOUNTANT_SETTINGS.accountantEmails, [])
+  const emptied = validateAccountantSettingsInput({ accountantEmails: [] }, { ...DEFAULT_ACCOUNTANT_SETTINGS, accountantEmails: ["s@acc.ie"], isEnabled: true })
+  assert.ok(!emptied.ok && /Switch the monthly email off/.test(emptied.error))
+  // Switching off never needs an address.
+  assert.ok(validateAccountantSettingsInput({ isEnabled: false }, { ...DEFAULT_ACCOUNTANT_SETTINGS, accountantEmails: ["s@acc.ie"], isEnabled: true }).ok)
   // Missing fields keep what is saved.
   const kept = validateAccountantSettingsInput({ copyOwner: false }, { ...DEFAULT_ACCOUNTANT_SETTINGS, accountantEmails: ["s@acc.ie"], sendDay: 12, isEnabled: true })
   assert.ok(kept.ok && kept.value.sendDay === 12 && kept.value.isEnabled && !kept.value.copyOwner)

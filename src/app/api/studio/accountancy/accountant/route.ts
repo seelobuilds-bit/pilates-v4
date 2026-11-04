@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { ACCOUNTANCY_NO_STORE, isAccountancyOwner, requireAccountancyOwner } from "@/lib/accountancy/access"
-import { accountantPackLastMonth, nextAccountantPackText } from "@/lib/accountancy/accountant-pack"
+import { accountantPackLastMonth, accountantPackMonthChoices, nextAccountantPackText } from "@/lib/accountancy/accountant-pack"
 import {
+  isAccountantSendGoing,
   isMissingAccountancyTable,
   loadAccountantSendHistory,
   loadPackStudio,
@@ -10,6 +11,7 @@ import {
   saveAccountantSettings,
 } from "@/lib/accountancy/accountant-pack-send"
 import {
+  type AccountantSettingsValue,
   type AccountantTabData,
   DEFAULT_ACCOUNTANT_SETTINGS,
   validateAccountantSettingsInput,
@@ -29,31 +31,47 @@ async function tabData(studioId: string, userId: string): Promise<AccountantTabD
   const now = new Date()
   const lastMonth = accountantPackLastMonth(now, studio.timeZone)
   const base = {
-    ownerEmail: user?.email?.trim().toLowerCase() || studio.ownerEmail,
+    ownerEmail: studio.ownerEmail,
+    testEmail: user?.email?.trim().toLowerCase() || null,
     lastMonth,
     lastMonthLabel: formatAccountantMonth(lastMonth),
+    months: accountantPackMonthChoices(now, studio.timeZone).map((month) => ({ value: month, label: formatAccountantMonth(month) })),
   }
   try {
     const [stored, history] = await Promise.all([readAccountantSettings(studioId), loadAccountantSendHistory(studioId)])
+    const sending = await isAccountantSendGoing(studioId)
     const { lastSentMonth, ...settings } = stored
+    const next = (isEnabled: boolean) =>
+      nextAccountantPackText({
+        now,
+        timeZone: studio.timeZone,
+        sendDay: settings.sendDay,
+        lastSentMonth,
+        isEnabled,
+        hasEmails: settings.accountantEmails.length > 0,
+      })
     return {
       ...base,
       schemaReady: true,
       settings,
       lastSentMonth,
       history,
-      nextSendText: nextAccountantPackText({
-        now,
-        timeZone: studio.timeZone,
-        sendDay: settings.sendDay,
-        lastSentMonth,
-        isEnabled: settings.isEnabled,
-        hasEmails: settings.accountantEmails.length > 0,
-      }),
+      sending,
+      nextSendText: next(settings.isEnabled),
+      nextSendTextIfOn: next(true),
     }
   } catch (error) {
     if (!isMissingAccountancyTable(error)) throw error
-    return { ...base, schemaReady: false, settings: DEFAULT_ACCOUNTANT_SETTINGS, lastSentMonth: null, history: [], nextSendText: NOT_READY }
+    return {
+      ...base,
+      schemaReady: false,
+      settings: DEFAULT_ACCOUNTANT_SETTINGS,
+      lastSentMonth: null,
+      history: [],
+      sending: false,
+      nextSendText: NOT_READY,
+      nextSendTextIfOn: NOT_READY,
+    }
   }
 }
 
@@ -78,7 +96,15 @@ export async function PUT(request: Request) {
   if (!isAccountancyOwner(owner)) return owner
   const body = await request.json().catch(() => null)
   try {
-    const { lastSentMonth: _lastSentMonth, ...current } = await readAccountantSettings(owner.studioId)
+    const stored = await readAccountantSettings(owner.studioId)
+    const current: AccountantSettingsValue = {
+      accountantName: stored.accountantName,
+      accountantEmails: stored.accountantEmails,
+      sendDay: stored.sendDay,
+      isEnabled: stored.isEnabled,
+      includeReceipts: stored.includeReceipts,
+      copyOwner: stored.copyOwner,
+    }
     const checked = validateAccountantSettingsInput(body, current)
     if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400, headers: ACCOUNTANCY_NO_STORE })
     await saveAccountantSettings(owner.studioId, checked.value)

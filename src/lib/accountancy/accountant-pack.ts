@@ -1,4 +1,15 @@
-import { type EmailBranding, emailDetails, emailHeading, emailHtmlToText, emailMuted, emailNotice, emailParagraph, renderEmailShell, resolveEmailTheme } from "../email-layout"
+import {
+  type EmailBranding,
+  emailButton,
+  emailDetails,
+  emailHeading,
+  emailHtmlToText,
+  emailMuted,
+  emailNotice,
+  emailParagraph,
+  renderEmailShell,
+  resolveEmailTheme,
+} from "../email-layout"
 import { accountantMonthOf, type AccountantExportCurrencyTotals, formatAccountantMonth, shiftAccountantMonth } from "../reporting/accountant-export"
 import { getDatePartsInTimeZone } from "../timezone"
 import type { AccountingBusiness } from "./businesses"
@@ -44,6 +55,31 @@ export function accountantPackLastMonth(now: Date, timeZone: string) {
   return shiftAccountantMonth(accountantMonthOf(now, timeZone), -1)
 }
 
+/** How far back "Send now" and "Send me a test" can go. */
+export const ACCOUNTANT_PACK_MONTH_CHOICES = 12
+
+/** The finished months an owner can send by hand, newest first (last month first). */
+export function accountantPackMonthChoices(now: Date, timeZone: string, count = ACCOUNTANT_PACK_MONTH_CHOICES) {
+  const months: string[] = []
+  for (let month = accountantPackLastMonth(now, timeZone); months.length < count; month = shiftAccountantMonth(month, -1)) {
+    months.push(month)
+  }
+  return months
+}
+
+/** A month the owner may send by hand: already finished where the studio is, and not too long ago. */
+export function isSendableAccountantMonth(value: unknown, now: Date, timeZone: string): value is string {
+  if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return false
+  return accountantPackMonthChoices(now, timeZone).includes(value)
+}
+
+/** The daily run starts at 07:00 UTC (vercel.json). */
+export const ACCOUNTANT_PACK_RUN_HOUR_UTC = 7
+
+function nextRunWords(now: Date) {
+  return now.getUTCHours() < ACCOUNTANT_PACK_RUN_HOUR_UTC ? "this morning" : "tomorrow morning"
+}
+
 function monthName(month: string) {
   return formatAccountantMonth(month).split(" ")[0]
 }
@@ -61,15 +97,19 @@ export function nextAccountantPackText(input: {
   isEnabled: boolean
   hasEmails: boolean
 }) {
-  if (!input.hasEmails) return "Add your accountant's email address to start."
-  if (!input.isEnabled) return "The monthly email is off. Nothing is sent until you switch it on."
+  if (!input.isEnabled) {
+    return input.hasEmails
+      ? "Off. Nothing goes to your accountant until you switch it on."
+      : "Off. Add your accountant's email address, then switch it on."
+  }
+  if (!input.hasEmails) return "Add your accountant's email address."
   const today = studioToday(input.now, input.timeZone)
   const thisMonth = today.slice(0, 7)
   const lastMonth = shiftAccountantMonth(thisMonth, -1)
   if (input.lastSentMonth && input.lastSentMonth >= lastMonth) {
     return `${monthName(thisMonth)}'s pack goes on ${dayAndMonth(shiftAccountantMonth(thisMonth, 1), input.sendDay)}.`
   }
-  if (Number(today.slice(8, 10)) >= input.sendDay) return `${monthName(lastMonth)}'s pack goes out with the next morning's run.`
+  if (Number(today.slice(8, 10)) >= input.sendDay) return `${monthName(lastMonth)}'s pack goes ${nextRunWords(input.now)}.`
   return `${monthName(lastMonth)}'s pack goes on ${dayAndMonth(thisMonth, input.sendDay)}.`
 }
 
@@ -188,14 +228,18 @@ export function packBusinessFigures(input: {
     lines.push({ label: "Sales", value: money(summary.income.salesMinor, currency) })
     lines.push({ label: "Refunds", value: refundValue(summary.income.refundsMinor, currency) })
     lines.push({ label: "Net sales", value: money(summary.income.netMinor, currency), strong: true })
-    if (summary.income.vatMinor != null) lines.push({ label: "VAT on sales", value: money(summary.income.vatMinor, currency) })
-    lines.push({ label: "Costs", value: money(otherCostsMinor, currency) })
+    lines.push({ label: "Costs (incl. VAT)", value: money(otherCostsMinor, currency) })
     lines.push({ label: "Wages", value: money(summary.costs.wagesMinor, currency) })
     lines.push({
       label: summary.income.vatMinor != null ? "Profit (VAT taken out)" : "Profit",
       value: money(summary.profitMinor, currency),
       strong: true,
     })
+    if (summary.income.vatMinor != null) {
+      lines.push({ label: "VAT on sales", value: money(summary.income.vatMinor, currency) })
+      lines.push({ label: "VAT on costs", value: money(summary.costs.vatMinor, currency) })
+      if (summary.vatToPayMinor != null) lines.push({ label: "VAT to pay", value: money(summary.vatToPayMinor, currency), strong: true })
+    }
   } else if (sales) {
     source = "sales"
     lines.push({ label: `Sales (${sales.sales.count})`, value: money(sales.sales.minor, currency) })
@@ -224,6 +268,8 @@ export type PackEmailInput = {
   receiptsUnreadable: string[]
   /** Receipts that have no currency so are not counted under a business. */
   receiptsWithoutBusiness: number
+  /** The Receipts tab in CURRENT (studio login needed), for receipts left out. */
+  receiptsUrl?: string | null
   includeReceipts: boolean
   isTest: boolean
 }
@@ -277,10 +323,11 @@ export function buildAccountantPackEmail(input: PackEmailInput) {
       )
     )
   }
+  const leftOut = input.receiptsTooBig.length + input.receiptsUnreadable.length
   if (input.receiptsTooBig.length > 0) {
     parts.push(
       emailNotice(
-        `${input.receiptsTooBig.length} receipt${input.receiptsTooBig.length === 1 ? " was" : "s were"} too big to fit in this email (see the Receipts tab in CURRENT): ${input.receiptsTooBig.join(", ")}`,
+        `${input.receiptsTooBig.length} receipt${input.receiptsTooBig.length === 1 ? " was" : "s were"} too big to fit in this email: ${input.receiptsTooBig.join(", ")}`,
         theme
       )
     )
@@ -288,10 +335,19 @@ export function buildAccountantPackEmail(input: PackEmailInput) {
   if (input.receiptsUnreadable.length > 0) {
     parts.push(
       emailNotice(
-        `${input.receiptsUnreadable.length} receipt${input.receiptsUnreadable.length === 1 ? "" : "s"} could not be attached (see the Receipts tab in CURRENT): ${input.receiptsUnreadable.join(", ")}`,
+        `${input.receiptsUnreadable.length} receipt${input.receiptsUnreadable.length === 1 ? "" : "s"} could not be attached this time: ${input.receiptsUnreadable.join(", ")}`,
         theme
       )
     )
+  }
+  if (leftOut > 0) {
+    parts.push(
+      emailMuted(
+        `${input.studioName} can download ${leftOut === 1 ? "it" : "them"} from the Receipts tab in CURRENT${input.receiptsUrl ? " (studio login needed)" : ""} and send ${leftOut === 1 ? "it" : "them"} on.`,
+        theme
+      )
+    )
+    if (input.receiptsUrl) parts.push(emailButton("Open the Receipts tab", input.receiptsUrl, theme))
   }
   if (input.attachmentNames.length > 0) {
     parts.push(emailMuted(`Attached: ${input.attachmentNames.join(", ")}`, theme))

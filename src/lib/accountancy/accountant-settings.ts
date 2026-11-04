@@ -46,12 +46,21 @@ export type AccountantTabData = {
   schemaReady: boolean
   settings: AccountantSettingsValue
   lastSentMonth: string | null
+  /** The studio owner's address: "Send a copy to me" and replies go here. */
   ownerEmail: string | null
+  /** The signed-in owner's own address: the only place a test goes. */
+  testEmail: string | null
   /** The month a pack would cover if sent now ("last month"), YYYY-MM, and its label. */
   lastMonth: string
   lastMonthLabel: string
+  /** Finished months that can be sent by hand, newest first. */
+  months: Array<{ value: string; label: string }>
   /** Plain sentence about the next scheduled send, e.g. "October's pack goes on 5 November." */
   nextSendText: string
+  /** The same sentence as if the monthly email were on (for the "Switch on" question). */
+  nextSendTextIfOn: string
+  /** A pack is being sent right now. */
+  sending: boolean
   history: AccountantSendHistoryItem[]
 }
 
@@ -119,7 +128,12 @@ export function validateAccountantSettingsInput(
     }
   }
   if (next.isEnabled && next.accountantEmails.length === 0) {
-    return { ok: false, error: "Add your accountant's email address before switching the monthly email on." }
+    return {
+      ok: false,
+      error: current.isEnabled
+        ? "Switch the monthly email off before removing every address."
+        : "Add your accountant's email address before switching the monthly email on.",
+    }
   }
   return { ok: true, value: next }
 }

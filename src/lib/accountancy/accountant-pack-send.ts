@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { type EmailAttachment, sendEmail } from "@/lib/email"
 import { loadStudioEmailBranding } from "@/lib/studio-email-branding"
+import { getAppBaseUrl } from "@/lib/studio-links"
 import { resolveStudioTimeZone } from "@/lib/timezone"
 import { loadAccountantExport } from "@/lib/reporting/accountant-export-loader"
 import {
@@ -31,7 +32,7 @@ import {
   DEFAULT_ACCOUNTANT_SETTINGS,
 } from "./accountant-settings"
 import { type AccountancySummary, loadAccountancySummary } from "./month-summary"
-import { buildPackCostsCsv, buildPackWagesCsv } from "./pack-sources"
+import { buildPackCostsCsv, buildPackWagesCsv, loadPackWageRows } from "./pack-sources"
 import { type ReceiptForPack, listReceiptsForMonth, readReceiptFile } from "./receipt-store"
 
 // Puts the accountant's monthly pack together from the database and sends it. The rules (when it
@@ -43,6 +44,11 @@ export type AccountantSendTrigger = "schedule" | "manual" | "test"
 const STALE_SENDING_MS = 15 * 60 * 1000
 /** Room for the email's own text next to the files. */
 const EMAIL_BODY_ALLOWANCE_BYTES = 200 * 1024
+/** Longest a send by hand spends fetching receipt files (the request may run for 300 s). */
+const RECEIPT_READ_BUDGET_MS = 150 * 1000
+/** The daily run stops starting new studios after this, so it ends well inside its 300 s. */
+const SCHEDULE_START_BUDGET_MS = 150 * 1000
+const BUSY_ERROR = "Another email to your accountant is being sent right now. Please wait a minute and try again."
 
 export function isMissingAccountancyTable(error: unknown) {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false
@@ -160,15 +166,26 @@ export async function assembleAccountantPack(input: {
   settings: Pick<AccountantSettingsValue, "accountantName" | "includeReceipts">
   isTest: boolean
   now?: Date
+  /** Stop fetching receipt files at this time (ms since 1970); the rest are listed instead. */
+  receiptDeadline?: number
 }) {
   const now = input.now ?? new Date()
+  const receiptDeadline = input.receiptDeadline ?? Date.now() + RECEIPT_READ_BUDGET_MS
   const loaded = await loadAccountantExport(input.studioId, input.month, now)
   if (!loaded) throw new Error("Studio not found")
   if (loaded.report.month !== input.month) throw new Error(`Month ${input.month} is not finished yet`)
   const { studioName, businesses, report } = loaded
-  const [summary, branding] = await Promise.all([readSummary(input.studioId, input.month), loadStudioEmailBranding(input.studioId)])
+  const [summary, branding, wageRows] = await Promise.all([
+    readSummary(input.studioId, input.month),
+    loadStudioEmailBranding(input.studioId),
+    loadPackWageRows(input.studioId, input.month).catch((error) => {
+      console.error("[ACCOUNTANT PACK] Wages could not be read", { studioId: input.studioId, month: input.month, error })
+      return []
+    }),
+  ])
 
-  // Statements and spreadsheets first: they always go, whatever the receipts.
+  // Statements and spreadsheets first: they always go, whatever the receipts. Every file is for
+  // one business (one currency), so euro and sterling never share a file.
   const files: Array<EmailAttachment & { filename: string }> = []
   for (const business of businesses) {
     const own = accountantReportForBusiness(report, business)
@@ -182,19 +199,18 @@ export async function assembleAccountantPack(input: {
       content: buildAccountantExportPrintHtml({ studioName, report: own, generatedAt: now, business }),
       contentType: "text/html; charset=utf-8",
     })
+    const costsCsv = await buildPackCostsCsv({ studioId: input.studioId, month: input.month, business, summary }).catch((error) => {
+      console.error("[ACCOUNTANT PACK] Costs spreadsheet failed", { studioId: input.studioId, business: business.key, error })
+      return null
+    })
+    if (costsCsv) {
+      files.push({ filename: accountantPackFileName(input.month, business.name, "costs"), content: costsCsv, contentType: "text/csv; charset=utf-8" })
+    }
+    const wagesCsv = buildPackWagesCsv({ month: input.month, business, wageRows })
+    if (wagesCsv) {
+      files.push({ filename: accountantPackFileName(input.month, business.name, "wages"), content: wagesCsv, contentType: "text/csv; charset=utf-8" })
+    }
   }
-  const [costsCsv, wagesCsv] = await Promise.all([
-    buildPackCostsCsv({ studioId: input.studioId, month: input.month, businesses, summary }).catch((error) => {
-      console.error("[ACCOUNTANT PACK] Costs spreadsheet failed", { studioId: input.studioId, error })
-      return null
-    }),
-    buildPackWagesCsv({ studioId: input.studioId, month: input.month, businesses }).catch((error) => {
-      console.error("[ACCOUNTANT PACK] Wages spreadsheet failed", { studioId: input.studioId, error })
-      return null
-    }),
-  ])
-  if (costsCsv) files.push({ filename: accountantPackFileName(input.month, studioName, "costs"), content: costsCsv, contentType: "text/csv; charset=utf-8" })
-  if (wagesCsv) files.push({ filename: accountantPackFileName(input.month, studioName, "wages"), content: wagesCsv, contentType: "text/csv; charset=utf-8" })
 
   // Receipts, oldest first, while they fit.
   const receiptFiles: Array<EmailAttachment & { receipt: ReceiptForPack }> = []
@@ -207,6 +223,11 @@ export async function assembleAccountantPack(input: {
     const plan = planReceiptAttachments(receipts, budget)
     receiptsTooBig.push(...plan.tooBig)
     for (const receipt of plan.attach) {
+      // Slow storage must not stop the email: once the time is up the rest are listed instead.
+      if (Date.now() > receiptDeadline) {
+        receiptsUnreadable.push(receipt)
+        continue
+      }
       let content: Buffer
       try {
         content = await readReceiptFile(receipt)
@@ -259,6 +280,7 @@ export async function assembleAccountantPack(input: {
     receiptsTooBig: receiptsTooBig.map((receipt) => receipt.fileName),
     receiptsUnreadable: receiptsUnreadable.map((receipt) => receipt.fileName),
     receiptsWithoutBusiness,
+    receiptsUrl: `${getAppBaseUrl()}/studio/reports/accountancy#receipts`,
     includeReceipts: input.settings.includeReceipts,
     isTest: input.isTest,
   })
@@ -288,6 +310,31 @@ async function settleStaleSends(studioId: string, now = new Date()) {
   }
 }
 
+async function isOlderSendGoing(studioId: string, record: { id: string; createdAt: Date }) {
+  const others = await db.accountantMonthlySend.findMany({
+    where: {
+      studioId,
+      status: "SENDING",
+      id: { not: record.id },
+      createdAt: { gte: new Date(Date.now() - STALE_SENDING_MS) },
+    },
+    select: { id: true, createdAt: true },
+  })
+  return others.some(
+    (other) =>
+      other.createdAt.getTime() < record.createdAt.getTime() ||
+      (other.createdAt.getTime() === record.createdAt.getTime() && other.id < record.id)
+  )
+}
+
+/** Whether a pack is being sent for the studio right now (for the buttons). */
+export async function isAccountantSendGoing(studioId: string) {
+  const count = await db.accountantMonthlySend.count({
+    where: { studioId, status: "SENDING", createdAt: { gte: new Date(Date.now() - STALE_SENDING_MS) } },
+  })
+  return count > 0
+}
+
 export type AccountantPackSendResult = { ok: true; sendId: string } | { ok: false; sendId: string | null; error: string }
 
 /**
@@ -302,12 +349,20 @@ export async function sendAccountantPack(input: {
   replyTo: string | null
   settings: Pick<AccountantSettingsValue, "accountantName" | "includeReceipts">
   now?: Date
+  receiptDeadline?: number
 }): Promise<AccountantPackSendResult> {
   if (input.to.length === 0) return { ok: false, sendId: null, error: "There is no email address to send to." }
   const record = await db.accountantMonthlySend.create({
     data: { studioId: input.studioId, month: input.month, status: "SENDING", trigger: input.trigger, recipients: input.to },
-    select: { id: true },
+    select: { id: true, createdAt: true },
   })
+  // One pack at a time per studio: a double click, or a send by hand while the daily run is
+  // sending, must not email the accountant twice. Both write their row first, then the newer
+  // one steps back.
+  if (await isOlderSendGoing(input.studioId, record)) {
+    await db.accountantMonthlySend.delete({ where: { id: record.id } }).catch(() => undefined)
+    return { ok: false, sendId: null, error: BUSY_ERROR }
+  }
   try {
     const pack = await assembleAccountantPack({
       studioId: input.studioId,
@@ -315,6 +370,7 @@ export async function sendAccountantPack(input: {
       settings: input.settings,
       isTest: input.trigger === "test",
       now: input.now,
+      receiptDeadline: input.receiptDeadline,
     })
     const result = await sendEmail({
       studioId: input.studioId,
@@ -324,8 +380,9 @@ export async function sendAccountantPack(input: {
       text: pack.text,
       replyTo: input.replyTo ?? undefined,
       attachments: pack.attachments,
-      // A scheduled pack is sent once per month; a retry within a day with the same key is ignored.
-      ...(input.trigger === "schedule" ? { idempotencyKey: `accountant-pack-${input.studioId}-${input.month}` } : {}),
+      // One key per attempt: the provider never delivers the same attempt twice, and a later
+      // retry (perhaps to a corrected address) is not mistaken for this one.
+      idempotencyKey: `accountant-pack-${record.id}`,
     })
     if (!result.success) {
       console.error("[ACCOUNTANT PACK] Email provider refused the pack", { studioId: input.studioId, month: input.month, error: result.error })
@@ -364,7 +421,8 @@ let warnedMissingTables = false
 
 async function runOneStudio(
   settings: StoredSettings & { studioId: string },
-  now: Date
+  now: Date,
+  receiptDeadline: number
 ): Promise<ScheduleOutcome> {
   const { studioId } = settings
   if (settings.accountantEmails.length === 0) return { studioId, result: "skipped", note: "no accountant email" }
@@ -395,6 +453,7 @@ async function runOneStudio(
     replyTo: studio.ownerEmail,
     settings: fresh,
     now,
+    receiptDeadline,
   }).catch((error): AccountantPackSendResult => {
     console.error("[ACCOUNTANT PACK] Scheduled send crashed", { studioId, month, error })
     return { ok: false, sendId: null, error: plainAccountantPackError(error) }
@@ -424,9 +483,17 @@ export async function runAccountantPackSchedule(now = new Date()) {
   }
 
   const outcomes: ScheduleOutcome[] = []
+  const startedAt = Date.now()
   for (const settings of candidates) {
+    const elapsed = Date.now() - startedAt
+    if (elapsed > SCHEDULE_START_BUDGET_MS) {
+      // Out of time: these studios are still due, so tomorrow's run sends them.
+      outcomes.push({ studioId: settings.studioId, result: "skipped", note: "out of time; tomorrow's run sends it" })
+      continue
+    }
     try {
-      outcomes.push(await runOneStudio(settings, now))
+      const receiptDeadline = startedAt + SCHEDULE_START_BUDGET_MS + 60 * 1000
+      outcomes.push(await runOneStudio(settings, now, receiptDeadline))
     } catch (error) {
       // One studio failing never stops the others.
       console.error("[ACCOUNTANT PACK] Studio run failed", { studioId: settings.studioId, error })
