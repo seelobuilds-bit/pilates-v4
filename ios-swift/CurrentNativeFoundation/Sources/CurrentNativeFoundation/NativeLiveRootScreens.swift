@@ -1173,6 +1173,8 @@ struct ScheduleDetailLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: ScheduleDetailStore
+    @State private var cancelCandidate: MobileScheduleDetailRecentBooking?
+    @State private var moveCandidate: MobileScheduleDetailRecentBooking?
 
     init(context: NativeAuthenticatedContext, role: AppRole, sessionId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -1225,6 +1227,16 @@ struct ScheduleDetailLiveScreen: View {
                             }
                         }
 
+                        if let notice = store.noticeMessage {
+                            Text(notice)
+                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                                .padding(14)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(studioHex: theme.subtleColorHex))
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        }
+
                         if let recentBookings = response.recentBookings, !recentBookings.isEmpty {
                             NativeSection(title: "Who's booked", theme: theme) {
                                 VStack(spacing: 12) {
@@ -1234,9 +1246,12 @@ struct ScheduleDetailLiveScreen: View {
                                             isUpdating: store.mutatingBookingId == booking.id,
                                             theme: theme,
                                             typography: typography,
+                                            canChangeBooking: response.canChangeBookings == true,
                                             onStatusChange: { status in
                                                 await store.updateAttendance(bookingId: booking.id, status: status)
-                                            }
+                                            },
+                                            onCancel: { cancelCandidate = booking },
+                                            onMove: { moveCandidate = booking }
                                         )
                                     }
                                 }
@@ -1262,6 +1277,111 @@ struct ScheduleDetailLiveScreen: View {
         .navigationBarTitleDisplayMode(.inline)
 #endif
         .task { if store.response == nil { await store.load() } }
+        .confirmationDialog(
+            "Cancel this booking?",
+            isPresented: Binding(get: { cancelCandidate != nil }, set: { if !$0 { cancelCandidate = nil } }),
+            titleVisibility: .visible,
+            presenting: cancelCandidate
+        ) { booking in
+            Button("Cancel \(booking.client.firstName)'s booking", role: .destructive) {
+                Task { await store.cancelBooking(bookingId: booking.id) }
+            }
+            Button("Keep booking", role: .cancel) {}
+        } message: { _ in
+            Text("Their class credit goes back to them. A card payment is not refunded automatically.")
+        }
+        .sheet(item: $moveCandidate) { booking in
+            NativeMoveBookingSheet(store: store, booking: booking, theme: theme, typography: typography)
+        }
+    }
+}
+
+/// Pick another class to move a client into. Their credit moves with them (server side).
+private struct NativeMoveBookingSheet: View {
+    @ObservedObject var store: ScheduleDetailStore
+    let booking: MobileScheduleDetailRecentBooking
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @Environment(\.dismiss) private var dismiss
+    @State private var isLoading = true
+    @State private var blocker: String?
+    @State private var targets: [MobileStaffMoveTarget] = []
+    @State private var confirmTarget: MobileStaffMoveTarget?
+
+    private var clientName: String { "\(booking.client.firstName) \(booking.client.lastName)" }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading {
+                    ProgressView().tint(Color(studioHex: theme.primaryColorHex))
+                } else if let blocker {
+                    Text(blocker)
+                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        .padding(20)
+                } else if targets.isEmpty {
+                    Text("No class in the next four weeks has a free space for them.")
+                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        .padding(20)
+                } else {
+                    List(targets) { target in
+                        Button {
+                            confirmTarget = target
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(target.className)
+                                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                                Text("\(NativeLiveMapper.dayLabel(target.startTime)) • \(NativeLiveMapper.timeLabel(target.startTime))-\(NativeLiveMapper.timeLabel(target.endTime))")
+                                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                                Text("\(target.locationName) • \(target.spotsLeft) \(target.spotsLeft == 1 ? "space" : "spaces") left")
+                                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                            }
+                        }
+                        .disabled(store.mutatingBookingId != nil)
+                    }
+                }
+            }
+            .navigationTitle("Move \(booking.client.firstName)")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+            .confirmationDialog(
+                "Move this booking?",
+                isPresented: Binding(get: { confirmTarget != nil }, set: { if !$0 { confirmTarget = nil } }),
+                titleVisibility: .visible,
+                presenting: confirmTarget
+            ) { target in
+                Button("Move to \(target.className)") {
+                    Task {
+                        await store.moveBooking(bookingId: booking.id, to: target)
+                        dismiss()
+                    }
+                }
+                Button("Not now", role: .cancel) {}
+            } message: { target in
+                Text("\(clientName) moves to \(NativeLiveMapper.dayLabel(target.startTime)) \(NativeLiveMapper.timeLabel(target.startTime)). Their credit moves with them.")
+            }
+        }
+        .task {
+            do {
+                let result = try await store.loadMoveTargets(bookingId: booking.id)
+                blocker = result.blocker
+                targets = result.targets
+            } catch {
+                blocker = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+            isLoading = false
+        }
     }
 }
 
@@ -4249,7 +4369,10 @@ private struct NativeRecentBookingCard: View {
     let isUpdating: Bool
     let theme: StudioTheme
     let typography: StudioTypography
+    var canChangeBooking = false
     let onStatusChange: (String) async -> Void
+    var onCancel: () -> Void = {}
+    var onMove: () -> Void = {}
 
     private var canUpdateAttendance: Bool {
         ["CONFIRMED", "COMPLETED", "NO_SHOW"].contains(booking.status)
@@ -4332,6 +4455,29 @@ private struct NativeRecentBookingCard: View {
                             action: { await onStatusChange("CONFIRMED") }
                         )
                     }
+                }
+            }
+
+            if canChangeBooking && canUpdateAttendance {
+                HStack(spacing: 8) {
+                    if booking.status == "CONFIRMED" {
+                        NativeAttendanceActionButton(
+                            title: "Move",
+                            systemImage: "arrow.left.arrow.right",
+                            foregroundColor: Color(studioHex: theme.primaryColorHex),
+                            backgroundColor: Color(studioHex: theme.subtleColorHex),
+                            isDisabled: isUpdating,
+                            action: { onMove() }
+                        )
+                    }
+                    NativeAttendanceActionButton(
+                        title: "Cancel booking",
+                        systemImage: "xmark.circle",
+                        foregroundColor: .red,
+                        backgroundColor: Color.red.opacity(0.1),
+                        isDisabled: isUpdating,
+                        action: { onCancel() }
+                    )
                 }
             }
         }
