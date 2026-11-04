@@ -1,6 +1,9 @@
 #if canImport(SwiftUI)
 import Foundation
 import SwiftUI
+#if canImport(Combine)
+import Combine
+#endif
 #if os(iOS)
 import UIKit
 import WebKit
@@ -1696,6 +1699,7 @@ struct ClientBookingsLiveScreen: View {
     @State private var selectedBookingOffer: NativeBookingOffer?
     @Environment(\.scenePhase) private var bookingScenePhase
     @State private var selectedSeatCard: NativeBookingCard?
+    @Environment(\.nativeIncomingLinkRouter) private var incomingLinks
     @State private var selectedSeatQuantity = 1
     @State private var pendingSeatBookingCard: NativeBookingCard?
     @State private var selectedBookingCard: NativeBookingCard?
@@ -1808,6 +1812,14 @@ struct ClientBookingsLiveScreen: View {
                 }
             }
         }
+#if canImport(Combine)
+        // A scanned QR code for one class: show its day and ask before booking (never books by itself).
+        .onReceive(incomingLinks?.$classRequest.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { request in
+            guard let request else { return }
+            incomingLinks?.classRequest = nil
+            Task { await openScannedClass(request) }
+        }
+#endif
         .nativeFullScreenCover(item: $selectedCreditCatalog, onDismiss: {
             if let offer = pendingCatalogOffer {
                 pendingCatalogOffer = nil
@@ -2060,6 +2072,18 @@ struct ClientBookingsLiveScreen: View {
     @MainActor
     private func canUseCredits(_ card: NativeBookingCard, quantity: Int) -> Bool {
         card.useCredit && ((card.availableCredits ?? 0) >= quantity || (quantity == 1 && card.futureMembershipPlanId != nil))
+    }
+
+    /// Shows the scanned class's day; if it can be booked, the "Book spaces" sheet asks to continue.
+    @MainActor
+    private func openScannedClass(_ request: NativeClassOpenRequest) async {
+        let day = request.startsAt ?? selectedDate
+        selectedDate = day
+        await store.load(availableDate: day)
+        guard let card = store.snapshot?.bookNext.first(where: { $0.id == request.classSessionId }),
+              card.actionKind == .book else { return }
+        selectedSeatQuantity = 1
+        selectedSeatCard = card
     }
 
     /// Continues after the space count is known: credit-covered and free

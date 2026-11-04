@@ -79,6 +79,7 @@ public struct SwiftUIAppShell: View {
     private let viewSwitch: NativeViewSwitchState?
     private let onSignOut: (() -> Void)?
     @State private var selectedTab: RootTab
+    @Environment(\.nativeIncomingLinkRouter) private var incomingLinks
     @StateObject private var clientStores: ClientTabStoreRegistry
 #if canImport(UIKit)
     @StateObject private var keyboardObserver = KeyboardObserver()
@@ -169,6 +170,14 @@ public struct SwiftUIAppShell: View {
         .onAppear {
             clientStores.prefetch()
         }
+#if canImport(Combine)
+        // A scanned QR code brings the member's Bookings tab to the front (a new shell starts there).
+        .onReceive(incomingLinks?.$bookingsTabRequest.dropFirst().eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { _ in
+            if workspace.tabs.contains(.bookings) {
+                selectedTab = .bookings
+            }
+        }
+#endif
     }
 
     private var keyboardVisible: Bool {

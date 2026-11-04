@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, View } from "react-native"
 import { AuthProvider, useAuth } from "@/src/context/auth-context"
 import { CheckoutProvider } from "@/src/context/checkout-context"
+import { useIncomingLinks } from "@/src/hooks/use-incoming-links"
 import { isAllowedAppRoute, parseRequestedAppRoute, resolveActiveAppRouteRedirect, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
 import { configurePushPresentation, routeFromPushPayload } from "@/src/lib/push"
 import { getStudioPrimaryColor, getStudioThemeColors } from "@/src/lib/theme"
@@ -23,6 +24,8 @@ function RootNavigator() {
     [bootstrap?.features, user?.role]
   )
   const requestedAppRoute = useMemo(() => parseRequestedAppRoute(segments, routeContext), [routeContext, segments])
+  // Scanned QR codes for this studio open the class or timetable here (after sign-in if needed).
+  useIncomingLinks({ loading, user, inAuthGroup: segments[0] === "(auth)" })
 
   useEffect(() => {
     if (loading) return

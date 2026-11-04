@@ -2181,3 +2181,14 @@ export interface MobileStaffMoveBookingResponse {
   toBookingId: string
   message?: string
 }
+
+// What the website says to show for a scanned QR code (POST /api/mobile/qr/{code}).
+export interface MobileQrCodeOpenResponse {
+  open: "class" | "schedule" | "web"
+  classSessionId?: string
+  startsAt?: string | null
+  locationId?: string | null
+  studioSubdomain: string
+  /** The web page for this code; opened in the in-app browser when the app can't show it. */
+  webUrl: string
+}

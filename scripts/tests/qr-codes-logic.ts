@@ -21,6 +21,7 @@ Module._resolveFilename = function resolveFilename(request: string, parent: unkn
 const qr = require("../../src/lib/qr-code-logic") as typeof import("../../src/lib/qr-code-logic")
 const registry = require("../../src/lib/studio-features/registry") as typeof import("../../src/lib/studio-features/registry")
 const layout = require("../../src/lib/email-layout") as typeof import("../../src/lib/email-layout")
+const appLinks = require("../../src/lib/app-links") as typeof import("../../src/lib/app-links")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 // Short codes: eight characters a person can't misread (no 0/o, 1/l/i), and nothing else is accepted.
@@ -153,6 +154,87 @@ refuses({ name: "A", destination: "SPECIAL_OFFER", specialOfferId: "offer_other"
 refuses({ name: "A", destination: "APP_DOWNLOAD" }, /App Store link/)
 refuses({ name: "A", destination: "APP_DOWNLOAD", iosAppUrl: "https://example.com/app" }, /App Store address/)
 refuses({ name: "A", destination: "APP_DOWNLOAD", androidAppUrl: "https://example.com/app" }, /Google Play address/)
+
+// Scans that open the studio's own app (November 2026). The app shows one class or the timetable
+// itself; offers, discount codes and other studios' codes open the web page, so nothing is lost.
+const allScreens = qr.parseQrAppScreens(["class", "schedule"])
+assert.deepEqual([...qr.parseQrAppScreens("class, schedule,offers")], ["class", "schedule"])
+assert.equal(qr.parseQrAppScreens(42).size, 0)
+const appOpen = (overrides: Record<string, unknown>, app: { subdomain: string; screens: ReadonlySet<"class" | "schedule"> } = { subdomain: "reformed", screens: allScreens }) =>
+  qr.resolveQrAppOpen({ ...base, promotionCode: null, ...overrides } as Parameters<typeof qr.resolveQrAppOpen>[0], app)
+const retreat = { classSessionId: "cs_retreat", linkCode: "a".repeat(32), startsAt: "2026-11-21T10:00:00.000Z" }
+assert.deepEqual(appOpen({ destination: "EVENT", event: retreat }), { open: "class", classSessionId: "cs_retreat", startsAt: "2026-11-21T10:00:00.000Z" })
+assert.deepEqual(appOpen({}), { open: "schedule", locationId: "loc_donegal" })
+assert.deepEqual(appOpen({ stopped: true }), { open: "schedule", locationId: null })
+assert.deepEqual(appOpen({ destination: "APP_DOWNLOAD" }), { open: "schedule", locationId: null })
+assert.deepEqual(appOpen({ destination: "EVENT", event: null }), { open: "schedule", locationId: null }, "after the event, the timetable")
+assert.deepEqual(appOpen({ destination: "SPECIAL_OFFER", offerLinkToken: "SP7hjIUKy8uEAq4U3UaqG54o" }), { open: "web" }, "the apps can't sell offers")
+assert.deepEqual(appOpen({ destination: "SPECIAL_OFFER", offerLinkToken: null }), { open: "schedule", locationId: null })
+assert.deepEqual(appOpen({ promotionCode: "LEAFLET10" }), { open: "web" }, "the apps can't take discount codes")
+assert.deepEqual(appOpen({ destination: "EVENT", event: retreat, promotionCode: "LEAFLET10" }), { open: "web" })
+assert.deepEqual(appOpen({ destination: "EVENT", event: retreat }, { subdomain: "riverflow", screens: allScreens }), { open: "web" }, "another studio's code")
+assert.deepEqual(appOpen({ destination: "EVENT", event: retreat }, { subdomain: " Reformed ", screens: allScreens }).open, "class")
+assert.deepEqual(appOpen({ destination: "EVENT", event: retreat }, { subdomain: "reformed", screens: new Set() }), { open: "web" }, "an older app")
+assert.deepEqual(appOpen({}, { subdomain: "reformed", screens: qr.parseQrAppScreens(["class"]) }), { open: "web" })
+
+// Printed links carry the studio so each studio's app opens only its own codes, always on www
+// (the bare domain redirects, and phones ignore app links behind a redirect).
+assert.equal(appLinks.studioQrLinkPath("reformed", "k7q2mxp4"), "/reformed/q/k7q2mxp4")
+assert.equal(appLinks.appLinkBaseUrl("https://thecurrent.app"), "https://www.thecurrent.app")
+assert.equal(appLinks.appLinkBaseUrl("https://www.thecurrent.app/"), "https://www.thecurrent.app")
+assert.equal(appLinks.appLinkBaseUrl("https://staging.thecurrent.app"), "https://staging.thecurrent.app")
+assert.equal(appLinks.appLinkBaseUrl("http://localhost:3000"), "http://localhost:3000")
+const aasa = appLinks.buildAppleAppSiteAssociation()
+assert.deepEqual(
+  aasa.applinks.details.map((detail) => [detail.appIDs, detail.components.map((component) => component["/"])]),
+  [
+    [["QD4897N7DH.com.reformedpilates.app"], ["/reformed/q/*"]],
+    [["QD4897N7DH.com.riverflowpilates.app"], ["/riverflow/q/*"]],
+  ]
+)
+const assetLinks = appLinks.buildAndroidAssetLinks()
+assert.deepEqual(assetLinks.map((link) => link.target.package_name), ["com.reformedpilates.app", "com.riverflowpilates.app"])
+for (const link of assetLinks) {
+  assert.deepEqual(link.relation, ["delegate_permission/common.handle_all_urls"])
+  assert.ok(link.target.sha256_cert_fingerprints.length > 0)
+  for (const fingerprint of link.target.sha256_cert_fingerprints) assert.match(fingerprint, /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/)
+}
+assert.deepEqual(
+  appLinks.buildAndroidAssetLinks([{ subdomain: "x", iosAppId: "T.x", androidPackage: "x", androidSha256: [appLinks.PLAY_APP_SIGNING_KEY_MISSING] }]),
+  [],
+  "a placeholder is never published as a fingerprint"
+)
+const missingPlayKeys = appLinks.appsMissingPlaySigningKey()
+if (missingPlayKeys.length) console.warn(`NOTE: Google Play app signing key still missing for: ${missingPlayKeys.join(", ")} (src/lib/app-links.ts)`)
+
+// The Android app reads only its own studio's QR links on our site; everything else goes to the normal router.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const incoming = require("../../mobile/src/lib/incoming-links") as typeof import("../../mobile/src/lib/incoming-links")
+const hosts = incoming.incomingLinkHosts("https://www.thecurrent.app")
+const parseLink = (value: string, studioSubdomain = "reformed") => incoming.parseIncomingLink(value, { studioSubdomain, hosts })
+assert.deepEqual(parseLink("https://www.thecurrent.app/reformed/q/K7Q2MXP4"), { kind: "qr", code: "k7q2mxp4" })
+assert.deepEqual(parseLink("https://www.thecurrent.app/reformed/q/k7q2mxp4/?utm_source=x#top"), { kind: "qr", code: "k7q2mxp4" })
+assert.equal(parseLink("https://www.thecurrent.app/riverflow/q/k7q2mxp4"), null, "another studio's code")
+assert.equal(parseLink("https://www.thecurrent.app/q/k7q2mxp4"), null, "the bare short link stays on the web")
+assert.equal(parseLink("https://evil.example/reformed/q/k7q2mxp4"), null)
+assert.equal(parseLink("http://www.thecurrent.app/reformed/q/k7q2mxp4"), null)
+assert.equal(parseLink("https://www.thecurrent.app/reformed/book"), null)
+assert.equal(parseLink("https://www.thecurrent.app/reformed/q/k7q2mxp0"), null)
+assert.equal(parseLink("reformedpilates://stripe-redirect"), null)
+assert.equal(parseLink("https://www.thecurrent.app/reformed/q/k7q2mxp4", ""), null)
+assert.ok(incoming.incomingLinkHosts("https://current-sumup-staging.vercel.app/").has("current-sumup-staging.vercel.app"))
+
+// The apps claim exactly these paths, and never the bare /q/ link they fall back to.
+const androidConfig = read("mobile/app.config.ts")
+assert.match(androidConfig, /autoVerify: true/)
+assert.match(androidConfig, /pathPrefix: `\/\$\{studioSubdomain\}\/q\/`/)
+for (const entitlements of ["ios-swift/CurrentNativeApp/Resources/ReformedNativeApp.entitlements", "ios-swift/RiverflowNativeApp/Resources/RiverflowNativeApp.entitlements"]) {
+  assert.match(read(entitlements), /<string>applinks:www\.thecurrent\.app<\/string>/)
+}
+const appRoute = read("src/app/api/mobile/qr/[code]/route.ts")
+assert.match(appRoute, /if \(target\.open !== "web"\)/, "the app counts a scan only when it shows the screen itself")
+assert.match(appRoute, /\/q\/\$\{shortCode\}`/)
+assert.match(read("src/app/(booking)/[subdomain]/q/[code]/route.ts"), /export \{ GET \} from "..\/..\/..\/..\/q\/\[code\]\/route"/)
 
 // Download names.
 assert.equal(qr.qrDownloadFileName("Leaflets: cafés in town", "png"), "qr-leaflets-cafes-in-town.png")
