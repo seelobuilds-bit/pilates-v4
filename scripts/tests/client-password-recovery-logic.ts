@@ -57,11 +57,36 @@ assert.match(changePasswordRoute, /resetToken: null[\s\S]{0,80}resetTokenExpiry:
 assert.match(passwordSettings, /Current Password/)
 assert.match(passwordSettings, /Change Password/)
 
-const profileTabIndex = accountPage.indexOf('<TabsContent value="profile">')
+const profileTabIndex = accountPage.indexOf('<TabsContent value="profile"')
 const passwordSettingsIndex = accountPage.indexOf("<ClientPasswordSettings")
 assert.ok(
   profileTabIndex >= 0 && passwordSettingsIndex > profileTabIndex,
   "Signed-in customers should be able to change their password from the Profile tab"
+)
+
+// Phone apps: "Forgot password?" reuses the website's member reset endpoint, so the
+// same email goes out and the reply never says whether the email has an account.
+const mobileApi = fs.readFileSync("mobile/src/lib/api.ts", "utf8")
+const mobileLogin = fs.readFileSync("mobile/app/(auth)/login.tsx", "utf8")
+const swiftClient = fs.readFileSync(
+  "ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeBootstrapClient.swift",
+  "utf8"
+)
+const swiftResetSheet = fs.readFileSync(
+  "ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativePasswordResetSheet.swift",
+  "utf8"
+)
+const demoReadOnly = fs.readFileSync("src/lib/demo-read-only.ts", "utf8")
+assert.match(mobileApi, /`\/api\/booking\/\$\{encodeURIComponent\(params\.studioSubdomain\)\}\/forgot-password`/)
+assert.match(swiftClient, /"\/api\/booking\/\\\(subdomain\)\/forgot-password"/)
+assert.match(mobileLogin, /Forgot password\?/)
+assert.match(mobileLogin, /If that email has an account, we've sent a link/)
+assert.match(swiftResetSheet, /If that email has an account, we've sent a link/)
+assert.match(demoReadOnly, /"\/api\/booking",/, "Member reset requests from the apps must not be blocked by the demo cookie guard")
+assert.equal(
+  /GENERIC_RESET_MESSAGE[\s\S]*status: 404/.test(forgotRoute),
+  false,
+  "The reset request must never answer differently for an unknown email or studio"
 )
 
 console.log("Client password recovery logic passed.")
