@@ -7,7 +7,7 @@ Applied to staging on 4 November 2026. Apply to production with the release. Add
 - `prisma/sql/add_referral_tiers_split_test.sql` - new `StudioReferralRewardOptions` and `ClientReferralVersion` tables (RLS on, anon/authenticated revoked). If the code lands first nothing breaks: rewards stay as today and the bigger-reward and split-test controls say a database update is needed.
 
 ## Pending: Instagram story photo backgrounds (4 November 2026)
-Apply to staging, then production, BEFORE merging the story backgrounds release. Additive and safe to run twice. Run after `add_instagram_auto_stories.sql`.
+Applied to staging on 4 November 2026. Apply to production with the release. Additive and safe to run twice. Run after `add_instagram_auto_stories.sql`.
 - `prisma/sql/add_instagram_story_backgrounds.sql` - new `InstagramStoryBackgroundSettings` and `InstagramStoryBackgroundPhoto` tables (RLS on, anon/authenticated revoked). If the code lands first nothing breaks: stories keep the plain background and the Background card says a database update is needed. Nothing changes for a studio until its owner adds a photo.
 
 ## Applied: Accountancy (4 November 2026)
