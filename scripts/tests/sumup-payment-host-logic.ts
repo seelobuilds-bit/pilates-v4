@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import {
+  checkoutCallUrl,
   isSumupPaymentHost,
   resolveSumupPaymentHost,
   sumupApplePayFileRewrites,
@@ -367,6 +368,23 @@ function main() {
     }
   }
   assert.equal(live.redirects[0].destination, "https://www.thecurrent.app/:path")
+
+  // On the payment address, status/complete/abandon calls stay on that address
+  // (the main site's API sends no CORS headers). Elsewhere nothing changes.
+  {
+    const handoff = "https://pay.thecurrent.app/payments/checkouts/op_1?token=t&handoff=web"
+    const status = "https://www.thecurrent.app/api/payments/checkouts/op_1/status?token=s"
+    assert.equal(
+      checkoutCallUrl({ url: status, walletHandoffUrl: handoff, pageOrigin: "https://pay.thecurrent.app" }),
+      "https://pay.thecurrent.app/api/payments/checkouts/op_1/status?token=s"
+    )
+    assert.equal(checkoutCallUrl({ url: status, walletHandoffUrl: handoff, pageOrigin: "https://www.thecurrent.app" }), status, "main site keeps its own links")
+    assert.equal(checkoutCallUrl({ url: status, walletHandoffUrl: undefined, pageOrigin: "https://pay.thecurrent.app" }), status, "feature off: unchanged")
+    assert.equal(checkoutCallUrl({ url: status, walletHandoffUrl: null, pageOrigin: "https://www.thecurrent.app" }), status, "Stripe and others: unchanged")
+    const other = "https://www.thecurrent.app/riverflow/book?x=1"
+    assert.equal(checkoutCallUrl({ url: other, walletHandoffUrl: handoff, pageOrigin: "https://pay.thecurrent.app" }), other, "only checkout API calls move")
+    assert.equal(checkoutCallUrl({ url: "not a url", walletHandoffUrl: handoff, pageOrigin: "https://pay.thecurrent.app" }), "not a url")
+  }
 
   console.log("SumUp payment address checks passed")
 }

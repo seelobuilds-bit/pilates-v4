@@ -183,3 +183,28 @@ export function sumupHostedCheckoutRedirect(input: {
   if (!input.pathAndQuery.startsWith("/payments/checkouts/")) return null
   return new URL(input.pathAndQuery, origin).toString()
 }
+
+/**
+ * The payment page's own calls (status, complete, abandon). The server builds
+ * those links on the main site, but on SumUp's payment address the browser
+ * would block calls to another address (no CORS). So, only when this page is
+ * on SumUp's payment address, the same call goes to this address instead.
+ * Anywhere else (and with the feature off) the link is used unchanged.
+ */
+export function checkoutCallUrl(input: {
+  url: string
+  walletHandoffUrl: string | null | undefined
+  pageOrigin: string
+}) {
+  if (!input.walletHandoffUrl) return input.url
+  try {
+    const page = new URL(input.pageOrigin)
+    if (new URL(input.walletHandoffUrl).host !== page.host) return input.url
+    const target = new URL(input.url)
+    if (target.host === page.host) return input.url
+    if (!target.pathname.startsWith("/api/payments/checkouts/")) return input.url
+    return new URL(`${target.pathname}${target.search}`, page.origin).toString()
+  } catch {
+    return input.url
+  }
+}
