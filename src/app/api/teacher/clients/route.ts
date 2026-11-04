@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { teacherVisibleClientPhone } from "@/lib/teacher-client-contact"
 
 export async function GET() {
   const session = await getSession()
@@ -56,7 +57,11 @@ export async function GET() {
           firstName: client.firstName,
           lastName: client.lastName,
           email: moduleAccess.teacherInboxEnabled ? client.email : "",
-          phone: moduleAccess.teacherInboxEnabled ? client.phone : null,
+          // Every client on this list has a booking in one of this instructor's classes.
+          phone: teacherVisibleClientPhone(client.phone, {
+            teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
+            bookedWithTeacher: true,
+          }),
           bookingsCount: 1,
           lastBooking: booking.classSession.startTime.toISOString()
         })

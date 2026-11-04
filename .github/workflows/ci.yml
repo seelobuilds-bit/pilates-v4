@@ -512,6 +512,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:teacher-reviews
 
+      - name: Instructor client phone regression
+        timeout-minutes: 5
+        run: pnpm test:teacher:client-phones
+
       - name: Demo feature visibility regression
         timeout-minutes: 5
         run: pnpm test:demo-feature-visibility

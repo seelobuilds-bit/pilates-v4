@@ -9,6 +9,7 @@ import {
   createClientCreditSnapshot,
 } from "@/lib/client-credit-snapshot"
 import { privateJson } from "@/lib/private-api-response"
+import { teacherVisibleClientPhone } from "@/lib/teacher-client-contact"
 import {
   applyManualCreditAdjustment,
   ManualCreditAdjustmentError,
@@ -191,7 +192,11 @@ export async function GET(
         firstName: client.firstName,
         lastName: client.lastName,
         email: moduleAccess.teacherInboxEnabled ? client.email : null,
-        phone: moduleAccess.teacherInboxEnabled ? client.phone : null,
+        // Only reached when the client has booked one of this instructor's classes (checked above).
+        phone: teacherVisibleClientPhone(client.phone, {
+          teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
+          bookedWithTeacher: true,
+        }),
         healthIssues: client.healthIssues,
         classNotes: client.classNotes,
         staffNotes: client.staffNotes,
