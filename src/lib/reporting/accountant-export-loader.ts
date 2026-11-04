@@ -270,7 +270,16 @@ export async function respondWithAccountantExport(studioId: string, searchParams
   if (requestedBusiness && !business) {
     return NextResponse.json({ error: "That business was not found for this studio." }, { status: 404 })
   }
-  const report = business ? accountantReportForBusiness(loaded.report, business) : loaded.report
+  const filtered = business ? accountantReportForBusiness(loaded.report, business) : loaded.report
+  // Show businesses in one order everywhere (sterling first for Reformed: Enniskillen, then Donegal Town).
+  const businessOrder = (currency: string) => {
+    const index = businesses.findIndex((item) => item.currency === currency)
+    return index === -1 ? businesses.length : index
+  }
+  const report = {
+    ...filtered,
+    currencies: [...filtered.currencies].sort((a, b) => businessOrder(a.currency) - businessOrder(b.currency)),
+  }
   const format = searchParams.get("format")
   const noStore = { "Cache-Control": "private, no-store" }
 
