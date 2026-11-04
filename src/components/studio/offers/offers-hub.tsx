@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { DiscountCodesSection } from "./discount-codes-section"
 import { QrCodesSection } from "./qr-codes-section"
-import { ReferFriendSection } from "./refer-friend-section"
+import { ReferFriendArea } from "./refer-friend-area"
 import { SpecialOfferLinksSection } from "./special-offer-links-section"
 import { WelcomeOfferSection } from "./welcome-offer-section"
 
@@ -97,7 +97,7 @@ export function OffersHub({ initialSection }: { initialSection?: string | null }
       {section === "links" ? <SpecialOfferLinksSection /> : null}
       {section === "codes" ? <DiscountCodesSection /> : null}
       {section === "qr" && switchedOn.qr ? <QrCodesSection /> : null}
-      {section === "referrals" && switchedOn.referrals ? <ReferFriendSection /> : null}
+      {section === "referrals" && switchedOn.referrals ? <ReferFriendArea /> : null}
       {section === "gifts" ? (
         <div className="space-y-6">
           <div>
