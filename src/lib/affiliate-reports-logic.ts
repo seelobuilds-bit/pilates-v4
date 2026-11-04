@@ -8,9 +8,9 @@ import { addMoney, csvDay, moneyCurrencies, percent, toCsv, type MoneyByCurrency
 // What is and isn't recorded (said on the page, never guessed):
 // - course link clicks are one running total per link with no dates, so they are "all time";
 // - sign-ups and sales come from course enrolments made through a link (dated);
-// - commission records (pending / approved / paid) only exist if they were added; the app does
-//   not add one when a course sells through a link, so an estimate from the commission rate is
-//   shown next to them;
+// - commission records (pending / approved / paid) are added automatically for paid course sales
+//   through a link since November 2026; older sales only have one if it was added by hand, so an
+//   estimate from the commission rate is shown next to them;
 // - store links send people to TikTok Shop: no clicks, orders or commission come back to us.
 
 export type VaultAffiliateLinkInput = {
@@ -129,7 +129,7 @@ export type AffiliateReport = {
 export const AFFILIATE_REPORT_GAPS = {
   clicks: "Course link clicks are only kept as one running total for each link, with no dates, so clicks and the sign-up rate are for all time, not for the period you picked.",
   commission:
-    "The app does not record a commission entry when a course sells through a link, so owed, approved and paid commission only show entries that were added. The estimated commission uses each link's commission rate.",
+    "Paid course sales through a link now record the commission owed automatically. Sales from before November 2026 only show commission if it was added by hand. The estimated commission uses each link's commission rate.",
   store: "Store affiliate links send people to TikTok Shop. Clicks, orders and commission for them are not sent back to CURRENT, so only the links are listed.",
 } as const
 
