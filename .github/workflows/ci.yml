@@ -120,6 +120,8 @@ jobs:
         run: pnpm test:studio-texts
       - name: Instagram auto stories regression
         run: pnpm test:instagram-auto-stories
+      - name: Instagram story replies regression
+        run: pnpm test:instagram-story-replies
       - name: QR codes regression
         run: pnpm test:qr-codes
       - name: Refer a friend regression

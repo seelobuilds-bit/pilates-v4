@@ -405,6 +405,7 @@
     "test:refer-a-friend": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/refer-a-friend-logic.ts",
     "test:referral-affiliate-reports": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/referral-affiliate-reports-logic.ts",
     "test:instagram-auto-stories": "npx ts-node --compiler-options '{\"module\":\"CommonJS\",\"jsx\":\"react-jsx\"}' scripts/tests/instagram-auto-stories-logic.ts",
+    "test:instagram-story-replies": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/instagram-story-reply-offer.ts",
     "test:booking-sprint": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-sprint-2026-09-25-logic.ts",
     "test:booking-events": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-events-waiver-2026-09-26.ts",
     "test:prerelease-booking": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/prerelease-booking-fixes-2026-09-26.ts",

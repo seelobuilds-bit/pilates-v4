@@ -86,6 +86,8 @@ export type StoryStudioInfo = {
 }
 
 export type StoryClassRow = StoryClassCandidate & {
+  /** For "same teacher" when a reply DM suggests other classes. */
+  teacherId?: string
   name: string
   timeZone: string
   teacherFirstName: string | null
@@ -156,6 +158,7 @@ export async function loadStoryClasses(studio: StoryStudioInfo, now: Date, horiz
       capacity: true,
       timezone: true,
       classTypeId: true,
+      teacherId: true,
       locationId: true,
       classType: { select: { name: true } },
       teacher: { select: { user: { select: { firstName: true } } } },
@@ -177,6 +180,7 @@ export async function loadStoryClasses(studio: StoryStudioInfo, now: Date, horiz
     capacity: session.capacity,
     booked: booked.get(session.id) ?? 0,
     classTypeId: session.classTypeId,
+    teacherId: session.teacherId,
     locationId: session.locationId,
     // The same stand-ins the booking page uses when the studio hides names.
     name: studio.hideClassTypeNames ? "Class" : session.classType.name,
