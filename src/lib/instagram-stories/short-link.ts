@@ -28,6 +28,11 @@ export async function findStoryByShortCode(rawCode: string) {
   return { post, classIds: storyPostClassIds(post), subdomain: studio.subdomain }
 }
 
+/** The story's own page: its classes with live places, and other classes when none can be booked. */
+export function storyPagePath(subdomain: string, shortCode: string) {
+  return `/${encodeURIComponent(subdomain)}/story/${shortCode}?${new URLSearchParams(STORY_LINK_UTM).toString()}`
+}
+
 /** The booking page on one class (signed, so it opens even past the booking window), or the timetable once it has started. */
 export function storyClassBookingPath(params: { subdomain: string; studioId: string; classSessionId: string; startTime: Date | null; now?: Date }) {
   const ahead = params.startTime ? params.startTime.getTime() > (params.now ?? new Date()).getTime() : true
