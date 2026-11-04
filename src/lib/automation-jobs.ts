@@ -8,6 +8,7 @@ import {
   Prisma,
 } from "@prisma/client"
 import { db } from "@/lib/db"
+import { withWriteConflictRetry } from "@/lib/db-write-conflict-retry"
 import { sendSMS } from "@/lib/communications"
 import { loadMarketingTextFooter } from "@/lib/texts/send"
 import { generateAutomationJobReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/email"
@@ -506,10 +507,25 @@ async function cancelPendingJobsForTrigger(params: {
   return result.count
 }
 
-async function createJobs(seeds: JobSeed[]) {
-  if (seeds.length === 0) return 0
+function logAutomationWriteRetry(label: string) {
+  return (attempt: number, error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error)
+    const reason = message.match(/40P01|40001|deadlock detected|could not serialize access/i)?.[0] || "write conflict"
+    console.warn(`[automation] ${label} hit a write conflict (${reason}, attempt ${attempt}); retrying`)
+  }
+}
 
-  await db.automationJob.createMany({
+async function createJobs(inputSeeds: JobSeed[]) {
+  if (inputSeeds.length === 0) return 0
+
+  // Insert in one fixed key order: two overlapping runs then queue behind each
+  // other on the unique key instead of deadlocking (40P01). The insert skips
+  // existing keys, so retrying after a lost deadlock can never double-queue.
+  const seeds = [...inputSeeds].sort((left, right) =>
+    left.idempotencyKey < right.idempotencyKey ? -1 : left.idempotencyKey > right.idempotencyKey ? 1 : 0
+  )
+
+  await withWriteConflictRetry(() => db.automationJob.createMany({
     data: seeds.map((seed) => ({
       studioId: seed.automation.studioId,
       automationId: seed.automation.id,
@@ -532,7 +548,7 @@ async function createJobs(seeds: JobSeed[]) {
       variant: seed.variant || null,
     })),
     skipDuplicates: true,
-  })
+  }), { onRetry: logAutomationWriteRetry("job insert") })
 
   // createMany skips a seed whose idempotency key already exists. When that row
   // was cancelled purely by a resync or a pause, the trigger moment is still
@@ -1364,8 +1380,11 @@ async function syncInactiveAutomationPage(automation: AutomationWithSteps, curso
     })
   }
 
-  for (const chunk of chunkList(plan.create, BULK_JOB_WRITE_CHUNK)) {
-    await db.automationJob.createMany({
+  const sortedCreates = [...plan.create].sort((left, right) =>
+    left.idempotencyKey < right.idempotencyKey ? -1 : left.idempotencyKey > right.idempotencyKey ? 1 : 0
+  )
+  for (const chunk of chunkList(sortedCreates, BULK_JOB_WRITE_CHUNK)) {
+    await withWriteConflictRetry(() => db.automationJob.createMany({
       data: chunk.map((desired) => {
         const seed = seedByKey.get(desired.idempotencyKey)!
         return {
@@ -1388,7 +1407,7 @@ async function syncInactiveAutomationPage(automation: AutomationWithSteps, curso
         }
       }),
       skipDuplicates: true,
-    })
+    }), { onRetry: logAutomationWriteRetry("bulk job insert") })
   }
 
   // The current copy for every job still waiting, one statement per step and A/B version (each
@@ -2126,8 +2145,14 @@ async function scheduleAutomationJobsForBookingsCreatedNow(bookingIds: string[])
  * for its deliberately small Prisma pool after the response has been sent.
  */
 export function scheduleAutomationJobsForBookingsCreated(bookingIds: string[]) {
+  // Every step of the run is keyed and idempotent, so a run that loses a
+  // deadlock anywhere (cancel or insert) is simply run again.
   const task = bookingCreatedAutomationQueue.then(() =>
-    scheduleAutomationJobsForBookingsCreatedNow(bookingIds)
+    withWriteConflictRetry(() => scheduleAutomationJobsForBookingsCreatedNow(bookingIds), {
+      attempts: 3,
+      baseDelayMs: 150,
+      onRetry: logAutomationWriteRetry("booking follow-up scheduling"),
+    })
   )
   bookingCreatedAutomationQueue = task.then(
     () => undefined,
