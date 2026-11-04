@@ -398,6 +398,9 @@ jobs:
       - name: Class flow analytics regression
         run: pnpm test:class-flows:analytics
 
+      - name: Class flow video uploads regression
+        run: pnpm test:class-flows:media-uploads
+
       - name: Website and marketing analytics regression
         run: pnpm test:website-marketing:analytics
 
