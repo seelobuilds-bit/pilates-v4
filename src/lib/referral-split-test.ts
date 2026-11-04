@@ -61,9 +61,17 @@ export async function loadReferralRewardOptions(studioId: string): Promise<{ rea
   }
 }
 
-/** The reward set-up a member is on (their version while a test runs). */
+/**
+ * The reward set-up a member is on (their version while a test runs). Never throws: if the extras
+ * can't be read, the member's box shows the studio's normal reward rather than an error.
+ */
 export async function loadMemberRewardSetup(studioId: string, program: ReferralProgramSettings, clientId: string) {
-  const { options } = await loadReferralRewardOptions(studioId)
+  const options = await loadReferralRewardOptions(studioId)
+    .then((loaded) => loaded.options)
+    .catch((error) => {
+      console.error("Failed to load referral reward options for a member:", error)
+      return resolveReferralRewardOptions(null)
+    })
   return { options, ...memberRewardSetup(program, options, clientId) }
 }
 
@@ -95,7 +103,10 @@ export async function recordReferralVersionUse(input: {
     })
     return version
   } catch (error) {
-    if (!isMissingTable(error)) console.error("Failed to record referral split test version:", error)
+    // Missing table: before the database update. P2002: the same link was written by another
+    // request at the same moment (the version is the same either way).
+    const raced = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+    if (!isMissingTable(error) && !raced) console.error("Failed to record referral split test version:", error)
     return null
   }
 }
@@ -337,10 +348,22 @@ function setupView(setup: ReferralRewardSetup | null) {
 
 /** Bigger rewards, Version B, what members read in each version and the test results. */
 export async function loadReferralRewardOverview(studioId: string, program: ReferralProgramSettings) {
-  const { ready, options } = await loadReferralRewardOptions(studioId)
+  // If the extras can't be read, the owner still sees the programme; the new controls stay hidden
+  // (ready: false), so a save can't overwrite them.
+  const { ready, options } = await loadReferralRewardOptions(studioId).catch((error) => {
+    console.error("Failed to load referral reward options:", error)
+    return { ready: false, options: resolveReferralRewardOptions(null) }
+  })
   const a = versionASetup(program, options)
   const test = options.splitTest
-  const results = ready && test.startedAt ? await loadSplitTestResults(studioId, test.startedAt, test.active ? null : test.endedAt) : null
+  // The results box is extra: if it can't be worked out, the rest of the screen still loads.
+  const results =
+    ready && test.startedAt
+      ? await loadSplitTestResults(studioId, test.startedAt, test.active ? null : test.endedAt).catch((error) => {
+          console.error("Failed to load referral split test results:", error)
+          return null
+        })
+      : null
   return {
     ready,
     baseFreeClasses: options.baseFreeClasses,

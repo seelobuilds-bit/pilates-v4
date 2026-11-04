@@ -394,9 +394,8 @@ export async function processReferrals(now = new Date()) {
       const byMember = new Map<string, string[]>()
       for (const referral of counted) byMember.set(referral.referrerClientId, [...(byMember.get(referral.referrerClientId) || []), referral.id])
       const friendByReferral = new Map(counted.map((referral) => [referral.id, referral.referredClientId]))
-      // Which reward each group earns: the one reward as before, unless the studio gives bigger
-      // rewards for packs/memberships or runs a split test (decided now, from what the friends bought so far).
-      const rewardPlan = byMember.size ? await loadReferralRewardPlan(studioId, program, [...friendByReferral.values()]) : null
+      // First the groups of friends that earn a reward now (the same rules as always)...
+      const dueGroups: Array<{ member: { id: string; firstName: string; lastName: string; email: string }; batch: string[] }> = []
       for (const [memberId, referralIds] of byMember) {
         const member = await db.client.findFirst({
           where: { id: memberId, studioId, isActive: true },
@@ -411,8 +410,28 @@ export async function processReferrals(now = new Date()) {
           maxRewardsPerMember: program.maxRewardsPerMember,
         })
         for (let index = 0; index < due; index += 1) {
-          const batch = referralIds.slice(index * program.friendsPerReward, (index + 1) * program.friendsPerReward)
-          const choice = rewardPlan!.rewardFor(memberId, batch.map((id) => friendByReferral.get(id) || ""))
+          dueGroups.push({ member, batch: referralIds.slice(index * program.friendsPerReward, (index + 1) * program.friendsPerReward) })
+        }
+      }
+      // ...then which reward each group earns: the one reward as before, unless the studio gives
+      // bigger rewards for packs/memberships or runs a split test (decided now, from what the friends
+      // bought so far; only the friends being rewarded are looked up). If that can't be worked out,
+      // nobody is rewarded this run (never a wrong reward): they are tried again next run, and the
+      // reward emails below still go.
+      const rewardPlan = dueGroups.length
+        ? await loadReferralRewardPlan(
+            studioId,
+            program,
+            dueGroups.flatMap((group) => group.batch.map((id) => friendByReferral.get(id) || "")).filter(Boolean)
+          ).catch((error) => {
+            summary.errors += 1
+            console.error(`Referral rewards held back this run for studio ${studioId}:`, error)
+            return null
+          })
+        : null
+      if (rewardPlan) {
+        for (const { member, batch } of dueGroups) {
+          const choice = rewardPlan.rewardFor(member.id, batch.map((id) => friendByReferral.get(id) || ""))
           const reward = await grantReward({ studioId, program, reward: choice, member, referralIds: batch, now })
           if (reward) summary.rewardsGiven += 1
         }
