@@ -6,13 +6,15 @@ import { rereadReceipt } from "@/lib/accountancy/receipts-service"
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
-// POST: read the receipt again (e.g. when reading failed the first time).
-export async function POST(_request: NextRequest, { params }: { params: Promise<{ receiptId: string }> }) {
+// POST { readingCopy? }: read the receipt again (e.g. when reading failed the first time).
+// Answers { receipt, found }: found is false when nothing better than before could be read.
+export async function POST(request: NextRequest, { params }: { params: Promise<{ receiptId: string }> }) {
   const owner = await requireAccountancyOwner()
   if (!isAccountancyOwner(owner)) return owner
   try {
     const { receiptId } = await params
-    return receiptJson({ receipt: await rereadReceipt(owner.studioId, receiptId) })
+    const body = await request.json().catch(() => null)
+    return receiptJson(await rereadReceipt(owner.studioId, receiptId, body))
   } catch (error) {
     return receiptErrorResponse(error)
   }

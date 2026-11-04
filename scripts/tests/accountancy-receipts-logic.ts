@@ -5,6 +5,7 @@ import {
   decideReceipt,
   folderMonthOf,
   incomingReceiptPath,
+  isAcceptableManualReceiptDate,
   isIncomingReceiptPath,
   isPlausibleReceiptDate,
   normalizeReceiptMimeType,
@@ -127,6 +128,14 @@ assert.equal(isPlausibleReceiptDate("2024-10-01", today), false, "older than 2 y
 assert.equal(isPlausibleReceiptDate("2026-02-30", today), false, "not a real day")
 assert.equal(isPlausibleReceiptDate("03/11/2026", today), false)
 
+// Dates typed by the owner.
+assert.equal(isAcceptableManualReceiptDate("2026-11-03", today), true)
+assert.equal(isAcceptableManualReceiptDate("2019-04-30", today), true, "old receipts can be filed by hand")
+assert.equal(isAcceptableManualReceiptDate("0202-11-03", today), false, "typo year")
+assert.equal(isAcceptableManualReceiptDate("2027-11-04", today), true, "a year ahead")
+assert.equal(isAcceptableManualReceiptDate("2027-11-05", today), false)
+assert.equal(isAcceptableManualReceiptDate("2026-02-29", today), false)
+
 // --- AI replies ----------------------------------------------------------------------------------
 const good = parseAiReceiptReply(
   '{"date":"2026-11-03","supplier":"  Main Street   Properties ","total":1250,"vat":0,"currency":"EUR","category":"RENT"}',
@@ -175,9 +184,9 @@ assert.equal(byAi.readStatus, "READ")
 assert.equal(byAi.readSource, "ai")
 assert.equal(byAi.folderMonth, "2026-11")
 assert.equal(byAi.currency, "eur")
-// No AI, photo date, one business: READ from the photo.
+// No AI, photo date, one business: dated by the photo, but the owner is asked to check the date.
 const byPhoto = decideReceipt({ ...base, ai: null, photoDate: "2026-10-30", businessCurrencies: ["eur"] })
-assert.equal(byPhoto.readStatus, "READ")
+assert.equal(byPhoto.readStatus, "NEEDS_CHECK")
 assert.equal(byPhoto.readSource, "photo")
 assert.equal(byPhoto.folderMonth, "2026-10")
 assert.deepEqual(byPhoto.problems, ["photo_date"])

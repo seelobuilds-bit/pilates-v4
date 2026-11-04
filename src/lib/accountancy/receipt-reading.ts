@@ -32,10 +32,18 @@ function aiContentBlock(file: AiFile) {
   return { type: "image", source: { type: "base64", media_type: file.mimeType, data } }
 }
 
-async function callAnthropic(body: Record<string, unknown>, apiKey: string, signal: AbortSignal) {
+// If the model declines a receipt on safety grounds, the API retries it on another model itself.
+const FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+async function callAnthropic(body: Record<string, unknown>, apiKey: string, signal: AbortSignal, beta?: string) {
   return fetch(ANTHROPIC_URL, {
     method: "POST",
-    headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    headers: {
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+      "content-type": "application/json",
+      ...(beta ? { "anthropic-beta": beta } : {}),
+    },
     body: JSON.stringify(body),
     signal,
   })
@@ -51,22 +59,28 @@ export async function readReceiptWithAi(file: AiFile, today: string): Promise<Ai
   const model = process.env.ACCOUNTANCY_RECEIPT_MODEL?.trim() || DEFAULT_MODEL
   const request = {
     model,
-    max_tokens: 2000,
+    // Room for the model's own thinking plus the short JSON reply.
+    max_tokens: 4000,
     messages: [{ role: "user", content: [aiContentBlock(file), { type: "text", text: buildAiReceiptPrompt(today) }] }],
   }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS)
   try {
     let response = await callAnthropic(
-      { ...request, output_config: { effort: "low", format: { type: "json_schema", schema: AI_RECEIPT_SCHEMA } } },
+      {
+        ...request,
+        fallbacks: "default",
+        output_config: { effort: "low", format: { type: "json_schema", schema: AI_RECEIPT_SCHEMA } },
+      },
       apiKey,
-      controller.signal
+      controller.signal,
+      FALLBACK_BETA
     )
-    // A model that doesn't take structured output or effort (e.g. a custom ACCOUNTANCY_RECEIPT_MODEL):
-    // ask again with the prompt alone; the reply is checked just as hard either way.
+    // A model that doesn't take structured output, effort or fallbacks (e.g. a custom
+    // ACCOUNTANCY_RECEIPT_MODEL): ask again with the prompt alone; the reply is checked just as hard.
     if (response.status === 400) {
       const error = await response.text().catch(() => "")
-      if (/output_config|format|effort|schema/i.test(error)) response = await callAnthropic(request, apiKey, controller.signal)
+      if (/output_config|format|effort|schema|fallback|beta/i.test(error)) response = await callAnthropic(request, apiKey, controller.signal)
       else return { status: "failed", reason: "http_400" }
     }
     if (!response.ok) {
@@ -99,7 +113,8 @@ export type ReceiptReadResult = ReceiptDecision & {
 
 /**
  * Read a freshly uploaded receipt.
- * `readingCopy` is an optional smaller JPEG the phone made of a big photo, for the AI only.
+ * `readingCopy` is an optional smaller JPEG the phone made of a photo, for the AI only: it is how
+ * big photos (over the AI's size limit) and iPhone HEIC photos (which the AI can't open) get read.
  */
 export async function readReceipt(input: {
   bytes: Uint8Array
@@ -110,7 +125,7 @@ export async function readReceipt(input: {
   businessCurrencies: readonly string[]
 }): Promise<ReceiptReadResult> {
   const aiFile =
-    input.readingCopy && input.mimeType.startsWith("image/") && input.mimeType !== "image/heic" && input.mimeType !== "image/heif"
+    input.readingCopy && input.mimeType.startsWith("image/")
       ? { bytes: input.readingCopy, mimeType: "image/jpeg" }
       : { bytes: input.bytes, mimeType: input.mimeType }
   const ai = await readReceiptWithAi(aiFile, input.today)

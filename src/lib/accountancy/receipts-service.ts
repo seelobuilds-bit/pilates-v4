@@ -9,13 +9,14 @@ import {
   dateInTimeZone,
   folderMonthOf,
   incomingReceiptPath,
+  isAcceptableManualReceiptDate,
   isCostCategory,
   isIncomingReceiptPath,
   normalizeReceiptMimeType,
   problemsAfterEdit,
-  RECEIPT_AI_IMAGE_MAX_BYTES,
   RECEIPT_MAX_BYTES,
   RECEIPT_PROBLEM_WORDS,
+  RECEIPT_READING_COPY_MAX_BYTES,
   readProblems,
   receiptExtension,
   receiptStoragePath,
@@ -74,8 +75,8 @@ export function toReceiptView(receipt: ReceiptWithExpense): ReceiptView {
     readStatus: receipt.readStatus,
     readSource: receipt.readSource,
     needsCheck,
-    // Notes for the owner; "dated by the photo" is only worth saying when nothing else is wrong.
-    checkReasons: (needsCheck ? problems.filter((problem) => problem !== "photo_date") : problems).map((problem) => RECEIPT_PROBLEM_WORDS[problem]),
+    // What the owner should look at; nothing once they have checked and saved it.
+    checkReasons: needsCheck ? problems.map((problem) => RECEIPT_PROBLEM_WORDS[problem]) : [],
     expenseId: receipt.expense?.id ?? null,
     createdAt: receipt.createdAt.toISOString(),
   }
@@ -142,9 +143,9 @@ export async function startReceiptUpload(studioId: string, body: unknown) {
 }
 
 function decodeReadingCopy(value: unknown) {
-  if (typeof value !== "string" || value.length === 0 || value.length > Math.ceil((RECEIPT_AI_IMAGE_MAX_BYTES * 4) / 3) + 4) return null
+  if (typeof value !== "string" || value.length === 0 || value.length > Math.ceil((RECEIPT_READING_COPY_MAX_BYTES * 4) / 3) + 4) return null
   const bytes = Buffer.from(value.replace(/^data:image\/jpeg;base64,/, ""), "base64")
-  return sniffReceiptMimeType(bytes) === "image/jpeg" && bytes.length <= RECEIPT_AI_IMAGE_MAX_BYTES ? new Uint8Array(bytes) : null
+  return sniffReceiptMimeType(bytes) === "image/jpeg" && bytes.length <= RECEIPT_READING_COPY_MAX_BYTES ? new Uint8Array(bytes) : null
 }
 
 /** Read an uploaded receipt, rename it and file it in its month's folder. */
@@ -153,7 +154,15 @@ export async function registerReceipt(owner: { studioId: string; userId: string 
   const { studioId } = owner
   if (!isIncomingReceiptPath(studioId, input.path)) throw new ReceiptError("Upload not found", 404)
   const incomingPath = input.path
-  const existing = await db.accountingReceipt.findFirst({ where: { studioId, storagePath: incomingPath }, include: withExpense })
+  // The same upload sent twice (a retry after a slow reply): give back the receipt already made,
+  // whether it is still waiting in "incoming" or has been filed already.
+  const existing = await db.accountingReceipt.findFirst({
+    where: {
+      studioId,
+      OR: [{ storagePath: incomingPath }, { readDetails: { path: ["incomingPath"], equals: incomingPath } }],
+    },
+    include: withExpense,
+  })
   if (existing) return toReceiptView(existing)
 
   let bytes: Buffer
@@ -189,6 +198,7 @@ export async function registerReceipt(owner: { studioId: string; userId: string 
       sizeBytes: bytes.length,
       folderMonth: folderMonthOf(uploadDate),
       readStatus: "PENDING",
+      readDetails: { incomingPath } as Prisma.InputJsonValue,
     },
   })
 
@@ -230,7 +240,7 @@ export async function registerReceipt(owner: { studioId: string; userId: string 
       currency: reading.currency,
       readStatus: reading.readStatus,
       readSource: reading.readSource,
-      readDetails: reading.details as Prisma.InputJsonValue,
+      readDetails: { ...reading.details, incomingPath } as Prisma.InputJsonValue,
     },
     include: withExpense,
   })
@@ -266,6 +276,9 @@ export async function updateReceipt(studioId: string, receiptId: string, body: u
 
   const receiptDate = "receiptDate" in input ? parseDateOnly(input.receiptDate) : receipt.receiptDate
   if ("receiptDate" in input && !receiptDate) throw new ReceiptError("Pick the date on the receipt")
+  if ("receiptDate" in input && !isAcceptableManualReceiptDate(input.receiptDate, context.today)) {
+    throw new ReceiptError("That date doesn't look right. Check the year.")
+  }
   const supplier =
     "supplier" in input ? (typeof input.supplier === "string" && input.supplier.trim() ? input.supplier.trim().slice(0, 120) : null) : receipt.supplier
   const category = "category" in input ? (isCostCategory(input.category) ? input.category : null) : receipt.category
@@ -321,39 +334,58 @@ export async function updateReceipt(studioId: string, receiptId: string, body: u
   }
 }
 
-/** Try reading a receipt again (e.g. after the AI was down). Keeps it where it is if nothing better is found. */
-export async function rereadReceipt(studioId: string, receiptId: string) {
+/**
+ * Try reading a receipt again (e.g. after the AI was down). `readingCopy` is a small JPEG the
+ * browser made of a big or HEIC photo. A date the owner typed is only replaced by one read off the
+ * receipt itself; if nothing better is found the receipt is left as it was (`found: false`).
+ */
+export async function rereadReceipt(studioId: string, receiptId: string, body: unknown) {
   const receipt = await findReceipt(studioId, receiptId)
+  const input = (body ?? {}) as { readingCopy?: unknown }
   const context = await loadStudioContext(studioId)
   const bytes = await readReceiptFile(receipt).catch(() => {
     throw new ReceiptError("We couldn't open the file", 404)
   })
+  const currentDate = receipt.receiptDate ? toDateOnly(receipt.receiptDate) : null
   const reading = await readReceipt({
     bytes: new Uint8Array(bytes),
     mimeType: receipt.mimeType,
+    readingCopy: decodeReadingCopy(input.readingCopy),
     today: context.today,
-    uploadDate: receipt.receiptDate ? toDateOnly(receipt.receiptDate) : dateInTimeZone(receipt.createdAt, context.timeZone),
+    uploadDate: currentDate ?? dateInTimeZone(receipt.createdAt, context.timeZone),
     businessCurrencies: context.businessCurrencies,
   })
-  if (reading.readSource === "upload" && receipt.receiptDate) return toReceiptView(receipt)
-  const filed = await refile(receipt, { receiptDate: reading.receiptDate, category: reading.category, supplier: reading.supplier })
-  const saved = await db.accountingReceipt.update({
-    where: { id: receipt.id },
-    data: {
-      ...filed,
-      receiptDate: parseDateOnly(reading.receiptDate),
-      supplier: reading.supplier ?? receipt.supplier,
-      category: reading.category,
-      totalMinor: reading.totalMinor ?? receipt.totalMinor,
-      vatMinor: reading.vatMinor ?? receipt.vatMinor,
-      currency: reading.currency ?? receipt.currency,
-      readStatus: reading.readStatus,
-      readSource: reading.readSource,
-      readDetails: reading.details as Prisma.InputJsonValue,
-    },
-    include: withExpense,
-  })
-  return toReceiptView(saved)
+  const ownerDated = receipt.readSource === "manual" && currentDate
+  const nothingBetter = reading.readSource === "upload" || (reading.readSource === "photo" && receipt.readSource === "photo")
+  if (currentDate && (nothingBetter || (ownerDated && reading.readSource !== "ai"))) {
+    return { receipt: toReceiptView(receipt), found: false }
+  }
+  const filed = await refile(receipt, { receiptDate: reading.receiptDate, category: reading.category, supplier: reading.supplier ?? receipt.supplier })
+  const previousDetails = receipt.readDetails && typeof receipt.readDetails === "object" ? (receipt.readDetails as Record<string, unknown>) : {}
+  try {
+    const saved = await db.accountingReceipt.update({
+      where: { id: receipt.id },
+      data: {
+        ...filed,
+        receiptDate: parseDateOnly(reading.receiptDate),
+        supplier: reading.supplier ?? receipt.supplier,
+        category: reading.category === "OTHER" ? receipt.category : reading.category,
+        totalMinor: reading.totalMinor ?? receipt.totalMinor,
+        vatMinor: reading.vatMinor ?? receipt.vatMinor,
+        currency: reading.currency ?? receipt.currency,
+        readStatus: reading.readStatus,
+        readSource: reading.readSource,
+        readDetails: { ...previousDetails, ...reading.details } as Prisma.InputJsonValue,
+      },
+      include: withExpense,
+    })
+    return { receipt: toReceiptView(saved), found: true }
+  } catch (error) {
+    if (filed.storagePath !== receipt.storagePath) {
+      await moveReceiptObject(receipt.storageBucket, filed.storagePath, receipt.storagePath).catch(() => undefined)
+    }
+    throw error
+  }
 }
 
 export async function deleteReceipt(studioId: string, receiptId: string) {

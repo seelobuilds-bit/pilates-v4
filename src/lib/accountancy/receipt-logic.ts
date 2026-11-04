@@ -9,6 +9,11 @@ import { COST_CATEGORY_LABELS, type CostCategory } from "./money"
 export const RECEIPT_MAX_BYTES = 10 * 1024 * 1024
 /** Images the reader can send to the AI as they are (the API takes up to ~5 MB once encoded). */
 export const RECEIPT_AI_IMAGE_MAX_BYTES = Math.floor(3.7 * 1024 * 1024)
+/**
+ * The small JPEG a phone makes of a photo, for reading only. It is posted to our own route as
+ * base64, so it must stay well under Vercel's ~4.5 MB request limit (3 MB -> ~4 MB of base64).
+ */
+export const RECEIPT_READING_COPY_MAX_BYTES = 3 * 1024 * 1024
 export const RECEIPT_FILE_NAME_MAX = 100
 
 export const RECEIPT_MIME_EXTENSIONS: Record<string, string> = {
@@ -93,7 +98,7 @@ export function isCostCategory(value: unknown): value is CostCategory {
 export function safeFileNamePart(value: string | null | undefined) {
   return String(value ?? "")
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^A-Za-z0-9 &'(),.-]+/g, " ")
     .replace(/\s+/g, " ")
     .replace(/^[\s.,-]+|[\s.,-]+$/g, "")
@@ -166,6 +171,14 @@ function isRealDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const date = new Date(`${value}T00:00:00.000Z`)
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+/** A date the owner may type: a real date from 2000 up to a year ahead (stops "0202" typos). */
+export function isAcceptableManualReceiptDate(value: unknown, today: string): value is string {
+  if (typeof value !== "string" || !isRealDate(value) || !isRealDate(today) || value < "2000-01-01") return false
+  const yearAhead = new Date(`${today}T00:00:00Z`)
+  yearAhead.setUTCFullYear(yearAhead.getUTCFullYear() + 1)
+  return value <= yearAhead.toISOString().slice(0, 10)
 }
 
 /** A receipt date we believe: a real date, no more than 2 days ahead and no older than 2 years. */
@@ -361,15 +374,15 @@ export function parseAiReceiptReply(text: string, today: string): AiReceiptReadi
 export type ReceiptProblem = "no_date" | "photo_date" | "no_business" | "currency_mismatch" | "read_failed"
 
 export const RECEIPT_PROBLEM_WORDS: Record<ReceiptProblem, string> = {
-  no_date: "We couldn't read the date, so we used the day it was added.",
-  photo_date: "Dated by when the photo was taken.",
+  no_date: "We couldn't read the date, so we used the day it was added. Check the date.",
+  photo_date: "We couldn't read the date, so we used the day the photo was taken. Check the date.",
   no_business: "Which business is this for?",
   currency_mismatch: "The receipt's money doesn't match the business. Check the business and total.",
   read_failed: "We couldn't read this receipt.",
 }
 
-/** Problems that need the owner to look (the photo date alone does not). */
-export const RECEIPT_PROBLEMS_TO_CHECK: ReceiptProblem[] = ["no_date", "no_business", "currency_mismatch", "read_failed"]
+/** Problems that need the owner to look: every date that wasn't read off the receipt itself. */
+export const RECEIPT_PROBLEMS_TO_CHECK: ReceiptProblem[] = ["no_date", "photo_date", "no_business", "currency_mismatch", "read_failed"]
 
 export type ReceiptDecision = {
   receiptDate: string
