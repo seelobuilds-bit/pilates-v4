@@ -56,6 +56,7 @@ interface Message {
   body: string
   fromAddress: string
   toAddress: string
+  fromName?: string | null
   sentAt?: string | null
   createdAt: string
   automaticLabel?: string | null
@@ -965,6 +966,8 @@ export default function InboxPage() {
                       }`}>
                         {msg.channel === 'EMAIL' ? <Mail className="h-3 w-3" /> : <MessageSquare className="h-3 w-3" />}
                         <span>{new Date(msg.sentAt || msg.createdAt).toLocaleString()}</span>
+                        {/* Owner and instructors share one conversation, so show who wrote each reply. */}
+                        {msg.direction === 'OUTBOUND' && msg.fromName ? <span>• {msg.fromName}</span> : null}
                         {msg.direction === 'OUTBOUND' && msg.status === 'SENT' && <Check className="h-3 w-3" />}
                       </div>
                       {followUpSettings && msg.automaticLabel ? (

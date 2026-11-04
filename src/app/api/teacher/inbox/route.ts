@@ -4,6 +4,9 @@ import { buildTeacherInboxConversation } from "@/lib/inbox-conversation-format"
 import { loadInboxConversationSummaries, markInboundMessagesOpened } from "@/lib/inbox-conversations"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { getSession } from "@/lib/session"
+import { loadTeacherInboxClientFilter, teacherCanAccessClient } from "@/lib/teacher-client-access"
+
+const TEACHER_INBOX_LIST_LIMIT = 500
 
 export async function GET(request: Request) {
   const session = await getSession()
@@ -29,19 +32,9 @@ export async function GET(request: Request) {
 
     // If clientId provided, return messages for that client
     if (clientId) {
-      // Verify this client has booked the teacher's classes
-      const hasBooking = await db.booking.findFirst({
-        where: {
-          studioId,
-          clientId,
-          classSession: {
-            teacherId
-          }
-        },
-        select: { id: true },
-      })
-
-      if (!hasBooking) {
+      // Any customer of this studio, or only customers who booked this teacher's classes,
+      // depending on the studio's "Who instructors can message" choice. Never another studio's.
+      if (!(await teacherCanAccessClient({ studioId, teacherId, clientId }))) {
         return NextResponse.json({ error: "Access denied" }, { status: 403 })
       }
 
@@ -65,8 +58,9 @@ export async function GET(request: Request) {
           clientId,
           studioId: client.studioId
         },
+        // Newest 100, shown oldest first.
         orderBy: {
-          createdAt: "asc"
+          createdAt: "desc"
         },
         take: 100,
         select: {
@@ -83,7 +77,7 @@ export async function GET(request: Request) {
       })
 
       return NextResponse.json({
-        messages: messages.map(msg => ({
+        messages: messages.reverse().map(msg => ({
           id: msg.id,
           channel: msg.channel,
           direction: msg.direction,
@@ -95,36 +89,23 @@ export async function GET(request: Request) {
       })
     }
 
-    // Get teacher's studio
-    const teacher = await db.teacher.findUnique({
-      where: { id: teacherId }
-    })
+    const { scope, clientIds } = await loadTeacherInboxClientFilter({ studioId, teacherId })
 
-    if (!teacher) {
-      return NextResponse.json({ error: "Teacher not found" }, { status: 404 })
+    if (clientIds === null) {
+      // Full access: the same conversations the studio inbox shows, newest first.
+      const summaries = await loadInboxConversationSummaries({ studioId, limit: TEACHER_INBOX_LIST_LIMIT })
+      const conversations = summaries
+        .filter((summary) => summary.client)
+        .map((summary) => buildTeacherInboxConversation(summary.client!, summary))
+      return NextResponse.json({ conversations, access: scope })
     }
-
-    // Get all clients who have booked this teacher's classes
-    const bookings = await db.booking.findMany({
-      where: {
-        classSession: {
-          teacherId
-        }
-      },
-      select: {
-        clientId: true,
-      },
-      distinct: ['clientId']
-    })
-
-    const clientIds = [...new Set(bookings.map((booking) => booking.clientId).filter(Boolean))]
 
     const [clients, summaries] = await Promise.all([
       clientIds.length
         ? db.client.findMany({
             where: {
               id: { in: clientIds },
-              studioId: teacher.studioId,
+              studioId,
             },
             select: {
               id: true,
@@ -137,7 +118,7 @@ export async function GET(request: Request) {
         : Promise.resolve([]),
       clientIds.length
         ? loadInboxConversationSummaries({
-            studioId: teacher.studioId,
+            studioId,
             clientIds,
           })
         : Promise.resolve([]),
@@ -160,7 +141,7 @@ export async function GET(request: Request) {
       return a.clientName.localeCompare(b.clientName)
     })
 
-    return NextResponse.json({ conversations })
+    return NextResponse.json({ conversations, access: scope })
   } catch (error) {
     console.error("Failed to fetch inbox:", error)
     return NextResponse.json({ error: "Failed to fetch inbox" }, { status: 500 })

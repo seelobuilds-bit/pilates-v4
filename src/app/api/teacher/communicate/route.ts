@@ -5,6 +5,8 @@ import { sendEmail, sendSMS } from "@/lib/communications"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { recordInboxStaffReplyIfEnabled } from "@/lib/inbox-follow-up"
+import { teacherCanAccessClient } from "@/lib/teacher-client-access"
+import { staffSenderName } from "@/lib/teacher-client-access-logic"
 
 export async function POST(request: Request) {
   const session = await getSession()
@@ -22,27 +24,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
     }
 
-    // Verify this client has booked the teacher's classes
-    const hasBooking = await db.booking.findFirst({
-      where: {
-        clientId,
-        classSession: {
-          teacherId
-        }
-      },
-      select: { id: true },
-    })
+    const studioId = session.user.studioId
+    if (!studioId) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
 
-    if (!hasBooking) {
+    // Any customer of this studio, or only customers who booked this teacher's classes,
+    // depending on the studio's "Who instructors can message" choice. Never another studio's.
+    if (!(await teacherCanAccessClient({ studioId, teacherId, clientId: String(clientId) }))) {
       return NextResponse.json({ 
-        error: "You can only contact clients who have booked your classes" 
+        error: "You can't message this client" 
       }, { status: 403 })
     }
 
     // Get client details
     const [client, teacher] = await Promise.all([
-      db.client.findUnique({
-        where: { id: clientId },
+      db.client.findFirst({
+        where: { id: String(clientId), studioId },
         select: {
           id: true,
           studioId: true,
@@ -82,7 +80,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Teacher inbox disabled" }, { status: 403 })
     }
 
-    const teacherName = teacher?.user ? `${teacher.user.firstName} ${teacher.user.lastName}` : "Your Teacher"
+    const teacherName = staffSenderName(teacher?.user, "Your Teacher")
 
     const normalizedType = String(type).toLowerCase()
 
@@ -122,6 +120,9 @@ export async function POST(request: Request) {
       } catch (pushError) {
         console.error("Teacher chat push notify failed:", pushError)
       }
+
+      // A chat reply counts as a studio reply in the studio inbox, like the owner's.
+      await recordInboxStaffReplyIfEnabled({ studioId: client.studioId, clientId: client.id, userId: session.user.id ?? null })
 
       return NextResponse.json({ success: true, message: "Chat message sent", messageId: createdMessage.id })
     }
