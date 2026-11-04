@@ -60,6 +60,7 @@ try {
     ["src/lib/studio-links.ts", "the one place that cleans it"],
     ["src/lib/demo-session.ts", "mirrors NextAuth's secure-cookie choice"],
     ["src/lib/stripe-wallet-readiness.ts", "reads the domain name only, trimmed and parsed"],
+    ["src/lib/payments/sumup-payment-host.ts", "reads the domain name only, so SumUp never takes the main address"],
   ])
   const root = join(__dirname, "../..")
   const offenders: string[] = []
