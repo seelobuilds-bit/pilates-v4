@@ -6,6 +6,7 @@ import {
   isMissingQrCodeTable,
   loadQrCodeChoices,
   loadQrCodeStats,
+  loadQrStudioSubdomain,
   presentQrCode,
   qrFormScope,
   QR_CODES_SCHEMA_PENDING_MESSAGE,
@@ -40,9 +41,9 @@ export async function GET(request: NextRequest) {
       where: { studioId: access.studioId, archivedAt: null },
       orderBy: { createdAt: "desc" },
     })
-    const stats = await loadQrCodeStats(access.studioId, codes)
+    const [stats, subdomain] = await Promise.all([loadQrCodeStats(access.studioId, codes), loadQrStudioSubdomain(access.studioId)])
     return NextResponse.json(
-      { codes: codes.map((code) => presentQrCode(code, stats.get(code.id))), ...choices },
+      { codes: codes.map((code) => presentQrCode(code, stats.get(code.id), subdomain)), ...choices },
       { headers: NO_STORE }
     )
   } catch (error) {
@@ -70,7 +71,8 @@ export async function POST(request: NextRequest) {
         const code = await db.qrCode.create({
           data: { studioId: access.studioId, shortCode: createQrShortCode(), createdById: access.userId || null, ...fields },
         })
-        return NextResponse.json({ code: presentQrCode(code, undefined) }, { status: 201, headers: NO_STORE })
+        const subdomain = await loadQrStudioSubdomain(access.studioId)
+        return NextResponse.json({ code: presentQrCode(code, undefined, subdomain) }, { status: 201, headers: NO_STORE })
       } catch (error) {
         if (!(error instanceof Error && "code" in error && (error as { code?: string }).code === "P2002")) throw error
       }
