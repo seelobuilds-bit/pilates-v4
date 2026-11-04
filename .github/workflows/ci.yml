@@ -284,6 +284,9 @@ jobs:
       - name: Accountancy costs, VAT and profit
         run: pnpm test:accountancy:costs
 
+      - name: Accountancy staff wages (hours, classes, holidays)
+        run: pnpm test:accountancy:wages
+
       - name: Reporting drilldown aggregation regression
         run: pnpm test:reporting:drilldown-aggregation
 
