@@ -268,10 +268,18 @@ export type PackEmailInput = {
   receiptsUnreadable: string[]
   /** Receipts that have no currency so are not counted under a business. */
   receiptsWithoutBusiness: number
+  /** Receipt files actually attached (all businesses). */
+  receiptsAttached?: number
   /** The Receipts tab in CURRENT (studio login needed), for receipts left out. */
   receiptsUrl?: string | null
   includeReceipts: boolean
   isTest: boolean
+}
+
+/** "Reformed Enniskillen (GBP)"; a name already in brackets becomes "Reformed (sterling, GBP)". */
+export function businessTitle(business: Pick<PackBusinessFigures, "name" | "currency">) {
+  const code = business.currency.toUpperCase()
+  return business.name.endsWith(")") ? `${business.name.slice(0, -1)}, ${code})` : `${business.name} (${code})`
 }
 
 export function accountantPackSubject(input: { studioName: string; month: string; isTest: boolean }) {
@@ -295,19 +303,32 @@ export function buildAccountantPackEmail(input: PackEmailInput) {
   parts.push(emailHeading(`${monthLabel} accounts`, theme))
   const name = input.accountantName?.trim()
   parts.push(emailParagraph(name ? `Hi ${name},` : "Hello,", theme))
-  const attachedWhat = input.includeReceipts ? "statements, spreadsheets and receipts" : "statements and spreadsheets"
+  const attachedWhat =
+    input.attachmentNames.length === 0
+      ? null
+      : input.includeReceipts && (input.receiptsAttached ?? 1) > 0
+        ? "statements, spreadsheets and receipts"
+        : "statements and spreadsheets"
   const businessWords =
     input.businesses.length > 1
       ? ` ${input.studioName} trades as ${input.businesses.length} businesses, so each has its own figures and files below. They are never added together.`
       : ""
-  parts.push(emailParagraph(`Here are ${input.studioName}'s figures for ${monthLabel}. The ${attachedWhat} are attached.${businessWords}`, theme))
+  parts.push(
+    emailParagraph(
+      `Here are ${input.studioName}'s figures for ${monthLabel}.${attachedWhat ? ` The ${attachedWhat} are attached.` : ""}${businessWords}`,
+      theme
+    )
+  )
 
+  if (input.businesses.length === 0) {
+    parts.push(emailParagraph(`No sales were recorded in CURRENT for ${monthLabel}.`, theme))
+  }
   for (const business of input.businesses) {
     parts.push(
       emailDetails(
         business.lines.map((line) => ({ label: line.label, value: line.value })),
         theme,
-        { title: `${business.name} (${business.currency.toUpperCase()})` }
+        { title: businessTitle(business) }
       )
     )
     if (business.source === "sales") {

@@ -8,6 +8,7 @@ import {
   accountantPackSubject,
   attachmentBytes,
   buildAccountantPackEmail,
+  businessTitle,
   isSendableAccountantMonth,
   nextAccountantPackText,
   packBusinessFigures,
@@ -269,7 +270,7 @@ const eurSummary: AccountancyBusinessMonth = {
     accountantName: null,
     branding: {},
     businesses: [eur],
-    attachmentNames: [],
+    attachmentNames: ["2026-10 X sales.csv"],
     receiptsTooBig: [],
     receiptsUnreadable: ["a.jpg"],
     receiptsWithoutBusiness: 1,
@@ -286,6 +287,41 @@ const eurSummary: AccountancyBusinessMonth = {
   assert.doesNotMatch(test.text, /studio login needed/)
   assert.doesNotMatch(test.html, /<Studio>/)
   assert.doesNotMatch(test.text, /trades as/)
+
+  // No sales and no payment accounts: a plain line, not an empty email.
+  const empty = buildAccountantPackEmail({
+    studioName: "New Studio",
+    month: "2026-10",
+    accountantName: null,
+    branding: {},
+    businesses: [],
+    attachmentNames: [],
+    receiptsTooBig: [],
+    receiptsUnreadable: [],
+    receiptsWithoutBusiness: 0,
+    includeReceipts: true,
+    isTest: false,
+  })
+  assert.match(empty.text, /No sales were recorded in CURRENT for October 2026\./)
+  assert.equal(businessTitle({ name: "Reformed Enniskillen", currency: "gbp" }), "Reformed Enniskillen (GBP)")
+  assert.equal(businessTitle({ name: "New Studio (sterling)", currency: "gbp" }), "New Studio (sterling, GBP)")
+  // Receipts switched on but none attached: the email doesn't claim there are some.
+  const noReceipts = buildAccountantPackEmail({
+    studioName: "X",
+    month: "2026-10",
+    accountantName: null,
+    branding: {},
+    businesses: [eur],
+    attachmentNames: ["2026-10 X sales.csv"],
+    receiptsTooBig: [],
+    receiptsUnreadable: [],
+    receiptsWithoutBusiness: 0,
+    receiptsAttached: 0,
+    includeReceipts: true,
+    isTest: false,
+  })
+  assert.match(noReceipts.text, /The statements and spreadsheets are attached\./)
+  assert.doesNotMatch(empty.text, /are attached/)
 }
 
 // ----------------------------------------------------------------------------- Errors in plain words

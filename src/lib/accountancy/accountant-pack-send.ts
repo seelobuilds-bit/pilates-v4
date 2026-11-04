@@ -280,6 +280,7 @@ export async function assembleAccountantPack(input: {
     receiptsTooBig: receiptsTooBig.map((receipt) => receipt.fileName),
     receiptsUnreadable: receiptsUnreadable.map((receipt) => receipt.fileName),
     receiptsWithoutBusiness,
+    receiptsAttached: receiptFiles.length,
     receiptsUrl: `${getAppBaseUrl()}/studio/reports/accountancy#receipts`,
     includeReceipts: input.settings.includeReceipts,
     isTest: input.isTest,
