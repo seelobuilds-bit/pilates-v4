@@ -370,6 +370,8 @@
     "test:automation:trigger-settings-ui": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-trigger-settings-ui-logic.ts",
     "test:teacher-reviews": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/teacher-review-submission-logic.ts",
     "test:teacher:client-phones": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/teacher-client-phone-logic.ts",
+    "test:instructor:cancel-move": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/instructor-cancel-move-logic.ts",
+    "test:instructor:cancel-move:postgres": "npx ts-node -r tsconfig-paths/register --transpile-only --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\",\"baseUrl\":\".\"}' scripts/tests/instructor-cancel-move-postgres-e2e.ts",
     "test:mobile-booking-parity": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-booking-parity-logic.ts",
     "test:mobile-schedule-credit-booking": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-schedule-credit-booking-logic.ts",
     "test:mobile-marketing:segments": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-marketing-segments-logic.ts",

@@ -6,6 +6,7 @@ import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 import { teacherVisibleClientPhone } from "@/lib/teacher-client-contact"
+import { instructorBookingChangesAllowed } from "@/lib/staff-booking-move"
 
 export const dynamic = "force-dynamic"
 
@@ -92,7 +93,7 @@ export async function GET(
     const canManageClass = classSession.teacherId === teacherId
     const clientIds = Array.from(new Set(classSession.bookings.map((booking) => booking.client.id)))
 
-    const [studio, availableTeachers, latestSwapRequest, moduleAccess, priorAttendanceCounts] = await Promise.all([
+    const [studio, availableTeachers, latestSwapRequest, moduleAccess, priorAttendanceCounts, bookingChangesEnabled] = await Promise.all([
       db.studio.findUnique({
         where: { id: classSession.studioId },
         select: {
@@ -165,6 +166,7 @@ export async function GET(
             _count: { _all: true },
           })
         : Promise.resolve([]),
+      canManageClass ? instructorBookingChangesAllowed(classSession.studioId) : Promise.resolve(false),
     ])
 
     const priorAttendanceByClientId = new Map(
@@ -205,6 +207,8 @@ export async function GET(
         },
         latestSwapRequest,
         teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
+        // Features & rules > Timetable > "Instructors can cancel and move clients".
+        canChangeBookings: bookingChangesEnabled,
       },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } }
     )
