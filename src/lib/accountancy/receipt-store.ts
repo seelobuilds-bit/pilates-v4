@@ -1,12 +1,18 @@
 import { db } from "@/lib/db"
+import { PRIVATE_STORAGE_BUCKET } from "@/lib/storage"
+import { encodeStoragePath } from "@/lib/upload-scope"
+import { receiptStoragePath } from "./receipt-logic"
 
-// CONTRACT between the Receipts tab and the accountant's monthly pack. The receipts work fills in
-// readReceiptFile (and may add helpers); keep the exported names and fields.
+// CONTRACT between the Receipts tab and the accountant's monthly pack: receiptStoragePath,
+// listReceiptsForMonth and readReceiptFile keep their names and fields.
+//
+// Receipt files live in the PRIVATE bucket under accountancy/<studio>/..., which /api/media does
+// not serve (it only serves studio/... and hq/...). The only way to see one is
+// /api/studio/accountancy/receipts/<id>/file, which is owner-only.
 
-/** Where receipt files live in the private storage bucket: one folder per studio per month. */
-export function receiptStoragePath(studioId: string, folderMonth: string, receiptId: string, fileName: string) {
-  return `accountancy/${studioId}/receipts/${folderMonth}/${receiptId}/${fileName}`
-}
+export { receiptStoragePath }
+
+export const RECEIPT_BUCKET = PRIVATE_STORAGE_BUCKET
 
 export type ReceiptForPack = {
   id: string
@@ -47,7 +53,64 @@ export async function listReceiptsForMonth(studioId: string, month: string): Pro
   })
 }
 
+function storageConfig() {
+  const url = process.env.SUPABASE_URL
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !key) throw new Error("Storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.")
+  return { url, headers: { Authorization: `Bearer ${key}`, apikey: key } }
+}
+
 /** The file's bytes from private storage. */
-export async function readReceiptFile(_receipt: Pick<ReceiptForPack, "storageBucket" | "storagePath">): Promise<Buffer> {
-  throw new Error("Receipt files are not readable yet")
+export async function readReceiptFile(receipt: Pick<ReceiptForPack, "storageBucket" | "storagePath">): Promise<Buffer> {
+  const response = await fetchReceiptObject(receipt)
+  if (!response.ok) throw new Error(`Could not read the receipt file (storage ${response.status})`)
+  return Buffer.from(await response.arrayBuffer())
+}
+
+/** The raw storage response, for streaming a file to the browser. */
+export async function fetchReceiptObject(receipt: Pick<ReceiptForPack, "storageBucket" | "storagePath">) {
+  const { url, headers } = storageConfig()
+  return fetch(`${url}/storage/v1/object/${encodeURIComponent(receipt.storageBucket)}/${encodeStoragePath(receipt.storagePath)}`, {
+    method: "GET",
+    headers,
+    cache: "no-store",
+  })
+}
+
+/** Move (rename) a file inside one bucket. */
+export async function moveReceiptObject(bucket: string, fromPath: string, toPath: string) {
+  if (fromPath === toPath) return
+  const { url, headers } = storageConfig()
+  const response = await fetch(`${url}/storage/v1/object/move`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ bucketId: bucket, sourceKey: fromPath, destinationKey: toPath }),
+  })
+  if (!response.ok) throw new Error(`Could not file the receipt (storage ${response.status})`)
+}
+
+/** Delete a file; a file that is already gone counts as deleted. */
+export async function deleteReceiptObject(bucket: string, path: string) {
+  const { url, headers } = storageConfig()
+  const response = await fetch(`${url}/storage/v1/object/${encodeURIComponent(bucket)}/${encodeStoragePath(path)}`, {
+    method: "DELETE",
+    headers,
+  })
+  if (!response.ok && response.status !== 404 && response.status !== 400) {
+    throw new Error(`Could not delete the receipt file (storage ${response.status})`)
+  }
+}
+
+/** A signed one-off upload link for a fresh receipt, straight from the phone to private storage. */
+export async function signReceiptUpload(path: string) {
+  const { url, headers } = storageConfig()
+  const response = await fetch(`${url}/storage/v1/object/upload/sign/${encodeURIComponent(RECEIPT_BUCKET)}/${encodeStoragePath(path)}`, {
+    method: "POST",
+    headers: { ...headers, "x-upsert": "false" },
+  })
+  if (!response.ok) throw new Error(`Could not start the upload (storage ${response.status})`)
+  const signed = (await response.json().catch(() => null)) as { url?: unknown } | null
+  const signedPath = typeof signed?.url === "string" ? signed.url : ""
+  if (!new URL(signedPath, "http://localhost").searchParams.get("token")) throw new Error("Could not start the upload (no upload token)")
+  return { signedUploadUrl: `${url}/storage/v1${signedPath}`, bucket: RECEIPT_BUCKET, path }
 }
