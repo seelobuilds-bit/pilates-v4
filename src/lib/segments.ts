@@ -30,6 +30,16 @@ import {
   loadVaultWatchCounts,
   type VaultWatchCounts,
 } from "@/lib/segment-vault-watching"
+import {
+  CAME_THROUGH_FIELD,
+  NO_MEMBERSHIP_AT_ALL_LABEL,
+  NO_MEMBERSHIP_AT_ALL_OPERATOR,
+  describeCameThroughCondition,
+  matchesCameThroughCondition,
+  matchesNoMembershipAtAll,
+  type CameThroughSource,
+} from "@/lib/segment-came-through"
+import { loadCameThroughSources, type CameThroughLookup } from "@/lib/segment-came-through-sources"
 
 const ACTIVE_SEGMENT_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 
@@ -86,7 +96,11 @@ type SegmentSnapshot = {
   lastEmailOpenedAt: Date | null
   vaultVideosStarted: number
   vaultVideosFinished: number
+  /** Which links (refer-a-friend, affiliate, QR code) brought them in; only read for "Came through" rules. */
+  cameThrough: ReadonlySet<CameThroughSource>
 }
+
+const NO_CAME_THROUGH: ReadonlySet<CameThroughSource> = new Set()
 
 export type SegmentClientSummary = {
   id: string
@@ -113,6 +127,8 @@ export type SegmentSummary = {
   countFailed?: boolean
   lastCalculated: string | null
   conditions: string[]
+  /** The saved rules, so screens can check what a group really does (not just its name). */
+  rules: SegmentRules
 }
 
 export function coerceSegmentRules(input: unknown): SegmentRules {
@@ -422,7 +438,8 @@ function buildSegmentSnapshot(
   client: SegmentClientRecord,
   now: Date,
   lastEmailOpenedAt: Date | null,
-  vaultWatching: VaultWatchCounts = NO_VAULT_WATCHING
+  vaultWatching: VaultWatchCounts = NO_VAULT_WATCHING,
+  cameThrough: ReadonlySet<CameThroughSource> = NO_CAME_THROUGH
 ): SegmentSnapshot {
   const sortedBookings = [...client.bookings].sort((left, right) => {
     const leftDate = left.classSession.startTime ?? left.createdAt
@@ -482,6 +499,7 @@ function buildSegmentSnapshot(
     lastEmailOpenedAt,
     vaultVideosStarted: vaultWatching.started,
     vaultVideosFinished: vaultWatching.finished,
+    cameThrough,
   }
 }
 
@@ -499,7 +517,26 @@ export function matchesLocationValue(
   return Boolean(snapshot.preferredLocationName && snapshot.preferredLocationName.trim().toLowerCase() === value.toLowerCase())
 }
 
-const NO_PURCHASES: SegmentPurchaseHistory = { purchases: [], hasActiveMembership: false }
+/** Purchase history plus whether a membership is paused (only read by the "not even a paused one" rule). */
+type SegmentMembershipHistory = SegmentPurchaseHistory & { hasPausedMembership: boolean }
+
+const NO_PURCHASES: SegmentMembershipHistory = { purchases: [], hasActiveMembership: false, hasPausedMembership: false }
+
+// Memberships that are not "active" but still belong to the client: paused, or held up by a renewal
+// payment (charging, card needs updating or confirming, under review). The "not even a paused one"
+// rule counts all of them, so someone whose renewal just failed is not offered a new membership.
+const HELD_MEMBERSHIP_PLAN_STATUSES = [
+  "paused",
+  "billing",
+  "pending_payment",
+  "payment_method_required",
+  "authentication_required",
+  "manual_review",
+] as const
+
+function isNoMembershipAtAllCondition(condition: Pick<SegmentCondition, "field" | "operator">) {
+  return condition.field === "active_membership" && condition.operator === NO_MEMBERSHIP_AT_ALL_OPERATOR
+}
 
 /** Per email (see emailActivitySourceKey): who was sent it and what they did, by client id. */
 type EmailActivityLookup = Map<string, Map<string, EmailRecipientRow>>
@@ -509,12 +546,18 @@ function matchesCondition(
   snapshot: SegmentSnapshot,
   condition: SegmentCondition,
   now: Date,
-  purchases: SegmentPurchaseHistory = NO_PURCHASES,
+  purchases: SegmentMembershipHistory = NO_PURCHASES,
   emailActivity: EmailActivityLookup = NO_EMAIL_ACTIVITY
 ) {
   const rawValue = condition.value
+  if (isNoMembershipAtAllCondition(condition)) {
+    return matchesNoMembershipAtAll(purchases)
+  }
   if (SEGMENT_PURCHASE_FIELDS.has(condition.field)) {
     return matchesPurchaseCondition(purchases, condition, now)
+  }
+  if (condition.field === CAME_THROUGH_FIELD) {
+    return matchesCameThroughCondition(snapshot.cameThrough, condition.operator, rawValue)
   }
   if (condition.field === EMAIL_ACTIVITY_FIELD) {
     const source = parseEmailActivityValue(rawValue)
@@ -585,9 +628,11 @@ function matchesCondition(
 }
 
 export function describeSegmentCondition(condition: SegmentCondition) {
+  if (isNoMembershipAtAllCondition(condition)) return NO_MEMBERSHIP_AT_ALL_LABEL
   const purchaseDescription = describePurchaseCondition(condition)
   if (purchaseDescription) return purchaseDescription
   if (condition.field === EMAIL_ACTIVITY_FIELD) return describeEmailActivityCondition(condition)
+  if (condition.field === CAME_THROUGH_FIELD) return describeCameThroughCondition(condition)
   const storedValueLabel = typeof condition.valueLabel === "string" ? condition.valueLabel.trim() : ""
   const displayValue =
     storedValueLabel ||
@@ -753,11 +798,12 @@ async function loadSegmentPurchaseHistories(
       where: {
         studioId,
         kind: "MEMBERSHIP",
-        status: { in: [...ACTIVE_MEMBERSHIP_PLAN_STATUSES] },
+        // Paused or payment-held plans are read only for the "not even a paused one" rule; "active" still means active or ending.
+        status: { in: [...ACTIVE_MEMBERSHIP_PLAN_STATUSES, ...HELD_MEMBERSHIP_PLAN_STATUSES] },
         ...(clientIds && clientIds.length > 0 ? { clientId: { in: clientIds } } : {}),
       },
-      select: { clientId: true },
-      distinct: ["clientId"],
+      select: { clientId: true, status: true },
+      distinct: ["clientId", "status"],
     }),
     options.specialOffers ? loadRedeemedSpecialOffers(studioId, clientIds) : Promise.resolve([] as SegmentSpecialOfferRow[]),
     options.usedUp ? loadPurchaseFinishTimes(studioId, clientIds, options.now || new Date()) : Promise.resolve(new Map<string, Date>()),
@@ -784,10 +830,14 @@ async function loadSegmentPurchaseHistories(
       finishedAt: finishedAtByPayment.get(row.id) || null,
     })
   }
-  const withMembership = new Set(memberships.map((row) => row.clientId))
-  return (clientId: string): SegmentPurchaseHistory => ({
+  const activeStatuses: ReadonlySet<string> = new Set(ACTIVE_MEMBERSHIP_PLAN_STATUSES)
+  const withMembership = new Set(memberships.filter((row) => activeStatuses.has(row.status)).map((row) => row.clientId))
+  const heldStatuses: ReadonlySet<string> = new Set(HELD_MEMBERSHIP_PLAN_STATUSES)
+  const withPausedMembership = new Set(memberships.filter((row) => heldStatuses.has(row.status)).map((row) => row.clientId))
+  return (clientId: string): SegmentMembershipHistory => ({
     purchases: purchasesByClient.get(clientId) || [],
     hasActiveMembership: withMembership.has(clientId),
+    hasPausedMembership: withPausedMembership.has(clientId),
   })
 }
 
@@ -852,6 +902,7 @@ type SegmentDataNeeds = {
   emailActivity: boolean
   emailOpens: boolean
   vaultWatching: boolean
+  cameThrough: boolean
 }
 
 function segmentDataNeeds(rules: SegmentRules): SegmentDataNeeds {
@@ -863,6 +914,7 @@ function segmentDataNeeds(rules: SegmentRules): SegmentDataNeeds {
     emailActivity: uses((field) => field === EMAIL_ACTIVITY_FIELD),
     emailOpens: uses((field) => field === "email_opened"),
     vaultWatching: uses((field) => VAULT_WATCH_FIELDS.has(field)),
+    cameThrough: uses((field) => field === CAME_THROUGH_FIELD),
   }
 }
 
@@ -903,7 +955,7 @@ function loadSegmentEvaluationContext(studioId: string, needs: SegmentDataNeeds[
           })
         : new Map<string, { total: number }>()
     )
-    const [clients, bookingsByClient, creditSummaries, lastEmailOpens, vaultWatching] = await Promise.all([
+    const [clients, bookingsByClient, creditSummaries, lastEmailOpens, vaultWatching, cameThrough] = await Promise.all([
       clientsLoad,
       loadSegmentBookings(studioId, clientIds),
       creditsLoad,
@@ -911,6 +963,9 @@ function loadSegmentEvaluationContext(studioId: string, needs: SegmentDataNeeds[
       needs.some((need) => need.vaultWatching)
         ? loadVaultWatchCounts(studioId, clientIds)
         : Promise.resolve(new Map<string, VaultWatchCounts>()),
+      needs.some((need) => need.cameThrough)
+        ? loadCameThroughSources(studioId, clientIds)
+        : Promise.resolve<CameThroughLookup>(new Map()),
     ])
     return clients.map((client) =>
       buildSegmentSnapshot(
@@ -921,7 +976,8 @@ function loadSegmentEvaluationContext(studioId: string, needs: SegmentDataNeeds[
         },
         now,
         lastEmailOpens.get(client.id) ?? null,
-        vaultWatching.get(client.id)
+        vaultWatching.get(client.id),
+        cameThrough.get(client.id)
       )
     )
   })()
@@ -1033,6 +1089,7 @@ export async function getSegmentSummaries(studioId: string): Promise<SegmentSumm
         countFailed: true,
         lastCalculated: null,
         conditions: coerceSegmentRules(segment.rules).conditions.map(describeSegmentCondition),
+        rules: coerceSegmentRules(segment.rules),
       }
     }
     return {
@@ -1043,6 +1100,7 @@ export async function getSegmentSummaries(studioId: string): Promise<SegmentSumm
       clientCount: result.value.clients.length,
       lastCalculated: new Date().toISOString(),
       conditions: result.value.rules.conditions.map(describeSegmentCondition),
+      rules: result.value.rules,
     }
   })
 }
