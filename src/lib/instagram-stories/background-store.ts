@@ -9,6 +9,7 @@ import {
   STORY_BACKGROUND_MODES,
   STORY_PHOTO_OVERLAYS,
   STORY_PHOTO_UPLOAD_TYPES,
+  isAllowedStoryPhotoFormat,
   pickStoryBackground,
   storyBackgroundStoragePrefix,
   type StoryBackground,
@@ -138,8 +139,10 @@ export async function addStoryBackgroundPhoto(params: { studioId: string; userId
   const input = Buffer.from(await params.file.arrayBuffer())
   let output: { data: Buffer; info: sharp.OutputInfo }
   try {
-    const image = sharp(input, { limitInputPixels: 80_000_000 }).rotate()
     const meta = await sharp(input, { limitInputPixels: 80_000_000 }).metadata()
+    // The browser's word for the type isn't trusted: only a real JPEG, PNG or WebP is opened.
+    if (!isAllowedStoryPhotoFormat(meta.format)) throw new StoryInputError("Use a JPEG, PNG or WebP photo.")
+    const image = sharp(input, { limitInputPixels: 80_000_000 }).rotate()
     const upright = (meta.orientation ?? 1) >= 5
     const width = (upright ? meta.height : meta.width) ?? 0
     const height = (upright ? meta.width : meta.height) ?? 0

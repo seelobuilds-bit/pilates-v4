@@ -25,6 +25,16 @@ export const STORY_BACKGROUND_LIMITS = {
 
 export const STORY_PHOTO_UPLOAD_TYPES = ["image/jpeg", "image/png", "image/webp"] as const
 
+/**
+ * What the file must really be once opened, whatever type the browser said it was. Anything else
+ * (SVG, GIF, TIFF, HEIF and so on) is refused, so only plain photos are ever decoded and kept.
+ */
+export const STORY_PHOTO_FORMATS = ["jpeg", "png", "webp"] as const
+
+export function isAllowedStoryPhotoFormat(format: string | null | undefined) {
+  return STORY_PHOTO_FORMATS.some((value) => value === format)
+}
+
 /** Every story photo lives in its own folder per studio, apart from the studio's other uploads. */
 export const STORY_BACKGROUND_FOLDER = "instagram-story-backgrounds"
 
@@ -131,8 +141,10 @@ export function isAllowedStoryPhotoUrl(rawUrl: string, storage: { supabaseUrl: s
   if (url.origin !== base.origin || url.username || url.password || url.search || url.hash) return false
   if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) return false
   const prefix = `/storage/v1/object/public/${encodeURIComponent(storage.bucket)}/studio/`
-  if (!url.pathname.startsWith(prefix)) return false
-  const rest = url.pathname.slice(prefix.length).split("/")
+  // A storage address set with a trailing slash makes our own photo addresses start "//storage".
+  const pathname = url.pathname.replace(/^\/{2,}/, "/")
+  if (!pathname.startsWith(prefix)) return false
+  const rest = pathname.slice(prefix.length).split("/")
   if (rest.length !== 3) return false
   const [studioId, folder, file] = rest.map((part) => {
     try {
@@ -148,23 +160,35 @@ export function isAllowedStoryPhotoUrl(rawUrl: string, storage: { supabaseUrl: s
 export const MIN_PHOTO_OVERLAY = 0.38
 /** ...and never heavier than this (the photo should still show). */
 export const MAX_PHOTO_OVERLAY = 0.86
-/** Large story text needs at least this contrast against the washed photo. */
+/** Story text needs at least this contrast against the washed photo, over nearly all of it... */
 export const PHOTO_TEXT_CONTRAST = 4.5
+/** ...and at least this (the large-text minimum) even on the single hardest part of the photo. */
+export const PHOTO_TEXT_FLOOR_CONTRAST = 3
+/** The softer lines (the top line, the location, "or go to") are large too: this much, over nearly all of it. */
+export const PHOTO_MUTED_CONTRAST = 3
 
 /**
  * How strong the wash over the photo must be for the text to read. `samples` are the average
- * colours of small squares of the photo where the text sits; the brightest tenth (or darkest, for
- * a light wash) decides, so one bright window doesn't darken the whole story.
+ * colours of small squares of the photo where the text sits. The brightest tenth (or darkest, for
+ * a light wash) decides, so one bright window doesn't darken the whole story, but even the very
+ * brightest square keeps the large-text minimum. `muted` is the softer text colour, when there is one.
  */
-export function storyPhotoOverlayAlpha(samples: string[], wash: string, text: string) {
+export function storyPhotoOverlayAlpha(samples: string[], wash: string, text: string, muted?: string) {
   const valid = samples.filter((sample) => parseHexColor(sample))
   if (valid.length === 0) return MAX_PHOTO_OVERLAY
   const lightText = relativeLuminance(text) > relativeLuminance(wash)
   // The squares that are hardest to read on: the brightest under light text, the darkest under dark text.
   const ordered = valid.slice().sort((a, b) => (lightText ? relativeLuminance(b) - relativeLuminance(a) : relativeLuminance(a) - relativeLuminance(b)))
-  const worst = ordered[Math.min(ordered.length - 1, Math.floor(ordered.length * 0.1))]
-  for (let alpha = MIN_PHOTO_OVERLAY; alpha < MAX_PHOTO_OVERLAY; alpha += 0.02) {
-    if (contrastRatio(mixColors(worst, wash, alpha), text) >= PHOTO_TEXT_CONTRAST) return Math.round(alpha * 100) / 100
+  const typical = ordered[Math.min(ordered.length - 1, Math.floor(ordered.length * 0.1))]
+  const hardest = ordered[0]
+  const mutedColor = muted && parseHexColor(muted) ? muted : null
+  const reads = (alpha: number) =>
+    contrastRatio(mixColors(typical, wash, alpha), text) >= PHOTO_TEXT_CONTRAST &&
+    contrastRatio(mixColors(hardest, wash, alpha), text) >= PHOTO_TEXT_FLOOR_CONTRAST &&
+    (!mutedColor || contrastRatio(mixColors(typical, wash, alpha), mutedColor) >= PHOTO_MUTED_CONTRAST)
+  for (let step = 0; MIN_PHOTO_OVERLAY + step * 0.02 < MAX_PHOTO_OVERLAY; step += 1) {
+    const alpha = Math.round((MIN_PHOTO_OVERLAY + step * 0.02) * 100) / 100
+    if (reads(alpha)) return alpha
   }
   return MAX_PHOTO_OVERLAY
 }

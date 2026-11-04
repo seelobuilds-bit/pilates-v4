@@ -507,7 +507,7 @@ function hexOf(r: number, g: number, b: number) {
  * worked out from the part of the photo the text sits on, and is a little stronger at the top and
  * bottom, where the logo and the booking line are.
  */
-export async function preparePhotoBackdrop(photo: Buffer, wash: string, text: string) {
+export async function preparePhotoBackdrop(photo: Buffer, wash: string, text: string, muted?: string) {
   const cover = await sharp(photo, { limitInputPixels: 80_000_000 })
     .rotate()
     .resize(STORY_WIDTH, STORY_HEIGHT, { fit: "cover", position: "centre" })
@@ -523,7 +523,7 @@ export async function preparePhotoBackdrop(photo: Buffer, wash: string, text: st
     .toBuffer({ resolveWithObject: true })
   const samples: string[] = []
   for (let index = 0; index + 2 < data.length; index += info.channels) samples.push(hexOf(data[index], data[index + 1], data[index + 2]))
-  const alpha = storyPhotoOverlayAlpha(samples, wash, text)
+  const alpha = storyPhotoOverlayAlpha(samples, wash, text, muted)
   const at = (extra: number) => Math.min(1, alpha + extra).toFixed(3)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${STORY_WIDTH}" height="${STORY_HEIGHT}">
 <defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1">
@@ -572,7 +572,7 @@ export async function renderStoryPicture(design: StoryDesign, options: StoryRend
   // Without a studio font the renderer's own sans-serif is used for that line.
   const fonts = [...displayFonts, ...bodyFonts]
   const backdrop = photo
-    ? await preparePhotoBackdrop(photo, design.colors.background, design.colors.text).catch((error) => {
+    ? await preparePhotoBackdrop(photo, design.colors.background, design.colors.text, design.colors.muted).catch((error) => {
         console.warn("[instagram-stories] Could not use the story photo; drawing the plain background", error instanceof Error ? error.message : error)
         return null
       })
@@ -586,8 +586,14 @@ export async function renderStoryPicture(design: StoryDesign, options: StoryRend
   if (!backdrop) {
     return { jpeg: await encodeStoryJpeg(png, design.colors.background), background: wanted.kind === "PHOTO" ? "photo_unavailable" : "plain", overlay: null }
   }
-  const layered = await sharp(backdrop.backdrop).composite([{ input: png }]).png().toBuffer()
-  return { jpeg: await encodeStoryJpeg(layered, design.colors.background), background: "photo", overlay: backdrop.alpha }
+  try {
+    const layered = await sharp(backdrop.backdrop).composite([{ input: png }]).png().toBuffer()
+    return { jpeg: await encodeStoryJpeg(layered, design.colors.background), background: "photo", overlay: backdrop.alpha }
+  } catch (error) {
+    // Never lose the story over the photo: the text alone on the wash colour still reads.
+    console.warn("[instagram-stories] Could not lay the story over its photo; drawing the plain background", error instanceof Error ? error.message : error)
+    return { jpeg: await encodeStoryJpeg(png, design.colors.background), background: "photo_unavailable", overlay: null }
+  }
 }
 
 /** The finished JPEG for a saved design. Offline (for the regression test) skips fonts and logo downloads. */

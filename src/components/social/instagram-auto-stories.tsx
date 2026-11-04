@@ -161,7 +161,7 @@ async function shrinkPhoto(file: File, maxBytes: number): Promise<Blob> {
   }
 }
 
-const CALL_TO_ACTION_OPTIONS:{ value: CallToAction; label: string; description: string }[] = [
+const CALL_TO_ACTION_OPTIONS: { value: CallToAction; label: string; description: string }[] = [
   {
     value: "REPLY",
     label: "Reply to book",
@@ -714,7 +714,6 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                         aria-pressed={postBackground === photo.id}
                         className={`h-12 w-9 overflow-hidden rounded-md border-2 transition-colors ${postBackground === photo.id ? "border-violet-600" : "border-transparent hover:border-gray-300"}`}
                       >
-                        { }
                         <img src={photo.url} alt="" className="h-full w-full object-cover" />
                       </button>
                     ))}
@@ -968,7 +967,6 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
                           return (
                             <div key={photo.id} className="space-y-1">
                               <div className={`relative aspect-[9/16] overflow-hidden rounded-lg border-2 ${isUsual ? "border-violet-600" : "border-transparent"}`}>
-                                { }
                                 <img src={photo.url} alt={`Story photo ${index + 1}`} className="h-full w-full object-cover" />
                                 <button
                                   type="button"

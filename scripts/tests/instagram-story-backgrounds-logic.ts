@@ -5,8 +5,11 @@ import sharp from "sharp"
 import {
   MAX_PHOTO_OVERLAY,
   MIN_PHOTO_OVERLAY,
+  PHOTO_MUTED_CONTRAST,
   PHOTO_TEXT_CONTRAST,
+  PHOTO_TEXT_FLOOR_CONTRAST,
   STORY_BACKGROUND_DEFAULTS,
+  isAllowedStoryPhotoFormat,
   isAllowedStoryPhotoUrl,
   parseStoryBackgroundChoice,
   parseStoryBackgroundSettingsInput,
@@ -118,7 +121,20 @@ check("only our own story photo folder is ever fetched", () => {
     assert.equal(isAllowedStoryPhotoUrl(bad, storage), false, bad)
   }
   assert.equal(isAllowedStoryPhotoUrl(photoUrl("s1", "a.jpg"), { supabaseUrl: undefined, bucket: "uploads" }), false, "no storage set up: nothing is fetched")
+  assert.equal(
+    isAllowedStoryPhotoUrl(`${SUPABASE}//storage/v1/object/public/uploads/studio/s1/instagram-story-backgrounds/a.jpg`, { supabaseUrl: `${SUPABASE}/`, bucket: "uploads" }),
+    true,
+    "a storage address saved with a trailing slash still finds our own photos"
+  )
+  assert.equal(isAllowedStoryPhotoUrl(`${SUPABASE}//storage/v1/object/public/uploads/studio/s1/logos/a.jpg`, { supabaseUrl: `${SUPABASE}/`, bucket: "uploads" }), false)
   assert.equal(isAllowedStoryPhotoUrl("http://127.0.0.1:54321/storage/v1/object/public/uploads/studio/s1/instagram-story-backgrounds/a.jpg", { supabaseUrl: "http://127.0.0.1:54321", bucket: "uploads" }), true, "local Supabase")
+})
+
+check("only real photos are kept, whatever the browser says the file is", () => {
+  for (const format of ["jpeg", "png", "webp"]) assert.equal(isAllowedStoryPhotoFormat(format), true, format)
+  for (const format of ["svg", "gif", "tiff", "heif", "pdf", "raw", "", undefined, null]) assert.equal(isAllowedStoryPhotoFormat(format), false, String(format))
+  const store = read("src/lib/instagram-stories/background-store.ts")
+  assert.match(store, /isAllowedStoryPhotoFormat\(meta\.format\)\) throw new StoryInputError/, "the opened file's real format is checked before it is used")
 })
 
 check("the wash makes the text read on any photo", () => {
@@ -139,6 +155,25 @@ check("the wash makes the text read on any photo", () => {
   assert.equal(storyPhotoOverlayAlpha(["#000000"], "#101010", "#ffffff"), MIN_PHOTO_OVERLAY, "a dark photo keeps the light wash")
   assert.ok(storyPhotoOverlayAlpha(["#ffffff"], "#101010", "#ffffff") > 0.5, "a white wall gets a strong wash")
   assert.equal(storyPhotoOverlayAlpha([], "#101010", "#ffffff"), MAX_PHOTO_OVERLAY)
+  // A dark room with one bright window: most of the photo would allow a light wash, but the text
+  // that crosses the window must still read (the large-text minimum).
+  for (const overlay of ["DARK", "LIGHT"] as const) {
+    const colors = buildPhotoStoryColors(overlay, { name: "Reformed", primaryColor: "#c9a227" })
+    const room = overlay === "DARK" ? "#1c1c1c" : "#f2efe9"
+    const window = overlay === "DARK" ? "#ffffff" : "#000000"
+    const photo = [...Array.from({ length: 99 }, () => room), window]
+    const alpha = storyPhotoOverlayAlpha(photo, colors.background, colors.text, colors.muted)
+    assert.ok(contrastRatio(mixColors(window, colors.background, alpha), colors.text) >= PHOTO_TEXT_FLOOR_CONTRAST - 0.01, `${overlay}: text over the window`)
+    // Mid-tone photos: the softer lines (top line, location) read too, not only the main text.
+    for (const mid of ["#808080", "#9a8f7e", "#b5b5b5", "#5c5c5c"]) {
+      const midAlpha = storyPhotoOverlayAlpha([mid], colors.background, colors.text, colors.muted)
+      if (midAlpha < MAX_PHOTO_OVERLAY) {
+        const washed = mixColors(mid, colors.background, midAlpha)
+        assert.ok(contrastRatio(washed, colors.text) >= PHOTO_TEXT_CONTRAST - 0.01, `${overlay} on ${mid}: text`)
+        assert.ok(contrastRatio(washed, colors.muted) >= PHOTO_MUTED_CONTRAST - 0.01, `${overlay} on ${mid}: softer lines`)
+      }
+    }
+  }
 })
 
 check("design records the background", () => {
