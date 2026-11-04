@@ -87,6 +87,26 @@ export interface SendEmailParams {
   bypassOutboundCommunicationLock?: boolean
   // For studio emails - pass studioId to use their config
   studioId?: string
+  /**
+   * Files attached to the email. A string is the file's text (UTF-8), a Buffer its bytes; both
+   * are sent to the provider as base64. Keep the whole email under about 30 MB.
+   */
+  attachments?: EmailAttachment[]
+}
+
+export interface EmailAttachment {
+  filename: string
+  content: Buffer | string
+  contentType?: string
+}
+
+function toProviderAttachments(attachments: EmailAttachment[] | undefined) {
+  if (!attachments || attachments.length === 0) return undefined
+  return attachments.map((attachment) => ({
+    filename: attachment.filename,
+    content: (typeof attachment.content === "string" ? Buffer.from(attachment.content, "utf8") : attachment.content).toString("base64"),
+    ...(attachment.contentType ? { contentType: attachment.contentType } : {}),
+  }))
 }
 
 export interface EmailTag {
@@ -182,6 +202,7 @@ export async function sendEmail(params: SendEmailParams): Promise<SendEmailResul
     idempotencyKey,
     studioId,
     bypassOutboundCommunicationLock,
+    attachments,
   } = params
 
   if (studioId && !bypassOutboundCommunicationLock) {
@@ -232,7 +253,13 @@ export async function sendEmail(params: SendEmailParams): Promise<SendEmailResul
       if (process.env.NODE_ENV === "production") {
         return { success: false, error: "Email provider is not configured" }
       }
-      console.log("[EMAIL SIMULATION]", { to, subject, studioId, from: fromAddress })
+      console.log("[EMAIL SIMULATION]", {
+        to,
+        subject,
+        studioId,
+        from: fromAddress,
+        ...(attachments?.length ? { attachments: attachments.map((attachment) => attachment.filename) } : {}),
+      })
       return { success: true, messageId: `sim_${Date.now()}` }
     }
 
@@ -253,6 +280,7 @@ export async function sendEmail(params: SendEmailParams): Promise<SendEmailResul
         replyTo: finalReplyTo,
         headers,
         tags,
+        attachments: toProviderAttachments(attachments),
       },
       idempotencyKey ? { idempotencyKey } : undefined
     )

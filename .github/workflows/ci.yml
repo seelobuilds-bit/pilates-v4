@@ -278,6 +278,18 @@ jobs:
       - name: Accountancy dual statements (one per business)
         run: pnpm test:accountancy:businesses
 
+      - name: Accountancy receipts (naming, filing, reading)
+        run: pnpm test:accountancy:receipts
+
+      - name: Accountancy costs, VAT and profit
+        run: pnpm test:accountancy:costs
+
+      - name: Accountancy staff wages (hours, classes, holidays)
+        run: pnpm test:accountancy:wages
+
+      - name: Accountancy accountant monthly pack
+        run: pnpm test:accountancy:accountant-pack
+
       - name: Reporting drilldown aggregation regression
         run: pnpm test:reporting:drilldown-aggregation
 
@@ -387,6 +399,9 @@ jobs:
 
       - name: Joins-a-group send once regression
         run: pnpm test:marketing:segment-rejoin
+
+      - name: Came through a friend or affiliate groups + membership offer email
+        run: pnpm test:marketing:referral-membership
 
       - name: Reporting social regression
         run: pnpm test:reporting:social
@@ -517,6 +532,10 @@ jobs:
       - name: Instructor client phone regression
         timeout-minutes: 5
         run: pnpm test:teacher:client-phones
+
+      - name: Instructor cancel and move regression
+        timeout-minutes: 5
+        run: pnpm test:instructor:cancel-move
 
       - name: Demo feature visibility regression
         timeout-minutes: 5

@@ -157,6 +157,8 @@ public struct MobileScheduleDetailResponse: Decodable, Sendable {
     public let bookingActionLabel: String?
     public let bookingActionDescription: String?
     public let recentBookings: [MobileScheduleDetailRecentBooking]?
+    /// Staff only: may take clients out of this class or move them (owner, or a teacher when the studio allows it).
+    public let canChangeBookings: Bool?
 }
 
 public struct MobileScheduleDetailSession: Decodable, Sendable {
@@ -235,6 +237,35 @@ public struct MobileScheduleDetailRecentBookingClient: Decodable, Sendable {
 public struct MobileAttendanceMutationResponse: Decodable, Sendable {
     public let bookingId: String
     public let status: String
+}
+
+public struct MobileStaffCancelBookingResponse: Decodable, Sendable {
+    public let success: Bool
+    public let bookingId: String
+    public let restoredCredit: Bool
+    public let message: String?
+}
+
+public struct MobileStaffMoveTarget: Decodable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let startTime: String
+    public let endTime: String
+    public let className: String
+    public let teacherName: String
+    public let locationName: String
+    public let spotsLeft: Int
+}
+
+public struct MobileStaffMoveTargetsResponse: Decodable, Sendable {
+    public let blocker: String?
+    public let targets: [MobileStaffMoveTarget]
+}
+
+public struct MobileStaffMoveBookingResponse: Decodable, Sendable {
+    public let success: Bool
+    public let fromBookingId: String
+    public let toBookingId: String
+    public let message: String?
 }
 
 public struct MobileReportsResponse: Decodable, Sendable {
@@ -1877,6 +1908,9 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
     func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse
     func updateAttendance(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String, status: String) async throws -> MobileAttendanceMutationResponse
+    func staffCancelBooking(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String) async throws -> MobileStaffCancelBookingResponse
+    func fetchStaffMoveTargets(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String) async throws -> MobileStaffMoveTargetsResponse
+    func staffMoveBooking(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String, toClassSessionId: String) async throws -> MobileStaffMoveBookingResponse
     func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse
     func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse
     func fetchInboxThread(baseURL: URL, bearerToken: String, clientId: String?) async throws -> MobileInboxThreadResponse
@@ -1979,6 +2013,18 @@ public extension NativeFeatureClientProtocol {
         throw NativeBootstrapClientError.message("Client search is not available in this client.")
     }
 
+    func staffCancelBooking(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String) async throws -> MobileStaffCancelBookingResponse {
+        throw NativeBootstrapClientError.message("Cancelling bookings is not available in this client.")
+    }
+
+    func fetchStaffMoveTargets(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String) async throws -> MobileStaffMoveTargetsResponse {
+        throw NativeBootstrapClientError.message("Moving bookings is not available in this client.")
+    }
+
+    func staffMoveBooking(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String, toClassSessionId: String) async throws -> MobileStaffMoveBookingResponse {
+        throw NativeBootstrapClientError.message("Moving bookings is not available in this client.")
+    }
+
     func deleteAccount(baseURL: URL, bearerToken: String) async throws -> MobileAccountDeletionResponse {
         throw NativeBootstrapClientError.message("Account deletion is not available in this client.")
     }
@@ -2049,6 +2095,22 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         let url = baseURL.appending(path: "/api/mobile/schedule/\(sessionId)/bookings/\(bookingId)")
         let body = try JSONEncoder().encode(AttendanceUpdatePayload(status: status))
         return try await send(url: url, method: "PATCH", bearerToken: bearerToken, body: body)
+    }
+
+    public func staffCancelBooking(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String) async throws -> MobileStaffCancelBookingResponse {
+        let url = baseURL.appending(path: "/api/mobile/schedule/\(sessionId)/bookings/\(bookingId)")
+        return try await send(url: url, method: "DELETE", bearerToken: bearerToken)
+    }
+
+    public func fetchStaffMoveTargets(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String) async throws -> MobileStaffMoveTargetsResponse {
+        let url = baseURL.appending(path: "/api/mobile/schedule/\(sessionId)/bookings/\(bookingId)/move")
+        return try await send(url: url, method: "GET", bearerToken: bearerToken)
+    }
+
+    public func staffMoveBooking(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String, toClassSessionId: String) async throws -> MobileStaffMoveBookingResponse {
+        let url = baseURL.appending(path: "/api/mobile/schedule/\(sessionId)/bookings/\(bookingId)/move")
+        let body = try JSONEncoder().encode(["toClassSessionId": toClassSessionId])
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
     }
 
     public func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse {

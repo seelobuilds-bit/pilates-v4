@@ -52,6 +52,9 @@ import type {
   MobilePushStatus,
   MobileReportsResponse,
   MobileScheduleDetailResponse,
+  MobileStaffCancelBookingResponse,
+  MobileStaffMoveBookingResponse,
+  MobileStaffMoveTargetsResponse,
   MobileScheduleResponse,
   MobileSessionUser,
   MobileClientPersonalNotes,
@@ -247,6 +250,28 @@ export const mobileApi = {
     return request<MobileScheduleDetailResponse>(`/api/mobile/schedule/${sessionId}`, {
       method: "GET",
       token,
+    })
+  },
+
+  staffCancelBooking(token: string, sessionId: string, bookingId: string) {
+    return request<MobileStaffCancelBookingResponse>(`/api/mobile/schedule/${sessionId}/bookings/${bookingId}`, {
+      method: "DELETE",
+      token,
+    })
+  },
+
+  staffMoveTargets(token: string, sessionId: string, bookingId: string) {
+    return request<MobileStaffMoveTargetsResponse>(`/api/mobile/schedule/${sessionId}/bookings/${bookingId}/move`, {
+      method: "GET",
+      token,
+    })
+  },
+
+  staffMoveBooking(token: string, sessionId: string, bookingId: string, toClassSessionId: string) {
+    return request<MobileStaffMoveBookingResponse>(`/api/mobile/schedule/${sessionId}/bookings/${bookingId}/move`, {
+      method: "POST",
+      token,
+      body: JSON.stringify({ toClassSessionId }),
     })
   },
 
