@@ -4,6 +4,19 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Plus } from "lucide-react"
+import { SocialPlatform } from "@prisma/client"
+
+function describeStudioInstagram(account: { username: string; isActive: boolean; tokenExpiresAt: Date | null } | undefined) {
+  if (!account) return "Instagram: not connected"
+  if (!account.isActive) return `Instagram: @${account.username} removed, needs reconnecting`
+  if (account.tokenExpiresAt && account.tokenExpiresAt.getTime() <= Date.now()) {
+    return `Instagram: @${account.username} logged out, needs reconnecting`
+  }
+  const until = account.tokenExpiresAt
+    ? `, login to ${new Intl.DateTimeFormat("en-IE", { day: "numeric", month: "short", year: "numeric" }).format(account.tokenExpiresAt)}`
+    : ""
+  return `Instagram: @${account.username}${until}`
+}
 
 export default async function StudiosPage() {
   const studios = await db.studio.findMany({
@@ -20,6 +33,21 @@ export default async function StudiosPage() {
     },
     orderBy: { createdAt: "desc" }
   })
+
+  // Which studios have their own Instagram connected, and when that login runs out (it renews
+  // automatically; a date in the past means the studio must reconnect).
+  const instagramAccounts = await db.socialMediaAccount.findMany({
+    where: { platform: SocialPlatform.INSTAGRAM, teacherId: null, studioId: { in: studios.map((studio) => studio.id) } },
+    select: { studioId: true, username: true, isActive: true, tokenExpiresAt: true },
+    orderBy: { updatedAt: "desc" },
+  })
+  const instagramByStudio = new Map<string, (typeof instagramAccounts)[number]>()
+  for (const account of instagramAccounts) {
+    if (!account.studioId) continue
+    const current = instagramByStudio.get(account.studioId)
+    if (!current || (!current.isActive && account.isActive)) instagramByStudio.set(account.studioId, account)
+  }
+  const instagramLine = (studioId: string) => describeStudioInstagram(instagramByStudio.get(studioId))
 
   return (
     <div className="p-8">
@@ -50,6 +78,7 @@ export default async function StudiosPage() {
                   <p>Teachers: {studio._count.teachers}</p>
                   <p>Clients: {studio._count.clients}</p>
                   <p>Classes: {studio._count.classSessions}</p>
+                  <p>{instagramLine(studio.id)}</p>
                 </div>
               </CardContent>
             </Card>

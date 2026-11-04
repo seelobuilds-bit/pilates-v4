@@ -14,7 +14,11 @@ import { Switch } from "@/components/ui/switch"
 import { GrowthAcademyBookingPanel } from "@/components/social/growth-academy-booking-panel"
 import { InstagramAutoStories } from "@/components/social/instagram-auto-stories"
 import { SocialOauthFeedback } from "@/components/social/social-oauth-feedback"
-import { SocialConnectionOverview } from "@/components/social/social-connection-overview"
+import {
+  InstagramConnectionStrip,
+  SocialConnectionOverview,
+  type SocialAccountHealth,
+} from "@/components/social/social-connection-overview"
 import { GrowthAcademySupportPanel } from "@/components/social/growth-academy-support-panel"
 import { TrainingModuleComments } from "@/components/social/training-module-comments"
 import { TrainingModuleRegistration } from "@/components/social/training-module-registration"
@@ -139,6 +143,7 @@ interface SocialAccount {
   isActive: boolean
   ownerType?: "STUDIO" | "TEACHER"
   _count: { flows: number; messages: number }
+  health?: SocialAccountHealth | null
 }
 
 interface Flow {
@@ -221,7 +226,7 @@ interface SocialProviderStatusPayload {
   mode: "SIMULATED_BETA" | "LIVE"
   liveEnabled: boolean
   providers: {
-    instagram: { ready: boolean; missingEnv: string[] }
+    instagram: { ready: boolean; missingEnv: string[]; connectSite?: { allowed: boolean; message: string | null } }
     tiktok: { ready: boolean; missingEnv: string[] }
   }
 }
@@ -561,6 +566,12 @@ export default function SocialMediaPage() {
     void fetchHookList()
   }, [fetchHookList])
 
+  // Opens the existing Connect window with Instagram picked (used by Reconnect and the Auto stories tab).
+  function openInstagramConnect() {
+    setNewAccountPlatform("INSTAGRAM")
+    setShowConnectAccount(true)
+  }
+
   async function connectAccount() {
     setSaving(true)
     if (!isSimulatedSocialMode) {
@@ -568,7 +579,8 @@ export default function SocialMediaPage() {
         const params = new URLSearchParams({
           platform: newAccountPlatform,
           ownerType: "STUDIO",
-          returnPath: "/studio/marketing/social",
+          // Come back to the tab the owner started on.
+          returnPath: `/studio/marketing/social?tab=${activeTab === "auto-stories" ? "auto-stories" : "tools"}`,
         })
         const res = await fetch(`/api/social-media/oauth/start?${params.toString()}`)
         const data = await res.json().catch(() => ({}))
@@ -1444,6 +1456,7 @@ export default function SocialMediaPage() {
             disconnectingAccountId={disconnectingAccountId}
             onConnectAccount={() => setShowConnectAccount(true)}
             onDisconnectAccount={disconnectAccount}
+            onReconnectAccount={openInstagramConnect}
           />
 
           <Card className="border-0 shadow-sm bg-amber-50">
@@ -1542,7 +1555,10 @@ export default function SocialMediaPage() {
 
         {/* ==================== AUTO STORIES TAB ==================== */}
         <TabsContent value="auto-stories" className="space-y-6">
-          <InstagramAutoStories onConnectInstagram={() => setActiveTab("tools")} />
+          {!isSimulatedSocialMode && (
+            <InstagramConnectionStrip accounts={studioOwnedAccounts} onConnect={openInstagramConnect} onManage={() => setActiveTab("tools")} />
+          )}
+          <InstagramAutoStories onConnectInstagram={openInstagramConnect} />
         </TabsContent>
 
         {/* ==================== TRACKING TAB ==================== */}
@@ -1676,8 +1692,10 @@ export default function SocialMediaPage() {
                       {providerStatus && (
                         <p className="text-xs text-blue-800">
                           {newAccountPlatform === "INSTAGRAM"
-                            ? providerStatus.providers.instagram.ready
-                              ? "Instagram provider is configured."
+                            ? providerStatus.providers.instagram.connectSite?.allowed === false
+                              ? providerStatus.providers.instagram.connectSite.message
+                              : providerStatus.providers.instagram.ready
+                              ? "Log in with your studio's own Instagram (a Business or Creator account). One Instagram account per studio."
                               : `Missing config: ${providerStatus.providers.instagram.missingEnv.join(", ")}`
                             : providerStatus.providers.tiktok.ready
                               ? "TikTok provider is configured."
@@ -1696,7 +1714,9 @@ export default function SocialMediaPage() {
                       saving ||
                       (isSimulatedSocialMode ? !newAccountUsername : false) ||
                       (!isSimulatedSocialMode &&
-                        ((newAccountPlatform === "INSTAGRAM" && !!providerStatus && !providerStatus.providers.instagram.ready) ||
+                        ((newAccountPlatform === "INSTAGRAM" &&
+                          !!providerStatus &&
+                          (!providerStatus.providers.instagram.ready || providerStatus.providers.instagram.connectSite?.allowed === false)) ||
                           (newAccountPlatform === "TIKTOK" && !!providerStatus && !providerStatus.providers.tiktok.ready)))
                     }
                     className="bg-violet-600 hover:bg-violet-700"
@@ -1705,7 +1725,7 @@ export default function SocialMediaPage() {
                       ? <Loader2 className="h-4 w-4 animate-spin" />
                       : isSimulatedSocialMode
                         ? "Connect"
-                        : "Continue to OAuth"}
+                        : "Continue"}
                   </Button>
                 </div>
               </CardContent>

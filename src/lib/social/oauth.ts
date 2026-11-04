@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import type { NextRequest } from "next/server"
+import { resolveSocialCallbackUrl } from "./instagram-connect"
 
 export type SocialPlatform = "INSTAGRAM" | "TIKTOK"
 export type SocialOwnerType = "STUDIO" | "TEACHER"
@@ -124,6 +125,16 @@ type ProviderConfig = {
   redirectUriOverride?: string
 }
 
+/**
+ * What CURRENT asks Instagram for, and so what Meta's App Review must approve:
+ * basic (profile), content_publish (auto stories) and manage_messages (replies and DM flows).
+ * instagram_business_manage_comments was dropped on 4 Nov 2026: nothing ever subscribed accounts to
+ * comment webhooks, so "Comment keyword" flows never received a comment, and asking for a
+ * permission App Review has not approved would stop non-tester studios from logging in.
+ */
+export const INSTAGRAM_DEFAULT_SCOPES =
+  "instagram_business_basic,instagram_business_manage_messages,instagram_business_content_publish"
+
 export function getProviderConfig(platform: SocialPlatform): ProviderConfig {
   if (platform === "INSTAGRAM") {
     return {
@@ -131,9 +142,7 @@ export function getProviderConfig(platform: SocialPlatform): ProviderConfig {
       clientSecret: process.env.SOCIAL_INSTAGRAM_CLIENT_SECRET || process.env.SOCIAL_INSTAGRAM_APP_SECRET || "",
       authorizeUrl: process.env.SOCIAL_INSTAGRAM_AUTHORIZE_URL || "https://www.instagram.com/oauth/authorize",
       tokenUrl: process.env.SOCIAL_INSTAGRAM_TOKEN_URL || "https://api.instagram.com/oauth/access_token",
-      defaultScopes:
-        process.env.SOCIAL_INSTAGRAM_SCOPES ||
-        "instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments,instagram_business_content_publish",
+      defaultScopes: process.env.SOCIAL_INSTAGRAM_SCOPES || INSTAGRAM_DEFAULT_SCOPES,
       redirectUriOverride: process.env.SOCIAL_INSTAGRAM_REDIRECT_URI,
     }
   }
@@ -176,19 +185,27 @@ export function resolveOauthReturnPath(ownerType: SocialOwnerType, explicitPath:
   return ownerType === "TEACHER" ? "/teacher/social" : "/studio/marketing/social"
 }
 
+/**
+ * Where Instagram/TikTok send the owner back to. The configured override is only used when it is
+ * for the site the owner is on (see resolveSocialCallbackUrl); otherwise the owner's own site.
+ */
 export function resolveCallbackUrl(request: NextRequest, platform: SocialPlatform) {
   const config = getProviderConfig(platform)
-  if (config.redirectUriOverride) return config.redirectUriOverride
-  return `${request.nextUrl.origin}/api/social-media/oauth/callback/${platform.toLowerCase()}`
+  return resolveSocialCallbackUrl({
+    requestOrigin: request.nextUrl.origin,
+    override: config.redirectUriOverride,
+    platform,
+  })
 }
 
 export function buildAuthorizeUrl(params: {
   platform: SocialPlatform
   request: NextRequest
   state: string
+  redirectUri?: string
 }) {
   const config = getProviderConfig(params.platform)
-  const redirectUri = resolveCallbackUrl(params.request, params.platform)
+  const redirectUri = params.redirectUri || resolveCallbackUrl(params.request, params.platform)
   const url = new URL(config.authorizeUrl)
 
   if (params.platform === "INSTAGRAM") {
@@ -385,6 +402,8 @@ type SocialOauthAccountData = {
   accessToken: string
   refreshToken: string | null
   tokenExpiresAt: Date | null
+  /** Other ids Instagram used for this person at login (kept so Meta's callbacks can be matched). */
+  loginUserIds?: string[]
 }
 
 function buildInstagramLongLivedTokenUrl() {
@@ -548,9 +567,14 @@ async function fetchInstagramProfile(accessToken: string, platformUserIdFallback
   return baseProfile
 }
 
-export async function exchangeInstagramCode(request: NextRequest, code: string): Promise<SocialOauthAccountData> {
+export async function exchangeInstagramCode(
+  request: NextRequest,
+  code: string,
+  authorizeRedirectUri?: string | null
+): Promise<SocialOauthAccountData> {
   const config = getProviderConfig("INSTAGRAM")
-  const redirectUri = resolveCallbackUrl(request, "INSTAGRAM")
+  // The token exchange must repeat the exact address the login started with.
+  const redirectUri = authorizeRedirectUri || resolveCallbackUrl(request, "INSTAGRAM")
 
   const tokenPayload = new URLSearchParams({
     client_id: config.clientId,
@@ -626,12 +650,17 @@ export async function exchangeInstagramCode(request: NextRequest, code: string):
     accessToken,
     refreshToken: null,
     tokenExpiresAt,
+    loginUserIds: [platformUserIdFromToken].filter((id) => id && id !== profile.platformUserId),
   }
 }
 
-export async function exchangeTikTokCode(request: NextRequest, code: string): Promise<SocialOauthAccountData> {
+export async function exchangeTikTokCode(
+  request: NextRequest,
+  code: string,
+  authorizeRedirectUri?: string | null
+): Promise<SocialOauthAccountData> {
   const config = getProviderConfig("TIKTOK")
-  const redirectUri = resolveCallbackUrl(request, "TIKTOK")
+  const redirectUri = authorizeRedirectUri || resolveCallbackUrl(request, "TIKTOK")
 
   const payload = new URLSearchParams({
     client_key: config.clientId,
