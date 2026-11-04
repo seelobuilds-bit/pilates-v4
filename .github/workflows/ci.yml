@@ -384,6 +384,12 @@ jobs:
       - name: Automation bulk sync regression
         run: pnpm test:automation:bulk-sync
 
+      - name: Automation write-conflict retry regression
+        run: pnpm test:automation:write-conflict-retry
+
+      - name: Vault affiliate commission regression
+        run: pnpm test:vault:affiliate-commission
+
       - name: Email link click tracking regression
         run: pnpm test:marketing:email-link-clicks
 

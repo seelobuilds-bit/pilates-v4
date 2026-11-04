@@ -372,6 +372,8 @@
     "test:marketing:segment-rejoin": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-segment-rejoin-logic.ts",
     "test:marketing:referral-membership": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/referral-membership-followup-logic.ts",
     "test:automation:bulk-sync": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-bulk-sync-logic.ts",
+    "test:automation:write-conflict-retry": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-write-conflict-retry-logic.ts",
+    "test:vault:affiliate-commission": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-affiliate-commission-logic.ts",
     "test:automation:review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-review-logic.ts",
     "test:automation:trigger-settings-ui": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-trigger-settings-ui-logic.ts",
     "test:teacher-reviews": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/teacher-review-submission-logic.ts",

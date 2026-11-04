@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
+import { buildVaultAffiliateSale } from "@/lib/vault-affiliate-commission"
 import {
   buildVaultCoursePaymentReference,
   buildVaultPaymentReference,
@@ -532,6 +533,45 @@ export async function finalizeGenericVaultCheckout(operationId: string) {
         where: { id: plan.courseId },
         data: { enrollmentCount: { increment: 1 } },
       })
+      if (plan.affiliateLinkId) {
+        // A paid sale through a teacher's link owes them commission. Recorded
+        // once, with the enrollment, under the same Payment lock; the owner
+        // approves and pays it from the Affiliates screens.
+        const affiliateLink = await tx.vaultAffiliateLink.findFirst({
+          where: {
+            id: plan.affiliateLinkId,
+            courseId: plan.courseId,
+            course: { studioId: plan.studioId, affiliateEnabled: true },
+          },
+          select: {
+            id: true,
+            customCommission: true,
+            course: { select: { affiliateCommission: true } },
+          },
+        })
+        if (affiliateLink && plan.paymentAmountMinor > 0) {
+          const sale = buildVaultAffiliateSale({
+            saleAmountMinor: plan.paymentAmountMinor,
+            currency: plan.currency,
+            customCommission: affiliateLink.customCommission,
+            courseCommissionPercent: affiliateLink.course.affiliateCommission,
+          })
+          await tx.vaultAffiliateSale.create({
+            data: {
+              ...sale,
+              affiliateLinkId: affiliateLink.id,
+              enrollmentId: enrollment.id,
+            },
+          })
+          await tx.vaultAffiliateLink.update({
+            where: { id: affiliateLink.id },
+            data: {
+              conversions: { increment: 1 },
+              totalEarnings: { increment: sale.commissionAmount },
+            },
+          })
+        }
+      }
       return { kind: "COURSE_ENROLLED" as const, enrollment, replay: false }
     })
     await verifyAndPersistCustomerSavedMethod({
