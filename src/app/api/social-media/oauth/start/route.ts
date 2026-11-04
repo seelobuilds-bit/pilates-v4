@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
+import { INSTAGRAM_CONNECT_PREVIEW_MESSAGE, canConnectSocialAccount, isInstagramConnectSite } from "@/lib/social/instagram-connect"
 import {
   buildAuthorizeUrl,
   createSignedSocialOauthState,
@@ -33,6 +34,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "platform must be INSTAGRAM or TIKTOK" }, { status: 400 })
   }
 
+  // Branch previews share the live Instagram settings but not the live database, so a login started
+  // there could never be saved in the right place. Only www, staging and local copies may connect.
+  if (platform === "INSTAGRAM" && !isInstagramConnectSite(request.nextUrl.origin)) {
+    return NextResponse.json({ error: INSTAGRAM_CONNECT_PREVIEW_MESSAGE, code: "preview_site" }, { status: 409 })
+  }
+
   const requestedOwnerType = parseSocialOwnerType(request.nextUrl.searchParams.get("ownerType"))
   const ownerType = requestedOwnerType || (session.user.teacherId ? "TEACHER" : "STUDIO")
 
@@ -41,6 +48,9 @@ export async function GET(request: NextRequest) {
   }
   if (ownerType === "STUDIO" && session.user.teacherId) {
     return NextResponse.json({ error: "Teacher users can only connect teacher-owned social accounts" }, { status: 403 })
+  }
+  if (!canConnectSocialAccount(session.user, ownerType)) {
+    return NextResponse.json({ error: "Only the studio owner can connect the studio's social accounts" }, { status: 403 })
   }
 
   const missingEnv = missingProviderEnv(platform)
@@ -67,10 +77,12 @@ export async function GET(request: NextRequest) {
     authorizeRedirectUri: redirectUri,
   })
 
+  // The same address goes into the login link and the signed state, so the callback repeats it exactly.
   const authorizeUrl = buildAuthorizeUrl({
     platform,
     request,
     state,
+    redirectUri,
   })
 
   return NextResponse.json({

@@ -1,12 +1,13 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import { getInstagramFollowUpDispatchStatus } from "@/lib/social/follow-ups"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
 import { missingProviderEnv } from "@/lib/social/oauth"
 import { db } from "@/lib/db"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
+import { INSTAGRAM_CONNECT_PREVIEW_MESSAGE, isInstagramConnectSite } from "@/lib/social/instagram-connect"
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const session = await getSession()
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -50,6 +51,10 @@ export async function GET() {
       instagram: {
         ready: instagramMissing.length === 0,
         missingEnv: instagramMissing,
+        // Previews can't connect Instagram (see /api/social-media/oauth/start).
+        connectSite: isInstagramConnectSite(request.nextUrl.origin)
+          ? { allowed: true, message: null }
+          : { allowed: false, message: INSTAGRAM_CONNECT_PREVIEW_MESSAGE },
         webhook: {
           verifyTokenConfigured: Boolean(process.env.SOCIAL_INSTAGRAM_WEBHOOK_VERIFY_TOKEN),
         },

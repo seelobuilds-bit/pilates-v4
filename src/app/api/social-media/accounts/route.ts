@@ -4,6 +4,13 @@ import { buildSocialAccountScope } from "@/lib/social/access"
 import { getSession } from "@/lib/session"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
+import { canConnectSocialAccount, instagramLoginState } from "@/lib/social/instagram-connect"
+import {
+  isUsableInstagramToken,
+  loadStudioRepliesReady,
+  setStudioRepliesReady,
+  unsubscribeInstagramReplies,
+} from "@/lib/social/instagram-account-admin"
 
 type AccountOwnerType = "STUDIO" | "TEACHER"
 
@@ -72,11 +79,33 @@ export async function GET() {
           teacherId: session.user.teacherId,
         }),
       },
-      select: publicAccountSelect,
+      select: { ...publicAccountSelect, tokenExpiresAt: true, accessToken: true },
       orderBy: { createdAt: "desc" }
     })
 
-    return NextResponse.json(accounts.map(serializeAccount))
+    // Connection health for the Connected Accounts card: login end date (renewed automatically) and,
+    // for the studio's own Instagram, whether replies are switched on. The login itself never leaves the server.
+    const repliesReady = await loadStudioRepliesReady(
+      [...new Set(accounts.filter((account) => account.platform === "INSTAGRAM" && !account.teacherId && account.studioId).map((account) => account.studioId as string))]
+    )
+    return NextResponse.json(
+      accounts.map(({ accessToken, tokenExpiresAt, ...account }) => ({
+        ...serializeAccount(account),
+        health:
+          account.platform === "INSTAGRAM"
+            ? {
+                connectedAt: account.createdAt,
+                loginExpiresAt: tokenExpiresAt,
+                loginState: instagramLoginState({
+                  isActive: account.isActive,
+                  isTestLogin: !isUsableInstagramToken(accessToken) || getSocialMediaMode() !== "LIVE",
+                  tokenExpiresAt,
+                }),
+                repliesOnSince: !account.teacherId && account.studioId ? repliesReady.get(account.studioId) ?? null : null,
+              }
+            : null,
+      }))
+    )
   } catch (error) {
     console.error("Failed to fetch accounts:", error)
     return NextResponse.json({ error: "Failed to fetch accounts" }, { status: 500 })
@@ -193,9 +222,24 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "Account not found" }, { status: 404 })
     }
 
+    // The studio's own accounts are the owner's to remove (teachers remove their own).
+    if (!account.teacherId && !canConnectSocialAccount(session.user, "STUDIO")) {
+      return NextResponse.json({ error: "Only the studio owner can disconnect the studio's social accounts" }, { status: 403 })
+    }
+
+    // Instagram: stop Meta sending this account's messages to CURRENT (best-effort, live site only),
+    // then remove the login.
+    if (account.platform === "INSTAGRAM" && getSocialMediaMode() === "LIVE") {
+      await unsubscribeInstagramReplies(account.accessToken)
+    }
+
     await db.socialMediaAccount.delete({
       where: { id: accountId }
     })
+
+    if (account.platform === "INSTAGRAM" && account.studioId && !account.teacherId) {
+      await setStudioRepliesReady(account.studioId, null)
+    }
 
     return NextResponse.json({ success: true })
   } catch (error) {

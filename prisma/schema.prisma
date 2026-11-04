@@ -4297,6 +4297,19 @@ model SocialMediaAccount {
   @@index([teacherId])
 }
 
+// prisma/sql/add_instagram_login_ids.sql creates this. Meta's Deauthorize and Data deletion
+// callbacks name the person by the id Instagram gave them at login, which can differ from the
+// professional account id kept in SocialMediaAccount.platformUserId; this maps one to the other.
+model InstagramLoginId {
+  id             String   @id @default(cuid())
+  loginUserId    String   @unique
+  platformUserId String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([platformUserId])
+}
+
 // Automation flow trigger types
 enum FlowTriggerType {
   COMMENT_KEYWORD // Comment on post/reel contains keyword
