@@ -431,6 +431,16 @@ export interface MobileInboxThreadResponse {
   messages: MobileInboxMessage[]
 }
 
+export interface MobileInboxClientSearchResponse {
+  clients: {
+    id: string
+    firstName: string
+    lastName: string
+    name: string
+    email: string
+  }[]
+}
+
 export interface MobileClientSummary {
   id: string
   firstName: string
