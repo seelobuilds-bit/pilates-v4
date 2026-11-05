@@ -2,7 +2,9 @@ const { releases } = require('../android-release-catalog.json')
 
 function resolveAndroidRelease(env = process.env) {
   const studio = env.ANDROID_STUDIO
-  if (!studio) return null
+  // "none" lets a non-release EAS profile switch off a studio inherited from the build host
+  // (eas.json refuses empty strings).
+  if (!studio || studio === 'none') return null
   const release = releases[studio]
   if (!release) throw new Error(`Unknown ANDROID_STUDIO: ${studio}`)
   const expected = {
