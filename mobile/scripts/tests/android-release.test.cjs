@@ -41,6 +41,7 @@ test('a release rejects another tenant, staging URL, package or studio override'
   ]) assert.throws(() => resolveAndroidRelease({ ANDROID_STUDIO: 'reformed', ...conflict }), /conflicts/)
   assert.throws(() => resolveAndroidRelease({ ANDROID_STUDIO: 'typo' }), /Unknown/)
   assert.equal(resolveAndroidRelease({}), null)
+  assert.equal(resolveAndroidRelease({ ANDROID_STUDIO: 'none' }), null)
 })
 
 test('a future credit requires an exact membership plan and server booking permission', () => {

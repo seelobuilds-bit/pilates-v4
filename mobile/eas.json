@@ -17,9 +17,9 @@
       "extends": "preview",
       "channel": "riverflow-sumup-sandbox",
       "env": {
-        "ANDROID_STUDIO": "",
+        "ANDROID_STUDIO": "none",
         "EXPO_NO_DOTENV": "1",
-        "EXPO_PROJECT_ID": "",
+        "EXPO_PROJECT_ID": "none",
         "EXPO_PUBLIC_API_BASE_URL": "https://current-sumup-staging.vercel.app",
         "EXPO_PUBLIC_STUDIO_SUBDOMAIN": "riverflow-sumup-test",
         "EXPO_PUBLIC_STUDIO_NAME": "Riverflow SumUp Sandbox",

@@ -113,7 +113,8 @@ const config: ExpoConfig = {
     studioLocked: Boolean(androidRelease),
     urlScheme: androidRelease?.scheme || `current-${studioSubdomain}`,
     eas: {
-      projectId: androidRelease?.expoProjectId || process.env.EXPO_PROJECT_ID || "",
+      // "none" blanks an EXPO_PROJECT_ID inherited from the build host (eas.json refuses empty strings).
+      projectId: androidRelease?.expoProjectId || (process.env.EXPO_PROJECT_ID === "none" ? "" : process.env.EXPO_PROJECT_ID) || "",
     },
   },
 }
