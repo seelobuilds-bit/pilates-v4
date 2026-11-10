@@ -11,7 +11,13 @@ import {
 } from "@/lib/referral-split-test"
 import { referralSectionEnabled, requireReferralStudioAccess } from "@/lib/referral-studio"
 import { parseRewardSetupForm, parseRewardTiersForm, REFERRAL_MAX_FREE_CLASSES } from "@/lib/referral-tiers"
-import { isMissingReferralTable, loadFriendPromotionChoices, loadOwnerReferralOverview, REFERRALS_SCHEMA_PENDING_MESSAGE } from "@/lib/referrals"
+import {
+  isMissingReferralTable,
+  loadFriendOfferChoices,
+  loadFriendPromotionChoices,
+  loadOwnerReferralOverview,
+  REFERRALS_SCHEMA_PENDING_MESSAGE,
+} from "@/lib/referrals"
 
 const NO_STORE = { "Cache-Control": "private, no-store" }
 
@@ -72,9 +78,13 @@ export async function PUT(request: NextRequest) {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Send the programme settings." }, { status: 400 })
     }
-    const friendPromotions = await loadFriendPromotionChoices(access.studioId)
+    const [friendPromotions, friendOffers] = await Promise.all([
+      loadFriendPromotionChoices(access.studioId),
+      loadFriendOfferChoices(access.studioId),
+    ])
     const settings = parseReferralProgramForm(body as Record<string, unknown>, {
       friendPromotionIds: friendPromotions.map((promotion) => promotion.id),
+      friendOfferIds: friendOffers.map((offer) => offer.id),
     })
     const rewardOptions = parseRewardOptions(body as Record<string, unknown>)
     // Bigger rewards first: if they can't be saved yet, nothing is saved.

@@ -2,6 +2,10 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
+## Unlimited-classes offers (10 November 2026)
+Additive and safe to run twice. Apply to staging and production before the code deploys.
+- `prisma/sql/add_unlimited_offers_for_referrals.sql` - new `SpecialOffer.unlimited` column (default false) for "Unlimited classes for N days" offers, and `StudioReferralProgram.friendOfferId` (the offer a friend's link opens). **Apply before the release:** the offer pages read every SpecialOffer column.
+
 ## Pending: Refer a friend bigger rewards and split test (4 November 2026)
 Applied to staging on 4 November 2026. Apply to production with the release. Additive and safe to run twice. Run after `add_refer_a_friend.sql`.
 - `prisma/sql/add_referral_tiers_split_test.sql` - new `StudioReferralRewardOptions` and `ClientReferralVersion` tables (RLS on, anon/authenticated revoked). If the code lands first nothing breaks: rewards stay as today and the bigger-reward and split-test controls say a database update is needed.

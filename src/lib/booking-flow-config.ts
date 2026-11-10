@@ -35,6 +35,8 @@ export type BookingFlowPackOffer = {
   autoRenewEnabled: boolean
   fixedPrice?: number | null
   expiresAfterDays?: number | null
+  /** Shown instead of "Buy N credits" when the count isn't the point ("Unlimited classes for 14 days"). */
+  termsLabel?: string | null
 }
 
 export type BookingFlowIntroOffer = {

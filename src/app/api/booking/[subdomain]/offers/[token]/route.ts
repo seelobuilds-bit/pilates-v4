@@ -133,6 +133,7 @@ export async function GET(
           description: offer.description,
           credits: offer.credits,
           validityDays: offer.validityDays,
+          unlimited: Boolean(offer.unlimited),
           classTypeIds: offer.classTypeIds,
           // Bought without picking a class: the page goes from location straight to payment.
           creditsOnly: Boolean(offer.creditsOnly),

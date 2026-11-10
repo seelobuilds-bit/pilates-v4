@@ -28,6 +28,7 @@ type Offer = {
   description: string | null
   credits: number
   validityDays: number | null
+  unlimited?: boolean
   classTypeIds: string[]
   prices: Array<{ locationId: string; amountMinor: number; currency: string; locationName: string }>
   startsAt: string | null
@@ -57,6 +58,8 @@ const emptyForm = {
   description: "",
   credits: "4",
   validityDays: "35",
+  // "Unlimited classes for N days" (one class a day) instead of a set number of classes.
+  unlimited: false,
   prices: {} as Record<string, string>,
   startsAt: "",
   endsAt: "",
@@ -92,6 +95,7 @@ function formFromOffer(offer: Offer): OfferForm {
     description: offer.description || "",
     credits: String(offer.credits),
     validityDays: offer.validityDays ? String(offer.validityDays) : "",
+    unlimited: Boolean(offer.unlimited),
     prices: Object.fromEntries(offer.prices.map((price) => [price.locationId, String(toMajorCurrencyAmount(price.amountMinor, price.currency))])),
     startsAt: toDateTimeLocal(offer.startsAt),
     endsAt: toDateTimeLocal(offer.endsAt),
@@ -110,6 +114,7 @@ function payload(form: OfferForm) {
     description: form.description,
     credits: form.credits,
     validityDays: form.validityDays,
+    unlimited: form.unlimited,
     prices: Object.entries(form.prices).map(([locationId, amountMajor]) => ({ locationId, amountMajor })),
     startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : null,
     endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : null,
@@ -152,12 +157,46 @@ function OfferFields({
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-2">
             <Label htmlFor="offer-credits">Classes included</Label>
-            <Input id="offer-credits" required type="number" min="1" max="100" value={form.credits} onChange={(event) => setForm({ ...form, credits: event.target.value })} />
+            {form.unlimited ? (
+              <div id="offer-credits" className="flex h-10 items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm font-medium text-gray-900">
+                Unlimited
+              </div>
+            ) : (
+              <Input id="offer-credits" required type="number" min="1" max="100" value={form.credits} onChange={(event) => setForm({ ...form, credits: event.target.value })} />
+            )}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="offer-validity">Use within (days)</Label>
-            <Input id="offer-validity" type="number" min="1" max="730" value={form.validityDays} onChange={(event) => setForm({ ...form, validityDays: event.target.value })} placeholder="No limit" />
+            <Label htmlFor="offer-validity">{form.unlimited ? "For how many days" : "Use within (days)"}</Label>
+            <Input
+              id="offer-validity"
+              type="number"
+              min="1"
+              max={form.unlimited ? "100" : "730"}
+              required={form.unlimited}
+              value={form.validityDays}
+              onChange={(event) => setForm({ ...form, validityDays: event.target.value })}
+              placeholder={form.unlimited ? "e.g. 14" : "No limit"}
+            />
           </div>
+          <label className="col-span-2 flex items-start gap-2 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4"
+              data-testid="offer-unlimited"
+              checked={form.unlimited}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  unlimited: event.target.checked,
+                  validityDays: event.target.checked && !form.validityDays ? "14" : form.validityDays,
+                })
+              }
+            />
+            <span>
+              Unlimited classes
+              <span className="block text-xs text-gray-500">One class a day for the days you set, e.g. 14 days = 14 classes to use within 14 days.</span>
+            </span>
+          </label>
         </div>
         <div className="space-y-2 md:col-span-2">
           <Label htmlFor="offer-description">Description (customers see this)</Label>
@@ -461,7 +500,7 @@ export function SpecialOfferLinksSection() {
                   {offer.creditsOnly ? <Badge variant="outline">No class needed to buy</Badge> : null}
                 </div>
                 <p className="text-sm text-gray-500">
-                  {offer.credits} class{offer.credits === 1 ? "" : "es"}
+                  {offer.unlimited ? "Unlimited classes" : `${offer.credits} class${offer.credits === 1 ? "" : "es"}`}
                   {offer.validityDays ? ` · ${offer.validityDays} days` : ""} ·{" "}
                   {offer.prices.map((price) => `${money(price.amountMinor, price.currency)} ${price.locationName}`).join(" · ")}
                 </p>

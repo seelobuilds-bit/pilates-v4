@@ -149,6 +149,7 @@ export function presentSpecialOffer(
     description: offer.description,
     credits: offer.credits,
     validityDays: offer.validityDays,
+    unlimited: Boolean(offer.unlimited),
     classTypeIds: offer.classTypeIds,
     prices: prices.map((price) => ({
       ...price,

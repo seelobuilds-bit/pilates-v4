@@ -38,6 +38,18 @@ export {
 export const SPECIAL_OFFER_RESERVATION_MINUTES = 30
 export const SPECIAL_OFFER_MAX_CREDITS = 100
 export const SPECIAL_OFFER_MAX_VALIDITY_DAYS = 730
+/**
+ * An unlimited offer gives one class per day it lasts ("unlimited for 14 days" = 14 classes to use
+ * within 14 days). It is an ordinary class pack underneath, so booking and payments work as for any
+ * pack; nothing stops two classes on one day, it just uses up two days' worth.
+ */
+export const SPECIAL_OFFER_UNLIMITED_CLASSES_PER_DAY = 1
+export const SPECIAL_OFFER_UNLIMITED_MAX_DAYS = Math.floor(SPECIAL_OFFER_MAX_CREDITS / SPECIAL_OFFER_UNLIMITED_CLASSES_PER_DAY)
+
+/** The classes an "unlimited for N days" offer grants: one per day. */
+export function unlimitedOfferCredits(validityDays: number) {
+  return Math.min(SPECIAL_OFFER_MAX_CREDITS, Math.max(1, Math.floor(validityDays)) * SPECIAL_OFFER_UNLIMITED_CLASSES_PER_DAY)
+}
 
 export type SpecialOfferAudienceValue = "ANYONE" | "RECIPIENTS"
 export type SpecialOfferState = "SCHEDULED" | "LIVE" | "ENDED"
@@ -50,6 +62,8 @@ export type SpecialOfferRecord = {
   linkToken: string
   credits: number
   validityDays: number | null
+  /** "Unlimited classes for validityDays days" (credits = unlimitedOfferCredits). Missing before the column is added. */
+  unlimited?: boolean
   classTypeIds: string[]
   prices: Prisma.JsonValue
   startsAt: Date | null

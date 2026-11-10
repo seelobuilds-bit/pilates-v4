@@ -21,6 +21,8 @@ export type SpecialOfferFlowOffer = {
   description: string | null
   credits: number
   validityDays: number | null
+  /** "Unlimited classes for validityDays days" (one class a day; credits holds that number). */
+  unlimited?: boolean
   /** Bought without picking a class: the booking page goes straight to paying for it. */
   creditsOnly?: boolean
 }
@@ -60,12 +62,13 @@ export function buildSpecialOfferPackOffer(offer: SpecialOfferFlowOffer, price: 
   return {
     id: specialOfferPackId(offer.id),
     label: offer.name,
-    description: offer.description || "",
+    description: offer.description || (offer.unlimited ? describeSpecialOfferTerms(offer) : ""),
     packSize: offer.credits,
     discountPercent: 0,
     autoRenewEnabled: false,
     fixedPrice: toMajorCurrencyAmount(price.amountMinor, price.currency),
     expiresAfterDays: offer.validityDays ?? null,
+    termsLabel: offer.unlimited ? describeSpecialOfferTerms(offer) : null,
   }
 }
 
@@ -238,8 +241,11 @@ export function specialOfferPriceSummary(
   return locations.map((location) => `${location.price.label} at ${location.name}`).join(" or ")
 }
 
-/** "4 classes to use within 35 days" */
-export function describeSpecialOfferTerms(offer: Pick<SpecialOfferFlowOffer, "credits" | "validityDays">) {
+/** "4 classes to use within 35 days", or "Unlimited classes for 14 days (up to 14 classes)" */
+export function describeSpecialOfferTerms(offer: Pick<SpecialOfferFlowOffer, "credits" | "validityDays" | "unlimited">) {
+  if (offer.unlimited && offer.validityDays) {
+    return `Unlimited classes for ${offer.validityDays} day${offer.validityDays === 1 ? "" : "s"} (up to ${offer.credits} class${offer.credits === 1 ? "" : "es"})`
+  }
   const classes = `${offer.credits} class${offer.credits === 1 ? "" : "es"}`
   return offer.validityDays ? `${classes} to use within ${offer.validityDays} days` : classes
 }
