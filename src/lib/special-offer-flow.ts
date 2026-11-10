@@ -241,10 +241,10 @@ export function specialOfferPriceSummary(
   return locations.map((location) => `${location.price.label} at ${location.name}`).join(" or ")
 }
 
-/** "4 classes to use within 35 days", or "Unlimited classes for 14 days (1 class a day)" */
+/** "4 classes to use within 35 days", or "Unlimited classes for 14 days (up to 14 classes)" */
 export function describeSpecialOfferTerms(offer: Pick<SpecialOfferFlowOffer, "credits" | "validityDays" | "unlimited">) {
   if (offer.unlimited && offer.validityDays) {
-    return `Unlimited classes for ${offer.validityDays} day${offer.validityDays === 1 ? "" : "s"} (1 class a day)`
+    return `Unlimited classes for ${offer.validityDays} day${offer.validityDays === 1 ? "" : "s"} (up to ${offer.credits} class${offer.credits === 1 ? "" : "es"})`
   }
   const classes = `${offer.credits} class${offer.credits === 1 ? "" : "es"}`
   return offer.validityDays ? `${classes} to use within ${offer.validityDays} days` : classes
