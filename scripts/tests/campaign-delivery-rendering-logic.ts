@@ -177,6 +177,37 @@ assert.deepEqual(
   "all documented variables should resolve when recipient, studio, and location context is present",
 )
 
+// Sunday Reminder (Reformed, 8 Nov 2026): credit placeholders are campaign variables now, filled
+// in per recipient. Without the recipient's credits they stay unresolved, never sample values.
+assert.deepEqual(
+  findUnsupportedCampaignTemplateVariables("You've got {creditsLeft}", "Your {packName} runs out on {packExpiryDate}"),
+  [],
+  "credit placeholders are supported in campaigns",
+)
+const creditTemplate = "Hi {firstName}, you've got {creditsLeft}. Ps your credits expire on {packExpiryDate}."
+assert.deepEqual(
+  findUnresolvedCampaignTemplateVariables([creditTemplate], variablesWithoutLocation),
+  ["creditsLeft", "packExpiryDate"],
+  "credit placeholders must not render without the recipient's credits",
+)
+const creditRecipient = buildCampaignTemplateVariables({
+  client: { firstName: "Ava", lastName: "Byrne" },
+  studio,
+  credits: { creditsLeft: "3 credits", packName: "5 Class Pack", packExpiryDate: "Friday, 13 November 2026" },
+  baseUrl: "https://app.current.test",
+})
+assert.equal(
+  renderCampaignTextTemplate(creditTemplate, creditRecipient),
+  "Hi Ava, you've got 3 credits. Ps your credits expire on Friday, 13 November 2026.",
+  "credit placeholders render the recipient's own credits",
+)
+
+const queueSource = readSource("src/lib/campaign-deliveries.ts")
+assert.match(queueSource, /CAMPAIGN_CREDIT_VARIABLE_KEYS\.has\(key\)[\s\S]*loadCampaignRecipientCredits/, "the queue loads credits only when a credit placeholder is used")
+assert.match(queueSource, /for \(const key of \["packExpiryDate", "packName"\] as const\)[\s\S]{0,300}throw new CampaignDeliveryError/, "a blank expiry date blocks the send instead of going out empty")
+assert.match(queueSource, /findUnsupportedCampaignTemplateVariables\(\.\.\.campaignTemplates\)[\s\S]*throw new CampaignDeliveryError/, "unsupported placeholders are a clear error before anything is queued")
+assert.match(queueSource, /catch \(error\) \{[\s\S]{0,200}Campaign delivery could not be prepared[\s\S]{0,200}throw new CampaignDeliveryError/, "a recipient that cannot be rendered is a clear error, not a 500")
+
 const optOutUrl = "https://app.current.test/api/marketing/opt-out?token=safe&channel=email"
 const optedOutEmail = appendMarketingOptOut({
   body: firstText,

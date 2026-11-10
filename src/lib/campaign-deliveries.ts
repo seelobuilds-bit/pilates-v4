@@ -3,7 +3,15 @@ import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { recordSpecialOfferRecipientsForCampaign } from "@/lib/special-offers"
 import { generateMessageReplyAddress, getStudioFromAddress } from "@/lib/email"
-import { extractCampaignTemplateVariableKeys } from "@/lib/marketing/campaign-template"
+import {
+  CAMPAIGN_CREDIT_VARIABLE_KEYS,
+  extractCampaignTemplateVariableKeys,
+  findUnsupportedCampaignTemplateVariables,
+  type CampaignTemplateCredits,
+} from "@/lib/marketing/campaign-template"
+import { describeCreditsLeft } from "@/lib/marketing/credits-low"
+import { getClientCreditSummaries, getClientFirstCreditExpiries } from "@/lib/location-scoped-credits"
+import { formatDateInTimeZone } from "@/lib/timezone"
 import {
   assignCampaignVersions,
   campaignRunsAbTest,
@@ -342,7 +350,57 @@ export async function previewCampaignAudience({
   }
 }
 
-export async function queueCampaignDeliveries({
+/** Each recipient's credits as campaign placeholders: "{creditsLeft}", "{packName}", "{packExpiryDate}". */
+export async function loadCampaignRecipientCredits(
+  studio: { id: string; timezone?: string | null; locationScopedCreditsEnabled?: boolean | null },
+  clientIds: string[],
+  options: {
+    /** A campaign for one location counts that location's credits in location-scoped studios. */
+    locationId?: string | null
+    /** When the email goes out: credits that run out before then don't count. */
+    sendAt?: Date
+  } = {}
+) {
+  const credits = new Map<string, CampaignTemplateCredits>()
+  if (clientIds.length === 0) return credits
+  const [summaries, firstExpiries] = await Promise.all([
+    getClientCreditSummaries(db, { studio, studioId: studio.id, clientIds, now: options.sendAt }),
+    getClientFirstCreditExpiries(db, {
+      studio,
+      studioId: studio.id,
+      clientIds,
+      locationId: options.locationId,
+      now: options.sendAt,
+    }),
+  ])
+  for (const clientId of clientIds) {
+    const firstExpiry = firstExpiries.get(clientId)
+    const summary = summaries.get(clientId)
+    const total =
+      summary?.locationScoped && options.locationId
+        ? summary.balances.find((balance) => balance.locationId === options.locationId)?.credits ?? 0
+        : summary?.total ?? 0
+    credits.set(clientId, {
+      creditsLeft: describeCreditsLeft(total),
+      packName: firstExpiry?.title ?? "",
+      packExpiryDate: firstExpiry
+        ? formatDateInTimeZone(firstExpiry.expiresAt, studio.timezone || "UTC", {
+            weekday: "long",
+            month: "long",
+            day: "numeric",
+            year: "numeric",
+          })
+        : "",
+    })
+  }
+  return credits
+}
+
+/**
+ * Everything a launch does before it writes anything: checks the draft, works out who gets it and
+ * renders each person's email or text. For a draft it only reads, so it doubles as a dry run of a send.
+ */
+export async function prepareCampaignDeliveries({
   campaignId,
   studioId,
 }: QueueCampaignDeliveriesParams) {
@@ -358,7 +416,7 @@ export async function queueCampaignDeliveries({
       throw new CampaignDeliveryError("Cancelled campaigns cannot be launched again.", 409)
     }
     const existing = await existingQueueResult(campaignId)
-    if (existing) return existing
+    if (existing) return { kind: "alreadyQueued" as const, existing }
     throw new CampaignDeliveryError(
       "Only draft campaigns can be launched. This campaign has no durable delivery queue.",
       409
@@ -381,14 +439,20 @@ export async function queueCampaignDeliveries({
   // Catch variables that can never fill in BEFORE anything is queued. Otherwise
   // every single delivery fails later with "Unresolved campaign variable".
   const abTest = campaignRunsAbTest(campaign)
-  const usedVariables = new Set(
-    extractCampaignTemplateVariableKeys(
-      campaign.subject,
-      campaign.body,
-      campaign.htmlBody,
-      ...(abTest ? [campaign.variantBSubject, campaign.variantBBody, campaign.variantBHtmlBody] : [])
+  const campaignTemplates = [
+    campaign.subject,
+    campaign.body,
+    campaign.htmlBody,
+    ...(abTest ? [campaign.variantBSubject, campaign.variantBBody, campaign.variantBHtmlBody] : []),
+  ]
+  const usedVariables = new Set(extractCampaignTemplateVariableKeys(...campaignTemplates))
+  const unsupportedVariables = findUnsupportedCampaignTemplateVariables(...campaignTemplates)
+  if (unsupportedVariables.length > 0) {
+    const tokens = unsupportedVariables.map((key) => `{${key}}`).join(", ")
+    throw new CampaignDeliveryError(
+      `This campaign uses ${tokens}, which a campaign can't fill in. Edit the campaign and remove ${unsupportedVariables.length === 1 ? "it" : "them"}, or use one of the listed variables.`
     )
-  )
+  }
   if (!campaign.promotion?.active && (usedVariables.has("promoCode") || usedVariables.has("promoBookingLink"))) {
     throw new CampaignDeliveryError(
       "This campaign uses the promo code or promo booking link, but no active discount code is attached. Edit the campaign and choose a code, or remove those variables."
@@ -414,7 +478,7 @@ export async function queueCampaignDeliveries({
     ? campaign.scheduledAt
     : null
   const runAt = scheduledAt || now
-  const nextCampaignStatus = scheduledAt ? "SCHEDULED" : "SENDING"
+  const nextCampaignStatus = scheduledAt ? ("SCHEDULED" as const) : ("SENDING" as const)
   const emailRouting = campaign.channel === "EMAIL"
     ? await getStudioFromAddress(campaign.studioId)
     : null
@@ -434,6 +498,25 @@ export async function queueCampaignDeliveries({
     }
   }
   const textFooter = campaign.channel === "SMS" ? await loadMarketingTextFooter(campaign.studioId) : null
+  const usesCredits = [...usedVariables].some((key) => CAMPAIGN_CREDIT_VARIABLE_KEYS.has(key))
+  const creditsByClient = usesCredits
+    ? await loadCampaignRecipientCredits(campaign.studio, recipients.map(({ client }) => client.id), {
+        locationId: campaign.locationId,
+        sendAt: runAt,
+      })
+    : null
+  if (creditsByClient) {
+    // "Your credits expire on ." must never go out: most packs have no expiry date.
+    for (const key of ["packExpiryDate", "packName"] as const) {
+      if (!usedVariables.has(key)) continue
+      const blank = recipients.filter(({ client }) => !creditsByClient.get(client.id)?.[key]).length
+      if (blank === 0) continue
+      throw new CampaignDeliveryError(
+        `${blank.toLocaleString("en-GB")} of the ${recipients.length.toLocaleString("en-GB")} people this goes to have no class pack with an expiry date, so {${key}} would be blank in their email. Remove {${key}} from the email, or send it to a group whose packs expire. Nothing was sent.`,
+        422
+      )
+    }
+  }
 
   const deliveryRows: Prisma.CampaignDeliveryCreateManyInput[] = []
   const messageRows: Prisma.MessageCreateManyInput[] = []
@@ -450,13 +533,24 @@ export async function queueCampaignDeliveries({
       channel: campaign.channel,
       email: campaign.channel === "EMAIL" ? client.email : undefined,
     })
-    const rendered = await renderCampaignDelivery({
-      campaign: { ...campaignVersionContent(campaign, version), channel: campaign.channel as "EMAIL" | "SMS" },
-      studio: campaign.studio,
-      client,
-      unsubscribeUrl,
-      smsFooter: textFooter?.(client.id),
-    })
+    let rendered: Awaited<ReturnType<typeof renderCampaignDelivery>>
+    try {
+      rendered = await renderCampaignDelivery({
+        campaign: { ...campaignVersionContent(campaign, version), channel: campaign.channel as "EMAIL" | "SMS" },
+        studio: campaign.studio,
+        client,
+        unsubscribeUrl,
+        credits: creditsByClient?.get(client.id) ?? null,
+        smsFooter: textFooter?.(client.id),
+      })
+    } catch (error) {
+      // Nothing is queued yet: say what is wrong instead of a bare server error.
+      console.error("Campaign delivery could not be prepared:", { campaignId: campaign.id, clientId: client.id, error })
+      throw new CampaignDeliveryError(
+        `This campaign could not be prepared for ${client.firstName || "one recipient"}: ${error instanceof Error ? error.message : "unknown problem"}. Nothing was sent.`,
+        422
+      )
+    }
 
     deliveryRows.push({
       id: deliveryId,
@@ -498,6 +592,17 @@ export async function queueCampaignDeliveries({
       campaignId: campaign.id,
     })
   }
+
+  return { kind: "prepared" as const, campaign, abTest, assigned, deliveryRows, messageRows, now, runAt, nextCampaignStatus }
+}
+
+export async function queueCampaignDeliveries({
+  campaignId,
+  studioId,
+}: QueueCampaignDeliveriesParams) {
+  const prepared = await prepareCampaignDeliveries({ campaignId, studioId })
+  if (prepared.kind === "alreadyQueued") return prepared.existing
+  const { campaign, abTest, assigned, deliveryRows, messageRows, now, runAt, nextCampaignStatus } = prepared
 
   try {
     const totalRecipients = await db.$transaction(async (tx) => {
