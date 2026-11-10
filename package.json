@@ -266,6 +266,7 @@
     "test:reporting:revenue": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reporting-revenue-logic.ts",
     "test:reporting:revenue-summary": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reporting-revenue-summary-logic.ts",
     "test:reporting:accountant-export": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/accountant-export-logic.ts",
+    "test:reporting:accountant-year": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/accountant-year-report-logic.ts",
     "test:accountancy:businesses": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/accountancy-businesses-logic.ts",
     "test:accountancy:receipts": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/accountancy-receipts-logic.ts",
     "test:accountancy:costs": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/accountancy-costs-logic.ts",
