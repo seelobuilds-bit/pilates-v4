@@ -1,5 +1,5 @@
 -- "2 weeks unlimited" for refer a friend (Reformed, 9 Nov 2026).
--- 1. SpecialOffer.unlimited: an offer can be "Unlimited classes for N days" (up to 2 a day).
+-- 1. SpecialOffer.unlimited: an offer can be "Unlimited classes for N days" (one class a day).
 -- 2. StudioReferralProgram.friendOfferId: the special offer a member's share link opens for the
 --    friend (instead of a friend discount code).
 -- Additive only: two new columns, empty/false everywhere, so nothing changes until a studio ticks

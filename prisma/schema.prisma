@@ -979,7 +979,7 @@ model SpecialOffer {
   audience                SpecialOfferAudience @default(ANYONE)
   // True: the link sells the credits straight away (no class picked); they are booked later.
   creditsOnly             Boolean              @default(false)
-  // True: "Unlimited classes for N days". Grants up to 2 classes a day for validityDays (credits holds that number).
+  // True: "Unlimited classes for N days": one class per day of validityDays (credits holds that number).
   unlimited               Boolean              @default(false)
   // With audience RECIPIENTS: customers in these groups may also use the offer.
   segmentIds              String[]             @default([])

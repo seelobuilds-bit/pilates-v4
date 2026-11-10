@@ -58,7 +58,7 @@ const emptyForm = {
   description: "",
   credits: "4",
   validityDays: "35",
-  // "Unlimited classes for N days" (up to 2 a day) instead of a set number of classes.
+  // "Unlimited classes for N days" (one class a day) instead of a set number of classes.
   unlimited: false,
   prices: {} as Record<string, string>,
   startsAt: "",
@@ -171,7 +171,7 @@ function OfferFields({
               id="offer-validity"
               type="number"
               min="1"
-              max={form.unlimited ? "50" : "730"}
+              max={form.unlimited ? "100" : "730"}
               required={form.unlimited}
               value={form.validityDays}
               onChange={(event) => setForm({ ...form, validityDays: event.target.value })}
@@ -194,7 +194,7 @@ function OfferFields({
             />
             <span>
               Unlimited classes
-              <span className="block text-xs text-gray-500">Customers can book up to 2 classes a day until the days run out.</span>
+              <span className="block text-xs text-gray-500">One class a day for the days you set, e.g. 14 days = 14 classes to use within 14 days.</span>
             </span>
           </label>
         </div>
