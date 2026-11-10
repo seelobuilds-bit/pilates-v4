@@ -81,6 +81,8 @@ export type ReferralProgramSettings = {
   maxRewardsPerMember: number | null
   qualifyOn: ReferralQualifyOnValue
   friendPromotionId: string | null
+  /** A special offer the friend's link opens (instead of a friend code). */
+  friendOfferId: string | null
   emailFriendCode: boolean
   shareMessage: string
   emailSubject: string
@@ -106,6 +108,7 @@ export const DEFAULT_REFERRAL_PROGRAM: ReferralProgramSettings = {
   maxRewardsPerMember: null,
   qualifyOn: "FIRST_BOOKING_OR_PURCHASE",
   friendPromotionId: null,
+  friendOfferId: null,
   emailFriendCode: true,
   shareMessage: DEFAULT_REFERRAL_SHARE_MESSAGE,
   emailSubject: DEFAULT_REFERRAL_EMAIL_SUBJECT,
@@ -122,6 +125,7 @@ type StoredProgram = Partial<{
   maxRewardsPerMember: number | null
   qualifyOn: string
   friendPromotionId: string | null
+  friendOfferId: string | null
   emailFriendCode: boolean
   shareMessage: string | null
   emailSubject: string | null
@@ -144,8 +148,9 @@ export function resolveReferralProgram(stored: StoredProgram | null | undefined)
     friendsPerReward: stored.friendsPerReward || 1,
     maxRewardsPerMember: stored.maxRewardsPerMember ?? null,
     qualifyOn: REFERRAL_QUALIFY_ON.find((value) => value === stored.qualifyOn) ?? "FIRST_BOOKING_OR_PURCHASE",
-    friendPromotionId: stored.friendPromotionId ?? null,
-    emailFriendCode: stored.emailFriendCode !== false,
+    friendPromotionId: stored.friendOfferId ? null : stored.friendPromotionId ?? null,
+    friendOfferId: stored.friendOfferId ?? null,
+    emailFriendCode: stored.friendOfferId ? false : stored.emailFriendCode !== false,
     shareMessage: stored.shareMessage?.trim() || DEFAULT_REFERRAL_SHARE_MESSAGE,
     emailSubject: stored.emailSubject?.trim() || DEFAULT_REFERRAL_EMAIL_SUBJECT,
     emailBody: stored.emailBody?.trim() || DEFAULT_REFERRAL_EMAIL_BODY,
@@ -173,7 +178,10 @@ function text(value: unknown, label: string, maxLength: number) {
 }
 
 /** The studio's settings form, checked. friendPromotionIds are the studio's usable discount codes. */
-export function parseReferralProgramForm(body: Record<string, unknown>, scope: { friendPromotionIds: readonly string[] }): ReferralProgramSettings {
+export function parseReferralProgramForm(
+  body: Record<string, unknown>,
+  scope: { friendPromotionIds: readonly string[]; friendOfferIds?: readonly string[] }
+): ReferralProgramSettings {
   const rewardType = REFERRAL_REWARD_TYPES.find((type) => type === body.rewardType)
   if (!rewardType) throw new ReferralInputError("Choose the reward: a free class or a % off code.")
   let rewardPercentOff: number | null = null
@@ -190,7 +198,13 @@ export function parseReferralProgramForm(body: Record<string, unknown>, scope: {
   if (!qualifyOn) throw new ReferralInputError("Choose when a friend counts.")
   const maxRaw = body.maxRewardsPerMember
   const maxRewardsPerMember = maxRaw === null || maxRaw === undefined || maxRaw === "" ? null : wholeNumber(maxRaw, "The most rewards per member", 1, 100)
-  const friendPromotionId = typeof body.friendPromotionId === "string" && body.friendPromotionId.trim() ? body.friendPromotionId.trim() : null
+  // The friend gets a discount code OR a special offer, never both (an offer can't take a code).
+  const friendOfferId = typeof body.friendOfferId === "string" && body.friendOfferId.trim() ? body.friendOfferId.trim() : null
+  if (friendOfferId && !(scope.friendOfferIds ?? []).includes(friendOfferId)) {
+    throw new ReferralInputError("Choose one of your live offers that anyone can use for the friend.")
+  }
+  const friendPromotionId =
+    !friendOfferId && typeof body.friendPromotionId === "string" && body.friendPromotionId.trim() ? body.friendPromotionId.trim() : null
   if (friendPromotionId && !scope.friendPromotionIds.includes(friendPromotionId)) {
     throw new ReferralInputError("Choose one of your active discount codes for the friend.")
   }
@@ -208,6 +222,7 @@ export function parseReferralProgramForm(body: Record<string, unknown>, scope: {
     maxRewardsPerMember,
     qualifyOn,
     friendPromotionId,
+    friendOfferId,
     emailFriendCode: friendPromotionId ? body.emailFriendCode !== false : false,
     shareMessage: shareMessage || DEFAULT_REFERRAL_SHARE_MESSAGE,
     emailSubject: emailSubject || DEFAULT_REFERRAL_EMAIL_SUBJECT,

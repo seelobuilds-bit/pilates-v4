@@ -155,6 +155,33 @@ assert.deepEqual(
 )
 const invalid = (body: Record<string, unknown>, message: RegExp) =>
   assert.throws(() => admin.parseSpecialOfferAdminFields({ name: "Offer", credits: 2, prices: [{ locationId: "donegal", amountMajor: 20 }], ...body }, scope), message)
+// "Unlimited classes for N days" (Reformed, 9 Nov 2026): no class count typed; two a day for the days set.
+const unlimited = admin.parseSpecialOfferAdminFields(
+  { name: "2 weeks unlimited", unlimited: true, credits: "", validityDays: "14", prices: [{ locationId: "donegal", amountMajor: "30" }], audience: "ANYONE" },
+  scope
+)
+assert.equal(unlimited.unlimited, true)
+assert.equal(unlimited.credits, 28, "14 days of unlimited = up to 2 classes a day")
+assert.equal(unlimited.validityDays, 14)
+assert.equal(admin.parseSpecialOfferAdminFields({ name: "4 classes", credits: 4, prices: [{ locationId: "donegal", amountMajor: 60 }] }, scope).unlimited, false)
+assert.equal(offers.unlimitedOfferCredits(50), 100)
+invalid({ unlimited: true, validityDays: "" }, /how many days the unlimited classes last/)
+invalid({ unlimited: true, validityDays: "51" }, /Days of unlimited classes must be a whole number from 1 to 50/)
+assert.equal(offerFlowLib.describeSpecialOfferTerms({ credits: 28, validityDays: 14, unlimited: true }), "Unlimited classes for 14 days (up to 2 a day)")
+assert.equal(offerFlowLib.describeSpecialOfferTerms({ credits: 4, validityDays: 35 }), "4 classes to use within 35 days")
+{
+  const pack = offerFlowLib.buildSpecialOfferPackOffer(
+    { id: "o1", name: "2 weeks unlimited", description: null, credits: 28, validityDays: 14, unlimited: true },
+    { locationId: "donegal", amountMinor: 3000, currency: "eur" }
+  )
+  assert.equal(pack.packSize, 28, "the checkout grants the worked-out classes")
+  assert.equal(pack.expiresAfterDays, 14)
+  assert.equal(pack.termsLabel, "Unlimited classes for 14 days (up to 2 a day)", "customers read 'unlimited', not '28 credits'")
+}
+const unlimitedSql = read("prisma/sql/add_unlimited_offers_for_referrals.sql")
+assert.match(unlimitedSql, /ADD COLUMN IF NOT EXISTS "unlimited" BOOLEAN NOT NULL DEFAULT false/)
+assert.doesNotMatch(unlimitedSql, /DROP |ALTER COLUMN/)
+
 invalid({ name: "" }, /Give the offer a name/)
 invalid({ credits: 0 }, /Classes included must be a whole number from 1 to 100/)
 invalid({ prices: [] }, /Set a price for at least one location/)

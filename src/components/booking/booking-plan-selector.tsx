@@ -628,7 +628,9 @@ export function BookingPlanSelector({
                       {creditsOnly
                         ? packOffers.length > 1
                           ? "Buy a bundle of credits to use later."
-                          : `Buy ${selectedPackOffer?.packSize ?? packOffers[0]?.packSize ?? 1} credits to use later.`
+                          : (selectedPackOffer && "termsLabel" in selectedPackOffer ? selectedPackOffer.termsLabel : null) ??
+                            packOffers[0]?.termsLabel ??
+                            `Buy ${selectedPackOffer?.packSize ?? packOffers[0]?.packSize ?? 1} credits to use later.`
                         : packOffers.length > 1 ? "Buy classes in bulk & save" : selectedPackOffer?.description ?? packOffers[0]?.description}
                     </p>
                   </div>
