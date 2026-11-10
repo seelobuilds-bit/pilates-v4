@@ -5,8 +5,9 @@ import {
   type AccountantExportEvent,
   type AccountantExportPayment,
   accountantMonthOf,
+  accountantRefundsFor,
+  accountantTransactionCsvRows,
   buildAccountantExport,
-  buildAccountantExportCsv,
   formatAccountantMonth,
   formatMinorAsDecimal,
   isAccountantMonth,
@@ -101,11 +102,19 @@ export function buildAccountantYearReport(input: {
 }): AccountantYearReport {
   const to = shiftAccountantMonth(input.from, ACCOUNTANT_YEAR_MONTHS - 1)
   const months = accountantYearMonths(input.from, input.currentMonth)
+  // Hand each month only the payments with a sale or refund in it, so a busy studio's year is
+  // not walked twelve times (the monthly builder still decides what lands in its month).
+  const byMonth = new Map<string, AccountantExportPayment[]>(months.map((month) => [month, []]))
+  for (const payment of input.payments) {
+    const touched = new Set([accountantMonthOf(payment.settledAt ?? payment.createdAt, input.timeZone)])
+    for (const refund of accountantRefundsFor(payment)) touched.add(accountantMonthOf(refund.at, input.timeZone))
+    for (const month of touched) byMonth.get(month)?.push(payment)
+  }
   const monthly = months.map((month) =>
     buildAccountantExport({
       month,
       timeZone: input.timeZone,
-      payments: input.payments,
+      payments: byMonth.get(month) ?? [],
       stripeAccountLabels: input.stripeAccountLabels,
       vatRates: input.vatRates,
     })
@@ -243,15 +252,8 @@ export function buildAccountantYearCsv(report: AccountantYearReport, studioName:
       lines.push(csvRow(["Paid into", report.periodLabel, "Net", code, place.count, money(place.netMinor), place.label, "", ""]))
     }
   }
-  // The monthly CSV writes transactions the same way; reuse it so the two never drift apart.
-  const transactions = buildAccountantExportCsv(
-    { month: report.from, monthLabel: report.periodLabel, timeZone: report.timeZone, currencies: [], events: report.events, warnings: [] },
-    studioName
-  )
-    .slice(1)
-    .split("\r\n")
-    .filter((line) => line.startsWith('"Transaction"'))
-  lines.push(...transactions)
+  // The same transaction lines as the monthly CSV, built directly (never re-split from CSV text).
+  lines.push(...accountantTransactionCsvRows(report.events))
   return `﻿${lines.join("\r\n")}\r\n`
 }
 
