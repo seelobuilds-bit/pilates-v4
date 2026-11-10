@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, Download, Loader2, Printer, Info } from "lucide-react"
+import { ArrowLeft, CalendarRange, Download, Loader2, Printer, Info } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
-// Reports > Monthly export for your accountant (RRF-038). Shared by the studio dashboard and
-// the demo; each passes its own API path.
+// Reports > Sales reports for your accountant: the yearly report and the monthly export
+// (RRF-038). Shared by the studio dashboard and the demo; each passes its own API path.
 
 type ExportCurrency = {
   currency: string
@@ -46,6 +46,158 @@ function Row({ label, value, strong, muted }: { label: string; value: string; st
       <span className={strong ? "text-gray-900" : "text-gray-600"}>{label}</span>
       <span className={muted ? "text-sm italic text-gray-500" : "text-gray-900"}>{value}</span>
     </div>
+  )
+}
+
+type YearResponse = {
+  from: string
+  to: string
+  periodLabel: string
+  isComplete: boolean
+  notOverNote: string | null
+  availableStarts: Array<{ value: string; label: string }>
+  businesses: Array<{ key: string; name: string; currency: string }>
+  currencies: Array<{ currency: string; name: string; business: { key: string; name: string } | null; total: { net: string } }>
+}
+
+// The yearly report: 12 months in a row from the month the owner picks (January by default),
+// printed or downloaded for all businesses together or one business at a time.
+function YearlyReportCard({ apiPath }: { apiPath: string }) {
+  const [year, setYear] = useState<YearResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(
+    async (from: string | null) => {
+      setLoading(true)
+      setError(null)
+      try {
+        const query = from ? `&from=${encodeURIComponent(from)}` : ""
+        const res = await fetch(`${apiPath}?period=year${query}`, { cache: "no-store" })
+        const body = await res.json().catch(() => null)
+        if (!res.ok || !body) {
+          setError(body?.error || "Could not load the yearly report. Please try again.")
+          return
+        }
+        setYear(body as YearResponse)
+      } catch {
+        setError("Could not load the yearly report. Please check your connection and try again.")
+      } finally {
+        setLoading(false)
+      }
+    },
+    [apiPath]
+  )
+
+  useEffect(() => {
+    void load(null)
+  }, [load])
+
+  const fileHref = (format: "print" | "csv", businessKey?: string) =>
+    `${apiPath}?period=year&from=${encodeURIComponent(year?.from ?? "")}${businessKey ? `&business=${encodeURIComponent(businessKey)}` : ""}&format=${format}`
+  const netFor = (currency: string) => year?.currencies.find((totals) => totals.currency === currency)?.total.net ?? null
+  const businesses = year?.businesses ?? []
+  const several = businesses.length > 1
+
+  return (
+    <Card className="border border-violet-100 shadow-sm">
+      <CardContent className={`space-y-4 p-5 ${loading && year ? "opacity-60" : ""}`} aria-busy={loading}>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="space-y-1">
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900">
+              <CalendarRange className="h-5 w-5 text-violet-600" />
+              Yearly report
+            </h2>
+            <p className="max-w-xl text-sm text-gray-500">
+              Every month&apos;s sales, refunds and VAT for a whole year, with the total for the year. Pick the month your
+              accountant&apos;s year starts.
+              {several ? " Each business has its own yearly statement for its own accountant." : ""}
+            </p>
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-gray-500">12 months from</span>
+            <Select value={year?.from} onValueChange={(value) => void load(value)} disabled={!year}>
+              <SelectTrigger className="w-full bg-white sm:w-[190px]" aria-label="12 months from">
+                <SelectValue placeholder="Start month" />
+              </SelectTrigger>
+              <SelectContent>
+                {(year?.availableStarts ?? []).map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        {error ? <p className="rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700">{error}</p> : null}
+        {loading && !year ? <Loader2 className="h-5 w-5 animate-spin text-violet-600" /> : null}
+
+        {year ? (
+          <>
+            <p className="text-sm font-medium text-gray-900">{year.periodLabel}</p>
+            {year.notOverNote ? (
+              <p className="rounded-lg bg-amber-50 px-4 py-2.5 text-sm text-amber-800">{year.notOverNote}</p>
+            ) : null}
+
+            {several ? (
+              <div className="space-y-3">
+                <Button asChild className="bg-violet-600 hover:bg-violet-700">
+                  <a href={fileHref("print")} target="_blank" rel="noopener">
+                    <Printer className="mr-2 h-4 w-4" />
+                    Print all businesses
+                  </a>
+                </Button>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {businesses.map((business) => (
+                    <div key={business.key} className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-medium text-gray-900">{business.name}</span>
+                        <span className="text-sm tabular-nums text-gray-600">{netFor(business.currency) ?? "No sales"}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button asChild size="sm" className="bg-violet-600 hover:bg-violet-700">
+                          <a href={fileHref("print", business.key)} target="_blank" rel="noopener">
+                            <Printer className="mr-2 h-4 w-4" />
+                            Yearly statement for {business.name}
+                          </a>
+                        </Button>
+                        <Button asChild size="sm" variant="outline" className="bg-white">
+                          <a href={fileHref("csv", business.key)} download>
+                            <Download className="mr-2 h-4 w-4" />
+                            CSV
+                          </a>
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-gray-500">The amount next to each business is its net sales for these months.</p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <Button asChild className="bg-violet-600 hover:bg-violet-700">
+                  <a href={fileHref("print")} target="_blank" rel="noopener">
+                    <Printer className="mr-2 h-4 w-4" />
+                    Print or save as PDF
+                  </a>
+                </Button>
+                <Button asChild variant="outline" className="bg-white">
+                  <a href={fileHref("csv")} download>
+                    <Download className="mr-2 h-4 w-4" />
+                    Download CSV
+                  </a>
+                </Button>
+                {year.currencies.length === 0 ? (
+                  <span className="text-sm text-gray-500">No sales or refunds in these months.</span>
+                ) : null}
+              </div>
+            )}
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -92,9 +244,19 @@ export function AccountantExportPage({ apiPath, backHref }: { apiPath: string; b
           Back to reports
         </Link>
 
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold text-gray-900">Sales reports for your accountant</h1>
+          <p className="max-w-2xl text-sm text-gray-500">
+            Sales, refunds and where the money was paid into, for a whole year or for one month. Print them or download them as
+            spreadsheet files.
+          </p>
+        </div>
+
+        <YearlyReportCard apiPath={apiPath} />
+
+        <div className="flex flex-col gap-4 border-t border-gray-200 pt-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-1">
-            <h1 className="text-2xl font-bold text-gray-900">Monthly export for your accountant</h1>
+            <h2 className="text-lg font-semibold text-gray-900">Monthly export</h2>
             <p className="max-w-xl text-sm text-gray-500">
               Sales, refunds and where the money was paid into, for one month. Download it as a spreadsheet file or print it.
               {(data?.businesses?.length ?? 0) > 1
