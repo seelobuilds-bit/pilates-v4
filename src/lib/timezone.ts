@@ -82,8 +82,22 @@ export function resolveClassSessionTimeZone(params: {
   )
 }
 
+// Building an Intl.DateTimeFormat is slow (reports convert tens of thousands of dates); they
+// are immutable, so one per time zone is reused.
+const partsFormatters = new Map<string, Intl.DateTimeFormat>()
+const weekdayFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function cachedFormatter(cache: Map<string, Intl.DateTimeFormat>, timeZone: string, build: () => Intl.DateTimeFormat) {
+  let formatter = cache.get(timeZone)
+  if (!formatter) {
+    formatter = build()
+    cache.set(timeZone, formatter)
+  }
+  return formatter
+}
+
 function getPartsInTimeZone(date: Date, timeZone: string) {
-  const formatter = new Intl.DateTimeFormat("en-GB", {
+  const formatter = cachedFormatter(partsFormatters, timeZone, () => new Intl.DateTimeFormat("en-GB", {
     timeZone,
     year: "numeric",
     month: "2-digit",
@@ -92,7 +106,7 @@ function getPartsInTimeZone(date: Date, timeZone: string) {
     minute: "2-digit",
     second: "2-digit",
     hourCycle: "h23",
-  })
+  }))
 
   const parts = formatter.formatToParts(date)
   const read = (type: string) => Number(parts.find((part) => part.type === type)?.value || "0")
@@ -203,10 +217,10 @@ export function toDateTimeLocalInputValue(date: Date | string, timeZone: string)
 export function getDatePartsInTimeZone(date: Date | string, timeZone: string) {
   const resolvedDate = typeof date === "string" ? new Date(date) : date
   const parts = getPartsInTimeZone(resolvedDate, timeZone)
-  const weekdayShort = new Intl.DateTimeFormat("en-US", {
+  const weekdayShort = cachedFormatter(weekdayFormatters, timeZone, () => new Intl.DateTimeFormat("en-US", {
     timeZone,
     weekday: "short",
-  }).format(resolvedDate)
+  })).format(resolvedDate)
   return {
     date: `${parts.year}-${parts.month.toString().padStart(2, "0")}-${parts.day.toString().padStart(2, "0")}`,
     time: `${parts.hour.toString().padStart(2, "0")}:${parts.minute.toString().padStart(2, "0")}`,

@@ -39,7 +39,7 @@ export function StatementsSection({ businesses }: AccountancySectionProps) {
         ))}
       </div>
       <Link href="/studio/reports/accountant" className="inline-block text-sm font-medium text-violet-700 hover:text-violet-800">
-        Pick another month or download the spreadsheet files
+        Yearly reports, other months and the spreadsheet files
       </Link>
     </div>
   )
