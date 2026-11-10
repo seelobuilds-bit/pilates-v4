@@ -1252,15 +1252,19 @@ export async function getClientCreditSummaries(
 }
 
 /**
- * The spendable credit that runs out first, per client: the same active, eligible grants the
- * balance counts. A client whose spendable credits never expire (or who has none) is left out.
- * Used by campaigns that say "your credits expire on …".
+ * The class pack that runs out first, per client: the same active, eligible grants the balance
+ * counts, limited to packs (a membership's renewal date is not a pack expiry) and, in
+ * location-scoped studios, to packs at an active location (or `locationId` when given). A client
+ * whose packs never expire (or who has none) is left out. Used by campaigns that say
+ * "your credits expire on …".
  */
 export async function getClientFirstCreditExpiries(
-  tx: CreditTx,
+  tx: CreditSummaryTx,
   input: {
+    studio: StudioCreditMode
     studioId: string
     clientIds: string[]
+    locationId?: string | null
     now?: Date
   }
 ) {
@@ -1268,6 +1272,17 @@ export async function getClientFirstCreditExpiries(
   const firstExpiries = new Map<string, { expiresAt: Date; title: string }>()
   if (clientIds.length === 0) return firstExpiries
 
+  const locationScoped = usesLocationScopedCredits(input.studio)
+  const locationIds = !locationScoped
+    ? null
+    : input.locationId
+      ? [input.locationId]
+      : (
+          await tx.location.findMany({
+            where: { studioId: input.studioId, isActive: true },
+            select: { id: true },
+          })
+        ).map((location) => location.id)
   const where = await excludeIneligibleCreditGrantEvidence(
     tx,
     activeGrantBalanceWhere({
@@ -1277,7 +1292,13 @@ export async function getClientFirstCreditExpiries(
     })
   )
   const grants = await tx.clientCreditGrant.findMany({
-    where: { AND: [where, { expiresAt: { not: null } }] },
+    where: {
+      AND: [
+        where,
+        { kind: ClientCreditGrantKind.PACK, expiresAt: { not: null } },
+        ...(locationIds ? [{ locationId: { in: locationIds } }] : []),
+      ],
+    },
     orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
     select: { clientId: true, expiresAt: true, title: true },
   })

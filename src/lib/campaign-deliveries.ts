@@ -353,18 +353,35 @@ export async function previewCampaignAudience({
 /** Each recipient's credits as campaign placeholders: "{creditsLeft}", "{packName}", "{packExpiryDate}". */
 export async function loadCampaignRecipientCredits(
   studio: { id: string; timezone?: string | null; locationScopedCreditsEnabled?: boolean | null },
-  clientIds: string[]
+  clientIds: string[],
+  options: {
+    /** A campaign for one location counts that location's credits in location-scoped studios. */
+    locationId?: string | null
+    /** When the email goes out: credits that run out before then don't count. */
+    sendAt?: Date
+  } = {}
 ) {
   const credits = new Map<string, CampaignTemplateCredits>()
   if (clientIds.length === 0) return credits
   const [summaries, firstExpiries] = await Promise.all([
-    getClientCreditSummaries(db, { studio, studioId: studio.id, clientIds }),
-    getClientFirstCreditExpiries(db, { studioId: studio.id, clientIds }),
+    getClientCreditSummaries(db, { studio, studioId: studio.id, clientIds, now: options.sendAt }),
+    getClientFirstCreditExpiries(db, {
+      studio,
+      studioId: studio.id,
+      clientIds,
+      locationId: options.locationId,
+      now: options.sendAt,
+    }),
   ])
   for (const clientId of clientIds) {
     const firstExpiry = firstExpiries.get(clientId)
+    const summary = summaries.get(clientId)
+    const total =
+      summary?.locationScoped && options.locationId
+        ? summary.balances.find((balance) => balance.locationId === options.locationId)?.credits ?? 0
+        : summary?.total ?? 0
     credits.set(clientId, {
-      creditsLeft: describeCreditsLeft(summaries.get(clientId)?.total ?? 0),
+      creditsLeft: describeCreditsLeft(total),
       packName: firstExpiry?.title ?? "",
       packExpiryDate: firstExpiry
         ? formatDateInTimeZone(firstExpiry.expiresAt, studio.timezone || "UTC", {
@@ -483,7 +500,10 @@ export async function prepareCampaignDeliveries({
   const textFooter = campaign.channel === "SMS" ? await loadMarketingTextFooter(campaign.studioId) : null
   const usesCredits = [...usedVariables].some((key) => CAMPAIGN_CREDIT_VARIABLE_KEYS.has(key))
   const creditsByClient = usesCredits
-    ? await loadCampaignRecipientCredits(campaign.studio, recipients.map(({ client }) => client.id))
+    ? await loadCampaignRecipientCredits(campaign.studio, recipients.map(({ client }) => client.id), {
+        locationId: campaign.locationId,
+        sendAt: runAt,
+      })
     : null
   if (creditsByClient) {
     // "Your credits expire on ." must never go out: most packs have no expiry date.
@@ -492,7 +512,7 @@ export async function prepareCampaignDeliveries({
       const blank = recipients.filter(({ client }) => !creditsByClient.get(client.id)?.[key]).length
       if (blank === 0) continue
       throw new CampaignDeliveryError(
-        `${blank.toLocaleString("en-GB")} of the ${recipients.length.toLocaleString("en-GB")} people this goes to have credits with no expiry date, so {${key}} would be blank in their email. Remove {${key}} from the email, or send it to a group whose credits expire. Nothing was sent.`,
+        `${blank.toLocaleString("en-GB")} of the ${recipients.length.toLocaleString("en-GB")} people this goes to have no class pack with an expiry date, so {${key}} would be blank in their email. Remove {${key}} from the email, or send it to a group whose packs expire. Nothing was sent.`,
         422
       )
     }
