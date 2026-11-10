@@ -387,23 +387,26 @@ export function buildAccountantExportCsv(report: AccountantExport, studioName: s
       lines.push(csvRow(["Paid into", month, "Net", code, place.count, money(place.netMinor), place.label, "", ""]))
     }
   }
-  for (const event of report.events) {
-    lines.push(
-      csvRow([
-        "Transaction",
-        `${event.localDate} ${event.localTime}`,
-        event.kind,
-        event.currency.toUpperCase(),
-        null,
-        csvAmount(event.amountMinor, event.currency),
-        event.paidIntoLabel,
-        event.reference,
-        event.note,
-      ])
-    )
-  }
+  lines.push(...accountantTransactionCsvRows(report.events))
   // A byte-order mark so Excel on Windows reads accented names as UTF-8.
   return `\uFEFF${lines.join("\r\n")}\r\n`
+}
+
+/** One CSV line per sale or refund; shared by the monthly and yearly exports. */
+export function accountantTransactionCsvRows(events: readonly AccountantExportEvent[]) {
+  return events.map((event) =>
+    csvRow([
+      "Transaction",
+      `${event.localDate} ${event.localTime}`,
+      event.kind,
+      event.currency.toUpperCase(),
+      null,
+      csvAmount(event.amountMinor, event.currency),
+      event.paidIntoLabel,
+      event.reference,
+      event.note,
+    ])
+  )
 }
 
 export function accountantExportFileName(studioName: string, month: string) {

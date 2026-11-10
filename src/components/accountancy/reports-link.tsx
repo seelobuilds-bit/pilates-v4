@@ -30,7 +30,7 @@ export function AccountancyReportsLink() {
   ) : (
     <Link href="/studio/reports/accountant" className="inline-flex items-center gap-1.5 text-sm font-medium text-violet-700 hover:text-violet-800">
       <FileSpreadsheet className="h-4 w-4" />
-      Monthly export for your accountant
+      Sales reports for your accountant
     </Link>
   )
 }

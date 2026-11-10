@@ -5,7 +5,8 @@ import { getSession } from "@/lib/session"
 
 export const dynamic = "force-dynamic"
 
-// Monthly export for the studio's accountant: ?month=YYYY-MM&format=json|csv|print
+// Sales reports for the studio's accountant, &format=json|csv|print and optional &business=<key>:
+// monthly ?month=YYYY-MM, yearly ?period=year&from=YYYY-MM (12 months from that month).
 export async function GET(request: NextRequest) {
   const session = await getSession()
   if (!session?.user?.studioId || session.user.role !== "OWNER") {
