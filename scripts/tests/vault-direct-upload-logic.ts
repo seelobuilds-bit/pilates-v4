@@ -32,6 +32,22 @@ for (const page of ["src/app/(dashboard)/studio/vault/page.tsx", "src/app/(dashb
   assert.ok(source.includes("uploadFileDirect("), `${page} uploads with uploadFileDirect`)
 }
 
+// 3b. Reformed, 9 Nov 2026: "Uploaded", then "Choose the video file first." The Add button unlocked
+// at 100% while the video's address waited on the browser reading its length, which Safari can
+// never finish. The address is set the moment storage has the file; the length is optional.
+{
+  const editor = readSource("src/app/(dashboard)/studio/vault/[courseId]/page.tsx")
+  assert.match(editor, /const timer = window\.setTimeout\(\(\) => done\(null\), timeoutMs\)/, "reading a video's length gives up instead of waiting forever")
+  assert.match(editor, /progress: Math\.min\(progress, 0\.99\)/, "the bar only says Uploaded once the form has the video")
+  assert.match(
+    editor,
+    /await uploadFileDirect\([\s\S]{0,600}\}\)\s*\/\/[^\n]*\n\s*setVideoForm\(\(current\) => \(current \? \{ \.\.\.current, videoUrl: data\.url, durationSeconds: null \}/,
+    "the video's address is stored straight after the upload, before its length is known",
+  )
+  assert.ok(!/await durationPromise/.test(editor), "adding a video never waits on its length")
+  assert.ok(!/setVideoForm\(\{ \.\.\.videoForm,/.test(editor), "form edits never overwrite the uploaded video with an older copy of the form")
+}
+
 // 4. The signing route keeps the upload scope rules and never hands out the service key.
 const route = readSource("src/app/api/upload/direct/route.ts")
 assert.ok(route.includes("if (!session?.user)"), "signed-in users only")

@@ -71,18 +71,37 @@ function formatDuration(seconds: number | null) {
   return `${minutes}:${String(rest).padStart(2, "0")}`
 }
 
-/** The length of a chosen video file, read in the browser so members see it before anyone plays it. */
-function readVideoDuration(file: File): Promise<number | null> {
+const VIDEO_DURATION_TIMEOUT_MS = 20_000
+
+/**
+ * The length of a chosen video file, read in the browser so members see it before anyone plays it.
+ * Nice to have only: it gives up after 20 seconds, because some browsers (Safari with big iPhone
+ * .mov files) never report the length of a video that isn't on the page. Reformed, 9 Nov 2026.
+ */
+function readVideoDuration(file: File, timeoutMs = VIDEO_DURATION_TIMEOUT_MS): Promise<number | null> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file)
     const video = document.createElement("video")
     video.preload = "metadata"
+    video.muted = true
+    video.playsInline = true
+    // Safari loads metadata more reliably for an element that is in the document.
+    video.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px"
+    let finished = false
     const done = (value: number | null) => {
+      if (finished) return
+      finished = true
+      window.clearTimeout(timer)
+      video.removeAttribute("src")
+      video.load()
+      video.remove()
       URL.revokeObjectURL(url)
       resolve(value)
     }
+    const timer = window.setTimeout(() => done(null), timeoutMs)
     video.onloadedmetadata = () => done(Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration) : null)
     video.onerror = () => done(null)
+    document.body.appendChild(video)
     video.src = url
   })
 }
@@ -260,11 +279,16 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
         folder: `vault/${folderId}/lessons`,
         visibility: "private",
         signal: controller.signal,
-        onProgress: (progress) => setUpload({ ...uploadState, progress, updatedAt: Date.now() }),
+        // "Uploaded" (and the Add button) only once the video's address is in the form below.
+        onProgress: (progress) => setUpload({ ...uploadState, progress: Math.min(progress, 0.99), updatedAt: Date.now() }),
       })
-      const durationSeconds = await durationPromise
+      // The video is in storage: it can be added straight away. Its length fills in when known.
+      setVideoForm((current) => (current ? { ...current, videoUrl: data.url, durationSeconds: null } : current))
       setUpload({ ...uploadState, progress: 1 })
-      setVideoForm((current) => (current ? { ...current, videoUrl: data.url, durationSeconds } : current))
+      void durationPromise.then((durationSeconds) => {
+        if (!durationSeconds) return
+        setVideoForm((current) => (current && current.videoUrl === data.url ? { ...current, durationSeconds } : current))
+      })
     } catch (error) {
       const message = error instanceof DirectUploadError || error instanceof Error ? error.message : "The video didn't upload. Please try again."
       setUpload({ fileName: file.name, progress: 0, error: message })
@@ -280,7 +304,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
       return
     }
     if (!videoForm.videoUrl) {
-      setVideoError("Choose the video file first.")
+      setVideoError(upload && !upload.error ? "The video is still uploading. Add it once the bar says Uploaded." : "Choose the video file first.")
       return
     }
     setSavingVideo(true)
@@ -570,11 +594,11 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
               </div>
               <div className="space-y-2">
                 <Label htmlFor="vault-video-title">Title</Label>
-                <Input id="vault-video-title" value={videoForm.title} onChange={(e) => setVideoForm({ ...videoForm, title: e.target.value })} placeholder="e.g. Sore back reset" />
+                <Input id="vault-video-title" value={videoForm.title} onChange={(e) => { const title = e.target.value; setVideoForm((current) => (current ? { ...current, title } : current)) }} placeholder="e.g. Sore back reset" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="vault-video-description">Description (optional)</Label>
-                <Textarea id="vault-video-description" rows={3} value={videoForm.description} onChange={(e) => setVideoForm({ ...videoForm, description: e.target.value })} />
+                <Textarea id="vault-video-description" rows={3} value={videoForm.description} onChange={(e) => { const description = e.target.value; setVideoForm((current) => (current ? { ...current, description } : current)) }} />
               </div>
               <div className="space-y-2">
                 <Label>Who can watch</Label>
@@ -586,7 +610,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
                     <button
                       key={option.title}
                       type="button"
-                      onClick={() => setVideoForm({ ...videoForm, isFree: option.value })}
+                      onClick={() => setVideoForm((current) => (current ? { ...current, isFree: option.value } : current))}
                       className={`rounded-lg border p-3 text-left ${videoForm.isFree === option.value ? "border-violet-600 bg-violet-50" : "border-gray-200 hover:border-gray-300"}`}
                     >
                       <span className="block text-sm font-semibold text-gray-900">{option.title}</span>
@@ -600,7 +624,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
                   <p className="text-sm font-medium text-gray-900">Show to members</p>
                   <p className="text-xs text-gray-500">Turn off to keep it hidden for now.</p>
                 </div>
-                <Switch checked={videoForm.isVisible} onCheckedChange={(v) => setVideoForm({ ...videoForm, isVisible: v })} />
+                <Switch checked={videoForm.isVisible} onCheckedChange={(v) => setVideoForm((current) => (current ? { ...current, isVisible: v } : current))} />
               </div>
               {videoError ? <p className="text-sm text-red-600">{videoError}</p> : null}
             </div>
