@@ -76,7 +76,7 @@ assert.equal(parseCampaignAbFields({ abTestEnabled: true, variantBSubject: "x", 
 assert.equal((parseCampaignAbFields({ abTestEnabled: true, variantBSubject: "x", variantBBody: "y" }, "SMS") as { fields: { abTestEnabled: boolean } }).fields.abTestEnabled, false)
 
 const queue = read("src/lib/campaign-deliveries.ts")
-assert.match(queue, /extractCampaignTemplateVariableKeys\([\s\S]{0,200}campaign\.variantBSubject, campaign\.variantBBody, campaign\.variantBHtmlBody/, "version B's variables are checked before queueing")
+assert.match(queue, /campaignTemplates = \[[\s\S]{0,200}campaign\.variantBSubject, campaign\.variantBBody, campaign\.variantBHtmlBody[\s\S]{0,200}extractCampaignTemplateVariableKeys\(\.\.\.campaignTemplates\)/, "version B's variables are checked before queueing")
 assert.match(queue, /campaignVersionContent\(campaign, version\)/, "each delivery is rendered from its own version")
 assert.match(queue, /variant: version,/, "each delivery records its version")
 
