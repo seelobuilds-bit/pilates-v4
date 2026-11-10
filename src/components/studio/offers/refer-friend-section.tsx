@@ -35,6 +35,7 @@ type Program = {
   maxRewardsPerMember: number | null
   qualifyOn: "FIRST_BOOKING_OR_PURCHASE" | "FIRST_PAYMENT" | "FIRST_CLASS"
   friendPromotionId: string | null
+  friendOfferId?: string | null
   emailFriendCode: boolean
   shareMessage: string
   emailSubject: string
@@ -44,12 +45,15 @@ type Overview = {
   program: Program
   offer: string
   friendPromotions: Array<{ id: string; code: string; name: string; value: string; newClientsOnly: boolean }>
+  /** Live offers anyone can use, e.g. "2 weeks unlimited". */
+  friendOffers?: Array<{ id: string; name: string; terms: string }>
   totals: { links: number; opens: number; joined: number; counted: number; rewards: number; used: number; money: Record<string, number> }
   members: Array<{ id: string; name: string; email: string; opens: number; joined: number; counted: number; rewards: number; used: number }>
   referrals: Array<{ id: string; joinedAt: string; referrer: { id: string; name: string }; friend: { id: string; name: string }; status: string; statusLabel: string }>
   rewardOptions: RewardOptionsView
 }
-type ProgramForm = Omit<Program, "rewardPercentOff" | "maxRewardsPerMember" | "rewardValidDays" | "friendsPerReward" | "friendPromotionId"> & {
+type ProgramForm = Omit<Program, "rewardPercentOff" | "maxRewardsPerMember" | "rewardValidDays" | "friendsPerReward" | "friendPromotionId" | "friendOfferId"> & {
+  friendOfferId: string
   rewardPercentOff: string
   maxRewardsPerMember: string
   rewardValidDays: string
@@ -74,6 +78,7 @@ function toForm(program: Program, options: RewardOptionsView): ProgramForm {
     rewardValidDays: String(program.rewardValidDays),
     friendsPerReward: String(program.friendsPerReward),
     friendPromotionId: program.friendPromotionId || "",
+    friendOfferId: program.friendOfferId || "",
     baseFreeClasses: String(options.baseFreeClasses || 1),
     tiers: tiersForm(options.tiers),
     versionB: versionBForm(options.versionB),
@@ -313,18 +318,45 @@ export function ReferFriendSection() {
 
           <div className="space-y-2">
             <Label htmlFor="referral-friend-code">The friend gets (optional)</Label>
-            <select id="referral-friend-code" className="h-10 w-full rounded-md border border-gray-200 bg-white px-3 text-sm" value={form.friendPromotionId} onChange={(event) => set({ friendPromotionId: event.target.value })}>
+            <select
+              id="referral-friend-code"
+              className="h-10 w-full rounded-md border border-gray-200 bg-white px-3 text-sm"
+              value={form.friendOfferId ? `offer:${form.friendOfferId}` : form.friendPromotionId ? `code:${form.friendPromotionId}` : ""}
+              onChange={(event) => {
+                const value = event.target.value
+                const kind = value.slice(0, value.indexOf(":"))
+                const id = value.slice(value.indexOf(":") + 1)
+                set({ friendOfferId: kind === "offer" ? id : "", friendPromotionId: kind === "code" ? id : "" })
+              }}
+            >
               <option value="">Nothing extra</option>
-              {form.friendPromotionId && !overview.friendPromotions.some((promotion) => promotion.id === form.friendPromotionId) ? (
-                <option value={form.friendPromotionId}>The code already set (no longer active)</option>
+              {(overview.friendOffers?.length ?? 0) > 0 ? (
+                <optgroup label="A special offer (their link opens it)">
+                  {overview.friendOffers!.map((offer) => (
+                    <option key={offer.id} value={`offer:${offer.id}`}>
+                      {offer.name} · {offer.terms}
+                    </option>
+                  ))}
+                </optgroup>
               ) : null}
-              {overview.friendPromotions.map((promotion) => (
-                <option key={promotion.id} value={promotion.id}>
-                  {promotion.code} · {promotion.value}{promotion.newClientsOnly ? " · new customers only" : ""}
-                </option>
-              ))}
+              {form.friendOfferId && !overview.friendOffers?.some((offer) => offer.id === form.friendOfferId) ? (
+                <option value={`offer:${form.friendOfferId}`}>The offer already set (ended, or only for people it was sent to)</option>
+              ) : null}
+              {form.friendPromotionId && !overview.friendPromotions.some((promotion) => promotion.id === form.friendPromotionId) ? (
+                <option value={`code:${form.friendPromotionId}`}>The code already set (no longer active)</option>
+              ) : null}
+              <optgroup label="A discount code">
+                {overview.friendPromotions.map((promotion) => (
+                  <option key={promotion.id} value={`code:${promotion.id}`}>
+                    {promotion.code} · {promotion.value}{promotion.newClientsOnly ? " · new customers only" : ""}
+                  </option>
+                ))}
+              </optgroup>
             </select>
-            <p className="text-xs text-gray-500">One of your discount codes, filled in at checkout when the friend opens the link. Make it in Discount codes first; &quot;New customers only&quot; suits this.</p>
+            <p className="text-xs text-gray-500">
+              A special offer (for example 2 weeks unlimited) that the friend&apos;s link opens, or one of your discount codes filled in at checkout. Make
+              offers in Special offers with &quot;Who can use it: anyone with the link&quot;; codes in Discount codes (&quot;New customers only&quot; suits this).
+            </p>
             {form.friendPromotionId ? (
               <label className="flex items-start gap-2 text-sm text-gray-700">
                 <input type="checkbox" className="mt-1" checked={form.emailFriendCode} onChange={(event) => set({ emailFriendCode: event.target.checked })} />

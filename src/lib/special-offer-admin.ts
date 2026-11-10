@@ -3,6 +3,8 @@ import { normalizeCurrencyCode, toMajorCurrencyAmount, toMinorCurrencyAmount } f
 import {
   SPECIAL_OFFER_MAX_CREDITS,
   SPECIAL_OFFER_MAX_VALIDITY_DAYS,
+  SPECIAL_OFFER_UNLIMITED_MAX_DAYS,
+  unlimitedOfferCredits,
   SpecialOfferError,
   type SpecialOfferAudienceValue,
   type SpecialOfferPrice,
@@ -14,6 +16,8 @@ export type SpecialOfferAdminFields = {
   description: string | null
   credits: number
   validityDays: number | null
+  /** "Unlimited classes for validityDays days": credits are then worked out, not typed. */
+  unlimited: boolean
   classTypeIds: string[]
   prices: SpecialOfferPrice[]
   startsAt: Date | null
@@ -77,12 +81,26 @@ export function parseSpecialOfferAdminFields(
   if (name.length > 80) invalid("Keep the offer name under 80 characters.")
   const description = typeof body.description === "string" ? body.description.trim().slice(0, 500) || null : null
 
-  const credits = wholeNumber(body.credits, "Classes included", { min: 1, max: SPECIAL_OFFER_MAX_CREDITS })!
-  const validityDays = wholeNumber(body.validityDays, "Days the classes last", {
-    min: 1,
-    max: SPECIAL_OFFER_MAX_VALIDITY_DAYS,
-    optional: true,
-  })
+  const unlimited = body.unlimited === true
+  let credits: number
+  let validityDays: number | null
+  if (unlimited) {
+    // Unlimited only makes sense for a set time: "unlimited classes for 14 days".
+    validityDays = wholeNumber(body.validityDays, "Days of unlimited classes", {
+      min: 1,
+      max: SPECIAL_OFFER_UNLIMITED_MAX_DAYS,
+      optional: true,
+    })
+    if (!validityDays) invalid("Say how many days the unlimited classes last, for example 14.")
+    credits = unlimitedOfferCredits(validityDays)
+  } else {
+    credits = wholeNumber(body.credits, "Classes included", { min: 1, max: SPECIAL_OFFER_MAX_CREDITS })!
+    validityDays = wholeNumber(body.validityDays, "Days the classes last", {
+      min: 1,
+      max: SPECIAL_OFFER_MAX_VALIDITY_DAYS,
+      optional: true,
+    })
+  }
 
   const locationsById = new Map(scope.locations.map((location) => [location.id, location]))
   const rawPrices = Array.isArray(body.prices) ? body.prices : []
@@ -132,6 +150,7 @@ export function parseSpecialOfferAdminFields(
     description,
     credits,
     validityDays,
+    unlimited,
     classTypeIds,
     prices,
     startsAt,

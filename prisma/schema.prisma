@@ -979,6 +979,8 @@ model SpecialOffer {
   audience                SpecialOfferAudience @default(ANYONE)
   // True: the link sells the credits straight away (no class picked); they are booked later.
   creditsOnly             Boolean              @default(false)
+  // True: "Unlimited classes for N days": one class per day of validityDays (credits holds that number).
+  unlimited               Boolean              @default(false)
   // With audience RECIPIENTS: customers in these groups may also use the offer.
   segmentIds              String[]             @default([])
   endedAt                 DateTime?
@@ -1146,6 +1148,8 @@ model StudioReferralProgram {
   qualifyOn           ReferralQualifyOn       @default(FIRST_BOOKING_OR_PURCHASE)
   // One of the studio's discount codes, filled in for the friend at checkout.
   friendPromotionId   String?
+  // A special offer the friend's link opens instead (e.g. "2 weeks unlimited for €30"). Replaces the friend code.
+  friendOfferId       String?
   emailFriendCode     Boolean                 @default(true)
   shareMessage        String?
   emailSubject        String?

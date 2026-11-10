@@ -32,6 +32,7 @@ type PublicSpecialOffer = {
     description: string | null
     credits: number
     validityDays: number | null
+    unlimited?: boolean
     classTypeIds: string[]
     creditsOnly?: boolean
     sentToOnly: boolean
@@ -51,6 +52,7 @@ function toBookingView(data: PublicSpecialOffer): SpecialOfferBookingView {
     description: data.offer.description,
     credits: data.offer.credits,
     validityDays: data.offer.validityDays,
+    unlimited: data.offer.unlimited === true,
     classTypeIds: data.offer.classTypeIds,
     creditsOnly: data.offer.creditsOnly === true,
     prices: data.locations.map((location) => ({

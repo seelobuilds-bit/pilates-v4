@@ -24,6 +24,7 @@ import { loadMemberRewardSetup, loadReferralRewardPlan, recordReferralVersionUse
 import { loadStudioEmailBranding } from "./studio-email-branding"
 import { isStudioFeatureOn } from "./studio-features/store"
 import { getAppBaseUrl } from "./studio-links"
+import { buildSpecialOfferBookingPath, describeSpecialOfferTerms } from "./special-offer-flow"
 
 // Server side of Refer a friend: the studio's programme, members' links, friends who join, and the
 // timer that gives rewards. Rewards are new one-use discount codes; nothing here runs inside a
@@ -102,8 +103,42 @@ async function friendPromotionCode(studioId: string, promotionId: string | null,
   return usablePromotion(promotion, now) ? { code: promotion!.code, value: describePromotionValue(promotion!) } : null
 }
 
-/** Where a friend lands from a member's link (the studio's friend code filled in when set). */
+/** Offers a friend's link can open: live, open to anyone (not "only the people it was sent to"). */
+function friendOfferWhere(studioId: string, now: Date): Prisma.SpecialOfferWhereInput {
+  return {
+    studioId,
+    audience: "ANYONE",
+    endedAt: null,
+    AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }],
+  }
+}
+
+/** The studio's live offers a friend could get (e.g. "2 weeks unlimited"). */
+export async function loadFriendOfferChoices(studioId: string, now = new Date()) {
+  const offers = await db.specialOffer
+    .findMany({
+      where: friendOfferWhere(studioId, now),
+      orderBy: { createdAt: "desc" },
+      select: { id: true, name: true, credits: true, validityDays: true, unlimited: true },
+    })
+    .catch((error) => {
+      console.error("Failed to load offers for refer a friend:", error)
+      return []
+    })
+  return offers.map((offer) => ({ id: offer.id, name: offer.name, terms: describeSpecialOfferTerms(offer) }))
+}
+
+/** Where a friend lands from a member's link (the studio's offer, or its friend code filled in, when set). */
 export async function resolveReferralTarget(studio: { id: string; subdomain: string }, program: ReferralProgramSettings | null) {
+  const tracking = { utm_source: "referral", utm_medium: "member", utm_campaign: "refer-a-friend" }
+  if (program?.friendOfferId) {
+    const offer = await db.specialOffer.findFirst({
+      where: { id: program.friendOfferId, ...friendOfferWhere(studio.id, new Date()) },
+      select: { linkToken: true },
+    })
+    // An offer that has ended or been made private falls back to the normal booking page.
+    if (offer) return buildSpecialOfferBookingPath(studio.subdomain, offer.linkToken, tracking)
+  }
   const target = new URLSearchParams()
   const friendCode = program ? await friendPromotionCode(studio.id, program.friendPromotionId) : null
   if (friendCode) target.set("promo", friendCode.code)
@@ -476,10 +511,11 @@ function referralStatusLabel(referral: { status: string; reward: { code: string;
 
 /** The owner's view: the programme, totals, a row per member and the latest friends. */
 export async function loadOwnerReferralOverview(studioId: string) {
-  const [program, stored, friendChoices, links, referrals, rewards] = await Promise.all([
+  const [program, stored, friendChoices, friendOffers, links, referrals, rewards] = await Promise.all([
     loadReferralProgram(studioId),
     db.studioReferralProgram.findUnique({ where: { studioId }, select: { id: true } }),
     loadFriendPromotionChoices(studioId),
+    loadFriendOfferChoices(studioId),
     db.clientReferralLink.findMany({ where: { studioId }, select: { clientId: true, opens: true } }),
     db.clientReferral.findMany({
       where: { studioId },
@@ -544,6 +580,7 @@ export async function loadOwnerReferralOverview(studioId: string) {
     saved: Boolean(stored),
     offer: describeReferralOffer(program),
     friendPromotions: friendChoices,
+    friendOffers,
     totals: {
       links: links.length,
       opens: links.reduce((sum, link) => sum + link.opens, 0),

@@ -102,6 +102,23 @@ assert.equal(free.rewardPercentOff, null)
 assert.deepEqual(free.rewardAppliesTo, ["SINGLE"])
 assert.equal(free.maxRewardsPerMember, null)
 assert.equal(free.emailFriendCode, false, "nothing to email without a friend code")
+// The friend can get a special offer (e.g. "2 weeks unlimited") instead of a code; never both.
+{
+  const withOffer = referral.parseReferralProgramForm({ ...form, friendOfferId: "offer_unlimited" }, { ...scope, friendOfferIds: ["offer_unlimited"] })
+  assert.equal(withOffer.friendOfferId, "offer_unlimited")
+  assert.equal(withOffer.friendPromotionId, null, "an offer replaces the friend code")
+  assert.equal(withOffer.emailFriendCode, false)
+  assert.throws(
+    () => referral.parseReferralProgramForm({ ...form, friendOfferId: "someone_elses_offer" }, { ...scope, friendOfferIds: ["offer_unlimited"] }),
+    /live offers that anyone can use/
+  )
+  assert.equal(referral.resolveReferralProgram({ friendOfferId: "offer_unlimited", friendPromotionId: "promo_welcome" }).friendPromotionId, null)
+  assert.equal(referral.resolveReferralProgram(null).friendOfferId, null)
+  const referralsSource = read("src/lib/referrals.ts")
+  assert.match(referralsSource, /program\?\.friendOfferId[\s\S]{0,400}buildSpecialOfferBookingPath\(studio\.subdomain, offer\.linkToken, tracking\)/, "the share link opens the friend's offer")
+  assert.match(referralsSource, /audience: "ANYONE",\s*endedAt: null/, "only live offers anyone can use")
+}
+
 const refuses = (patch: Record<string, unknown>, pattern: RegExp) =>
   assert.throws(() => referral.parseReferralProgramForm({ ...form, ...patch }, scope), (error: unknown) => error instanceof referral.ReferralInputError && pattern.test(error.message))
 refuses({ rewardType: "CASH" }, /Choose the reward/)

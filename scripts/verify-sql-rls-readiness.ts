@@ -799,6 +799,13 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_unlimited_offers_for_referrals.sql",
+    probes: [
+      { kind: "column", table: "SpecialOffer", column: "unlimited" },
+      { kind: "column", table: "StudioReferralProgram", column: "friendOfferId" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_referral_tiers_split_test.sql",
     probes: [
       { kind: "table", table: "StudioReferralRewardOptions" },

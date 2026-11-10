@@ -628,8 +628,15 @@ export function BookingPlanSelector({
                       {creditsOnly
                         ? packOffers.length > 1
                           ? "Buy a bundle of credits to use later."
-                          : `Buy ${selectedPackOffer?.packSize ?? packOffers[0]?.packSize ?? 1} credits to use later.`
-                        : packOffers.length > 1 ? "Buy classes in bulk & save" : selectedPackOffer?.description ?? packOffers[0]?.description}
+                          : (selectedPackOffer && "termsLabel" in selectedPackOffer ? selectedPackOffer.termsLabel : null) ??
+                            packOffers[0]?.termsLabel ??
+                            `Buy ${selectedPackOffer?.packSize ?? packOffers[0]?.packSize ?? 1} credits to use later.`
+                        : packOffers.length > 1
+                          ? "Buy classes in bulk & save"
+                          : (selectedPackOffer && "termsLabel" in selectedPackOffer ? selectedPackOffer.termsLabel : null) ??
+                            packOffers[0]?.termsLabel ??
+                            selectedPackOffer?.description ??
+                            packOffers[0]?.description}
                     </p>
                   </div>
                 </div>
@@ -676,10 +683,10 @@ export function BookingPlanSelector({
                         }`}
                         style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                       >
-                        <p className="font-bold text-gray-900">{offer.packSize}</p>
-                        <p className="text-xs text-gray-500">classes</p>
+                        <p className="font-bold text-gray-900">{offer.termsLabel ? "Unlimited" : offer.packSize}</p>
+                        <p className="text-xs text-gray-500">{offer.termsLabel && offer.expiresAfterDays ? `for ${offer.expiresAfterDays} days` : "classes"}</p>
                         <p className="text-xs text-emerald-600">
-                          {formatSavingLabel(
+                          {offer.termsLabel ? null : formatSavingLabel(
                             calculatePackSavingPercent({
                               basePrice,
                               flow,
