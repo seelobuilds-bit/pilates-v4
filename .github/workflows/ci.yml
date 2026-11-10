@@ -283,6 +283,9 @@ jobs:
       - name: Accountant export regression
         run: pnpm test:reporting:accountant-export
 
+      - name: Accountant yearly report regression
+        run: pnpm test:reporting:accountant-year
+
       - name: Accountancy dual statements (one per business)
         run: pnpm test:accountancy:businesses
 
