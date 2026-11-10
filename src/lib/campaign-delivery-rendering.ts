@@ -12,6 +12,7 @@ import {
   findUnsupportedCampaignTemplateVariables,
   renderCampaignHtmlTemplate,
   renderCampaignTextTemplate,
+  type CampaignTemplateCredits,
 } from "@/lib/marketing/campaign-template"
 import { appendMarketingOptOut } from "@/lib/marketing/opt-out"
 import { getAppBaseUrl } from "@/lib/studio-links"
@@ -124,6 +125,8 @@ export async function renderCampaignDelivery(params: {
   studio: CampaignDeliveryStudio
   client: CampaignDeliveryClient
   unsubscribeUrl: string | null
+  /** This recipient's credits, when the campaign uses {creditsLeft}, {packName} or {packExpiryDate}. */
+  credits?: CampaignTemplateCredits | null
   /** SMS: the studio's opt-out line ("Reply STOP to opt out"), from loadMarketingTextFooter. */
   smsFooter?: string | null
 }): Promise<{ subject: string | null; body: string; htmlBody: string | null }> {
@@ -142,6 +145,7 @@ export async function renderCampaignDelivery(params: {
     studio,
     location: campaign.location,
     promotion: campaign.promotion,
+    credits: params.credits,
     baseUrl: campaignBaseUrl(),
   })
   const htmlTemplate =

@@ -7,7 +7,23 @@ export const CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS = [
   { key: "promoBookingLink", token: "{promoBookingLink}", requiresLocation: false, kind: "url" },
   { key: "locationName", token: "{locationName}", requiresLocation: true, kind: "text" },
   { key: "locationAddress", token: "{locationAddress}", requiresLocation: true, kind: "text" },
+  // Filled in for each person from their own credits when the campaign is queued.
+  { key: "creditsLeft", token: "{creditsLeft}", requiresLocation: false, kind: "text" },
+  { key: "packName", token: "{packName}", requiresLocation: false, kind: "text" },
+  { key: "packExpiryDate", token: "{packExpiryDate}", requiresLocation: false, kind: "text" },
 ] as const
+
+/** Placeholders that need each recipient's credits looked up before the campaign is queued. */
+export const CAMPAIGN_CREDIT_VARIABLE_KEYS: ReadonlySet<string> = new Set(["creditsLeft", "packName", "packExpiryDate"])
+
+export type CampaignTemplateCredits = {
+  /** "1 credit", "3 credits" */
+  creditsLeft: string
+  /** The pack whose credits run out first, or "" when none of them expire. */
+  packName: string
+  /** When that pack's credits run out ("Friday, 13 November 2026"), or "" when none expire. */
+  packExpiryDate: string
+}
 
 export type CampaignTemplateVariableKey = (typeof CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS)[number]["key"]
 export type CampaignTemplateVariables = Readonly<Record<string, string | null | undefined>>
@@ -134,6 +150,7 @@ export function buildCampaignTemplateVariables(params: {
   studio: CampaignTemplateStudio
   location?: CampaignTemplateLocation | null
   promotion?: CampaignTemplatePromotion | null
+  credits?: CampaignTemplateCredits | null
   baseUrl: string
 }): CampaignTemplateVariables {
   const variables: Record<string, string> = {
@@ -160,6 +177,11 @@ export function buildCampaignTemplateVariables(params: {
       subdomain: params.studio.subdomain,
       code: params.promotion.code,
     })
+  }
+  if (params.credits) {
+    variables.creditsLeft = params.credits.creditsLeft
+    variables.packName = params.credits.packName
+    variables.packExpiryDate = params.credits.packExpiryDate
   }
 
   return variables

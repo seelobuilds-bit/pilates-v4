@@ -1251,6 +1251,43 @@ export async function getClientCreditSummaries(
   return summaries
 }
 
+/**
+ * The spendable credit that runs out first, per client: the same active, eligible grants the
+ * balance counts. A client whose spendable credits never expire (or who has none) is left out.
+ * Used by campaigns that say "your credits expire on …".
+ */
+export async function getClientFirstCreditExpiries(
+  tx: CreditTx,
+  input: {
+    studioId: string
+    clientIds: string[]
+    now?: Date
+  }
+) {
+  const clientIds = [...new Set(input.clientIds.filter(Boolean))]
+  const firstExpiries = new Map<string, { expiresAt: Date; title: string }>()
+  if (clientIds.length === 0) return firstExpiries
+
+  const where = await excludeIneligibleCreditGrantEvidence(
+    tx,
+    activeGrantBalanceWhere({
+      studioId: input.studioId,
+      clientId: { in: clientIds },
+      now: input.now,
+    })
+  )
+  const grants = await tx.clientCreditGrant.findMany({
+    where: { AND: [where, { expiresAt: { not: null } }] },
+    orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
+    select: { clientId: true, expiresAt: true, title: true },
+  })
+  for (const grant of grants) {
+    if (!grant.expiresAt || firstExpiries.has(grant.clientId)) continue
+    firstExpiries.set(grant.clientId, { expiresAt: grant.expiresAt, title: grant.title })
+  }
+  return firstExpiries
+}
+
 export async function getClientCreditSummary(
   tx: CreditSummaryTx,
   input: {
