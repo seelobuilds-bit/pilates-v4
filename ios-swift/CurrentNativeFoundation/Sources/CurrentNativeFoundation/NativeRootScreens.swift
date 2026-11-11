@@ -218,8 +218,14 @@ struct ClientBookingsRootScreen: View {
     }
 
     private var visibleOffers: [NativeBookingOffer] {
-        guard let effectiveLocationID else { return [] }
-        return snapshot.availableOffers.filter { $0.locationId == effectiveLocationID }
+        Self.visibleOffers(in: snapshot, locationID: effectiveLocationID)
+    }
+
+    /// Offers shown under "Get class credits". A studio that has switched off buying credits on their own
+    /// (`buyCreditsOnlyEnabled == false`) shows none, the same as the Android app and the website.
+    static func visibleOffers(in snapshot: ClientBookingsSnapshot, locationID: String?) -> [NativeBookingOffer] {
+        guard snapshot.bookingSettings?.buyCreditsOnlyEnabled != false, let locationID else { return [] }
+        return snapshot.availableOffers.filter { $0.locationId == locationID }
     }
 
     private func heroTitle(for section: ClientBookingsSection) -> String {

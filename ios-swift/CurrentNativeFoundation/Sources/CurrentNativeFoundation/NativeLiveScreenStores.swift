@@ -2025,7 +2025,8 @@ enum NativeLiveMapper {
                 actionLabel: isActive ? "Cancel" : plan.status.replacingOccurrences(of: "_", with: " ").capitalized,
                 bookingActionDescription: hasBillingFailure ? plan.billingFailureMessage : plan.description,
                 availableCredits: plan.remainingCredits,
-                actionKind: isActive ? .cancel : nil
+                actionKind: isActive ? .cancel : nil,
+                cancelConfirmationMessage: NativeCancellationCopy.planMessage(kind: plan.kind)
             )
         }
         let activePlans = response.plans.filter { $0.status.lowercased() == "active" }

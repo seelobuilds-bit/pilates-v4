@@ -1708,6 +1708,8 @@ struct ClientBookingsLiveScreen: View {
     @State private var bookingConfirmationCard: NativeBookingCard?
     @State private var paymentSheetPayload: MobileBookingPaymentSheet?
     @State private var checkoutPreparing = false
+    @State private var bookingPendingCancel: NativeBookingCard?
+    @State private var planPendingCancel: NativeBookingCard?
 #if os(iOS)
     @State private var secureCheckoutSheet: NativeSecureCheckoutSheet?
     @State private var providerCheckoutClassSessionID: String?
@@ -1770,19 +1772,15 @@ struct ClientBookingsLiveScreen: View {
                         case .waitlist:
                             Task { await store.joinWaitlist(classSessionId: card.id, availableDate: selectedDate) }
                         case .cancel:
-                            Task {
-                                _ = await store.cancel(
-                                    bookingId: card.id,
-                                    availableDate: selectedDate
-                                )
-                            }
+                            // Ask first, like the Android app: nothing is cancelled on a single tap.
+                            bookingPendingCancel = card
                         case .none:
                             break
                         }
                     },
                     onPlanAction: { plan in
                         guard plan.actionKind == .cancel else { return }
-                        Task { _ = await plansStore.cancel(planId: plan.id) }
+                        planPendingCancel = plan
                     },
                     onReloadPlans: {
                         Task { await plansStore.load() }
@@ -2011,6 +2009,23 @@ struct ClientBookingsLiveScreen: View {
         .sheet(item: $bookingConfirmationCard) { card in
             NativeBookingConfirmationSheet(card: card, theme: theme)
         }
+        .modifier(
+            NativeCancelConfirmationModifier(
+                booking: $bookingPendingCancel,
+                plan: $planPendingCancel,
+                onCancelBooking: { card in
+                    Task {
+                        _ = await store.cancel(
+                            bookingId: card.id,
+                            availableDate: selectedDate
+                        )
+                    }
+                },
+                onCancelPlan: { plan in
+                    Task { _ = await plansStore.cancel(planId: plan.id) }
+                }
+            )
+        )
         .task {
             if store.snapshot == nil {
                 if !store.isLoading { await store.load(availableDate: selectedDate) }
@@ -2193,6 +2208,7 @@ struct ClientPlansLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: ClientPlansStore
+    @State private var planPendingCancel: NativeBookingCard?
 
     init(
         context: NativeAuthenticatedContext,
@@ -2222,18 +2238,64 @@ struct ClientPlansLiveScreen: View {
                 typography: typography,
                 mutatingPlanId: store.mutatingPlanId,
                 onPlanAction: { plan in
-                    Task {
-                        guard plan.actionKind == .cancel else { return }
-                        _ = await store.cancel(planId: plan.id)
-                    }
+                    guard plan.actionKind == .cancel else { return }
+                    planPendingCancel = plan
                 }
             )
         }
+        .modifier(
+            NativeCancelConfirmationModifier(
+                booking: .constant(nil),
+                plan: $planPendingCancel,
+                onCancelBooking: { _ in },
+                onCancelPlan: { plan in
+                    Task { _ = await store.cancel(planId: plan.id) }
+                }
+            )
+        )
         .task {
             if store.snapshot == nil, !store.isLoading {
                 await store.load()
             }
         }
+    }
+}
+
+/// Asks before a member cancels a booking or a plan. Wording matches the Android app (NativeCancellationCopy).
+private struct NativeCancelConfirmationModifier: ViewModifier {
+    @Binding var booking: NativeBookingCard?
+    @Binding var plan: NativeBookingCard?
+    let onCancelBooking: (NativeBookingCard) -> Void
+    let onCancelPlan: (NativeBookingCard) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                NativeCancellationCopy.bookingTitle,
+                isPresented: Binding(get: { booking != nil }, set: { if !$0 { booking = nil } }),
+                presenting: booking
+            ) { card in
+                Button(NativeCancellationCopy.keepBooking, role: .cancel) { booking = nil }
+                Button(NativeCancellationCopy.confirmBooking, role: .destructive) {
+                    booking = nil
+                    onCancelBooking(card)
+                }
+            } message: { _ in
+                Text(NativeCancellationCopy.bookingMessage)
+            }
+            .alert(
+                NativeCancellationCopy.planTitle,
+                isPresented: Binding(get: { plan != nil }, set: { if !$0 { plan = nil } }),
+                presenting: plan
+            ) { card in
+                Button(NativeCancellationCopy.keepPlan, role: .cancel) { plan = nil }
+                Button(NativeCancellationCopy.confirmPlan, role: .destructive) {
+                    plan = nil
+                    onCancelPlan(card)
+                }
+            } message: { card in
+                Text(card.cancelConfirmationMessage ?? NativeCancellationCopy.planMessage(kind: ""))
+            }
     }
 }
 
@@ -3584,10 +3646,8 @@ struct LiveProfileScreen: View {
                     .init(id: "teacher-studio", label: "Studio", value: studioName),
                     .init(id: "teacher-support", label: "Support", value: support),
                 ],
-                actions: [
-                    .init(title: "Update availability", subtitle: "Let your studio know when you're free"),
-                    .init(title: "Notifications", subtitle: "Stay on top of classes and messages"),
-                ]
+                // "Update availability" and "Notifications" were listed here but opened nothing; removed.
+                actions: []
             )
         case .client:
             return ProfileSnapshot(
@@ -3598,9 +3658,9 @@ struct LiveProfileScreen: View {
                     .init(id: "client-studio", label: "Studio", value: studioName),
                     .init(id: "client-credits", label: "Credits", value: user?.credits.map(String.init) ?? "0"),
                 ],
+                // "Preferences" was listed here but opened nothing; removed.
                 actions: [
                     .init(title: "Payment methods", subtitle: "Manage how you pay"),
-                    .init(title: "Preferences", subtitle: "Notifications and personal info"),
                 ]
             )
         }
