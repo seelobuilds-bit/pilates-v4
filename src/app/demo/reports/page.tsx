@@ -756,7 +756,10 @@ export default function ReportsPage() {
   }, [locationId])
 
   useEffect(() => {
-    if (reportLocations.length === 0) return
+    // Warm the other periods and locations only after the report on screen has arrived, and only
+    // when the browser is idle: started together, they made the server work out seven reports at
+    // once and slowed down the one the owner was waiting for.
+    if (reportLocations.length === 0 || loadingReports) return
     const urls = new Set<string>()
     const warmLocationIds = ["all", ...reportLocations.slice(0, 6).map((location) => location.id)]
     warmLocationIds.forEach((warmLocationId) => {
@@ -765,8 +768,14 @@ export default function ReportsPage() {
     ;["7", "30", "90", "365"].forEach((warmPeriod) => {
       urls.add(reportsApiUrl(warmPeriod, locationId))
     })
-    prefetchDashboardApi(Array.from(urls))
-  }, [locationId, period, reportLocations])
+    const warm = () => prefetchDashboardApi(Array.from(urls))
+    if (typeof window.requestIdleCallback === "function") {
+      const idleId = window.requestIdleCallback(warm, { timeout: 4000 })
+      return () => window.cancelIdleCallback(idleId)
+    }
+    const timeoutId = window.setTimeout(warm, 1200)
+    return () => window.clearTimeout(timeoutId)
+  }, [loadingReports, locationId, period, reportLocations])
 
   useEffect(() => {
     const refreshOnReturn = () => {
