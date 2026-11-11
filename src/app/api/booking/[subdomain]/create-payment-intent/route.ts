@@ -95,6 +95,12 @@ import {
   specialOfferErrorResponse,
 } from "@/lib/special-offers"
 import { resolveCustomerPaymentAttemptKey } from "@/lib/payments/customer-payment-attempt"
+import {
+  GUEST_CHECKOUT_SIGN_IN_CODE,
+  GUEST_CHECKOUT_SIGN_IN_MESSAGE,
+  guestCheckoutNeedsSignIn,
+  guestEmailLookup,
+} from "@/lib/guest-checkout-identity"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -395,13 +401,20 @@ export async function POST(
         })
       : await db.client.findFirst({
           where: {
-            email: clientEmail,
+            email: guestEmailLookup(clientEmail),
             studioId: studio.id,
           },
         })
 
     if (decoded && !client) {
       return NextResponse.json({ error: "Client session no longer exists" }, { status: 401 })
+    }
+    // A typed email alone never opens an existing customer's account, saved card or payments.
+    if (guestCheckoutNeedsSignIn({ hasVerifiedMemberSession: Boolean(decoded), existingClientForEmail: client })) {
+      return NextResponse.json(
+        { error: GUEST_CHECKOUT_SIGN_IN_MESSAGE, code: GUEST_CHECKOUT_SIGN_IN_CODE },
+        { status: 401 }
+      )
     }
     if (
       decoded &&

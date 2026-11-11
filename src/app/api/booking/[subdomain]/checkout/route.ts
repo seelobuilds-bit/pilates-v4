@@ -26,6 +26,12 @@ import {
   legacyStudioStripeInfrastructureEnabled,
 } from "@/lib/payments/legacy-studio-stripe-infrastructure"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import {
+  GUEST_CHECKOUT_SIGN_IN_CODE,
+  GUEST_CHECKOUT_SIGN_IN_MESSAGE,
+  guestCheckoutNeedsSignIn,
+  guestEmailLookup,
+} from "@/lib/guest-checkout-identity"
 
 // POST - Create a checkout session for booking
 export async function POST(
@@ -193,13 +199,23 @@ export async function POST(
       return NextResponse.json({ error: "Class is full" }, { status: 400 })
     }
 
-    // Get or create client
+    // This older route has no member sign-in at all, so it only ever serves a brand-new customer.
+    // A typed email never opens an existing customer's account or saved card.
+    if (typeof clientEmail !== "string") {
+      return NextResponse.json({ error: "Class, first name, last name, and email are required" }, { status: 400 })
+    }
     let client = await db.client.findFirst({
       where: { 
-        email: clientEmail, 
+        email: guestEmailLookup(clientEmail), 
         studioId: studio.id 
       },
     })
+    if (guestCheckoutNeedsSignIn({ hasVerifiedMemberSession: false, existingClientForEmail: client })) {
+      return NextResponse.json(
+        { error: GUEST_CHECKOUT_SIGN_IN_MESSAGE, code: GUEST_CHECKOUT_SIGN_IN_CODE },
+        { status: 401 }
+      )
+    }
 
     if (!client) {
       client = await db.client.create({
