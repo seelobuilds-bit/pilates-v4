@@ -69,6 +69,8 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
     public let actionKind: NativeBookingActionKind?
     public let availabilityLabel: String?
     public let remainingSpots: Int?
+    /// What the app says before cancelling this plan (plans only). Bookings use the shared booking wording.
+    public let cancelConfirmationMessage: String?
 
     public init(
         id: String,
@@ -88,7 +90,8 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         bookingOptions: [MobileBookingOption] = [],
         actionKind: NativeBookingActionKind? = nil,
         availabilityLabel: String? = nil,
-        remainingSpots: Int? = nil
+        remainingSpots: Int? = nil,
+        cancelConfirmationMessage: String? = nil
     ) {
         self.id = id
         self.sessionId = sessionId
@@ -108,6 +111,29 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         self.actionKind = actionKind
         self.availabilityLabel = availabilityLabel
         self.remainingSpots = remainingSpots
+        self.cancelConfirmationMessage = cancelConfirmationMessage
+    }
+}
+
+/// The wording shown before a member cancels a booking or a plan. Kept the same as the Android app
+/// (mobile/src/components/client-bookings.tsx and mobile/src/lib/client-plans.ts).
+public enum NativeCancellationCopy {
+    public static let bookingTitle = "Cancel booking?"
+    public static let bookingMessage = "The studio’s cancellation window determines whether your credit is returned."
+    public static let keepBooking = "Keep booking"
+    public static let confirmBooking = "Cancel booking"
+
+    public static let planTitle = "Cancel plan?"
+    public static let keepPlan = "Keep plan"
+    public static let confirmPlan = "Cancel plan"
+
+    public static func planMessage(kind: String) -> String {
+        switch kind.uppercased() {
+        case "MEMBERSHIP", "WEEKLY":
+            return "This keeps the current billing period active, then stops future membership charges."
+        default:
+            return "This stops future pack renewals. Any credits already on your account stay available."
+        }
     }
 }
 
