@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { AccountancyReportsLink } from "@/components/accountancy/reports-link"
 import { formatCurrency } from "@/lib/utils"
 import { PromoCodeReport } from "@/components/reporting/promo-code-report"
 import { WebsiteAnalyticsSection } from "@/components/demo/website-analytics-section"
@@ -60,8 +61,7 @@ import {
   Tag,
   MessageCircle,
   MapPin,
-  Package,
-  FileSpreadsheet
+  Package
 } from "lucide-react"
 
 // Empty default data - real data will be fetched from API
@@ -1027,13 +1027,7 @@ export default function ReportsPage() {
             <span className="mx-2 text-gray-300">•</span>
             <span className="font-medium text-gray-700">{selectedLocationName}</span>
           </p>
-          <Link
-            href="/demo/reports/accountant"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-violet-700 hover:text-violet-800"
-          >
-            <FileSpreadsheet className="h-4 w-4" />
-            Sales reports for your accountant
-          </Link>
+          <AccountancyReportsLink />
         </div>
         <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-end lg:w-auto">
           {lastUpdatedLabel ? (
