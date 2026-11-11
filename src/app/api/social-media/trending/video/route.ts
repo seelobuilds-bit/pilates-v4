@@ -7,6 +7,8 @@ const ALLOWED_VIDEO_HOSTS = [
   "fbcdn.net",
   "instagram.com",
   "tiktokcdn.com",
+  "tiktokcdn-us.com",
+  "tiktokcdn-eu.com",
   "tiktokv.com",
   "tiktok.com",
   "byteoversea.com",
@@ -77,7 +79,7 @@ export async function GET(request: NextRequest) {
   const contentType = (upstream.headers.get("content-type") || "").toLowerCase()
   const servedType = contentType.startsWith("video/")
     ? contentType
-    : contentType.startsWith("application/octet-stream") || contentType === ""
+    : contentType.startsWith("application/octet-stream") || contentType.startsWith("binary/octet-stream") || contentType === ""
       ? "video/mp4"
       : null
   if (!servedType) {

@@ -523,7 +523,7 @@ export default function EmailTemplatesPage() {
                           <p className="text-xs text-gray-500">Email Preview</p>
                         </div>
                         <iframe
-                      sandbox=""
+                          sandbox=""
                       srcDoc={getPreviewHtml(editHtmlBody)}
                           className="w-full h-[500px] bg-white"
                           title="Email Preview"
@@ -611,7 +611,7 @@ export default function EmailTemplatesPage() {
                                   Rendered email
                                 </div>
                                 <iframe
-                      sandbox=""
+                          sandbox=""
                       srcDoc={getPreviewHtml(editHtmlBody)}
                                   className="h-[420px] w-full bg-white"
                                   title="Live HTML email preview"
