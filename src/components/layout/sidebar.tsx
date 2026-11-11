@@ -670,9 +670,9 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
         />
       )}
 
-      <aside
+      {/* A div, not an aside: a global rule restyles "aside.bg-white" for HQ and sales. */}
+      <div
         id="dash-sidebar"
-        aria-label="Sidebar"
         className={cn(
           "fixed inset-y-0 left-0 z-[73] flex h-[100dvh] w-[min(21rem,88vw)] flex-col border-r border-gray-100 bg-white shadow-xl transition-[transform,visibility] duration-200 lg:visible lg:relative lg:z-[70] lg:h-full lg:shrink-0 lg:translate-x-0 lg:shadow-none",
           // Closed on phones: also invisible, so its links are not reachable by keyboard behind the page.
@@ -850,7 +850,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           {!isCompact && "Sign out"}
         </button>
       </div>
-      </aside>
+      </div>
     </>
   )
 }

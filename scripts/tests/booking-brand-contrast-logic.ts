@@ -114,3 +114,14 @@ assert.ok(sandCss.includes('[role="switch"][data-state="checked"]'))
 assert.ok(!buildBookingBrandCss("#e3120b;} body{display:none").includes("display:none"))
 
 console.log("booking brand contrast logic: ok")
+
+// Fixes only (Nov 2026): CURRENT's default red and dark studio colours get no override at all, so
+// those booking pages look exactly as before; only hard-to-read colours (Riverflow's sage) change.
+{
+  const redCss = buildBookingBrandCss("#e3120b")
+  assert.ok(!redCss.includes(".studio-brand-scope.studio-brand-scope"), "the default red is left alone")
+  assert.ok(!buildBookingBrandCss(null).includes(".studio-brand-scope.studio-brand-scope"), "no colour set: left alone")
+  assert.ok(!("--primary-foreground" in buildBookingBrandVariables("#111111")), "a dark colour keeps the theme's button text")
+  assert.ok(!("--primary-foreground" in buildBookingBrandVariables("#e3120b")), "the default red keeps the theme's button text")
+  assert.ok("--primary-foreground" in buildBookingBrandVariables("#e7c9a9"), "a pale colour gets dark button text")
+}

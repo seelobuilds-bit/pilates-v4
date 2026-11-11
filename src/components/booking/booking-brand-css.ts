@@ -4,9 +4,10 @@
 //
 //   1. Readable text for any studio colour (pale brands get dark text on brand fills, and a darker
 //      "ink" version of the colour wherever it is used as text on white).
-//   2. (Pop-ups: dialogs, menus and lists are drawn under <body>, outside the page. The booking
-//      layout wraps everything in <PortalScopeProvider> (components/ui/portal-scope.tsx), so pop-ups
-//      carry the same `studio-brand-scope` class and variables and every rule below reaches them.)
+//      Only for colours that really are hard to read: a normal or dark studio colour (and CURRENT's
+//      default red) gets no override, so those pages look exactly as before. Pop-ups are drawn
+//      outside the page and are not covered (left for later).
+//   2. (Removed: pop-ups in the studio colour was part of the parked restyle.)
 //   3. Phone and accessibility basics for every customer page: no zoom-on-focus in form fields, a
 //      visible keyboard focus ring, and respect for "reduce motion".
 //
@@ -56,14 +57,16 @@ export function buildBookingBrandCss(primaryColor: string | null | undefined) {
       `${scope} [role="switch"][data-state="checked"]{background-color:var(--studio-accent) !important;}`
     )
   }
-  if (brand.inkAdjusted) {
+  // Text in the brand colour on white must reach 4.5:1 on white itself (sage #7e8b6a is 3.6:1).
+  const needsInk = brand.inkAdjusted && contrastRatio(brand.primary, "#ffffff") < TEXT_MIN_CONTRAST
+  if (needsInk) {
     css.push(
       `${scope} :is(${BRAND_TEXT}){color:var(--studio-ink) !important;}`,
       `${scope} :is(.hover\\:text-violet-600,.hover\\:text-violet-700,.hover\\:text-purple-600):hover{color:var(--studio-ink) !important;}`,
       `${scope} .group:hover .group-hover\\:text-violet-600{color:var(--studio-ink) !important;}`
     )
   }
-  if (contrastRatio(shades[700], "#f2f2f2") < TEXT_MIN_CONTRAST) {
+  if (needsInk && contrastRatio(shades[700], "#f2f2f2") < TEXT_MIN_CONTRAST) {
     css.push(`${scope} :is(${BRAND_TEXT_STRONG}){color:var(--studio-ink) !important;}`)
   }
 
@@ -75,7 +78,7 @@ export function buildBookingBrandCss(primaryColor: string | null | undefined) {
     `@media (max-width:640px){.studio-brand-scope :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),select,textarea){font-size:16px;}}`,
     // Keyboard focus is always visible, in the studio's colour. Low specificity on purpose: anything
     // that already draws its own ring keeps it.
-    `.studio-brand-scope :where(a,button,summary,[role="button"],[role="tab"],[role="switch"],[role="checkbox"],[role="radio"],[tabindex]:not([tabindex="-1"])):where(:focus-visible){outline:2px solid var(--studio-accent,currentColor);outline-offset:2px;}`,
+    `:where(.studio-brand-scope) :where(a,button,summary,[role="button"],[role="tab"],[role="switch"],[role="checkbox"],[role="radio"],[tabindex]:not([tabindex="-1"])):where(:focus-visible){outline:2px solid var(--studio-accent,currentColor);outline-offset:2px;}`,
     // "Reduce motion": no slides, fades or smooth scrolling. Spinners keep turning so a wait never
     // looks frozen.
     `@media (prefers-reduced-motion:reduce){.studio-brand-scope *:not(.animate-spin),.studio-brand-scope *:not(.animate-spin)::before,.studio-brand-scope *:not(.animate-spin)::after{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important;scroll-behavior:auto !important;}}`

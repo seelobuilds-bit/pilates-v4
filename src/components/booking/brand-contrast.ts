@@ -159,8 +159,9 @@ export function buildBrandContrastCssVariables(primaryColor: string | null | und
     "--studio-on-primary": brand.onPrimary,
     "--studio-ink": brand.ink,
     "--studio-accent": brand.accent,
-    "--primary-foreground": hexToHslTriple(brand.onPrimary),
   }
+  // Only a pale colour needs dark text on its buttons; otherwise keep the theme's own value.
+  if (brand.isPale) variables["--primary-foreground"] = hexToHslTriple(brand.onPrimary)
   // The focus ring is drawn in the brand colour: a pale one cannot be seen on white.
   if (brand.accent !== brand.primary) variables["--ring"] = hexToHslTriple(brand.accent)
   return variables
