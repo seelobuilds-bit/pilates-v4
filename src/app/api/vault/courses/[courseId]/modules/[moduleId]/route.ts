@@ -1,27 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import {
+  requireVaultCourseEditor,
+  vaultModuleInCourseWhere,
+  vaultRowNotFound,
+} from "@/lib/vault/course-editor-access"
 
 const VALID_SUBSCRIPTION_AUDIENCES = new Set(["STUDIO_OWNERS", "TEACHERS", "CLIENTS", "ALL"])
-
-async function requireOwnedVaultCourse(courseId: string, studioId: string) {
-  const course = await db.vaultCourse.findFirst({
-    where: { id: courseId, studioId },
-    select: { studioId: true },
-  })
-
-  if (!course) {
-    return { ok: false as const, response: NextResponse.json({ error: "Course not found" }, { status: 404 }) }
-  }
-
-  const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
-  if (disabledResponse) {
-    return { ok: false as const, response: disabledResponse }
-  }
-
-  return { ok: true as const }
-}
 
 // PATCH - Update a module
 export async function PATCH(
@@ -36,8 +22,15 @@ export async function PATCH(
   }
 
   try {
-    const access = await requireOwnedVaultCourse(courseId, session.user.studioId)
+    const access = await requireVaultCourseEditor(courseId, session.user)
     if (!access.ok) return access.response
+
+    // The section must be one of this course's sections.
+    const courseModule = await db.vaultModule.findFirst({
+      where: vaultModuleInCourseWhere(moduleId, courseId),
+      select: { id: true },
+    })
+    if (!courseModule) return vaultRowNotFound("Module")
 
     const body = await request.json()
     const { title, description, dripDelay, isPublished, subscriptionAudience } = body
@@ -46,7 +39,7 @@ export async function PATCH(
       : undefined
 
     const updatedModule = await db.vaultModule.update({
-      where: { id: moduleId },
+      where: { id: courseModule.id },
       data: {
         ...(title !== undefined && { title }),
         ...(description !== undefined && { description }),
@@ -81,11 +74,17 @@ export async function DELETE(
   }
 
   try {
-    const access = await requireOwnedVaultCourse(courseId, session.user.studioId)
+    const access = await requireVaultCourseEditor(courseId, session.user)
     if (!access.ok) return access.response
 
+    const courseModule = await db.vaultModule.findFirst({
+      where: vaultModuleInCourseWhere(moduleId, courseId),
+      select: { id: true },
+    })
+    if (!courseModule) return vaultRowNotFound("Module")
+
     await db.vaultModule.delete({
-      where: { id: moduleId }
+      where: { id: courseModule.id }
     })
 
     return NextResponse.json({ success: true })
@@ -94,15 +93,3 @@ export async function DELETE(
     return NextResponse.json({ error: "Failed to delete module" }, { status: 500 })
   }
 }
-
-
-
-
-
-
-
-
-
-
-
-

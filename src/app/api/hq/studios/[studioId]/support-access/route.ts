@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs"
+import { isRetiredPassword } from "@/lib/retired-default-passwords"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getBaseSession } from "@/lib/session"
@@ -76,7 +77,7 @@ export async function POST(
       { status: 400 }
     )
   }
-  if (!password || !actor.password || !(await bcrypt.compare(password, actor.password))) {
+  if (!password || !actor.password || isRetiredPassword(password) || !(await bcrypt.compare(password, actor.password))) {
     const meta = extractStudioSupportRequestMeta(request)
     await db.studioSupportAccessEvent.create({
       data: {

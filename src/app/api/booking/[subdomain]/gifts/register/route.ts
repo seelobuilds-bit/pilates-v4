@@ -5,6 +5,7 @@ import { db } from "@/lib/db"
 import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
 import { hashGiftClaimToken, normalizeGiftEmail, normalizeGiftName } from "@/lib/gift-credit-purchases"
 import { marketingConsentCreateData } from "@/lib/marketing/consent"
+import { isRetiredDefaultClientPassword, RETIRED_DEFAULT_PASSWORD_MESSAGE } from "@/lib/retired-default-passwords"
 
 export async function POST(
   request: NextRequest,
@@ -22,6 +23,9 @@ export async function POST(
     const phone = typeof body?.phone === "string" ? body.phone.trim().slice(0, 40) : ""
     if (password.length < 8 || password.length > 200) {
       return NextResponse.json({ error: "Password must be at least 8 characters" }, { status: 400 })
+    }
+    if (isRetiredDefaultClientPassword(password)) {
+      return NextResponse.json({ error: RETIRED_DEFAULT_PASSWORD_MESSAGE }, { status: 400 })
     }
     const gift = await db.giftPurchase.findFirst({
       where: {
