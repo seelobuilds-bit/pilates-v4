@@ -400,7 +400,7 @@ export default function PaymentsPage() {
             </p>
           </div>
           <Button variant="outline" size="sm" asChild>
-            <Link href="/api/studio/membership-billing-attempts?format=csv">Export billing review</Link>
+            <Link href="/api/studio/membership-billing-attempts?format=csv" prefetch={false}>Export billing review</Link>
           </Button>
         </div>
       )}
@@ -464,7 +464,7 @@ export default function PaymentsPage() {
             <CardHeader className="flex-row items-center justify-between space-y-0">
               <CardTitle className="text-lg">Last 90 days</CardTitle>
               <Button variant="outline" size="sm" asChild>
-                <Link href="/api/studio/payment-providers/reporting?format=csv">
+                <Link href="/api/studio/payment-providers/reporting?format=csv" prefetch={false}>
                   <Download className="mr-2 h-4 w-4" />
                   Export CSV
                 </Link>
