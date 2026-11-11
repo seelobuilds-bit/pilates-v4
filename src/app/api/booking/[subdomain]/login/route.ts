@@ -17,6 +17,7 @@ import {
 import { recordLoginSuccess, registerLoginAttempt } from "@/lib/login-attempt-guard"
 import { loginAttemptKeys, loginRequestIp } from "@/lib/login-attempt-limits"
 import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
+import { isRetiredDefaultClientPassword } from "@/lib/retired-default-passwords"
 
 async function getActiveMemberships(studioId: string, clientId: string) {
   const memberships = await db.clientBookingPlan.findMany({
@@ -136,7 +137,8 @@ export async function POST(
       }
     })
 
-    if (!client || !client.password) {
+    // The retired shared starting password is never a member's own password (retired-default-passwords.ts).
+    if (!client || !client.password || isRetiredDefaultClientPassword(String(password))) {
       return privateJson({ error: "Invalid email or password" }, { status: 401 })
     }
 

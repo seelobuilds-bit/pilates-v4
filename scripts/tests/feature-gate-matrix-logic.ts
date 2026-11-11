@@ -212,8 +212,8 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "requireStudioFeatureGate", file: "src/app/api/vault/courses/route.ts", feature: "vaultEnabled", label: "Vault" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/vault/courses/[courseId]/route.ts", feature: "vaultEnabled", label: "Vault" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/vault/courses/[courseId]/modules/route.ts", feature: "vaultEnabled", label: "Vault" },
-  { mode: "requireStudioFeatureGate", file: "src/app/api/vault/courses/[courseId]/modules/[moduleId]/route.ts", feature: "vaultEnabled", label: "Vault" },
-  { mode: "requireStudioFeatureGate", file: "src/app/api/vault/courses/[courseId]/modules/[moduleId]/lessons/route.ts", feature: "vaultEnabled", label: "Vault" },
+  { mode: "requireStudioFeatureGate", file: "src/lib/vault/course-editor-access.ts", feature: "vaultEnabled", label: "Vault" }, // [courseId]/modules/[moduleId]/route.ts gates through requireVaultCourseEditor
+  { mode: "requireStudioFeatureGate", file: "src/lib/vault/course-editor-access.ts", feature: "vaultEnabled", label: "Vault" }, // [courseId]/modules/[moduleId]/lessons/route.ts gates through requireVaultCourseEditor
   { mode: "requireStudioFeatureGate", file: "src/app/api/vault/enrollments/route.ts", feature: "vaultEnabled", label: "Vault" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/vault/subscription/route.ts", feature: "vaultEnabled", label: "Vault" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/booking/[subdomain]/subscription-plans/route.ts", feature: "vaultEnabled", label: "Vault" },

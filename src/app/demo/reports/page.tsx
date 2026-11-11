@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { FileSpreadsheet } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
 import { PromoCodeReport } from "@/components/reporting/promo-code-report"
 import { WebsiteAnalyticsSection } from "@/components/demo/website-analytics-section"
@@ -60,8 +61,7 @@ import {
   Tag,
   MessageCircle,
   MapPin,
-  Package,
-  FileSpreadsheet
+  Package
 } from "lucide-react"
 
 // Empty default data - real data will be fetched from API

@@ -1,25 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
-
-async function requireOwnedVaultCourse(courseId: string, studioId: string) {
-  const course = await db.vaultCourse.findFirst({
-    where: { id: courseId, studioId },
-    select: { studioId: true },
-  })
-
-  if (!course) {
-    return { ok: false as const, response: NextResponse.json({ error: "Course not found" }, { status: 404 }) }
-  }
-
-  const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
-  if (disabledResponse) {
-    return { ok: false as const, response: disabledResponse }
-  }
-
-  return { ok: true as const }
-}
+import {
+  isVaultId,
+  parseVaultOrderList,
+  requireVaultCourseEditor,
+  vaultLessonInCourseWhere,
+  vaultModuleInCourseWhere,
+  vaultRowNotFound,
+} from "@/lib/vault/course-editor-access"
 
 // POST - Create a new lesson
 export async function POST(
@@ -34,8 +23,15 @@ export async function POST(
   }
 
   try {
-    const access = await requireOwnedVaultCourse(courseId, session.user.studioId)
+    const access = await requireVaultCourseEditor(courseId, session.user)
     if (!access.ok) return access.response
+
+    // The section in the address must be one of this course's sections.
+    const courseModule = await db.vaultModule.findFirst({
+      where: vaultModuleInCourseWhere(moduleId, courseId),
+      select: { id: true },
+    })
+    if (!courseModule) return vaultRowNotFound("Module")
 
     const body = await request.json()
     const {
@@ -115,17 +111,21 @@ export async function PATCH(
   }
 
   try {
-    const access = await requireOwnedVaultCourse(courseId, session.user.studioId)
+    const access = await requireVaultCourseEditor(courseId, session.user)
     if (!access.ok) return access.response
 
     const body = await request.json()
     
-    // If lessonOrders is provided, reorder lessons
+    // If lessonOrders is provided, reorder lessons (only this course's lessons can move)
     if (body.lessonOrders) {
+      const lessonOrders = parseVaultOrderList(body.lessonOrders)
+      if (!lessonOrders) {
+        return NextResponse.json({ error: "Invalid lesson order" }, { status: 400 })
+      }
       await db.$transaction(
-        body.lessonOrders.map((l: { id: string; order: number }) =>
-          db.vaultLesson.update({
-            where: { id: l.id },
+        lessonOrders.map((l) =>
+          db.vaultLesson.updateMany({
+            where: vaultLessonInCourseWhere(l.id, courseId),
             data: { order: l.order }
           })
         )
@@ -163,8 +163,18 @@ export async function PATCH(
           }))
       : null
 
+    // The video must be one of this course's videos.
+    if (!isVaultId(lessonId)) {
+      return NextResponse.json({ error: "Lesson ID required" }, { status: 400 })
+    }
+    const courseLesson = await db.vaultLesson.findFirst({
+      where: vaultLessonInCourseWhere(lessonId, courseId),
+      select: { id: true },
+    })
+    if (!courseLesson) return vaultRowNotFound("Lesson")
+
     const lesson = await db.vaultLesson.update({
-      where: { id: lessonId },
+      where: { id: courseLesson.id },
       data: {
         ...(title !== undefined && { title }),
         ...(description !== undefined && { description }),
@@ -216,11 +226,17 @@ export async function DELETE(
   }
 
   try {
-    const access = await requireOwnedVaultCourse(courseId, session.user.studioId)
+    const access = await requireVaultCourseEditor(courseId, session.user)
     if (!access.ok) return access.response
 
+    const courseLesson = await db.vaultLesson.findFirst({
+      where: vaultLessonInCourseWhere(lessonId, courseId),
+      select: { id: true },
+    })
+    if (!courseLesson) return vaultRowNotFound("Lesson")
+
     await db.vaultLesson.delete({
-      where: { id: lessonId }
+      where: { id: courseLesson.id }
     })
 
     return NextResponse.json({ success: true })
@@ -229,16 +245,3 @@ export async function DELETE(
     return NextResponse.json({ error: "Failed to delete lesson" }, { status: 500 })
   }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-

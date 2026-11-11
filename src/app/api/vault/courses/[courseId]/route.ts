@@ -6,6 +6,8 @@ import { publicTeacherSelect } from "@/lib/teacher-public-select"
 import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { parseVaultCoursePaymentReference } from "@/lib/vault-subscription-safety"
+import { requireVaultCourseEditor } from "@/lib/vault/course-editor-access"
+import { toMemberVaultLesson } from "@/lib/vault/member-lesson-view"
 
 // GET - Fetch a single course with full details
 export async function GET(
@@ -291,22 +293,16 @@ export async function GET(
       hasStudioStaffScope ||
       Boolean(enrollment) ||
       hasSubscriptionAccess
-    const responseCourse = hasProtectedContentAccess
+    // Studio staff get the rows as they are. Everyone else gets the member view: never the
+    // server-only video-copy details, and no content at all for a video they have not unlocked.
+    const responseCourse = hasStudioStaffScope
       ? course
       : {
           ...course,
           modules: course.modules.map((module) => ({
             ...module,
             lessons: module.lessons.map((lesson) =>
-              lesson.isPreview
-                ? lesson
-                : {
-                    ...lesson,
-                    videoUrl: null,
-                    pdfUrl: null,
-                    textContent: null,
-                    resources: [],
-                  }
+              toMemberVaultLesson(lesson, { locked: !hasProtectedContentAccess && !lesson.isPreview })
             ),
           })),
         }
@@ -336,21 +332,11 @@ export async function PATCH(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "vaultEnabled", "Vault")
-  if (disabledResponse) return disabledResponse
-
   try {
-    // Verify ownership
-    const course = await db.vaultCourse.findFirst({
-      where: {
-        id: courseId,
-        studioId: session.user.studioId
-      }
-    })
-
-    if (!course) {
-      return NextResponse.json({ error: "Course not found" }, { status: 404 })
-    }
+    // Only the studio owner or the course's creator may change it
+    const access = await requireVaultCourseEditor(courseId, session.user)
+    if (!access.ok) return access.response
+    const course = access.course
 
     const body = await request.json()
     const {
@@ -445,27 +431,14 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "vaultEnabled", "Vault")
-  if (disabledResponse) return disabledResponse
-
   try {
-    // Verify ownership
-    const course = await db.vaultCourse.findFirst({
-      where: {
-        id: courseId,
-        studioId: session.user.studioId
-      },
-      include: {
-        _count: { select: { enrollments: true } }
-      }
-    })
-
-    if (!course) {
-      return NextResponse.json({ error: "Course not found" }, { status: 404 })
-    }
+    // Only the studio owner or the course's creator may delete it
+    const access = await requireVaultCourseEditor(courseId, session.user)
+    if (!access.ok) return access.response
 
     // Don't allow deletion if there are enrollments
-    if (course._count.enrollments > 0) {
+    const enrollmentCount = await db.vaultEnrollment.count({ where: { courseId: access.course.id } })
+    if (enrollmentCount > 0) {
       return NextResponse.json(
         { error: "Cannot delete course with active enrollments" },
         { status: 400 }
@@ -482,9 +455,3 @@ export async function DELETE(
     return NextResponse.json({ error: "Failed to delete course" }, { status: 500 })
   }
 }
-
-
-
-
-
-
