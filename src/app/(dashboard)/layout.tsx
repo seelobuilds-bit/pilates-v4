@@ -40,12 +40,21 @@ export default async function DashboardLayout({
     : undefined
 
   return (
+    // dash-frame: phone and accessibility fixes only (globals.css); the look is unchanged.
+    // On phones the sidebar's top bar sits in the page flow (column), from lg up it is a row as before.
     <div
-      className={`app-ui-scope flex h-dvh min-h-screen overflow-x-hidden bg-gray-50 ${isStudioScopedRole ? "studio-brand-scope" : ""}`}
+      className={`app-ui-scope dash-frame flex h-dvh min-h-screen flex-col overflow-x-hidden bg-gray-50 lg:flex-row ${isStudioScopedRole ? "studio-brand-scope" : ""}`}
       style={brandVariables}
     >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[150] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-gray-900 focus:shadow-lg focus:ring-2 focus:ring-ring"
+      >
+        Skip to content
+      </a>
       <Sidebar initialModuleAccess={studioShellContext ?? undefined} />
-      <main className="app-scrollbar min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-gray-50 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] pt-14 lg:pb-8 lg:pt-0">
+      {/* className stays the first attribute: scripts/tests/support-widget-layout-logic.ts reads it. */}
+      <main className="app-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-gray-50 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] focus:outline-none lg:pb-8" id="main-content" tabIndex={-1}>
         <DemoEntryScrollReset />
         {session.user.supportAccess ? (
           <StudioSupportAccessBanner

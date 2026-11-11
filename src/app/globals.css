@@ -605,3 +605,57 @@
   min-height: 44px;
   border-radius: 6px;
 }
+
+/* ---------------------------------------------------------------------
+   Dashboard fixes (Nov 2026). Phone, touch and accessibility only: nothing here changes
+   how a page looks on a computer with a mouse. .dash-frame is set by the dashboard layout.
+   --------------------------------------------------------------------- */
+
+/* Keyboard focus is always visible, also on hand-rolled buttons and links. Zero specificity, so
+   components that draw their own ring (or say outline-none) keep theirs. */
+:where(.dash-frame) :where(a, button, summary, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):where(:focus-visible) {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+/* Touch screens: comfortable tap targets, and 16px form text so iPhones do not zoom the page. */
+@media (pointer: coarse) {
+  .dash-frame .ui-button {
+    min-height: 2.75rem;
+  }
+  .dash-frame .ui-button[data-size="sm"] {
+    min-height: 2.5rem;
+  }
+  .dash-frame .ui-button[data-size="icon"] {
+    min-width: 2.75rem;
+  }
+  .dash-frame .ui-input,
+  .dash-frame .ui-select-trigger {
+    min-height: 2.75rem;
+  }
+  .dash-frame [role="menuitem"],
+  .dash-frame [role="option"] {
+    min-height: 2.75rem;
+  }
+  .dash-frame input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  .dash-frame select,
+  .dash-frame textarea {
+    font-size: 16px;
+  }
+}
+
+/* People who ask for less motion get no slides, fades or pulses. Spinners keep turning slowly. */
+@media (prefers-reduced-motion: reduce) {
+  .dash-frame *,
+  .dash-frame *::before,
+  .dash-frame *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .dash-frame .animate-spin {
+    animation-duration: 1.4s !important;
+    animation-iteration-count: infinite !important;
+  }
+}

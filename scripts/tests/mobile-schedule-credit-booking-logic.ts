@@ -237,7 +237,9 @@ function run() {
   assert.match(nativeRootScreens, /selectedLocationID/)
   assert.match(
     nativeRootScreens,
-    /private var visibleOffers:[\s\S]*guard let effectiveLocationID else \{ return \[\] \}/,
+    // Since #340 the rule lives in a static helper that also hides offers when the studio switched
+    // credit purchases off; no location still means no offers.
+    /private var visibleOffers:[\s\S]*static func visibleOffers\(in snapshot: ClientBookingsSnapshot, locationID: String\?\)[\s\S]*, let locationID else \{ return \[\] \}/,
   )
   assert.match(nativeRootScreens, /offer\.option\.recurring \? "Start membership" : "Buy credits"/)
 
