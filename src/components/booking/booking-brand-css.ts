@@ -49,8 +49,9 @@ export function buildBookingBrandCss(primaryColor: string | null | undefined) {
   // --- 1. Readable text for any studio colour ----------------------------------------------
   if (brand.isPale) {
     css.push(
-      `${scope} :is(${BRAND_FILLS}){color:var(--studio-on-primary) !important;}`,
-      `${scope} :is(${BRAND_FILLS}) :is(${TEXT_ON_FILLS}){color:var(--studio-on-primary) !important;}`,
+      // Not on buttons painted with their own colour (e.g. the shop's accent colour set inline).
+      `${scope} :is(${BRAND_FILLS}):not([style*="background"]){color:var(--studio-on-primary) !important;}`,
+      `${scope} :is(${BRAND_FILLS}):not([style*="background"]) :is(${TEXT_ON_FILLS}){color:var(--studio-on-primary) !important;}`,
       // A switched-on toggle in a pale colour looks the same as a switched-off one.
       `${scope} [role="switch"][data-state="checked"]{background-color:var(--studio-accent) !important;}`
     )
