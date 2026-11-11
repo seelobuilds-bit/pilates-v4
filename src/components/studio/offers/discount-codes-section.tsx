@@ -468,7 +468,7 @@ export function DiscountCodesSection() {
       </div>
 
       <Dialog open={Boolean(editingPromotion)} onOpenChange={(open) => { if (!open) closeEditor() }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>Edit discount code</DialogTitle>
             <DialogDescription>Changes apply to future uses. Completed redemptions keep their original discount details.</DialogDescription>
