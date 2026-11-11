@@ -27,11 +27,23 @@ import {
 } from "@/lib/payments/legacy-studio-stripe-infrastructure"
 import { getAppBaseUrl } from "@/lib/studio-links"
 
+// Retired November 2026. This older checkout had no member sign-in and matched a typed email to
+// an existing member's account and saved card. Nothing calls it any more (the booking pages, embed
+// and apps use create-payment-intent with a sign-in), so it answers "gone" for everyone. The code
+// below is kept only for reference and for the older source checks; it never runs.
+const OLD_GUEST_CHECKOUT_RETIRED = true
+
 // POST - Create a checkout session for booking
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
 ) {
+  if (OLD_GUEST_CHECKOUT_RETIRED) {
+    return NextResponse.json(
+      { error: "This checkout has moved. Please refresh the booking page and sign in to book.", code: "CHECKOUT_ROUTE_RETIRED" },
+      { status: 410 }
+    )
+  }
   try {
     if (!legacyStudioStripeInfrastructureEnabled()) {
       return legacyStudioStripeInfrastructureRetiredResponse()
