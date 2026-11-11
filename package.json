@@ -127,7 +127,6 @@
     "payments:sandbox:certify-transactions": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/provider-sandbox-transaction-certification.ts",
     "payments:sandbox:square-live-probe": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/provider-sandbox-square-live-probe.ts",
     "test:payments:abandoned-checkouts": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/abandoned-checkout-payments-logic.ts",
-    "test:booking-brand-contrast": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-brand-contrast-logic.ts",
     "test:signup-waiver": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/signup-waiver-logic.ts",
     "payments:abandoned-checkouts": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/close-abandoned-checkout-payments.ts",
     "payments:report-legacy-operations": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/report-legacy-payment-operations.ts",

@@ -4830,7 +4830,7 @@ export default function AccountPage() {
       <Dialog open={showSubscriptionModal} onOpenChange={(open) => {
         if (!open) handleCancelPayment()
       }}>
-        <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <CreditCard className="h-5 w-5" style={{ color: primaryColor }} />
@@ -4988,7 +4988,7 @@ export default function AccountPage() {
           }
         }}
       >
-        <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <CreditCard className="h-5 w-5" style={{ color: primaryColor }} />
@@ -5072,7 +5072,7 @@ export default function AccountPage() {
           }
         }}
       >
-        <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <CreditCard className="h-5 w-5" style={{ color: primaryColor }} />

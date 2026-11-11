@@ -873,7 +873,7 @@ export default function HQTrainingPage() {
 
       {/* Add Module Modal - WITH FILE UPLOADS */}
       <Dialog open={!!showAddModule} onOpenChange={(open) => !open && setShowAddModule(null)}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Add Training Module</DialogTitle>
           </DialogHeader>
@@ -1127,7 +1127,7 @@ export default function HQTrainingPage() {
 
       {/* Add Homework Modal - COMPREHENSIVE VERSION */}
       <Dialog open={!!showAddHomework} onOpenChange={(open) => !open && setShowAddHomework(null)}>
-        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Award className="h-5 w-5 text-violet-600" />
@@ -1502,7 +1502,7 @@ export default function HQTrainingPage() {
 
       {/* Edit Module Modal */}
       <Dialog open={!!editingModule} onOpenChange={(open) => !open && setEditingModule(null)}>
-        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Module</DialogTitle>
           </DialogHeader>

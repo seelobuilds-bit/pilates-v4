@@ -84,7 +84,7 @@ export function ReceiptDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !saving ? onClose() : undefined)}>
-      <DialogContent className="max-h-[92dvh] max-w-md overflow-y-auto">
+      <DialogContent className="max-h-[92vh] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isCost ? "Add to costs" : "Receipt details"}</DialogTitle>
           <DialogDescription>

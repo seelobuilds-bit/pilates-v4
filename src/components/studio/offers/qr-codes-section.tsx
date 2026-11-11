@@ -439,7 +439,7 @@ export function QrCodesSection() {
       </div>
 
       <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open && !editSaving) { setEditing(null); setEditForm(null) } }}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>Edit QR code</DialogTitle>
             <DialogDescription>Printed copies keep working: they open the new place from now on. The figures so far are kept.</DialogDescription>
@@ -476,7 +476,7 @@ export function QrCodesSection() {
       </Dialog>
 
       <Dialog open={Boolean(signupsFor)} onOpenChange={(open) => { if (!open) { setSignupsFor(null); setSignups(null) } }}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{signupsFor?.name}</DialogTitle>
             <DialogDescription>New customers who made an account within 30 days of scanning this code, newest first.</DialogDescription>

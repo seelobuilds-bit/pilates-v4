@@ -532,7 +532,7 @@ export function SpecialOfferLinksSection() {
       </div>
 
       <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open && !editSaving) { setEditing(null); setEditForm(null) } }}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>Edit offer</DialogTitle>
             <DialogDescription>Changes apply from now on. Anyone who already bought keeps what they paid for. The link stays the same.</DialogDescription>
@@ -554,7 +554,7 @@ export function SpecialOfferLinksSection() {
       </Dialog>
 
       <Dialog open={Boolean(usesFor)} onOpenChange={(open) => { if (!open) { setUsesFor(null); setUses(null) } }}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{usesFor?.name}</DialogTitle>
             <DialogDescription>Everyone who bought this offer, newest first. Refunded purchases are shown but don&apos;t count as a use.</DialogDescription>

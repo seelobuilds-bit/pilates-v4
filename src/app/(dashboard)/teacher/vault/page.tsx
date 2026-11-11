@@ -834,7 +834,7 @@ export default function TeacherVaultPage() {
 
       {/* Create Course Modal */}
       <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
-        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Add Course to Subscription Vault</DialogTitle>
           </DialogHeader>

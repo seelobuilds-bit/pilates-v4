@@ -6,9 +6,6 @@ import { useEffect, useMemo, useState } from "react"
 import { ArrowRight, LogOut, Menu, Play, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { PortalScopeProvider } from "@/components/ui/portal-scope"
-import { Toaster } from "@/components/ui/toast"
-import { ConfirmHost } from "@/components/ui/confirm-dialog"
 import {
   defaultWorkingLinkHrefs,
   mapStudioHrefToDemo,
@@ -18,9 +15,6 @@ import {
 } from "@/components/layout/nav-config"
 
 type SidebarMode = "full" | "working"
-
-// Same theme as the signed-in dashboards, so the demo looks like the real product.
-const DEMO_SCOPE_CLASS = "app-ui-scope studio-brand-scope dash-scope"
 
 const SIDEBAR_MODE_KEY = "demo-sidebar-mode-v1"
 const SIDEBAR_WORKING_LINKS_KEY = "demo-sidebar-working-links-v1"
@@ -173,14 +167,13 @@ export default function DemoLayout({
       <Link
         key={link.href}
         href={link.href}
-        aria-current={isActive ? "page" : undefined}
         className={cn(
-          "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
           isActive ? "bg-violet-50 text-violet-700" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
         )}
       >
-        <Icon className={cn("h-5 w-5 shrink-0", isActive ? "text-violet-600" : "text-gray-400")} />
-        <span className="min-w-0 truncate">{link.label}</span>
+        <Icon className={cn("h-5 w-5", isActive ? "text-violet-600" : "text-gray-400")} />
+        {link.label}
       </Link>
     )
   }
@@ -194,86 +187,76 @@ export default function DemoLayout({
   }
 
   return (
-    <PortalScopeProvider className={DEMO_SCOPE_CLASS}>
-      <div className={cn(DEMO_SCOPE_CLASS, "flex h-dvh min-h-screen flex-col overflow-hidden bg-gray-50")}>
-        {showBanner && (
-          <div className="shrink-0 bg-gray-900 px-3 py-2 text-white sm:px-4">
-            <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <Play className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="truncate text-sm font-medium">You&apos;re viewing a live demo of CURRENT</span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <Button asChild size="sm" className="bg-white text-gray-900 hover:bg-gray-100">
-                  <Link href="/">
-                    Book a Demo
-                    <ArrowRight className="ml-1 h-4 w-4" aria-hidden="true" />
-                  </Link>
+    <div className="min-h-screen bg-gray-50">
+      {showBanner && (
+        <div className="fixed inset-x-0 top-0 z-[80] bg-gradient-to-r from-pink-500 to-violet-600 px-4 py-3 text-white">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <Play className="h-5 w-5 shrink-0" />
+              <span className="truncate text-sm font-medium sm:text-base">You&apos;re viewing a live demo of CURRENT</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link href="/">
+                <Button size="sm" className="bg-white text-violet-600 hover:bg-gray-100">
+                  Book a Demo
+                  <ArrowRight className="ml-1 h-4 w-4" />
                 </Button>
-                <button
-                  type="button"
-                  onClick={() => setShowBanner(false)}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                  aria-label="Dismiss banner"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setShowBanner(false)}
+                className="rounded p-1 hover:bg-white/20"
+                aria-label="Dismiss banner"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Top bar on phones and tablets: part of the page flow, so content starts below it. */}
-        <header className="shrink-0 border-b border-gray-200 bg-white lg:hidden">
-          <div className="flex h-14 items-center gap-1 px-2">
-            <button
-              type="button"
-              aria-label="Open menu"
-              aria-expanded={isMobileOpen}
-              aria-controls="demo-sidebar"
-              onClick={() => setIsMobileOpen(true)}
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-700 transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Menu className="h-5 w-5" aria-hidden="true" />
-            </button>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold leading-tight text-gray-900">CURRENT Demo</p>
-              <p className="truncate text-xs leading-tight text-gray-500">Studio Portal</p>
-            </div>
-          </div>
-        </header>
+      {!isMobileOpen && (
+        <button
+          type="button"
+          aria-label="Open sidebar"
+          onClick={() => setIsMobileOpen(true)}
+          className={cn(
+            "fixed left-3 z-[75] inline-flex items-center justify-center rounded-lg border border-gray-200 bg-white/95 p-2 text-gray-700 shadow-sm backdrop-blur lg:hidden",
+            showBanner ? "top-16" : "top-3"
+          )}
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+      )}
 
-        {isMobileOpen && (
-          <button
-            type="button"
-            aria-label="Close menu"
-            tabIndex={-1}
-            onClick={() => setIsMobileOpen(false)}
-            className="fixed inset-0 z-[72] bg-black/40 lg:hidden"
-          />
-        )}
+      {isMobileOpen && (
+        <button
+          type="button"
+          aria-label="Close sidebar overlay"
+          onClick={() => setIsMobileOpen(false)}
+          className={cn("fixed inset-0 z-[72] bg-gray-900/35 lg:hidden", showBanner ? "top-[52px]" : "top-0")}
+        />
+      )}
 
-        <div className="flex min-h-0 flex-1">
-          <aside
-            id="demo-sidebar"
-            aria-label="Sidebar"
-            className={cn(
-              "fixed inset-y-0 left-0 z-[73] flex h-[100dvh] w-[min(20rem,86vw)] flex-col border-r border-gray-200 bg-white shadow-xl transition-[transform,visibility] duration-200 lg:visible lg:relative lg:z-30 lg:h-full lg:w-64 lg:shrink-0 lg:translate-x-0 lg:shadow-none",
-              isMobileOpen ? "visible translate-x-0" : "invisible -translate-x-full"
-            )}
-          >
+      <div className={cn("flex h-dvh min-h-screen overflow-hidden", showBanner ? "pt-[52px]" : "")}>
+        <aside
+          className={cn(
+            "fixed inset-y-0 left-0 z-[73] flex h-[100dvh] w-[min(21rem,88vw)] flex-col border-r border-gray-100 bg-white shadow-xl transition-transform duration-200 lg:relative lg:z-[70] lg:h-full lg:translate-x-0 lg:shadow-none",
+            isMobileOpen ? "translate-x-0" : "-translate-x-full"
+          )}
+        >
           <div className="flex items-center justify-between p-4">
             <div>
-              <p className="font-semibold text-gray-900">CURRENT Demo</p>
+              <h1 className="font-semibold text-gray-900">CURRENT Demo</h1>
               <p className="text-xs text-gray-500">Studio Portal</p>
             </div>
             <button
               type="button"
               onClick={() => setIsMobileOpen(false)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
-              aria-label="Close menu"
+              className="rounded p-1 hover:bg-gray-100 lg:hidden"
+              aria-label="Close sidebar"
             >
-              <X className="h-5 w-5 text-gray-500" aria-hidden="true" />
+              <X className="h-4 w-4 text-gray-500" />
             </button>
           </div>
 
@@ -282,9 +265,8 @@ export default function DemoLayout({
               <button
                 type="button"
                 onClick={() => setSidebarMode("full")}
-                aria-pressed={sidebarMode === "full"}
                 className={cn(
-                  "min-h-8 rounded-md px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
                   sidebarMode === "full" ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"
                 )}
               >
@@ -293,9 +275,8 @@ export default function DemoLayout({
               <button
                 type="button"
                 onClick={() => setSidebarMode("working")}
-                aria-pressed={sidebarMode === "working"}
                 className={cn(
-                  "min-h-8 rounded-md px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
                   sidebarMode === "working" ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"
                 )}
               >
@@ -307,8 +288,7 @@ export default function DemoLayout({
               <button
                 type="button"
                 onClick={() => setShowWorkingCustomize((previous) => !previous)}
-                aria-expanded={showWorkingCustomize}
-                className="min-h-8 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
+                className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
               >
                 {showWorkingCustomize ? "Hide Customization" : "Customize Quick Items"}
               </button>
@@ -319,12 +299,11 @@ export default function DemoLayout({
                 <p className="px-1 text-[11px] font-medium text-gray-500">Choose 4 quick items</p>
                 {workingLinkHrefs.map((href, index) => (
                   <div key={`${href}-${index}`} className="px-1">
-                    <label htmlFor={`demo-quick-item-${index}`} className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500">Slot {index + 1}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-wide text-gray-400">Slot {index + 1}</label>
                     <select
-                      id={`demo-quick-item-${index}`}
                       value={href}
                       onChange={(event) => handleWorkingSlotChange(index, event.target.value)}
-                      className="min-h-8 w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-xs text-gray-700"
+                      className="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700"
                     >
                       {demoLinks.map((link) => (
                         <option key={link.href} value={link.href}>
@@ -338,11 +317,11 @@ export default function DemoLayout({
             )}
           </div>
 
-          <nav aria-label="Main" className="sidebar-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-2">
+          <nav className="sidebar-scroll flex-1 space-y-4 overflow-y-auto px-3 py-2">
             {activeGroups.map((group) => (
               <div key={group.title} className="space-y-1">
                 {activeGroups.length > 1 && (
-                  <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500">{group.title}</p>
+                  <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{group.title}</p>
                 )}
                 {group.links.map(renderLink)}
               </div>
@@ -353,8 +332,7 @@ export default function DemoLayout({
                 <button
                   type="button"
                   onClick={() => setShowExtras((previous) => !previous)}
-                  aria-expanded={showExtras}
-                  className="w-full rounded-lg px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 hover:bg-gray-50"
+                  className="w-full rounded-lg px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wide text-gray-400 hover:bg-gray-50"
                 >
                   {showExtras ? "Hide Extras" : "Show Extras"}
                 </button>
@@ -365,7 +343,7 @@ export default function DemoLayout({
 
           <div className="border-t border-gray-100 p-3">
             <div className="flex items-center gap-3 px-3 py-2">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-100 text-sm font-medium text-violet-700" aria-hidden="true">
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-violet-100 text-sm font-medium text-violet-700">
                 DM
               </div>
               <div className="min-w-0 flex-1">
@@ -375,24 +353,16 @@ export default function DemoLayout({
             </div>
             <Link
               href="/"
-              className="mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900"
             >
-              <LogOut className="h-5 w-5 text-gray-400" aria-hidden="true" />
+              <LogOut className="h-5 w-5 text-gray-400" />
               Exit Demo
             </Link>
           </div>
-          </aside>
+        </aside>
 
-          <main
-            id="main-content"
-            className="app-scrollbar min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-gray-50"
-          >
-            {children}
-          </main>
-        </div>
-        <Toaster />
-        <ConfirmHost />
+        <main className="app-scrollbar min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-14 lg:pt-0">{children}</main>
       </div>
-    </PortalScopeProvider>
+    </div>
   )
 }

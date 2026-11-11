@@ -665,7 +665,7 @@ export default function StudioEmployeesTimeOffPage() {
           }
         }}
       >
-        <DialogContent className="sm:max-w-3xl max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{reassignmentMode === "reassign" ? "Reassign Classes" : "Approve Request and Reassign Classes"}</DialogTitle>
             <DialogDescription>
