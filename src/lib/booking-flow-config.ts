@@ -623,9 +623,11 @@ function mergeFixedPriceOverrides<T extends { id: string; fixedPrice?: number | 
   const merged = baseOffers.map((baseOffer) => {
     const override = overrideById.get(baseOffer.id)
     if (!override) return baseOffer
+    // A location only sets its own price. Its saved copy of the offer is a snapshot taken when that
+    // price was first set, so everything else (expiry, size, wording) comes from the studio's offer:
+    // Reformed's Intro Offer lost its 35-day expiry this way (Jul-Nov 2026).
     return {
       ...baseOffer,
-      ...override,
       fixedPrice:
         override.fixedPrice === null || override.fixedPrice === undefined
           ? baseOffer.fixedPrice ?? null

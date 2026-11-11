@@ -714,4 +714,33 @@ const memberBookingWindowFallbackFlow = parseStudioBookingFlowConfig({
 assert.equal(memberBookingWindowFallbackFlow.normal.maxAdvanceBookingDays, 21)
 assert.equal(memberBookingWindowFallbackFlow.normal.memberMaxAdvanceBookingDays, 21)
 
+// A location only overrides the price. Reformed (Jul-Nov 2026): each location's saved copy of the
+// Intro Offer had no expiry, so the studio's 35-day expiry never applied and intro credits never ran out.
+{
+  const studioConfig = {
+    normal: {
+      enabledModes: ["intro", "pack"],
+      introOffers: [{ id: "intro-4", label: "Intro Offer", description: "4 classes", packSize: 4, discountPercent: 0, fixedPrice: 45, expiresAfterDays: 35 }],
+      packOffers: [{ id: "pack-5", label: "5 Class Pack", description: "", packSize: 5, discountPercent: 0, autoRenewEnabled: false, fixedPrice: 80, expiresAfterDays: 60 }],
+      locationOverrides: [
+        {
+          locationId: "loc_enniskillen",
+          locationName: "Enniskillen",
+          introOffers: [{ id: "intro-4", label: "Intro Offer", description: "4 classes", packSize: 4, discountPercent: 0, fixedPrice: 40, expiresAfterDays: null }],
+          packOffers: [{ id: "pack-5", label: "5 Class Pack", description: "", packSize: 5, discountPercent: 0, autoRenewEnabled: false, fixedPrice: 70, expiresAfterDays: null }],
+        },
+      ],
+    },
+  }
+  const enniskillen = resolveClassBookingFlowForLocation({ studioConfig, locationId: "loc_enniskillen" })
+  const intro = enniskillen.introOffers.find((offer) => offer.id === "intro-4")!
+  assert.equal(intro.fixedPrice, 40, "the location keeps its own price")
+  assert.equal(intro.expiresAfterDays, 35, "the location's stale copy can't drop the studio's expiry")
+  const pack = enniskillen.packOffers.find((offer) => offer.id === "pack-5")!
+  assert.equal(pack.fixedPrice, 70)
+  assert.equal(pack.expiresAfterDays, 60)
+  const elsewhere = resolveClassBookingFlowForLocation({ studioConfig, locationId: "loc_other" })
+  assert.equal(elsewhere.introOffers[0].fixedPrice, 45)
+}
+
 console.log("Booking flow config logic passed")
