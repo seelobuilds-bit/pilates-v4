@@ -8,6 +8,7 @@ import {
   generateTemporaryClientResetToken,
   markClientPasswordTemporary,
 } from "@/lib/client-one-time-password"
+import { isRetiredDefaultClientPassword, RETIRED_DEFAULT_PASSWORD_MESSAGE } from "@/lib/retired-default-passwords"
 
 export async function POST(
   request: NextRequest,
@@ -29,6 +30,9 @@ export async function POST(
     }
     if (oneTimePassword.length > 128) {
       return NextResponse.json({ error: "Password must be 128 characters or fewer" }, { status: 400 })
+    }
+    if (isRetiredDefaultClientPassword(oneTimePassword)) {
+      return NextResponse.json({ error: RETIRED_DEFAULT_PASSWORD_MESSAGE }, { status: 400 })
     }
 
     const client = await db.client.findFirst({

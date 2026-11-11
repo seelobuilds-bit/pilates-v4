@@ -16,6 +16,7 @@ import { privateJson } from "@/lib/private-api-response"
 import { recordLoginSuccess, registerLoginAttempt } from "@/lib/login-attempt-guard"
 import { loginAttemptKeys, loginRequestIp } from "@/lib/login-attempt-limits"
 import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
+import { isRetiredDefaultClientPassword } from "@/lib/retired-default-passwords"
 
 // Opens the teacher or member side of the app for a studio owner. See src/lib/mobile-view-as.ts.
 
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
       })
       const isTeacherHere =
         user?.role === "TEACHER" && user.teacher?.studioId === studio.id && user.teacher.isActive
-      if (!user || !isTeacherHere || !user.password || !(await bcrypt.compare(parsed.password, user.password))) {
+      if (!user || !isTeacherHere || !user.password || isRetiredDefaultClientPassword(parsed.password) || !(await bcrypt.compare(parsed.password, user.password))) {
         return wrongDetails()
       }
       if (attemptKeys) await recordLoginSuccess(attemptKeys)
@@ -156,7 +157,11 @@ export async function POST(request: NextRequest) {
     })
 
     if (parsed.password) {
-      if (!client?.password || isTemporaryClientPasswordHash(client.password)) {
+      if (
+        !client?.password ||
+        isTemporaryClientPasswordHash(client.password) ||
+        isRetiredDefaultClientPassword(parsed.password)
+      ) {
         return wrongDetails()
       }
       if (!(await bcrypt.compare(parsed.password, client.password))) {

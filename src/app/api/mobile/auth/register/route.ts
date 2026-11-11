@@ -22,6 +22,7 @@ import {
   checkPublicRateLimit,
 } from "@/lib/public-request-security"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { isRetiredDefaultClientPassword, RETIRED_DEFAULT_PASSWORD_MESSAGE } from "@/lib/retired-default-passwords"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -84,6 +85,9 @@ export async function POST(request: NextRequest) {
         { error: "Password must be between 8 and 128 characters" },
         { status: 400 }
       )
+    }
+    if (isRetiredDefaultClientPassword(password)) {
+      return NextResponse.json({ error: RETIRED_DEFAULT_PASSWORD_MESSAGE }, { status: 400 })
     }
 
     const accountLimit = checkPublicRateLimit({

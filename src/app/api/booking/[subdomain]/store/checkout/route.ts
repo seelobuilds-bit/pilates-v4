@@ -391,12 +391,8 @@ export async function POST(
             phone: resolvedCustomer.phone || null,
             studioId: studio.id,
           },
-          update: {
-            firstName: parseCustomerName(resolvedCustomer.name).firstName,
-            lastName: parseCustomerName(resolvedCustomer.name).lastName,
-            phone: resolvedCustomer.phone || undefined,
-            isActive: true,
-          },
+          // Never change an existing member from a shop checkout: it may have no sign-in (Nov 2026).
+          update: {},
         }))
       const operationKey = `store-order:${studio.id}:${linkedClient.id}:${checkoutAttemptId}`
       const deterministicOrderId = `provider_store_${createHash("sha256")
@@ -740,12 +736,8 @@ export async function POST(
                 phone: resolvedCustomer.phone || null,
                 studioId: studio.id,
               },
-              update: {
-                firstName: parseCustomerName(resolvedCustomer.name).firstName,
-                lastName: parseCustomerName(resolvedCustomer.name).lastName,
-                phone: resolvedCustomer.phone || undefined,
-                isActive: true,
-              },
+              // Never change an existing member from a shop checkout: it may have no sign-in (Nov 2026).
+              update: {},
             }))
 
           const createdOrder = await tx.merchOrder.create({

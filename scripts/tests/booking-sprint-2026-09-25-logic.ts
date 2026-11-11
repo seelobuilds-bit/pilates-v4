@@ -314,7 +314,9 @@ assert.match(read("src/app/api/booking/[subdomain]/create-credit-purchase-intent
 const paymentSource = read("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
 const guardIndex = paymentSource.indexOf('if (!decoded && (rawUseCredit === true || body?.creditGrantId || body?.addPerson === true))')
 assert.ok(guardIndex > 0, "credits, a chosen balance and extra places need a signed-in customer")
-assert.ok(guardIndex < paymentSource.indexOf("let client = decoded"), "the guard runs before any customer is looked up by email")
+// Since Nov 2026 every checkout needs a sign-in; the customer is only ever the signed-in one.
+assert.ok(guardIndex < paymentSource.indexOf("const client = await db.client.findFirst"), "the guard runs before the customer is loaded")
+assert.ok(paymentSource.indexOf('code: "CLIENT_SESSION_REQUIRED" },\n        { status: 401 }') < guardIndex, "a signed-out checkout is refused before anything else")
 assert.match(paymentSource, /const existingCreditSnapshot =\n\s+!decoded \|\| !creditsMayPayFor\(sessionEvents\) \|\| \(bookingType === "single" && rawUseCredit !== true\)/, "packs bought by guests never use existing credits either")
 
 console.log("PASS: booking page sprint (location first, Confirm in view, choose credits, add a person, event links, waiver, credit price, every paid place)")

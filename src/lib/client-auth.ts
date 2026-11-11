@@ -68,6 +68,12 @@ export function verifyClientTokenValue(token: string | null | undefined): Client
   return decodeClientToken(token)
 }
 
+/** Like verifyClientTokenValue, but only for a member the studio has not removed. */
+export async function verifyActiveClientTokenValue(token: string | null | undefined): Promise<ClientTokenPayload | null> {
+  if (!token) return null
+  return requireActiveClient(decodeClientToken(token))
+}
+
 export async function verifyClientTokenFromRequest(
   request: NextRequest | Request,
   subdomain: string

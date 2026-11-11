@@ -161,6 +161,8 @@ function normalizeClassSessionQuantities(
 // POST - Create payment setup for booking flow.
 // - single/pack: PaymentIntent
 // - recurring: normal PaymentIntent + saved card for internal membership rebilling
+const CLIENT_SIGN_IN_REQUIRED_MESSAGE = "Please sign in to finish booking."
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
@@ -304,12 +306,19 @@ export async function POST(
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    // This route still supports the legacy guest checkout when no client
-    // session exists. When a bearer token or client cookie is present, bind
-    // the payment to that exact authenticated client instead of trusting the
-    // email supplied by browser state.
+    // Every checkout belongs to a signed-in member (November 2026). Before, a request with no
+    // sign-in was matched to an existing member by the typed email alone, which showed that
+    // member's saved cards and let anyone pay with them. The booking page, the embed and the apps
+    // (through /api/mobile/schedule/book-seats) always send the member's sign-in; a brand-new
+    // customer signs up first. The payment is bound to that exact member, never to browser-typed email.
     const decoded = await verifyClientTokenFromRequest(request, subdomain)
-    if (decoded && decoded.studioId !== studio.id) {
+    if (!decoded) {
+      return NextResponse.json(
+        { error: CLIENT_SIGN_IN_REQUIRED_MESSAGE, code: "CLIENT_SESSION_REQUIRED" },
+        { status: 401 }
+      )
+    }
+    if (decoded.studioId !== studio.id) {
       return NextResponse.json({ error: "Invalid client session" }, { status: 401 })
     }
 
@@ -386,28 +395,17 @@ export async function POST(
       return NextResponse.json({ error: requestedEventRuleError, code: "EVENT_RULES" }, { status: 400 })
     }
 
-    let client = decoded
-      ? await db.client.findFirst({
-          where: {
-            id: decoded.clientId,
-            studioId: studio.id,
-          },
-        })
-      : await db.client.findFirst({
-          where: {
-            email: clientEmail,
-            studioId: studio.id,
-          },
-        })
+    const client = await db.client.findFirst({
+      where: {
+        id: decoded.clientId,
+        studioId: studio.id,
+      },
+    })
 
-    if (decoded && !client) {
+    if (!client) {
       return NextResponse.json({ error: "Client session no longer exists" }, { status: 401 })
     }
-    if (
-      decoded &&
-      client &&
-      client.email.trim().toLowerCase() !== clientEmail.trim().toLowerCase()
-    ) {
+    if (client.email.trim().toLowerCase() !== clientEmail.trim().toLowerCase()) {
       return NextResponse.json(
         {
           error: "Your signed-in account changed. Refresh checkout and try again.",
@@ -623,24 +621,6 @@ export async function POST(
       bookingStartDate,
     }))) {
       return NextResponse.json({ error: "This class is outside the studio booking window" }, { status: 400 })
-    }
-
-    if (!client && waitlistClaimId) {
-      return NextResponse.json(
-        { error: "Please sign in again to claim your waitlist spot" },
-        { status: 400 }
-      )
-    }
-
-    if (!client) {
-      client = await db.client.create({
-        data: {
-          email: clientEmail,
-          firstName: clientFirstName,
-          lastName: clientLastName,
-          studioId: studio.id,
-        },
-      })
     }
 
     const waiverBlock = await waiverBlockForBooking({ studioId: studio.id, clientId: client.id })

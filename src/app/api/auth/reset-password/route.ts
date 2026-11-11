@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import bcrypt from "bcryptjs"
+import { isRetiredPassword, RETIRED_DEFAULT_PASSWORD_MESSAGE } from "@/lib/retired-default-passwords"
 import { buildPublicRateLimitKey, checkPublicRateLimit } from "@/lib/public-request-security"
 import { markLaunchSetupCompleted } from "@/lib/reformed-launch-emails"
 import { parseStaffResetToken, staffResetTokenLookupValues } from "@/lib/staff-reset-token"
@@ -40,6 +41,9 @@ export async function POST(request: NextRequest) {
     }
     if (password.length > 128) {
       return NextResponse.json({ error: "Password must be 128 characters or fewer" }, { status: 400 })
+    }
+    if (isRetiredPassword(password)) {
+      return NextResponse.json({ error: RETIRED_DEFAULT_PASSWORD_MESSAGE }, { status: 400 })
     }
 
     // Only a plain token string is looked up, so a crafted value can never match someone else's link.

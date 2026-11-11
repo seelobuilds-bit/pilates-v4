@@ -25,6 +25,7 @@ import { qrAttributionCookieName } from "@/lib/qr-code-logic"
 import { recordQrCodeSignup } from "@/lib/qr-codes"
 import { referralCookieName } from "@/lib/referral-logic"
 import { recordReferralSignup } from "@/lib/referrals"
+import { isRetiredDefaultClientPassword, RETIRED_DEFAULT_PASSWORD_MESSAGE } from "@/lib/retired-default-passwords"
 
 export async function POST(
   request: NextRequest,
@@ -53,6 +54,9 @@ export async function POST(
 
     if (!email || !password || !firstName || !lastName) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
+    }
+    if (isRetiredDefaultClientPassword(String(password))) {
+      return NextResponse.json({ error: RETIRED_DEFAULT_PASSWORD_MESSAGE }, { status: 400 })
     }
 
     const parsedEmail = String(email).trim().toLowerCase()

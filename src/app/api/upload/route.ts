@@ -135,6 +135,11 @@ export async function DELETE(request: NextRequest) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  // Deleting a stored file can't be undone. Before November 2026 any teacher could delete any of
+  // the studio's files (paid videos, logos, signed forms). Owners and head office only now.
+  if (session.user.role !== "OWNER" && session.user.role !== "HQ_ADMIN") {
+    return NextResponse.json({ error: "Only the studio owner can delete files" }, { status: 403 })
+  }
 
   try {
     const configError = assertStorageConfig()
@@ -159,6 +164,10 @@ export async function DELETE(request: NextRequest) {
 
     if (objectPath.includes("..")) {
       return NextResponse.json({ error: "Invalid object path" }, { status: 400 })
+    }
+    // Signed forms and waivers are the studio's records: never deleted through this route.
+    if (objectPath.includes("/forms/")) {
+      return NextResponse.json({ error: "Signed forms can't be deleted" }, { status: 403 })
     }
 
     const scope = await getUploadScope({

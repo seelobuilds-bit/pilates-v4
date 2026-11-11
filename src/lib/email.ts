@@ -39,6 +39,7 @@ import {
 import { loadStudioEmailBranding, studioEmailBrandingSelect, toEmailBranding } from "@/lib/studio-email-branding"
 import { getDefaultSystemEmailTemplate, upgradeLegacySystemEmailTemplate } from "@/lib/system-email-templates"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { hidePasswordLinkTokens } from "./password-link-redaction"
 
 // Initialize Resend client
 const resend = process.env.RESEND_API_KEY
@@ -336,14 +337,16 @@ export async function sendStudioEmailToClient(params: {
   // Get studio config for from address
   const studioFrom = await getStudioFromAddress(studioId)
 
+  // The copy kept in the studio's shared conversation never holds a working password link: staff
+  // (instructors included) can read it there and could take over the member's account (Nov 2026).
   const dbMessage = await db.message.create({
     data: {
       channel: "EMAIL",
       direction: "OUTBOUND",
       status: "QUEUED",
       subject,
-      body,
-      htmlBody: htmlBody || null,
+      body: hidePasswordLinkTokens(body),
+      htmlBody: htmlBody ? hidePasswordLinkTokens(htmlBody) : null,
       fromAddress: studioFrom.from,
       toAddress: clientEmail,
       toName: clientName || null,
