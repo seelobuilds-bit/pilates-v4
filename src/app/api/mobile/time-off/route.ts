@@ -82,6 +82,11 @@ export async function GET(request: NextRequest) {
     }
 
     const decoded = auth.decoded
+    // Time off is for the studio's staff. Members (CLIENT tokens) used to fall through to the
+    // owner's view and could read every teacher's requests, including sick-leave reasons.
+    if (decoded.role !== "OWNER" && decoded.role !== "TEACHER") {
+      return NextResponse.json({ error: "Not allowed" }, { status: 403 })
+    }
     const studio = auth.studio
     const studioSummary = toMobileStudioSummary(studio)
     const modules = await getStudioModuleAccess(studio.id)

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
-import { verifyClientTokenValue } from "@/lib/client-auth"
+import { verifyActiveClientTokenValue } from "@/lib/client-auth"
 import { PRIVATE_STORAGE_BUCKET } from "@/lib/storage"
 import { buildPrivateMediaSecurityHeaders } from "@/lib/media-response-headers"
 
@@ -15,15 +15,26 @@ function hasHqAccess(role: string | null | undefined) {
   return role === "HQ_ADMIN" || role === "SALES_AGENT"
 }
 
-function resolveClientStudioIds(request: NextRequest) {
-  return request.cookies
-    .getAll()
-    .filter((cookie) => cookie.name.startsWith("client_token_"))
-    .map((cookie) => verifyClientTokenValue(cookie.value)?.studioId || null)
+async function resolveClientStudioIds(request: NextRequest) {
+  const payloads = await Promise.all(
+    request.cookies
+      .getAll()
+      .filter((cookie) => cookie.name.startsWith("client_token_"))
+      .map((cookie) => verifyActiveClientTokenValue(cookie.value).catch(() => null))
+  )
+  return payloads
+    .map((payload) => payload?.studioId || null)
     .filter((studioId): studioId is string => Boolean(studioId))
 }
 
-function canAccessPrivatePath(path: string, request: NextRequest, session: Awaited<ReturnType<typeof getSession>>) {
+// Members may only open the studio's Vault files (videos, worksheets). Staff-only uploads, class
+// plans and other members' signed forms sit under the same studio folder and stay staff-only
+// (November 2026). A removed member's sign-in no longer opens anything.
+export function memberMayReadPrivatePath(path: string, studioId: string) {
+  return !path.includes("..") && !path.includes("//") && path.startsWith(`studio/${studioId}/vault/`)
+}
+
+async function canAccessPrivatePath(path: string, request: NextRequest, session: Awaited<ReturnType<typeof getSession>>) {
   if (path.includes("..")) return false
 
   const [scope, ownerId] = path.split("/", 3)
@@ -41,7 +52,8 @@ function canAccessPrivatePath(path: string, request: NextRequest, session: Await
     return true
   }
 
-  const clientStudioIds = resolveClientStudioIds(request)
+  if (!memberMayReadPrivatePath(path, ownerId)) return false
+  const clientStudioIds = await resolveClientStudioIds(request)
   return clientStudioIds.includes(ownerId)
 }
 
@@ -62,7 +74,7 @@ export async function GET(request: NextRequest) {
   }
 
   const session = await getSession()
-  if (!canAccessPrivatePath(path, request, session)) {
+  if (!(await canAccessPrivatePath(path, request, session))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 

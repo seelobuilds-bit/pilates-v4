@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import { publicTeacherSelect } from "@/lib/teacher-public-select"
 
 const storeInclude = {
   products: {
@@ -19,21 +20,26 @@ const storeInclude = {
     },
     orderBy: { displayOrder: "asc" as const },
   },
+  // Never the connection's access or refresh token.
   connections: {
+    select: {
+      id: true,
+      platform: true,
+      externalAccountId: true,
+      displayName: true,
+      status: true,
+      tokenExpiresAt: true,
+      metadata: true,
+      createdAt: true,
+      updatedAt: true,
+      storeId: true,
+    },
     orderBy: { updatedAt: "desc" as const },
   },
   affiliateLinks: {
     include: {
-      teacher: {
-        include: {
-          user: {
-            select: {
-              firstName: true,
-              lastName: true,
-            },
-          },
-        },
-      },
+      // Names only: never a teacher's pay fields (Nov 2026).
+      teacher: { select: publicTeacherSelect },
       studioProduct: {
         include: {
           product: {
@@ -78,6 +84,11 @@ export async function GET() {
 
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  // The shop's settings, orders (customers' addresses) and affiliate links are the owner's.
+  // Teachers have their own /api/store/affiliates for their links.
+  if (session.user.role !== "OWNER") {
+    return NextResponse.json({ error: "Only the studio owner can open the shop settings" }, { status: 403 })
   }
   const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "storeEnabled", "Store")
   if (disabledResponse) return disabledResponse
