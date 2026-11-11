@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs"
 import { recordLoginSuccess, registerLoginAttempt } from "./login-attempt-guard"
 import { loginAttemptKeys, loginRequestIp } from "./login-attempt-limits"
 import { LOGIN_RATE_LIMITED_ERROR } from "./login-attempt-messages"
+import { isRetiredPassword } from "./retired-default-passwords"
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -58,7 +59,8 @@ export const authOptions: NextAuthOptions = {
             },
           })
 
-          if (!user || !user.password) {
+          // Set-up-script and shared passwords never open an account (retired-default-passwords.ts).
+          if (!user || !user.password || isRetiredPassword(credentials.password)) {
             return null
           }
 

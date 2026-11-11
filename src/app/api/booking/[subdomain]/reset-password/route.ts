@@ -6,6 +6,7 @@ import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
 import { markLaunchSetupCompleted } from "@/lib/reformed-launch-emails"
 import { buildPublicRateLimitKey, checkPublicRateLimit } from "@/lib/public-request-security"
 import { normalizeClientAuthReturnTo } from "@/lib/gift-claim-return"
+import { isRetiredDefaultClientPassword, RETIRED_DEFAULT_PASSWORD_MESSAGE } from "@/lib/retired-default-passwords"
 
 const RATE_LIMIT_MESSAGE = "Too many reset attempts. Please try again later."
 
@@ -47,6 +48,9 @@ export async function POST(
     }
     if (password.length > 128) {
       return NextResponse.json({ error: "Password must be 128 characters or fewer" }, { status: 400 })
+    }
+    if (isRetiredDefaultClientPassword(password)) {
+      return NextResponse.json({ error: RETIRED_DEFAULT_PASSWORD_MESSAGE }, { status: 400 })
     }
 
     // Find studio

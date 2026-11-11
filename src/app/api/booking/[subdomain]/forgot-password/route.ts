@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { emailCandidatesFilter, normalizeTypedEmail, pickExactEmailMatch } from "@/lib/exact-email-match"
 import { db } from "@/lib/db"
 import { randomBytes } from "crypto"
 import { sendClientPasswordResetEmail } from "@/lib/email"
@@ -64,15 +65,17 @@ export async function POST(
     }
 
     // Find client
-    const client = await db.client.findFirst({
-      where: {
-        studioId: studio.id,
-        email: {
-          equals: email,
-          mode: "insensitive",
-        },
-      }
-    })
+    // Exact address only: `%` and `_` are not wildcards here (exact-email-match.ts).
+    const exactEmail = normalizeTypedEmail(email)
+    const client = exactEmail
+      ? pickExactEmailMatch(
+          await db.client.findMany({
+            where: { studioId: studio.id, email: emailCandidatesFilter(exactEmail) },
+            take: 20,
+          }),
+          exactEmail
+        )
+      : null
 
     if (!client) {
       // Don't reveal if client exists

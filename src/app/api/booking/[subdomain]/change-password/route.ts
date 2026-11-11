@@ -12,6 +12,7 @@ import {
   checkPublicRateLimit,
   isSameOriginPost,
 } from "@/lib/public-request-security"
+import { isRetiredDefaultClientPassword, RETIRED_DEFAULT_PASSWORD_MESSAGE } from "@/lib/retired-default-passwords"
 
 export async function PUT(
   request: NextRequest,
@@ -64,6 +65,13 @@ export async function PUT(
     }
     if (newPassword.length < 8) {
       return privateJson({ error: "New password must be at least 8 characters" }, { status: 400 })
+    }
+    // The retired shared starting password is never accepted, as the current or the new password.
+    if (isRetiredDefaultClientPassword(currentPassword)) {
+      return privateJson({ error: "Current password is incorrect" }, { status: 400 })
+    }
+    if (isRetiredDefaultClientPassword(newPassword)) {
+      return privateJson({ error: RETIRED_DEFAULT_PASSWORD_MESSAGE }, { status: 400 })
     }
     if (currentPassword.length > 128 || newPassword.length > 128) {
       return privateJson({ error: "Passwords must be 128 characters or fewer" }, { status: 400 })

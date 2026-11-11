@@ -17,6 +17,8 @@ import {
 import { recordLoginSuccess, registerLoginAttempt } from "@/lib/login-attempt-guard"
 import { loginAttemptKeys, loginRequestIp } from "@/lib/login-attempt-limits"
 import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
+import { emailCandidatesFilter, normalizeTypedEmail, pickExactEmailMatch } from "@/lib/exact-email-match"
+import { isRetiredDefaultClientPassword } from "@/lib/retired-default-passwords"
 
 async function getActiveMemberships(studioId: string, clientId: string) {
   const memberships = await db.clientBookingPlan.findMany({
@@ -125,18 +127,20 @@ export async function POST(
       )
     }
 
-    const client = await db.client.findFirst({
-      where: {
-        studioId: studio.id,
-        isActive: true,
-        email: {
-          equals: parsedEmail,
-          mode: "insensitive"
-        }
-      }
-    })
+    // Exact address only: `%` and `_` are not wildcards here (exact-email-match.ts).
+    const exactEmail = normalizeTypedEmail(parsedEmail)
+    const client = exactEmail
+      ? pickExactEmailMatch(
+          await db.client.findMany({
+            where: { studioId: studio.id, isActive: true, email: emailCandidatesFilter(exactEmail) },
+            take: 20,
+          }),
+          exactEmail
+        )
+      : null
 
-    if (!client || !client.password) {
+    // The retired shared starting password is never a member's own password (retired-default-passwords.ts).
+    if (!client || !client.password || isRetiredDefaultClientPassword(String(password))) {
       return privateJson({ error: "Invalid email or password" }, { status: 401 })
     }
 
