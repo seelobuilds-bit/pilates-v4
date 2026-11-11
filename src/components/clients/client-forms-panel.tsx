@@ -907,7 +907,7 @@ export function ClientFormsPanel({
       </CardContent>
 
       <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto" style={dialogBrandVariables}>
+        <DialogContent className="max-h-[90dvh] max-w-3xl overflow-y-auto" style={dialogBrandVariables}>
           <DialogHeader>
             <DialogTitle>{editingTemplateId ? "Edit form template" : "Create form template"}</DialogTitle>
             <DialogDescription>
@@ -1241,7 +1241,7 @@ export function ClientFormsPanel({
       </Dialog>
 
       <Dialog open={signupDialogOpen} onOpenChange={setSignupDialogOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" style={dialogBrandVariables}>
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto" style={dialogBrandVariables}>
           <DialogHeader>
             <DialogTitle>{signupWaiver ? "Edit sign-up waiver" : "Add sign-up waiver"}</DialogTitle>
             <DialogDescription>
@@ -1323,7 +1323,7 @@ export function ClientFormsPanel({
       </Dialog>
 
       <Dialog open={submissionDialogOpen} onOpenChange={setSubmissionDialogOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" style={dialogBrandVariables}>
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto" style={dialogBrandVariables}>
           <DialogHeader>
             <DialogTitle>{activeSubmissionTemplate?.title || "Record form response"}</DialogTitle>
             <DialogDescription>
@@ -1478,7 +1478,7 @@ export function ClientFormsPanel({
       </Dialog>
 
       <Dialog open={requestDialogOpen} onOpenChange={setRequestDialogOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" style={dialogBrandVariables}>
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto" style={dialogBrandVariables}>
           <DialogHeader>
             <DialogTitle>{activeRequestTemplate?.title || "Send form request"}</DialogTitle>
             <DialogDescription>

@@ -167,8 +167,9 @@ export default function DemoLayout({
       <Link
         key={link.href}
         href={link.href}
+        aria-current={isActive ? "page" : undefined}
         className={cn(
-          "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+          "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isActive ? "bg-violet-50 text-violet-700" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
         )}
       >
@@ -215,34 +216,43 @@ export default function DemoLayout({
         </div>
       )}
 
-      {!isMobileOpen && (
-        <button
-          type="button"
-          aria-label="Open sidebar"
-          onClick={() => setIsMobileOpen(true)}
-          className={cn(
-            "fixed left-3 z-[75] inline-flex items-center justify-center rounded-lg border border-gray-200 bg-white/95 p-2 text-gray-700 shadow-sm backdrop-blur lg:hidden",
-            showBanner ? "top-16" : "top-3"
-          )}
-        >
-          <Menu className="h-5 w-5" />
-        </button>
-      )}
-
       {isMobileOpen && (
         <button
           type="button"
-          aria-label="Close sidebar overlay"
+          aria-label="Close menu"
+          tabIndex={-1}
           onClick={() => setIsMobileOpen(false)}
           className={cn("fixed inset-0 z-[72] bg-gray-900/35 lg:hidden", showBanner ? "top-[52px]" : "top-0")}
         />
       )}
 
-      <div className={cn("flex h-dvh min-h-screen overflow-hidden", showBanner ? "pt-[52px]" : "")}>
+      {/* dash-frame: the dashboards' phone and accessibility fixes (globals.css); look unchanged.
+          On phones the top bar sits in the page flow (column); from lg up it is a row as before. */}
+      <div className={cn("dash-frame flex h-dvh min-h-screen flex-col overflow-hidden lg:flex-row", showBanner ? "pt-[52px]" : "")}>
+        <header className="shrink-0 border-b border-gray-200 bg-white lg:hidden">
+          <div className="flex h-14 items-center gap-1 px-2">
+            <button
+              type="button"
+              aria-label="Open menu"
+              aria-expanded={isMobileOpen}
+              aria-controls="demo-sidebar"
+              onClick={() => setIsMobileOpen(true)}
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-700 transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold leading-tight text-gray-900">CURRENT Demo</p>
+              <p className="truncate text-xs leading-tight text-gray-500">Studio Portal</p>
+            </div>
+          </div>
+        </header>
         <aside
+          id="demo-sidebar"
+          aria-label="Sidebar"
           className={cn(
-            "fixed inset-y-0 left-0 z-[73] flex h-[100dvh] w-[min(21rem,88vw)] flex-col border-r border-gray-100 bg-white shadow-xl transition-transform duration-200 lg:relative lg:z-[70] lg:h-full lg:translate-x-0 lg:shadow-none",
-            isMobileOpen ? "translate-x-0" : "-translate-x-full"
+            "fixed inset-y-0 left-0 z-[73] flex h-[100dvh] w-[min(21rem,88vw)] flex-col border-r border-gray-100 bg-white shadow-xl transition-[transform,visibility] duration-200 lg:visible lg:relative lg:z-[70] lg:h-full lg:shrink-0 lg:translate-x-0 lg:shadow-none",
+            isMobileOpen ? "visible translate-x-0" : "invisible -translate-x-full"
           )}
         >
           <div className="flex items-center justify-between p-4">
@@ -361,7 +371,7 @@ export default function DemoLayout({
           </div>
         </aside>
 
-        <main className="app-scrollbar min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-14 lg:pt-0">{children}</main>
+        <main className="app-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">{children}</main>
       </div>
     </div>
   )

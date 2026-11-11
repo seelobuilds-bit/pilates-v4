@@ -593,6 +593,8 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
         prefetch={previewPath ? false : undefined}
         onClick={previewPath ? (event) => { event.preventDefault(); setIsMobileOpen(false) } : undefined}
         title={isCompact ? link.label : undefined}
+        aria-label={isCompact ? link.label : undefined}
+        aria-current={isActive ? "page" : undefined}
         onMouseEnter={() => {
           if (previewPath) return
           router.prefetch(link.href)
@@ -609,45 +611,72 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           prefetchDashboardApi(apiPrefetchUrlsForHref(link.href))
         }}
         className={cn(
-          "rounded-lg text-sm font-medium transition-colors",
+          "rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isCompact
             ? "flex items-center justify-center px-2 py-2.5"
             : "flex items-center gap-3 px-3 py-2.5",
           isActive ? "bg-violet-50 text-violet-700" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
         )}
       >
-        <Icon className={cn("h-5 w-5", isActive ? "text-violet-600" : "text-gray-400")} />
-        {!isCompact && link.label}
+        <Icon className={cn("h-5 w-5 shrink-0", isActive ? "text-violet-600" : "text-gray-400")} />
+        {!isCompact && <span className="min-w-0 truncate">{link.label}</span>}
       </Link>
     )
   }
 
   return (
     <>
-      {!isMobileOpen && (
-        <button
-          type="button"
-          onClick={() => setIsMobileOpen(true)}
-          aria-label="Open sidebar"
-          className="fixed left-3 top-3 z-[75] inline-flex items-center justify-center rounded-lg border border-gray-200 bg-white/95 p-2 text-gray-700 shadow-sm backdrop-blur lg:hidden"
-        >
-          <Menu className="h-5 w-5" />
-        </button>
-      )}
+      {/* Top bar on phones and tablets (hidden from lg up). It is part of the page flow, not
+          floating, so page content and sticky toolbars start below it instead of sliding under. */}
+      <header
+        className="shrink-0 border-b border-gray-200 bg-white lg:hidden"
+        style={{ paddingTop: "env(safe-area-inset-top)" }}
+      >
+        <div className="flex h-14 items-center gap-1 px-2">
+          <button
+            type="button"
+            onClick={() => setIsMobileOpen(true)}
+            aria-label="Open menu"
+            aria-expanded={isMobileOpen}
+            aria-controls="dash-sidebar"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-700 transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <div className="flex min-w-0 flex-1 items-center">
+            {headerLogoUrl ? (
+              <img
+                src={headerLogoUrl}
+                alt={`${headerTitle} logo`}
+                className="block max-h-8 max-w-[11rem] object-contain"
+              />
+            ) : (
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold leading-tight text-gray-900">{headerTitle}</p>
+                <p className="truncate text-xs leading-tight text-gray-500">{subtitle}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
 
       {isMobileOpen && (
         <button
           type="button"
-          aria-label="Close sidebar overlay"
+          aria-label="Close menu"
+          tabIndex={-1}
           onClick={() => setIsMobileOpen(false)}
           className="fixed inset-0 z-[72] bg-gray-900/35 lg:hidden"
         />
       )}
 
-      <div
+      <aside
+        id="dash-sidebar"
+        aria-label="Sidebar"
         className={cn(
-          "fixed inset-y-0 left-0 z-[73] flex h-[100dvh] w-[min(21rem,88vw)] flex-col border-r border-gray-100 bg-white shadow-xl transition-transform duration-200 lg:relative lg:z-[70] lg:h-full lg:translate-x-0 lg:shadow-none",
-          isMobileOpen ? "translate-x-0" : "-translate-x-full",
+          "fixed inset-y-0 left-0 z-[73] flex h-[100dvh] w-[min(21rem,88vw)] flex-col border-r border-gray-100 bg-white shadow-xl transition-[transform,visibility] duration-200 lg:visible lg:relative lg:z-[70] lg:h-full lg:shrink-0 lg:translate-x-0 lg:shadow-none",
+          // Closed on phones: also invisible, so its links are not reachable by keyboard behind the page.
+          isMobileOpen ? "visible translate-x-0" : "invisible -translate-x-full",
           isCollapsed ? "lg:w-[76px]" : "lg:w-64"
         )}
       >
@@ -683,7 +712,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
             type="button"
             onClick={() => setIsMobileOpen(false)}
             className="rounded p-1 hover:bg-gray-100 lg:hidden"
-            aria-label="Close sidebar"
+            aria-label="Close menu"
           >
             <X className="h-4 w-4 text-gray-500" />
           </button>
@@ -692,6 +721,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
             onClick={() => setIsCollapsed((prev) => !prev)}
             className="hidden rounded p-1 hover:bg-gray-100 lg:inline-flex"
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!isCollapsed}
           >
             <ChevronLeft className={cn("h-4 w-4 text-gray-400 transition-transform", isCollapsed && "rotate-180")} />
           </button>
@@ -705,6 +735,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
             <button
               type="button"
               onClick={() => setSidebarMode("full")}
+              aria-pressed={sidebarMode === "full"}
               className={cn(
                 "rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
                 sidebarMode === "full" ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"
@@ -715,6 +746,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
             <button
               type="button"
               onClick={() => setSidebarMode("working")}
+              aria-pressed={sidebarMode === "working"}
               className={cn(
                 "rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
                 sidebarMode === "working" ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"
@@ -728,6 +760,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
             <button
               type="button"
               onClick={() => setShowWorkingCustomize((prev) => !prev)}
+              aria-expanded={showWorkingCustomize}
               className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
             >
               {showWorkingCustomize ? "Hide Customization" : "Customize Quick Items"}
@@ -739,8 +772,9 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
               <p className="px-1 text-[11px] font-medium text-gray-500">Choose 4 quick items</p>
               {workingLinkHrefs.map((href, index) => (
                 <div key={`${href}-${index}`} className="px-1">
-                  <label className="mb-1 block text-[10px] uppercase tracking-wide text-gray-400">Slot {index + 1}</label>
+                  <label htmlFor={`sidebar-quick-item-${index}`} className="mb-1 block text-[10px] uppercase tracking-wide text-gray-400">Slot {index + 1}</label>
                   <select
+                    id={`sidebar-quick-item-${index}`}
                     value={href}
                     onChange={(event) => handleWorkingSlotChange(index, event.target.value)}
                     className="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700"
@@ -759,7 +793,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
       )}
 
       {/* Navigation */}
-      <nav className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2 space-y-4">
+      <nav aria-label="Main" className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2 space-y-4">
         {activeGroups.map((group) => (
           <div key={group.title} className="space-y-1">
             {!isCompact && activeGroups.length > 1 && (
@@ -777,6 +811,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
               <button
                 type="button"
                 onClick={() => setShowExtras((prev) => !prev)}
+                aria-expanded={showExtras}
                 className="w-full rounded-lg px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wide text-gray-400 hover:bg-gray-50"
               >
                 {showExtras ? "Hide Extras" : "Show Extras"}
@@ -805,6 +840,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
         <button
           onClick={handleSignOut}
           title={isCompact ? "Sign out" : undefined}
+          aria-label={isCompact ? "Sign out" : undefined}
           className={cn(
             "mt-1 w-full rounded-lg py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900",
             isCompact ? "flex items-center justify-center px-2" : "flex items-center gap-3 px-3"
@@ -814,7 +850,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           {!isCompact && "Sign out"}
         </button>
       </div>
-      </div>
+      </aside>
     </>
   )
 }
