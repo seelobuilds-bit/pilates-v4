@@ -140,7 +140,7 @@ export function StaffDialog(props: {
 
   return (
     <Dialog open={open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{profile ? `Edit ${profile.displayName}` : "Add a person"}</DialogTitle>
           <DialogDescription>How they are paid, so wages follow the hours they work and the holidays they take.</DialogDescription>

@@ -101,7 +101,7 @@ export function RegularCostDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{cost ? "Change regular cost" : "Add a regular cost"}</DialogTitle>
           <DialogDescription>

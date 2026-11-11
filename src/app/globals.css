@@ -763,7 +763,7 @@
 
 /* Keyboard focus is always visible, also on hand-rolled buttons and links.
    :where() keeps this at zero specificity, so components with their own ring keep it. */
-.dash-scope :where(a, button, summary, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):focus-visible {
+.dash-scope :where(a, button, summary, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):where(:focus-visible) {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
 }
