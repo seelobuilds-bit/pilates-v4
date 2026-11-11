@@ -24,6 +24,13 @@ export async function middleware(request: NextRequest) {
     return continueRequest()
   }
 
+  // The demo is read-only for everyone (November 2026). The /api/demo/* write routes had no sign-in
+  // at all, so a caller without the demo cookie could edit demo clients and read their login secrets.
+  const pathname = request.nextUrl.pathname
+  if (pathname === "/api/demo" || pathname.startsWith("/api/demo/")) {
+    return NextResponse.json({ error: "Demo account is read-only" }, { status: 403 })
+  }
+
   if (isDemoReadOnlyExemptApiPath(request.nextUrl.pathname)) {
     return continueRequest()
   }
