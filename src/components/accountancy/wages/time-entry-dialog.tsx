@@ -81,7 +81,7 @@ export function TimeEntryDialog(props: {
 
   return (
     <Dialog open={open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{entry ? "Change this entry" : "Add hours, holiday or time off"}</DialogTitle>
           <DialogDescription>{KIND_HELP[kind]}</DialogDescription>

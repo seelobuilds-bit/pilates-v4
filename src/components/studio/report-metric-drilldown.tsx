@@ -346,7 +346,7 @@ export function ReportMetricDrilldown(props: {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88vh] max-w-6xl overflow-hidden p-0">
+      <DialogContent className="max-h-[88dvh] max-w-6xl overflow-hidden p-0">
         <div className="flex max-h-[88vh] flex-col">
           <DialogHeader className="border-b border-gray-100 px-5 py-5 sm:px-6">
             <DialogTitle>{metricCopy?.title || "Metric Trend"}</DialogTitle>

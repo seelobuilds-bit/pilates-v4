@@ -89,14 +89,15 @@ export function ConfirmHost() {
             )}
           </DialogHeader>
           <DialogFooter className="gap-2 sm:space-x-0">
-            <Button type="button" variant="outline" onClick={() => answer(false)}>
+            {/* For something that can't be undone, Enter must not confirm by accident: focus Cancel. */}
+            <Button type="button" variant="outline" onClick={() => answer(false)} autoFocus={Boolean(pending.destructive)}>
               {pending.cancelLabel ?? "Cancel"}
             </Button>
             <Button
               type="button"
               variant={pending.destructive ? "destructive" : "default"}
               onClick={() => answer(true)}
-              autoFocus
+              autoFocus={!pending.destructive}
             >
               {pending.confirmLabel ?? "Confirm"}
             </Button>
