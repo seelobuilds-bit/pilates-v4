@@ -41,6 +41,10 @@ export function shouldSendPasswordResetEmail(resetTokenExpiry: Date | string | n
     ? resetTokenExpiry.getTime()
     : new Date(resetTokenExpiry).getTime()
   if (!Number.isFinite(expiresAt) || expiresAt <= now) return true
+  // A link that lasts longer than a reset link is a set-up link (7 days for staff, 30 for members).
+  // "Forgot password" must still send: before November 2026 it silently sent nothing until the
+  // set-up link ran out, so members added by hand could not get in.
+  if (expiresAt > now + PASSWORD_RESET_TOKEN_TTL_MS + 60_000) return true
 
   return expiresAt <= now + PASSWORD_RESET_TOKEN_TTL_MS - PASSWORD_RESET_EMAIL_COOLDOWN_MS
 }

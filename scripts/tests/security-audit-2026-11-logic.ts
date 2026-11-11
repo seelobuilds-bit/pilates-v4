@@ -189,3 +189,44 @@ console.log("Security overhaul (11 Nov 2026) regression checks passed.")
   // And a staff member can't pick one when resetting.
   assert.ok(readSource("src/app/api/auth/reset-password/route.ts").includes("isRetiredPassword(password)"))
 }
+
+// 6. Checkout always needs the member's own sign-in (S4 / BK-1, BK-3); the shop never edits members
+//    (S15 / BK-2); "forgot password" works while a set-up link is pending (TOK-14); exact email
+//    matching (TOK-5).
+{
+  const intent = readSource("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
+  assert.match(intent, /const decoded = await verifyClientTokenFromRequest\(request, subdomain\)\n    if \(!decoded\) \{\n      return NextResponse\.json\(\n        \{ error: CLIENT_SIGN_IN_REQUIRED_MESSAGE, code: "CLIENT_SESSION_REQUIRED" \},\n        \{ status: 401 \}/)
+  assert.ok(!/email: clientEmail,\n\s+studioId: studio\.id/.test(intent), "no member is looked up by a typed email")
+  assert.ok(!intent.includes("db.client.create("), "checkout never creates a member")
+
+  const oldCheckout = readSource("src/app/api/booking/[subdomain]/checkout/route.ts")
+  assert.match(oldCheckout, /if \(OLD_GUEST_CHECKOUT_RETIRED\) \{\n\s+return NextResponse\.json\([\s\S]{0,200}status: 410/)
+  assert.ok(oldCheckout.includes("const OLD_GUEST_CHECKOUT_RETIRED = true"))
+
+  const store = readSource("src/app/api/booking/[subdomain]/store/checkout/route.ts")
+  assert.equal((store.match(/update: \{\},/g) || []).length, 2, "both shop upserts leave an existing member alone")
+  assert.ok(!/client\.upsert\([\s\S]{0,600}isActive: true/.test(store), "the shop never switches a removed member back on")
+
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const publicSecurity = require("../../src/lib/public-request-security") as typeof import("../../src/lib/public-request-security")
+  const exact = require("../../src/lib/exact-email-match") as typeof import("../../src/lib/exact-email-match")
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const now = Date.UTC(2026, 10, 11, 12)
+  assert.equal(publicSecurity.shouldSendPasswordResetEmail(new Date(now + 29 * 24 * 3600_000), now), true, "a pending 30-day set-up link no longer blocks the reset email")
+  assert.equal(publicSecurity.shouldSendPasswordResetEmail(new Date(now + 7 * 24 * 3600_000), now), true, "nor a 7-day staff set-up link")
+  assert.equal(publicSecurity.shouldSendPasswordResetEmail(new Date(now + 55 * 60_000), now), false, "a reset sent 5 minutes ago still waits")
+  assert.equal(publicSecurity.shouldSendPasswordResetEmail(new Date(now + 45 * 60_000), now), true, "after the 10-minute cooldown it sends again")
+  assert.equal(publicSecurity.shouldSendPasswordResetEmail(null, now), true)
+
+  assert.equal(exact.normalizeTypedEmail(" Jane.Doe@Example.com "), "jane.doe@example.com")
+  for (const bad of ["j%@gmail.com", "%", "a\\b@x.com", "no-at-sign", "", null, ["a@b.c"]]) {
+    assert.equal(exact.normalizeTypedEmail(bad), null, `${String(bad)} is not looked up`)
+  }
+  const rows = [{ email: "johnxdoe@x.com" }, { email: "John_Doe@X.com" }]
+  assert.deepEqual(exact.pickExactEmailMatch(rows, "john_doe@x.com"), rows[1], "underscore is a letter, not a wildcard")
+  assert.equal(exact.pickExactEmailMatch([{ email: "johnxdoe@x.com" }], "john_doe@x.com"), null)
+  for (const route of ["src/app/api/booking/[subdomain]/login/route.ts", "src/app/api/booking/[subdomain]/forgot-password/route.ts"]) {
+    const source = readSource(route)
+    assert.ok(source.includes("pickExactEmailMatch(") && source.includes("normalizeTypedEmail("), `${route} matches the exact email`)
+  }
+}
