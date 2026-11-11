@@ -4,6 +4,7 @@
 
 import type { CSSProperties, ReactNode } from "react"
 import { buildBookingBrandCss, buildBookingBrandVariables } from "@/components/booking/booking-brand-css"
+import { PortalScopeProvider } from "@/components/ui/portal-scope"
 
 /** The `<style>` tag carrying the brand layer. Render it once inside the studio scope. */
 export function BookingBrandStyle({ primaryColor }: { primaryColor: string | null | undefined }) {
@@ -23,13 +24,13 @@ export function BookingBrandScope({
   className?: string
   children: ReactNode
 }) {
+  const style = buildBookingBrandVariables(primaryColor) as CSSProperties
   return (
-    <div
-      className={`app-ui-scope studio-brand-scope${className ? ` ${className}` : ""}`}
-      style={buildBookingBrandVariables(primaryColor) as CSSProperties}
-    >
-      <BookingBrandStyle primaryColor={primaryColor} />
-      {children}
-    </div>
+    <PortalScopeProvider className="app-ui-scope studio-brand-scope" style={style}>
+      <div className={`app-ui-scope studio-brand-scope${className ? ` ${className}` : ""}`} style={style}>
+        <BookingBrandStyle primaryColor={primaryColor} />
+        {children}
+      </div>
+    </PortalScopeProvider>
   )
 }

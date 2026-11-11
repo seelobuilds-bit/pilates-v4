@@ -4,8 +4,9 @@
 //
 //   1. Readable text for any studio colour (pale brands get dark text on brand fills, and a darker
 //      "ink" version of the colour wherever it is used as text on white).
-//   2. The studio's colour inside pop-ups. Dialogs and dropdowns are drawn under <body>, outside the
-//      studio scope, so without this they fall back to CURRENT's own red.
+//   2. (Pop-ups: dialogs, menus and lists are drawn under <body>, outside the page. The booking
+//      layout wraps everything in <PortalScopeProvider> (components/ui/portal-scope.tsx), so pop-ups
+//      carry the same `studio-brand-scope` class and variables and every rule below reaches them.)
 //   3. Phone and accessibility basics for every customer page: no zoom-on-focus in form fields, a
 //      visible keyboard focus ring, and respect for "reduce motion".
 //
@@ -27,12 +28,6 @@ export function buildBookingBrandVariables(primaryColor: string | null | undefin
   } as Record<string, string>
 }
 
-function declarations(variables: Record<string, string>) {
-  return Object.entries(variables)
-    .map(([name, value]) => `${name}:${value};`)
-    .join("")
-}
-
 // Brand fills: the studio colour used as a background.
 const BRAND_FILLS =
   ".bg-violet-500,.bg-violet-600,.bg-violet-700,.bg-purple-500,.bg-purple-600,.bg-purple-700,.bg-primary,.from-violet-500,.from-violet-600,.from-purple-500,.from-purple-600"
@@ -44,28 +39,12 @@ const BRAND_TEXT = ".text-violet-500,.text-violet-600,.text-purple-500,.text-pur
 const BRAND_TEXT_STRONG =
   ".text-violet-700,.text-violet-800,.text-violet-900,.text-purple-700,.text-purple-800,.text-purple-900"
 
-/** Where pop-ups are mounted: straight under <body>, carrying `data-state` (see embed/layout.tsx). */
-const POP_UP = 'body > :is([data-state],[data-radix-popper-content-wrapper],[role="dialog"],[role="alertdialog"])'
-
 export function buildBookingBrandCss(primaryColor: string | null | undefined) {
   // Every value below comes from a validated `#rrggbb` colour, so it is safe to print into CSS.
   const brand = resolveBrandPalette(primaryColor)
   const shades = buildShades(brand.primary)
-  const variables = buildBookingBrandVariables(primaryColor)
   const scope = ".studio-brand-scope.studio-brand-scope"
   const css: string[] = []
-
-  // --- 2. Pop-ups wear the studio's colour -------------------------------------------------
-  css.push(`${POP_UP}{${declarations(variables)}}`)
-  css.push(
-    `${POP_UP} :is(.bg-violet-500,.bg-violet-600,.bg-purple-500,.bg-purple-600){background-color:var(--studio-600) !important;color:var(--studio-on-primary) !important;}`,
-    `${POP_UP} :is(.hover\\:bg-violet-700,.hover\\:bg-purple-700):hover{background-color:var(--studio-700) !important;}`,
-    `${POP_UP} :is(${BRAND_TEXT},${BRAND_TEXT_STRONG}){color:var(--studio-ink) !important;}`,
-    `${POP_UP} :is(.bg-violet-50,.bg-purple-50){background-color:var(--studio-50) !important;}`,
-    `${POP_UP} :is(.bg-violet-100,.bg-purple-100){background-color:var(--studio-100) !important;}`,
-    `${POP_UP} :is(.border-violet-100,.border-violet-200,.border-violet-300,.border-purple-200){border-color:var(--studio-200) !important;}`,
-    `${POP_UP} :is(.border-violet-500,.border-violet-600,.border-purple-600){border-color:var(--studio-600) !important;}`
-  )
 
   // --- 1. Readable text for any studio colour ----------------------------------------------
   if (brand.isPale) {
@@ -73,7 +52,7 @@ export function buildBookingBrandCss(primaryColor: string | null | undefined) {
       `${scope} :is(${BRAND_FILLS}){color:var(--studio-on-primary) !important;}`,
       `${scope} :is(${BRAND_FILLS}) :is(${TEXT_ON_FILLS}){color:var(--studio-on-primary) !important;}`,
       // A switched-on toggle in a pale colour looks the same as a switched-off one.
-      `${scope} [role="switch"][data-state="checked"],${POP_UP} [role="switch"][data-state="checked"]{background-color:var(--studio-accent) !important;}`
+      `${scope} [role="switch"][data-state="checked"]{background-color:var(--studio-accent) !important;}`
     )
   }
   if (brand.inkAdjusted) {
@@ -92,13 +71,13 @@ export function buildBookingBrandCss(primaryColor: string | null | undefined) {
     // Long names and email addresses wrap instead of pushing the page sideways.
     `.studio-brand-scope{overflow-wrap:break-word;}`,
     // iPhones zoom the whole page when a field's text is smaller than 16px.
-    `@media (max-width:640px){.studio-brand-scope :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),select,textarea),${POP_UP} :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),select,textarea){font-size:16px;}}`,
+    `@media (max-width:640px){.studio-brand-scope :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),select,textarea){font-size:16px;}}`,
     // Keyboard focus is always visible, in the studio's colour. Low specificity on purpose: anything
     // that already draws its own ring keeps it.
     `.studio-brand-scope :where(a,button,summary,[role="button"],[role="tab"],[role="switch"],[role="checkbox"],[role="radio"],[tabindex]:not([tabindex="-1"])):where(:focus-visible){outline:2px solid var(--studio-accent,currentColor);outline-offset:2px;}`,
     // "Reduce motion": no slides, fades or smooth scrolling. Spinners keep turning so a wait never
     // looks frozen.
-    `@media (prefers-reduced-motion:reduce){.studio-brand-scope *:not(.animate-spin),.studio-brand-scope *:not(.animate-spin)::before,.studio-brand-scope *:not(.animate-spin)::after,${POP_UP},${POP_UP} *:not(.animate-spin){animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important;scroll-behavior:auto !important;}}`
+    `@media (prefers-reduced-motion:reduce){.studio-brand-scope *:not(.animate-spin),.studio-brand-scope *:not(.animate-spin)::before,.studio-brand-scope *:not(.animate-spin)::after{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important;scroll-behavior:auto !important;}}`
   )
 
   return css.join("\n")

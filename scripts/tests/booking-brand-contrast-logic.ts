@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import {
   GRAPHIC_MIN_CONTRAST,
   ON_BRAND_MIN_CONTRAST,
@@ -85,9 +87,15 @@ assert.equal(allVariables["--studio-ink"], sage.ink)
 const blackCss = buildBookingBrandCss("#111111")
 const sageCss = buildBookingBrandCss("#7e8b6a")
 const sandCss = buildBookingBrandCss("#e7c9a9")
-// Pop-ups always get the studio colour.
+// Pop-ups get the studio colour through the dashboards' portal scope (one way for the whole app),
+// not through a second set of page-wide rules.
+for (const file of ["src/app/(booking)/[subdomain]/layout.tsx", "src/components/booking/booking-brand-style.tsx"]) {
+  const source = readFileSync(join(process.cwd(), file), "utf8")
+  assert.ok(source.includes('<PortalScopeProvider className="app-ui-scope studio-brand-scope"'), `${file} hands pop-ups the studio scope`)
+  assert.ok(!source.includes("fonts.googleapis.com"), `${file} adds no font link of its own (the root layout loads it)`)
+}
 for (const css of [blackCss, sageCss, sandCss]) {
-  assert.ok(css.includes('body > :is([data-state]'), "pop-up rules are present")
+  assert.ok(!css.includes("body >"), "no second pop-up rule set")
   assert.ok(css.includes("font-size:16px"), "phone fields do not zoom")
   assert.ok(css.includes("prefers-reduced-motion"), "reduced motion is respected")
   assert.ok(css.includes(":focus-visible"), "keyboard focus is visible")

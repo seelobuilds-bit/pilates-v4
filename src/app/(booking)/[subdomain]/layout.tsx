@@ -2,6 +2,7 @@ import { Providers } from "@/components/providers"
 import { db } from "@/lib/db"
 import { buildBookingBrandVariables } from "@/components/booking/booking-brand-css"
 import { BookingBrandStyle } from "@/components/booking/booking-brand-style"
+import { PortalScopeProvider } from "@/components/ui/portal-scope"
 import type { CSSProperties } from "react"
 
 export default async function BookingLayout({
@@ -25,17 +26,14 @@ export default async function BookingLayout({
   const brandVariables = buildBookingBrandVariables(studio?.primaryColor) as CSSProperties
 
   return (
-    <div className="app-ui-scope studio-brand-scope" style={brandVariables}>
-      {/* The root layout only loads DM Sans up to weight 500, so headings were browser-faked bold. */}
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@600..700&display=swap"
-        precedence="default"
-      />
-      <BookingBrandStyle primaryColor={studio?.primaryColor} />
-      <Providers>
-        {children}
-      </Providers>
-    </div>
+    // Pop-ups are drawn under <body>; the provider hands them the same studio scope as the page.
+    <PortalScopeProvider className="app-ui-scope studio-brand-scope" style={brandVariables}>
+      <div className="app-ui-scope studio-brand-scope" style={brandVariables}>
+        <BookingBrandStyle primaryColor={studio?.primaryColor} />
+        <Providers>
+          {children}
+        </Providers>
+      </div>
+    </PortalScopeProvider>
   )
 }
