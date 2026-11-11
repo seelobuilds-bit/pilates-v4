@@ -25,7 +25,7 @@ export default async function RootLayout({
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300..500;1,300..500&family=Instrument+Serif:ital@0;1&family=Urbanist:wght@200..700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300..700;1,300..700&family=Instrument+Serif:ital@0;1&family=Urbanist:wght@200..700&display=swap"
         />
       </head>
       <body className="app-brand-scope">

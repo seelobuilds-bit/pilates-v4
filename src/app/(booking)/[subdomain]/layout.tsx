@@ -1,6 +1,8 @@
 import { Providers } from "@/components/providers"
 import { db } from "@/lib/db"
-import { buildStudioBrandCssVariables } from "@/lib/brand-color"
+import { buildBookingBrandVariables } from "@/components/booking/booking-brand-css"
+import { BookingBrandStyle } from "@/components/booking/booking-brand-style"
+import { PortalScopeProvider } from "@/components/ui/portal-scope"
 import type { CSSProperties } from "react"
 
 export default async function BookingLayout({
@@ -21,13 +23,17 @@ export default async function BookingLayout({
     select: { primaryColor: true },
   })
 
-  const brandVariables = buildStudioBrandCssVariables(studio?.primaryColor) as CSSProperties
+  const brandVariables = buildBookingBrandVariables(studio?.primaryColor) as CSSProperties
 
   return (
-    <div className="app-ui-scope studio-brand-scope" style={brandVariables}>
-      <Providers>
-        {children}
-      </Providers>
-    </div>
+    // Pop-ups are drawn under <body>; the provider hands them the same studio scope as the page.
+    <PortalScopeProvider className="app-ui-scope studio-brand-scope" style={brandVariables}>
+      <div className="app-ui-scope studio-brand-scope" style={brandVariables}>
+        <BookingBrandStyle primaryColor={studio?.primaryColor} />
+        <Providers>
+          {children}
+        </Providers>
+      </div>
+    </PortalScopeProvider>
   )
 }

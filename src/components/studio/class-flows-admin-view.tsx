@@ -2289,7 +2289,7 @@ export default function ClassFlowsAdminView({
       )}
 
       <Dialog open={Boolean(previewContent)} onOpenChange={(open) => !open && setPreviewContent(null)}>
-        <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span className="text-xl">{getClassFlowDisplayIcon(previewContent?.categoryIcon)}</span>
