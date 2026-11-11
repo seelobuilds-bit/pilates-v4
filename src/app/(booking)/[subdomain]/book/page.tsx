@@ -2581,6 +2581,13 @@ export default function BookingPage() {
           return
         }
         if (!res.ok) {
+          if (res.status === 401 && data.code === "CLIENT_SESSION_REQUIRED") {
+            // The member's sign-in ran out while checkout was open: show the sign-in form again.
+            await clearExpiredClientSession(subdomain)
+            setClient(null)
+            setPaymentIntentRequested(false)
+            throw new Error("Your session expired. Please sign in again.")
+          }
           if (data.code === "WAIVER_REQUIRED") {
             // Show the waiver step instead of a payment error; payment starts again once agreed.
             setBookingOptionsRefreshKey((key) => key + 1)
