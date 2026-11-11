@@ -94,8 +94,9 @@ assert.match(
   "Expired client sessions should clear both browser token and cookie"
 )
 
+// Since Nov 2026 create-payment-intent needs a sign-in (guest-by-email checkout removed); confirm
+// payment keeps its guest fallback so a member coming back from a bank page can always finish.
 for (const [label, source] of [
-  ["create payment intent", createPaymentIntentSource],
   ["confirm payment", confirmPaymentSource],
 ] as const) {
   assert.match(
@@ -117,19 +118,20 @@ for (const [label, source] of [
 
 assert.match(
   createPaymentIntentSource,
-  /let client = decoded[\s\S]{0,180}id: decoded\.clientId[\s\S]{0,260}: await db\.client\.findFirst/,
-  "Authenticated payment creation must prefer the token client while retaining email lookup for guests"
+  /if \(!decoded\) \{[\s\S]{0,160}CLIENT_SESSION_REQUIRED[\s\S]{0,60}status: 401/,
+  "Payment creation needs the member's own sign-in"
+)
+assert.match(
+  createPaymentIntentSource,
+  /const client = await db\.client\.findFirst\(\{\n\s+where: \{\n\s+id: decoded\.clientId,/,
+  "Payment creation only ever uses the signed-in member"
 )
 assert.match(
   createPaymentIntentSource,
   /client\.email\.trim\(\)\.toLowerCase\(\) !== clientEmail\.trim\(\)\.toLowerCase\(\)[\s\S]{0,260}CLIENT_IDENTITY_CHANGED/,
   "Authenticated payment creation must stop if browser state belongs to another client"
 )
-assert.match(
-  createPaymentIntentSource,
-  /if \(!client\)[\s\S]{0,180}client = await db\.client\.create/,
-  "Guest payment creation should still create a client when no session or matching email exists"
-)
+assert.ok(!createPaymentIntentSource.includes("db.client.create("), "Payment creation never creates a member")
 
 const recoveredPaymentIndex = confirmPaymentSource.indexOf("payment = intentPayment")
 const confirmationIdentityGuardIndex = confirmPaymentSource.indexOf(
