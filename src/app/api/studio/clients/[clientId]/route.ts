@@ -7,6 +7,7 @@ import { getSession } from "@/lib/session"
 import { resyncClientBirthdayAutomationJobs } from "@/lib/automation-jobs"
 import { marketingConsentUpdateData } from "@/lib/marketing/consent"
 import { buildClientContactUpdate } from "@/lib/client-contact-update"
+import { withoutLoginSecrets } from "@/lib/teacher-public-select"
 import { loadStaffClientWaiverStatus } from "@/lib/studio-waiver"
 
 function parseOptionalBirthday(value: unknown, fallback: Date | null) {
@@ -140,7 +141,7 @@ export async function PATCH(
       })
     }
 
-    return NextResponse.json(updatedClient)
+    return NextResponse.json(withoutLoginSecrets(updatedClient))
   } catch (error) {
     // The pre-check above can still lose a race against a concurrent write, so
     // surface the unique-index violation as a conflict instead of a 500.

@@ -15,6 +15,7 @@ import {
 import { recordLoginSuccess, registerLoginAttempt } from "@/lib/login-attempt-guard"
 import { loginAttemptKeys, loginRequestIp } from "@/lib/login-attempt-limits"
 import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
+import { isRetiredDefaultClientPassword } from "@/lib/retired-default-passwords"
 
 function unauthorized() {
   return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
@@ -138,7 +139,8 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    if (!client?.password) {
+    // The retired shared starting password is never a member's own password (retired-default-passwords.ts).
+    if (!client?.password || isRetiredDefaultClientPassword(password)) {
       return unauthorized()
     }
 

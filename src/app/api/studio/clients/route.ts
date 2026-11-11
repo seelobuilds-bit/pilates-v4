@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto"
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
-import bcrypt from "bcryptjs"
 import { marketingConsentCreateData } from "@/lib/marketing/consent"
 import {
   getClientCreditSummary,
@@ -16,6 +15,7 @@ import {
   createClientCreditSnapshot,
 } from "@/lib/client-credit-snapshot"
 import { privateJson } from "@/lib/private-api-response"
+import { withoutLoginSecrets } from "@/lib/teacher-public-select"
 import {
   parseManualCreditOperationId,
   runSerializableManualCreditTransaction,
@@ -189,7 +189,15 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { email, firstName, lastName, phone, credits } = body
+    const { phone, credits } = body
+    // Only plain text is accepted for the name and email, and the email is stored lower-case
+    // (members sign in with it, and sign-in matches it without regard to case).
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : ""
+    const firstName = typeof body?.firstName === "string" ? body.firstName.trim() : ""
+    const lastName = typeof body?.lastName === "string" ? body.lastName.trim() : ""
+    if (!email || !firstName || !lastName) {
+      return NextResponse.json({ error: "First name, last name and email are required" }, { status: 400 })
+    }
     const parsedPhone = typeof phone === "string" ? phone.trim() : null
     const startingCredits = parseStartingCredits(credits)
     if (startingCredits === null) {
@@ -235,18 +243,19 @@ export async function POST(request: NextRequest) {
     // Check if client already exists at this studio
     const existingClient = await db.client.findFirst({
       where: {
-        email,
+        email: { equals: email, mode: "insensitive" },
         studioId: session.user.studioId
-      }
+      },
+      select: { id: true },
     })
 
     if (existingClient) {
       return NextResponse.json({ error: "Client with this email already exists" }, { status: 400 })
     }
 
-    // Create a temporary password
-    const tempPassword = await bcrypt.hash("client123", 10)
-
+    // The member is created with NO password. They choose their own with the studio's set-up
+    // link or "Forgot password"; a shared starting password would let anyone who knows their
+    // email sign in as them (src/lib/retired-default-passwords.ts).
     const result = await runSerializableManualCreditTransaction(async (tx) => {
       const client = await tx.client.create({
         data: {
@@ -255,7 +264,6 @@ export async function POST(request: NextRequest) {
           lastName,
           phone: parsedPhone || null,
           credits: 0,
-          password: tempPassword,
           ...marketingConsentCreateData({
             emailOptIn: body.marketingEmailOptIn,
             smsOptIn: body.marketingSmsOptIn,
@@ -304,7 +312,7 @@ export async function POST(request: NextRequest) {
           clientId: client.id,
         })
       )
-      return { ...client, ...clientCreditResponseFields(snapshot) }
+      return { ...withoutLoginSecrets(client), ...clientCreditResponseFields(snapshot) }
     })
 
     return privateJson(result)
