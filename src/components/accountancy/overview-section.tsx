@@ -44,7 +44,11 @@ export function OverviewSection({ businesses }: AccountancySectionProps) {
   // Known after the first answer (this month in the studio's own time zone).
   const [currentMonth, setCurrentMonth] = useState<string | null>(null)
   const range = currentMonth ? rangeFor(period, currentMonth) : null
-  const { data, error, loading } = useJson<SummaryData>(range ? `${ACCOUNTANCY_API}/summary?from=${range.from}&to=${range.to}` : `${ACCOUNTANCY_API}/summary`)
+  // "This month" is what the plain address already answers: asking again with the month spelled out
+  // made the server work the same figures out twice every time the tab opened.
+  const { data, error, loading } = useJson<SummaryData>(
+    range && period !== "this_month" ? `${ACCOUNTANCY_API}/summary?from=${range.from}&to=${range.to}` : `${ACCOUNTANCY_API}/summary`
+  )
 
   useEffect(() => {
     if (data && !currentMonth) setCurrentMonth(data.currentMonth)
