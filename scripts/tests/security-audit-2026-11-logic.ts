@@ -230,3 +230,52 @@ console.log("Security overhaul (11 Nov 2026) regression checks passed.")
     assert.ok(source.includes("pickExactEmailMatch(") && source.includes("normalizeTypedEmail("), `${route} matches the exact email`)
   }
 }
+
+// 7. Quick closes (batch 3): demo writes, set-up links in the inbox, staff time off, video-preview
+//    proxy, file deletes, private files, email preview, shop data.
+{
+  const middleware = readSource("middleware.ts")
+  assert.match(middleware, /pathname === "\/api\/demo" \|\| pathname\.startsWith\("\/api\/demo\/"\)[\s\S]{0,120}status: 403/, "S14: every /api/demo write is refused")
+  assert.ok(middleware.indexOf('pathname.startsWith("/api/demo/")') < middleware.indexOf("isDemoReadOnlyExemptApiPath(request.nextUrl.pathname)"), "S14: before any exemption")
+
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const email = require("../../src/lib/password-link-redaction") as typeof import("../../src/lib/password-link-redaction")
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  assert.equal(email.hidePasswordLinkTokens("https://x/reformed/reset-password?token=abc123&mode=setup"), "https://x/reformed/reset-password?token=hidden&mode=setup")
+  assert.equal(email.hidePasswordLinkTokens('<a href="https://x/reset-password?mode=setup&amp;token=dead">'), '<a href="https://x/reset-password?mode=setup&amp;token=hidden">')
+  assert.equal(email.hidePasswordLinkTokens("Book at https://x/reformed/book?token=keep"), "Book at https://x/reformed/book?token=keep", "S7: other links are untouched")
+  const emailSource = readSource("src/lib/email.ts")
+  assert.ok(emailSource.includes("body: hidePasswordLinkTokens(body),") && emailSource.includes("htmlBody: htmlBody ? hidePasswordLinkTokens(htmlBody) : null,"), "S7: the stored conversation copy hides the link")
+
+  assert.match(readSource("src/app/api/mobile/time-off/route.ts"), /if \(decoded\.role !== "OWNER" && decoded\.role !== "TEACHER"\) \{\n\s+return NextResponse\.json\(\{ error: "Not allowed" \}, \{ status: 403 \}\)/, "S9: members can't read staff time off")
+
+  const proxy = readSource("src/app/api/social-media/trending/video/route.ts")
+  assert.ok(proxy.includes('redirect: "manual"') && proxy.includes("!isAllowedVideoUrl(next)"), "S10: every redirect hop is re-checked")
+  assert.ok(proxy.includes('{ error: "Not a video" }, { status: 415 }'), "S10: only videos are served")
+  for (const header of ['"x-content-type-options", "nosniff"', `"content-security-policy", "sandbox; default-src 'none'"`]) {
+    assert.ok(proxy.includes(header), `S10: ${header}`)
+  }
+
+  const upload = readSource("src/app/api/upload/route.ts")
+  assert.match(upload, /export async function DELETE[\s\S]{0,400}session\.user\.role !== "OWNER" && session\.user\.role !== "HQ_ADMIN"/, "S13: only owners delete files")
+  assert.ok(upload.includes('objectPath.includes("/forms/")'), "S13: signed forms are never deleted")
+
+  const media = readSource("src/app/api/media/route.ts")
+  assert.ok(media.includes("verifyActiveClientTokenValue(") && !media.includes("verifyClientTokenValue("), "S12: a removed member's sign-in opens nothing")
+  assert.ok(media.includes("if (!memberMayReadPrivatePath(path, ownerId)) return false"), "S12: members only reach Vault files")
+
+  const preview = readSource("src/app/(dashboard)/studio/settings/emails/page.tsx")
+  assert.equal((preview.match(/sandbox=""\n\s+srcDoc=\{getPreviewHtml/g) || []).length, 2, "S11: both email previews are sandboxed")
+  for (const file of ["src/app/(dashboard)/studio/settings/emails/page.tsx", "src/app/(dashboard)/studio/marketing/campaigns/[campaignId]/page.tsx", "src/components/studio/marketing-message-composer.tsx"]) {
+    const source = readSource(file)
+    const frames = source.split("<iframe").slice(1)
+    for (const frame of frames) {
+      if (frame.slice(0, 400).includes("srcDoc=")) assert.ok(frame.slice(0, 400).includes('sandbox=""'), `S11: every srcDoc frame in ${file} is sandboxed`)
+    }
+  }
+
+  const store = readSource("src/app/api/store/route.ts")
+  assert.match(store, /export async function GET\(\) \{[\s\S]{0,400}session\.user\.role !== "OWNER"/, "S16: shop settings are owner-only")
+  assert.ok(store.includes("teacher: { select: publicTeacherSelect }"), "S16: never a teacher's pay fields")
+  assert.ok(!/connections: \{\n\s+orderBy/.test(store) && !/accessToken: true|refreshToken: true/.test(store), "S16: never connection tokens")
+}

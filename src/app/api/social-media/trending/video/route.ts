@@ -7,6 +7,8 @@ const ALLOWED_VIDEO_HOSTS = [
   "fbcdn.net",
   "instagram.com",
   "tiktokcdn.com",
+  "tiktokcdn-us.com",
+  "tiktokcdn-eu.com",
   "tiktokv.com",
   "tiktok.com",
   "byteoversea.com",
@@ -44,28 +46,59 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unsupported video source" }, { status: 400 })
   }
 
-  const upstream = await fetch(url as string, {
-    headers: {
-      ...(request.headers.get("range") ? { Range: request.headers.get("range") as string } : {}),
-      "User-Agent": "Mozilla/5.0",
-    },
-  })
+  // Follow redirects by hand so every hop is checked against the allowed hosts (November 2026).
+  let currentUrl = url as string
+  let upstream: Response | null = null
+  for (let hop = 0; hop <= 3; hop += 1) {
+    const response = await fetch(currentUrl, {
+      redirect: "manual",
+      headers: {
+        ...(request.headers.get("range") ? { Range: request.headers.get("range") as string } : {}),
+        "User-Agent": "Mozilla/5.0",
+      },
+    })
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location")
+      const next = location ? new URL(location, currentUrl).toString() : null
+      if (!next || !isAllowedVideoUrl(next) || hop === 3) {
+        return NextResponse.json({ error: "Video preview unavailable" }, { status: 502 })
+      }
+      currentUrl = next
+      continue
+    }
+    upstream = response
+    break
+  }
 
-  if (!upstream.ok && upstream.status !== 206) {
-    return NextResponse.json({ error: "Video preview unavailable" }, { status: upstream.status })
+  if (!upstream || (!upstream.ok && upstream.status !== 206)) {
+    return NextResponse.json({ error: "Video preview unavailable" }, { status: upstream?.status || 502 })
+  }
+
+  // Only ever hand back a video. Anything else (for example an HTML page) would run on our own
+  // address with the signed-in owner's cookies.
+  const contentType = (upstream.headers.get("content-type") || "").toLowerCase()
+  const servedType = contentType.startsWith("video/")
+    ? contentType
+    : contentType.startsWith("application/octet-stream") || contentType.startsWith("binary/octet-stream") || contentType === ""
+      ? "video/mp4"
+      : null
+  if (!servedType) {
+    return NextResponse.json({ error: "Not a video" }, { status: 415 })
   }
 
   const headers = new Headers()
-  const contentType = upstream.headers.get("content-type")
   const contentLength = upstream.headers.get("content-length")
   const contentRange = upstream.headers.get("content-range")
   const acceptRanges = upstream.headers.get("accept-ranges")
 
-  if (contentType) headers.set("content-type", contentType)
+  headers.set("content-type", servedType)
   if (contentLength) headers.set("content-length", contentLength)
   if (contentRange) headers.set("content-range", contentRange)
   if (acceptRanges) headers.set("accept-ranges", acceptRanges)
   headers.set("cache-control", "private, max-age=300")
+  headers.set("x-content-type-options", "nosniff")
+  headers.set("content-security-policy", "sandbox; default-src 'none'")
+  headers.set("content-disposition", 'inline; filename="preview.mp4"')
 
   return new NextResponse(upstream.body, {
     status: upstream.status,
