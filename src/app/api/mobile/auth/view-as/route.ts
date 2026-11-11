@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
       })
       const isTeacherHere =
         user?.role === "TEACHER" && user.teacher?.studioId === studio.id && user.teacher.isActive
-      if (!user || !isTeacherHere || !user.password || !(await bcrypt.compare(parsed.password, user.password))) {
+      if (!user || !isTeacherHere || !user.password || isRetiredDefaultClientPassword(parsed.password) || !(await bcrypt.compare(parsed.password, user.password))) {
         return wrongDetails()
       }
       if (attemptKeys) await recordLoginSuccess(attemptKeys)

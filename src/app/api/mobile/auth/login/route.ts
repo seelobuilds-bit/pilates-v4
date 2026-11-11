@@ -15,7 +15,7 @@ import {
 import { recordLoginSuccess, registerLoginAttempt } from "@/lib/login-attempt-guard"
 import { loginAttemptKeys, loginRequestIp } from "@/lib/login-attempt-limits"
 import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
-import { isRetiredDefaultClientPassword } from "@/lib/retired-default-passwords"
+import { isRetiredDefaultClientPassword, isRetiredPassword } from "@/lib/retired-default-passwords"
 
 function unauthorized() {
   return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    if (user?.password && (await bcrypt.compare(password, user.password))) {
+    if (user?.password && !isRetiredPassword(password) && (await bcrypt.compare(password, user.password))) {
       const isOwnerForStudio = user.role === "OWNER" && user.ownedStudio?.id === studio.id
       const isTeacherForStudio =
         user.role === "TEACHER" && user.teacher?.studioId === studio.id && user.teacher.isActive

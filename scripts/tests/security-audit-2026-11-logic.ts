@@ -149,3 +149,43 @@ function readSource(path: string) {
 }
 
 console.log("Security overhaul (11 Nov 2026) regression checks passed.")
+
+// 5. Set-up-script passwords (head office, demo studio, review studio) never open any account.
+{
+  // The shared member default is still covered, and the list is checked by exact text.
+  assert.equal(retired.isRetiredPassword("client123"), true)
+  assert.equal(retired.isRetiredPassword("client123 "), false)
+  assert.equal(retired.isRetiredPassword(""), false)
+  assert.equal(retired.isRetiredPassword(null), false)
+  // Every fixed password written in the set-up scripts is on the list.
+  const seedFiles = [
+    "prisma/seed.ts",
+    "scripts/seed-demo-studio.ts",
+    "scripts/seed-reformed-apple-review.ts",
+    "prisma/seed-synthetic-studios.ts",
+  ]
+  let seen = 0
+  for (const file of seedFiles) {
+    const src = readSource(file)
+    for (const pattern of [
+      /bcrypt\.hash\(\s*"([^"]+)"/g,
+      /PASSWORD\s*=\s*"([^"]+)"/g,
+      /(?:password|Password)\s*=\s*process\.env\.[A-Z_]+\s*\|\|\s*"([^"]+)"/g,
+      /(?:const|let)\s+\w*[Pp]assword\w*\s*=\s*"([^"]+)"/g,
+    ]) {
+      for (const match of src.matchAll(pattern)) {
+        seen += 1
+        assert.equal(retired.isRetiredPassword(match[1]), true, `a fixed password in ${file} must be retired`)
+      }
+    }
+  }
+  assert.ok(seen >= 8, "the set-up scripts' fixed passwords were found")
+
+  // Staff sign-in on the web, in the app, in switch view and for HQ support access refuses them.
+  assert.ok(readSource("src/lib/auth.ts").includes("isRetiredPassword(credentials.password)"))
+  assert.ok(readSource("src/app/api/mobile/auth/login/route.ts").includes("!isRetiredPassword(password) && (await bcrypt.compare(password, user.password))"))
+  assert.ok(readSource("src/app/api/mobile/auth/view-as/route.ts").includes("!user.password || isRetiredDefaultClientPassword(parsed.password) || !(await bcrypt.compare(parsed.password, user.password))"))
+  assert.ok(readSource("src/app/api/hq/studios/[studioId]/support-access/route.ts").includes("isRetiredPassword(password)"))
+  // And a staff member can't pick one when resetting.
+  assert.ok(readSource("src/app/api/auth/reset-password/route.ts").includes("isRetiredPassword(password)"))
+}
