@@ -9,7 +9,7 @@
 
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
-import { getBookingFlowOffers, resolveClassBookingFlowForLocation, type BookingFlowMode } from "@/lib/booking-flow-config"
+import { getBookingFlowOffers, parseStudioBookingFlowConfig, resolveClassBookingFlowForLocation, type BookingFlowMode } from "@/lib/booking-flow-config"
 import { isMissingSpecialOfferTable } from "@/lib/special-offers"
 import {
   classifyCustomerPurchase,
@@ -114,6 +114,20 @@ export function buildSegmentProductOptions(source: SegmentProductCatalogueSource
           if (location.name) draft.places.add(location.name)
           drafts.push(draft)
         }
+      }
+    }
+  }
+
+  // 1b. A location's saved copy of an offer can carry an older name (it is a snapshot from when the
+  // location's own price was set). Customers there were sold it under that name, so it joins the same product.
+  const savedOverrides = parseStudioBookingFlowConfig(source.bookingFlowConfig).normal.locationOverrides ?? []
+  for (const override of savedOverrides) {
+    const copies = { intro: override.introOffers, pack: override.packOffers, membership: override.subscriptionOffers }
+    for (const [type, offers] of Object.entries(copies) as Array<[SegmentProductType, Array<{ id: string; label: string }> | null | undefined]>) {
+      for (const offer of offers ?? []) {
+        if (!offer?.id || !offer.label) continue
+        const existing = drafts.find((draft) => draft.type === type && draft.ids.has(offer.id))
+        if (existing) addName(existing, offer.label)
       }
     }
   }
