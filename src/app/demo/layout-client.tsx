@@ -195,13 +195,6 @@ export default function DemoLayout({
 
   return (
     <PortalScopeProvider className={DEMO_SCOPE_CLASS}>
-      {/* Real 600-700 weights of DM Sans for headings (same font file as the app already loads). */}
-      {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@600..700&display=swap"
-        precedence="default"
-      />
       <div className={cn(DEMO_SCOPE_CLASS, "flex h-dvh min-h-screen flex-col overflow-hidden bg-gray-50")}>
         {showBanner && (
           <div className="shrink-0 bg-gray-900 px-3 py-2 text-white sm:px-4">

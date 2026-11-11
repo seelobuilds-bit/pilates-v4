@@ -48,14 +48,6 @@ export default async function DashboardLayout({
 
   return (
     <PortalScopeProvider className={DASHBOARD_SCOPE_CLASS} style={brandVariables}>
-      {/* The app only loads DM Sans up to weight 500, so headings were browser-faked bold.
-          This adds the real 600-700 weights for the dashboards. Same font file, so no extra font download. */}
-      {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@600..700&display=swap"
-        precedence="default"
-      />
       <div
         className={`${DASHBOARD_SCOPE_CLASS} flex h-dvh min-h-screen flex-col overflow-x-hidden bg-gray-50 lg:flex-row`}
         style={brandVariables}
