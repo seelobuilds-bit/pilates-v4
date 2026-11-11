@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import { parseVaultOrderList, requireVaultCourseEditor, vaultModuleInCourseWhere } from "@/lib/vault/course-editor-access"
 
 const VALID_SUBSCRIPTION_AUDIENCES = new Set(["STUDIO_OWNERS", "TEACHERS", "CLIENTS", "ALL"])
 
@@ -65,20 +66,9 @@ export async function POST(
   }
 
   try {
-    // Verify course ownership
-    const course = await db.vaultCourse.findFirst({
-      where: {
-        id: courseId,
-        studioId: session.user.studioId
-      }
-    })
-
-    if (!course) {
-      return NextResponse.json({ error: "Course not found" }, { status: 404 })
-    }
-
-    const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
-    if (disabledResponse) return disabledResponse
+    // Only the studio owner or the course's creator may add sections
+    const access = await requireVaultCourseEditor(courseId, session.user)
+    if (!access.ok) return access.response
 
     const body = await request.json()
     const { title, description, dripDelay, subscriptionAudience } = body
@@ -126,29 +116,20 @@ export async function PATCH(
   }
 
   try {
-    const course = await db.vaultCourse.findFirst({
-      where: {
-        id: courseId,
-        studioId: session.user.studioId,
-      },
-      select: { studioId: true },
-    })
-
-    if (!course) {
-      return NextResponse.json({ error: "Course not found" }, { status: 404 })
-    }
-
-    const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
-    if (disabledResponse) return disabledResponse
+    const access = await requireVaultCourseEditor(courseId, session.user)
+    if (!access.ok) return access.response
 
     const body = await request.json()
-    const { moduleOrders } = body // Array of { id, order }
+    const moduleOrders = parseVaultOrderList(body?.moduleOrders) // Array of { id, order }
+    if (!moduleOrders) {
+      return NextResponse.json({ error: "Invalid module order" }, { status: 400 })
+    }
 
-    // Update all module orders in a transaction
+    // Update all module orders in a transaction (only this course's sections can move)
     await db.$transaction(
-      moduleOrders.map((m: { id: string; order: number }) =>
-        db.vaultModule.update({
-          where: { id: m.id },
+      moduleOrders.map((m) =>
+        db.vaultModule.updateMany({
+          where: vaultModuleInCourseWhere(m.id, courseId),
           data: { order: m.order }
         })
       )
@@ -160,14 +141,3 @@ export async function PATCH(
     return NextResponse.json({ error: "Failed to reorder modules" }, { status: 500 })
   }
 }
-
-
-
-
-
-
-
-
-
-
-

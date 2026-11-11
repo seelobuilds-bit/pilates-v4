@@ -4,6 +4,7 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { publicTeacherSelect, studioTeacherContactSelect } from "@/lib/teacher-public-select"
 import { summarizeVaultEnrollments } from "@/lib/vault/analytics"
+import { resolveVaultEnrollmentListScope } from "@/lib/vault/enrollment-list-scope"
 import {
   currentVaultSubscriptionAccessWhere,
   sessionCanOwnVaultAudience,
@@ -15,26 +16,25 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   
   const courseId = searchParams.get("courseId")
-  const myEnrollments = searchParams.get("myEnrollments")
 
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  if (myEnrollments !== "true") {
-    if (!session.user.studioId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
-
-    if (session.user.role !== "OWNER" && session.user.role !== "HQ_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-    }
+  // "My enrolments" or the owner's view of their own studio; never anything wider.
+  const scope = resolveVaultEnrollmentListScope({
+    myEnrollmentsParam: searchParams.get("myEnrollments"),
+    user: session.user,
+  })
+  if (!scope.ok) {
+    return NextResponse.json({ error: scope.error }, { status: scope.status })
   }
 
   try {
     if (courseId) {
-      const course = await db.vaultCourse.findUnique({
-        where: { id: courseId },
+      // The studio view only ever looks at the owner's own courses.
+      const course = await db.vaultCourse.findFirst({
+        where: scope.mine ? { id: courseId } : { id: courseId, studioId: scope.studioId },
         select: { studioId: true },
       })
 
@@ -49,26 +49,10 @@ export async function GET(request: NextRequest) {
       if (disabledResponse) return disabledResponse
     }
 
-    // Build where clause
-    const where: Record<string, unknown> = {}
+    const where: Record<string, unknown> = { ...scope.where }
 
     if (courseId) {
       where.courseId = courseId
-    }
-
-    // If fetching user's own enrollments
-    if (myEnrollments === "true" && session?.user) {
-      const orConditions = []
-      if (session.user.teacherId) {
-        orConditions.push({ teacherId: session.user.teacherId })
-      }
-      orConditions.push({ userId: session.user.id })
-      where.OR = orConditions
-    }
-
-    // For studio admin, filter by studio's courses
-    if (session?.user?.studioId && !myEnrollments) {
-      where.course = { studioId: session.user.studioId }
     }
 
     const enrollments = await db.vaultEnrollment.findMany({
