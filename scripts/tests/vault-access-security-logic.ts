@@ -177,10 +177,16 @@ assert.match(
   "billing-problem subscriptions must stay visible without being treated as current access"
 )
 
+// Since Nov 2026 the redaction lives in one helper (src/lib/vault/member-lesson-view.ts).
 assert.match(
   courseDetail,
-  /course\.pricingType === "FREE"[\s\S]*hasProtectedContentAccess[\s\S]*videoUrl: null[\s\S]*pdfUrl: null[\s\S]*textContent: null[\s\S]*resources: \[\]/,
+  /course\.pricingType === "FREE"[\s\S]*hasProtectedContentAccess[\s\S]*toMemberVaultLesson\(lesson, \{ locked: !hasProtectedContentAccess && !lesson\.isPreview \}\)/,
   "non-free course files must be redacted without verified staff/subscription access"
+)
+assert.match(
+  readSource("src/lib/vault/member-lesson-view.ts"),
+  /if \(options\.locked\) \{[\s\S]*videoUrl = null[\s\S]*pdfUrl = null[\s\S]*textContent = null[\s\S]*resources = \[\]/,
+  "the member lesson view empties a locked lesson's files"
 )
 assert.match(
   courseDetail,
