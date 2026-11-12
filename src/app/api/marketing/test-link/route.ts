@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 
-// Links inside an automation test email (opt-out, form, review) point here, so
+// Links inside a test email (opt-out, form, review, refer a friend) point here, so
 // a test can never opt out, sign a form for, or review as a real customer.
 const MESSAGES: Record<string, string> = {
   "opt-out": "In the real email, this link lets the customer opt out of marketing messages.",
   form: "In the real email, this link opens the customer's own form to fill in.",
   review: "In the real email, this link opens a page where the customer reviews their teacher.",
+  referral:
+    "In the real email, this is the person's own refer a friend link to pass on. When a friend uses it, they earn the reward.",
 }
 
 export async function GET(request: NextRequest) {

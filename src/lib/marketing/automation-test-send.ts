@@ -10,7 +10,7 @@ const DAY_IN_MS = 24 * 60 * 60 * 1000
 export const AUTOMATION_TEST_SUBJECT_PREFIX = "[Test] "
 
 /** What a link in a test email points at: a page explaining it came from a test. */
-export type AutomationTestLinkKind = "opt-out" | "form" | "review"
+export type AutomationTestLinkKind = "opt-out" | "form" | "review" | "referral"
 
 export function buildAutomationTestLinkUrl(baseUrl: string, kind: AutomationTestLinkKind) {
   return `${baseUrl.replace(/\/$/, "")}/api/marketing/test-link?for=${kind}`
@@ -81,6 +81,8 @@ export function buildAutomationTestVars(input: {
     creditsLeft: "1 credit",
     packName: "5 Class Pack",
     packExpiryDate: dateLabel(new Date(now.getTime() + 21 * DAY_IN_MS), timeZone),
+    // Never a real member's link, and none is made for the person testing.
+    referralLink: buildAutomationTestLinkUrl(input.baseUrl, "referral"),
   }
 
   // A real send creates a signing link only when a form is linked; so does the test.

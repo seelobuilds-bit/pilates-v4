@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { buildEmailLinkClickKey } from "./email-link-click-key"
 import { normalizeTrackedLink, type EmailLinkClickSummaryRow } from "./email-link-clicks-logic"
+import { getAppBaseUrl } from "@/lib/studio-links"
 
 export type EmailLinkClickTarget = {
   studioId: string
@@ -22,7 +23,8 @@ export async function recordEmailLinkClick(params: {
   clickedAt: Date
   target: EmailLinkClickTarget
 }) {
-  const link = normalizeTrackedLink(params.link)
+  // Personal refer a friend links count as one link, without each member's code.
+  const link = normalizeTrackedLink(params.link, { appBaseUrl: getAppBaseUrl() })
   if (!link) return false
 
   try {

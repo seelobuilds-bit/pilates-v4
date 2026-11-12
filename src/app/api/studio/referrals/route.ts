@@ -9,7 +9,7 @@ import {
   saveReferralRewardOptions,
   startReferralSplitTest,
 } from "@/lib/referral-split-test"
-import { referralSectionEnabled, requireReferralStudioAccess } from "@/lib/referral-studio"
+import { personalReferralLinksLive, referralSectionEnabled, requireReferralStudioAccess } from "@/lib/referral-studio"
 import { parseRewardSetupForm, parseRewardTiersForm, REFERRAL_MAX_FREE_CLASSES } from "@/lib/referral-tiers"
 import {
   isMissingReferralTable,
@@ -53,11 +53,15 @@ function parseRewardOptions(body: Record<string, unknown>) {
 }
 
 // Marketing > Offers > Refer a friend: the programme, the totals, each member and the latest
-// friends. ?probe=1 only says whether the section is switched on for this studio.
+// friends. ?probe=1 only says whether the section is switched on for this studio; ?probe=live says
+// whether refer a friend is on for members (the editors' "Insert personal link" button).
 export async function GET(request: NextRequest) {
   try {
     if (request.nextUrl.searchParams.get("probe") === "1") {
       return NextResponse.json({ enabled: await referralSectionEnabled() }, { headers: NO_STORE })
+    }
+    if (request.nextUrl.searchParams.get("probe") === "live") {
+      return NextResponse.json({ live: await personalReferralLinksLive() }, { headers: NO_STORE })
     }
     const access = await requireReferralStudioAccess()
     if ("response" in access) return access.response

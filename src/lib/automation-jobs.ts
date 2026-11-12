@@ -27,7 +27,7 @@ import {
   stripAutomationBodyMarkers,
 } from "@/lib/automation-metadata"
 import { buildPublicFormUrl, createClientFormRequest } from "@/lib/client-forms"
-import { buildCampaignBookingLink } from "@/lib/marketing/campaign-template"
+import { buildCampaignBookingLink, usesReferralLinkVariable } from "@/lib/marketing/campaign-template"
 import { renderAutomationMessage } from "@/lib/marketing/automation-message"
 import { buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
 import { canReachMarketingClient } from "@/lib/marketing/reachability"
@@ -52,6 +52,10 @@ import {
   shouldCancelPendingAutomationJobForReply,
 } from "./automation-job-logic"
 import { cleanAppBaseUrl, getAppBaseUrl } from "@/lib/studio-links"
+import { getOrCreateReferralLink, isMissingReferralTable, loadLiveReferralProgram, referralShareUrl } from "@/lib/referrals"
+
+/** Why a message with a personal refer a friend link was not sent. */
+export const REFERRAL_LINK_OFF_SKIP_REASON = "Refer a friend is off for members, so there was no personal link to send"
 
 export {
   REVIEW_REQUEST_RECENT_CLASS_DAYS,
@@ -3020,6 +3024,32 @@ async function sendAutomationJob(jobId: string) {
       processedAt: new Date(),
     })
     return { handled: true, status: "skipped" as const }
+  }
+
+  // A personal refer a friend link: this person's own link, made now if they don't have one. While
+  // refer a friend is off for members the message is skipped (with the reason), never sent with a
+  // blank or dead link. A lookup that fails is retried like a failed send.
+  if (usesReferralLinkVariable(job.subject, job.body, job.htmlBody)) {
+    let referralLink: string | null
+    try {
+      const program = await loadLiveReferralProgram(job.studioId).catch((error) => {
+        if (isMissingReferralTable(error)) return null
+        throw error
+      })
+      referralLink = program ? referralShareUrl((await getOrCreateReferralLink(job.studioId, job.client)).code) : null
+    } catch (error) {
+      console.error(`[automation] refer a friend link failed for job ${job.id}`, error)
+      return releaseAutomationJobAfterError(job.id, error)
+    }
+    if (!referralLink) {
+      await markJob(job.id, {
+        status: "SKIPPED",
+        skippedReason: REFERRAL_LINK_OFF_SKIP_REASON,
+        processedAt: new Date(),
+      })
+      return { handled: true, status: "skipped" as const }
+    }
+    vars.referralLink = referralLink
   }
 
   const optOutUrl =

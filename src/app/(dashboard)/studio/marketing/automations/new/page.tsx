@@ -39,6 +39,7 @@ import {
   type EmailVersionForm,
 } from "@/components/studio/ab-test-version-b"
 import { useSpecialOfferLinks } from "@/components/studio/use-special-offer-links"
+import { usePersonalReferralLinkAvailable } from "@/components/studio/use-personal-referral-link"
 import { AutomationSwitchOnDialog } from "@/components/studio/automation-status-controls"
 import {
   DELAY_UNIT_OPTIONS,
@@ -287,6 +288,7 @@ export default function NewAutomationPage() {
   const [reviewRequestFrequency, setReviewRequestFrequency] = useState(5)
   const [creditsThreshold, setCreditsThreshold] = useState(1)
   const offerLinks = useSpecialOfferLinks()
+  const personalReferralLink = usePersonalReferralLinkAvailable()
   const [stopOnBooking, setStopOnBooking] = useState(true)
   const [stopOnReply, setStopOnReply] = useState(false)
   const [repeatOnRejoin, setRepeatOnRejoin] = useState(false)
@@ -1003,6 +1005,7 @@ export default function NewAutomationPage() {
                       availableUrlVariables={availableUrlVariables}
                       availablePresets={availablePresets}
                       offerLinks={offerLinks}
+                      personalReferralLink={personalReferralLink}
                       onSubjectChange={(value) => updateStep(step.id, { subject: value })}
                       onBodyChange={(value) => updateStep(step.id, { body: value })}
                       onHtmlBodyChange={(value) => updateStep(step.id, { htmlBody: value })}
@@ -1052,6 +1055,7 @@ export default function NewAutomationPage() {
                         availableUrlVariables={availableUrlVariables}
                         availablePresets={availablePresets}
                         offerLinks={offerLinks}
+                        personalReferralLink={personalReferralLink}
                       >
                         {step.abEnabled && step.versionB ? (
                           <AutomationTestSend

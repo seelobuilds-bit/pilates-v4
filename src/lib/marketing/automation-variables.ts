@@ -56,7 +56,12 @@ const TRIGGER_HIDDEN_VARIABLES: Readonly<Record<string, readonly string[]>> = {
 
 const ALWAYS_HIDDEN_VARIABLES = ["formLink", "formTitle"] as const
 
-const URL_VARIABLES: ReadonlySet<string> = new Set(["bookingLink", "reviewLink", "formLink"])
+// Each person's own refer a friend link: fills in on every trigger, but is offered by its own
+// "Insert personal link" button (only while refer a friend is on for members), not as a chip.
+// Same name as the campaign placeholder (REFERRAL_LINK_VARIABLE_KEY in campaign-template.ts).
+export const AUTOMATION_REFERRAL_LINK_KEY = "referralLink"
+
+const URL_VARIABLES: ReadonlySet<string> = new Set(["bookingLink", "reviewLink", "formLink", AUTOMATION_REFERRAL_LINK_KEY])
 
 /** Every variable name the automation system knows about, on any trigger. */
 export const ALL_AUTOMATION_VARIABLE_KEYS: ReadonlySet<string> = new Set<string>([
@@ -65,6 +70,7 @@ export const ALL_AUTOMATION_VARIABLE_KEYS: ReadonlySet<string> = new Set<string>
   ...CLASS_VARIABLE_ALIASES,
   "reviewLink",
   ...ALWAYS_HIDDEN_VARIABLES,
+  AUTOMATION_REFERRAL_LINK_KEY,
   ...Object.values(TRIGGER_EXTRA_VARIABLES).flat(),
   ...Object.values(TRIGGER_HIDDEN_VARIABLES).flat(),
 ])
@@ -84,6 +90,7 @@ export function getSupportedAutomationVariableKeys(trigger: string): Set<string>
   if (CLASS_LINKED_TRIGGERS.has(trigger)) CLASS_VARIABLE_ALIASES.forEach((key) => keys.add(key))
   ;(TRIGGER_HIDDEN_VARIABLES[trigger] || []).forEach((key) => keys.add(key))
   ALWAYS_HIDDEN_VARIABLES.forEach((key) => keys.add(key))
+  keys.add(AUTOMATION_REFERRAL_LINK_KEY)
   return keys
 }
 

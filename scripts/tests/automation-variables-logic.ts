@@ -62,6 +62,23 @@ assert.equal(
   "values are escaped inside HTML"
 )
 
+// --- each person's own refer a friend link (Nov 2026) ------------------------------------
+for (const trigger of ["WELCOME", "BIRTHDAY", "CLIENT_INACTIVE", "CLASS_FOLLOWUP", "CREDITS_LOW", "SEGMENT_JOINED"]) {
+  assert.deepEqual(findUnsupportedAutomationVariables(trigger, ["Pass it on: {referralLink}"]), [], `${trigger} can use the personal link`)
+  assert.ok(!getAutomationVariableTokens(trigger).includes("{referralLink}"), `${trigger}: not a chip, it has its own button`)
+  assert.ok(!getAutomationUrlVariableTokens(trigger).includes("{referralLink}"), `${trigger}: not a link chip either`)
+}
+assert.equal(
+  getAutomationTriggerValidationError({ trigger: "BIRTHDAY", segmentCount: 0, steps: [{ body: "Bring a friend: {referralLink}" }] }),
+  null,
+  "an automation with the personal link can be saved",
+)
+assert.equal(renderAutomationTemplate("Share {referralLink}", {}), "Share ", "never the raw token (the worker skips the job before this)")
+assert.equal(
+  renderAutomationTemplate('<a href="{{referralLink}}">x</a>', { referralLink: "https://x.test/r/AVA7K2Q" }, { escapeHtml: true }),
+  '<a href="https://x.test/r/AVA7K2Q">x</a>',
+)
+
 // --- wiring -------------------------------------------------------------------------------
 const jobs = readSource("src/lib/automation-jobs.ts")
 assert.match(jobs, /renderAutomationMessage\(\{/, "the job worker renders through the shared renderer")
@@ -97,6 +114,29 @@ for (const file of ["src/app/api/studio/automations/route.ts", "src/app/api/stud
 const composer = readSource("src/components/studio/marketing-message-composer.tsx")
 assert.match(composer, /onClick=\{\(\) => onChange\(\{ url: variable \}\)\}/, "a link chip replaces the button link instead of appending to it")
 assert.doesNotMatch(composer, /\{\{reviewLink\}\}/, "the composer offers one brace style")
+// "Insert personal link": its own section, apart from "Insert offer link", only when it is live.
+assert.match(composer, /Each member&apos;s own refer a friend link/)
+assert.match(composer, /Each person gets their own link to pass on\. When a friend uses it, they earn the reward\./)
+assert.match(composer, /onClick=\{\(\) => onInsert\(REFERRAL_LINK_VARIABLE_TOKEN\)\}[\s\S]{0,40}Insert personal link/)
+assert.equal((composer.match(/\{personalReferralLink \? \(/g) || []).length, 3, "text, email body and email blocks show it only when switched on")
+assert.match(composer, /if \(block\.type === "button"\) \{\s*onChange\(\{ url: token \}\)/, "on a button it becomes the button's link")
+assert.match(composer, /function OfferLinkToolbar[\s\S]*Insert offer link/, "the offer link row is unchanged")
+for (const file of [
+  "src/app/(dashboard)/studio/marketing/campaigns/new/page.tsx",
+  "src/app/(dashboard)/studio/marketing/campaigns/[campaignId]/page.tsx",
+  "src/app/(dashboard)/studio/marketing/automations/new/page.tsx",
+  "src/app/(dashboard)/studio/marketing/automations/[automationId]/page.tsx",
+]) {
+  const source = readSource(file)
+  assert.match(source, /const personalReferralLink = usePersonalReferralLinkAvailable\(\)/, `${file} asks whether refer a friend is live`)
+  assert.equal(
+    (source.match(/personalReferralLink=\{personalReferralLink\}/g) || []).length,
+    (source.match(/offerLinks=\{offerLinks\}/g) || []).length,
+    `${file} passes it to every editor that gets offer links`,
+  )
+}
+assert.match(readSource("src/components/studio/ab-test-version-b.tsx"), /personalReferralLink=\{props\.personalReferralLink\}/)
+assert.match(readSource("src/components/studio/use-personal-referral-link.ts"), /\/api\/studio\/referrals\?probe=live/)
 
 for (const file of [
   "src/app/(dashboard)/studio/marketing/templates/new/page.tsx",
