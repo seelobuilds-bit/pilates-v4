@@ -130,6 +130,8 @@ jobs:
         run: pnpm test:qr-codes
       - name: Refer a friend regression
         run: pnpm test:refer-a-friend
+      - name: Refer a friend in the apps regression
+        run: pnpm test:mobile:refer-a-friend
       - name: Refer a friend and affiliate reports
         run: pnpm test:referral-affiliate-reports
       - name: Refer a friend bigger rewards and split test regression

@@ -90,6 +90,15 @@ assertEqual("owner cannot route to client plans", isVisibleAppRoute("/(app)/plan
 assertEqual("client can route to native store when enabled", isVisibleAppRoute("/(app)/store", { role: "CLIENT", features: allFeaturesOn }), true)
 assertEqual("client store route follows store flag", isVisibleAppRoute("/(app)/store", { role: "CLIENT", features: allFeaturesOff }), false)
 assertEqual("client vault route follows vault flag", isVisibleAppRoute("/(app)/vault", { role: "CLIENT", features: allFeaturesOff }), false)
+assertEqual("allowlist accepts refer a friend", isAllowedAppRoute("/(app)/refer-a-friend"), true)
+assertEqual("client can route to refer a friend", isVisibleAppRoute("/(app)/refer-a-friend", { role: "CLIENT", features: allFeaturesOn }), true)
+assertEqual("teacher cannot route to refer a friend", isVisibleAppRoute("/(app)/refer-a-friend", { role: "TEACHER", features: allFeaturesOn }), false)
+assertEqual("owner cannot route to refer a friend", isVisibleAppRoute("/(app)/refer-a-friend", { role: "OWNER", features: allFeaturesOn }), false)
+assertEqual(
+  "owner on refer a friend redirects home",
+  resolveActiveAppRouteRedirect(["(app)", "refer-a-friend"], { role: "OWNER", features: allFeaturesOn }),
+  "/(app)"
+)
 assertEqual(
   "parse client plans direct route stays plans",
   parseRequestedAppRoute(["(app)", "plans"], { role: "CLIENT", features: allFeaturesOn }),
