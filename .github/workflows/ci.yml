@@ -291,6 +291,9 @@ jobs:
       - name: Accountant yearly report regression
         run: pnpm test:reporting:accountant-year
 
+      - name: Stale report rebuild never strands connections
+        run: pnpm test:reporting:studio-report-refresh
+
       - name: Accountancy dual statements (one per business)
         run: pnpm test:accountancy:businesses
 
