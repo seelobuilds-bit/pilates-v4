@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons"
 import { useFocusEffect, useRouter } from "expo-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 // Clipboard still ships inside React Native 0.81 (Android's module is built in), so no new native dependency.
-import { ActivityIndicator, Clipboard, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from "react-native"
+import { ActivityIndicator, BackHandler, Clipboard, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from "react-native"
 import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { getStudioPrimaryColor, getStudioThemeColors, withOpacity, type MobileThemeColors } from "@/src/lib/theme"
@@ -72,6 +72,7 @@ export function ReferFriendEntry() {
 /** The Refer a friend screen: the member's link, Share, Copy link, friends and rewards. */
 export function ReferFriendScreen() {
   const { token, user } = useAuth()
+  const router = useRouter()
   const primaryColor = getStudioPrimaryColor()
   const themeColors = getStudioThemeColors()
   const styles = useMemo(() => createStyles(themeColors), [themeColors])
@@ -105,6 +106,18 @@ export function ReferFriendScreen() {
     useCallback(() => {
       void load()
     }, [load])
+  )
+
+  // The phone's back button goes to Profile (where this screen opens from), like the header's back
+  // arrow. Only while this screen is showing: tabs stay mounted after a visit.
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        router.navigate("/(app)/profile" as never)
+        return true
+      })
+      return () => subscription.remove()
+    }, [router])
   )
 
   useEffect(

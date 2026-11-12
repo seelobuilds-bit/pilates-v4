@@ -387,7 +387,86 @@ async function testBatchedReferralLinks() {
   assert.match(read("src/lib/referral-studio.ts"), /Boolean\(await loadLiveReferralProgram\(session\.user\.studioId\)\)/)
 }
 
-testBatchedReferralLinks().then(
+// Opening a link (Nov 2026): the member tapping their own link (signed in on the studio's site as
+// themselves) isn't counted and sets no invite cookie; anyone else still counts. The real route and
+// the real sign-in check run against a pretend database; nothing touches a real one.
+async function testOwnLinkOpens() {
+  process.env.JWT_SECRET = process.env.JWT_SECRET || "test-only-secret"
+  const stub = (relative: string, exports: Record<string, unknown>) => {
+    const path = require.resolve(join(root, "src", "lib", relative))
+    require.cache[path] = { id: path, filename: path, loaded: true, exports } as unknown as NodeJS.Module
+  }
+  const counted: string[] = []
+  const versionOpens: string[] = []
+  const link = { id: "link_1", code: "MARY7K2Q", studioId: "studio_1", clientId: "member_1", client: { isActive: true, studio: { id: "studio_1", subdomain: "reformed" } } }
+  stub("db", {
+    db: {
+      clientReferralLink: {
+        findUnique: async () => link,
+        update: async (args: { where: { id: string } }) => counted.push(args.where.id),
+      },
+      client: { findFirst: async () => null },
+    },
+  })
+  stub("referrals", {
+    isMissingReferralTable: () => false,
+    loadLiveReferralProgram: async () => ({ isActive: true }),
+    resolveReferralTarget: async () => "/reformed/book?code=FRIEND",
+  })
+  stub("referral-split-test", { recordReferralVersionUse: async (input: { link: { id: string } }) => versionOpens.push(input.link.id) })
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { NextRequest } = require("next/server") as typeof import("next/server")
+  const auth = require("../../src/lib/client-auth") as typeof import("../../src/lib/client-auth")
+  const route = require("../../src/app/r/[code]/route") as typeof import("../../src/app/r/[code]/route")
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const quietErrors = console.error
+  const open = async (cookie?: string, userAgent = "Mozilla/5.0 (iPhone)") => {
+    counted.length = 0
+    versionOpens.length = 0
+    const headers: Record<string, string> = { "user-agent": userAgent }
+    if (cookie) headers.cookie = cookie
+    console.error = () => {}
+    try {
+      const response = await route.GET(new NextRequest("https://www.thecurrent.app/r/mary7k2q", { headers }), { params: Promise.resolve({ code: "mary7k2q" }) })
+      return { response, setCookie: response.headers.get("set-cookie") || "", counted: counted.length, versionOpens: versionOpens.length }
+    } finally {
+      console.error = quietErrors
+    }
+  }
+  const token = (clientId: string, studioId = "studio_1") => auth.createClientToken({ clientId, studioId, email: `${clientId}@example.test` })
+  const cookieName = referral.referralCookieName("studio_1")
+
+  const signedOut = await open()
+  assert.equal(signedOut.response.status, 302)
+  assert.equal(signedOut.response.headers.get("location"), "https://www.thecurrent.app/reformed/book?code=FRIEND")
+  assert.equal(signedOut.counted, 1, "a signed-out visitor counts as an open")
+  assert.equal(signedOut.versionOpens, 1, "and counts for the member's split test version")
+  assert.match(signedOut.setCookie, new RegExp(`${cookieName}=`), "and gets the invite cookie")
+
+  const owner = await open(`client_token_reformed=${token("member_1")}`)
+  assert.equal(owner.response.status, 302, "the member still lands on the booking page")
+  assert.equal(owner.response.headers.get("location"), signedOut.response.headers.get("location"))
+  assert.equal(owner.counted, 0, "the member's own open is not counted")
+  assert.equal(owner.versionOpens, 0, "and doesn't count as sharing in a split test")
+  assert.doesNotMatch(owner.setCookie, new RegExp(cookieName), "and sets no invite cookie")
+
+  const friend = await open(`client_token_reformed=${token("friend_1")}`)
+  assert.equal(friend.counted, 1, "another signed-in member counts")
+  assert.match(friend.setCookie, new RegExp(`${cookieName}=`))
+
+  const otherStudio = await open(`client_token_reformed=${token("member_1", "studio_2")}`)
+  assert.equal(otherStudio.counted, 1, "a sign-in from another studio is not the owner")
+  const otherSite = await open(`client_token_riverflow=${token("member_1")}`)
+  assert.equal(otherSite.counted, 1, "only this studio's sign-in is read")
+  const forged = await open(`client_token_reformed=${token("member_1")}x`)
+  assert.equal(forged.counted, 1, "a broken sign-in counts as signed out")
+
+  const preview = await open(undefined, "WhatsApp/2.23")
+  assert.equal(preview.counted + preview.versionOpens, 0, "link previews are still never counted")
+  assert.equal(preview.setCookie, "")
+}
+
+testBatchedReferralLinks().then(testOwnLinkOpens).then(
   () => console.log("PASS: Refer a friend logic (codes, cookie, programme, counting, rewards, emails, switch and wiring)"),
   (error) => {
     console.error(error)
