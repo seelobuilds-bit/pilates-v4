@@ -4,7 +4,7 @@ import { getSession } from "@/lib/session"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
 
 // Every /api/studio/accountancy route starts here: studio owners only, Reports on, and the
-// "Accountancy tab in Reports" switch (accounts.accountancyTab) on for the studio.
+// "Accounting in the Commerce menu" switch (accounts.accountancyTab) on for the studio.
 
 export type AccountancyOwner = { studioId: string; userId: string }
 

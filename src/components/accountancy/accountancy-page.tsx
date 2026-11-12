@@ -1,8 +1,6 @@
 "use client"
 
-import Link from "next/link"
 import { useEffect, useState } from "react"
-import { ArrowLeft } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AccountantSection } from "./accountant-section"
 import { CostsSection } from "./costs-section"
@@ -13,7 +11,7 @@ import type { AccountancySectionProps } from "./types"
 import { VatSection } from "./vat-section"
 import { WagesSection } from "./wages-section"
 
-// Reports > Accountancy. Each tab lives in its own file so each part can change on its own.
+// Commerce > Accounting. Each tab lives in its own file so each part can change on its own.
 const TABS = [
   { value: "overview", label: "Overview", Section: OverviewSection },
   { value: "statements", label: "Statements", Section: StatementsSection },
@@ -48,12 +46,8 @@ export function AccountancyPage(props: AccountancySectionProps) {
   return (
     <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
       <div className="mx-auto max-w-6xl space-y-5">
-        <Link href="/studio/reports" className="inline-flex items-center gap-1.5 text-sm text-gray-600 hover:text-gray-900">
-          <ArrowLeft className="h-4 w-4" />
-          Back to reports
-        </Link>
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold text-gray-900">Accountancy</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Accounting</h1>
           <p className="text-sm text-gray-500">
             {props.businesses.length > 1
               ? `${props.studioName} trades as ${props.businesses.length} businesses: ${props.businesses.map((business) => business.name).join(" and ")}. Each is kept separate.`

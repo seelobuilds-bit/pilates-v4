@@ -55,6 +55,8 @@ export type ModuleAccess = {
   socialEnabled: boolean
   formsEnabled: boolean
   taskTrackerEnabled: boolean
+  /** Commerce > Accounting: on only for studios with the Accounting switch (owners only). */
+  accountingEnabled?: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName?: string | null
@@ -173,6 +175,7 @@ function filterStudioLinkGroupsByModules(groups: NavGroup[], moduleAccess: Modul
         if (link.href === "/studio/leaderboards") return moduleAccess.leaderboardsEnabled
         if (link.href === "/studio/vault") return moduleAccess.vaultEnabled
         if (link.href === "/studio/task-tracker") return moduleAccess.taskTrackerEnabled
+        if (link.href === "/studio/accounting") return moduleAccess.accountingEnabled === true
         return true
       }),
     }))
@@ -377,6 +380,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           socialEnabled: data?.socialEnabled !== false,
           formsEnabled: data?.formsEnabled !== false,
           taskTrackerEnabled: data?.taskTrackerEnabled !== false,
+          accountingEnabled: data?.accountingEnabled === true,
           isTeacherEmployee: data?.isTeacherEmployee === true,
           canAccessTeacherInvoices:
             typeof data?.canAccessTeacherInvoices === "boolean"

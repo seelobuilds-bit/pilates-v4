@@ -23,7 +23,12 @@ const nextConfig: NextConfig = {
   // The SumUp payment address only shows the payment step; any other page on
   // it goes to the main site. No rules at all while SUMUP_PAYMENT_HOST is unset.
   async redirects() {
-    return sumupPaymentHostRedirects()
+    return [
+      ...sumupPaymentHostRedirects(),
+      // Accounting moved from Reports to the Commerce menu (12 Nov 2026). A real redirect keeps
+      // the "#receipts" part of links in accountant emails sent before the move.
+      { source: "/studio/reports/accountancy", destination: "/studio/accounting", permanent: false },
+    ]
   },
   async headers() {
     // A special offer's link token is in the address of its pages (/{subdomain}/offer/{token}, which
