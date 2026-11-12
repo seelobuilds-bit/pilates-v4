@@ -134,6 +134,67 @@ export function RewardChoiceEditor({ name, value, onChange, allowSame }: { name:
   )
 }
 
+const ALL_PURCHASES: PurchaseType[] = ["SINGLE", "INTRO", "PACK", "MEMBERSHIP"]
+
+// The ready-made bigger rewards in the owner's one drop-down. Each gives the same reward for a class
+// pack and for a membership.
+const BIGGER_REWARD_PRESETS: ReadonlyArray<{ value: string; label: string; choice: ChoiceForm }> = [
+  { value: "free:2", label: "2 free classes", choice: { mode: "FREE_CLASS", freeClasses: "2", percentOff: "25", appliesTo: ALL_PURCHASES } },
+  { value: "free:3", label: "3 free classes", choice: { mode: "FREE_CLASS", freeClasses: "3", percentOff: "25", appliesTo: ALL_PURCHASES } },
+  { value: "percent:25", label: "25% off", choice: { mode: "PERCENT_OFF", freeClasses: "1", percentOff: "25", appliesTo: ALL_PURCHASES } },
+  { value: "percent:50", label: "50% off", choice: { mode: "PERCENT_OFF", freeClasses: "1", percentOff: "50", appliesTo: ALL_PURCHASES } },
+]
+
+function sameChoice(left: ChoiceForm, right: ChoiceForm) {
+  if (left.mode !== right.mode) return false
+  if (left.mode === "FREE_CLASS") return Number(left.freeClasses) === Number(right.freeClasses)
+  if (left.mode === "PERCENT_OFF") {
+    return Number(left.percentOff) === Number(right.percentOff) && ALL_PURCHASES.every((type) => left.appliesTo.includes(type) === right.appliesTo.includes(type))
+  }
+  return true
+}
+
+/** Which drop-down choice the saved bigger rewards are: "same", a ready-made one, or "custom". */
+export function biggerRewardValue(tiers: TiersForm) {
+  if (!tiers.on) return "same"
+  const preset = BIGGER_REWARD_PRESETS.find((item) => sameChoice(item.choice, tiers.pack) && sameChoice(item.choice, tiers.membership))
+  return preset ? preset.value : "custom"
+}
+
+/** The bigger rewards for a drop-down choice. "custom" keeps what is saved. */
+export function biggerRewardTiers(value: string, current: TiersForm): TiersForm {
+  if (value === "same") return { ...current, on: false }
+  const preset = BIGGER_REWARD_PRESETS.find((item) => item.value === value)
+  if (!preset) return current
+  const copy = (): ChoiceForm => ({ ...preset.choice, appliesTo: [...preset.choice.appliesTo] })
+  return { on: true, pack: copy(), membership: copy() }
+}
+
+/** One sentence: "If the friend buys a class pack or membership, the member gets [the same reward]." */
+export function BiggerRewardSentence({ id, value, onChange }: { id: string; value: TiersForm; onChange: (next: TiersForm) => void }) {
+  const selected = biggerRewardValue(value)
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm text-gray-900">
+        <span>If the friend buys a class pack or membership, the member gets</span>
+        <select
+          id={id}
+          className="h-9 rounded-md border border-gray-200 bg-white px-2 text-sm"
+          value={selected}
+          onChange={(event) => onChange(biggerRewardTiers(event.target.value, value))}
+        >
+          <option value="same">the same reward</option>
+          {BIGGER_REWARD_PRESETS.map((preset) => (
+            <option key={preset.value} value={preset.value}>{preset.label}</option>
+          ))}
+          {selected === "custom" ? <option value="custom">your own set-up (kept as it is)</option> : null}
+        </select>
+      </label>
+      <p className="text-xs text-gray-500">Your special offers always earn the normal reward.</p>
+    </div>
+  )
+}
+
 /** "Give a bigger reward when the friend buys a class pack or membership." */
 export function RewardTiersEditor({ name, value, onChange, disabled }: { name: string; value: TiersForm; onChange: (next: TiersForm) => void; disabled?: boolean }) {
   return (
