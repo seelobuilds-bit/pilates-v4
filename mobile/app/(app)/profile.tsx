@@ -11,6 +11,7 @@ import { planCadenceLabel, planCancellationText, planCreditLabel } from "@/src/l
 import { PaymentMethods } from "@/src/components/payment-methods"
 import { ClientPersonalNotes } from "@/src/components/client-personal-notes"
 import { ViewSwitchSection } from "@/src/components/view-switch"
+import { ReferFriendEntry } from "@/src/components/refer-friend"
 
 const PUSH_CATEGORY_OPTIONS: {
   key: MobilePushCategory
@@ -299,6 +300,7 @@ export default function ProfileScreen() {
         {isClient ? <Text style={styles.row}>Active Class Plans: {bootstrap?.metrics?.activeClassPlans ?? 0}</Text> : null}
       </View>
 
+      {isClient ? <ReferFriendEntry key={user.id} /> : null}
       {isClient && <PaymentMethods />}
       {isClient && token ? <ClientPersonalNotes key={user.id} token={token} /> : null}
       {isClient ? (

@@ -58,6 +58,7 @@ import type {
   MobileScheduleResponse,
   MobileSessionUser,
   MobileClientPersonalNotes,
+  MobileReferralResponse,
   MobileSocialResponse,
   MobileSocialFlowStatusAction,
   MobileSocialFlowStatusActionResponse,
@@ -147,6 +148,15 @@ export const mobileApi = {
     return request<MobileClientPersonalNotes>("/api/mobile/profile", {
       method: "PUT", token, body: JSON.stringify(notes),
     })
+  },
+  // Members only. Teachers, owners and "View as" get { live: false }.
+  // Reads only (Profile's check): never makes the member's link.
+  referrals(token: string) {
+    return request<MobileReferralResponse>("/api/mobile/referrals", { method: "GET", token })
+  },
+  // Makes the member's link the first time (Refer a friend screen only), like the website's "Get my link".
+  createReferralLink(token: string) {
+    return request<MobileReferralResponse>("/api/mobile/referrals", { method: "POST", token })
   },
   deleteAccount(token: string) {
     return request<{ success: boolean; deletedAt: string; retainedRecords: string }>("/api/mobile/account", { method: "DELETE", token })

@@ -1,6 +1,6 @@
-import { Tabs } from "expo-router"
+import { Tabs, router } from "expo-router"
 import { Ionicons } from "@expo/vector-icons"
-import { View } from "react-native"
+import { Pressable, View } from "react-native"
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context"
 import { useAuth } from "@/src/context/auth-context"
 import { ViewingAsBanner } from "@/src/components/view-switch"
@@ -344,6 +344,25 @@ export default function AppLayout() {
           title: "Profile",
           href: isOwner(role) || isTeacher(role) || isClient(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="person" color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="refer-a-friend"
+        options={{
+          title: "Refer a friend",
+          // Opened from Profile (members only); the entry is hidden unless the studio runs it.
+          href: null,
+          headerLeft: () => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to profile"
+              hitSlop={12}
+              style={{ paddingHorizontal: 12 }}
+              onPress={() => router.navigate("/(app)/profile" as never)}
+            >
+              <Ionicons name="chevron-back" size={24} color={themeColors.text} />
+            </Pressable>
+          ),
         }}
       />
       <Tabs.Screen

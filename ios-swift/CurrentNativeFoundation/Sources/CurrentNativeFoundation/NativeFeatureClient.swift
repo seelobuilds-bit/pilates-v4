@@ -2365,6 +2365,18 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         return try await send(url: baseURL.appending(path: "/api/mobile/profile"), method: "PUT", bearerToken: bearerToken, body: body)
     }
 
+    /// Refer a friend, read only (Profile's check): whether the studio runs it, what the member earns,
+    /// friends and rewards, and their link only if one already exists. Never makes a link.
+    public func fetchReferrals(baseURL: URL, bearerToken: String) async throws -> MobileReferralSummary {
+        try await send(url: baseURL.appending(path: "/api/mobile/referrals"), method: "GET", bearerToken: bearerToken)
+    }
+
+    /// Refer a friend screen only: makes the member's link the first time (then the same one), like the
+    /// website's "Get my link". Returns `live: false` and makes nothing when the studio doesn't run it.
+    public func createReferralLink(baseURL: URL, bearerToken: String) async throws -> MobileReferralSummary {
+        try await send(url: baseURL.appending(path: "/api/mobile/referrals"), method: "POST", bearerToken: bearerToken)
+    }
+
     public func deleteAccount(baseURL: URL, bearerToken: String) async throws -> MobileAccountDeletionResponse {
         try await send(
             url: baseURL.appending(path: "/api/mobile/account"),

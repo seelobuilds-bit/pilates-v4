@@ -3417,6 +3417,8 @@ struct LiveProfileScreen: View {
     @State private var showingDeleteConfirmation = false
     @State private var isDeletingAccount = false
     @State private var deletionErrorMessage: String?
+    @State private var referral: MobileReferralSummary?
+    @State private var referralCheckedToken: String?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -3452,6 +3454,13 @@ struct LiveProfileScreen: View {
                         }
                     }
                     .padding(.horizontal, 20)
+                }
+
+                // Shown whenever the studio runs Refer a friend for this member (read only; the screen makes the link).
+                if role == .client, let context, let referral, referral.isShowable {
+                    ReferFriendProfileEntry(context: context, summary: referral, theme: theme, typography: typography)
+                        .environment(\.nativeTypography, typography)
+                        .padding(.horizontal, 20)
                 }
 
                 if role == .client, let context {
@@ -3562,6 +3571,7 @@ struct LiveProfileScreen: View {
             }
             .padding(.top, 28)
         }
+        .task(id: context?.token) { await loadReferral() }
         .sheet(item: $clientSheet) { sheet in
             switch sheet {
             case .paymentMethods:
@@ -3592,6 +3602,25 @@ struct LiveProfileScreen: View {
             Button("OK", role: .cancel) { deletionErrorMessage = nil }
         } message: {
             Text(deletionErrorMessage ?? "Please try again.")
+        }
+    }
+
+    /// Members only, read only (never makes a link). Any failure (or a studio that doesn't run it) just
+    /// leaves the entry hidden. Checked once per login, not every time the Profile tab appears.
+    @MainActor
+    private func loadReferral() async {
+        guard role == .client, let context else {
+            referral = nil
+            referralCheckedToken = nil
+            return
+        }
+        guard referralCheckedToken != context.token else { return }
+        do {
+            referral = try await NativeFeatureClient().fetchReferrals(baseURL: context.baseURL, bearerToken: context.token)
+            referralCheckedToken = context.token
+        } catch {
+            // Left unchecked so a later visit to Profile can try again.
+            referral = nil
         }
     }
 
