@@ -10,14 +10,19 @@ import {
   type ReferralRewardTypeValue,
 } from "./referral-logic"
 
-// Refer a friend, bigger rewards and the split test (Nov 2026). Pure rules, no database.
+// Refer a friend, the extra reward and the split test (Nov 2026). Pure rules, no database.
 //
-// Bigger rewards: the studio can give a different reward when the friend buys a class pack or a
-// membership than when they only book or buy a single class or the intro offer. The reward is
-// decided when it is given (the timer, every 10 minutes): the friend's best purchase so far picks
-// the tier (membership, then pack, then everything else). A friend who books a drop-in and is
-// rewarded before buying a membership does not top the reward up later. When one reward needs
-// several friends, the best purchase among those friends counts.
+// Extra reward (`tiers`, agreed with the owner 12 Nov 2026): the member always gets the normal reward
+// when a friend counts. On top of that, the first time ever that friend buys one of the studio's class
+// packs or a membership, the member gets ONE more reward: the pack choice for a pack, the membership
+// choice for a membership (a membership wins when both are there at that moment). Special offer links
+// and gifts never count. Once per friend, ever. Never backdated: `since` is when the extra reward was
+// switched on (off to on), and a friend who had already bought a pack or membership before then has
+// had their first time and never earns one. Each kind also has its own moment (`packSince`,
+// `membershipSince`): when it last went from "nothing extra" to a reward; only purchases of that kind
+// from then on earn it. Changing only what an "on" kind gives keeps the moments. A null choice means
+// "nothing extra" for that kind of purchase. (Before 12 Nov `tiers` replaced the normal reward; no
+// live studio had it set.)
 //
 // Split test: Version A is the studio's normal programme; Version B is a second reward set-up.
 // Each member is put in A or B 50/50 from their id and the test's start time, so it never changes
@@ -40,10 +45,21 @@ export type ReferralRewardChoice = {
   freeClasses: number
 }
 
-/** Bigger rewards: null for a tier means "the same as the normal reward". */
-export type ReferralRewardTiers = { pack: ReferralRewardChoice | null; membership: ReferralRewardChoice | null }
+/**
+ * The extra reward: what the member also gets the first time the friend buys a class pack or a
+ * membership (null = nothing extra for that one). `since`: when it was switched on; only friends
+ * whose first pack or membership is from then on earn it. `packSince` / `membershipSince`: when that
+ * kind was last switched on (no value = `since`); only purchases of that kind from then on earn it.
+ */
+export type ReferralRewardTiers = {
+  pack: ReferralRewardChoice | null
+  membership: ReferralRewardChoice | null
+  since?: Date | null
+  packSince?: Date | null
+  membershipSince?: Date | null
+}
 
-/** A full reward set-up: the normal reward, and optional bigger rewards for packs/memberships. */
+/** A full reward set-up: the normal reward, and the optional extra reward for packs/memberships. */
 export type ReferralRewardSetup = { base: ReferralRewardChoice; tiers: ReferralRewardTiers | null }
 
 export type ReferralSplitTest = {
@@ -57,7 +73,7 @@ export type ReferralSplitTest = {
 export type ReferralRewardOptions = {
   /** Version A's free classes for the normal reward (the programme row has no column for it). */
   baseFreeClasses: number
-  /** Version A's bigger rewards; null = one reward for everything (how every studio starts). */
+  /** Version A's extra reward; null = no extra reward (how every studio starts). */
   tiers: ReferralRewardTiers | null
   splitTest: ReferralSplitTest
 }
@@ -98,17 +114,29 @@ export function resolveRewardChoice(value: unknown): ReferralRewardChoice | null
   return { rewardType, rewardPercentOff: percent, rewardAppliesTo: appliesTo.length ? appliesTo : [...REFERRAL_PURCHASE_TYPES], freeClasses: 1 }
 }
 
-export function resolveRewardTiers(value: unknown): ReferralRewardTiers | null {
+function storedDate(value: unknown) {
+  if (typeof value !== "string" && !(value instanceof Date)) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+/**
+ * The stored extra reward. `fallbackSince` is for rows saved before `since` was kept (the row's last
+ * save): never earlier than the moment the studio last saved the setting.
+ */
+export function resolveRewardTiers(value: unknown, fallbackSince: Date | null = null): ReferralRewardTiers | null {
   if (!isRecord(value)) return null
   const pack = resolveRewardChoice(value.pack)
   const membership = resolveRewardChoice(value.membership)
-  return pack || membership ? { pack, membership } : null
+  if (!pack && !membership) return null
+  const since = storedDate(value.since) ?? fallbackSince
+  return { pack, membership, since, packSince: storedDate(value.packSince) ?? since, membershipSince: storedDate(value.membershipSince) ?? since }
 }
 
-export function resolveRewardSetup(value: unknown): ReferralRewardSetup | null {
+export function resolveRewardSetup(value: unknown, fallbackSince: Date | null = null): ReferralRewardSetup | null {
   if (!isRecord(value)) return null
   const base = resolveRewardChoice(value.base)
-  return base ? { base, tiers: resolveRewardTiers(value.tiers) } : null
+  return base ? { base, tiers: resolveRewardTiers(value.tiers, fallbackSince) } : null
 }
 
 function version(value: unknown): ReferralVersion | null {
@@ -126,16 +154,18 @@ export function resolveReferralRewardOptions(
         splitTestStartedAt?: Date | null
         splitTestEndedAt?: Date | null
         splitTestWinner?: string | null
+        updatedAt?: Date | null
       }
     | null
     | undefined
 ): ReferralRewardOptions {
   if (!stored) return { ...DEFAULT_REFERRAL_REWARD_OPTIONS, splitTest: { ...DEFAULT_REFERRAL_REWARD_OPTIONS.splitTest } }
-  const versionB = resolveRewardSetup(stored.versionB)
+  const lastSaved = stored.updatedAt ?? null
+  const versionB = resolveRewardSetup(stored.versionB, lastSaved)
   const startedAt = stored.splitTestStartedAt ?? null
   return {
     baseFreeClasses: clampFreeClasses(stored.baseFreeClasses),
-    tiers: resolveRewardTiers(stored.tiers),
+    tiers: resolveRewardTiers(stored.tiers, lastSaved),
     splitTest: {
       // A test can only run with a start time and a Version B to compare against.
       active: stored.splitTestActive === true && Boolean(startedAt) && Boolean(versionB),
@@ -149,7 +179,7 @@ export function resolveReferralRewardOptions(
 
 // --- Who gets what ------------------------------------------------------------------------------
 
-/** Version A: the studio's programme as it is today, plus any bigger rewards. */
+/** Version A: the studio's programme as it is today, plus any extra reward. */
 export function versionASetup(program: Pick<ReferralProgramSettings, "rewardType" | "rewardPercentOff" | "rewardAppliesTo">, options: ReferralRewardOptions): ReferralRewardSetup {
   const free = program.rewardType === "FREE_CLASS"
   return {
@@ -183,9 +213,9 @@ export function memberRewardSetup(
 }
 
 /**
- * What one of a friend's payments counts as for bigger rewards. A special offer (the "2 weeks
+ * What one of a friend's payments counts as for the extra reward. A special offer (the "2 weeks
  * unlimited" a friend's link opens) is sold as a pack underneath, but to the studio it is an offer,
- * not one of its class packs: it earns the normal reward.
+ * not one of its class packs: it never earns the extra reward.
  */
 export function friendPurchaseKind(kind: string | null | undefined, fromSpecialOffer: boolean) {
   if (!kind) return null
@@ -199,18 +229,98 @@ export function friendPurchaseTier(kinds: ReadonlyArray<string | null | undefine
   return "BASE"
 }
 
-/** The best tier among several friends (one reward for a group of friends). */
-export function bestFriendTier(tiers: readonly ReferralFriendTier[]): ReferralFriendTier {
-  if (tiers.includes("MEMBERSHIP")) return "MEMBERSHIP"
-  if (tiers.includes("PACK")) return "PACK"
-  return "BASE"
+/** The extra reward a member is on: their version's choices, and from when friends' payments count. */
+export function memberExtraReward(
+  program: Pick<ReferralProgramSettings, "rewardType" | "rewardPercentOff" | "rewardAppliesTo">,
+  options: ReferralRewardOptions,
+  clientId: string
+): { version: ReferralVersion | null; tiers: ReferralRewardTiers | null; since: Date | null } {
+  const { version, setup } = memberRewardSetup(program, options, clientId)
+  const tiers = setup.tiers
+  if (!tiers || !tiers.since) return { version, tiers: null, since: null }
+  // Version B's extra reward only applies from the start of the test.
+  const testStart = version === "B" ? options.splitTest.startedAt : null
+  const notBefore = (date: Date | null | undefined) => (date && testStart && testStart > date ? testStart : date ?? null)
+  const since = notBefore(tiers.since)!
+  return { version, tiers: { ...tiers, since, packSince: notBefore(tiers.packSince ?? since), membershipSince: notBefore(tiers.membershipSince ?? since) }, since }
 }
 
-/** The reward to give for a friend's tier: the bigger reward when set, otherwise the normal one. */
-export function rewardForTier(setup: ReferralRewardSetup, tier: ReferralFriendTier): ReferralRewardChoice {
-  if (tier === "MEMBERSHIP" && setup.tiers?.membership) return setup.tiers.membership
-  if (tier === "PACK" && setup.tiers?.pack) return setup.tiers.pack
-  return setup.base
+/** One of the friend's paid payments, as the extra reward reads it. */
+export type ReferralFriendPurchase = {
+  /** friendPurchaseKind: "pack", "membership", "offer", "single", "intro", "gift" or null. */
+  kind: string | null
+  /** When it was paid (settled, else created). */
+  paidAt: Date
+  /** What is left after refunds, in minor units. */
+  netMinor: number
+}
+
+/**
+ * The extra reward a friend's purchases earn the member, or null. Pass all the friend's paid
+ * purchases. Only class packs and memberships not refunded in full count (special offers and gifts
+ * have other kinds). A friend who bought one before `since` has already had their first time:
+ * nothing. Otherwise a membership paid from `membershipSince` earns the membership choice, else a
+ * pack paid from `packSince` earns the pack choice. Whether the friend has counted, and whether they already earned one, is checked by the caller.
+ */
+export function extraRewardChoice(
+  tiers: ReferralRewardTiers | null,
+  since: Date | null,
+  purchases: readonly ReferralFriendPurchase[]
+): { tier: "PACK" | "MEMBERSHIP"; choice: ReferralRewardChoice } | null {
+  if (!tiers || !since) return null
+  const big = purchases.filter((purchase) => purchase.netMinor > 0 && (purchase.kind === "pack" || purchase.kind === "membership"))
+  if (big.some((purchase) => purchase.paidAt.getTime() < since.getTime())) return null
+  const boughtFrom = (kind: string, from: Date) => big.some((purchase) => purchase.kind === kind && purchase.paidAt.getTime() >= from.getTime())
+  if (tiers.membership && boughtFrom("membership", tiers.membershipSince ?? since)) return { tier: "MEMBERSHIP", choice: tiers.membership }
+  if (tiers.pack && boughtFrom("pack", tiers.packSince ?? since)) return { tier: "PACK", choice: tiers.pack }
+  return null
+}
+
+/**
+ * The extra reward to save. Never backdated, never cut short: the moments move to now only when
+ * something is newly switched on (the extra reward from off to on, or a kind from "nothing extra" to
+ * a reward). Changing only what an "on" kind gives, or saving unchanged, keeps them. Off = null.
+ */
+export function keepExtraRewardSince(next: ReferralRewardTiers | null, previous: ReferralRewardTiers | null, now: Date): ReferralRewardTiers | null {
+  if (!next) return null
+  const since = previous?.since ?? now
+  const kindSince = (on: boolean, wasOn: boolean, was: Date | null | undefined) => (on ? (wasOn && previous?.since ? was ?? since : now) : null)
+  return {
+    pack: next.pack,
+    membership: next.membership,
+    since,
+    packSince: kindSince(Boolean(next.pack), Boolean(previous?.pack), previous?.packSince),
+    membershipSince: kindSince(Boolean(next.membership), Boolean(previous?.membership), previous?.membershipSince),
+  }
+}
+
+/** The extra reward everyone moves to when a test ends: it starts now (never backdated for anyone). */
+export function restartExtraRewardSince(tiers: ReferralRewardTiers | null, now: Date): ReferralRewardTiers | null {
+  return tiers ? { pack: tiers.pack, membership: tiers.membership, since: now, packSince: tiers.pack ? now : null, membershipSince: tiers.membership ? now : null } : null
+}
+
+// --- The extra reward's email and label ----------------------------------------------------------
+
+const EXTRA_REWARD_PREFIX = "Extra reward: "
+
+/** How an extra reward is described in the member's list of rewards: "Extra reward: 2 free classes". */
+export function extraRewardDescription(choice: ReferralRewardChoice) {
+  return `${EXTRA_REWARD_PREFIX}${describeRewardChoice(choice)}`
+}
+
+/** The reward words for an email's {{reward}} ("2 free classes"), without the list label. */
+export function rewardWordsFromDescription(description: string) {
+  return description.startsWith(EXTRA_REWARD_PREFIX) ? description.slice(EXTRA_REWARD_PREFIX.length) : description
+}
+
+/** The extra reward's email: built-in wording, so it never reads like a copy of the first reward's. */
+export const REFERRAL_EXTRA_EMAIL = {
+  emailSubject: "An extra thank you from {{studioName}}",
+  emailBody: [
+    "Hi {{firstName}},",
+    "{{friendName}} went on to buy a class pack or membership, so here's {{reward}} as an extra thank you.",
+    "Use your code {{code}} when you book. It's yours until {{expiryDate}}.",
+  ].join("\n\n"),
 }
 
 // --- Words ---------------------------------------------------------------------------------------
@@ -221,25 +331,32 @@ export function describeRewardChoice(choice: ReferralRewardChoice) {
   return describeReferralReward(choice)
 }
 
-/** {{reward}} in the share message: the normal reward, and the bigger ones when there are any. */
-export function describeRewardSetup(setup: ReferralRewardSetup) {
-  const base = describeRewardChoice(setup.base)
-  const extras: string[] = []
-  // "Regular": a special offer link is not one of the studio's class packs and earns the normal reward.
-  if (setup.tiers?.pack) extras.push(`${describeRewardChoice(setup.tiers.pack)} if they buy a regular class pack`)
-  if (setup.tiers?.membership) extras.push(`${describeRewardChoice(setup.tiers.membership)} if they buy a membership`)
-  return extras.length ? `${base} (${extras.join(", or ")})` : base
+/** The extra reward in a few words, e.g. "2 free classes if they buy a class pack or membership". */
+function describeExtraRewards(tiers: ReferralRewardTiers | null) {
+  const pack = tiers?.pack ? describeRewardChoice(tiers.pack) : null
+  const membership = tiers?.membership ? describeRewardChoice(tiers.membership) : null
+  if (pack && pack === membership) return [{ reward: pack, what: "a class pack or membership" }]
+  return [
+    ...(pack ? [{ reward: pack, what: "a class pack" }] : []),
+    ...(membership ? [{ reward: membership, what: "a membership" }] : []),
+  ]
 }
 
-/** The sentence members read. With no bigger rewards it is exactly today's sentence. */
+/** {{reward}} in the share message: the normal reward, plus the extra reward when it is on. */
+export function describeRewardSetup(setup: ReferralRewardSetup) {
+  const base = describeRewardChoice(setup.base)
+  const extras = describeExtraRewards(setup.tiers).map((extra) => `${extra.reward} if they buy ${extra.what}`)
+  return extras.length ? `${base}, plus ${extras.join(" or ")}` : base
+}
+
+/** The sentence members read. With no extra reward it is exactly today's sentence. */
 export function describeOfferForSetup(program: ReferralProgramSettings, setup: ReferralRewardSetup) {
   const base = setup.base
   const sentence = describeReferralOffer({ ...program, rewardType: base.rewardType, rewardPercentOff: base.rewardPercentOff, rewardAppliesTo: base.rewardAppliesTo })
   const withBase = base.rewardType === "FREE_CLASS" && base.freeClasses > 1 ? sentence.replace("you get a free class.", `you get ${base.freeClasses} free classes.`) : sentence
-  const who = program.friendsPerReward === 1 ? "they buy" : "one of them buys"
-  const extras: string[] = []
-  if (setup.tiers?.pack) extras.push(`If ${who} a regular class pack, you get ${describeRewardChoice(setup.tiers.pack)} instead.`)
-  if (setup.tiers?.membership) extras.push(`If ${who} a membership, you get ${describeRewardChoice(setup.tiers.membership)} instead.`)
+  // The extra reward is per friend, even when one normal reward needs several friends.
+  const who = program.friendsPerReward === 1 ? "If they go on" : "For each of them who goes on"
+  const extras = describeExtraRewards(setup.tiers).map((extra) => `${who} to buy ${extra.what}, you get ${extra.reward} as well.`)
   return [withBase, ...extras].join(" ")
 }
 
@@ -270,19 +387,19 @@ export function parseRewardChoiceForm(value: unknown, label: string): ReferralRe
   return { rewardType, rewardPercentOff, rewardAppliesTo, freeClasses: 1 }
 }
 
-/** Bigger rewards from the form: { on, pack: choice | null, membership: choice | null }. */
-export function parseRewardTiersForm(value: unknown, label = "the bigger reward"): ReferralRewardTiers | null {
+/** The extra reward from the form: { on, pack: choice | null, membership: choice | null }. */
+export function parseRewardTiersForm(value: unknown, label = "the extra reward"): ReferralRewardTiers | null {
   if (!isRecord(value) || value.on !== true) return null
   const pack = value.pack ? parseRewardChoiceForm(value.pack, `${label} for a class pack`) : null
   const membership = value.membership ? parseRewardChoiceForm(value.membership, `${label} for a membership`) : null
-  if (!pack && !membership) throw new ReferralInputError("Choose a bigger reward for a class pack or a membership, or turn bigger rewards off.")
+  if (!pack && !membership) throw new ReferralInputError("Choose an extra reward for a class pack or a membership, or choose nothing extra.")
   return { pack, membership }
 }
 
 /** Version B from the form: { base: choice, tiers: { on, pack, membership } }. */
 export function parseRewardSetupForm(value: unknown): ReferralRewardSetup {
   const body = isRecord(value) ? value : {}
-  return { base: parseRewardChoiceForm(body.base, "Version B's reward"), tiers: parseRewardTiersForm(body.tiers, "Version B's bigger reward") }
+  return { base: parseRewardChoiceForm(body.base, "Version B's reward"), tiers: parseRewardTiersForm(body.tiers, "Version B's extra reward") }
 }
 
 /** How a reward choice is kept in the database (JSON). */
@@ -292,7 +409,13 @@ export function rewardChoiceJson(choice: ReferralRewardChoice) {
 
 export function rewardTiersJson(tiers: ReferralRewardTiers | null) {
   if (!tiers) return null
-  return { pack: tiers.pack ? rewardChoiceJson(tiers.pack) : null, membership: tiers.membership ? rewardChoiceJson(tiers.membership) : null }
+  return {
+    pack: tiers.pack ? rewardChoiceJson(tiers.pack) : null,
+    membership: tiers.membership ? rewardChoiceJson(tiers.membership) : null,
+    since: tiers.since ? tiers.since.toISOString() : null,
+    packSince: tiers.packSince ? tiers.packSince.toISOString() : null,
+    membershipSince: tiers.membershipSince ? tiers.membershipSince.toISOString() : null,
+  }
 }
 
 export function rewardSetupJson(setup: ReferralRewardSetup | null) {

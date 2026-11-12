@@ -305,7 +305,7 @@ export function describeReferralOffer(program: ReferralProgramSettings) {
 
 /**
  * The discount code row made for one reward. Free classes cover one drop-in place each (the
- * free-voucher path); a bigger reward of several free classes is one code that works that many times.
+ * free-voucher path); a reward of several free classes is one code that works that many times.
  */
 export function referralRewardPromotionData(input: {
   program: Pick<ReferralProgramSettings, "rewardType" | "rewardPercentOff" | "rewardAppliesTo" | "rewardValidDays"> & { freeClasses?: number }
