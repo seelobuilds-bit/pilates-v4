@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import {
+  AlertTriangle,
   AlignCenter,
   AlignLeft,
   AlignRight,
@@ -53,7 +54,12 @@ import {
   type MarketingEmailTextAlign,
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
-import { REFERRAL_LINK_VARIABLE_TOKEN } from "@/lib/marketing/campaign-template"
+import {
+  REFERRAL_LINK_OFF_WARNING,
+  REFERRAL_LINK_VARIABLE_TOKEN,
+  shouldWarnReferralLinkOff,
+  smsLengthWithPersonalLinks,
+} from "@/lib/marketing/campaign-template"
 
 type EmailMode = "builder" | "plain" | "html"
 
@@ -75,9 +81,10 @@ export type MarketingMessageComposerProps = {
   availablePresets?: readonly MarketingEmailPresetKey[]
   // Special offer links the studio can insert (Marketing > Offers). Each is one full https link.
   offerLinks?: readonly MarketingOfferLink[]
-  // Offer "Insert personal link" (each member's own refer a friend link, {referralLink}). Only pass
-  // true while refer a friend is on for members: usePersonalReferralLinkAvailable().
-  personalReferralLink?: boolean
+  // Offer "Insert personal link" (each member's own refer a friend link, {referralLink}). Pass
+  // usePersonalReferralLinkAvailable(): true = on for members (button shown), false = off (a warning
+  // shows if the message already has a personal link), null = still checking (neither).
+  personalReferralLink?: boolean | null
 }
 
 export type MarketingOfferLink = { label: string; url: string }
@@ -118,9 +125,10 @@ export function MarketingMessageComposer({
   availableUrlVariables = URL_VARIABLES,
   availablePresets = PRESETS.map((preset) => preset.key),
   offerLinks = [],
-  personalReferralLink = false,
+  personalReferralLink = null,
 }: MarketingMessageComposerProps) {
   const isEmail = channel === "EMAIL"
+  const referralLinkOff = shouldWarnReferralLinkOff(personalReferralLink, subject, body, htmlBody)
   const videoLinks = useMarketingVaultVideoLinks()
   const lastGeneratedHtmlRef = useRef<string | null>(null)
   const emailWorkspaceRef = useRef<HTMLDivElement | null>(null)
@@ -218,13 +226,15 @@ export function MarketingMessageComposer({
   )
 
   if (!isEmail) {
+    const smsLength = smsLengthWithPersonalLinks(body)
     return (
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <Label>Message</Label>
-            <span className={`text-xs ${body.length > 160 ? "text-amber-600" : "text-gray-500"}`}>
-              {body.length}/160 characters
+            {/* A personal link counts as 40 characters, about its length once filled in. */}
+            <span className={`text-xs ${smsLength > 160 ? "text-amber-600" : "text-gray-500"}`}>
+              {smsLength}/160 characters
             </span>
           </div>
           <Textarea
@@ -234,6 +244,7 @@ export function MarketingMessageComposer({
             rows={5}
             maxLength={320}
           />
+          {referralLinkOff ? <ReferralLinkOffWarning /> : null}
           <VariableToolbar variables={availableVariables} onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
           <OfferLinkToolbar offers={offerLinks} onInsert={(url) => onBodyChange(`${body}${body && !/\s$/.test(body) ? " " : ""}${url}`)} />
           {personalReferralLink ? (
@@ -296,6 +307,8 @@ export function MarketingMessageComposer({
           </p>
         </div>
       </div>
+
+      {referralLinkOff ? <ReferralLinkOffWarning /> : null}
 
       <Tabs value={emailMode} onValueChange={(value) => onEmailModeChange?.(value as EmailMode)}>
         <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-2 sm:flex-row sm:items-center sm:justify-between">
@@ -567,7 +580,7 @@ function BuilderBlockEditor({
   variables: readonly string[]
   urlVariables: readonly string[]
   offerLinks: readonly MarketingOfferLink[]
-  personalReferralLink: boolean
+  personalReferralLink: boolean | null
   videoLinks: readonly MarketingVaultVideoLink[]
   onChange: (patch: Partial<MarketingEmailBuilderBlock>) => void
   onDuplicate: () => void
@@ -950,6 +963,17 @@ function PersonalReferralLinkToolbar({
       >
         Insert personal link
       </Button>
+    </div>
+  )
+}
+
+// The message has a personal link but refer a friend is off for members: it won't go out
+// (campaigns are refused, automation steps are skipped).
+function ReferralLinkOffWarning() {
+  return (
+    <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status" data-testid="referral-link-off">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+      <p>{REFERRAL_LINK_OFF_WARNING}</p>
     </div>
   )
 }

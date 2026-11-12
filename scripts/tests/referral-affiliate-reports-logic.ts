@@ -307,6 +307,64 @@ assert.match(referralStudio, /session\.user\.role !== "OWNER"/)
 const affiliateRoute = read("src/app/api/studio/affiliates/report/route.ts")
 assert.match(affiliateRoute, /session\.user\.role !== "OWNER"/, "owner only")
 assert.match(affiliateRoute, /const studioId = session\.user\.studioId/, "studio from the session")
+// A friend's special offer (sold as a pack underneath) shows as "Special offer", as it does for
+// rewards (friendPurchaseKind). Only the label changes: totals and money stay as they were.
+const offerPayments = [
+  payment("o1", "ann", "2026-10-02", 2500, { bookingType: "pack", offerLabel: "2 weeks unlimited" }, { fromSpecialOffer: true }),
+  payment("o2", "ann", "2026-10-05", 9000, { bookingType: "pack", benefit: { title: "10 class pack" } }),
+]
+const offerInput = {
+  studioCurrency: "eur",
+  timeZone: "UTC",
+  friends: [{ id: "r1", status: "JOINED", joinedAt: day("2026-10-01"), referrer: mary, referred: ann }],
+  bookedFriendIds: new Set<string>(),
+  payments: offerPayments,
+  rewards: [],
+  links: { total: 1, createdInPeriod: 1, opensAllTime: 0 },
+}
+const offerReport = referral.buildReferralReport(offerInput)
+assert.equal(offerReport.friends[0].firstPurchase?.label, "Special offer: 2 weeks unlimited", "a special offer is not called a class pack")
+const plainReport = referral.buildReferralReport({ ...offerInput, payments: offerPayments.map((row) => ({ ...row, fromSpecialOffer: false })) })
+assert.equal(plainReport.friends[0].firstPurchase?.label, "Class pack: 2 weeks unlimited", "before: the same payment read as a class pack")
+assert.deepEqual(offerReport.totals, plainReport.totals, "totals are unchanged")
+assert.deepEqual(offerReport.totals.purchases, { single: 0, intro: 0, pack: 2, membership: 0 })
+assert.equal(
+  referral.buildReferralReport({ ...offerInput, payments: [payment("o3", "ann", "2026-10-02", 2500, { bookingType: "pack", offerLabel: "Special offer" }, { fromSpecialOffer: true })] }).friends[0].firstPurchase?.label,
+  "Special offer",
+  "no doubled label",
+)
+
+// The loader reads whether each payment came from a special offer, like loadFriendPayments.
+async function testReportLoaderReadsSpecialOffers() {
+  const paymentQueries: Array<{ select: Record<string, unknown> }> = []
+  const dbPath = require.resolve(join(root, "src", "lib", "db"))
+  const stubDb = {
+    clientReferral: { findMany: async () => [{ id: "r1", status: "JOINED", joinedAt: day("2026-10-01"), referrer: mary, referred: ann }] },
+    clientReferralReward: { findMany: async () => [] },
+    clientReferralLink: { aggregate: async () => ({ _count: { _all: 1 }, _sum: { opens: 0 } }), count: async () => 1 },
+    booking: { groupBy: async () => [] },
+    payment: {
+      findMany: async (args: { select: Record<string, unknown> }) => {
+        paymentQueries.push(args)
+        return [
+          { id: "o1", clientId: "ann", status: "SUCCEEDED", origin: "BOOKING", currency: "eur", amount: 2500, amountMinor: 2500, description: null, createdAt: day("2026-10-02"), settledAt: null, bookingSettlementPlan: { bookingType: "pack", offerLabel: "2 weeks unlimited" }, specialOfferRedemption: { id: "sor_1" }, refunds: [] },
+          { id: "o2", clientId: "ann", status: "SUCCEEDED", origin: "BOOKING", currency: "eur", amount: 9000, amountMinor: 9000, description: "10 class pack", createdAt: day("2026-10-05"), settledAt: null, bookingSettlementPlan: { bookingType: "pack" }, specialOfferRedemption: null, refunds: [] },
+        ]
+      },
+    },
+  }
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: { db: stubDb } } as unknown as NodeJS.Module
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const loader = require("../../src/lib/referral-reports") as typeof import("../../src/lib/referral-reports")
+  const resolved = helpers.resolveOwnerReportRange(params(""), { timeZone: "UTC", now })
+  assert.ok(resolved.ok)
+  const loaded = await loader.loadReferralReport({ studioId: "studio_1", range: resolved.range, studioCurrency: "eur", timeZone: "UTC" })
+  assert.deepEqual(paymentQueries[0].select.specialOfferRedemption, { select: { id: true } })
+  assert.equal(loaded.friends[0].firstPurchase?.label, "Special offer: 2 weeks unlimited")
+  assert.deepEqual(loaded.totals.purchases, { single: 0, intro: 0, pack: 2, membership: 0 })
+  assert.deepEqual(loaded.totals.friendsMoney, { eur: 11500 })
+}
+
 assert.doesNotMatch(affiliateRoute, /searchParams\.get\("studioId"\)/)
 assert.doesNotMatch(affiliateRoute, /export async function (POST|PUT|PATCH|DELETE)/, "read-only")
 
@@ -327,4 +385,10 @@ assert.match(read("src/components/studio/offers/offers-hub.tsx"), /<ReferFriendA
 assert.match(read("src/app/(dashboard)/studio/vault/page.tsx"), /<AffiliateReport \/>/, "Vault has an Affiliates tab")
 assert.doesNotMatch(read("src/lib/owner-report-presets.ts"), /^import /m, "the browser's period list loads no server code")
 
-console.log("Refer a friend + affiliate report checks passed.")
+testReportLoaderReadsSpecialOffers().then(
+  () => console.log("Refer a friend + affiliate report checks passed."),
+  (error) => {
+    console.error(error)
+    process.exit(1)
+  }
+)

@@ -74,7 +74,7 @@ export function AbTestVersionB(props: {
   availablePresets?: readonly MarketingEmailPresetKey[]
   offerLinks?: readonly MarketingOfferLink[]
   /** Offer "Insert personal link" (refer a friend is on for members). */
-  personalReferralLink?: boolean
+  personalReferralLink?: boolean | null
   /** Extra content under the editor, such as "Send a test" for version B. */
   children?: ReactNode
   idPrefix: string

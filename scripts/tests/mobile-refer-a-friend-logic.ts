@@ -264,6 +264,75 @@ async function main() {
   const referSwift = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/ReferFriend.swift")
   assert.match(referSwift.slice(referSwift.indexOf("struct ReferFriendSheet")), /createReferralLink/)
   assert.doesNotMatch(referSwift.slice(0, referSwift.indexOf("struct ReferFriendSheet")), /createReferralLink/)
+  // iPhone: Copy link keeps its height when it says "Copied" (both labels laid out, one hidden).
+  assert.match(
+    referSwift,
+    /ZStack \{\s*Label\("Copy link", systemImage: "doc\.on\.doc"\)\s*\.opacity\(copied \? 0 : 1\)[\s\S]{0,80}Label\("Copied", systemImage: "checkmark"\)\s*\.opacity\(copied \? 1 : 0\)/
+  )
+  assert.doesNotMatch(referSwift, /Label\(copied \? "Copied" : "Copy link"/, "no label that swaps its icon (and its height)")
+
+  // Android: the phone's back button on the Refer a friend screen goes to Profile (like the header's
+  // back arrow), only while the screen is showing. The real screen runs with React and the app stubbed.
+  {
+    const navigations: string[] = []
+    const focusEffects: Array<() => void | (() => void)> = []
+    const backListeners: Array<{ event: string; handler: () => boolean; removed: boolean }> = []
+    const router = { navigate: (path: string) => navigations.push(path), push: (path: string) => navigations.push(`push:${path}`) }
+    const color = new Proxy({}, { get: () => "#123456" })
+    const screenModule: Record<string, () => unknown> = {}
+    runInNewContext(
+      ts.transpileModule(read("mobile/src/components/refer-friend.tsx"), {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+      }).outputText,
+      {
+        exports: screenModule,
+        console,
+        setTimeout,
+        clearTimeout,
+        require: (name: string) => {
+          const modules: Record<string, unknown> = {
+            react: {
+              useState: (initial: unknown) => [typeof initial === "function" ? (initial as () => unknown)() : initial, () => undefined],
+              useCallback: (fn: unknown) => fn,
+              useEffect: () => undefined,
+              useMemo: (fn: () => unknown) => fn(),
+              useRef: (current: unknown) => ({ current }),
+            },
+            "react/jsx-runtime": { jsx: (type: unknown, props: unknown) => ({ type, props }), jsxs: (type: unknown, props: unknown) => ({ type, props }), Fragment: "Fragment" },
+            "expo-router": { useRouter: () => router, useFocusEffect: (effect: () => void | (() => void)) => focusEffects.push(effect) },
+            "react-native": {
+              BackHandler: {
+                addEventListener: (event: string, handler: () => boolean) => {
+                  const listener = { event, handler, removed: false }
+                  backListeners.push(listener)
+                  return { remove: () => (listener.removed = true) }
+                },
+              },
+              StyleSheet: { create: (styles: unknown) => styles },
+              ActivityIndicator: "ActivityIndicator", Clipboard: { setString: () => undefined }, Pressable: "Pressable", RefreshControl: "RefreshControl",
+              ScrollView: "ScrollView", Share: { share: async () => undefined }, Text: "Text", View: "View",
+            },
+            "@expo/vector-icons": { Ionicons: "Ionicons" },
+            "@/src/context/auth-context": { useAuth: () => ({ token: "member-token", user: { role: "CLIENT" } }) },
+            "@/src/lib/api": { mobileApi: { createReferralLink: async () => ({ live: false }), referrals: async () => ({ live: false }) } },
+            "@/src/lib/theme": { getStudioPrimaryColor: () => "#123456", getStudioThemeColors: () => color, withOpacity: (value: string) => value },
+          }
+          assert.ok(name in modules, `Unexpected dependency ${name}`)
+          return modules[name]
+        },
+      }
+    )
+    screenModule.ReferFriendScreen()
+    assert.equal(backListeners.length, 0, "nothing is taken over until the screen is showing")
+    const cleanups = focusEffects.map((effect) => effect())
+    const back = backListeners.filter((listener) => listener.event === "hardwareBackPress")
+    assert.equal(back.length, 1, "one back button handler while the screen shows")
+    assert.equal(back[0].handler(), true, "the back press is handled here, not by the tabs (which go Home)")
+    assert.deepEqual(navigations, ["/(app)/profile"], "back goes to Profile")
+    for (const cleanup of cleanups) if (typeof cleanup === "function") cleanup()
+    assert.equal(back[0].removed, true, "leaving the screen hands the back button back")
+    assert.match(read("mobile/app/(app)/_layout.tsx"), /name="refer-a-friend"[\s\S]{0,600}router\.navigate\("\/\(app\)\/profile" as never\)/, "the header's back arrow goes to the same place")
+  }
 
   console.log("Mobile refer a friend route and shaping tests passed")
 }

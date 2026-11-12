@@ -1,4 +1,5 @@
 import { addMoney, csvDay, moneyCurrencies, toCsv, type MoneyByCurrency } from "./owner-report-helpers"
+import { friendPurchaseKind } from "./referral-tiers"
 import { classifyCustomerPurchase, type SegmentPurchaseCategory } from "./segment-purchases"
 
 // Refer a friend report (Marketing > Offers > Refer a friend > Report). Pure: the loader in
@@ -19,6 +20,9 @@ export const REFERRAL_PURCHASE_LABELS: Record<ReferralPurchaseKind, string> = {
   pack: "Class pack",
   membership: "Membership",
 }
+
+/** A friend's special offer (sold as a pack underneath) is shown as this, as it is for rewards. */
+export const REFERRAL_SPECIAL_OFFER_LABEL = "Special offer"
 
 export type ReferralReportPerson = { id: string; firstName: string; lastName: string; email: string }
 
@@ -43,6 +47,8 @@ export type ReferralReportPaymentRow = {
   at: Date
   description: string | null
   plan: unknown
+  /** The payment came from a special offer (it has a SpecialOfferRedemption). */
+  fromSpecialOffer?: boolean
 }
 
 export type ReferralReportRewardRow = {
@@ -159,7 +165,8 @@ function purchaseName(payment: ReferralReportPaymentRow, kind: ReferralPurchaseK
   const plan = planRecord(payment.plan)
   const benefit = planRecord(plan?.benefit)
   const name = text(benefit?.title)?.trim() || text(plan?.offerLabel)?.trim() || payment.description?.trim() || ""
-  const kindLabel = REFERRAL_PURCHASE_LABELS[kind]
+  // Only the label changes: the purchase still counts under its own kind in the totals.
+  const kindLabel = friendPurchaseKind(kind, Boolean(payment.fromSpecialOffer)) === "offer" ? REFERRAL_SPECIAL_OFFER_LABEL : REFERRAL_PURCHASE_LABELS[kind]
   return name && name.toLowerCase() !== kindLabel.toLowerCase() ? `${kindLabel}: ${name}` : kindLabel
 }
 
