@@ -813,6 +813,16 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_referral_extra_reward.sql",
+    probes: [
+      { kind: "table", table: "ClientReferralExtraReward" },
+      { kind: "index", name: "ClientReferralExtraReward_referralId_key" },
+      { kind: "index", name: "ClientReferralExtraReward_rewardId_key" },
+      { kind: "constraint", name: "ClientReferralExtraReward_referralId_fkey" },
+      { kind: "constraint", name: "ClientReferralExtraReward_rewardId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_instagram_story_backgrounds.sql",
     probes: [
       { kind: "table", table: "InstagramStoryBackgroundSettings" },

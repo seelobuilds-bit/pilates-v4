@@ -20,8 +20,14 @@ import {
   resolveReferralProgram,
   type ReferralProgramSettings,
 } from "./referral-logic"
-import { describeOfferForSetup, describeRewardSetup, type ReferralRewardChoice } from "./referral-tiers"
-import { loadMemberRewardSetup, loadReferralRewardPlan, recordReferralVersionUse } from "./referral-split-test"
+import {
+  describeOfferForSetup,
+  describeRewardSetup,
+  REFERRAL_EXTRA_EMAIL,
+  rewardWordsFromDescription,
+  type ReferralRewardChoice,
+} from "./referral-tiers"
+import { loadExtraRewardsDue, loadMemberRewardSetup, loadReferralRewardPlan, recordReferralVersionUse } from "./referral-split-test"
 import { loadStudioEmailBranding } from "./studio-email-branding"
 import { isStudioFeatureOn } from "./studio-features/store"
 import { getAppBaseUrl } from "./studio-links"
@@ -198,7 +204,7 @@ export async function loadMemberReferralSummary(studio: { id: string; timezone: 
         promotion: { select: { redemptions: { where: { status: "REDEEMED" }, select: { id: true } } } },
       },
     }),
-    // The member's reward set-up: bigger rewards and their split test version, when the studio uses them.
+    // The member's reward set-up: the extra reward and their split test version, when the studio uses them.
     loadMemberRewardSetup(studio.id, program, clientId),
   ])
   const rewardWords = describeRewardSetup(rewardSetup.setup)
@@ -298,10 +304,12 @@ function friendNames(names: string[]) {
 async function grantReward(input: {
   studioId: string
   program: ReferralProgramSettings
-  /** The reward for this group of friends (the studio's one reward unless it uses bigger rewards or a test). */
+  /** The reward: the normal one for this group of friends (the member's version's in a test), or the extra one. */
   reward: { choice: ReferralRewardChoice; description: string }
   member: { id: string; firstName: string; lastName: string; email: string }
   referralIds: string[]
+  /** Set for an extra reward: the one friend whose class pack or membership earned it. */
+  extraForReferralId?: string
   now: Date
 }) {
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -329,6 +337,16 @@ async function grantReward(input: {
             expiresAt: promotion.endsAt,
           },
         })
+        if (input.extraForReferralId) {
+          // One extra reward per friend, ever (unique referralId): if another run already recorded
+          // one, this insert does nothing and the whole reward is thrown away.
+          const extra = await tx.clientReferralExtraReward.createMany({
+            data: [{ studioId: input.studioId, referralId: input.extraForReferralId, rewardId: reward.id }],
+            skipDuplicates: true,
+          })
+          if (extra.count !== 1) throw new ReferralRewardRaceError()
+          return reward
+        }
         // Only friends still waiting for a reward; if another run got here first, nothing is kept.
         const claimed = await tx.clientReferral.updateMany({
           where: { id: { in: input.referralIds }, studioId: input.studioId, status: "QUALIFIED", rewardId: null },
@@ -353,14 +371,30 @@ async function sendRewardEmail(reward: { id: string; code: string; description: 
     db.clientReferral.findMany({ where: { rewardId: reward.id }, select: { referred: { select: { firstName: true } } } }),
   ])
   if (!studio || !member) return false
+  const names = referrals.map((referral) => referral.referred.firstName)
+  // An extra reward is for one friend's class pack or membership; its friend is on the extra row.
+  let isExtra = false
+  if (names.length === 0) {
+    const extra = await db.clientReferralExtraReward
+      .findUnique({ where: { rewardId: reward.id }, select: { referral: { select: { referred: { select: { firstName: true } } } } } })
+      .catch((error) => {
+        if (isMissingReferralTable(error)) return null
+        throw error
+      })
+    if (extra) {
+      names.push(extra.referral.referred.firstName)
+      isExtra = true
+    }
+  }
   const bookingUrl = new URL(`/${encodeURIComponent(studio.subdomain)}/book`, getAppBaseUrl())
   bookingUrl.searchParams.set("promo", reward.code)
   const email = buildReferralRewardEmail({
-    program,
+    // The extra reward has its own built-in wording, so it doesn't read like a copy of the first one.
+    program: isExtra ? REFERRAL_EXTRA_EMAIL : program,
     studioName: studio.name,
     firstName: member.firstName,
-    friendName: friendNames(referrals.map((referral) => referral.referred.firstName)),
-    reward: reward.description,
+    friendName: friendNames(names),
+    reward: rewardWordsFromDescription(reward.description),
     code: reward.code,
     expiryDate: formatReferralDate(reward.expiresAt, studio.timezone),
     bookingUrl: bookingUrl.toString(),
@@ -377,13 +411,22 @@ async function sendRewardEmail(reward: { id: string; code: string; description: 
   return result.success
 }
 
+/** A member's extra rewards (they don't count toward the most-rewards-per-member cap). */
+async function countExtraRewards(studioId: string, memberId: string) {
+  return db.clientReferralExtraReward.count({ where: { studioId, reward: { clientId: memberId } } }).catch((error) => {
+    if (isMissingReferralTable(error)) return 0
+    throw error
+  })
+}
+
 /**
  * The timer (every 10 minutes): friends who have now booked or bought count, members owed a reward
- * get a new code, and reward emails that haven't gone yet are sent. Only studios with the switch on
- * and their programme on are looked at.
+ * get a new code, members whose counted friend has now bought a class pack or membership get their
+ * extra reward (when the studio has switched it on), and reward emails that haven't gone yet are
+ * sent. Only studios with the switch on and their programme on are looked at.
  */
 export async function processReferrals(now = new Date()) {
-  const summary = { studios: 0, friendsCounted: 0, rewardsGiven: 0, emailsSent: 0, errors: 0 }
+  const summary = { studios: 0, friendsCounted: 0, rewardsGiven: 0, extraRewardsGiven: 0, emailsSent: 0, errors: 0 }
   const switches = await db.studioFeatureSetting.findMany({ where: { key: "offers.referFriend" }, select: { studioId: true, value: true } })
   const studioIds = switches.filter((row) => row.value === true).map((row) => row.studioId)
   if (studioIds.length === 0) return summary
@@ -440,11 +483,10 @@ export async function processReferrals(now = new Date()) {
       const counted = await db.clientReferral.findMany({
         where: { studioId, status: "QUALIFIED", rewardId: null },
         orderBy: [{ qualifiedAt: "asc" }, { id: "asc" }],
-        select: { id: true, referrerClientId: true, referredClientId: true },
+        select: { id: true, referrerClientId: true },
       })
       const byMember = new Map<string, string[]>()
       for (const referral of counted) byMember.set(referral.referrerClientId, [...(byMember.get(referral.referrerClientId) || []), referral.id])
-      const friendByReferral = new Map(counted.map((referral) => [referral.id, referral.referredClientId]))
       // First the groups of friends that earn a reward now (the same rules as always)...
       const dueGroups: Array<{ member: { id: string; firstName: string; lastName: string; email: string }; batch: string[] }> = []
       for (const [memberId, referralIds] of byMember) {
@@ -453,7 +495,11 @@ export async function processReferrals(now = new Date()) {
           select: { id: true, firstName: true, lastName: true, email: true },
         })
         if (!member) continue
-        const rewardsGiven = await db.clientReferralReward.count({ where: { studioId, clientId: memberId } })
+        // Extra rewards don't count toward the studio's most-rewards-per-member cap (and the cap
+        // doesn't stop them either): only normal rewards are counted here.
+        const rewardsGiven =
+          (await db.clientReferralReward.count({ where: { studioId, clientId: memberId } })) -
+          (program.maxRewardsPerMember === null ? 0 : await countExtraRewards(studioId, memberId))
         const due = referralRewardsDue({
           unrewardedQualified: referralIds.length,
           friendsPerReward: program.friendsPerReward,
@@ -464,17 +510,11 @@ export async function processReferrals(now = new Date()) {
           dueGroups.push({ member, batch: referralIds.slice(index * program.friendsPerReward, (index + 1) * program.friendsPerReward) })
         }
       }
-      // ...then which reward each group earns: the one reward as before, unless the studio gives
-      // bigger rewards for packs/memberships or runs a split test (decided now, from what the friends
-      // bought so far; only the friends being rewarded are looked up). If that can't be worked out,
-      // nobody is rewarded this run (never a wrong reward): they are tried again next run, and the
-      // reward emails below still go.
+      // ...then which reward each group earns: always the normal reward (the member's version's while
+      // a split test runs). If that can't be worked out, nobody is rewarded this run (never a wrong
+      // reward): they are tried again next run, and the reward emails below still go.
       const rewardPlan = dueGroups.length
-        ? await loadReferralRewardPlan(
-            studioId,
-            program,
-            dueGroups.flatMap((group) => group.batch.map((id) => friendByReferral.get(id) || "")).filter(Boolean)
-          ).catch((error) => {
+        ? await loadReferralRewardPlan(studioId, program).catch((error) => {
             summary.errors += 1
             console.error(`Referral rewards held back this run for studio ${studioId}:`, error)
             return null
@@ -482,13 +522,38 @@ export async function processReferrals(now = new Date()) {
         : null
       if (rewardPlan) {
         for (const { member, batch } of dueGroups) {
-          const choice = rewardPlan.rewardFor(member.id, batch.map((id) => friendByReferral.get(id) || ""))
+          const choice = rewardPlan.rewardFor(member.id)
           const reward = await grantReward({ studioId, program, reward: choice, member, referralIds: batch, now })
           if (reward) summary.rewardsGiven += 1
         }
       }
 
-      // 3. Reward emails not sent yet (a failed send is tried again on the next runs).
+      // 3. Extra rewards: once per friend who has counted and then bought one of the studio's class
+      // packs or a membership (never a special offer), paid since the studio switched it on. Per
+      // friend: groups don't apply, and the most-rewards-per-member cap neither counts nor blocks
+      // it. Off (or before add_referral_extra_reward.sql): nothing is looked up or given. If it
+      // can't be worked out this run, nobody gets one (never a wrong or second one): it is tried
+      // again next run, and the reward emails below still go.
+      const extrasDue = await loadExtraRewardsDue(studioId, program).catch((error) => {
+        summary.errors += 1
+        console.error(`Referral extra rewards held back this run for studio ${studioId}:`, error)
+        return []
+      })
+      if (extrasDue.length) {
+        const extraMembers = await db.client.findMany({
+          where: { id: { in: [...new Set(extrasDue.map((extra) => extra.memberId))] }, studioId, isActive: true },
+          select: { id: true, firstName: true, lastName: true, email: true },
+        })
+        const memberById = new Map(extraMembers.map((member) => [member.id, member]))
+        for (const extra of extrasDue) {
+          const member = memberById.get(extra.memberId)
+          if (!member) continue
+          const reward = await grantReward({ studioId, program, reward: extra, member, referralIds: [extra.referralId], extraForReferralId: extra.referralId, now })
+          if (reward) summary.extraRewardsGiven += 1
+        }
+      }
+
+      // 4. Reward emails not sent yet (a failed send is tried again on the next runs).
       const unsent = await db.clientReferralReward.findMany({
         where: { studioId, emailedAt: null, emailAttempts: { lt: REFERRAL_EMAIL_MAX_ATTEMPTS } },
         orderBy: { createdAt: "asc" },
@@ -517,12 +582,16 @@ export async function processReferrals(now = new Date()) {
   return summary
 }
 
-function referralStatusLabel(referral: { status: string; reward: { code: string; used: boolean } | null }, program: ReferralProgramSettings) {
+function referralStatusLabel(
+  referral: { status: string; reward: { code: string; used: boolean } | null; extraReward?: { code: string; used: boolean } | null },
+  program: ReferralProgramSettings
+) {
   if (referral.status === "JOINED") {
     return program.qualifyOn === "FIRST_PAYMENT" ? "Joined, not bought yet" : program.qualifyOn === "FIRST_CLASS" ? "Joined, no class yet" : "Joined, not booked yet"
   }
-  if (referral.status === "QUALIFIED") return program.friendsPerReward > 1 ? "Counted, waiting for more friends" : "Counted, reward on its way"
-  return referral.reward?.used ? `Reward used (${referral.reward.code})` : `Reward sent (${referral.reward?.code || ""})`
+  const extra = referral.extraReward ? `, plus an extra reward ${referral.extraReward.used ? "used" : "sent"} (${referral.extraReward.code})` : ""
+  if (referral.status === "QUALIFIED") return (program.friendsPerReward > 1 ? "Counted, waiting for more friends" : "Counted, reward on its way") + extra
+  return (referral.reward?.used ? `Reward used (${referral.reward.code})` : `Reward sent (${referral.reward?.code || ""})`) + extra
 }
 
 /** The owner's view: the programme, totals, a row per member and the latest friends. */
@@ -553,6 +622,13 @@ export async function loadOwnerReferralOverview(studioId: string) {
     }),
   ])
   const rewardById = new Map(rewards.map((reward) => [reward.id, { code: reward.code, used: reward.promotion.redemptions.length > 0, clientId: reward.clientId }]))
+  // Extra rewards (a friend's first class pack or membership); none before their database update.
+  // They are in "Rewards sent" and each member's rewards like any other reward.
+  const extraRows = await db.clientReferralExtraReward.findMany({ where: { studioId }, select: { referralId: true, rewardId: true } }).catch((error) => {
+    if (isMissingReferralTable(error)) return []
+    throw error
+  })
+  const extraRewardByReferral = new Map(extraRows.map((row) => [row.referralId, row.rewardId]))
 
   const friendIds = referrals.map((referral) => referral.referredClientId)
   const payments = friendIds.length
@@ -609,13 +685,15 @@ export async function loadOwnerReferralOverview(studioId: string) {
     members: [...members.values()].sort((a, b) => b.counted - a.counted || b.joined - a.joined || a.name.localeCompare(b.name)),
     referrals: referrals.slice(0, 200).map((referral) => {
       const reward = referral.rewardId ? rewardById.get(referral.rewardId) || null : null
+      const extraRewardId = extraRewardByReferral.get(referral.id)
+      const extraReward = extraRewardId ? rewardById.get(extraRewardId) || null : null
       return {
         id: referral.id,
         joinedAt: referral.joinedAt.toISOString(),
         referrer: { id: referral.referrer.id, name: personName(referral.referrer) },
         friend: { id: referral.referred.id, name: personName(referral.referred) },
         status: referral.status,
-        statusLabel: referralStatusLabel({ status: referral.status, reward }, program),
+        statusLabel: referralStatusLabel({ status: referral.status, reward, extraReward }, program),
       }
     }),
   }
