@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { after, NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { buildStudioReportRequestArgs } from "@/lib/reporting/studio-report-request-args"
@@ -15,10 +15,24 @@ import {
   studioReportSnapshotCacheKey,
   writeStudioReportSnapshot,
 } from "@/lib/reporting/studio-report-snapshots"
+import { createStudioReportRefreshCoordinator } from "@/lib/reporting/studio-report-refresh-coordinator"
+import { isPartialReportPayload } from "@/lib/reporting/studio-report-partial-payload"
+
+// A stale visit answers at once and then rebuilds its reports one after
+// another while `after()` holds the function open, so the limit has to cover a
+// page's worth of rebuilds. Stated here so it does not depend on the project
+// default.
+export const maxDuration = 60
 
 const REPORT_CACHE_TTL_MS = 120_000
 const MAX_REPORT_RESPONSE_CACHE_ENTRIES = 100
 const reportResponseCache = new Map<string, { expiresAt: number; payload?: unknown; promise?: Promise<unknown> }>()
+// `after()` keeps this function running until a snapshot rebuild has finished.
+// See studio-report-refresh-coordinator.ts for why a rebuild is never left
+// running on its own.
+const reportSnapshotRefreshes = createStudioReportRefreshCoordinator((work) => after(work), {
+  isUnusableResult: isPartialReportPayload,
+})
 
 function reportCacheKey(studioId: string, searchParams: URLSearchParams, reportVersion: number) {
   const params = new URLSearchParams(searchParams.toString())
@@ -39,11 +53,11 @@ async function buildAndCacheReportPayload(
     reportVersion,
   })
   const payload = await response.json()
-  void writeStudioReportSnapshot({ cacheKey, studioId, payload, version: reportVersion })
+  await writeStudioReportSnapshot({ cacheKey, studioId, payload, version: reportVersion })
   return payload
 }
 
-function refreshReportSnapshotInBackground(
+function refreshStaleReportSnapshot(
   studioId: string,
   searchParams: URLSearchParams,
   cacheKey: string,
@@ -51,9 +65,9 @@ function refreshReportSnapshotInBackground(
   reportTimeZone: string
 ) {
   const params = new URLSearchParams(searchParams.toString())
-  void buildAndCacheReportPayload(studioId, params, cacheKey, reportVersion, reportTimeZone).catch((error) => {
-    console.error("Failed to refresh studio report snapshot:", error)
-  })
+  return reportSnapshotRefreshes.refresh(cacheKey, () =>
+    buildAndCacheReportPayload(studioId, params, cacheKey, reportVersion, reportTimeZone)
+  )
 }
 
 export async function GET(request: NextRequest) {
@@ -101,7 +115,7 @@ export async function GET(request: NextRequest) {
       })
     }
     if (snapshot && snapshotMatchesLiveVersion && isReportSnapshotUsable(snapshot)) {
-      refreshReportSnapshotInBackground(
+      await refreshStaleReportSnapshot(
         studioId,
         request.nextUrl.searchParams,
         snapshotCacheKey,

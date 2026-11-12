@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { isPartialReportPayload } from "@/lib/reporting/studio-report-partial-payload"
 
 const REPORT_SNAPSHOT_FRESH_MS = 15 * 60_000
 const REPORT_SNAPSHOT_STALE_MS = 24 * 60 * 60_000
@@ -74,6 +75,8 @@ export async function writeStudioReportSnapshot(args: {
   expiresAt?: Date
 }) {
   const { cacheKey, studioId, payload, version = 0, expiresAt = studioReportSnapshotExpiry() } = args
+  // Saving a fallback would serve incomplete figures as "fresh" for 15 minutes.
+  if (isPartialReportPayload(payload)) return
   try {
     await db.$executeRaw`
       INSERT INTO "StudioReportSnapshot" (
