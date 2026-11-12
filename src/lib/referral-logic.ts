@@ -40,6 +40,50 @@ export function createReferralLinkCode(firstName: string | null | undefined, byt
   return `${name}${randomCode(4, bytes)}`
 }
 
+/** How many missing links are written in one insert when a whole campaign needs them. */
+export const REFERRAL_LINK_BATCH_SIZE = 500
+const REFERRAL_LINK_MAX_ATTEMPTS = 6
+
+/** Reads and writes of members' links, so the batching below can be tested without a database. */
+export type ReferralLinkStore = {
+  /** The links these members already have (one query). */
+  findCodes(clientIds: string[]): Promise<Array<{ clientId: string; code: string }>>
+  /** Insert links, silently skipping any whose member or code already has one (ON CONFLICT DO NOTHING). */
+  createLinks(rows: Array<{ clientId: string; code: string }>): Promise<void>
+}
+
+/**
+ * Every given member's link code, making the missing ones in chunks. Like getOrCreateReferralLink:
+ * a member who got a link meanwhile (another send, their own account page) keeps that link, and a
+ * code that clashes with someone else's is tried again with a new code. Only these members get links.
+ */
+export async function ensureReferralLinkCodes(
+  clients: ReadonlyArray<{ id: string; firstName: string | null | undefined }>,
+  store: ReferralLinkStore,
+  options: { chunkSize?: number; makeCode?: (firstName: string | null | undefined) => string } = {}
+) {
+  const chunkSize = Math.max(1, options.chunkSize ?? REFERRAL_LINK_BATCH_SIZE)
+  const makeCode = options.makeCode ?? ((firstName: string | null | undefined) => createReferralLinkCode(firstName))
+  const unique = [...new Map(clients.map((client) => [client.id, client])).values()]
+  const codes = new Map<string, string>()
+  if (unique.length === 0) return codes
+
+  for (const link of await store.findCodes(unique.map((client) => client.id))) codes.set(link.clientId, link.code)
+  const missing = unique.filter((client) => !codes.has(client.id))
+
+  for (let start = 0; start < missing.length; start += chunkSize) {
+    let pending = missing.slice(start, start + chunkSize)
+    for (let attempt = 0; attempt < REFERRAL_LINK_MAX_ATTEMPTS && pending.length > 0; attempt += 1) {
+      await store.createLinks(pending.map((client) => ({ clientId: client.id, code: makeCode(client.firstName) })))
+      // Read back what is stored: a link made elsewhere in the meantime wins over ours.
+      for (const link of await store.findCodes(pending.map((client) => client.id))) codes.set(link.clientId, link.code)
+      pending = pending.filter((client) => !codes.has(client.id))
+    }
+    if (pending.length > 0) throw new Error("Could not make a referral link")
+  }
+  return codes
+}
+
 export function normalizeReferralLinkCode(value: unknown) {
   if (typeof value !== "string") return null
   const code = value.trim().toUpperCase()
