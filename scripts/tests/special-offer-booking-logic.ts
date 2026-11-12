@@ -76,6 +76,27 @@ for (const [locationId, locationName, price] of [["donegal", "Donegal Town", 60]
   assert.equal(resolved.packOffers[0].expiresAfterDays, 35)
 }
 
+// "Unlimited classes for 14 days" is a 14-class pack with its own wording. The booking page re-reads
+// the offer through the settings parser, which used to cap the size at 12 and drop the wording, so
+// the card said "Buy 12 credits to use later" under a banner saying 14 (Tommy, 11 Nov 2026).
+{
+  const unlimitedOffer = { ...offer, id: "offer_unlimited", name: "Refer a friend", credits: 14, validityDays: 14, unlimited: true, classTypeIds: [] }
+  const unlimitedConfig = flow.buildSpecialOfferBookingConfig(studioConfig, unlimitedOffer, unlimitedOffer.prices)
+  const resolved = flowConfig.resolveClassBookingFlowForLocation({ studioConfig: unlimitedConfig, locationId: "donegal", locationName: "Donegal Town" })
+  assert.deepEqual(resolved.packOffers.map((entry) => entry.id), ["special-offer:offer_unlimited"])
+  assert.equal(resolved.packOffers[0].packSize, 14, "the card shows the offer's real size, not 12")
+  assert.equal(resolved.packOffers[0].termsLabel, "Unlimited classes for 14 days (up to 14 classes)")
+  assert.equal(resolved.packOffers[0].termsLabel, flow.describeSpecialOfferTerms(unlimitedOffer), "the card and the banner say the same thing")
+  assert.deepEqual(resolved.packSizes, [14])
+  assert.equal(flowConfig.calculateBookingFlowPrice({ basePrice: 25, bookingType: "pack", flow: resolved, offerId: "special-offer:offer_unlimited" }), 60)
+  // An ordinary offer keeps no wording of its own, and a studio's own packs are unchanged.
+  const plain = flowConfig.resolveClassBookingFlowForLocation({ studioConfig: offerConfig, locationId: "donegal", locationName: "Donegal Town" })
+  assert.equal(plain.packOffers[0].termsLabel ?? null, null)
+  assert.equal(plain.packOffers[0].packSize, 4)
+  const twenty = flowConfig.parseStudioBookingFlowConfig({ normal: { packOffers: [{ id: "pack-20", label: "20 Class Pack", packSize: 20, discountPercent: 0 }, { id: "autumn", label: "Autumn special", packSize: 15, discountPercent: 0 }] } })
+  assert.deepEqual(twenty.normal.packOffers.map((entry) => entry.packSize), [15, 20], "a pack's saved size is kept whatever it is called")
+}
+
 // The page's studio data: only priced locations, only the offer's classes, no class-level plans,
 // and no credit chooser or "add a person".
 type Studio = {

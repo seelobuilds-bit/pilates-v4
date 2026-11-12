@@ -512,16 +512,26 @@ function inferPackSizeFromMetadata(source: Record<string, unknown>, fallback: nu
   return Math.round(parsed)
 }
 
+/** A pack's size: 1 to 100 classes, the same limit as a pack named "N Class Pack" and as an offer link. */
+function normalizePackSize(value: unknown, fallback: number) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.max(1, Math.min(100, Math.round(parsed)))
+}
+
 function normalizePackOffers(value: unknown, fallbackSource: Record<string, unknown>) {
   if (!Array.isArray(value)) return derivePackOffersFromLegacy(fallbackSource)
 
   const next = value
     .map((entry, index) => {
       const source = isRecord(entry) ? entry : {}
+      // The booking page reads an offer link's pack through here too. Its size used to be capped at
+      // 12 and its wording dropped, so "unlimited for 14 days" showed as "Buy 12 credits" (Nov 2026).
       const packSize = inferPackSizeFromMetadata(
         source,
-        normalizeIntervalCount(source.packSize, index + 1)
+        normalizePackSize(source.packSize, index + 1)
       )
+      const termsLabel = normalizeOptionalText(source.termsLabel)
       return {
         id: normalizeId(source.id, `pack-${packSize}`),
         label: normalizeOptionalText(source.label) || `${packSize} Class Pack`,
@@ -534,6 +544,7 @@ function normalizePackOffers(value: unknown, fallbackSource: Record<string, unkn
             : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.autoRenewPackEnabled,
         fixedPrice: clampMoney(source.fixedPrice, null),
         expiresAfterDays: normalizeOptionalPositiveInt(source.expiresAfterDays, null),
+        ...(termsLabel ? { termsLabel } : {}),
       } satisfies BookingFlowPackOffer
     })
     .filter((offer) => offer.packSize >= 1)
