@@ -181,6 +181,7 @@
     "test:mobile:sumup-sandbox-config": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"Node\"}' scripts/tests/riverflow-sumup-mobile-sandbox-config-logic.ts",
     "test:mobile:attendance": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-attendance-logic.ts",
     "test:mobile:view-as": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-view-as-logic.ts",
+    "test:mobile:refer-a-friend": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-refer-a-friend-logic.ts",
     "test:schedule:timezone": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/schedule-timezone-logic.ts",
     "test:payments:renewal-setup-repair": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-renewal-setup-repair-logic.ts",
     "test:payments:renewal-setup-repair:postgres": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-renewal-setup-repair-postgres-e2e.ts",
