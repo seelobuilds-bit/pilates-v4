@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { isDemoStudioId } from "@/lib/demo-studio"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { ACCOUNTANCY_NO_STORE, type AccountancyOwner, isAccountancyOn } from "./access"
@@ -23,14 +24,17 @@ export async function checkMobileAccountancyOwner(authorizationHeader: string | 
   let accountancyOn = false
   if (context.ok && mobileTokenCouldBeOwner(auth)) {
     const studioId = context.studio.id
-    const [owned, modules, switchedOn] = await Promise.all([
+    const [owned, modules, switchedOn, isDemo] = await Promise.all([
       db.studio.findFirst({ where: { id: studioId, ownerId: context.decoded.sub }, select: { id: true } }),
       getStudioModuleAccess(studioId),
       isAccountancyOn(studioId),
+      isDemoStudioId(studioId),
     ])
     ownsStudio = Boolean(owned)
     reportsOn = modules.reportsEnabled !== false
-    accountancyOn = switchedOn
+    // The public demo studio never gets Accounting from the apps (app logins carry no demo flag,
+    // and the website sends demo visitors away from every studio page).
+    accountancyOn = switchedOn && !isDemo
   }
 
   const decision = decideMobileAccountancyAccess({ auth, ownsStudio, reportsOn, accountancyOn })

@@ -66,9 +66,16 @@ assert.equal(mobileTokenCouldBeOwner({ ok: false, reason: "invalid_token" }), fa
   for (const file of files) {
     const code = readFileSync(file, "utf8")
     assert.doesNotMatch(code, /getSession|next-auth|requireAccountancyOwner\(/, `${file} must not use the website's sign-in`)
-    const handlers = (code.match(/export async function (GET|POST|PATCH|DELETE)\(/g) ?? []).length
-    const checks = (code.match(/await (requireMobileAccountancyOwner|checkMobileAccountancyOwner)\(request\.headers\.get\("authorization"\)\)/g) ?? []).length
-    assert.ok(handlers > 0 && checks === handlers, `${file}: every handler checks the app login first (${checks} of ${handlers})`)
+    // Every way of exporting a handler, so one written another way cannot slip past unchecked.
+    const exported = (code.match(/export\s+(?:async\s+)?(?:function|const|let|var)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b|export\s*\{[^}]*\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g) ?? []).length
+    // ...and the only accepted shape: an async function whose first statement is the app login check.
+    const guarded = (
+      code.match(
+        /export async function (GET|POST|PATCH|DELETE)\(request: NextRequest(?:, \{ params \}: Params)?\) \{\n  const (?:owner|check) = await (?:requireMobileAccountancyOwner|checkMobileAccountancyOwner)\(request\.headers\.get\("authorization"\)\)\n/g
+      ) ?? []
+    ).length
+    const handlers = exported
+    assert.ok(handlers > 0 && guarded === handlers, `${file}: every handler checks the app login as its first step (${guarded} of ${handlers})`)
     if (!file.includes("/status/")) {
       assert.equal((code.match(/if \(!isAccountancyOwner\(owner\)\) return owner/g) ?? []).length, handlers, `${file}: a refused caller gets the refusal, nothing else`)
     }
@@ -76,6 +83,7 @@ assert.equal(mobileTokenCouldBeOwner({ ok: false, reason: "invalid_token" }), fa
   const access = readFileSync("src/lib/accountancy/mobile-access.ts", "utf8")
   assert.match(access, /db\.studio\.findFirst\(\{ where: \{ id: studioId, ownerId: context\.decoded\.sub \}/, "ownership is checked against the studio today")
   assert.match(access, /const decision = decideMobileAccountancyAccess\(\{ auth, ownsStudio, reportsOn, accountancyOn \}\)/, "the tested rule decides")
+  assert.match(access, /accountancyOn = switchedOn && !isDemo/, "never for the public demo studio")
   // The receipts themselves are the website's service, so both doors file and delete the same way.
   const receipts = readFileSync("src/app/api/mobile/accountancy/receipts/route.ts", "utf8")
   assert.match(receipts, /registerReceipt\(owner, body\)/)
