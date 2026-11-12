@@ -101,6 +101,7 @@ async function main() {
   assert.equal(isUnreadReceipt(receipt({ readSource: "upload" })), false, "a shop and total were read even without a date")
   // Fields the app doesn't know yet, or missing optional ones, don't matter.
   assert.equal(receiptResultLines({ id: "r", folderMonth: "2026-11", extra: true } as MobileReceipt).summary, "Filed under November 2026")
+  assert.equal(receiptResultLines({ supplier: "Tesco" }).summary, "Filed in Accounting: Tesco")
 
   // --- The three steps -------------------------------------------------------------------------
   const calls: string[] = []

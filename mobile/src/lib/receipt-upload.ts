@@ -26,9 +26,9 @@ const RECEIPT_IMAGE_TYPES: Record<string, string> = {
 
 /** The fields of a receipt the app uses; the server sends more, which are ignored. */
 export interface MobileReceipt {
-  id: string
+  id?: string | null
   fileName?: string | null
-  folderMonth: string
+  folderMonth?: string | null
   supplier?: string | null
   totalMinor?: number | null
   currency?: string | null
@@ -113,7 +113,7 @@ export function receiptResultLines(receipt: MobileReceipt) {
   const amount =
     typeof receipt.totalMinor === "number" && receipt.currency ? formatReceiptMoney(receipt.totalMinor, receipt.currency) : null
   const details = [supplier, amount].filter((part): part is string => Boolean(part))
-  const filed = `Filed under ${receiptMonthLabel(receipt.folderMonth)}`
+  const filed = typeof receipt.folderMonth === "string" && receipt.folderMonth ? `Filed under ${receiptMonthLabel(receipt.folderMonth)}` : "Filed in Accounting"
   const summary = details.length ? `${filed}: ${details.join(", ")}` : filed
   if (!receipt.needsCheck) return { summary, checkNote: null }
   const reasons = (receipt.checkReasons || []).filter((reason) => typeof reason === "string" && reason.trim())
@@ -189,7 +189,7 @@ export async function uploadReceiptPhoto(
     await (steps.wait || defaultWait)(2000)
     reply = await steps.register(body)
   }
-  if (!reply?.receipt || typeof reply.receipt.folderMonth !== "string") throw new Error("Something went wrong. Please try again.")
+  if (!reply?.receipt || typeof reply.receipt !== "object") throw new Error("Something went wrong. Please try again.")
   return reply.receipt
 }
 
