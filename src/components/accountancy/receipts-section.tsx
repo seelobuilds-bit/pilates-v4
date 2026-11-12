@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { ReceiptView } from "@/lib/accountancy/receipts-service"
+import { useConfirm } from "./confirm-dialog"
 import { ReceiptDialog, type ReceiptDialogMode } from "./receipts/receipt-dialog"
 import { formatReceiptMonth, ReceiptRow, type ReceiptRowActions } from "./receipts/receipt-row"
 import { type MonthsReply, receiptFileProblem, receiptsApi, uploadReceipt } from "./receipts/upload-receipt"
@@ -41,6 +42,7 @@ function shiftMonth(month: string, by: number) {
 }
 
 export function ReceiptsSection({ businesses }: AccountancySectionProps) {
+  const { confirm, confirmDialog } = useConfirm()
   const [month, setMonth] = useState(thisMonth)
   const [overview, setOverview] = useState<MonthsReply | null>(null)
   const [receipts, setReceipts] = useState<ReceiptView[] | null>(null)
@@ -149,7 +151,7 @@ export function ReceiptsSection({ businesses }: AccountancySectionProps) {
       const warning = receipt.expenseId
         ? `Delete ${receipt.fileName}? The cost made from it stays in Costs.`
         : `Delete ${receipt.fileName}? This can't be undone.`
-      if (!window.confirm(warning)) return
+      if (!(await confirm(warning))) return
       setBusyId(receipt.id)
       setNotice(null)
       try {
@@ -326,6 +328,7 @@ export function ReceiptsSection({ businesses }: AccountancySectionProps) {
         onClose={() => setDialog(null)}
         onSaved={onSaved}
       />
+      {confirmDialog}
     </div>
   )
 }
