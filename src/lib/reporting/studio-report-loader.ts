@@ -1,3 +1,4 @@
+import { settleAll } from "@/lib/db-query-mode"
 import { fetchMarketingAndSocialInputs } from "./marketing-social-query"
 import { fetchStudioReportBaseData } from "./studio-report-base-query"
 import { fetchActiveClientVisitRows } from "./retention-composition"
@@ -91,7 +92,7 @@ async function loadStudioReportDataUncached(args: {
   const activityLookbackStart = new Date(reportEndDate)
   activityLookbackStart.setDate(activityLookbackStart.getDate() - 365)
 
-  const [base, marketingSocial, activeClientVisitRows] = await Promise.all([
+  const [base, marketingSocial, activeClientVisitRows] = await settleAll([
     fetchStudioReportBaseData({
       studioId,
       startDate,

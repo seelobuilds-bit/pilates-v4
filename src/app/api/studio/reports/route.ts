@@ -16,6 +16,13 @@ import {
   writeStudioReportSnapshot,
 } from "@/lib/reporting/studio-report-snapshots"
 import { createStudioReportRefreshCoordinator } from "@/lib/reporting/studio-report-refresh-coordinator"
+import { isPartialReportPayload } from "@/lib/reporting/studio-report-partial-payload"
+
+// A stale visit answers at once and then rebuilds its reports one after
+// another while `after()` holds the function open, so the limit has to cover a
+// page's worth of rebuilds. Stated here so it does not depend on the project
+// default.
+export const maxDuration = 60
 
 const REPORT_CACHE_TTL_MS = 120_000
 const MAX_REPORT_RESPONSE_CACHE_ENTRIES = 100
@@ -23,7 +30,9 @@ const reportResponseCache = new Map<string, { expiresAt: number; payload?: unkno
 // `after()` keeps this function running until a snapshot rebuild has finished.
 // See studio-report-refresh-coordinator.ts for why a rebuild is never left
 // running on its own.
-const reportSnapshotRefreshes = createStudioReportRefreshCoordinator((work) => after(work))
+const reportSnapshotRefreshes = createStudioReportRefreshCoordinator((work) => after(work), {
+  isUnusableResult: isPartialReportPayload,
+})
 
 function reportCacheKey(studioId: string, searchParams: URLSearchParams, reportVersion: number) {
   const params = new URLSearchParams(searchParams.toString())
