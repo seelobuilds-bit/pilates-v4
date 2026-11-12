@@ -1,10 +1,11 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Download, Loader2, Printer } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { type StatementPeriod, statementCards, statementFileBusinessKey, statementFileHref } from "@/lib/reporting/statement-links"
 
 // The sales statements for the studio's accountant, all in one place: pick one month or a whole
 // year, see each business's figures, then print them or download the spreadsheet file.
@@ -62,33 +63,9 @@ type YearResponse = {
 }
 
 type Period = "month" | "year"
-
-/** One card per business; a currency with sales but no payment account gets a card of its own. */
-type StatementCard = { id: string; title: string; currency: string; businessKey: string | null }
+type LoadState<T> = { data: T | null; loading: boolean; error: string | null }
 
 const count = (value: number) => value.toLocaleString("en-GB")
-
-function statementCards(
-  businesses: readonly Business[],
-  currencies: ReadonlyArray<{ currency: string; name: string; business?: { key: string; name: string } | null }>
-): StatementCard[] {
-  const cards: StatementCard[] = businesses.map((business) => ({
-    id: business.key,
-    title: business.name,
-    currency: business.currency,
-    businessKey: business.key,
-  }))
-  for (const totals of currencies) {
-    if (cards.some((card) => card.currency === totals.currency)) continue
-    cards.push({
-      id: totals.currency,
-      title: totals.business?.name ?? `${totals.name} (${totals.currency.toUpperCase()})`,
-      currency: totals.currency,
-      businessKey: totals.business?.key ?? null,
-    })
-  }
-  return cards
-}
 
 function Row({ label, value, strong, muted }: { label: string; value: string; strong?: boolean; muted?: boolean }) {
   return (
@@ -131,49 +108,49 @@ function FileButtons({ printHref, sheetHref, printLabel }: { printHref: string; 
 
 export function StatementsPanel({ apiPath }: { apiPath: string }) {
   const [period, setPeriod] = useState<Period>("month")
-  const [monthData, setMonthData] = useState<MonthResponse | null>(null)
-  const [yearData, setYearData] = useState<YearResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  // Each view keeps its own figures, spinner and error, so a slow or failed request for one
+  // never shows up on the other. Only the newest request for a view is allowed to answer.
+  const [monthState, setMonthState] = useState<LoadState<MonthResponse>>({ data: null, loading: true, error: null })
+  const [yearState, setYearState] = useState<LoadState<YearResponse>>({ data: null, loading: false, error: null })
+  const monthRequest = useRef(0)
+  const yearRequest = useRef(0)
 
   const loadMonth = useCallback(
     async (month: string | null) => {
-      setLoading(true)
-      setError(null)
+      const request = ++monthRequest.current
+      setMonthState((current) => ({ ...current, loading: true, error: null }))
+      let data: MonthResponse | null = null
+      let error: string | null = null
       try {
         const res = await fetch(`${apiPath}${month ? `?month=${encodeURIComponent(month)}` : ""}`, { cache: "no-store" })
         const body = await res.json().catch(() => null)
-        if (!res.ok || !body) {
-          setError(body?.error || "Could not load the statement. Please try again.")
-          return
-        }
-        setMonthData(body as MonthResponse)
+        if (res.ok && body) data = body as MonthResponse
+        else error = body?.error || "Could not load the statement. Please try again."
       } catch {
-        setError("Could not load the statement. Please check your connection and try again.")
-      } finally {
-        setLoading(false)
+        error = "Could not load the statement. Please check your connection and try again."
       }
+      if (request !== monthRequest.current) return
+      setMonthState((current) => ({ data: data ?? current.data, loading: false, error }))
     },
     [apiPath]
   )
 
   const loadYear = useCallback(
     async (from: string | null) => {
-      setLoading(true)
-      setError(null)
+      const request = ++yearRequest.current
+      setYearState((current) => ({ ...current, loading: true, error: null }))
+      let data: YearResponse | null = null
+      let error: string | null = null
       try {
         const res = await fetch(`${apiPath}?period=year${from ? `&from=${encodeURIComponent(from)}` : ""}`, { cache: "no-store" })
         const body = await res.json().catch(() => null)
-        if (!res.ok || !body) {
-          setError(body?.error || "Could not load the yearly statement. Please try again.")
-          return
-        }
-        setYearData(body as YearResponse)
+        if (res.ok && body) data = body as YearResponse
+        else error = body?.error || "Could not load the yearly statement. Please try again."
       } catch {
-        setError("Could not load the yearly statement. Please check your connection and try again.")
-      } finally {
-        setLoading(false)
+        error = "Could not load the yearly statement. Please check your connection and try again."
       }
+      if (request !== yearRequest.current) return
+      setYearState((current) => ({ data: data ?? current.data, loading: false, error }))
     },
     [apiPath]
   )
@@ -182,17 +159,22 @@ export function StatementsPanel({ apiPath }: { apiPath: string }) {
     void loadMonth(null)
   }, [loadMonth])
 
+  const monthData = monthState.data
+  const yearData = yearState.data
+  const { loading, error } = period === "month" ? monthState : yearState
+
   const choosePeriod = (next: Period) => {
     setPeriod(next)
-    setError(null)
     // The year is only fetched the first time it is asked for; after that it stays on screen.
-    if (next === "year" && !yearData) void loadYear(null)
+    if (next === "year" && !yearData && !yearState.loading) void loadYear(null)
   }
+  const tryAgain = () => (period === "month" ? void loadMonth(monthData?.month ?? null) : void loadYear(yearData?.from ?? null))
 
-  const monthQuery = monthData ? `month=${encodeURIComponent(monthData.month)}&` : ""
-  const yearQuery = `period=year&from=${encodeURIComponent(yearData?.from ?? "")}&`
-  const fileHref = (query: string, format: "print" | "csv", businessKey: string | null) =>
-    `${apiPath}?${query}${businessKey ? `business=${encodeURIComponent(businessKey)}&` : ""}format=${format}`
+  // Files are only offered once the figures on screen have loaded, so a file always matches them.
+  const filePeriod: StatementPeriod | null =
+    period === "month" ? (monthData ? { kind: "month", month: monthData.month } : null) : yearData ? { kind: "year", from: yearData.from } : null
+  const fileHref = (format: "print" | "csv", businessKey: string | null) =>
+    filePeriod ? statementFileHref({ apiPath, period: filePeriod, format, businessKey }) : "#"
 
   const showing = period === "month" ? monthData : yearData
   const cards =
@@ -261,13 +243,16 @@ export function StatementsPanel({ apiPath }: { apiPath: string }) {
       </div>
 
       {error ? (
-        <p className="rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700" role="alert">
-          {error}
-        </p>
+        <div className="flex flex-col gap-2 rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between" role="alert">
+          <span>{error}</span>
+          <Button type="button" size="sm" variant="outline" className="h-9 shrink-0 bg-white" onClick={tryAgain}>
+            Try again
+          </Button>
+        </div>
       ) : null}
 
       {loading && !showing ? (
-        <div className="flex justify-center py-12">
+        <div className="flex justify-center py-12" role="status" aria-label="Loading the statement">
           <Loader2 className="h-7 w-7 animate-spin text-violet-600" />
         </div>
       ) : null}
@@ -330,19 +315,11 @@ export function StatementsPanel({ apiPath }: { apiPath: string }) {
                         <p className="py-2 text-sm text-gray-500">No sales or refunds in these months.</p>
                       )}
 
-                      {period === "month" ? (
-                        <FileButtons
-                          printHref={fileHref(monthQuery, "print", card.businessKey)}
-                          sheetHref={fileHref(monthQuery, "csv", card.businessKey)}
-                          printLabel="Print statement"
-                        />
-                      ) : (
-                        <FileButtons
-                          printHref={fileHref(yearQuery, "print", card.businessKey)}
-                          sheetHref={fileHref(yearQuery, "csv", card.businessKey)}
-                          printLabel="Print yearly statement"
-                        />
-                      )}
+                      <FileButtons
+                        printHref={fileHref("print", statementFileBusinessKey(cards, card))}
+                        sheetHref={fileHref("csv", statementFileBusinessKey(cards, card))}
+                        printLabel={period === "month" ? "Print statement" : "Print yearly statement"}
+                      />
                     </CardContent>
                   </Card>
                 )
@@ -355,7 +332,7 @@ export function StatementsPanel({ apiPath }: { apiPath: string }) {
               Need both in one file?{" "}
               <a
                 className="font-medium text-violet-700 hover:text-violet-800"
-                href={fileHref(period === "month" ? monthQuery : yearQuery, "print", null)}
+                href={fileHref("print", null)}
                 target="_blank"
                 rel="noopener"
               >
@@ -364,7 +341,7 @@ export function StatementsPanel({ apiPath }: { apiPath: string }) {
               or{" "}
               <a
                 className="font-medium text-violet-700 hover:text-violet-800"
-                href={fileHref(period === "month" ? monthQuery : yearQuery, "csv", null)}
+                href={fileHref("csv", null)}
                 download
               >
                 download one spreadsheet

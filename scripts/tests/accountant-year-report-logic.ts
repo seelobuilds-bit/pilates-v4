@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { type AccountantExportPayment, accountantMonthOf, buildAccountantExport } from "../../src/lib/reporting/accountant-export"
+import { statementCards, statementFileBusinessKey, statementFileHref } from "../../src/lib/reporting/statement-links"
 import {
   accountantYearFileName,
   accountantYearMonths,
@@ -224,6 +225,37 @@ assert.equal(gbp.months.find((row) => row.month === "2026-09")?.refunds.minor, 3
   assert.equal(accountantYearFileName("Reformed Pilates", year), "reformed-pilates-yearly-sales-2026-01-to-2026-12.csv")
 }
 
+// --- Statement links -----------------------------------------------------------------------------
+{
+  const api = "/api/studio/reports/accountant"
+  const two = statementCards(
+    [
+      { key: "gbp", name: "Enniskillen", currency: "gbp" },
+      { key: "eur", name: "Donegal Town", currency: "eur" },
+    ],
+    [{ currency: "eur", name: "Euro", business: { key: "eur", name: "Donegal Town" } }]
+  )
+  assert.deepEqual(two.map((card) => card.title), ["Enniskillen", "Donegal Town"], "one card per business, even with no sales")
+  assert.equal(statementFileBusinessKey(two, two[1]), "eur", "two businesses: each card prints its own statement")
+  assert.equal(
+    statementFileHref({ apiPath: api, period: { kind: "month", month: "2026-10" }, format: "print", businessKey: "eur" }),
+    `${api}?month=2026-10&business=eur&format=print`
+  )
+  assert.equal(
+    statementFileHref({ apiPath: api, period: { kind: "year", from: "2026-01" }, format: "csv", businessKey: "gbp" }),
+    `${api}?period=year&from=2026-01&business=gbp&format=csv`
+  )
+  assert.equal(
+    statementFileHref({ apiPath: api, period: { kind: "year", from: "2026-01" }, format: "print", businessKey: null }),
+    `${api}?period=year&from=2026-01&format=print`,
+    "all businesses together: no business in the link"
+  )
+  const one = statementCards([{ key: "eur", name: "Main account", currency: "eur" }], [])
+  assert.equal(statementFileBusinessKey(one, one[0]), null, "a single business keeps the whole-studio file, headed with the studio's name")
+  const loose = statementCards([], [{ currency: "usd", name: "US dollar" }])
+  assert.deepEqual(loose, [{ id: "usd", title: "US dollar (USD)", currency: "usd", businessKey: null }], "a currency with no business still gets a card")
+}
+
 // --- Wiring --------------------------------------------------------------------------------------
 {
   const loader = readFileSync("src/lib/reporting/accountant-export-loader.ts", "utf8")
@@ -238,7 +270,7 @@ assert.equal(gbp.months.find((row) => row.month === "2026-09")?.refunds.minor, 3
   const panel = readFileSync("src/components/reports/statements-panel.tsx", "utf8")
   assert.match(panel, /12 months from/)
   assert.match(panel, /Print yearly statement/)
-  assert.match(panel, /period=year/)
+  assert.match(panel, /statementFileHref\(\{ apiPath, period: filePeriod, format, businessKey \}\)/, "every file link comes from the tested helper")
   assert.doesNotMatch(panel, /next\/link/, "the statements panel never navigates away")
   const tab = readFileSync("src/components/accountancy/statements-section.tsx", "utf8")
   assert.match(tab, /<StatementsPanel apiPath="\/api\/studio\/reports\/accountant" \/>/, "Accountancy > Statements shows the same panel")
