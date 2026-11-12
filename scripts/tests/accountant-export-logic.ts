@@ -261,4 +261,26 @@ assert.match(
 )
 assert.match(readFileSync("src/app/demo/reports/page.tsx", "utf8"), /href="\/demo\/reports\/accountant"/, "the demo copy links to its own export")
 
+
+// --- Accounting lives under Commerce, not in Reports (12 Nov 2026) --------------------------------
+{
+  const nav = readFileSync("src/components/layout/nav-config.ts", "utf8")
+  const commerce = nav.slice(nav.indexOf('title: "Commerce"'), nav.indexOf('title: "Growth"'))
+  assert.match(commerce, /\{ href: "\/studio\/accounting", label: "Accounting", icon: Calculator \}/, "Accounting is in the Commerce group")
+  const sidebar = readFileSync("src/components/layout/sidebar.tsx", "utf8")
+  assert.match(sidebar, /if \(link\.href === "\/studio\/accounting"\) return moduleAccess\.accountingEnabled === true/, "hidden unless the studio has Accounting")
+  assert.match(sidebar, /accountingEnabled: data\?\.accountingEnabled === true/, "off unless the server says on")
+  const shell = readFileSync("src/lib/studio-shell-context.ts", "utf8")
+  assert.match(shell, /role === "OWNER" && !isDemoSession \? isAccountancyOn\(studioId\)/, "only owners, never the demo")
+  assert.match(shell, /accountingEnabled: false,/, "off by default")
+  assert.match(readFileSync("src/app/demo/layout-client.tsx", "utf8"), /\.filter\(\(link\) => link\.href !== "\/studio\/accounting"\)/, "the demo menu has no Accounting")
+  const page = readFileSync("src/app/(dashboard)/studio/accounting/page.tsx", "utf8")
+  assert.match(page, /session\?\.user\?\.role !== "OWNER"/, "the page itself is owner-only")
+  assert.match(page, /if \(!\(await isAccountancyOn\(studioId\)\)\)/, "and only with the switch on")
+  assert.match(readFileSync("src/app/(dashboard)/studio/reports/accountancy/page.tsx", "utf8"), /redirect\("\/studio\/accounting"\)/, "the old address forwards")
+  const reportsLink = readFileSync("src/components/accountancy/reports-link.tsx", "utf8")
+  assert.doesNotMatch(reportsLink, /accountancy"|\/studio\/accounting/, "Reports no longer links to Accounting")
+  assert.doesNotMatch(readFileSync("src/components/accountancy/accountancy-page.tsx", "utf8"), /Back to reports/, "Accounting does not send the owner to Reports")
+}
+
 console.log("Accountant export logic passed")
