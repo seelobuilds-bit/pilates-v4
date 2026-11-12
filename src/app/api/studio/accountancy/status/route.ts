@@ -4,7 +4,7 @@ import { getSession } from "@/lib/session"
 
 export const dynamic = "force-dynamic"
 
-// Tells the Reports page whether to show the Accountancy tab link.
+// Tells the Reports page whether the studio has Accounting (it then hides its own accountant link).
 export async function GET() {
   const session = await getSession()
   if (!session?.user?.studioId || session.user.role !== "OWNER") {

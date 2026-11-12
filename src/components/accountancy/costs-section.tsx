@@ -1,6 +1,6 @@
 "use client"
 
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 import { CalendarClock, Download, Plus, Repeat } from "lucide-react"
 import { FREQUENCY_LABELS } from "@/lib/accountancy/money"
 import { Badge } from "@/components/ui/badge"
@@ -23,6 +23,7 @@ import {
   shortDate,
   useJson,
 } from "./costs/shared"
+import { useConfirm } from "./confirm-dialog"
 import type { AccountancySectionProps } from "./types"
 
 // Reports > Accountancy > Costs. Regular costs (rent, rates, direct debits, standing orders) that
@@ -57,6 +58,9 @@ function Row({ children }: { children: ReactNode }) {
 }
 
 export function CostsSection({ businesses }: AccountancySectionProps) {
+  const { confirm, confirmDialog } = useConfirm()
+  // The delete being sent right now, so a second press on the same row is ignored until it is done.
+  const removing = useRef<string | null>(null)
   const [month, setMonth] = useState<string | null>(null)
   const { data, error, loading, reload } = useJson<CostsData>(month ? `${COSTS_API}?month=${month}` : COSTS_API)
   const [dialog, setDialog] = useState<DialogState>(null)
@@ -75,12 +79,18 @@ export function CostsSection({ businesses }: AccountancySectionProps) {
     setActionError(null)
     reload()
   }
-  const remove = async (url: string, question: string) => {
-    if (!window.confirm(question)) return
+  const remove = async (url: string, question: string, confirmLabel = "Delete") => {
+    if (removing.current === url) return
+    if (!(await confirm(question, confirmLabel))) return
+    removing.current = url
     setActionError(null)
-    const problem = await sendJson(url, "DELETE")
-    if (problem) setActionError(problem)
-    else reload()
+    try {
+      const problem = await sendJson(url, "DELETE")
+      if (problem) setActionError(problem)
+      else reload()
+    } finally {
+      removing.current = null
+    }
   }
   const restart = async (cost: RegularCostRow) => {
     setActionError(null)
@@ -246,7 +256,8 @@ export function CostsSection({ businesses }: AccountancySectionProps) {
                           `${COSTS_API}/expenses/${expense.id}`,
                           expense.recurringCostId
                             ? "Remove this payment? The regular cost will count at its usual amount again."
-                            : "Remove this cost?"
+                            : "Remove this cost?",
+                          "Remove"
                         )
                       }
                     >
@@ -352,6 +363,7 @@ export function CostsSection({ businesses }: AccountancySectionProps) {
         <MarkPaidDialog open onOpenChange={close} payment={dialog.payment} hasVat={vatCountry(dialog.payment.currency) !== null} onSaved={saved} />
       ) : null}
       {dialog?.kind === "stop" ? <StopCostDialog open onOpenChange={close} cost={dialog.cost} today={data.today} onSaved={saved} /> : null}
+      {confirmDialog}
     </div>
   )
 }

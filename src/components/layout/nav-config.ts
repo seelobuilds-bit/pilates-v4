@@ -2,6 +2,7 @@ import type { ComponentType } from "react"
 import {
   BarChart3,
   BookOpen,
+  Calculator,
   Calendar,
   CreditCard,
   FileText,
@@ -62,6 +63,8 @@ export const studioLinkGroups: NavGroup[] = [
     title: "Commerce",
     links: [
       { href: "/studio/payments", label: "Payments", icon: CreditCard },
+      // Only shown to studios with Accounting switched on (see the sidebar's module filter).
+      { href: "/studio/accounting", label: "Accounting", icon: Calculator },
       { href: "/studio/invoices", label: "Invoices", icon: FileText },
       { href: "/studio/employees", label: "Employees", icon: UserCircle },
       { href: "/studio/employees/time-off", label: "Time Off", icon: Calendar },

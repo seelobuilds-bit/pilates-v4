@@ -242,7 +242,7 @@ const eurSummary: AccountancyBusinessMonth = {
     receiptsTooBig: ["big scan.pdf"],
     receiptsUnreadable: [],
     receiptsWithoutBusiness: 0,
-    receiptsUrl: "https://www.thecurrent.app/studio/reports/accountancy#receipts",
+    receiptsUrl: "https://www.thecurrent.app/studio/accounting#receipts",
     includeReceipts: true,
     isTest: false,
   })
@@ -254,7 +254,7 @@ const eurSummary: AccountancyBusinessMonth = {
   assert.match(email.text, /Sent by CURRENT for Reformed\. Card fees are on the Stripe statement\./)
   assert.match(email.text, /big scan\.pdf/)
   assert.match(email.text, /Reformed can download it from the Receipts tab in CURRENT \(studio login needed\)/)
-  assert.match(email.html, /studio\/reports\/accountancy#receipts/)
+  assert.match(email.html, /studio\/accounting#receipts/)
   assert.doesNotMatch(email.text, /TEST/)
   // Each block holds only its own currency.
   const gbpBlock = email.text.slice(email.text.indexOf("Reformed Enniskillen (GBP)"), email.text.indexOf("Shapecrest - Donegal Town (EUR)"))
