@@ -20,7 +20,7 @@ export const STUDIO_FEATURE_AREAS: readonly { id: StudioFeatureArea; label: stri
   { id: "staff", label: "Staff tools", description: "The inbox and other tools for the studio team." },
   { id: "instagram", label: "Instagram", description: "Stories CURRENT posts on the studio's own Instagram account." },
   { id: "vault", label: "The Vault", description: "Videos the studio uploads for members to watch." },
-  { id: "accounts", label: "Accounts", description: "The Accountancy tab in Reports and the monthly pack for the studio's accountant." },
+  { id: "accounts", label: "Accounts", description: "Accounting in the Commerce menu and the monthly pack for the studio's accountant." },
 ]
 
 export const STUDIO_FEATURES = [

@@ -1,3 +1,4 @@
+import { isAccountancyOn } from "@/lib/accountancy/access"
 import { db } from "@/lib/db"
 import { getDemoStudioContext } from "@/lib/demo-studio"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
@@ -31,6 +32,8 @@ export type StudioShellContext = {
   socialEnabled: boolean
   formsEnabled: boolean
   taskTrackerEnabled: boolean
+  /** Shows Commerce > Accounting in the owner's menu. */
+  accountingEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName: string | null
@@ -61,6 +64,7 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   socialEnabled: true,
   formsEnabled: true,
   taskTrackerEnabled: true,
+  accountingEnabled: false,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
   studioName: null,
@@ -84,10 +88,15 @@ async function getStudioShellSnapshot(
   teacherId: string | null,
   isDemoSession: boolean
 ): Promise<StudioShellSnapshot> {
-  const [modules, demoStudioContext] = await Promise.all([
+  const [modules, demoStudioContext, accountancyOn] = await Promise.all([
     getStudioModuleAccess(studioId),
     isDemoSession ? getDemoStudioContext() : Promise.resolve(null),
+    // Accounting is the owner's own money page: never for teachers or the demo.
+    role === "OWNER" && !isDemoSession ? isAccountancyOn(studioId).catch(() => false) : Promise.resolve(false),
   ])
+  // Its screens read through the Reports gate, so with Reports off it stays hidden (as it was
+  // when it lived on the Reports page).
+  const accountingEnabled = accountancyOn && modules.reportsEnabled
 
   const studioLookupId = demoStudioContext?.studioId ?? studioId
 
@@ -134,6 +143,7 @@ async function getStudioShellSnapshot(
     socialEnabled: modules.socialEnabled,
     formsEnabled: modules.formsEnabled,
     taskTrackerEnabled: modules.taskTrackerEnabled,
+    accountingEnabled,
     isTeacherEmployee,
     canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
     studioName: isDemoSession
