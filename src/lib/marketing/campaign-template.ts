@@ -11,7 +11,19 @@ export const CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS = [
   { key: "creditsLeft", token: "{creditsLeft}", requiresLocation: false, kind: "text" },
   { key: "packName", token: "{packName}", requiresLocation: false, kind: "text" },
   { key: "packExpiryDate", token: "{packExpiryDate}", requiresLocation: false, kind: "text" },
+  // Each recipient's own refer a friend link (/r/CODE), made when the message is queued or sent.
+  // Offered by its own "Insert personal link" button, only while refer a friend is on for members.
+  { key: "referralLink", token: "{referralLink}", requiresLocation: false, kind: "url" },
 ] as const
+
+/** The personal refer a friend link placeholder, shared by campaigns, automations and the composer. */
+export const REFERRAL_LINK_VARIABLE_KEY = "referralLink"
+export const REFERRAL_LINK_VARIABLE_TOKEN = "{referralLink}"
+
+/** True when any of the texts uses {referralLink} (or {{referralLink}}). */
+export function usesReferralLinkVariable(...texts: Array<string | null | undefined>) {
+  return texts.some((text) => Boolean(text && /\{\{referralLink\}\}|\{referralLink\}/.test(text)))
+}
 
 /** Placeholders that need each recipient's credits looked up before the campaign is queued. */
 export const CAMPAIGN_CREDIT_VARIABLE_KEYS: ReadonlySet<string> = new Set(["creditsLeft", "packName", "packExpiryDate"])
@@ -51,12 +63,13 @@ export type CampaignTemplatePromotion = {
   code: string
 }
 
-export const CAMPAIGN_COMPOSER_VARIABLES = CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS.map(
-  (definition) => definition.token
-)
+// The personal refer a friend link is not a chip: it has its own button, shown only when it can fill in.
+export const CAMPAIGN_COMPOSER_VARIABLES = CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS
+  .filter((definition) => definition.key !== REFERRAL_LINK_VARIABLE_KEY)
+  .map((definition) => definition.token)
 
 export const CAMPAIGN_COMPOSER_URL_VARIABLES = CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS
-  .filter((definition) => definition.kind === "url")
+  .filter((definition) => definition.kind === "url" && definition.key !== REFERRAL_LINK_VARIABLE_KEY)
   .map((definition) => definition.token)
 
 // Win-back and class-reminder presets require booking-specific variables that a
@@ -151,6 +164,8 @@ export function buildCampaignTemplateVariables(params: {
   location?: CampaignTemplateLocation | null
   promotion?: CampaignTemplatePromotion | null
   credits?: CampaignTemplateCredits | null
+  /** This recipient's own refer a friend link, when the message uses {referralLink}. */
+  referralLink?: string | null
   baseUrl: string
 }): CampaignTemplateVariables {
   const variables: Record<string, string> = {
@@ -182,6 +197,9 @@ export function buildCampaignTemplateVariables(params: {
     variables.creditsLeft = params.credits.creditsLeft
     variables.packName = params.credits.packName
     variables.packExpiryDate = params.credits.packExpiryDate
+  }
+  if (params.referralLink) {
+    variables.referralLink = params.referralLink
   }
 
   return variables

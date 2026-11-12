@@ -7,6 +7,7 @@ import {
   CAMPAIGN_CREDIT_VARIABLE_KEYS,
   extractCampaignTemplateVariableKeys,
   findUnsupportedCampaignTemplateVariables,
+  REFERRAL_LINK_VARIABLE_KEY,
   type CampaignTemplateCredits,
 } from "@/lib/marketing/campaign-template"
 import { describeCreditsLeft } from "@/lib/marketing/credits-low"
@@ -31,6 +32,7 @@ import {
   sendCampaignDelivery,
 } from "@/lib/campaign-delivery-rendering"
 import { cleanAppBaseUrl } from "@/lib/studio-links"
+import { getOrCreateReferralLinks, isMissingReferralTable, loadLiveReferralProgram } from "@/lib/referrals"
 
 const MAX_CAMPAIGN_DELIVERY_ATTEMPTS = 5
 const STALE_CAMPAIGN_DELIVERY_MS = 15 * 60 * 1000
@@ -396,9 +398,13 @@ export async function loadCampaignRecipientCredits(
   return credits
 }
 
+export const REFERRAL_LINK_NOT_LIVE_MESSAGE =
+  "Turn on refer a friend for members before sending a message with a personal refer a friend link."
+
 /**
  * Everything a launch does before it writes anything: checks the draft, works out who gets it and
  * renders each person's email or text. For a draft it only reads, so it doubles as a dry run of a send.
+ * The one write: a message with {referralLink} makes the missing refer a friend links for its recipients.
  */
 export async function prepareCampaignDeliveries({
   campaignId,
@@ -463,6 +469,15 @@ export async function prepareCampaignDeliveries({
       "This campaign uses a location variable but is set to all locations. Edit the campaign and pick one location, or remove those variables."
     )
   }
+  // A personal refer a friend link only earns rewards while refer a friend is on for members.
+  const usesReferralLink = usedVariables.has(REFERRAL_LINK_VARIABLE_KEY)
+  if (usesReferralLink) {
+    const referralProgram = await loadLiveReferralProgram(campaign.studioId).catch((error) => {
+      if (isMissingReferralTable(error)) return null
+      throw error
+    })
+    if (!referralProgram) throw new CampaignDeliveryError(REFERRAL_LINK_NOT_LIVE_MESSAGE)
+  }
 
   const { recipients, excludedRecipients } = await resolveCampaignClients(campaign)
   if (recipients.length === 0) {
@@ -518,6 +533,24 @@ export async function prepareCampaignDeliveries({
     }
   }
 
+  // Last, once every other check has passed: each recipient's own link, made in batches for
+  // those who don't have one yet. Never for anyone outside this send.
+  let referralLinksByClient: Map<string, string> | null = null
+  if (usesReferralLink) {
+    try {
+      referralLinksByClient = await getOrCreateReferralLinks(
+        campaign.studioId,
+        recipients.map(({ client }) => ({ id: client.id, firstName: client.firstName }))
+      )
+    } catch (error) {
+      console.error("Campaign refer a friend links could not be made:", { campaignId: campaign.id, error })
+      throw new CampaignDeliveryError(
+        "The personal refer a friend links could not be made just now. Nothing was sent. Please try again.",
+        503
+      )
+    }
+  }
+
   const deliveryRows: Prisma.CampaignDeliveryCreateManyInput[] = []
   const messageRows: Prisma.MessageCreateManyInput[] = []
   // A/B test: half get version B, picked at random. Otherwise everyone gets the one version.
@@ -541,6 +574,7 @@ export async function prepareCampaignDeliveries({
         client,
         unsubscribeUrl,
         credits: creditsByClient?.get(client.id) ?? null,
+        referralLink: referralLinksByClient?.get(client.id) ?? null,
         smsFooter: textFooter?.(client.id),
       })
     } catch (error) {

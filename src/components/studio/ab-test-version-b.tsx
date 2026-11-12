@@ -73,6 +73,8 @@ export function AbTestVersionB(props: {
   availableUrlVariables?: readonly string[]
   availablePresets?: readonly MarketingEmailPresetKey[]
   offerLinks?: readonly MarketingOfferLink[]
+  /** Offer "Insert personal link" (refer a friend is on for members). */
+  personalReferralLink?: boolean
   /** Extra content under the editor, such as "Send a test" for version B. */
   children?: ReactNode
   idPrefix: string
@@ -116,6 +118,7 @@ export function AbTestVersionB(props: {
             availableUrlVariables={props.availableUrlVariables}
             availablePresets={props.availablePresets}
             offerLinks={props.offerLinks}
+            personalReferralLink={props.personalReferralLink}
             onSubjectChange={(value) => update({ subject: value })}
             onPreheaderChange={(value) => update({ preheader: value })}
             onBodyChange={(value) => update({ body: value })}

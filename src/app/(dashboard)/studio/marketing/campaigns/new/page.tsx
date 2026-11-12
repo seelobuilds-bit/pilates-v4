@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import { useSpecialOfferLinks } from "@/components/studio/use-special-offer-links"
+import { usePersonalReferralLinkAvailable } from "@/components/studio/use-personal-referral-link"
 import {
   AbTestVersionB,
   emailVersionHtml,
@@ -103,6 +104,7 @@ type StudioSettingsResponse = {
 
 export default function NewCampaignPage() {
   const offerLinks = useSpecialOfferLinks()
+  const personalReferralLink = usePersonalReferralLinkAvailable()
   const router = useRouter()
   const searchParams = useSearchParams()
   const preselectedSegment = searchParams.get("segment")
@@ -793,6 +795,7 @@ export default function NewCampaignPage() {
                     channel="EMAIL"
                     availableVariables={visibleCampaignComposerVariables}
                     offerLinks={offerLinks}
+                    personalReferralLink={personalReferralLink}
                     availableUrlVariables={campaignComposerUrlVariables}
                     availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     subject={campaign.emailSubject}
@@ -846,6 +849,7 @@ export default function NewCampaignPage() {
                     availableUrlVariables={campaignComposerUrlVariables}
                     availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     offerLinks={offerLinks}
+                    personalReferralLink={personalReferralLink}
                   />
                 </CardContent>
               </Card>
@@ -896,6 +900,7 @@ export default function NewCampaignPage() {
                     channel="SMS"
                     availableVariables={visibleCampaignComposerVariables}
                     offerLinks={offerLinks}
+                    personalReferralLink={personalReferralLink}
                     body={campaign.smsBody}
                     onBodyChange={(value) => {
                       setCampaign((current) => ({ ...current, smsBody: value }))

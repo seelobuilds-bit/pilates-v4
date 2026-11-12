@@ -27,6 +27,16 @@ for (const bad of ["", "   ", "not a link", "mailto:hello@example.com", "javascr
   assert.equal(normalizeTrackedLink(bad), null, `not a web link: ${String(bad)}`)
 }
 
+// Personal refer a friend links (/r/CODE, Nov 2026): every member's own link counts as one link,
+// and the code (which starts with the member's first name) is never stored. Only on the app itself.
+const app = { appBaseUrl: "https://www.thecurrent.app" }
+assert.equal(normalizeTrackedLink("https://www.thecurrent.app/r/MARY7K2Q", app), "https://www.thecurrent.app/r")
+assert.equal(normalizeTrackedLink("https://thecurrent.app/r/JOHN2345/", app), "https://thecurrent.app/r", "with or without www")
+assert.equal(normalizeTrackedLink("https://www.thecurrent.app/r/MARY7K2Q"), "https://www.thecurrent.app/r/MARY7K2Q", "without the app address nothing is grouped")
+assert.equal(normalizeTrackedLink("https://www.reddit.com/r/pilates", app), "https://www.reddit.com/r/pilates", "another site's /r/ link is left alone")
+assert.equal(normalizeTrackedLink("https://www.thecurrent.app/reformed/book", app), "https://www.thecurrent.app/reformed/book")
+assert.equal(describeTrackedLink("https://www.thecurrent.app/r"), "Personal refer a friend links (each member's own)")
+
 assert.equal(describeTrackedLink("https://www.thecurrent.app/reformed/book"), "www.thecurrent.app/reformed/book")
 assert.equal(describeTrackedLink("https://reformed.example"), "reformed.example")
 assert.equal(describeTrackedLink("garbage"), "garbage")
@@ -69,7 +79,7 @@ assert.match(
   /FROM "EmailLinkClick"[\s\S]*\} catch \(error\) \{[\s\S]*return \[\]/,
   "reading the summary returns an empty list when the table is missing"
 )
-assert.match(store, /const link = normalizeTrackedLink\(params\.link\)\s*\n\s*if \(!link\) return false/)
+assert.match(store, /const link = normalizeTrackedLink\(params\.link, \{ appBaseUrl: getAppBaseUrl\(\) \}\)\s*\n\s*if \(!link\) return false/)
 assert.ok(!/ipAddress|userAgent/i.test(store + handler), "the clicker's IP address and device are not stored")
 assert.ok(!/node:|from "crypto"|@\/lib\/db/.test(browserSafe), "the helpers the pages import stay browser-safe")
 

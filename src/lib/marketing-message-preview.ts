@@ -69,6 +69,8 @@ export const MARKETING_PREVIEW_VARIABLES: Readonly<Record<string, string>> = {
   creditsLeft: "1 credit",
   packName: "5 Class Pack",
   packExpiryDate: "Friday, 30 October 2026",
+  // A made-up sample: previews never show or make a real member's refer a friend link.
+  referralLink: "https://studio.example/r/AVA7K2Q",
 }
 
 const BUILDER_METADATA_PREFIX = "current-email-builder:"

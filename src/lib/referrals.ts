@@ -10,6 +10,7 @@ import {
   createReferralRewardCode,
   describePromotionValue,
   describeReferralOffer,
+  ensureReferralLinkCodes,
   formatReferralDate,
   friendQualifies,
   parseReferralCookie,
@@ -162,6 +163,21 @@ export async function getOrCreateReferralLink(studioId: string, client: { id: st
     }
   }
   throw new Error("Could not make a referral link")
+}
+
+/**
+ * Many members' links at once (a campaign to everyone): one read for the links that exist, then the
+ * missing ones made in chunks. Returns each member's full share URL by client id.
+ */
+export async function getOrCreateReferralLinks(studioId: string, clients: ReadonlyArray<{ id: string; firstName: string }>) {
+  const codes = await ensureReferralLinkCodes(clients, {
+    findCodes: (clientIds) =>
+      db.clientReferralLink.findMany({ where: { clientId: { in: clientIds } }, select: { clientId: true, code: true } }),
+    createLinks: async (rows) => {
+      await db.clientReferralLink.createMany({ data: rows.map((row) => ({ studioId, ...row })), skipDuplicates: true })
+    },
+  })
+  return new Map([...codes].map(([clientId, code]) => [clientId, referralShareUrl(code)]))
 }
 
 /** What a member sees in their account: their link, how the reward works and their rewards. */

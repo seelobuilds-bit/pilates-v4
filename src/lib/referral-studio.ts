@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { requireStudioFeatureGate } from "./feature-gates"
 import { getSession } from "./session"
 import { isStudioFeatureOn } from "./studio-features/store"
+import { isMissingReferralTable, loadLiveReferralProgram } from "./referrals"
 
 // Staff access to Marketing > Offers > Refer a friend. Kept apart from referrals.ts so member and
 // sign-up code never loads the studio login.
@@ -28,4 +29,17 @@ export async function referralSectionEnabled() {
   if (!session?.user?.studioId || session.user.role !== "OWNER") return false
   if (await requireStudioFeatureGate(session.user.studioId, "marketingEnabled", "Marketing")) return false
   return isStudioFeatureOn(session.user.studioId, "offers.referFriend")
+}
+
+/** Whether the email and text editors should offer each member's own refer a friend link (never an error). */
+export async function personalReferralLinksLive() {
+  const session = await getSession()
+  if (!session?.user?.studioId || session.user.role !== "OWNER") return false
+  if (await requireStudioFeatureGate(session.user.studioId, "marketingEnabled", "Marketing")) return false
+  try {
+    return Boolean(await loadLiveReferralProgram(session.user.studioId))
+  } catch (error) {
+    if (!isMissingReferralTable(error)) console.error("Failed to check refer a friend for the editor:", error)
+    return false
+  }
 }

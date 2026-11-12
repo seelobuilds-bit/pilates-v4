@@ -41,6 +41,8 @@ const BASE = "https://www.thecurrent.app"
   assert.equal(vars.time, "9:30 AM")
   assert.equal(vars.formLink, buildAutomationTestLinkUrl(BASE, "form"), "a test never creates a real form request")
   assert.equal(vars.reviewLink, buildAutomationTestLinkUrl(BASE, "review"), "a test never creates a real review request")
+  assert.equal(vars.referralLink, buildAutomationTestLinkUrl(BASE, "referral"), "a test never makes a refer a friend link for the owner")
+  assert.match(readSource("src/app/api/marketing/test-link/route.ts"), /referral:\s*"In the real email, this is the person's own refer a friend link/)
 
   const noForm = buildAutomationTestVars({ studioName: "S", bookingLink: null, baseUrl: BASE })
   assert.equal(noForm.formLink, undefined, "no linked form means no form link, exactly like a real send")
