@@ -47,12 +47,12 @@ async function main() {
     assert.equal(rebuilds, 1, "six parallel requests share one rebuild")
     assert.equal(held.length, 6, "every request hands the rebuild to the platform")
     assert.equal(new Set(held).size, 1, "and it is the same rebuild each time")
-    assert.equal(coordinator.inFlightCount(), 1)
+    assert.equal(coordinator.pendingCount(), 1)
     assert.equal(await settled(held[0]), false, "the held work is still running")
 
     gate.release()
     await held[0]
-    assert.equal(coordinator.inFlightCount(), 0, "a finished rebuild is forgotten")
+    assert.equal(coordinator.pendingCount(), 0, "a finished rebuild is forgotten")
 
     await coordinator.refresh("studio_one:days=30", rebuild)
     await held[held.length - 1]
@@ -76,7 +76,7 @@ async function main() {
     gate.release()
     await request
     assert.equal(finished, true)
-    assert.equal(coordinator.inFlightCount(), 0)
+    assert.equal(coordinator.pendingCount(), 0)
   }
 
   // A failed rebuild is reported, never thrown at the request, and does not
@@ -98,7 +98,7 @@ async function main() {
     })
     await held[0]
     assert.deepEqual(errors, [failure])
-    assert.equal(coordinator.inFlightCount(), 0)
+    assert.equal(coordinator.pendingCount(), 0)
 
     let retried = false
     await coordinator.refresh("studio_three:days=30", async () => {
@@ -108,23 +108,48 @@ async function main() {
     assert.equal(retried, true)
   }
 
-  // Different reports rebuild separately.
+  // Different reports rebuild one after another, never side by side, and a
+  // failure (even a failing error reporter) does not stop the ones behind it.
   {
     const held: Promise<void>[] = []
-    const coordinator = createStudioReportRefreshCoordinator((work) => {
-      held.push(work)
-    })
-    const built: string[] = []
+    const coordinator = createStudioReportRefreshCoordinator(
+      (work) => {
+        held.push(work)
+      },
+      () => {
+        throw new Error("the error reporter itself failed")
+      }
+    )
+    const firstGate = deferred()
+    const events: string[] = []
+    let running = 0
+    let mostRunningAtOnce = 0
+    const report = (name: string, gate?: Promise<void>, fail = false) => async () => {
+      running += 1
+      mostRunningAtOnce = Math.max(mostRunningAtOnce, running)
+      events.push(`start ${name}`)
+      if (gate) await gate
+      await wait(2)
+      events.push(`end ${name}`)
+      running -= 1
+      if (fail) throw new Error(`${name} failed`)
+    }
+
     await Promise.all([
-      coordinator.refresh("studio_four:days=7", async () => {
-        built.push("7")
-      }),
-      coordinator.refresh("studio_four:days=30", async () => {
-        built.push("30")
-      }),
+      coordinator.refresh("studio_four:days=7", report("7", firstGate.promise, true)),
+      coordinator.refresh("studio_four:days=30", report("30")),
+      coordinator.refresh("studio_four:days=90", report("90")),
+      coordinator.refresh("studio_four:days=30", report("30 again")),
     ])
+    await wait(10)
+    assert.deepEqual(events, ["start 7"], "the second report waits for the first")
+    assert.equal(coordinator.pendingCount(), 3, "three reports queued, the repeat joined its twin")
+
+    firstGate.release()
     await Promise.all(held)
-    assert.deepEqual(built.sort(), ["30", "7"])
+    assert.deepEqual(events, ["start 7", "end 7", "start 30", "end 30", "start 90", "end 90"])
+    assert.equal(mostRunningAtOnce, 1)
+    assert.equal(coordinator.pendingCount(), 0)
   }
 
   // The fallback report is never kept as a snapshot.
