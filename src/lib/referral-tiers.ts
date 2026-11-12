@@ -182,6 +182,16 @@ export function memberRewardSetup(
   return { version: memberVersion, setup: memberVersion === "B" ? test.versionB : a }
 }
 
+/**
+ * What one of a friend's payments counts as for bigger rewards. A special offer (the "2 weeks
+ * unlimited" a friend's link opens) is sold as a pack underneath, but to the studio it is an offer,
+ * not one of its class packs: it earns the normal reward.
+ */
+export function friendPurchaseKind(kind: string | null | undefined, fromSpecialOffer: boolean) {
+  if (!kind) return null
+  return fromSpecialOffer ? "offer" : kind
+}
+
 /** The friend's best purchase so far: a membership beats a pack beats anything else. */
 export function friendPurchaseTier(kinds: ReadonlyArray<string | null | undefined>): ReferralFriendTier {
   if (kinds.includes("membership")) return "MEMBERSHIP"

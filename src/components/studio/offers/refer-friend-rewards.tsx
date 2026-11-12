@@ -94,9 +94,9 @@ export function versionBBody(form: VersionBForm) {
 /** Free class(es) or a % off, with "same as the normal reward" for bigger rewards. */
 export function RewardChoiceEditor({ name, value, onChange, allowSame }: { name: string; value: ChoiceForm; onChange: (next: ChoiceForm) => void; allowSame?: boolean }) {
   const modes: Array<[ChoiceForm["mode"], string]> = [
-    ...(allowSame ? ([["SAME", "Same as the normal reward"]] as Array<[ChoiceForm["mode"], string]>) : []),
+    ...(allowSame ? ([["SAME", "The normal reward"]] as Array<[ChoiceForm["mode"], string]>) : []),
     ["FREE_CLASS", "Free classes"],
-    ["PERCENT_OFF", "A % off code"],
+    ["PERCENT_OFF", "Money off (%)"],
   ]
   const toggle = (type: PurchaseType) =>
     onChange({ ...value, appliesTo: value.appliesTo.includes(type) ? value.appliesTo.filter((item) => item !== type) : [...value.appliesTo, type] })
@@ -120,7 +120,7 @@ export function RewardChoiceEditor({ name, value, onChange, allowSame }: { name:
         <div className="flex flex-wrap items-center gap-4 text-sm">
           <div className="flex items-center gap-2">
             <Input aria-label="% off" className="w-20" type="number" min={1} max={99} value={value.percentOff} onChange={(event) => onChange({ ...value, percentOff: event.target.value })} />
-            <span className="text-gray-600">% off, on</span>
+            <span className="text-gray-600">% off. They can use it on:</span>
           </div>
           {PURCHASE_TYPES.map((type) => (
             <label key={type.value} className="flex items-center gap-2">
@@ -141,22 +141,23 @@ export function RewardTiersEditor({ name, value, onChange, disabled }: { name: s
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" disabled={disabled} checked={value.on} onChange={(event) => onChange({ ...value, on: event.target.checked })} />
         <span>
-          <span className="block font-semibold text-gray-900">Bigger reward when the friend buys a class pack or membership</span>
+          <span className="block font-semibold text-gray-900">Give a bigger reward when a friend spends more</span>
           <span className="block text-xs text-gray-500">
-            Decided by the biggest thing the friend has bought when the reward is sent.
+            For a friend who buys one of your class packs or a membership. A special offer, like the one in question 2, always earns the normal reward.
           </span>
         </span>
       </label>
       {value.on ? (
         <div className="space-y-4 pl-6">
           <div className="space-y-2">
-            <p className="text-sm font-medium text-gray-800">If the friend buys a class pack</p>
+            <p className="text-sm font-medium text-gray-800">If the friend buys a class pack, the member gets</p>
             <RewardChoiceEditor name={`${name}-pack`} allowSame value={value.pack} onChange={(pack) => onChange({ ...value, pack })} />
           </div>
           <div className="space-y-2">
-            <p className="text-sm font-medium text-gray-800">If the friend buys a membership</p>
+            <p className="text-sm font-medium text-gray-800">If the friend buys a membership, the member gets</p>
             <RewardChoiceEditor name={`${name}-membership`} allowSame value={value.membership} onChange={(membership) => onChange({ ...value, membership })} />
           </div>
+          <p className="text-xs text-gray-500">The reward goes by the biggest thing the friend has bought at the moment it is sent.</p>
         </div>
       ) : null}
     </div>
