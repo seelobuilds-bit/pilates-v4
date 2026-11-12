@@ -2377,6 +2377,113 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         try await send(url: baseURL.appending(path: "/api/mobile/referrals"), method: "POST", bearerToken: bearerToken)
     }
 
+    // MARK: Add a receipt (owners; AddReceipt.swift)
+
+    /// Whether to show "Add a receipt": the studio owner's own login with Reports and Accounting on.
+    /// Teachers, members and "View as" get `enabled: false`. Reads only.
+    public func fetchAccountancyStatus(baseURL: URL, bearerToken: String) async throws -> MobileAccountancyStatus {
+        try await send(url: baseURL.appending(path: "/api/mobile/accountancy/status"), method: "GET", bearerToken: bearerToken)
+    }
+
+    /// Step 1: a signed link to put one receipt photo straight into the studio's private storage.
+    public func startReceiptUpload(baseURL: URL, bearerToken: String, photo: ReceiptPhotoUpload) async throws -> MobileReceiptUploadLink {
+        let body = try JSONEncoder().encode(ReceiptUploadRequest(fileName: photo.fileName, contentType: photo.mimeType, size: photo.data.count))
+        return try await send(url: baseURL.appending(path: "/api/mobile/accountancy/receipts/upload"), method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    /// Step 2: PUT the photo with the signed link, as the website does (no overwrite). A dropped
+    /// connection or a storage hiccup is tried again; a retry that finds the file already there is fine.
+    public func putReceiptPhoto(_ photo: ReceiptPhotoUpload, to link: MobileReceiptUploadLink, retryDelay: Duration = .seconds(1)) async throws {
+        guard let url = URL(string: link.signedUploadUrl) else { throw NativeBootstrapClientError.message(ReceiptWords.somethingWentWrong) }
+        let mimeType = link.mimeType ?? photo.mimeType
+        var lastStatus = 0
+        for attempt in 1 ... 3 {
+            var request = URLRequest(url: url, timeoutInterval: 120)
+            request.httpMethod = "PUT"
+            for (name, value) in ReceiptUploadRules.storageHeaders(mimeType: mimeType) {
+                request.setValue(value, forHTTPHeaderField: name)
+            }
+            var status = 0
+            do {
+                let (_, response) = try await session.upload(for: request, from: photo.data)
+                status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            } catch {
+                status = 0
+            }
+            if (200 ..< 300).contains(status) { return }
+            if attempt > 1, status == 400 || status == 409 { return }
+            lastStatus = status
+            if (400 ..< 500).contains(status) { break }
+            if attempt < 3 { try? await Task.sleep(for: retryDelay * attempt) }
+        }
+        throw NativeBootstrapClientError.message(
+            lastStatus == 0 ? ReceiptWords.connectionDropped : "The upload failed (storage error \(lastStatus)). Please try again."
+        )
+    }
+
+    /// Step 3: read the uploaded receipt, rename it and file it by month (up to 20 seconds). The same
+    /// path twice gives back the same receipt, so a lost connection is asked once more.
+    public func registerReceipt(
+        baseURL: URL,
+        bearerToken: String,
+        path: String,
+        originalFileName: String,
+        retryDelay: Duration = .seconds(2)
+    ) async throws -> MobileReceiptRegistration {
+        let url = baseURL.appending(path: "/api/mobile/accountancy/receipts")
+        let body = try JSONEncoder().encode(ReceiptRegisterRequest(path: path, originalFileName: originalFileName))
+        var request = URLRequest(url: url, timeoutInterval: 90)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError where ReceiptUploadRules.isConnectionLoss(error) {
+            try? await Task.sleep(for: retryDelay)
+            (data, response) = try await session.data(for: request)
+        }
+        try validate(response: response, data: data)
+        // A reply without a receipt is never shown as filed.
+        guard let registration = try? decoder.decode(MobileReceiptRegistration.self, from: data) else {
+            throw NativeBootstrapClientError.message(ReceiptWords.somethingWentWrong)
+        }
+        return registration
+    }
+
+    /// All three steps. `uploadedPath` skips the upload when trying again after the reading step failed.
+    public func addReceipt(
+        baseURL: URL,
+        bearerToken: String,
+        photo: ReceiptPhotoUpload,
+        uploadedPath: String? = nil,
+        retryDelay: Duration = .seconds(1),
+        onStage: @Sendable (ReceiptUploadStage) async -> Void = { _ in },
+        onUploaded: @Sendable (String) async -> Void = { _ in }
+    ) async throws -> MobileFiledReceipt {
+        if let problem = ReceiptUploadRules.problem(forSize: photo.data.count) {
+            throw NativeBootstrapClientError.message(problem)
+        }
+        var path = uploadedPath
+        if path == nil {
+            await onStage(.uploading)
+            let link = try await startReceiptUpload(baseURL: baseURL, bearerToken: bearerToken, photo: photo)
+            try await putReceiptPhoto(photo, to: link, retryDelay: retryDelay)
+            path = link.path
+            await onUploaded(link.path)
+        }
+        await onStage(.reading)
+        return try await registerReceipt(
+            baseURL: baseURL,
+            bearerToken: bearerToken,
+            path: path ?? "",
+            originalFileName: photo.fileName,
+            retryDelay: retryDelay * 2
+        ).receipt
+    }
+
     public func deleteAccount(baseURL: URL, bearerToken: String) async throws -> MobileAccountDeletionResponse {
         try await send(
             url: baseURL.appending(path: "/api/mobile/account"),

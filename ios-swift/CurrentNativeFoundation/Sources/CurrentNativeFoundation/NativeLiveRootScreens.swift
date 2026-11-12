@@ -3419,6 +3419,8 @@ struct LiveProfileScreen: View {
     @State private var deletionErrorMessage: String?
     @State private var referral: MobileReferralSummary?
     @State private var referralCheckedToken: String?
+    @State private var receiptsAvailable = false
+    @State private var receiptsCheckedToken: String?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -3455,6 +3457,15 @@ struct LiveProfileScreen: View {
                     }
                     .padding(.horizontal, 20)
                 }
+
+#if os(iOS)
+                // Owners only, when the server says Accounting is on for them (hidden on any failure).
+                if role == .owner, viewSwitch?.isViewingAs != true, receiptsAvailable, let context {
+                    AddReceiptProfileEntry(context: context, theme: theme, typography: typography)
+                        .environment(\.nativeTypography, typography)
+                        .padding(.horizontal, 20)
+                }
+#endif
 
                 // Shown whenever the studio runs Refer a friend for this member (read only; the screen makes the link).
                 if role == .client, let context, let referral, referral.isShowable {
@@ -3571,7 +3582,10 @@ struct LiveProfileScreen: View {
             }
             .padding(.top, 28)
         }
-        .task(id: context?.token) { await loadReferral() }
+        .task(id: context?.token) {
+            await loadReferral()
+            await loadReceiptsAvailability()
+        }
         .sheet(item: $clientSheet) { sheet in
             switch sheet {
             case .paymentMethods:
@@ -3621,6 +3635,25 @@ struct LiveProfileScreen: View {
         } catch {
             // Left unchecked so a later visit to Profile can try again.
             referral = nil
+        }
+    }
+
+    /// Owners only, read only. Any failure (or Accounting off) leaves "Add a receipt" hidden. Checked
+    /// once per login, not every time the Profile tab appears.
+    @MainActor
+    private func loadReceiptsAvailability() async {
+        guard role == .owner, viewSwitch?.isViewingAs != true, let context else {
+            receiptsAvailable = false
+            receiptsCheckedToken = nil
+            return
+        }
+        guard receiptsCheckedToken != context.token else { return }
+        do {
+            receiptsAvailable = try await NativeFeatureClient().fetchAccountancyStatus(baseURL: context.baseURL, bearerToken: context.token).enabled
+            receiptsCheckedToken = context.token
+        } catch {
+            // Left unchecked so a later visit to Profile can try again.
+            receiptsAvailable = false
         }
     }
 
