@@ -25,6 +25,26 @@ export function usesReferralLinkVariable(...texts: Array<string | null | undefin
   return texts.some((text) => Boolean(text && /\{\{referralLink\}\}|\{referralLink\}/.test(text)))
 }
 
+/** Shown in the email and text editors when a message has a personal link but refer a friend is off. */
+export const REFERRAL_LINK_OFF_WARNING =
+  "This message has a personal refer a friend link, but refer a friend is switched off. It won't send until you switch it on in Marketing > Offers > Refer a friend."
+
+/**
+ * Warn only once we know refer a friend is off for members (live === false). While still checking
+ * (null) nothing shows, so the warning never flashes up.
+ */
+export function shouldWarnReferralLinkOff(live: boolean | null | undefined, ...texts: Array<string | null | undefined>) {
+  return live === false && usesReferralLinkVariable(...texts)
+}
+
+/** A filled-in personal link is about 35 to 40 characters, so a text counts each one as 40. */
+export const REFERRAL_LINK_SMS_LENGTH = 40
+
+/** A text's length as it will go out, counting each personal link as 40 characters. */
+export function smsLengthWithPersonalLinks(text: string) {
+  return text.replace(/\{\{referralLink\}\}|\{referralLink\}/g, "x".repeat(REFERRAL_LINK_SMS_LENGTH)).length
+}
+
 /** Placeholders that need each recipient's credits looked up before the campaign is queued. */
 export const CAMPAIGN_CREDIT_VARIABLE_KEYS: ReadonlySet<string> = new Set(["creditsLeft", "packName", "packExpiryDate"])
 

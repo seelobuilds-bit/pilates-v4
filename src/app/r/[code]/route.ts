@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { verifyClientTokenValue } from "@/lib/client-auth"
 import { db } from "@/lib/db"
 import { normalizeReferralLinkCode, referralCookieName, referralCookieValue, REFERRAL_ATTRIBUTION_DAYS } from "@/lib/referral-logic"
 import { isMissingReferralTable, loadLiveReferralProgram, resolveReferralTarget } from "@/lib/referrals"
@@ -34,6 +35,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const target = await resolveReferralTarget(studio, program).catch(() => `/${encodeURIComponent(studio.subdomain)}/book`)
   const response = NextResponse.redirect(new URL(target, getAppBaseUrl(request.nextUrl.origin)), { status: 302, headers: HEADERS })
   if (!program || LINK_PREVIEW_AGENTS.test(request.headers.get("user-agent") || "")) return response
+  // The member opening their own link (signed in on this studio's site) is not a friend's open.
+  if (isLinkOwner(request, studio, link.clientId)) return response
 
   response.cookies.set(referralCookieName(studio.id), referralCookieValue(link.code), {
     httpOnly: true,
@@ -46,4 +49,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   // While a split test runs, the open also counts for the member's version (never throws).
   await recordReferralVersionUse({ studioId: studio.id, link, opened: true })
   return response
+}
+
+// True only when the visitor is signed in on this studio's booking site as the member who owns
+// the link. Signed-out visitors and anyone else count as normal.
+function isLinkOwner(request: NextRequest, studio: { id: string; subdomain: string }, clientId: string) {
+  const member = verifyClientTokenValue(request.cookies.get(`client_token_${studio.subdomain}`)?.value)
+  return Boolean(member && member.clientId === clientId && member.studioId === studio.id)
 }

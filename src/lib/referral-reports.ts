@@ -88,6 +88,8 @@ export async function loadReferralReport(input: {
           createdAt: true,
           settledAt: true,
           bookingSettlementPlan: true,
+          // As in loadFriendPayments (referral-split-test.ts): a special offer reads as one.
+          specialOfferRedemption: { select: { id: true } },
           refunds: { where: { status: "SUCCEEDED" }, select: { amountMinor: true } },
         },
       }),
@@ -106,6 +108,7 @@ export async function loadReferralReport(input: {
         at: payment.settledAt || payment.createdAt,
         description: payment.description,
         plan: payment.bookingSettlementPlan,
+        fromSpecialOffer: Boolean(payment.specialOfferRedemption),
       })
     }
   }

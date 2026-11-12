@@ -299,6 +299,9 @@ jobs:
       - name: Accountancy receipts (naming, filing, reading)
         run: pnpm test:accountancy:receipts
 
+      - name: Accountancy from the phone apps (owner only)
+        run: pnpm test:accountancy:mobile-access
+
       - name: Accountancy costs, VAT and profit
         run: pnpm test:accountancy:costs
 
