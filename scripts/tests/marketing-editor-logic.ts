@@ -2,8 +2,14 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import {
+  REFERRAL_LINK_OFF_WARNING,
+  shouldWarnReferralLinkOff,
+  smsLengthWithPersonalLinks,
+} from "../../src/lib/marketing/campaign-template"
+import {
   buildPlainTextFromMarketingEmailBuilder,
   buildMarketingEmailHtml,
+  createMarketingEmailBuilderBlock,
   createMarketingEmailBuilderDocument,
   getMarketingEmailBuilderPreset,
   parseMarketingEmailBuilderDocument,
@@ -281,6 +287,46 @@ for (const editorSurface of [
     /max-w-\[1600px\]/,
     `${editorSurface} should allow the shared email workspace to use wide desktop screens`,
   )
+}
+
+// A personal refer a friend link while refer a friend is off (Nov 2026): one clear warning in the
+// shared composer, only once we know it is off (never while still checking).
+{
+  assert.equal(
+    REFERRAL_LINK_OFF_WARNING,
+    "This message has a personal refer a friend link, but refer a friend is switched off. It won't send until you switch it on in Marketing > Offers > Refer a friend.",
+  )
+  assert.equal(shouldWarnReferralLinkOff(false, "Hi", "Pass it on: {referralLink}", null), true, "off + link in the body")
+  assert.equal(shouldWarnReferralLinkOff(false, "Your link {referralLink}", "", ""), true, "off + link in the subject")
+  assert.equal(shouldWarnReferralLinkOff(false, "", "", '<a href="{{referralLink}}">Share</a>'), true, "off + link in the HTML")
+  assert.equal(shouldWarnReferralLinkOff(null, "", "Pass it on: {referralLink}", ""), false, "still checking: no warning")
+  assert.equal(shouldWarnReferralLinkOff(undefined, "", "Pass it on: {referralLink}", ""), false, "editors that don't check: no warning")
+  assert.equal(shouldWarnReferralLinkOff(true, "", "Pass it on: {referralLink}", ""), false, "on: no warning")
+  assert.equal(shouldWarnReferralLinkOff(false, "Hi {firstName}", "Book at {bookingLink}", "<p>Hi</p>"), false, "no personal link: no warning")
+  // A builder Button pointing at the personal link ends up in the saved HTML, which is checked too.
+  const builder = createMarketingEmailBuilderDocument({ body: "Bring a friend" })
+  builder.blocks.push({ ...createMarketingEmailBuilderBlock("button"), label: "Share", url: "{referralLink}" })
+  const builderBody = buildPlainTextFromMarketingEmailBuilder(builder)
+  const builderHtml = buildMarketingEmailHtml({ subject: "Hi", body: builderBody, builder, renderMode: "template" })
+  assert.equal(shouldWarnReferralLinkOff(false, "Hi", builderBody, builderHtml), true, "a builder button with the personal link warns")
+
+  const composerSource = readSource("src/components/studio/marketing-message-composer.tsx")
+  assert.match(composerSource, /const referralLinkOff = shouldWarnReferralLinkOff\(personalReferralLink, subject, body, htmlBody\)/)
+  assert.equal((composerSource.match(/\{referralLinkOff \? <ReferralLinkOffWarning \/> : null\}/g) || []).length, 2, "shown under the text message and above the email")
+  assert.match(composerSource, /personalReferralLink = null,/, "editors that don't check never warn")
+  const hookSource = readSource("src/components/studio/use-personal-referral-link.ts")
+  assert.match(hookSource, /useState<boolean \| null>\(null\)/, "still loading is null, not off")
+  assert.match(hookSource, /if \(!cancelled && data\) setLive\(data\.live === true\)/, "a failed check stays unknown")
+
+  // Texts: a personal link counts as 40 characters (the real link is about 35 to 40), not 14.
+  assert.equal(smsLengthWithPersonalLinks("Hi"), 2)
+  assert.equal(smsLengthWithPersonalLinks("{referralLink}"), 40)
+  assert.equal(smsLengthWithPersonalLinks("Share {referralLink} or {{referralLink}}"), 6 + 40 + 4 + 40)
+  const nearLimit = `${"x".repeat(130)} {referralLink}`
+  assert.equal(nearLimit.length, 145, "looks like it fits in one text")
+  assert.ok(smsLengthWithPersonalLinks(nearLimit) > 160, "but is counted as over 160")
+  assert.match(composerSource, /const smsLength = smsLengthWithPersonalLinks\(body\)[\s\S]{0,600}\{smsLength\}\/160 characters/)
+  assert.doesNotMatch(composerSource, /\{body\.length\}\/160/)
 }
 
 console.log("Marketing editor logic passed")
