@@ -88,12 +88,15 @@ async function getStudioShellSnapshot(
   teacherId: string | null,
   isDemoSession: boolean
 ): Promise<StudioShellSnapshot> {
-  const [modules, demoStudioContext, accountingEnabled] = await Promise.all([
+  const [modules, demoStudioContext, accountancyOn] = await Promise.all([
     getStudioModuleAccess(studioId),
     isDemoSession ? getDemoStudioContext() : Promise.resolve(null),
     // Accounting is the owner's own money page: never for teachers or the demo.
     role === "OWNER" && !isDemoSession ? isAccountancyOn(studioId).catch(() => false) : Promise.resolve(false),
   ])
+  // Its screens read through the Reports gate, so with Reports off it stays hidden (as it was
+  // when it lived on the Reports page).
+  const accountingEnabled = accountancyOn && modules.reportsEnabled
 
   const studioLookupId = demoStudioContext?.studioId ?? studioId
 

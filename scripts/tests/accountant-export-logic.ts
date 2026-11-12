@@ -272,11 +272,21 @@ assert.match(readFileSync("src/app/demo/reports/page.tsx", "utf8"), /href="\/dem
   assert.match(sidebar, /accountingEnabled: data\?\.accountingEnabled === true/, "off unless the server says on")
   const shell = readFileSync("src/lib/studio-shell-context.ts", "utf8")
   assert.match(shell, /role === "OWNER" && !isDemoSession \? isAccountancyOn\(studioId\)/, "only owners, never the demo")
+  assert.match(shell, /const accountingEnabled = accountancyOn && modules\.reportsEnabled/, "and only while Reports is on, as before the move")
   assert.match(shell, /accountingEnabled: false,/, "off by default")
   assert.match(readFileSync("src/app/demo/layout-client.tsx", "utf8"), /\.filter\(\(link\) => link\.href !== "\/studio\/accounting"\)/, "the demo menu has no Accounting")
   const page = readFileSync("src/app/(dashboard)/studio/accounting/page.tsx", "utf8")
   assert.match(page, /session\?\.user\?\.role !== "OWNER"/, "the page itself is owner-only")
-  assert.match(page, /if \(!\(await isAccountancyOn\(studioId\)\)\)/, "and only with the switch on")
+  assert.match(page, /if \(!accountancyOn \|\| !modules\.reportsEnabled\)/, "and only with Accounting and Reports both on")
+  // What actually keeps teachers and the demo out of every /studio page, this one included.
+  const studioLayout = readFileSync("src/app/(dashboard)/studio/layout.tsx", "utf8")
+  assert.match(studioLayout, /session\.user\.role !== "OWNER"\) \{\s*redirect\("\/login"\)/, "non-owners are sent to sign in")
+  assert.match(studioLayout, /if \(session\.user\.isDemoSession\) \{\s*redirect\("\/demo"\)/, "demo sessions are sent to the demo")
+  assert.match(
+    readFileSync("next.config.ts", "utf8"),
+    /\{ source: "\/studio\/reports\/accountancy", destination: "\/studio\/accounting", permanent: false \}/,
+    "the old address is a real redirect, so #receipts survives"
+  )
   assert.match(readFileSync("src/app/(dashboard)/studio/reports/accountancy/page.tsx", "utf8"), /redirect\("\/studio\/accounting"\)/, "the old address forwards")
   const reportsLink = readFileSync("src/components/accountancy/reports-link.tsx", "utf8")
   assert.doesNotMatch(reportsLink, /accountancy"|\/studio\/accounting/, "Reports no longer links to Accounting")

@@ -4,6 +4,7 @@ import { AccountancyPage } from "@/components/accountancy/accountancy-page"
 import { isAccountancyOn } from "@/lib/accountancy/access"
 import { loadStudioBusinesses } from "@/lib/accountancy/load-businesses"
 import { getSession } from "@/lib/session"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export const dynamic = "force-dynamic"
 
@@ -28,7 +29,10 @@ export default async function StudioAccountingPage() {
   if (!studioId || session?.user?.role !== "OWNER") {
     return <Notice text="Accounting is only open to the studio owner." />
   }
-  if (!(await isAccountancyOn(studioId))) {
+  // Accounting reads its figures through Reports, so it needs both switched on (it used to sit
+  // on the Reports page, which hid it the same way).
+  const [accountancyOn, modules] = await Promise.all([isAccountancyOn(studioId), getStudioModuleAccess(studioId)])
+  if (!accountancyOn || !modules.reportsEnabled) {
     return <Notice text="Accounting is not switched on for your studio yet. Ask CURRENT to turn it on." />
   }
   const { studioName, businesses } = await loadStudioBusinesses(studioId)
