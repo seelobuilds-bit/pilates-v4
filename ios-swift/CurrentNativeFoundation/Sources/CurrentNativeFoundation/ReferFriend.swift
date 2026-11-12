@@ -1,0 +1,314 @@
+import Foundation
+
+// Refer a friend for members (GET /api/mobile/referrals): the same words as the website's box in
+// their account. The server says whether the studio runs it (`live`) and sends every sentence ready
+// to show, so the app holds no reward logic. Teachers, owners and "View as" get `{ "live": false }`.
+
+public struct MobileReferralReward: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let code: String
+    public let description: String
+    public let expiresLabel: String
+    public let used: Bool
+}
+
+public struct MobileReferralSummary: Decodable, Equatable, Sendable {
+    public let live: Bool
+    public let code: String?
+    public let url: String?
+    public let shareMessage: String?
+    public let shareText: String?
+    public let offerSentence: String?
+    public let friendsJoined: Int?
+    public let friendsCounted: Int?
+    public let friendsLabel: String?
+    public let rewards: [MobileReferralReward]?
+
+    public init(
+        live: Bool,
+        code: String? = nil,
+        url: String? = nil,
+        shareMessage: String? = nil,
+        shareText: String? = nil,
+        offerSentence: String? = nil,
+        friendsJoined: Int? = nil,
+        friendsCounted: Int? = nil,
+        friendsLabel: String? = nil,
+        rewards: [MobileReferralReward]? = nil
+    ) {
+        self.live = live
+        self.code = code
+        self.url = url
+        self.shareMessage = shareMessage
+        self.shareText = shareText
+        self.offerSentence = offerSentence
+        self.friendsJoined = friendsJoined
+        self.friendsCounted = friendsCounted
+        self.friendsLabel = friendsLabel
+        self.rewards = rewards
+    }
+
+    /// Show the Profile entry only when the studio runs it and there is a link to share.
+    public var isShowable: Bool {
+        live && !(url ?? "").isEmpty && !(offerSentence ?? "").isEmpty
+    }
+
+    /// What the share sheet gets: the studio's message and the link (the link alone if the message is missing).
+    public var textToShare: String {
+        let text = (shareText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? (url ?? "") : text
+    }
+
+    public var visibleRewards: [MobileReferralReward] { rewards ?? [] }
+}
+
+#if canImport(SwiftUI)
+import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+
+enum ReferFriendClipboard {
+    @MainActor static func copy(_ text: String) {
+#if os(iOS)
+        UIPasteboard.general.string = text
+#elseif os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+#endif
+    }
+}
+
+/// The row in a member's Profile. The caller shows it only when `summary.isShowable`.
+struct ReferFriendProfileEntry: View {
+    let context: NativeAuthenticatedContext
+    let summary: MobileReferralSummary
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @State private var showingScreen = false
+
+    var body: some View {
+        NativeSection(title: "Refer a friend", theme: theme) {
+            Button {
+                showingScreen = true
+            } label: {
+                HStack(alignment: .center, spacing: 14) {
+                    Image(systemName: "gift.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                        .frame(width: 42, height: 42)
+                        .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(summary.offerSentence ?? "")
+                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Share your link")
+                            .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(studioHex: theme.surfaceColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Refer a friend")
+            .accessibilityIdentifier("profile.refer-friend")
+        }
+        .sheet(isPresented: $showingScreen) {
+            ReferFriendSheet(context: context, initialSummary: summary, theme: theme, typography: typography)
+        }
+    }
+}
+
+/// The Refer a friend screen: what they earn, their link, Share, Copy link, friends and rewards.
+struct ReferFriendSheet: View {
+    let context: NativeAuthenticatedContext
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @State private var summary: MobileReferralSummary?
+    @State private var loading = false
+    @State private var errorMessage: String?
+    @State private var copied = false
+    @State private var copiedResetTask: Task<Void, Never>?
+    @Environment(\.dismiss) private var dismiss
+
+    init(context: NativeAuthenticatedContext, initialSummary: MobileReferralSummary?, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.theme = theme
+        self.typography = typography
+        _summary = State(initialValue: initialSummary)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    if loading && summary == nil {
+                        ProgressView("Loading…")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 32)
+                    } else if let errorMessage, summary == nil {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(errorMessage).foregroundStyle(.red)
+                            Button("Try again") { Task { await load() } }
+                        }
+                    } else if let summary, summary.isShowable {
+                        linkCard(summary)
+                        if !summary.visibleRewards.isEmpty {
+                            rewardsSection(summary.visibleRewards)
+                        }
+                    } else if summary != nil {
+                        Text("Refer a friend isn't available at this studio right now.")
+                            .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    }
+                }
+                .padding(20)
+            }
+            .background(Color(studioHex: theme.canvasColorHex))
+            .navigationTitle("Refer a friend")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .refreshable { await load() }
+        }
+        .tint(Color(studioHex: theme.primaryColorHex))
+        .task { await load() }
+        .onDisappear { copiedResetTask?.cancel() }
+    }
+
+    @ViewBuilder
+    private func linkCard(_ summary: MobileReferralSummary) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(summary.offerSentence ?? "")
+                .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(summary.url ?? "")
+                .font(.system(.callout, design: .monospaced))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                .textSelection(.enabled)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(studioHex: theme.canvasColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityLabel("Your link \(summary.url ?? "")")
+
+            ShareLink(item: summary.textToShare) {
+                Label("Share", systemImage: "square.and.arrow.up")
+                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(Color(studioHex: theme.primaryColorHex))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("refer-friend.share")
+
+            Button {
+                copy(summary.url ?? "")
+            } label: {
+                Label(copied ? "Copied" : "Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(Color(studioHex: theme.surfaceColorHex))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .stroke(Color(studioHex: theme.primaryColorHex).opacity(0.4), lineWidth: 1)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("refer-friend.copy")
+
+            if let friendsLabel = summary.friendsLabel {
+                Text(friendsLabel)
+                    .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            }
+        }
+        .padding(18)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+    }
+
+    @ViewBuilder
+    private func rewardsSection(_ rewards: [MobileReferralReward]) -> some View {
+        NativeSection(title: "Your rewards", theme: theme) {
+            VStack(spacing: 12) {
+                ForEach(rewards) { reward in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(reward.code)
+                                .font(.system(.body, design: .monospaced).weight(.semibold))
+                                .foregroundStyle(Color(studioHex: reward.used ? theme.textMutedHex : theme.textPrimaryHex))
+                                .strikethrough(reward.used)
+                                .textSelection(.enabled)
+                            Spacer(minLength: 8)
+                            Text(reward.used ? "Used" : "Ready to use")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color(studioHex: reward.used ? theme.textMutedHex : theme.primaryColorHex))
+                        }
+                        Text(reward.description)
+                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        Text(reward.expiresLabel)
+                            .font(.caption)
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(studioHex: theme.surfaceColorHex))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+            }
+        }
+        .environment(\.nativeTypography, typography)
+    }
+
+    @MainActor private func copy(_ url: String) {
+        guard !url.isEmpty else { return }
+        ReferFriendClipboard.copy(url)
+        copied = true
+        copiedResetTask?.cancel()
+        copiedResetTask = Task {
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if !Task.isCancelled { copied = false }
+        }
+    }
+
+    @MainActor private func load() async {
+        loading = true
+        errorMessage = nil
+        defer { loading = false }
+        do {
+            summary = try await NativeFeatureClient().fetchReferrals(baseURL: context.baseURL, bearerToken: context.token)
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+#endif

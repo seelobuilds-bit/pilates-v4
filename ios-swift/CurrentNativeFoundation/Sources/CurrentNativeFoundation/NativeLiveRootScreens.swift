@@ -3417,6 +3417,7 @@ struct LiveProfileScreen: View {
     @State private var showingDeleteConfirmation = false
     @State private var isDeletingAccount = false
     @State private var deletionErrorMessage: String?
+    @State private var referral: MobileReferralSummary?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -3452,6 +3453,13 @@ struct LiveProfileScreen: View {
                         }
                     }
                     .padding(.horizontal, 20)
+                }
+
+                // Hidden unless the studio runs Refer a friend and the member's link loaded.
+                if role == .client, let context, let referral, referral.isShowable {
+                    ReferFriendProfileEntry(context: context, summary: referral, theme: theme, typography: typography)
+                        .environment(\.nativeTypography, typography)
+                        .padding(.horizontal, 20)
                 }
 
                 if role == .client, let context {
@@ -3562,6 +3570,7 @@ struct LiveProfileScreen: View {
             }
             .padding(.top, 28)
         }
+        .task(id: context?.token) { await loadReferral() }
         .sheet(item: $clientSheet) { sheet in
             switch sheet {
             case .paymentMethods:
@@ -3593,6 +3602,16 @@ struct LiveProfileScreen: View {
         } message: {
             Text(deletionErrorMessage ?? "Please try again.")
         }
+    }
+
+    /// Members only. Any failure (or a studio that doesn't run it) just leaves the entry hidden.
+    @MainActor
+    private func loadReferral() async {
+        guard role == .client, let context else {
+            referral = nil
+            return
+        }
+        referral = try? await NativeFeatureClient().fetchReferrals(baseURL: context.baseURL, bearerToken: context.token)
     }
 
     @MainActor

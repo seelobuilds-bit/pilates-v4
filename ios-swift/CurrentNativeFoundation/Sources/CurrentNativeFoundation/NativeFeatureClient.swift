@@ -2365,6 +2365,12 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         return try await send(url: baseURL.appending(path: "/api/mobile/profile"), method: "PUT", bearerToken: bearerToken, body: body)
     }
 
+    /// Refer a friend: the member's link, what they earn and their rewards. Makes the link the first
+    /// time when the studio runs it; returns `live: false` (and makes nothing) otherwise.
+    public func fetchReferrals(baseURL: URL, bearerToken: String) async throws -> MobileReferralSummary {
+        try await send(url: baseURL.appending(path: "/api/mobile/referrals"), method: "GET", bearerToken: bearerToken)
+    }
+
     public func deleteAccount(baseURL: URL, bearerToken: String) async throws -> MobileAccountDeletionResponse {
         try await send(
             url: baseURL.appending(path: "/api/mobile/account"),
