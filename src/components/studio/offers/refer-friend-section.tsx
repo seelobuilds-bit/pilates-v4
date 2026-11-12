@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Gift, Loader2, Save, Users } from "lucide-react"
+import { ChevronDown, Gift, Loader2, Save, Users } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -102,6 +102,8 @@ export function ReferFriendSection() {
   const [saved, setSaved] = useState(false)
   const [testBusy, setTestBusy] = useState(false)
   const [testError, setTestError] = useState<string | null>(null)
+  // The screen opens on three questions; everything else sits under "More options".
+  const [moreOpen, setMoreOpen] = useState(false)
 
   function show(data: Overview) {
     setOverview(data)
@@ -142,6 +144,8 @@ export function ReferFriendSection() {
       return true
     } catch (reason) {
       setSaveError(reason instanceof Error ? reason.message : "The programme could not be saved.")
+      // The field to fix may be one of the tucked-away ones.
+      setMoreOpen(true)
       return false
     } finally {
       setSaving(false)
@@ -197,7 +201,7 @@ export function ReferFriendSection() {
         <div>
           <h2 className="text-lg font-semibold text-gray-900">Refer a friend</h2>
           <p className="mt-1 max-w-2xl text-sm text-gray-500">
-            Every member gets their own link to share. When a friend joins through it, the member gets the reward you choose here, by email, as a code only they can use once.
+            Members share their own link. When a friend joins through it, the member gets a reward by email.
           </p>
         </div>
         <Badge variant={overview.program.isActive ? "default" : "outline"} className="w-fit rounded-full">
@@ -237,11 +241,11 @@ export function ReferFriendSection() {
           </div>
 
           <div>
-            <Label>What the member gets</Label>
+            <Label className="text-base font-semibold text-gray-900">1. What does the member get?</Label>
             <div className="mt-2 grid gap-3 md:grid-cols-2">
               {([
-                ["FREE_CLASS", "A free class", "A code for one drop-in class at any of your locations."],
-                ["PERCENT_OFF", "A % off code", "A code for money off their next purchase."],
+                ["FREE_CLASS", "A free class", "A code for one free class."],
+                ["PERCENT_OFF", "Money off (%)", "A code for money off their next purchase."],
               ] as const).map(([value, title, detail]) => (
                 <label key={value} className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${form.rewardType === value ? "border-violet-500 bg-violet-50" : "border-gray-200 bg-white"}`}>
                   <input type="radio" name="referral-reward" className="mt-1" checked={form.rewardType === value} onChange={() => set({ rewardType: value })} />
@@ -281,43 +285,8 @@ export function ReferFriendSection() {
             </div>
           ) : null}
 
-          {overview.rewardOptions.ready ? (
-            <RewardTiersEditor name="referral-a-tiers" value={form.tiers} onChange={(tiers) => set({ tiers })} />
-          ) : null}
-
-          <div className="grid gap-4 md:grid-cols-3">
-            <div className="space-y-2">
-              <Label htmlFor="referral-friends">Friends needed for each reward</Label>
-              <Input id="referral-friends" type="number" min={1} max={10} value={form.friendsPerReward} onChange={(event) => set({ friendsPerReward: event.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="referral-max">Most rewards per member</Label>
-              <Input id="referral-max" type="number" min={1} max={100} placeholder="No limit" value={form.maxRewardsPerMember} onChange={(event) => set({ maxRewardsPerMember: event.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="referral-days">Reward lasts (days)</Label>
-              <Input id="referral-days" type="number" min={7} max={365} value={form.rewardValidDays} onChange={(event) => set({ rewardValidDays: event.target.value })} />
-            </div>
-          </div>
-
-          <div>
-            <Label>A friend counts when they…</Label>
-            <div className="mt-2 grid gap-3 md:grid-cols-3">
-              {QUALIFY_OPTIONS.map((option) => (
-                <label key={option.value} className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${form.qualifyOn === option.value ? "border-violet-500 bg-violet-50" : "border-gray-200 bg-white"}`}>
-                  <input type="radio" name="referral-qualify" className="mt-1" checked={form.qualifyOn === option.value} onChange={() => set({ qualifyOn: option.value })} />
-                  <span>
-                    <span className="block text-sm font-semibold text-gray-900">{option.title}</span>
-                    <span className="block text-xs text-gray-500">{option.detail}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-            <p className="mt-2 text-xs text-gray-500">Only new customers who make an account through the link count. Rewards are checked every 10 minutes.</p>
-          </div>
-
           <div className="space-y-2">
-            <Label htmlFor="referral-friend-code">The friend gets (optional)</Label>
+            <Label htmlFor="referral-friend-code" className="text-base font-semibold text-gray-900">2. What does their friend get?</Label>
             <select
               id="referral-friend-code"
               className="h-10 w-full rounded-md border border-gray-200 bg-white px-3 text-sm"
@@ -354,8 +323,7 @@ export function ReferFriendSection() {
               </optgroup>
             </select>
             <p className="text-xs text-gray-500">
-              A special offer (for example 2 weeks unlimited) that the friend&apos;s link opens, or one of your discount codes filled in at checkout. Make
-              offers in Special offers with &quot;Who can use it: anyone with the link&quot;; codes in Discount codes (&quot;New customers only&quot; suits this).
+              This is what a friend sees when they open a member&apos;s link. Make offers in Special offer links and codes in Discount codes.
             </p>
             {form.friendPromotionId ? (
               <label className="flex items-start gap-2 text-sm text-gray-700">
@@ -366,28 +334,85 @@ export function ReferFriendSection() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="referral-share">Message members share with their link</Label>
-            <Textarea id="referral-share" rows={2} maxLength={300} value={form.shareMessage} onChange={(event) => set({ shareMessage: event.target.value })} />
-            <p className="text-xs text-gray-500">You can use {"{{studioName}}"} and {"{{reward}}"} (the member&apos;s reward, in their split test version when a test is running).</p>
+            <p className="text-base font-semibold text-gray-900">3. Switch it on</p>
+            <label className="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <input type="checkbox" className="mt-1" checked={form.isActive} onChange={(event) => set({ isActive: event.target.checked })} />
+              <span>
+                <span className="block text-sm font-semibold text-gray-900">On for members</span>
+                <span className="block text-xs text-gray-500">Members see their link in their account. Turning it off hides it and stops new rewards. Codes already sent still work.</span>
+              </span>
+            </label>
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="referral-subject">Email to the member: subject</Label>
-            <Input id="referral-subject" maxLength={150} value={form.emailSubject} onChange={(event) => set({ emailSubject: event.target.value })} />
-            <Label htmlFor="referral-body">Email to the member: message</Label>
-            <Textarea id="referral-body" rows={6} maxLength={2000} value={form.emailBody} onChange={(event) => set({ emailBody: event.target.value })} />
-            <p className="text-xs text-gray-500">
-              You can use {"{{firstName}}"}, {"{{friendName}}"}, {"{{reward}}"}, {"{{code}}"}, {"{{expiryDate}}"} and {"{{studioName}}"}. The code and a Book button are always added underneath.
-            </p>
-          </div>
+          <div className="border-t border-gray-100 pt-4">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-3 text-left"
+              aria-expanded={moreOpen}
+              aria-controls="referral-more-options"
+              onClick={() => setMoreOpen((open) => !open)}
+            >
+              <span className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+                More options
+              </span>
+              <span className="text-xs text-gray-500">Bigger rewards, limits, when a friend counts, wording, split test</span>
+            </button>
+            {moreOpen ? (
+              <div id="referral-more-options" className="mt-5 space-y-6">
+              {overview.rewardOptions.ready ? (
+                <RewardTiersEditor name="referral-a-tiers" value={form.tiers} onChange={(tiers) => set({ tiers })} />
+              ) : null}
 
-          <label className="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
-            <input type="checkbox" className="mt-1" checked={form.isActive} onChange={(event) => set({ isActive: event.target.checked })} />
-            <span>
-              <span className="block text-sm font-semibold text-gray-900">On for members</span>
-              <span className="block text-xs text-gray-500">Members see &quot;Refer a friend&quot; in their account and links count. Turning it off hides it and stops new rewards; codes already sent keep working.</span>
-            </span>
-          </label>
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-2">
+                  <Label htmlFor="referral-friends">Friends needed for each reward</Label>
+                  <Input id="referral-friends" type="number" min={1} max={10} value={form.friendsPerReward} onChange={(event) => set({ friendsPerReward: event.target.value })} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="referral-max">Most rewards per member</Label>
+                  <Input id="referral-max" type="number" min={1} max={100} placeholder="No limit" value={form.maxRewardsPerMember} onChange={(event) => set({ maxRewardsPerMember: event.target.value })} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="referral-days">Reward lasts (days)</Label>
+                  <Input id="referral-days" type="number" min={7} max={365} value={form.rewardValidDays} onChange={(event) => set({ rewardValidDays: event.target.value })} />
+                </div>
+              </div>
+
+              <div>
+                <Label>A friend counts when they…</Label>
+                <div className="mt-2 grid gap-3 md:grid-cols-3">
+                  {QUALIFY_OPTIONS.map((option) => (
+                    <label key={option.value} className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${form.qualifyOn === option.value ? "border-violet-500 bg-violet-50" : "border-gray-200 bg-white"}`}>
+                      <input type="radio" name="referral-qualify" className="mt-1" checked={form.qualifyOn === option.value} onChange={() => set({ qualifyOn: option.value })} />
+                      <span>
+                        <span className="block text-sm font-semibold text-gray-900">{option.title}</span>
+                        <span className="block text-xs text-gray-500">{option.detail}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-gray-500">Only new customers count. Rewards are checked every 10 minutes.</p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="referral-share">Message members share with their link</Label>
+                <Textarea id="referral-share" rows={2} maxLength={300} value={form.shareMessage} onChange={(event) => set({ shareMessage: event.target.value })} />
+                <p className="text-xs text-gray-500">You can use {"{{studioName}}"} and {"{{reward}}"} (the member&apos;s reward, in their split test version when a test is running).</p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="referral-subject">Email to the member: subject</Label>
+                <Input id="referral-subject" maxLength={150} value={form.emailSubject} onChange={(event) => set({ emailSubject: event.target.value })} />
+                <Label htmlFor="referral-body">Email to the member: message</Label>
+                <Textarea id="referral-body" rows={6} maxLength={2000} value={form.emailBody} onChange={(event) => set({ emailBody: event.target.value })} />
+                <p className="text-xs text-gray-500">
+                  You can use {"{{firstName}}"}, {"{{friendName}}"}, {"{{reward}}"}, {"{{code}}"}, {"{{expiryDate}}"} and {"{{studioName}}"}. The code and a Book button are always added underneath.
+                </p>
+              </div>
+              </div>
+            ) : null}
+          </div>
 
           {saveError ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{saveError}</p> : null}
           <div className="flex items-center gap-3">
@@ -400,15 +425,17 @@ export function ReferFriendSection() {
         </CardContent>
       </Card>
 
-      <SplitTestCard
-        options={overview.rewardOptions}
-        versionB={form.versionB}
-        onVersionBChange={(versionB) => set({ versionB })}
-        busy={testBusy || saving}
-        error={testError}
-        onStart={() => void startTest()}
-        onEnd={endTest}
-      />
+      {moreOpen || overview.rewardOptions.splitTest.active ? (
+        <SplitTestCard
+          options={overview.rewardOptions}
+          versionB={form.versionB}
+          onVersionBChange={(versionB) => set({ versionB })}
+          busy={testBusy || saving}
+          error={testError}
+          onStart={() => void startTest()}
+          onEnd={endTest}
+        />
+      ) : null}
 
       <Card className="border-0 shadow-sm">
         <CardContent className="p-5 sm:p-6">

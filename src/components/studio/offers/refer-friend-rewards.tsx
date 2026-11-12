@@ -143,7 +143,7 @@ export function RewardTiersEditor({ name, value, onChange, disabled }: { name: s
         <span>
           <span className="block font-semibold text-gray-900">Bigger reward when the friend buys a class pack or membership</span>
           <span className="block text-xs text-gray-500">
-            The reward is picked when it is given, from the friend&apos;s biggest purchase so far. A friend who books a single class first and buys a membership later still earns the single-class reward if it was already sent.
+            Decided by the biggest thing the friend has bought when the reward is sent.
           </span>
         </span>
       </label>
