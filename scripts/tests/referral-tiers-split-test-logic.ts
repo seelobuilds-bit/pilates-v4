@@ -145,11 +145,19 @@ assert.equal(tiers.extraRewardChoice(null, switchedOn, [bought("membership", "20
 const packOnlyTiers = tiers.resolveRewardTiers({ pack: tiers.rewardChoiceJson(tiered.pack!), membership: null, since: switchedOn.toISOString() })
 assert.equal(tiers.extraRewardChoice(packOnlyTiers, switchedOn, [bought("membership", "2026-11-05T09:00:00Z")]), null, "no membership choice: nothing for a membership")
 assert.equal(tiers.extraRewardChoice(packOnlyTiers, switchedOn, [bought("membership", "2026-11-05T09:00:00Z"), bought("pack", "2026-11-06T09:00:00Z")])!.tier, "PACK")
-// When it was last set up: any change moves it to now; saved again unchanged it stays; off = null.
+// The moments move to now only when something is newly switched on; otherwise they are kept.
 const later = new Date("2026-11-12T10:00:00Z")
-assert.equal(tiers.keepExtraRewardSince(tiered, null, later)!.since!.toISOString(), later.toISOString(), "switched on now")
-assert.equal(tiers.keepExtraRewardSince({ ...tiered, pack: null }, optionsA.tiers, later)!.since!.toISOString(), later.toISOString(), "a different reward starts now")
-assert.equal(tiers.keepExtraRewardSince({ ...tiered, pack: { ...tiered.pack!, rewardAppliesTo: [...tiered.pack!.rewardAppliesTo].reverse() } }, optionsA.tiers, later)!.since!.toISOString(), switchedOn.toISOString(), "unchanged: kept")
+const iso = (date: Date | null | undefined) => (date ? date.toISOString() : null)
+const onNow = tiers.keepExtraRewardSince(tiered, null, later)!
+assert.deepEqual([iso(onNow.since), iso(onNow.packSince), iso(onNow.membershipSince)], [iso(later), iso(later), iso(later)], "switched on now")
+const unchanged = tiers.keepExtraRewardSince(tiered, optionsA.tiers, later)!
+assert.deepEqual([iso(unchanged.since), iso(unchanged.packSince), iso(unchanged.membershipSince)], [iso(switchedOn), iso(switchedOn), iso(switchedOn)], "saved unchanged: kept")
+const resized = tiers.keepExtraRewardSince({ ...tiered, pack: { ...tiered.pack!, rewardPercentOff: 20 } }, optionsA.tiers, later)!
+assert.deepEqual([iso(resized.since), iso(resized.packSince)], [iso(switchedOn), iso(switchedOn)], "only what an on kind gives changed: kept")
+const packOff = tiers.keepExtraRewardSince({ ...tiered, pack: null }, optionsA.tiers, later)!
+assert.deepEqual([iso(packOff.since), iso(packOff.packSince), iso(packOff.membershipSince)], [iso(switchedOn), null, iso(switchedOn)], "a kind switched off")
+const packBack = tiers.keepExtraRewardSince(tiered, packOff, new Date("2026-11-13T10:00:00Z"))!
+assert.deepEqual([iso(packBack.since), iso(packBack.packSince), iso(packBack.membershipSince)], [iso(switchedOn), "2026-11-13T10:00:00.000Z", iso(switchedOn)], "and on again: newly on")
 assert.equal(tiers.keepExtraRewardSince(null, optionsA.tiers, later), null, "switched off")
 assert.equal(tiers.describeRewardChoice(tiered.membership!), "2 free classes")
 assert.equal(tiers.extraRewardDescription(tiered.membership!), "Extra reward: 2 free classes", "the member's list tells the two rewards apart")
@@ -855,15 +863,49 @@ async function behaviour() {
     // A purchase kind added to a set-up that is already on: from now, and earlier packs don't count.
     store({ baseFreeClasses: 1, tiers: { pack: null, membership: free2, since: ON_SINCE }, splitTestActive: false })
     await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: { pack: tiers.resolveRewardChoice(free2), membership: tiers.resolveRewardChoice(free2) }, versionB: null }, saveAt)
-    const addedPack = saved.at(-1)!.update.tiers as { since: string }
-    assert.equal(addedPack.since, saveAt.toISOString(), "a different set-up starts now")
+    const addedPack = saved.at(-1)!.update.tiers as { since: string; packSince: string; membershipSince: string }
+    assert.deepEqual([addedPack.since, addedPack.packSince, addedPack.membershipSince], [ON_SINCE, saveAt.toISOString(), ON_SINCE], "packs newly on: from now")
     {
       const w = world({ options: extraOn({ tiers: addedPack }), referrals: [{ id: "ref_1", member: "member_1", friend: "friend_1", status: "REWARDED", rewardId: "reward_old" }], payments: [{ friend: "friend_1", paidAt: "2026-11-11T09:00:00Z", plan: PACK }] })
       await w.run()
       assert.deepEqual(w.given(), [], "a pack bought while packs earned nothing extra never pays out")
+      w.state.payments.push({ friend: "friend_1", paidAt: "2026-11-11T12:00:00Z", plan: PACK })
+      await w.run()
+      assert.deepEqual(w.given(), [], "nor a second pack from before the change")
       w.state.payments.push({ friend: "friend_1", paidAt: "2026-11-13T09:00:00Z", plan: MEMBERSHIP })
       await w.run()
-      assert.deepEqual(w.given(), [], "their first time was before the change")
+      assert.deepEqual(w.given(), ["member_1: Extra reward: 2 free classes"], "memberships were on all along: their membership still earns it")
+    }
+    // Only the size of a reward that is already on changes (25% off to 20% off): the moments stay,
+    // and a friend's pack bought before the change, not yet rewarded, earns the NEW reward.
+    store({ baseFreeClasses: 1, tiers: { pack: pct25, membership: free2, since: ON_SINCE }, splitTestActive: false })
+    await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: { pack: { ...tiers.resolveRewardChoice(pct25)!, rewardPercentOff: 20 }, membership: tiers.resolveRewardChoice(free2) }, versionB: null }, saveAt)
+    const resizedSaved = saved.at(-1)!.update.tiers as { since: string; packSince: string; membershipSince: string }
+    assert.deepEqual([resizedSaved.since, resizedSaved.packSince, resizedSaved.membershipSince], [ON_SINCE, ON_SINCE, ON_SINCE])
+    {
+      const w = world({ options: extraOn({ tiers: resizedSaved }), referrals: [{ id: "ref_1", member: "member_1", friend: "friend_1", status: "JOINED", rewardId: null }], payments: [{ friend: "friend_1", paidAt: "2026-11-11T09:00:00Z", plan: PACK }] })
+      await w.run(new Date("2026-11-14T09:00:00Z"))
+      assert.deepEqual(w.given(), ["member_1: a free class", "member_1: Extra reward: 20% off"], "the earlier pack pays out with the new reward")
+    }
+    // Memberships newly added to a packs-only set-up: an earlier membership doesn't pay out, an earlier pack still does.
+    store({ baseFreeClasses: 1, tiers: { pack: pct25, membership: null, since: ON_SINCE }, splitTestActive: false })
+    await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: { pack: tiers.resolveRewardChoice(pct25), membership: tiers.resolveRewardChoice(free2) }, versionB: null }, saveAt)
+    const addedMembership = saved.at(-1)!.update.tiers as { since: string; packSince: string; membershipSince: string }
+    assert.deepEqual([addedMembership.since, addedMembership.packSince, addedMembership.membershipSince], [ON_SINCE, ON_SINCE, saveAt.toISOString()])
+    {
+      const w = world({
+        options: extraOn({ tiers: addedMembership }),
+        referrals: [
+          { id: "ref_1", member: "member_1", friend: "friend_1", status: "REWARDED", rewardId: "reward_old" },
+          { id: "ref_2", member: "member_2", friend: "friend_2", status: "REWARDED", rewardId: "reward_old2" },
+        ],
+        payments: [
+          { friend: "friend_1", paidAt: "2026-11-11T09:00:00Z", plan: MEMBERSHIP },
+          { friend: "friend_2", paidAt: "2026-11-11T09:00:00Z", plan: PACK },
+        ],
+      })
+      await w.run()
+      assert.deepEqual(w.given(), ["member_2: Extra reward: 25% off"])
     }
     store({ baseFreeClasses: 1, tiers: { pack: pct25, membership: free2, since: ON_SINCE }, splitTestActive: false })
     await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: null, versionB: null }, saveAt)

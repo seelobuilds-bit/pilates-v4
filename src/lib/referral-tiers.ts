@@ -16,9 +16,11 @@ import {
 // when a friend counts. On top of that, the first time ever that friend buys one of the studio's class
 // packs or a membership, the member gets ONE more reward: the pack choice for a pack, the membership
 // choice for a membership (a membership wins when both are there at that moment). Special offer links
-// and gifts never count. Once per friend, ever. Never backdated: `since` is the last time the set-up
-// changed (switched on, or a different reward), and a friend who had already bought a pack or
-// membership before then has had their first time and never earns one. A null choice means
+// and gifts never count. Once per friend, ever. Never backdated: `since` is when the extra reward was
+// switched on (off to on), and a friend who had already bought a pack or membership before then has
+// had their first time and never earns one. Each kind also has its own moment (`packSince`,
+// `membershipSince`): when it last went from "nothing extra" to a reward; only purchases of that kind
+// from then on earn it. Changing only what an "on" kind gives keeps the moments. A null choice means
 // "nothing extra" for that kind of purchase. (Before 12 Nov `tiers` replaced the normal reward; no
 // live studio had it set.)
 //
@@ -45,10 +47,17 @@ export type ReferralRewardChoice = {
 
 /**
  * The extra reward: what the member also gets the first time the friend buys a class pack or a
- * membership (null = nothing extra for that one). `since`: when this set-up was last changed; only
- * friends whose first pack or membership is from then on earn it.
+ * membership (null = nothing extra for that one). `since`: when it was switched on; only friends
+ * whose first pack or membership is from then on earn it. `packSince` / `membershipSince`: when that
+ * kind was last switched on (no value = `since`); only purchases of that kind from then on earn it.
  */
-export type ReferralRewardTiers = { pack: ReferralRewardChoice | null; membership: ReferralRewardChoice | null; since?: Date | null }
+export type ReferralRewardTiers = {
+  pack: ReferralRewardChoice | null
+  membership: ReferralRewardChoice | null
+  since?: Date | null
+  packSince?: Date | null
+  membershipSince?: Date | null
+}
 
 /** A full reward set-up: the normal reward, and the optional extra reward for packs/memberships. */
 export type ReferralRewardSetup = { base: ReferralRewardChoice; tiers: ReferralRewardTiers | null }
@@ -119,7 +128,9 @@ export function resolveRewardTiers(value: unknown, fallbackSince: Date | null = 
   if (!isRecord(value)) return null
   const pack = resolveRewardChoice(value.pack)
   const membership = resolveRewardChoice(value.membership)
-  return pack || membership ? { pack, membership, since: storedDate(value.since) ?? fallbackSince } : null
+  if (!pack && !membership) return null
+  const since = storedDate(value.since) ?? fallbackSince
+  return { pack, membership, since, packSince: storedDate(value.packSince) ?? since, membershipSince: storedDate(value.membershipSince) ?? since }
 }
 
 export function resolveRewardSetup(value: unknown, fallbackSince: Date | null = null): ReferralRewardSetup | null {
@@ -229,8 +240,9 @@ export function memberExtraReward(
   if (!tiers || !tiers.since) return { version, tiers: null, since: null }
   // Version B's extra reward only applies from the start of the test.
   const testStart = version === "B" ? options.splitTest.startedAt : null
-  const since = testStart && testStart > tiers.since ? testStart : tiers.since
-  return { version, tiers, since }
+  const notBefore = (date: Date | null | undefined) => (date && testStart && testStart > date ? testStart : date ?? null)
+  const since = notBefore(tiers.since)!
+  return { version, tiers: { ...tiers, since, packSince: notBefore(tiers.packSince ?? since), membershipSince: notBefore(tiers.membershipSince ?? since) }, since }
 }
 
 /** One of the friend's paid payments, as the extra reward reads it. */
@@ -247,8 +259,8 @@ export type ReferralFriendPurchase = {
  * The extra reward a friend's purchases earn the member, or null. Pass all the friend's paid
  * purchases. Only class packs and memberships not refunded in full count (special offers and gifts
  * have other kinds). A friend who bought one before `since` has already had their first time:
- * nothing. Otherwise their packs/memberships from `since` on decide it; a membership wins over a
- * pack. Whether the friend has counted, and whether they already earned one, is checked by the caller.
+ * nothing. Otherwise a membership paid from `membershipSince` earns the membership choice, else a
+ * pack paid from `packSince` earns the pack choice. Whether the friend has counted, and whether they already earned one, is checked by the caller.
  */
 export function extraRewardChoice(
   tiers: ReferralRewardTiers | null,
@@ -258,30 +270,33 @@ export function extraRewardChoice(
   if (!tiers || !since) return null
   const big = purchases.filter((purchase) => purchase.netMinor > 0 && (purchase.kind === "pack" || purchase.kind === "membership"))
   if (big.some((purchase) => purchase.paidAt.getTime() < since.getTime())) return null
-  const kinds = new Set(big.map((purchase) => purchase.kind))
-  if (tiers.membership && kinds.has("membership")) return { tier: "MEMBERSHIP", choice: tiers.membership }
-  if (tiers.pack && kinds.has("pack")) return { tier: "PACK", choice: tiers.pack }
+  const boughtFrom = (kind: string, from: Date) => big.some((purchase) => purchase.kind === kind && purchase.paidAt.getTime() >= from.getTime())
+  if (tiers.membership && boughtFrom("membership", tiers.membershipSince ?? since)) return { tier: "MEMBERSHIP", choice: tiers.membership }
+  if (tiers.pack && boughtFrom("pack", tiers.packSince ?? since)) return { tier: "PACK", choice: tiers.pack }
   return null
 }
 
-function sameRewardChoice(left: ReferralRewardChoice | null, right: ReferralRewardChoice | null) {
-  const key = (choice: ReferralRewardChoice | null) => (choice ? JSON.stringify({ ...rewardChoiceJson(choice), rewardAppliesTo: [...choice.rewardAppliesTo].sort() }) : null)
-  return key(left) === key(right)
-}
-
 /**
- * The extra reward to save. Never backdated: any change to it (switched on, or a different reward
- * for a pack or a membership) moves `since` to now; saved again unchanged, `since` stays. Off = null.
+ * The extra reward to save. Never backdated, never cut short: the moments move to now only when
+ * something is newly switched on (the extra reward from off to on, or a kind from "nothing extra" to
+ * a reward). Changing only what an "on" kind gives, or saving unchanged, keeps them. Off = null.
  */
 export function keepExtraRewardSince(next: ReferralRewardTiers | null, previous: ReferralRewardTiers | null, now: Date): ReferralRewardTiers | null {
   if (!next) return null
-  const unchanged = previous?.since && sameRewardChoice(next.pack, previous.pack) && sameRewardChoice(next.membership, previous.membership)
-  return { pack: next.pack, membership: next.membership, since: unchanged ? previous!.since! : now }
+  const since = previous?.since ?? now
+  const kindSince = (on: boolean, wasOn: boolean, was: Date | null | undefined) => (on ? (wasOn && previous?.since ? was ?? since : now) : null)
+  return {
+    pack: next.pack,
+    membership: next.membership,
+    since,
+    packSince: kindSince(Boolean(next.pack), Boolean(previous?.pack), previous?.packSince),
+    membershipSince: kindSince(Boolean(next.membership), Boolean(previous?.membership), previous?.membershipSince),
+  }
 }
 
 /** The extra reward everyone moves to when a test ends: it starts now (never backdated for anyone). */
 export function restartExtraRewardSince(tiers: ReferralRewardTiers | null, now: Date): ReferralRewardTiers | null {
-  return tiers ? { pack: tiers.pack, membership: tiers.membership, since: now } : null
+  return tiers ? { pack: tiers.pack, membership: tiers.membership, since: now, packSince: tiers.pack ? now : null, membershipSince: tiers.membership ? now : null } : null
 }
 
 // --- The extra reward's email and label ----------------------------------------------------------
@@ -398,6 +413,8 @@ export function rewardTiersJson(tiers: ReferralRewardTiers | null) {
     pack: tiers.pack ? rewardChoiceJson(tiers.pack) : null,
     membership: tiers.membership ? rewardChoiceJson(tiers.membership) : null,
     since: tiers.since ? tiers.since.toISOString() : null,
+    packSince: tiers.packSince ? tiers.packSince.toISOString() : null,
+    membershipSince: tiers.membershipSince ? tiers.membershipSince.toISOString() : null,
   }
 }
 
