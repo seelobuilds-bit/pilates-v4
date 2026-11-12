@@ -9,6 +9,7 @@ import {
   Copy,
   Eye,
   Gift,
+  HeartHandshake,
   Image as ImageIcon,
   Loader2,
   Mail,
@@ -52,6 +53,7 @@ import {
   type MarketingEmailTextAlign,
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
+import { REFERRAL_LINK_VARIABLE_TOKEN } from "@/lib/marketing/campaign-template"
 
 type EmailMode = "builder" | "plain" | "html"
 
@@ -73,6 +75,9 @@ export type MarketingMessageComposerProps = {
   availablePresets?: readonly MarketingEmailPresetKey[]
   // Special offer links the studio can insert (Marketing > Offers). Each is one full https link.
   offerLinks?: readonly MarketingOfferLink[]
+  // Offer "Insert personal link" (each member's own refer a friend link, {referralLink}). Only pass
+  // true while refer a friend is on for members: usePersonalReferralLinkAvailable().
+  personalReferralLink?: boolean
 }
 
 export type MarketingOfferLink = { label: string; url: string }
@@ -113,6 +118,7 @@ export function MarketingMessageComposer({
   availableUrlVariables = URL_VARIABLES,
   availablePresets = PRESETS.map((preset) => preset.key),
   offerLinks = [],
+  personalReferralLink = false,
 }: MarketingMessageComposerProps) {
   const isEmail = channel === "EMAIL"
   const videoLinks = useMarketingVaultVideoLinks()
@@ -230,6 +236,9 @@ export function MarketingMessageComposer({
           />
           <VariableToolbar variables={availableVariables} onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
           <OfferLinkToolbar offers={offerLinks} onInsert={(url) => onBodyChange(`${body}${body && !/\s$/.test(body) ? " " : ""}${url}`)} />
+          {personalReferralLink ? (
+            <PersonalReferralLinkToolbar onInsert={(token) => onBodyChange(`${body}${body && !/\s$/.test(body) ? " " : ""}${token}`)} />
+          ) : null}
           <VaultVideoLinkToolbar videos={videoLinks} onInsert={(video) => onBodyChange(`${body}${body && !/\s$/.test(body) ? " " : ""}${video.url}`)} />
         </div>
 
@@ -432,6 +441,7 @@ export function MarketingMessageComposer({
                     variables={availableVariables}
                     urlVariables={availableUrlVariables}
                     offerLinks={offerLinks}
+                    personalReferralLink={personalReferralLink}
                     videoLinks={videoLinks}
                     onChange={(patch) => {
                       const blocks = builder.blocks.map((item) => (item.id === block.id ? { ...item, ...patch } : item))
@@ -467,6 +477,9 @@ export function MarketingMessageComposer({
               />
               <VariableToolbar variables={availableVariables} onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
               <OfferLinkToolbar offers={offerLinks} onInsert={(url) => onBodyChange(`${body}${body && !/\s$/.test(body) ? "\n" : ""}${url}`)} />
+              {personalReferralLink ? (
+                <PersonalReferralLinkToolbar onInsert={(token) => onBodyChange(`${body}${body && !/\s$/.test(body) ? "\n" : ""}${token}`)} />
+              ) : null}
               <VaultVideoLinkToolbar videos={videoLinks} onInsert={(video) => onBodyChange(`${body}${body && !/\s$/.test(body) ? "\n" : ""}${video.url}`)} />
             </TabsContent>
 
@@ -539,6 +552,7 @@ function BuilderBlockEditor({
   variables,
   urlVariables,
   offerLinks,
+  personalReferralLink,
   videoLinks,
   onChange,
   onDuplicate,
@@ -553,6 +567,7 @@ function BuilderBlockEditor({
   variables: readonly string[]
   urlVariables: readonly string[]
   offerLinks: readonly MarketingOfferLink[]
+  personalReferralLink: boolean
   videoLinks: readonly MarketingVaultVideoLink[]
   onChange: (patch: Partial<MarketingEmailBuilderBlock>) => void
   onDuplicate: () => void
@@ -793,6 +808,19 @@ function BuilderBlockEditor({
               onChange({ content: `${content}${content && !/\s$/.test(content) ? " " : ""}${url}` })
             }}
           />
+          {personalReferralLink ? (
+            <PersonalReferralLinkToolbar
+              compact
+              onInsert={(token) => {
+                if (block.type === "button") {
+                  onChange({ url: token })
+                  return
+                }
+                const content = block.content || ""
+                onChange({ content: `${content}${content && !/\s$/.test(content) ? " " : ""}${token}` })
+              }}
+            />
+          ) : null}
           <VaultVideoLinkToolbar
             videos={videoLinks}
             compact
@@ -891,6 +919,37 @@ function OfferLinkToolbar({
           </Button>
         ))}
       </div>
+    </div>
+  )
+}
+
+// Kept apart from "Insert offer link": an offer link is the same for everyone, this one is each
+// person's own refer a friend link ({referralLink}), filled in when the message goes out.
+function PersonalReferralLinkToolbar({
+  onInsert,
+  compact = false,
+}: {
+  onInsert: (token: string) => void
+  compact?: boolean
+}) {
+  return (
+    <div className={`rounded-xl border border-emerald-200 bg-emerald-50 p-3 ${compact ? "mt-2" : ""}`} data-testid="personal-referral-link">
+      <p className="mb-1 flex items-center gap-1 text-xs font-medium text-emerald-900">
+        <HeartHandshake className="h-3.5 w-3.5" />
+        Each member&apos;s own refer a friend link
+      </p>
+      <p className="mb-2 text-xs text-emerald-800">
+        Each person gets their own link to pass on. When a friend uses it, they earn the reward.
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-7 bg-white px-2 text-xs"
+        onClick={() => onInsert(REFERRAL_LINK_VARIABLE_TOKEN)}
+      >
+        Insert personal link
+      </Button>
     </div>
   )
 }

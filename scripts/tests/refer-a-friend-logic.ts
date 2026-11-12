@@ -262,4 +262,105 @@ for (const path of [
   assert.doesNotMatch(read(path), /referral/i, `${path} must not depend on Refer a friend`)
 }
 
-console.log("PASS: Refer a friend logic (codes, cookie, programme, counting, rewards, emails, switch and wiring)")
+// Personal refer a friend links in emails and texts (Nov 2026): one campaign can need ~3,300 links,
+// so they are read in one go and the missing ones made in chunks. A fake store stands in for the table.
+function fakeLinkStore(initial: Record<string, string>, hooks: { beforeCreate?: (rows: Array<{ clientId: string; code: string }>) => void } = {}) {
+  const byClient = new Map(Object.entries(initial))
+  const calls = { find: [] as string[][], create: [] as Array<Array<{ clientId: string; code: string }>> }
+  const store: import("../../src/lib/referral-logic").ReferralLinkStore = {
+    async findCodes(clientIds) {
+      calls.find.push([...clientIds])
+      return clientIds.filter((id) => byClient.has(id)).map((clientId) => ({ clientId, code: byClient.get(clientId)! }))
+    },
+    async createLinks(rows) {
+      calls.create.push(rows.map((row) => ({ ...row })))
+      hooks.beforeCreate?.(rows)
+      // ON CONFLICT DO NOTHING on both the member and the code.
+      const taken = new Set(byClient.values())
+      for (const row of rows) {
+        if (byClient.has(row.clientId) || taken.has(row.code)) continue
+        byClient.set(row.clientId, row.code)
+        taken.add(row.code)
+      }
+    },
+  }
+  return { store, calls, byClient }
+}
+
+async function testBatchedReferralLinks() {
+  // Existing links are kept; only the missing ones are made, in chunks; nobody else gets one.
+  const people = Array.from({ length: 7 }, (_, index) => ({ id: `c${index}`, firstName: `Name${index}` }))
+  const one = fakeLinkStore({ c0: "OLDLINK2345", c3: "OLDER2345" })
+  let counter = 0
+  const codes = await referral.ensureReferralLinkCodes([...people, people[1]], one.store, {
+    chunkSize: 2,
+    makeCode: (firstName) => `${String(firstName).toUpperCase().replace(/[^A-Z]/g, "")}${(counter += 1)}`,
+  })
+  assert.equal(codes.size, 7, "every recipient has a link, duplicates counted once")
+  assert.equal(codes.get("c0"), "OLDLINK2345", "an existing link is never replaced")
+  assert.equal(codes.get("c3"), "OLDER2345")
+  assert.deepEqual(one.calls.find[0], people.map((person) => person.id), "one read for everyone's existing links")
+  assert.deepEqual(one.calls.create.map((rows) => rows.length), [2, 2, 1], "missing links are made in chunks")
+  assert.ok(one.calls.create.flat().every((row) => !["c0", "c3"].includes(row.clientId)), "no new link for someone who has one")
+  assert.deepEqual([...one.byClient.keys()].sort(), people.map((person) => person.id).sort(), "no link for anyone outside the send")
+
+  // A member who got their link elsewhere at the same moment keeps that link (like getOrCreateReferralLink).
+  const race = fakeLinkStore({}, {
+    beforeCreate: () => {
+      if (!race.byClient.has("c1")) race.byClient.set("c1", "THEIRS2345")
+    },
+  })
+  const raced = await referral.ensureReferralLinkCodes(people.slice(0, 2), race.store)
+  assert.equal(raced.get("c1"), "THEIRS2345", "the link made elsewhere wins")
+  assert.ok(raced.get("c0"), "the rest are still made")
+
+  // A code that clashes with another member's is tried again with a fresh code.
+  const clash = fakeLinkStore({ other: "MARY2222" })
+  const attempts = ["MARY2222", "MARY2222", "MARY3333"]
+  const clashed = await referral.ensureReferralLinkCodes([{ id: "c9", firstName: "Mary" }], clash.store, { makeCode: () => attempts.shift()! })
+  assert.equal(clashed.get("c9"), "MARY3333")
+  assert.equal(clash.calls.create.length, 3)
+
+  // It gives up rather than looping forever, and nothing is sent without a link.
+  const stuck = fakeLinkStore({ other: "SAME2222" })
+  await assert.rejects(
+    referral.ensureReferralLinkCodes([{ id: "c9", firstName: "Sam" }], stuck.store, { makeCode: () => "SAME2222" }),
+    /Could not make a referral link/
+  )
+  assert.equal(stuck.calls.create.length, 6, "six tries, the same as one member's link")
+
+  // Nobody to send to: no reads, no writes.
+  const empty = fakeLinkStore({})
+  assert.equal((await referral.ensureReferralLinkCodes([], empty.store)).size, 0)
+  assert.equal(empty.calls.find.length + empty.calls.create.length, 0)
+
+  // Real codes keep the normal link format.
+  const real = fakeLinkStore({})
+  const made = await referral.ensureReferralLinkCodes([{ id: "c1", firstName: "Aoife" }], real.store)
+  assert.match(made.get("c1")!, /^AOIFE[2-9A-HJKMNP-Z]{4}$/)
+  assert.equal(referral.REFERRAL_LINK_BATCH_SIZE, 500)
+
+  // Wiring: the database version skips clashes instead of failing, and builds the usual /r/ URL.
+  assert.match(server, /export async function getOrCreateReferralLinks[\s\S]*?ensureReferralLinkCodes\([\s\S]*?createMany\(\{ data: rows\.map\(\(row\) => \(\{ studioId, \.\.\.row \}\)\), skipDuplicates: true \}\)[\s\S]*?referralShareUrl\(code\)/)
+  // Campaigns: refused at launch while refer a friend is off; links made only for this send's recipients.
+  const queue = read("src/lib/campaign-deliveries.ts")
+  assert.match(queue, /"Turn on refer a friend for members before sending a message with a personal refer a friend link\."/)
+  assert.match(queue, /usedVariables\.has\(REFERRAL_LINK_VARIABLE_KEY\)[\s\S]{0,200}loadLiveReferralProgram\(campaign\.studioId\)[\s\S]{0,200}if \(!referralProgram\) throw new CampaignDeliveryError\(REFERRAL_LINK_NOT_LIVE_MESSAGE\)/)
+  assert.match(queue, /if \(usesReferralLink\) \{[\s\S]{0,120}getOrCreateReferralLinks\(\s*campaign\.studioId,\s*recipients\.map/)
+  assert.match(queue, /referralLink: referralLinksByClient\?\.get\(client\.id\) \?\? null/)
+  // Automations: skipped with a reason while it is off; never sent with a blank link.
+  const jobs = read("src/lib/automation-jobs.ts")
+  assert.match(jobs, /if \(usesReferralLinkVariable\(job\.subject, job\.body, job\.htmlBody\)\) \{[\s\S]{0,1200}skippedReason: REFERRAL_LINK_OFF_SKIP_REASON/)
+  assert.match(jobs, /getOrCreateReferralLink\(job\.studioId, job\.client\)/, "an automation makes only its own recipient's link")
+  // The editors' button only shows when it is live for members.
+  assert.match(read("src/app/api/studio/referrals/route.ts"), /probe"\) === "live"[\s\S]{0,120}personalReferralLinksLive\(\)/)
+  assert.match(read("src/lib/referral-studio.ts"), /Boolean\(await loadLiveReferralProgram\(session\.user\.studioId\)\)/)
+}
+
+testBatchedReferralLinks().then(
+  () => console.log("PASS: Refer a friend logic (codes, cookie, programme, counting, rewards, emails, switch and wiring)"),
+  (error) => {
+    console.error(error)
+    process.exit(1)
+  }
+)

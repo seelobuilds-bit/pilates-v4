@@ -43,6 +43,7 @@ import {
   type EmailVersionForm,
 } from "@/components/studio/ab-test-version-b"
 import { useSpecialOfferLinks } from "@/components/studio/use-special-offer-links"
+import { usePersonalReferralLinkAvailable } from "@/components/studio/use-personal-referral-link"
 import {
   buildMarketingEmailHtml,
   parseMarketingEmailBuilderDocument,
@@ -227,6 +228,7 @@ function readCampaignAudienceCache(campaign: CampaignDetail) {
 
 export default function CampaignDetailPage() {
   const offerLinks = useSpecialOfferLinks()
+  const personalReferralLink = usePersonalReferralLinkAvailable()
   // Read the id straight from the address: waiting on the params promise made the server stream the
   // loading placeholder first, and React then holds the real page back ~300 ms so it doesn't flash.
   const { campaignId } = useParams<{ campaignId: string }>()
@@ -924,6 +926,7 @@ export default function CampaignDetailPage() {
                     channel="EMAIL"
                     availableVariables={campaignComposerVariables}
                     offerLinks={offerLinks}
+                    personalReferralLink={personalReferralLink}
                     availableUrlVariables={campaignComposerUrlVariables}
                     availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     subject={form.subject}
@@ -970,6 +973,7 @@ export default function CampaignDetailPage() {
                     availableUrlVariables={campaignComposerUrlVariables}
                     availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     offerLinks={offerLinks}
+                    personalReferralLink={personalReferralLink}
                   />
                   </>
                 ) : (
@@ -1030,6 +1034,7 @@ export default function CampaignDetailPage() {
                   channel="SMS"
                   availableVariables={campaignComposerVariables}
                   offerLinks={offerLinks}
+                  personalReferralLink={personalReferralLink}
                   body={form.body}
                   onBodyChange={(value) => setForm((current) => current ? { ...current, body: value } : current)}
                 />

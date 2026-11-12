@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import {
+  MARKETING_PREVIEW_VARIABLES,
+  renderMarketingPreviewVariables,
   buildMarketingEmailHtml,
   buildPlainTextFromMarketingEmailBuilder,
   createMarketingEmailBuilderDocument,
@@ -10,10 +12,13 @@ import {
 } from "../../src/lib/marketing-message-preview"
 import {
   buildCampaignTemplateVariables,
+  CAMPAIGN_COMPOSER_URL_VARIABLES,
+  CAMPAIGN_COMPOSER_VARIABLES,
   findUnresolvedCampaignTemplateVariables,
   findUnsupportedCampaignTemplateVariables,
   renderCampaignHtmlTemplate,
   renderCampaignTextTemplate,
+  usesReferralLinkVariable,
 } from "../../src/lib/marketing/campaign-template"
 import { appendMarketingOptOut } from "../../src/lib/marketing/opt-out"
 
@@ -201,6 +206,54 @@ assert.equal(
   "Hi Ava, you've got 3 credits. Ps your credits expire on Friday, 13 November 2026.",
   "credit placeholders render the recipient's own credits",
 )
+
+// Personal refer a friend link (Nov 2026): each recipient's own /r/ link, never a shared one.
+assert.deepEqual(findUnsupportedCampaignTemplateVariables("Pass this on: {referralLink}"), [], "{referralLink} is a campaign placeholder")
+assert.deepEqual(
+  findUnresolvedCampaignTemplateVariables(["Pass this on: {referralLink}"], variablesWithoutLocation),
+  ["referralLink"],
+  "without the recipient's own link the message is refused, never sent with the raw token",
+)
+const referralRecipient = buildCampaignTemplateVariables({
+  client: { firstName: "Ava", lastName: "Byrne" },
+  studio,
+  referralLink: "https://app.current.test/r/AVA7K2Q",
+  baseUrl: "https://app.current.test",
+})
+assert.equal(renderCampaignTextTemplate("Pass this on: {referralLink}", referralRecipient), "Pass this on: https://app.current.test/r/AVA7K2Q")
+assert.equal(
+  renderCampaignHtmlTemplate('<a href="{{referralLink}}">Share</a>', referralRecipient),
+  '<a href="https://app.current.test/r/AVA7K2Q">Share</a>',
+  "both brace styles fill in, in links too",
+)
+assert.ok(usesReferralLinkVariable(null, "x", "<a href=\"{{referralLink}}\">"), "spotted in either brace style")
+assert.ok(!usesReferralLinkVariable("{bookingLink}", undefined), "only when it is used")
+assert.ok(!(CAMPAIGN_COMPOSER_VARIABLES as readonly string[]).includes("{referralLink}"), "not a chip: it has its own button, shown only when refer a friend is on")
+assert.ok(!(CAMPAIGN_COMPOSER_URL_VARIABLES as readonly string[]).includes("{referralLink}"))
+assert.match(MARKETING_PREVIEW_VARIABLES.referralLink, /^https:\/\/studio\.example\/r\//, "previews show a made-up sample link")
+assert.equal(renderMarketingPreviewVariables("{referralLink}"), MARKETING_PREVIEW_VARIABLES.referralLink)
+const previewEmail = buildMarketingEmailHtml({
+  subject: "Bring a friend",
+  body: "Share it",
+  builder: { ...createMarketingEmailBuilderDocument({ body: "Share it" }), blocks: [{ id: "b1", type: "button", label: "Share", url: "{referralLink}" }] },
+  renderMode: "preview",
+})
+assert.match(previewEmail, /href="https:\/\/studio\.example\/r\/AVA7K2Q"/, "a button can use the personal link (sample in the preview)")
+const templateEmail = buildMarketingEmailHtml({
+  subject: "Bring a friend",
+  body: "Share it",
+  builder: { ...createMarketingEmailBuilderDocument({ body: "Share it" }), blocks: [{ id: "b1", type: "button", label: "Share", url: "{referralLink}" }] },
+  renderMode: "template",
+})
+assert.equal(
+  renderCampaignHtmlTemplate(templateEmail, referralRecipient).includes('href="https://app.current.test/r/AVA7K2Q"'),
+  true,
+  "the saved button keeps the placeholder and gets each recipient's own link at send time",
+)
+assert.doesNotMatch(renderCampaignHtmlTemplate(templateEmail, referralRecipient), /\{referralLink\}/)
+
+const campaignTestSend = readSource("src/app/api/studio/campaigns/test-send/route.ts")
+assert.match(campaignTestSend, /referralLink: buildAutomationTestLinkUrl\(baseUrl, "referral"\)/, "a test send gets a sample page, and no link is made for the owner")
 
 const queueSource = readSource("src/lib/campaign-deliveries.ts")
 assert.match(queueSource, /CAMPAIGN_CREDIT_VARIABLE_KEYS\.has\(key\)[\s\S]*loadCampaignRecipientCredits/, "the queue loads credits only when a credit placeholder is used")
