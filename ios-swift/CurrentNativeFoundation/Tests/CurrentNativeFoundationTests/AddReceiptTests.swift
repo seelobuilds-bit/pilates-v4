@@ -48,17 +48,26 @@ final class AddReceiptTests: XCTestCase {
      "needsCheck":false,"checkReasons":[],"expenseId":null,"createdAt":"2026-11-12T10:00:00.000Z","somethingNew":true}}
     """#
 
-    private func steps(putStatuses: [Int] = [200], registerStatus: Int = 201, registerPayload: String = AddReceiptTests.filedPayload) -> NativeFeatureClient {
+    private func steps(
+        putStatuses: [Int] = [200],
+        registerStatus: Int = 201,
+        registerPayload: String = AddReceiptTests.filedPayload,
+        registerDrops: Bool = false
+    ) -> NativeFeatureClient {
         let puts = Counter(putStatuses)
+        let links = Counter([1, 2, 3])
         return client { request, _ in
             switch (request.httpMethod, request.url?.path) {
             case ("POST", "/api/mobile/accountancy/receipts/upload"):
-                return (200, #"{"signedUploadUrl":"https://storage.example.test/storage/v1/object/upload/sign/private/accountancy/s/receipts/incoming/1-receipt.jpg?token=t","bucket":"private","path":"accountancy/s/receipts/incoming/1-receipt.jpg","mimeType":"image/jpeg"}"#)
+                let n = links.next()
+                let path = "accountancy/s/receipts/incoming/\(n)-receipt.jpg"
+                return (200, #"{"signedUploadUrl":"https://storage.example.test/storage/v1/object/upload/sign/private/"# + path + #"?token=t","bucket":"private","path":""# + path + #"","mimeType":"image/jpeg"}"#)
             case ("PUT", _):
                 let status = puts.next()
                 if status == -1 { throw URLError(.networkConnectionLost) }
                 return (status, "{}")
             case ("POST", "/api/mobile/accountancy/receipts"):
+                if registerDrops { throw URLError(.networkConnectionLost) }
                 return (registerStatus, registerPayload)
             default:
                 return (404, #"{"error":"Not found"}"#)
@@ -94,21 +103,17 @@ final class AddReceiptTests: XCTestCase {
 
     func testAddReceiptUploadsThenFiles() async throws {
         let stages = Recorder<ReceiptUploadStage>()
-        let uploaded = Recorder<String>()
         let receipt = try await steps().addReceipt(
             baseURL: baseURL,
             bearerToken: "owner-token",
             photo: photo,
             retryDelay: .zero,
-            onStage: { await stages.add($0) },
-            onUploaded: { await uploaded.add($0) }
+            onStage: { await stages.add($0) }
         )
         XCTAssertEqual(receipt.id, "receipt-1")
         XCTAssertEqual(ReceiptResultText.summary(for: receipt), "Filed under November 2026: Tesco, €23.40")
         let stageList = await stages.items
-        let uploadedList = await uploaded.items
         XCTAssertEqual(stageList, [.uploading, .reading])
-        XCTAssertEqual(uploadedList, ["accountancy/s/receipts/incoming/1-receipt.jpg"])
 
         let requests = AddReceiptStubURLProtocol.requests
         XCTAssertEqual(requests.map(\.method), ["POST", "PUT", "POST"])
@@ -126,6 +131,7 @@ final class AddReceiptTests: XCTestCase {
         XCTAssertEqual(requests[2].authorization, "Bearer owner-token")
         XCTAssertEqual(requests[2].json?["path"] as? String, "accountancy/s/receipts/incoming/1-receipt.jpg")
         XCTAssertEqual(requests[2].json?["originalFileName"] as? String, "receipt.jpg")
+        XCTAssertEqual(requests[2].timeout, 70, "one register request with a 70 second timeout")
         XCTAssertNil(requests[2].json?["studioId"], "the studio comes from the login")
     }
 
@@ -142,7 +148,18 @@ final class AddReceiptTests: XCTestCase {
 
     func testStorageRetriesAndNeverFilesAnUploadThatDidNotLand() async throws {
         _ = try await steps(putStatuses: [-1, 409]).addReceipt(baseURL: baseURL, bearerToken: "t", photo: photo, retryDelay: .zero)
-        XCTAssertEqual(AddReceiptStubURLProtocol.requests.map(\.method), ["POST", "PUT", "PUT", "POST"], "a retry that finds the file there is fine")
+        let restarted = AddReceiptStubURLProtocol.requests
+        XCTAssertEqual(restarted.map(\.method), ["POST", "PUT", "PUT", "POST", "PUT", "POST"], "a refused retry is not taken as landed: a fresh link")
+        XCTAssertEqual(restarted.last?.json?["path"] as? String, "accountancy/s/receipts/incoming/2-receipt.jpg", "the new upload is the one filed")
+
+        AddReceiptStubURLProtocol.reset()
+        do {
+            _ = try await steps(putStatuses: [-1, 409, -1, 400]).addReceipt(baseURL: baseURL, bearerToken: "t", photo: photo, retryDelay: .zero)
+            XCTFail("expected a failure")
+        } catch {
+            XCTAssertEqual((error as? LocalizedError)?.errorDescription, ReceiptWords.uploadFailed)
+        }
+        XCTAssertFalse(AddReceiptStubURLProtocol.requests.contains { $0.path == "/api/mobile/accountancy/receipts" }, "nothing filed")
 
         AddReceiptStubURLProtocol.reset()
         do {
@@ -163,35 +180,51 @@ final class AddReceiptTests: XCTestCase {
         XCTAssertEqual(AddReceiptStubURLProtocol.requests.filter { $0.method == "PUT" }.count, 1, "a refusal isn't tried again")
     }
 
-    func testServerWordsAreShownAndTryAgainSkipsTheUpload() async throws {
+    func testReadingIsNeverSentTwice() async throws {
         do {
-            _ = try await steps(registerStatus: 404, registerPayload: #"{"error":"Accounting is not switched on for this studio."}"#)
+            _ = try await steps(registerDrops: true).addReceipt(baseURL: baseURL, bearerToken: "t", photo: photo, retryDelay: .zero)
+            XCTFail("expected a failure")
+        } catch {
+            XCTAssertTrue(error is ReceiptReadingNotFinished)
+            XCTAssertEqual(
+                (error as? LocalizedError)?.errorDescription,
+                "We couldn't finish reading that receipt. Check Accounting on the website before trying again, in case it was saved."
+            )
+        }
+        XCTAssertEqual(AddReceiptStubURLProtocol.requests.filter { $0.path == "/api/mobile/accountancy/receipts" }.count, 1, "a dropped connection is not resent")
+
+        AddReceiptStubURLProtocol.reset()
+        do {
+            _ = try await steps(registerStatus: 500, registerPayload: #"{"error":"Something went wrong. Please try again."}"#)
                 .addReceipt(baseURL: baseURL, bearerToken: "t", photo: photo, retryDelay: .zero)
             XCTFail("expected a failure")
         } catch {
-            XCTAssertEqual((error as? LocalizedError)?.errorDescription, "Accounting is not switched on for this studio.")
+            XCTAssertTrue(error is ReceiptReadingNotFinished, "it may have been saved, so the owner checks first")
         }
-
-        AddReceiptStubURLProtocol.reset()
-        let receipt = try await steps().addReceipt(
-            baseURL: baseURL, bearerToken: "t", photo: photo, uploadedPath: "accountancy/s/receipts/incoming/1-receipt.jpg", retryDelay: .zero
-        )
-        XCTAssertEqual(receipt.id, "receipt-1")
-        XCTAssertEqual(AddReceiptStubURLProtocol.requests.map(\.path), ["/api/mobile/accountancy/receipts"], "the same upload, no second one")
+        XCTAssertEqual(AddReceiptStubURLProtocol.requests.filter { $0.path == "/api/mobile/accountancy/receipts" }.count, 1)
 
         AddReceiptStubURLProtocol.reset()
         do {
             _ = try await steps(registerPayload: #"{"ok":true}"#).addReceipt(baseURL: baseURL, bearerToken: "t", photo: photo, retryDelay: .zero)
             XCTFail("a reply without a receipt is not shown as filed")
         } catch {
-            XCTAssertEqual((error as? LocalizedError)?.errorDescription, ReceiptWords.somethingWentWrong)
+            XCTAssertTrue(error is ReceiptReadingNotFinished)
+        }
+
+        AddReceiptStubURLProtocol.reset()
+        do {
+            _ = try await client { _, _ in (400, #"{"error":"Only photos and PDFs can be added as receipts"}"#) }
+                .addReceipt(baseURL: baseURL, bearerToken: "t", photo: photo, retryDelay: .zero)
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual((error as? LocalizedError)?.errorDescription, "Only photos and PDFs can be added as receipts", "the server's words before reading")
         }
     }
 
     // MARK: Decoding and the result line
 
     func testFiledReceiptDecodesWithMissingFields() throws {
-        let receipt = try JSONDecoder().decode(MobileReceiptRegistration.self, from: Data(#"{"receipt":{"id":"r","folderMonth":"2026-11","totalMinor":"oops"}}"#.utf8)).receipt
+        let receipt = try JSONDecoder().decode(MobileReceiptRegistration.self, from: Data(#"{"receipt":{"id":"r","folderMonth":"2026-11","readSource":"ai","totalMinor":"oops"}}"#.utf8)).receipt
         XCTAssertEqual(receipt.folderMonth, "2026-11")
         XCTAssertNil(receipt.totalMinor)
         XCTAssertNil(receipt.supplier)
@@ -221,6 +254,15 @@ final class AddReceiptTests: XCTestCase {
         let blank = MobileFiledReceipt(folderMonth: "2026-11", readStatus: "NEEDS_CHECK", readSource: "upload", needsCheck: true)
         XCTAssertEqual(ReceiptResultText.summary(for: blank), ReceiptWords.notRead)
         XCTAssertFalse(ReceiptResultText.isUnread(MobileFiledReceipt(folderMonth: "2026-11", supplier: "Tesco", readSource: "upload")), "a shop was read even without a date")
+        // Only a date from the photo: nothing was read off the receipt itself.
+        let photoDateOnly = MobileFiledReceipt(
+            folderMonth: "2026-11", currency: "eur", readStatus: "NEEDS_CHECK", readSource: "photo", needsCheck: true,
+            checkReasons: ["We couldn't read the date, so we used the day the photo was taken. Check the date."]
+        )
+        XCTAssertTrue(ReceiptResultText.isUnread(photoDateOnly))
+        XCTAssertEqual(ReceiptResultText.summary(for: photoDateOnly), "Saved. We couldn't read it, so check it on the website.")
+        XCTAssertNil(ReceiptResultText.checkNote(for: photoDateOnly))
+        XCTAssertFalse(ReceiptResultText.isUnread(MobileFiledReceipt(folderMonth: "2026-11", readStatus: "NEEDS_CHECK", readSource: "ai")), "the reader answered (a date)")
 
         XCTAssertEqual(ReceiptResultText.monthLabel("2027-01"), "January 2027")
         XCTAssertEqual(ReceiptResultText.monthLabel("2026-13"), "2026-13")
@@ -251,6 +293,28 @@ final class AddReceiptTests: XCTestCase {
         XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, 1800)
 
         XCTAssertNil(ReceiptJPEG.make(from: Data("not a photo".utf8)))
+
+        // A photo with a location and a date: the date stays (the server can use it), the location never goes up.
+        let tagged = NSMutableData()
+        let taggedDestination = try XCTUnwrap(CGImageDestinationCreateWithData(tagged, UTType.jpeg.identifier as CFString, 1, nil))
+        let metadata: [CFString: Any] = [
+            kCGImagePropertyGPSDictionary: [
+                kCGImagePropertyGPSLatitude: 54.34, kCGImagePropertyGPSLatitudeRef: "N",
+                kCGImagePropertyGPSLongitude: 7.64, kCGImagePropertyGPSLongitudeRef: "W",
+            ] as [CFString: Any],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:11:03 10:15:00"] as [CFString: Any],
+        ]
+        CGImageDestinationAddImage(taggedDestination, image, metadata as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(taggedDestination))
+        let taggedSource = try XCTUnwrap(CGImageSourceCreateWithData(tagged as CFData, nil))
+        let taggedProperties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(taggedSource, 0, nil) as? [CFString: Any])
+        XCTAssertNotNil(taggedProperties[kCGImagePropertyGPSDictionary], "the test photo has a location")
+        let stripped = try XCTUnwrap(ReceiptJPEG.make(from: tagged as Data))
+        let strippedSource = try XCTUnwrap(CGImageSourceCreateWithData(stripped as CFData, nil))
+        let strippedProperties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(strippedSource, 0, nil) as? [CFString: Any])
+        XCTAssertNil(strippedProperties[kCGImagePropertyGPSDictionary], "no location in the upload")
+        let strippedExif = strippedProperties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        XCTAssertEqual(strippedExif?[kCGImagePropertyExifDateTimeOriginal] as? String, "2026:11:03 10:15:00")
         XCTAssertEqual(ReceiptUploadRules.problem(forSize: ReceiptUploadRules.maxBytes), nil, "10 MB exactly is fine, like the website")
         XCTAssertEqual(ReceiptUploadRules.problem(forSize: 0), ReceiptWords.cantOpen)
     }
@@ -279,6 +343,7 @@ private struct RecordedRequest {
     let host: String?
     let path: String
     let authorization: String?
+    let timeout: TimeInterval
     let headers: [String: String]
     let body: Data?
     var json: [String: Any]? { body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
@@ -304,6 +369,7 @@ private final class AddReceiptStubURLProtocol: URLProtocol {
                 host: request.url?.host,
                 path: request.url?.path ?? "",
                 authorization: request.value(forHTTPHeaderField: "Authorization"),
+                timeout: request.timeoutInterval,
                 headers: request.allHTTPHeaderFields ?? [:],
                 body: body
             )

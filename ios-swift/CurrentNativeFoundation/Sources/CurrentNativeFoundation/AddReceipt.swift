@@ -130,7 +130,18 @@ public enum ReceiptWords {
     public static let connectionDropped = "The upload stopped because the internet connection dropped. Please try again."
     public static let somethingWentWrong = "Something went wrong. Please try again."
     public static let signInAgain = "Please sign out and sign in again, then try again."
+    public static let uploadFailed = "The upload failed. Please try again."
+    public static let readingNotFinished = "We couldn't finish reading that receipt. Check Accounting on the website before trying again, in case it was saved."
 }
+
+/// The reading step failed or timed out: the receipt may have been saved, so it is never sent again.
+public struct ReceiptReadingNotFinished: Error, LocalizedError, Equatable {
+    public init() {}
+    public var errorDescription: String? { ReceiptWords.readingNotFinished }
+}
+
+/// Storage refused a retry of the PUT: start again with a fresh upload link.
+struct ReceiptUploadNeedsFreshLink: Error {}
 
 public enum ReceiptUploadRules {
     /// The website's limit (RECEIPT_MAX_BYTES).
@@ -139,6 +150,8 @@ public enum ReceiptUploadRules {
     public static let readableBytes = Int(3.7 * 1024 * 1024)
     /// Longest side of the JPEG the app sends; small enough to read quickly, sharp enough for small print.
     public static let longestEdges = [2400, 1800, 1400]
+    /// One register request, never resent (the server note: 70 seconds).
+    public static let registerTimeout: TimeInterval = 70
 
     public static func problem(forSize size: Int) -> String? {
         if size <= 0 { return ReceiptWords.cantOpen }
@@ -185,11 +198,12 @@ public enum ReceiptResultText {
         return formatter.string(from: NSNumber(value: Double(minor) / divisor)) ?? "\(currency.uppercased()) \(minor)"
     }
 
-    /// Nothing was read off the receipt: reading failed, or no date, shop or total came back.
+    /// Nothing was read off the receipt: reading failed, or no shop and no total came back from the
+    /// reader (a date taken from the photo or the upload day alone doesn't count as read).
     public static func isUnread(_ receipt: MobileFiledReceipt) -> Bool {
         if receipt.readStatus == "FAILED" || receipt.readStatus == "PENDING" { return true }
         let supplier = receipt.supplier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return receipt.readSource == "upload" && supplier.isEmpty && receipt.totalMinor == nil
+        return receipt.readSource != "ai" && supplier.isEmpty && receipt.totalMinor == nil
     }
 
     /// "Filed under November 2026: Tesco, €23.40", built only from what the server sent back.
@@ -218,7 +232,8 @@ public enum ReceiptResultText {
 
 /// Any photo (JPEG, HEIC, PNG…) -> a JPEG the reader can look at directly: longest side 2400 px or
 /// less, under 3.7 MB, turned the right way up. Keeps the date the photo was taken (the server uses
-/// it when the receipt's own date can't be read); drops location.
+/// it when the receipt's own date can't be read). Location is not in the upload: only the EXIF
+/// dictionary is copied, never the GPS dictionary, and the thumbnail itself carries no metadata.
 public enum ReceiptJPEG {
     public static func make(from imageData: Data) -> Data? {
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil), CGImageSourceGetCount(source) > 0 else { return nil }
@@ -314,7 +329,8 @@ private enum AddReceiptStep: Equatable {
     case uploading
     case reading
     case done(MobileFiledReceipt)
-    case failed(String)
+    /// `canRetry`: nothing was filed, so sending the same photo again is safe.
+    case failed(String, canRetry: Bool)
 }
 
 /// Take a photo / Choose a photo, progress, then what was filed and "Add another".
@@ -324,7 +340,6 @@ struct AddReceiptSheet: View {
     let typography: StudioTypography
     @State private var step: AddReceiptStep = .pick
     @State private var photo: ReceiptPhotoUpload?
-    @State private var uploadedPath: String?
     @State private var pickerItem: PhotosPickerItem?
     @State private var showingCamera = false
     @State private var cameraMessage: String?
@@ -419,9 +434,11 @@ struct AddReceiptSheet: View {
             .accessibilityElement(children: .combine)
         case .done(let receipt):
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "checkmark.circle.fill")
+                // A tick only when something was read off it; otherwise it is saved but needs a look.
+                let unread = ReceiptResultText.isUnread(receipt)
+                Image(systemName: unread ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                     .font(.title3)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(unread ? Color.orange : Color.green)
                 Text(ReceiptResultText.summary(for: receipt))
                     .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
@@ -437,18 +454,22 @@ struct AddReceiptSheet: View {
             Button { startAgain() } label: { primaryLabel("Add another", systemImage: "plus") }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("add-receipt.another")
-        case .failed(let message):
+        case .failed(let message, let canRetry):
             Text(message)
                 .font(.callout)
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
-            if photo != nil {
+            if canRetry, photo != nil {
                 Button { Task { await send() } } label: { primaryLabel("Try again", systemImage: "arrow.clockwise") }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("add-receipt.retry")
+                Button { startAgain() } label: { secondaryLabel("Use a different photo", systemImage: "photo") }
+                    .buttonStyle(.plain)
+            } else {
+                Button { startAgain() } label: { primaryLabel("Start again with a photo", systemImage: "camera") }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("add-receipt.start-again")
             }
-            Button { startAgain() } label: { secondaryLabel("Use a different photo", systemImage: "photo") }
-                .buttonStyle(.plain)
         }
     }
 
@@ -462,7 +483,6 @@ struct AddReceiptSheet: View {
 
     @MainActor private func startAgain() {
         photo = nil
-        uploadedPath = nil
         cameraMessage = nil
         step = .pick
     }
@@ -503,45 +523,43 @@ struct AddReceiptSheet: View {
     /// Turn the photo into a JPEG off the main thread, then send it.
     @MainActor private func prepare(_ original: Data?) async {
         guard let original else {
-            step = .failed(ReceiptWords.cantOpen)
+            step = .failed(ReceiptWords.cantOpen, canRetry: false)
             return
         }
         let jpeg = await Task.detached(priority: .userInitiated) { ReceiptJPEG.make(from: original) }.value
         guard let jpeg else {
-            step = .failed(ReceiptWords.cantOpen)
+            step = .failed(ReceiptWords.cantOpen, canRetry: false)
             return
         }
         photo = ReceiptPhotoUpload(data: jpeg, fileName: "receipt.jpg", mimeType: "image/jpeg")
-        uploadedPath = nil
         await send()
     }
 
-    /// Upload (unless that already worked) and file it. Trying again never files a second receipt.
+    /// Upload with a fresh link and file it. Only a failure before reading offers "Try again" (nothing
+    /// was filed); a failure while reading never resends, in case the receipt was saved.
     @MainActor private func send() async {
         guard let photo else { return }
-        step = uploadedPath == nil ? .uploading : .reading
+        step = .uploading
         do {
             let receipt = try await NativeFeatureClient().addReceipt(
                 baseURL: context.baseURL,
                 bearerToken: context.token,
                 photo: photo,
-                uploadedPath: uploadedPath,
                 onStage: { stage in
                     await MainActor.run { step = stage == .uploading ? .uploading : .reading }
-                },
-                onUploaded: { path in
-                    await MainActor.run { uploadedPath = path }
                 }
             )
             step = .done(receipt)
+        } catch is ReceiptReadingNotFinished {
+            step = .failed(ReceiptWords.readingNotFinished, canRetry: false)
         } catch NativeBootstrapClientError.unauthorized {
-            step = .failed(ReceiptWords.signInAgain)
+            step = .failed(ReceiptWords.signInAgain, canRetry: false)
         } catch NativeBootstrapClientError.message(let message) {
-            step = .failed(message)
+            step = .failed(message, canRetry: true)
         } catch let error as URLError where ReceiptUploadRules.isConnectionLoss(error) {
-            step = .failed(ReceiptWords.connectionDropped)
+            step = .failed(ReceiptWords.connectionDropped, canRetry: true)
         } catch {
-            step = .failed(ReceiptWords.somethingWentWrong)
+            step = .failed(ReceiptWords.somethingWentWrong, canRetry: true)
         }
     }
 }

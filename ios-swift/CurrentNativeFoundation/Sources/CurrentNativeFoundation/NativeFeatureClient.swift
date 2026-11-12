@@ -2392,7 +2392,8 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
     }
 
     /// Step 2: PUT the photo with the signed link, as the website does (no overwrite). A dropped
-    /// connection or a storage hiccup is tried again; a retry that finds the file already there is fine.
+    /// connection or a storage hiccup is tried again. A 400/409 on a retry is not taken as "already
+    /// there": it throws `ReceiptUploadNeedsFreshLink` so the whole upload starts again with a new link.
     public func putReceiptPhoto(_ photo: ReceiptPhotoUpload, to link: MobileReceiptUploadLink, retryDelay: Duration = .seconds(1)) async throws {
         guard let url = URL(string: link.signedUploadUrl) else { throw NativeBootstrapClientError.message(ReceiptWords.somethingWentWrong) }
         let mimeType = link.mimeType ?? photo.mimeType
@@ -2411,7 +2412,7 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
                 status = 0
             }
             if (200 ..< 300).contains(status) { return }
-            if attempt > 1, status == 400 || status == 409 { return }
+            if attempt > 1, status == 400 || status == 409 { throw ReceiptUploadNeedsFreshLink() }
             lastStatus = status
             if (400 ..< 500).contains(status) { break }
             if attempt < 3 { try? await Task.sleep(for: retryDelay * attempt) }
@@ -2421,30 +2422,18 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         )
     }
 
-    /// Step 3: read the uploaded receipt, rename it and file it by month (up to 20 seconds). The same
-    /// path twice gives back the same receipt, so a lost connection is asked once more.
-    public func registerReceipt(
-        baseURL: URL,
-        bearerToken: String,
-        path: String,
-        originalFileName: String,
-        retryDelay: Duration = .seconds(2)
-    ) async throws -> MobileReceiptRegistration {
+    /// Step 3: read the uploaded receipt, rename it and file it by month (up to about 25 seconds).
+    /// Exactly ONE request with a 70 second timeout: a second POST for the same upload while the first
+    /// is still reading can leave a broken second receipt, so this never resends.
+    public func registerReceipt(baseURL: URL, bearerToken: String, path: String, originalFileName: String) async throws -> MobileReceiptRegistration {
         let url = baseURL.appending(path: "/api/mobile/accountancy/receipts")
         let body = try JSONEncoder().encode(ReceiptRegisterRequest(path: path, originalFileName: originalFileName))
-        var request = URLRequest(url: url, timeoutInterval: 90)
+        var request = URLRequest(url: url, timeoutInterval: ReceiptUploadRules.registerTimeout)
         request.httpMethod = "POST"
         request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch let error as URLError where ReceiptUploadRules.isConnectionLoss(error) {
-            try? await Task.sleep(for: retryDelay)
-            (data, response) = try await session.data(for: request)
-        }
+        let (data, response) = try await session.data(for: request)
         try validate(response: response, data: data)
         // A reply without a receipt is never shown as filed.
         guard let registration = try? decoder.decode(MobileReceiptRegistration.self, from: data) else {
@@ -2453,35 +2442,39 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         return registration
     }
 
-    /// All three steps. `uploadedPath` skips the upload when trying again after the reading step failed.
+    /// All three steps. A failure before reading means nothing was filed (safe to try again). Any
+    /// failure while reading throws `ReceiptReadingNotFinished`: it may have been saved, so the owner
+    /// checks the website before starting again; the app never posts the same upload twice.
     public func addReceipt(
         baseURL: URL,
         bearerToken: String,
         photo: ReceiptPhotoUpload,
-        uploadedPath: String? = nil,
         retryDelay: Duration = .seconds(1),
-        onStage: @Sendable (ReceiptUploadStage) async -> Void = { _ in },
-        onUploaded: @Sendable (String) async -> Void = { _ in }
+        onStage: @Sendable (ReceiptUploadStage) async -> Void = { _ in }
     ) async throws -> MobileFiledReceipt {
         if let problem = ReceiptUploadRules.problem(forSize: photo.data.count) {
             throw NativeBootstrapClientError.message(problem)
         }
-        var path = uploadedPath
-        if path == nil {
-            await onStage(.uploading)
+        await onStage(.uploading)
+        var path: String?
+        // At most two uploads: the second, with a fresh link, only after storage refused a retry.
+        for flow in 1 ... 2 {
             let link = try await startReceiptUpload(baseURL: baseURL, bearerToken: bearerToken, photo: photo)
-            try await putReceiptPhoto(photo, to: link, retryDelay: retryDelay)
-            path = link.path
-            await onUploaded(link.path)
+            do {
+                try await putReceiptPhoto(photo, to: link, retryDelay: retryDelay)
+                path = link.path
+                break
+            } catch is ReceiptUploadNeedsFreshLink {
+                if flow == 2 { throw NativeBootstrapClientError.message(ReceiptWords.uploadFailed) }
+            }
         }
+        guard let path else { throw NativeBootstrapClientError.message(ReceiptWords.uploadFailed) }
         await onStage(.reading)
-        return try await registerReceipt(
-            baseURL: baseURL,
-            bearerToken: bearerToken,
-            path: path ?? "",
-            originalFileName: photo.fileName,
-            retryDelay: retryDelay * 2
-        ).receipt
+        do {
+            return try await registerReceipt(baseURL: baseURL, bearerToken: bearerToken, path: path, originalFileName: photo.fileName).receipt
+        } catch {
+            throw ReceiptReadingNotFinished()
+        }
     }
 
     public func deleteAccount(baseURL: URL, bearerToken: String) async throws -> MobileAccountDeletionResponse {
