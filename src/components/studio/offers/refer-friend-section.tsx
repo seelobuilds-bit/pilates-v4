@@ -12,8 +12,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { formatCurrency } from "@/lib/utils"
 import {
+  BiggerRewardSentence,
   PURCHASE_TYPES,
-  RewardTiersEditor,
   SplitTestCard,
   tiersBody,
   tiersForm,
@@ -64,10 +64,10 @@ type ProgramForm = Omit<Program, "rewardPercentOff" | "maxRewardsPerMember" | "r
   versionB: VersionBForm
 }
 
-const QUALIFY_OPTIONS: ReadonlyArray<{ value: Program["qualifyOn"]; title: string; detail: string }> = [
-  { value: "FIRST_BOOKING_OR_PURCHASE", title: "Books or buys", detail: "As soon as the friend books a class or pays for something." },
-  { value: "FIRST_PAYMENT", title: "Pays for something", detail: "Only once the friend has paid. Free bookings don't count." },
-  { value: "FIRST_CLASS", title: "Comes to a class", detail: "Only after the friend's first class has happened." },
+const QUALIFY_OPTIONS: ReadonlyArray<{ value: Program["qualifyOn"]; title: string }> = [
+  { value: "FIRST_PAYMENT", title: "have paid for something" },
+  { value: "FIRST_BOOKING_OR_PURCHASE", title: "have booked or paid" },
+  { value: "FIRST_CLASS", title: "have come to a class" },
 ]
 
 function toForm(program: Program, options: RewardOptionsView): ProgramForm {
@@ -104,6 +104,8 @@ export function ReferFriendSection() {
   const [testError, setTestError] = useState<string | null>(null)
   // The screen opens on three questions; everything else sits under "More options".
   const [moreOpen, setMoreOpen] = useState(false)
+  const [wordingOpen, setWordingOpen] = useState(false)
+  const [splitOpen, setSplitOpen] = useState(false)
 
   function show(data: Overview) {
     setOverview(data)
@@ -356,60 +358,73 @@ export function ReferFriendSection() {
                 <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
                 More options
               </span>
-              <span className="text-xs text-gray-500">Bigger rewards, limits, when a friend counts, wording, split test</span>
+              <span className="text-xs text-gray-500">When a friend counts, how long rewards last, bigger rewards, wording</span>
             </button>
             {moreOpen ? (
-              <div id="referral-more-options" className="mt-5 space-y-6">
-              {overview.rewardOptions.ready ? (
-                <RewardTiersEditor name="referral-a-tiers" value={form.tiers} onChange={(tiers) => set({ tiers })} />
-              ) : null}
-
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="space-y-2">
-                  <Label htmlFor="referral-friends">Friends needed for each reward</Label>
-                  <Input id="referral-friends" type="number" min={1} max={10} value={form.friendsPerReward} onChange={(event) => set({ friendsPerReward: event.target.value })} />
+              <div id="referral-more-options" className="mt-4 divide-y divide-gray-100">
+                <div className="space-y-1 py-4">
+                  <label htmlFor="referral-qualify" className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm text-gray-900">
+                    <span>A friend counts once they</span>
+                    <select
+                      id="referral-qualify"
+                      className="h-9 rounded-md border border-gray-200 bg-white px-2 text-sm"
+                      value={form.qualifyOn}
+                      onChange={(event) => set({ qualifyOn: event.target.value as Program["qualifyOn"] })}
+                    >
+                      {QUALIFY_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.title}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="text-xs text-gray-500">Only new customers count. Rewards are checked every 10 minutes.</p>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="referral-max">Most rewards per member</Label>
-                  <Input id="referral-max" type="number" min={1} max={100} placeholder="No limit" value={form.maxRewardsPerMember} onChange={(event) => set({ maxRewardsPerMember: event.target.value })} />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="referral-days">Reward lasts (days)</Label>
-                  <Input id="referral-days" type="number" min={7} max={365} value={form.rewardValidDays} onChange={(event) => set({ rewardValidDays: event.target.value })} />
-                </div>
-              </div>
 
-              <div>
-                <Label>A friend counts when they…</Label>
-                <div className="mt-2 grid gap-3 md:grid-cols-3">
-                  {QUALIFY_OPTIONS.map((option) => (
-                    <label key={option.value} className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${form.qualifyOn === option.value ? "border-violet-500 bg-violet-50" : "border-gray-200 bg-white"}`}>
-                      <input type="radio" name="referral-qualify" className="mt-1" checked={form.qualifyOn === option.value} onChange={() => set({ qualifyOn: option.value })} />
-                      <span>
-                        <span className="block text-sm font-semibold text-gray-900">{option.title}</span>
-                        <span className="block text-xs text-gray-500">{option.detail}</span>
-                      </span>
-                    </label>
-                  ))}
+                <div className="py-4">
+                  <label htmlFor="referral-days" className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm text-gray-900">
+                    <span>The member&apos;s reward lasts</span>
+                    <Input id="referral-days" className="h-9 w-20" type="number" min={7} max={365} value={form.rewardValidDays} onChange={(event) => set({ rewardValidDays: event.target.value })} />
+                    <span>days</span>
+                  </label>
                 </div>
-                <p className="mt-2 text-xs text-gray-500">Only new customers count. Rewards are checked every 10 minutes.</p>
-              </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="referral-share">Message members share with their link</Label>
-                <Textarea id="referral-share" rows={2} maxLength={300} value={form.shareMessage} onChange={(event) => set({ shareMessage: event.target.value })} />
-                <p className="text-xs text-gray-500">You can use {"{{studioName}}"} and {"{{reward}}"} (the member&apos;s reward, in their split test version when a test is running).</p>
-              </div>
+                {overview.rewardOptions.ready ? (
+                  <div className="py-4">
+                    <BiggerRewardSentence id="referral-bigger-reward" value={form.tiers} onChange={(tiers) => set({ tiers })} />
+                  </div>
+                ) : null}
 
-              <div className="space-y-2">
-                <Label htmlFor="referral-subject">Email to the member: subject</Label>
-                <Input id="referral-subject" maxLength={150} value={form.emailSubject} onChange={(event) => set({ emailSubject: event.target.value })} />
-                <Label htmlFor="referral-body">Email to the member: message</Label>
-                <Textarea id="referral-body" rows={6} maxLength={2000} value={form.emailBody} onChange={(event) => set({ emailBody: event.target.value })} />
-                <p className="text-xs text-gray-500">
-                  You can use {"{{firstName}}"}, {"{{friendName}}"}, {"{{reward}}"}, {"{{code}}"}, {"{{expiryDate}}"} and {"{{studioName}}"}. The code and a Book button are always added underneath.
-                </p>
-              </div>
+                <div className="py-4">
+                  <button type="button" className="flex items-center gap-2 text-sm text-gray-700" aria-expanded={wordingOpen} aria-controls="referral-wording" onClick={() => setWordingOpen((open) => !open)}>
+                    <ChevronDown className={`h-4 w-4 transition-transform ${wordingOpen ? "rotate-180" : ""}`} />
+                    Change the wording of the messages
+                  </button>
+                  {wordingOpen ? (
+                    <div id="referral-wording" className="mt-4 space-y-5">
+                      <div className="space-y-2">
+                        <Label htmlFor="referral-share">What members send with their link</Label>
+                        <Textarea id="referral-share" rows={2} maxLength={300} value={form.shareMessage} onChange={(event) => set({ shareMessage: event.target.value })} />
+                        <p className="text-xs text-gray-500">You can use {"{{studioName}}"} and {"{{reward}}"}.</p>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="referral-subject">The reward email: subject</Label>
+                        <Input id="referral-subject" maxLength={150} value={form.emailSubject} onChange={(event) => set({ emailSubject: event.target.value })} />
+                        <Label htmlFor="referral-body">The reward email: message</Label>
+                        <Textarea id="referral-body" rows={6} maxLength={2000} value={form.emailBody} onChange={(event) => set({ emailBody: event.target.value })} />
+                        <p className="text-xs text-gray-500">
+                          You can use {"{{firstName}}"}, {"{{friendName}}"}, {"{{reward}}"}, {"{{code}}"}, {"{{expiryDate}}"} and {"{{studioName}}"}. The code and a Book button are always added underneath.
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="pt-4">
+                  <button type="button" className="flex items-center gap-2 text-sm text-gray-700" aria-expanded={splitOpen || overview.rewardOptions.splitTest.active} onClick={() => setSplitOpen((open) => !open)}>
+                    <ChevronDown className={`h-4 w-4 transition-transform ${splitOpen || overview.rewardOptions.splitTest.active ? "rotate-180" : ""}`} />
+                    Try two rewards against each other
+                  </button>
+                  {splitOpen && !overview.rewardOptions.splitTest.active ? <p className="mt-2 text-xs text-gray-500">The split test is below this box.</p> : null}
+                </div>
               </div>
             ) : null}
           </div>
@@ -425,7 +440,7 @@ export function ReferFriendSection() {
         </CardContent>
       </Card>
 
-      {moreOpen || overview.rewardOptions.splitTest.active ? (
+      {(moreOpen && splitOpen) || overview.rewardOptions.splitTest.active ? (
         <SplitTestCard
           options={overview.rewardOptions}
           versionB={form.versionB}
