@@ -225,7 +225,8 @@ export function describeRewardChoice(choice: ReferralRewardChoice) {
 export function describeRewardSetup(setup: ReferralRewardSetup) {
   const base = describeRewardChoice(setup.base)
   const extras: string[] = []
-  if (setup.tiers?.pack) extras.push(`${describeRewardChoice(setup.tiers.pack)} if they buy a class pack`)
+  // "Regular": a special offer link is not one of the studio's class packs and earns the normal reward.
+  if (setup.tiers?.pack) extras.push(`${describeRewardChoice(setup.tiers.pack)} if they buy a regular class pack`)
   if (setup.tiers?.membership) extras.push(`${describeRewardChoice(setup.tiers.membership)} if they buy a membership`)
   return extras.length ? `${base} (${extras.join(", or ")})` : base
 }
@@ -237,7 +238,7 @@ export function describeOfferForSetup(program: ReferralProgramSettings, setup: R
   const withBase = base.rewardType === "FREE_CLASS" && base.freeClasses > 1 ? sentence.replace("you get a free class.", `you get ${base.freeClasses} free classes.`) : sentence
   const who = program.friendsPerReward === 1 ? "they buy" : "one of them buys"
   const extras: string[] = []
-  if (setup.tiers?.pack) extras.push(`If ${who} a class pack, you get ${describeRewardChoice(setup.tiers.pack)} instead.`)
+  if (setup.tiers?.pack) extras.push(`If ${who} a regular class pack, you get ${describeRewardChoice(setup.tiers.pack)} instead.`)
   if (setup.tiers?.membership) extras.push(`If ${who} a membership, you get ${describeRewardChoice(setup.tiers.membership)} instead.`)
   return [withBase, ...extras].join(" ")
 }

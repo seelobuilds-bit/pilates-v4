@@ -143,7 +143,7 @@ export function RewardTiersEditor({ name, value, onChange, disabled }: { name: s
         <span>
           <span className="block font-semibold text-gray-900">Give a bigger reward when a friend spends more</span>
           <span className="block text-xs text-gray-500">
-            For a friend who buys one of your class packs or a membership. A special offer, like the one in question 2, always earns the normal reward.
+            For a friend who buys one of your class packs or a membership. Special offer links always earn the normal reward.
           </span>
         </span>
       </label>
