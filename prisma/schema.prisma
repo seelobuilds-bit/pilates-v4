@@ -1200,6 +1200,9 @@ model ClientReferral {
 
   studioId String
 
+  // The one extra reward this friend earned the member (prisma/sql/add_referral_extra_reward.sql).
+  extraReward ClientReferralExtraReward?
+
   @@index([studioId, status])
   @@index([referrerClientId, status])
 }
@@ -1223,6 +1226,8 @@ model ClientReferralReward {
   studioId String
 
   referrals ClientReferral[]
+  // Set when this reward is a friend's extra reward rather than the normal one.
+  extraFor  ClientReferralExtraReward?
 
   @@index([studioId, createdAt])
   @@index([clientId])
@@ -1270,6 +1275,25 @@ model ClientReferralVersion {
   studioId String
 
   @@index([studioId, testStartedAt, version])
+}
+
+// Refer a friend's extra reward (Nov 2026): the first time a friend who has counted buys one of the
+// studio's class packs or a membership, the member gets one more reward. One row per friend, ever;
+// the unique referralId is what stops a second one. In its own table so the live programme keeps
+// working before prisma/sql/add_referral_extra_reward.sql has run (extra rewards are then off).
+model ClientReferralExtraReward {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  referralId String         @unique
+  referral   ClientReferral @relation(fields: [referralId], references: [id], onDelete: Cascade)
+
+  rewardId String               @unique
+  reward   ClientReferralReward @relation(fields: [rewardId], references: [id], onDelete: Cascade)
+
+  studioId String
+
+  @@index([studioId, createdAt])
 }
 
 model CampaignDelivery {
