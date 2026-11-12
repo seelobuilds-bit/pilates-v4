@@ -99,6 +99,16 @@ assertEqual(
   resolveActiveAppRouteRedirect(["(app)", "refer-a-friend"], { role: "OWNER", features: allFeaturesOn }),
   "/(app)"
 )
+assertEqual("allowlist accepts add a receipt", isAllowedAppRoute("/(app)/add-receipt"), true)
+assertEqual("owner can route to add a receipt", isVisibleAppRoute("/(app)/add-receipt", { role: "OWNER", features: allFeaturesOn }), true)
+assertEqual("owner add a receipt follows reports flag", isVisibleAppRoute("/(app)/add-receipt", { role: "OWNER", features: allFeaturesOff }), false)
+assertEqual("teacher cannot route to add a receipt", isVisibleAppRoute("/(app)/add-receipt", { role: "TEACHER", features: allFeaturesOn }), false)
+assertEqual("client cannot route to add a receipt", isVisibleAppRoute("/(app)/add-receipt", { role: "CLIENT", features: allFeaturesOn }), false)
+assertEqual(
+  "client on add a receipt redirects home",
+  resolveActiveAppRouteRedirect(["(app)", "add-receipt"], { role: "CLIENT", features: allFeaturesOn }),
+  "/(app)"
+)
 assertEqual(
   "parse client plans direct route stays plans",
   parseRequestedAppRoute(["(app)", "plans"], { role: "CLIENT", features: allFeaturesOn }),

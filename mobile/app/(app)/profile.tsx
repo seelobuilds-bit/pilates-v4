@@ -12,6 +12,7 @@ import { PaymentMethods } from "@/src/components/payment-methods"
 import { ClientPersonalNotes } from "@/src/components/client-personal-notes"
 import { ViewSwitchSection } from "@/src/components/view-switch"
 import { ReferFriendEntry } from "@/src/components/refer-friend"
+import { AddReceiptEntry } from "@/src/components/add-receipt"
 
 const PUSH_CATEGORY_OPTIONS: {
   key: MobilePushCategory
@@ -301,6 +302,7 @@ export default function ProfileScreen() {
       </View>
 
       {isClient ? <ReferFriendEntry key={user.id} /> : null}
+      {isOwner && !viewingAs ? <AddReceiptEntry key={user?.id} /> : null}
       {isClient && <PaymentMethods />}
       {isClient && token ? <ClientPersonalNotes key={user.id} token={token} /> : null}
       {isClient ? (

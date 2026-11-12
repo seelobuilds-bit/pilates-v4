@@ -173,3 +173,31 @@ test('list filters reach the server with the URLSearchParams the app really runs
   const api = fs.readFileSync(path.resolve(mobile, 'src/lib/api.ts'), 'utf8')
   assert.doesNotMatch(api, /search\.size/)
 })
+
+test('the camera is optional, so Play still offers the app to devices without one', () => {
+  const plugin = require('../with-optional-camera.cjs')
+  const { addOptionalCameraFeatures } = plugin
+  const sample = {
+    manifest: {
+      $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
+      'uses-permission': [{ $: { 'android:name': 'android.permission.CAMERA' } }],
+      'uses-feature': [{ $: { 'android:name': 'android.hardware.camera', 'android:required': 'true' } }],
+      application: [{ $: { 'android:name': '.MainApplication' } }],
+    },
+  }
+  const result = addOptionalCameraFeatures(sample).manifest['uses-feature']
+  const feature = (name) => result.filter((item) => item.$['android:name'] === name)
+  assert.deepEqual(feature('android.hardware.camera'), [{ $: { 'android:name': 'android.hardware.camera', 'android:required': 'false' } }])
+  assert.deepEqual(feature('android.hardware.camera.autofocus'), [{ $: { 'android:name': 'android.hardware.camera.autofocus', 'android:required': 'false' } }])
+  // Running it twice changes nothing; a manifest with no features gets both.
+  assert.equal(addOptionalCameraFeatures(sample).manifest['uses-feature'].length, 2)
+  const bare = addOptionalCameraFeatures({ manifest: { $: {} } }).manifest['uses-feature']
+  assert.deepEqual(bare.map((item) => [item.$['android:name'], item.$['android:required']]), [
+    ['android.hardware.camera', 'false'],
+    ['android.hardware.camera.autofocus', 'false'],
+  ])
+  assert.equal(typeof plugin, 'function')
+  const config = fs.readFileSync(path.join(mobile, 'app.config.ts'), 'utf8')
+  assert.match(config, /"\.\/scripts\/with-optional-camera\.cjs"/, 'the plugin is wired into the app config')
+  assert.match(config, /"expo-image-picker",\s*\{[^}]*microphonePermission: false/, 'photos only: no microphone')
+})

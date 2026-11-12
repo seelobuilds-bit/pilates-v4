@@ -64,7 +64,7 @@ CURRENT_PROVISIONING_PROFILE_SPECIFIER =
 CURRENT_STUDIO_RELEASE_ENVIRONMENT = ${environment}
 CURRENT_URL_SCHEME_IDENTIFIER = ${bundleIdentifier}
 CURRENT_URL_SCHEME = ${urlScheme}
-CURRENT_CAMERA_USAGE_DESCRIPTION = ${appDisplayName} may use the camera to scan a payment card when you choose to add a card for class bookings.
+CURRENT_CAMERA_USAGE_DESCRIPTION = ${appDisplayName} may use the camera to scan a payment card when you choose to add a card for class bookings, and for studio owners to take a photo of a receipt for the studio's accounts.
 INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 
