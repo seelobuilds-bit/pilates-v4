@@ -3,21 +3,20 @@ import { db } from "./db"
 import { paymentAmountMinor } from "./payment-receipts/receipt-format"
 import type { ReferralProgramSettings } from "./referral-logic"
 import {
-  bestFriendTier,
   describeOfferForSetup,
   describeRewardChoice,
   emptySplitSide,
+  extraRewardChoice,
   friendPurchaseKind,
-  friendPurchaseTier,
+  keepExtraRewardSince,
+  memberExtraReward,
   memberRewardSetup,
   referralVersionFor,
   resolveReferralRewardOptions,
-  rewardForTier,
   rewardSetupJson,
   rewardTiersJson,
   splitTestVerdict,
   versionASetup,
-  type ReferralFriendTier,
   type ReferralRewardChoice,
   type ReferralRewardOptions,
   type ReferralRewardSetup,
@@ -27,12 +26,16 @@ import {
 } from "./referral-tiers"
 import { classifyCustomerPurchase } from "./segment-purchases"
 
-// Server side of Refer a friend's bigger rewards and split test. Everything here copes with the
-// two new tables not being there yet (prisma/sql/add_referral_tiers_split_test.sql): the
-// programme then works exactly as before. No studio login here (member routes load this file).
+// Server side of Refer a friend's extra reward and split test. Everything here copes with the new
+// tables not being there yet (prisma/sql/add_referral_tiers_split_test.sql and
+// prisma/sql/add_referral_extra_reward.sql): the programme then works exactly as before, with no
+// extra rewards. No studio login here (member routes load this file).
 
 export const REFERRAL_EXTRAS_SCHEMA_PENDING_MESSAGE =
-  "Bigger rewards and split tests need a database update before they can be used. Please contact CURRENT."
+  "Extra rewards and split tests need a database update before they can be used. Please contact CURRENT."
+
+/** Friend statuses that have counted (only these can earn the extra reward). */
+const COUNTED_STATUSES = ["QUALIFIED", "REWARDED"] as const
 
 const PAID_STATUSES = ["SUCCEEDED", "PARTIALLY_REFUNDED"] as const
 
@@ -114,6 +117,8 @@ export async function recordReferralVersionUse(input: {
 
 type FriendPaymentRow = {
   clientId: string
+  createdAt: Date
+  settledAt: Date | null
   status: string
   origin: string
   currency: string
@@ -146,12 +151,20 @@ function purchaseKind(payment: Pick<FriendPaymentRow, "status" | "origin" | "boo
   )
 }
 
-async function loadFriendPayments(studioId: string, friendIds: string[]): Promise<FriendPaymentRow[]> {
+/** The friends' paid payments (fully refunded ones have another status). `paidSince`: only from then on. */
+async function loadFriendPayments(studioId: string, friendIds: string[], paidSince?: Date): Promise<FriendPaymentRow[]> {
   if (friendIds.length === 0) return []
   const rows = await db.payment.findMany({
-    where: { studioId, clientId: { in: friendIds }, status: { in: [...PAID_STATUSES] } },
+    where: {
+      studioId,
+      clientId: { in: friendIds },
+      status: { in: [...PAID_STATUSES] },
+      ...(paidSince ? { OR: [{ createdAt: { gte: paidSince } }, { settledAt: { gte: paidSince } }] } : {}),
+    },
     select: {
       clientId: true,
+      createdAt: true,
+      settledAt: true,
       status: true,
       origin: true,
       currency: true,
@@ -170,35 +183,106 @@ async function loadFriendPayments(studioId: string, friendIds: string[]): Promis
   }))
 }
 
-/** Each friend's best purchase so far (membership, then pack, then anything else). */
-export async function loadFriendTiers(studioId: string, friendIds: string[]) {
-  const kinds = new Map<string, string[]>()
-  for (const payment of await loadFriendPayments(studioId, friendIds)) {
-    const kind = purchaseKind(payment)
-    if (kind) kinds.set(payment.clientId, [...(kinds.get(payment.clientId) || []), kind])
-  }
-  const tiers = new Map<string, ReferralFriendTier>()
-  for (const friendId of friendIds) tiers.set(friendId, friendPurchaseTier(kinds.get(friendId) || []))
-  return tiers
+function netMinor(payment: Pick<FriendPaymentRow, "amount" | "amountMinor" | "refunds">) {
+  return paymentAmountMinor(payment) - payment.refunds.reduce((sum, refund) => sum + refund.amountMinor, 0)
 }
 
 /**
- * For the timer: which reward each member gets for a group of friends. Without bigger rewards or a
- * test this is the studio's one reward, as before, and no purchases are looked up.
+ * For the timer: which reward each member gets for a group of friends. It is always the normal
+ * reward (the member's version's, while a split test runs); the extra reward is separate
+ * (loadExtraRewardsDue). No purchases are looked up here.
  */
-export async function loadReferralRewardPlan(studioId: string, program: ReferralProgramSettings, friendIds: string[]) {
+export async function loadReferralRewardPlan(studioId: string, program: ReferralProgramSettings) {
   const { options } = await loadReferralRewardOptions(studioId)
-  const needsPurchases = Boolean(options.tiers) || Boolean(options.splitTest.active && options.splitTest.versionB?.tiers)
-  const tiers = needsPurchases ? await loadFriendTiers(studioId, friendIds) : new Map<string, ReferralFriendTier>()
   return {
     options,
-    rewardFor(memberId: string, friendIdsInGroup: string[]): { choice: ReferralRewardChoice; description: string; version: ReferralVersion | null } {
+    rewardFor(memberId: string): { choice: ReferralRewardChoice; description: string; version: ReferralVersion | null } {
       const { version, setup } = memberRewardSetup(program, options, memberId)
-      const tier = setup.tiers ? bestFriendTier(friendIdsInGroup.map((id) => tiers.get(id) || "BASE")) : "BASE"
-      const choice = rewardForTier(setup, tier)
-      return { choice, description: describeRewardChoice(choice), version }
+      return { choice: setup.base, description: describeRewardChoice(setup.base), version }
     },
   }
+}
+
+/** Whether the extra reward table is there (prisma/sql/add_referral_extra_reward.sql has run). */
+export async function extraRewardTableReady(studioId: string) {
+  try {
+    await db.clientReferralExtraReward.findFirst({ where: { studioId }, select: { id: true } })
+    return true
+  } catch (error) {
+    if (isMissingTable(error)) return false
+    throw error
+  }
+}
+
+export type ReferralExtraRewardDue = {
+  referralId: string
+  memberId: string
+  friendId: string
+  choice: ReferralRewardChoice
+  description: string
+  version: ReferralVersion | null
+}
+
+/**
+ * For the timer: friends who have counted and have now bought one of the studio's class packs or a
+ * membership (special offers never count), paid at or after the moment the member's version's extra
+ * reward was switched on, and have not earned an extra reward yet. One per friend, ever: the unique
+ * referralId on ClientReferralExtraReward is what finally stops a second one when runs overlap.
+ * Returns nothing (no lookups at all) when no extra reward is on, and nothing before
+ * add_referral_extra_reward.sql has run. Groups (friendsPerReward) and the most-rewards-per-member
+ * cap don't apply to it.
+ */
+export async function loadExtraRewardsDue(studioId: string, program: ReferralProgramSettings, limit = 200): Promise<ReferralExtraRewardDue[]> {
+  const { ready, options } = await loadReferralRewardOptions(studioId)
+  if (!ready) return []
+  const anyOn = Boolean(options.tiers) || Boolean(options.splitTest.active && options.splitTest.versionB?.tiers)
+  if (!anyOn) return []
+
+  let given: Array<{ referralId: string }>
+  try {
+    given = await db.clientReferralExtraReward.findMany({ where: { studioId }, select: { referralId: true } })
+  } catch (error) {
+    // Before the database update: extra rewards are off.
+    if (isMissingTable(error)) return []
+    throw error
+  }
+  const done = new Set(given.map((row) => row.referralId))
+  const counted = await db.clientReferral.findMany({
+    where: { studioId, status: { in: [...COUNTED_STATUSES] } },
+    orderBy: [{ qualifiedAt: "asc" }, { id: "asc" }],
+    select: { id: true, referrerClientId: true, referredClientId: true },
+  })
+  const candidates = counted
+    .filter((referral) => !done.has(referral.id))
+    .map((referral) => ({ referral, extra: memberExtraReward(program, options, referral.referrerClientId) }))
+    .filter((candidate) => candidate.extra.tiers && candidate.extra.since)
+  if (candidates.length === 0) return []
+
+  const earliest = new Date(Math.min(...candidates.map((candidate) => candidate.extra.since!.getTime())))
+  const payments = await loadFriendPayments(studioId, [...new Set(candidates.map((candidate) => candidate.referral.referredClientId))], earliest)
+  const purchasesByFriend = new Map<string, Array<{ kind: string | null; paidAt: Date; netMinor: number }>>()
+  for (const payment of payments) {
+    const list = purchasesByFriend.get(payment.clientId) || []
+    // Gifts read as "gift" and special offers as "offer", so neither counts.
+    list.push({ kind: purchaseKind(payment), paidAt: payment.settledAt ?? payment.createdAt, netMinor: netMinor(payment) })
+    purchasesByFriend.set(payment.clientId, list)
+  }
+
+  const due: ReferralExtraRewardDue[] = []
+  for (const { referral, extra } of candidates) {
+    const earned = extraRewardChoice(extra.tiers, extra.since, purchasesByFriend.get(referral.referredClientId) || [])
+    if (!earned) continue
+    due.push({
+      referralId: referral.id,
+      memberId: referral.referrerClientId,
+      friendId: referral.referredClientId,
+      choice: earned.choice,
+      description: describeRewardChoice(earned.choice),
+      version: extra.version,
+    })
+    if (due.length >= limit) break
+  }
+  return due
 }
 
 // --- The owner's settings ------------------------------------------------------------------------
@@ -214,20 +298,28 @@ function isDefaultOptions(form: ReferralRewardOptionsForm) {
 }
 
 /**
- * Saves bigger rewards and Version B. When the database update hasn't run, settings that match how
+ * Saves the extra reward and Version B. When the database update hasn't run, settings that match how
  * things are today are quietly skipped, and anything else is refused (ReferralExtrasPendingError).
+ * The moment an extra reward is switched on from off is kept with it, so only friends' payments from
+ * then on count; changing which reward it is keeps that moment.
  */
-export async function saveReferralRewardOptions(studioId: string, userId: string | null, form: ReferralRewardOptionsForm) {
-  const data = {
-    baseFreeClasses: form.baseFreeClasses,
-    tiers: rewardTiersJson(form.tiers) ?? Prisma.DbNull,
-    versionB: rewardSetupJson(form.versionB) ?? Prisma.DbNull,
-    updatedById: userId,
-  }
+export async function saveReferralRewardOptions(studioId: string, userId: string | null, form: ReferralRewardOptionsForm, now = new Date()) {
   try {
-    const current = await db.studioReferralRewardOptions.findUnique({ where: { studioId }, select: { splitTestActive: true } })
+    const current = await db.studioReferralRewardOptions.findUnique({ where: { studioId } })
     // A running test needs its Version B.
     if (current?.splitTestActive && !form.versionB) throw new ReferralExtrasInputError("End the split test before removing Version B.")
+    const before = resolveReferralRewardOptions(current)
+    const tiers = keepExtraRewardSince(form.tiers, before.tiers, now)
+    const versionB = form.versionB ? { base: form.versionB.base, tiers: keepExtraRewardSince(form.versionB.tiers, before.splitTest.versionB?.tiers ?? null, now) } : null
+    // Switching an extra reward on needs its own table (add_referral_extra_reward.sql).
+    const turningOn = (tiers && !before.tiers) || (versionB?.tiers && !before.splitTest.versionB?.tiers)
+    if (turningOn && !(await extraRewardTableReady(studioId))) throw new ReferralExtrasPendingError()
+    const data = {
+      baseFreeClasses: form.baseFreeClasses,
+      tiers: rewardTiersJson(tiers) ?? Prisma.DbNull,
+      versionB: rewardSetupJson(versionB) ?? Prisma.DbNull,
+      updatedById: userId,
+    }
     await db.studioReferralRewardOptions.upsert({ where: { studioId }, create: { studioId, ...data }, update: data })
   } catch (error) {
     if (!isMissingTable(error)) throw error
@@ -262,6 +354,8 @@ export async function endReferralSplitTest(studioId: string, userId: string | nu
   const options = resolveReferralRewardOptions(stored)
   if (!stored?.splitTestActive) throw new ReferralExtrasInputError("There is no split test running.")
   const versionB = options.splitTest.versionB
+  // Version B's extra reward becomes everyone's: for members who were on A it starts now (never backdated).
+  const winnerTiers = versionB ? keepExtraRewardSince(versionB.tiers, options.tiers, now) : null
   await db.$transaction(async (tx) => {
     if (winner === "B" && versionB) {
       await tx.studioReferralProgram.update({
@@ -279,7 +373,7 @@ export async function endReferralSplitTest(studioId: string, userId: string | nu
       where: { studioId },
       data: {
         ...(winner === "B" && versionB
-          ? { baseFreeClasses: versionB.base.freeClasses, tiers: rewardTiersJson(versionB.tiers) ?? Prisma.DbNull }
+          ? { baseFreeClasses: versionB.base.freeClasses, tiers: rewardTiersJson(winnerTiers) ?? Prisma.DbNull }
           : {}),
         splitTestActive: false,
         splitTestEndedAt: now,
@@ -297,7 +391,7 @@ async function loadSplitTestResults(studioId: string, startedAt: Date, endedAt: 
   const [referrals, versionRows] = await Promise.all([
     db.clientReferral.findMany({
       where: { studioId, joinedAt: joined },
-      select: { referrerClientId: true, referredClientId: true, rewardId: true },
+      select: { id: true, referrerClientId: true, referredClientId: true, rewardId: true },
     }),
     db.clientReferralVersion.findMany({ where: { studioId, testStartedAt: startedAt }, select: { version: true, opens: true } }),
   ])
@@ -307,11 +401,26 @@ async function loadSplitTestResults(studioId: string, startedAt: Date, endedAt: 
   }
   const friendVersion = new Map<string, ReferralVersion>()
   const rewardVersion = new Map<string, ReferralVersion>()
+  const referralVersion = new Map<string, ReferralVersion>()
   for (const referral of referrals) {
     const version = referralVersionFor(referral.referrerClientId, startedAt)
     friendVersion.set(referral.referredClientId, version)
+    referralVersion.set(referral.id, version)
     sides[version].friendsJoined += 1
     if (referral.rewardId) rewardVersion.set(referral.rewardId, version)
+  }
+  // "Rewards given" counts extra rewards too (none before add_referral_extra_reward.sql has run).
+  const extraRows = referralVersion.size
+    ? await db.clientReferralExtraReward
+        .findMany({ where: { studioId, referralId: { in: [...referralVersion.keys()] } }, select: { referralId: true, rewardId: true } })
+        .catch((error) => {
+          if (isMissingTable(error)) return []
+          throw error
+        })
+    : []
+  for (const row of extraRows) {
+    const version = referralVersion.get(row.referralId)
+    if (version) rewardVersion.set(row.rewardId, version)
   }
 
   const payments = await loadFriendPayments(studioId, [...friendVersion.keys()])
@@ -320,7 +429,7 @@ async function loadSplitTestResults(studioId: string, startedAt: Date, endedAt: 
   for (const payment of payments) {
     const version = friendVersion.get(payment.clientId)
     if (!version) continue
-    const net = paymentAmountMinor(payment) - payment.refunds.reduce((sum, refund) => sum + refund.amountMinor, 0)
+    const net = netMinor(payment)
     if (net > 0) {
       const currency = payment.currency.toLowerCase()
       sides[version].money[currency] = (sides[version].money[currency] || 0) + net
@@ -358,7 +467,7 @@ function setupView(setup: ReferralRewardSetup | null) {
   return setup ? { base: choiceView(setup.base)!, tiers: setup.tiers ? { pack: choiceView(setup.tiers.pack), membership: choiceView(setup.tiers.membership) } : null } : null
 }
 
-/** Bigger rewards, Version B, what members read in each version and the test results. */
+/** The extra reward, Version B, what members read in each version and the test results. */
 export async function loadReferralRewardOverview(studioId: string, program: ReferralProgramSettings) {
   // If the extras can't be read, the owner still sees the programme; the new controls stay hidden
   // (ready: false), so a save can't overwrite them.
@@ -368,6 +477,13 @@ export async function loadReferralRewardOverview(studioId: string, program: Refe
   })
   const a = versionASetup(program, options)
   const test = options.splitTest
+  // The extra reward's own table: until it is there the owner can't switch the extra reward on.
+  const extraRewardsReady = ready
+    ? await extraRewardTableReady(studioId).catch((error) => {
+        console.error("Failed to check the referral extra reward table:", error)
+        return false
+      })
+    : false
   // The results box is extra: if it can't be worked out, the rest of the screen still loads.
   const results =
     ready && test.startedAt
@@ -378,6 +494,7 @@ export async function loadReferralRewardOverview(studioId: string, program: Refe
       : null
   return {
     ready,
+    extraRewardsReady,
     baseFreeClasses: options.baseFreeClasses,
     tiers: setupView(a)!.tiers,
     versionB: setupView(test.versionB),
