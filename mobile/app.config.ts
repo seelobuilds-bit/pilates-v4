@@ -98,6 +98,8 @@ const config: ExpoConfig = {
         microphonePermission: false,
       },
     ],
+    // ...and the camera is optional, so Google Play still offers the app to devices without one.
+    "./scripts/with-optional-camera.cjs",
     [
       "expo-splash-screen",
       {
