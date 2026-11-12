@@ -278,17 +278,26 @@ struct ReferFriendSheet: View {
             Button {
                 copy(summary.linkURL ?? "")
             } label: {
-                Label(copied ? "Copied" : "Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")
-                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(Color(studioHex: theme.surfaceColorHex))
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .stroke(Color(studioHex: theme.primaryColorHex).opacity(0.4), lineWidth: 1)
-                    }
+                // Both labels are always laid out (one hidden), so the button keeps the same height
+                // when it says "Copied" (the tick icon is shorter than the copy icon).
+                ZStack {
+                    Label("Copy link", systemImage: "doc.on.doc")
+                        .opacity(copied ? 0 : 1)
+                        .accessibilityHidden(copied)
+                    Label("Copied", systemImage: "checkmark")
+                        .opacity(copied ? 1 : 0)
+                        .accessibilityHidden(!copied)
+                }
+                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 15)
+                .background(Color(studioHex: theme.surfaceColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(Color(studioHex: theme.primaryColorHex).opacity(0.4), lineWidth: 1)
+                }
             }
             .buttonStyle(.plain)
             .disabled(summary.linkURL == nil)

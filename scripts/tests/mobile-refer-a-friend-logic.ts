@@ -264,6 +264,12 @@ async function main() {
   const referSwift = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/ReferFriend.swift")
   assert.match(referSwift.slice(referSwift.indexOf("struct ReferFriendSheet")), /createReferralLink/)
   assert.doesNotMatch(referSwift.slice(0, referSwift.indexOf("struct ReferFriendSheet")), /createReferralLink/)
+  // iPhone: Copy link keeps its height when it says "Copied" (both labels laid out, one hidden).
+  assert.match(
+    referSwift,
+    /ZStack \{\s*Label\("Copy link", systemImage: "doc\.on\.doc"\)\s*\.opacity\(copied \? 0 : 1\)[\s\S]{0,80}Label\("Copied", systemImage: "checkmark"\)\s*\.opacity\(copied \? 1 : 0\)/
+  )
+  assert.doesNotMatch(referSwift, /Label\(copied \? "Copied" : "Copy link"/, "no label that swaps its icon (and its height)")
 
   console.log("Mobile refer a friend route and shaping tests passed")
 }
