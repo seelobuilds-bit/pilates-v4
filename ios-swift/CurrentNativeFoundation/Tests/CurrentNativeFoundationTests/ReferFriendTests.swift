@@ -51,12 +51,51 @@ final class ReferFriendTests: XCTestCase {
         XCTAssertTrue(summary.visibleRewards.isEmpty)
     }
 
-    func testLiveWithoutALinkStaysHiddenAndShareFallsBackToTheLink() {
-        XCTAssertFalse(MobileReferralSummary(live: true, url: nil, offerSentence: "Share your link.").isShowable)
+    func testProfileReadWithNoLinkYetShowsTheEntryButNothingToShare() async throws {
+        var captured: URLRequest?
+        let payload = #"""
+        {"live":true,"code":null,"url":null,"shareMessage":"I love my classes at Reformed. Join with my link:","shareText":null,
+         "offerSentence":"Share your link. When a friend joins and books their first class, you get 20% off.",
+         "friendsJoined":0,"friendsCounted":0,"friendsLabel":"Friends joined: 0 · Counted: 0","rewards":[]}
+        """#
+        let summary = try await client(payload: payload, capture: { captured = $0 })
+            .fetchReferrals(baseURL: URL(string: "https://api.example.test")!, bearerToken: "member-token")
+        XCTAssertEqual(captured?.httpMethod, "GET", "Profile's check only reads")
+        XCTAssertTrue(summary.isShowable, "the entry shows whenever the programme is live")
+        XCTAssertNil(summary.linkURL)
+        XCTAssertNil(summary.textToShare, "Share and Copy link stay off until there is a link")
+    }
+
+    func testOpeningTheScreenAsksForTheLinkWithPost() async throws {
+        var captured: URLRequest?
+        let payload = #"{"live":true,"code":"MARY7K2Q","url":"https://www.thecurrent.app/r/MARY7K2Q","shareMessage":"","shareText":"https://www.thecurrent.app/r/MARY7K2Q","offerSentence":"Share your link.","friendsJoined":0,"friendsCounted":0,"friendsLabel":"Friends joined: 0 · Counted: 0","rewards":[]}"#
+        let summary = try await client(payload: payload, capture: { captured = $0 })
+            .createReferralLink(baseURL: URL(string: "https://api.example.test")!, bearerToken: "member-token")
+        XCTAssertEqual(captured?.httpMethod, "POST")
+        XCTAssertEqual(captured?.url?.path, "/api/mobile/referrals")
+        XCTAssertNil(captured?.httpBody, "nothing about the member or studio is sent; the login says who")
+        XCTAssertEqual(captured?.value(forHTTPHeaderField: "Authorization"), "Bearer member-token")
+        XCTAssertEqual(summary.linkURL, "https://www.thecurrent.app/r/MARY7K2Q")
+        XCTAssertEqual(summary.textToShare, "https://www.thecurrent.app/r/MARY7K2Q")
+    }
+
+    func testShowingAndSharingRules() {
+        XCTAssertFalse(MobileReferralSummary(live: false, url: "https://www.thecurrent.app/r/A", offerSentence: "Share your link.").isShowable)
         XCTAssertFalse(MobileReferralSummary(live: true, url: "https://www.thecurrent.app/r/A", offerSentence: nil).isShowable)
+        XCTAssertTrue(MobileReferralSummary(live: true, url: nil, offerSentence: "Share your link.").isShowable)
         let bare = MobileReferralSummary(live: true, url: "https://www.thecurrent.app/r/MARY7K2Q", shareText: "  ", offerSentence: "Share your link.")
-        XCTAssertTrue(bare.isShowable)
-        XCTAssertEqual(bare.textToShare, "https://www.thecurrent.app/r/MARY7K2Q")
+        XCTAssertEqual(bare.textToShare, "https://www.thecurrent.app/r/MARY7K2Q", "the link alone when the message is missing")
+        XCTAssertNil(MobileReferralSummary(live: true, url: "", offerSentence: "Share your link.").linkURL)
+    }
+
+    func testFailedLinkIsThrownSoTheScreenOffersRetry() async {
+        do {
+            _ = try await client(status: 500, payload: #"{"error":"Your link could not be made. Please try again."}"#)
+                .createReferralLink(baseURL: URL(string: "https://api.example.test")!, bearerToken: "member-token")
+            XCTFail("A failed link must not look like a link")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Your link could not be made. Please try again.")
+        }
     }
 
     func testServerErrorIsThrownSoTheEntryStaysHidden() async {

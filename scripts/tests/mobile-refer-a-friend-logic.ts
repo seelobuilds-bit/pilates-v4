@@ -53,7 +53,6 @@ async function main() {
   // Shaping: the same words as the website's box.
   assert.equal(fillReferralShareMessage("Join me at {{ studioName }} and {{studioName}}", "Reformed"), "Join me at Reformed and Reformed")
   assert.deepEqual(toMobileReferralResponse({ enabled: false }, "Reformed"), { live: false })
-  assert.deepEqual(toMobileReferralResponse({ ...liveSummary, link: null }, "Reformed"), { live: false }, "no link yet: nothing to share")
   const shaped = toMobileReferralResponse(liveSummary, "Reformed")
   assert.ok(shaped.live)
   assert.equal(shaped.url, "https://www.thecurrent.app/r/MARY7K2Q")
@@ -76,12 +75,22 @@ async function main() {
   const blankMessage = toMobileReferralResponse({ ...liveSummary, shareMessage: "  " }, "Reformed")
   assert.ok(blankMessage.live)
   assert.equal(blankMessage.shareText, "https://www.thecurrent.app/r/MARY7K2Q")
+  // Live with no link yet: still live (Profile shows the entry), link fields empty, everything else ready.
+  const noLink = toMobileReferralResponse({ ...liveSummary, link: null }, "Reformed")
+  assert.ok(noLink.live)
+  assert.equal(noLink.url, null)
+  assert.equal(noLink.code, null)
+  assert.equal(noLink.shareText, null)
+  assert.equal(noLink.shareMessage, "I love my classes at Reformed. Join with my link:")
+  assert.equal(noLink.offerSentence, liveSummary.offer)
 
-  // The route, with every database and library call stubbed.
+  // The route, with every database and library call stubbed. Links live in a map, as in the table.
   let auth: Record<string, unknown> = {}
   let programLive = true
   let failWith: unknown = null
   let clientFound = true
+  let linksMade = 0
+  const links = new Map<string, { id: string; clientId: string; code: string }>()
   const calls: string[] = []
   const missingTable = new Error("missing table")
   const json = (payload: Record<string, unknown>, options?: { status?: number }) => ({ status: options?.status || 200, payload })
@@ -110,13 +119,23 @@ async function main() {
         if (failWith) throw failWith
         return programLive ? { isActive: true } : null
       },
+      // The real get-or-create: one link per member, made the first time.
       getOrCreateReferralLink: async (studioId: string, client: { id: string; firstName: string }) => {
         calls.push(`link:${studioId}:${client.id}:${client.firstName}`)
-        return { id: "link-1", clientId: client.id, code: "MARY7K2Q" }
+        const existing = links.get(client.id)
+        if (existing) return existing
+        linksMade += 1
+        const link = { id: "link-1", clientId: client.id, code: "MARY7K2Q" }
+        links.set(client.id, link)
+        return link
       },
+      // The real summary reads only: off when the programme is off, the link only if one exists.
       loadMemberReferralSummary: async (studio: { id: string; timezone: string | null }, clientId: string) => {
         calls.push(`summary:${studio.id}:${studio.timezone}:${clientId}`)
-        return liveSummary
+        if (failWith) throw failWith
+        if (!programLive) return { enabled: false }
+        const link = links.get(clientId)
+        return { ...liveSummary, link: link ? { code: link.code, url: `https://www.thecurrent.app/r/${link.code}` } : null }
       },
     },
     "@/lib/referral-split-test": {
@@ -131,40 +150,53 @@ async function main() {
   const studio = { id: "studio-a", name: "Reformed", subdomain: "reformed", timezone: "Europe/Dublin" }
   const member = { ok: true, studio, decoded: { actorType: "CLIENT", role: "CLIENT", sub: "member-a", clientId: "member-a", studioId: "studio-a" } }
 
-  // Signed out or a bad login: the usual 401s, nothing touched.
-  for (const reason of ["missing_token", "invalid_token", "studio_not_found"]) {
-    auth = { ok: false, reason }
-    const response = await route.GET(request)
-    assert.equal(response.status, 401, reason)
-    assert.equal(typeof response.payload.error, "string")
+  for (const method of ["GET", "POST"] as const) {
+    // Signed out or a bad login: the usual 401s, nothing touched.
+    for (const reason of ["missing_token", "invalid_token", "studio_not_found"]) {
+      auth = { ok: false, reason }
+      const response = await route[method](request)
+      assert.equal(response.status, 401, `${method} ${reason}`)
+      assert.equal(typeof response.payload.error, "string")
+    }
+    // Teachers, owners and "View as" sessions: not available, nothing looked up or made.
+    for (const decoded of [
+      { actorType: "USER", role: "OWNER", sub: "owner-1" },
+      { actorType: "USER", role: "TEACHER", sub: "teacher-user", teacherId: "teacher-1" },
+      { ...member.decoded, viewAsOwnerId: "owner-1" },
+    ]) {
+      auth = { ok: true, studio, decoded }
+      const response = await route[method](request)
+      assert.equal(response.status, 200)
+      assert.deepEqual(response.payload, { live: false }, `${method} ${decoded.role} ${"viewAsOwnerId" in decoded ? "view as" : ""}`)
+    }
+    assert.deepEqual(calls, [], `${method}: no lookups or links for non-members`)
+
+    // Programme off: { live: false } and no link made.
+    auth = member
+    programLive = false
+    assert.deepEqual((await route[method](request)).payload, { live: false })
+    assert.equal(linksMade, 0, `${method} with the programme off makes nothing`)
+    programLive = true
+    calls.length = 0
   }
-  assert.deepEqual(calls, [])
 
-  // Teachers, owners and "View as" sessions: not available, nothing made.
-  for (const decoded of [
-    { actorType: "USER", role: "OWNER", sub: "owner-1" },
-    { actorType: "USER", role: "TEACHER", sub: "teacher-user", teacherId: "teacher-1" },
-    { ...member.decoded, viewAsOwnerId: "owner-1" },
-  ]) {
-    auth = { ok: true, studio, decoded }
-    const response = await route.GET(request)
-    assert.equal(response.status, 200)
-    assert.deepEqual(response.payload, { live: false })
+  // GET (Profile's check) reads only, even when live: entry shown, no link made, link fields empty.
+  for (let index = 0; index < 3; index += 1) {
+    const readBack = await route.GET(request)
+    assert.equal(readBack.status, 200)
+    assert.deepEqual(readBack.payload, toMobileReferralResponse({ ...liveSummary, link: null }, "Reformed"))
+    assert.equal(readBack.payload.live, true)
+    assert.equal(readBack.payload.url, null)
   }
-  assert.deepEqual(calls, [], "no lookups or links for non-members")
-
-  // Programme not live: { live: false } and no link made.
-  auth = member
-  programLive = false
-  assert.deepEqual((await route.GET(request)).payload, { live: false })
-  assert.deepEqual(calls, ["client", "program:studio-a"])
-
-  // Live: the link is got or made (as the website's "Get my link"), the split test version written, the summary shaped.
+  assert.equal(linksMade, 0, "opening Profile never makes a link")
+  assert.ok(!calls.some((call) => call.startsWith("link:") || call.startsWith("version:")), "GET never gets-or-creates or writes a version")
   calls.length = 0
-  programLive = true
-  const live = await route.GET(request)
-  assert.equal(live.status, 200)
-  assert.deepEqual(live.payload, toMobileReferralResponse(liveSummary, "Reformed"))
+
+  // POST (opening the screen): the link is made once (as the website's "Get my link"), the split test
+  // version written, the full payload returned. Again: the same link, nothing new made.
+  const made = await route.POST(request)
+  assert.equal(made.status, 200)
+  assert.deepEqual(made.payload, toMobileReferralResponse(liveSummary, "Reformed"))
   assert.deepEqual(calls, [
     "client",
     "program:studio-a",
@@ -172,22 +204,32 @@ async function main() {
     "version:studio-a:link-1",
     "summary:studio-a:Europe/Dublin:member-a",
   ])
+  const again = await route.POST(request)
+  assert.deepEqual(again.payload, made.payload)
+  assert.equal(linksMade, 1, "POST is idempotent: one link per member")
+  // Once the link exists, GET shows it (still making nothing).
+  assert.deepEqual((await route.GET(request)).payload, made.payload)
+  assert.equal(linksMade, 1)
 
   // A member who no longer exists or is inactive: signed out, nothing made.
   calls.length = 0
   clientFound = false
   assert.equal((await route.GET(request)).status, 401)
-  assert.deepEqual(calls, ["client"])
+  assert.equal((await route.POST(request)).status, 401)
+  assert.deepEqual(calls, ["client", "client"])
   clientFound = true
 
   // Before the database update: not live. Anything else: a plain error.
-  calls.length = 0
   failWith = missingTable
   assert.deepEqual((await route.GET(request)).payload, { live: false })
+  assert.deepEqual((await route.POST(request)).payload, { live: false })
   failWith = new Error("boom")
-  const failed = await route.GET(request)
-  assert.equal(failed.status, 500)
-  assert.equal(failed.payload.error, "Refer a friend could not be loaded.")
+  const failedRead = await route.GET(request)
+  assert.equal(failedRead.status, 500)
+  assert.equal(failedRead.payload.error, "Refer a friend could not be loaded.")
+  const failedMake = await route.POST(request)
+  assert.equal(failedMake.status, 500)
+  assert.equal(failedMake.payload.error, "Your link could not be made. Please try again.")
   failWith = null
 
   // Wiring: the studio comes from the token, the response is private, and the reward maths stays in the library.
@@ -196,13 +238,31 @@ async function main() {
   assert.match(source, /resolveMobileStudioAuthContext\(request\.headers\.get\("authorization"\)\)/)
   assert.doesNotMatch(source, /NextResponse\.json/, "personal data goes out with no-store headers")
   assert.doesNotMatch(read("src/lib/mobile-referrals.ts"), /from "\.\/db"|percentOff|amountOffMinor/, "no database or reward maths in the app shaping")
-  assert.doesNotMatch(source, /export async function (POST|PUT|PATCH|DELETE)/, "read-and-make-link only")
+  assert.doesNotMatch(source, /export async function (PUT|PATCH|DELETE)/, "read, and make the link, only")
+  const getHandler = source.slice(source.indexOf("export async function GET"), source.indexOf("export async function POST"))
+  assert.doesNotMatch(getHandler, /getOrCreateReferralLink|recordReferralVersionUse/, "GET never makes a link")
 
-  // The apps call the new route and nothing else for it, and only members see the entry.
-  assert.match(read("mobile/src/lib/api.ts"), /"\/api\/mobile\/referrals", \{ method: "GET", token \}/)
-  assert.match(read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeFeatureClient.swift"), /\/api\/mobile\/referrals/)
+  // The apps: Profile reads only (GET); the link is made only from the Refer a friend screen (POST).
+  const androidApi = read("mobile/src/lib/api.ts")
+  assert.match(androidApi, /"\/api\/mobile\/referrals", \{ method: "GET", token \}/)
+  assert.match(androidApi, /"\/api\/mobile\/referrals", \{ method: "POST", token \}/)
+  const androidScreens = read("mobile/src/components/refer-friend.tsx")
+  const androidEntry = androidScreens.slice(androidScreens.indexOf("export function ReferFriendEntry"), androidScreens.indexOf("export function ReferFriendScreen"))
+  assert.match(androidEntry, /mobileApi\s*\.referrals\(token\)/)
+  assert.doesNotMatch(androidEntry, /createReferralLink/, "Android Profile never makes a link")
+  assert.match(androidScreens.slice(androidScreens.indexOf("export function ReferFriendScreen")), /mobileApi\.createReferralLink\(token\)/)
+  assert.doesNotMatch(read("mobile/app/(app)/profile.tsx"), /createReferralLink/)
   assert.match(read("mobile/app/(app)/profile.tsx"), /isClient \? <ReferFriendEntry/)
-  assert.match(read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift"), /role == \.client, let context[\s\S]{0,120}ReferFriendProfileEntry/)
+
+  const swiftClient = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeFeatureClient.swift")
+  assert.match(swiftClient, /fetchReferrals[\s\S]{0,200}\/api\/mobile\/referrals"\), method: "GET"/)
+  assert.match(swiftClient, /createReferralLink[\s\S]{0,200}\/api\/mobile\/referrals"\), method: "POST"/)
+  const profileSwift = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift")
+  assert.match(profileSwift, /role == \.client, let context[\s\S]{0,120}ReferFriendProfileEntry/)
+  assert.doesNotMatch(profileSwift, /createReferralLink/, "iPhone Profile never makes a link")
+  const referSwift = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/ReferFriend.swift")
+  assert.match(referSwift.slice(referSwift.indexOf("struct ReferFriendSheet")), /createReferralLink/)
+  assert.doesNotMatch(referSwift.slice(0, referSwift.indexOf("struct ReferFriendSheet")), /createReferralLink/)
 
   console.log("Mobile refer a friend route and shaping tests passed")
 }

@@ -3418,6 +3418,7 @@ struct LiveProfileScreen: View {
     @State private var isDeletingAccount = false
     @State private var deletionErrorMessage: String?
     @State private var referral: MobileReferralSummary?
+    @State private var referralCheckedToken: String?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -3455,7 +3456,7 @@ struct LiveProfileScreen: View {
                     .padding(.horizontal, 20)
                 }
 
-                // Hidden unless the studio runs Refer a friend and the member's link loaded.
+                // Shown whenever the studio runs Refer a friend for this member (read only; the screen makes the link).
                 if role == .client, let context, let referral, referral.isShowable {
                     ReferFriendProfileEntry(context: context, summary: referral, theme: theme, typography: typography)
                         .environment(\.nativeTypography, typography)
@@ -3604,14 +3605,23 @@ struct LiveProfileScreen: View {
         }
     }
 
-    /// Members only. Any failure (or a studio that doesn't run it) just leaves the entry hidden.
+    /// Members only, read only (never makes a link). Any failure (or a studio that doesn't run it) just
+    /// leaves the entry hidden. Checked once per login, not every time the Profile tab appears.
     @MainActor
     private func loadReferral() async {
         guard role == .client, let context else {
             referral = nil
+            referralCheckedToken = nil
             return
         }
-        referral = try? await NativeFeatureClient().fetchReferrals(baseURL: context.baseURL, bearerToken: context.token)
+        guard referralCheckedToken != context.token else { return }
+        do {
+            referral = try await NativeFeatureClient().fetchReferrals(baseURL: context.baseURL, bearerToken: context.token)
+            referralCheckedToken = context.token
+        } catch {
+            // Left unchecked so a later visit to Profile can try again.
+            referral = nil
+        }
     }
 
     @MainActor

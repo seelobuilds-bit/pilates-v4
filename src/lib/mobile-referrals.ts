@@ -17,12 +17,13 @@ export type MobileReferralResponse =
   | { live: false }
   | {
       live: true
-      code: string
-      url: string
+      /** The member's link; null until they open Refer a friend (POST makes it, GET never does). */
+      code: string | null
+      url: string | null
       /** The studio's message with its name filled in, without the link (as the website's Share). */
       shareMessage: string
-      /** The message and the link together, ready for the share sheet (as the website's WhatsApp button). */
-      shareText: string
+      /** The message and the link together, ready for the share sheet (as the website's WhatsApp button); null with no link. */
+      shareText: string | null
       offerSentence: string
       friendsJoined: number
       friendsCounted: number
@@ -38,15 +39,15 @@ export function fillReferralShareMessage(shareMessage: string, studioName: strin
 }
 
 export function toMobileReferralResponse(summary: MemberReferralSummary, studioName: string): MobileReferralResponse {
-  if (!summary.enabled || !summary.link) return MOBILE_REFERRALS_NOT_LIVE
+  if (!summary.enabled) return MOBILE_REFERRALS_NOT_LIVE
   const shareMessage = fillReferralShareMessage(summary.shareMessage, studioName).trim()
-  const url = summary.link.url
+  const url = summary.link?.url ?? null
   return {
     live: true,
-    code: summary.link.code,
+    code: summary.link?.code ?? null,
     url,
     shareMessage,
-    shareText: shareMessage ? `${shareMessage} ${url}` : url,
+    shareText: url ? (shareMessage ? `${shareMessage} ${url}` : url) : null,
     offerSentence: summary.offer,
     friendsJoined: summary.friendsJoined,
     friendsCounted: summary.friendsCounted,

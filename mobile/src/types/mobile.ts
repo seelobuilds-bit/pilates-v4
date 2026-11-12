@@ -101,10 +101,11 @@ export type MobileReferralResponse =
   | { live: false }
   | {
       live: true
-      code: string
-      url: string
+      // Null until the member opens Refer a friend (the screen's POST makes the link; GET never does).
+      code: string | null
+      url: string | null
       shareMessage: string
-      shareText: string
+      shareText: string | null
       offerSentence: string
       friendsJoined: number
       friendsCounted: number

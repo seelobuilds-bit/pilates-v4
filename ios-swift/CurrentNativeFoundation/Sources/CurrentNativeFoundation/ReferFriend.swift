@@ -3,6 +3,7 @@ import Foundation
 // Refer a friend for members (GET /api/mobile/referrals): the same words as the website's box in
 // their account. The server says whether the studio runs it (`live`) and sends every sentence ready
 // to show, so the app holds no reward logic. Teachers, owners and "View as" get `{ "live": false }`.
+// Profile only reads (GET, never makes a link); the screen asks for the link (POST) when it opens.
 
 public struct MobileReferralReward: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
@@ -48,15 +49,23 @@ public struct MobileReferralSummary: Decodable, Equatable, Sendable {
         self.rewards = rewards
     }
 
-    /// Show the Profile entry only when the studio runs it and there is a link to share.
+    /// Show the Profile entry whenever the studio runs it for this member, link or not (the screen makes it).
     public var isShowable: Bool {
-        live && !(url ?? "").isEmpty && !(offerSentence ?? "").isEmpty
+        live && !(offerSentence ?? "").isEmpty
     }
 
-    /// What the share sheet gets: the studio's message and the link (the link alone if the message is missing).
-    public var textToShare: String {
+    /// The member's link, once made. Share and Copy link stay off until there is one.
+    public var linkURL: String? {
+        guard live, let url, !url.isEmpty else { return nil }
+        return url
+    }
+
+    /// What the share sheet gets: the studio's message and the link (the link alone if the message is
+    /// missing); nil until there is a link.
+    public var textToShare: String? {
+        guard let linkURL else { return nil }
         let text = (shareText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? (url ?? "") : text
+        return text.isEmpty ? linkURL : text
     }
 
     public var visibleRewards: [MobileReferralReward] { rewards ?? [] }
@@ -156,7 +165,7 @@ struct ReferFriendSheet: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
                     if loading && summary == nil {
-                        ProgressView("Loading…")
+                        ProgressView("Getting your link…")
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.vertical, 32)
                     } else if let errorMessage, summary == nil {
@@ -202,31 +211,45 @@ struct ReferFriendSheet: View {
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(summary.url ?? "")
-                .font(.system(.callout, design: .monospaced))
-                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                .textSelection(.enabled)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(studioHex: theme.canvasColorHex))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityLabel("Your link \(summary.url ?? "")")
-
-            ShareLink(item: summary.textToShare) {
-                Label("Share", systemImage: "square.and.arrow.up")
-                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(Color(studioHex: theme.primaryColorHex))
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            if let linkURL = summary.linkURL {
+                Text(linkURL)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(studioHex: theme.canvasColorHex))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityLabel("Your link \(linkURL)")
+            } else if loading {
+                ProgressView("Getting your link…")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 10)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(errorMessage ?? "Your link could not be made. Please try again.")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                    Button("Try again") { Task { await load() } }
+                        .accessibilityIdentifier("refer-friend.retry")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("refer-friend.share")
+
+            if let textToShare = summary.textToShare {
+                ShareLink(item: textToShare) { shareLabel }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("refer-friend.share")
+            } else {
+                shareLabel
+                    .opacity(0.5)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel("Share, available once your link is ready")
+                    .accessibilityIdentifier("refer-friend.share")
+            }
 
             Button {
-                copy(summary.url ?? "")
+                copy(summary.linkURL ?? "")
             } label: {
                 Label(copied ? "Copied" : "Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")
                     .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
@@ -241,6 +264,8 @@ struct ReferFriendSheet: View {
                     }
             }
             .buttonStyle(.plain)
+            .disabled(summary.linkURL == nil)
+            .opacity(summary.linkURL == nil ? 0.5 : 1)
             .accessibilityIdentifier("refer-friend.copy")
 
             if let friendsLabel = summary.friendsLabel {
@@ -253,6 +278,16 @@ struct ReferFriendSheet: View {
         .background(Color(studioHex: theme.surfaceColorHex))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+    }
+
+    private var shareLabel: some View {
+        Label("Share", systemImage: "square.and.arrow.up")
+            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 15)
+            .background(Color(studioHex: theme.primaryColorHex))
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     @ViewBuilder
@@ -300,12 +335,13 @@ struct ReferFriendSheet: View {
         }
     }
 
+    /// Opening this screen is the member asking for their link: made the first time, then the same one.
     @MainActor private func load() async {
         loading = true
         errorMessage = nil
         defer { loading = false }
         do {
-            summary = try await NativeFeatureClient().fetchReferrals(baseURL: context.baseURL, bearerToken: context.token)
+            summary = try await NativeFeatureClient().createReferralLink(baseURL: context.baseURL, bearerToken: context.token)
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

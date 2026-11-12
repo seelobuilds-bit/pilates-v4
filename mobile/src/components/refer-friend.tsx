@@ -86,9 +86,10 @@ export function ReferFriendScreen() {
     setLoading(true)
     setError(null)
     try {
-      setData(await mobileApi.referrals(token))
+      // Opening this screen is the member asking for their link: made the first time, then the same one.
+      setData(await mobileApi.createReferralLink(token))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Refer a friend could not be loaded.")
+      setError(reason instanceof Error ? reason.message : "Your link could not be made. Please try again.")
     } finally {
       setLoading(false)
     }
@@ -107,31 +108,33 @@ export function ReferFriendScreen() {
     []
   )
 
-  async function share(referral: LiveReferral) {
+  async function share(text: string) {
     try {
-      await Share.share({ message: referral.shareText }, { dialogTitle: "Refer a friend" })
+      await Share.share({ message: text }, { dialogTitle: "Refer a friend" })
     } catch {
       // The member closed the share sheet or no app could take it; nothing to tell them.
     }
   }
 
-  function copy(referral: LiveReferral) {
-    Clipboard.setString(referral.url)
+  function copy(url: string) {
+    Clipboard.setString(url)
     setCopied(true)
     if (copiedTimer.current) clearTimeout(copiedTimer.current)
     copiedTimer.current = setTimeout(() => setCopied(false), 1600)
   }
 
-  const referral = data?.live ? data : null
+  const referral: LiveReferral | null = data?.live ? data : null
+  const url = referral?.url || null
+  const shareText = referral?.shareText || url
 
   return (
     <ScrollView
       contentContainerStyle={styles.container}
       refreshControl={<RefreshControl refreshing={loading && data !== null} onRefresh={() => void load()} tintColor={primaryColor} />}
     >
-      {loading && data === null ? <ActivityIndicator color={primaryColor} accessibilityLabel="Loading refer a friend" /> : null}
+      {loading && data === null ? <ActivityIndicator color={primaryColor} accessibilityLabel="Getting your link" /> : null}
 
-      {error ? (
+      {error && !referral ? (
         <View style={styles.card}>
           <Text style={styles.error}>{error}</Text>
           <Pressable accessibilityRole="button" style={[styles.secondaryButton, { borderColor: primaryColor }]} onPress={() => void load()}>
@@ -146,7 +149,7 @@ export function ReferFriendScreen() {
         </View>
       ) : null}
 
-      {!error && referral ? (
+      {referral ? (
         <>
           <View style={styles.card}>
             <View style={styles.headerRow}>
@@ -156,23 +159,41 @@ export function ReferFriendScreen() {
               <Text style={styles.title}>Refer a friend</Text>
             </View>
             <Text style={styles.body}>{referral.offerSentence}</Text>
-            <Text selectable style={styles.link} accessibilityLabel={`Your link ${referral.url}`}>
-              {referral.url}
-            </Text>
+            {url ? (
+              <Text selectable style={styles.link} accessibilityLabel={`Your link ${url}`}>
+                {url}
+              </Text>
+            ) : loading ? (
+              <View style={styles.linkPending}>
+                <ActivityIndicator color={primaryColor} />
+                <Text style={styles.muted}>Getting your link…</Text>
+              </View>
+            ) : (
+              <View style={styles.linkPending}>
+                <Text style={styles.error}>{error || "Your link could not be made. Please try again."}</Text>
+                <Pressable accessibilityRole="button" onPress={() => void load()}>
+                  <Text style={[styles.secondaryButtonText, { color: primaryColor }]}>Try again</Text>
+                </Pressable>
+              </View>
+            )}
             <Pressable
               accessibilityRole="button"
+              accessibilityState={{ disabled: !shareText }}
+              disabled={!shareText}
               testID="refer-friend.share"
-              style={[styles.primaryButton, { backgroundColor: primaryColor }]}
-              onPress={() => void share(referral)}
+              style={[styles.primaryButton, { backgroundColor: primaryColor }, !shareText && styles.disabled]}
+              onPress={() => (shareText ? void share(shareText) : undefined)}
             >
               <Ionicons name="share-social-outline" size={18} color="#ffffff" />
               <Text style={styles.primaryButtonText}>Share</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
+              accessibilityState={{ disabled: !url }}
+              disabled={!url}
               testID="refer-friend.copy"
-              style={[styles.secondaryButton, { borderColor: primaryColor }]}
-              onPress={() => copy(referral)}
+              style={[styles.secondaryButton, { borderColor: primaryColor }, !url && styles.disabled]}
+              onPress={() => (url ? copy(url) : undefined)}
             >
               <Ionicons name={copied ? "checkmark" : "copy-outline"} size={18} color={primaryColor} />
               <Text style={[styles.secondaryButtonText, { color: primaryColor }]}>{copied ? "Copied" : "Copy link"}</Text>
@@ -267,6 +288,14 @@ function createStyles(colors: MobileThemeColors) {
       borderRadius: 10,
     },
     primaryButtonText: { color: "#ffffff", fontWeight: "700" },
+    disabled: { opacity: 0.5 },
+    linkPending: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexWrap: "wrap",
+      gap: 10,
+      paddingVertical: 10,
+    },
     secondaryButton: {
       flexDirection: "row",
       alignItems: "center",
