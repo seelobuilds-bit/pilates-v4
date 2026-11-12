@@ -81,6 +81,20 @@ assert.equal(tiers.friendPurchaseTier([]), "BASE")
 assert.equal(tiers.friendPurchaseTier(["single", "intro", "gift"]), "BASE")
 assert.equal(tiers.friendPurchaseTier(["single", "pack"]), "PACK")
 assert.equal(tiers.friendPurchaseTier(["pack", "membership", "single"]), "MEMBERSHIP")
+// A special offer link (the friend's "2 weeks unlimited") is sold as a pack underneath, but it is an
+// offer, not one of the studio's class packs: it earns the normal reward (Tommy, Nov 2026).
+assert.equal(tiers.friendPurchaseKind("pack", true), "offer")
+assert.equal(tiers.friendPurchaseKind("pack", false), "pack")
+assert.equal(tiers.friendPurchaseKind("membership", false), "membership")
+assert.equal(tiers.friendPurchaseKind(null, true), null, "a payment that doesn't count stays uncounted")
+assert.equal(tiers.friendPurchaseKind("gift", true), "offer", "a gift bought through an offer link is still the offer")
+assert.equal(tiers.friendPurchaseTier([tiers.friendPurchaseKind("gift", true)]), "BASE")
+assert.equal(tiers.friendPurchaseTier([tiers.friendPurchaseKind("pack", true)]), "BASE", "the friend's special offer earns the normal reward")
+assert.equal(tiers.friendPurchaseTier([tiers.friendPurchaseKind("pack", true), tiers.friendPurchaseKind("pack", false)]), "PACK", "a real class pack bought later still earns the bigger one")
+assert.equal(tiers.friendPurchaseTier([tiers.friendPurchaseKind("pack", true), "membership"]), "MEMBERSHIP")
+const splitTestSource = readFileSync(join(process.cwd(), "src/lib/referral-split-test.ts"), "utf8")
+assert.match(splitTestSource, /specialOfferRedemption: \{ select: \{ id: true \} \}/, "friend payments are loaded with whether they were for a special offer")
+assert.match(splitTestSource, /friendPurchaseKind\(/, "and that decides the purchase kind")
 assert.equal(tiers.bestFriendTier(["BASE", "PACK"]), "PACK", "one reward for several friends: the best purchase counts")
 assert.equal(tiers.bestFriendTier(["BASE", "BASE"]), "BASE")
 // Purchases are read the same way customer groups and email sales read them.
@@ -108,10 +122,10 @@ assert.equal(tiers.describeRewardChoice(tiers.rewardForTier(setupA, "PACK")), "2
 assert.equal(tiers.describeRewardChoice(tiers.rewardForTier(setupA, "MEMBERSHIP")), "2 free classes")
 assert.equal(
   tiers.describeOfferForSetup(freeProgram, setupA),
-  "When a friend joins and books or buys, you get a free class. If they buy a class pack, you get 25% off instead. If they buy a membership, you get 2 free classes instead."
+  "When a friend joins and books or buys, you get a free class. If they buy a regular class pack, you get 25% off instead. If they buy a membership, you get 2 free classes instead."
 )
-assert.equal(tiers.describeRewardSetup(setupA), "a free class (25% off if they buy a class pack, or 2 free classes if they buy a membership)")
-assert.match(tiers.describeOfferForSetup(percentProgram, tiers.versionASetup(percentProgram, optionsA)), /If one of them buys a class pack/)
+assert.equal(tiers.describeRewardSetup(setupA), "a free class (25% off if they buy a regular class pack, or 2 free classes if they buy a membership)")
+assert.match(tiers.describeOfferForSetup(percentProgram, tiers.versionASetup(percentProgram, optionsA)), /If one of them buys a regular class pack/)
 // "Same as the normal reward" for one tier.
 const packOnly = tiers.versionASetup(freeProgram, tiers.resolveReferralRewardOptions({ tiers: { pack: tiers.rewardChoiceJson(tiered.pack!), membership: null } }))
 assert.equal(tiers.describeRewardChoice(tiers.rewardForTier(packOnly, "MEMBERSHIP")), "a free class", "no membership reward set: the normal one")
