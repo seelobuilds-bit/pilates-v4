@@ -88,6 +88,30 @@ export interface MobileClientPersonalNotes {
   classNotes: string | null
 }
 
+// Refer a friend (GET /api/mobile/referrals): ready-to-show text, so the app holds no reward logic.
+export interface MobileReferralReward {
+  id: string
+  code: string
+  description: string
+  expiresLabel: string
+  used: boolean
+}
+
+export type MobileReferralResponse =
+  | { live: false }
+  | {
+      live: true
+      code: string
+      url: string
+      shareMessage: string
+      shareText: string
+      offerSentence: string
+      friendsJoined: number
+      friendsCounted: number
+      friendsLabel: string
+      rewards: MobileReferralReward[]
+    }
+
 export interface MobileLoginResponse {
   token: string
   expiresIn: number

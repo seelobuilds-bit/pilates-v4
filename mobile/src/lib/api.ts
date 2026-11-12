@@ -58,6 +58,7 @@ import type {
   MobileScheduleResponse,
   MobileSessionUser,
   MobileClientPersonalNotes,
+  MobileReferralResponse,
   MobileSocialResponse,
   MobileSocialFlowStatusAction,
   MobileSocialFlowStatusActionResponse,
@@ -147,6 +148,10 @@ export const mobileApi = {
     return request<MobileClientPersonalNotes>("/api/mobile/profile", {
       method: "PUT", token, body: JSON.stringify(notes),
     })
+  },
+  // Members only. Teachers, owners and "View as" get { live: false }.
+  referrals(token: string) {
+    return request<MobileReferralResponse>("/api/mobile/referrals", { method: "GET", token })
   },
   deleteAccount(token: string) {
     return request<{ success: boolean; deletedAt: string; retainedRecords: string }>("/api/mobile/account", { method: "DELETE", token })
