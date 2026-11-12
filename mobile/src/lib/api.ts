@@ -1,6 +1,6 @@
 import { mobileConfig } from "@/src/lib/config"
 import { withQuery } from "@/src/lib/query-path"
-import type { MobileReceipt, MobileReceiptUploadLink } from "@/src/lib/receipt-upload"
+import { RECEIPT_REGISTER_TIMEOUT_MS, type MobileReceipt, type MobileReceiptUploadLink } from "@/src/lib/receipt-upload"
 import type {
   MobileBootstrapResponse,
   MobileClassFlowContentDetailResponse,
@@ -172,10 +172,11 @@ export const mobileApi = {
       method: "POST", token, body: JSON.stringify(body),
     })
   },
-  // Read the uploaded receipt, rename it and file it by month. Reading can take up to 20 seconds.
+  // Read the uploaded receipt, rename it and file it by month (up to about 25 seconds).
+  // One request, never resent (see receipt-upload.ts).
   registerReceipt(token: string, body: { path: string; originalFileName: string }) {
     return request<{ receipt: MobileReceipt }>("/api/mobile/accountancy/receipts", {
-      method: "POST", token, body: JSON.stringify(body), timeoutMs: 60_000,
+      method: "POST", token, body: JSON.stringify(body), timeoutMs: RECEIPT_REGISTER_TIMEOUT_MS,
     })
   },
   deleteAccount(token: string) {

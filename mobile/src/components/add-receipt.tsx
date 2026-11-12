@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons"
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator"
 import * as ImagePicker from "expo-image-picker"
 import { useFocusEffect, useRouter } from "expo-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -8,10 +9,14 @@ import { mobileApi } from "@/src/lib/api"
 import {
   type MobileReceipt,
   type ReceiptPhoto,
-  receiptPhotoFileName,
-  receiptPhotoMimeType,
+  RECEIPT_JPEG_QUALITY,
+  RECEIPT_LONGEST_EDGE,
+  ReceiptReadingNotFinishedError,
+  isUnreadReceipt,
+  receiptResizeTarget,
   receiptResultLines,
   receiptStorageHeaders,
+  resizedReceiptProblem,
   uploadReceiptPhoto,
 } from "@/src/lib/receipt-upload"
 import { getStudioPrimaryColor, getStudioThemeColors, withOpacity, type MobileThemeColors } from "@/src/lib/theme"
@@ -19,8 +24,23 @@ import { getStudioPrimaryColor, getStudioThemeColors, withOpacity, type MobileTh
 // "Add a receipt" for studio owners: take or choose a photo of a receipt; it is read and filed in
 // Accounting exactly as on the website. Hidden unless the server says Accounting is on for this owner.
 
-/** JPEG at this quality keeps a phone photo of a receipt well under the reader's 3.7 MB and the 10 MB limit. */
-const PHOTO_QUALITY = 0.5
+/**
+ * The picked or taken photo as a new JPEG: longest side at most 2400 px, quality 0.7. Re-encoding
+ * also drops the photo's metadata, location included. Returns the new file with its REAL size.
+ */
+async function resizeForUpload(asset: { uri: string; width?: number | null; height?: number | null }): Promise<ReceiptPhoto> {
+  const render = async (uri: string, target: { width: number } | { height: number } | null) => {
+    const context = ImageManipulator.manipulate(uri)
+    if (target) context.resize(target)
+    const image = await context.renderAsync()
+    return image.saveAsync({ format: SaveFormat.JPEG, compress: RECEIPT_JPEG_QUALITY })
+  }
+  let saved = await render(asset.uri, receiptResizeTarget(asset.width, asset.height))
+  // The picker's sizes can be before the photo is turned upright: check the result and shrink again if needed.
+  if (Math.max(saved.width, saved.height) > RECEIPT_LONGEST_EDGE) saved = await render(saved.uri, receiptResizeTarget(saved.width, saved.height))
+  const size = (await (await fetch(saved.uri)).blob()).size
+  return { uri: saved.uri, fileName: "receipt.jpg", mimeType: "image/jpeg", size }
+}
 
 /** The Profile entry. Shows nothing unless the owner can use Accounting (any failure keeps it hidden). */
 export function AddReceiptEntry() {
@@ -76,7 +96,8 @@ type Step =
   | { kind: "uploading" }
   | { kind: "reading" }
   | { kind: "done"; receipt: MobileReceipt }
-  | { kind: "error"; message: string }
+  // canRetry: nothing was filed, so sending the same photo again (with a fresh upload) is safe.
+  | { kind: "error"; message: string; canRetry: boolean }
 
 /** PUT the photo straight to storage with the signed link. Resolves with the HTTP status (0: no reply). */
 async function putPhoto(url: string, photo: ReceiptPhoto) {
@@ -99,7 +120,6 @@ export function AddReceiptScreen() {
   const [step, setStep] = useState<Step>({ kind: "pick" })
   const [cameraBlocked, setCameraBlocked] = useState(false)
   const photo = useRef<ReceiptPhoto | null>(null)
-  const uploadedPath = useRef<string | null>(null)
   const isOwner = user?.role === "OWNER" && !viewingAs
   const working = step.kind === "uploading" || step.kind === "reading"
 
@@ -122,17 +142,13 @@ export function AddReceiptScreen() {
           putFile: putPhoto,
           register: (body) => mobileApi.registerReceipt(token, body),
         },
-        {
-          uploadedPath: uploadedPath.current,
-          onUploaded: (path) => {
-            uploadedPath.current = path
-          },
-          onStage: (stage) => setStep({ kind: stage }),
-        }
+        { onStage: (stage) => setStep({ kind: stage }) }
       )
       setStep({ kind: "done", receipt })
     } catch (error) {
-      setStep({ kind: "error", message: error instanceof Error && error.message ? error.message : "Something went wrong. Please try again." })
+      // A failed reading step may still have saved it: never offer to send it again.
+      const canRetry = !(error instanceof ReceiptReadingNotFinishedError)
+      setStep({ kind: "error", canRetry, message: error instanceof Error && error.message ? error.message : "Something went wrong. Please try again." })
     }
   }, [token])
 
@@ -147,22 +163,24 @@ export function AddReceiptScreen() {
             return
           }
         }
-        const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: PHOTO_QUALITY, exif: false }
+        const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 1, exif: false }
         const result = source === "camera" ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options)
         const asset = result.canceled ? null : result.assets?.[0]
         if (!asset) return
-        const mimeType = receiptPhotoMimeType(asset.mimeType, asset.fileName)
-        photo.current = {
-          uri: asset.uri,
-          fileName: receiptPhotoFileName(asset.fileName, mimeType),
-          mimeType,
-          size: asset.fileSize ?? (await (await fetch(asset.uri)).blob()).size,
-        }
-        uploadedPath.current = null
         setStep({ kind: "uploading" })
+        const resized = await resizeForUpload(asset)
+        // Said plainly before anything is uploaded.
+        const problem = resizedReceiptProblem(resized.size)
+        if (problem) {
+          photo.current = null
+          setStep({ kind: "error", message: problem, canRetry: false })
+          return
+        }
+        photo.current = resized
         await send()
       } catch {
-        setStep({ kind: "error", message: "We couldn't open that photo. Please try another." })
+        photo.current = null
+        setStep({ kind: "error", message: "We couldn't open that photo. Please try another.", canRetry: false })
       }
     },
     [send]
@@ -235,7 +253,12 @@ export function AddReceiptScreen() {
         {result ? (
           <>
             <View style={styles.resultRow} accessibilityLiveRegion="polite">
-              <Ionicons name="checkmark-circle" size={22} color={themeColors.success} />
+              {/* A tick only when something was read off it; otherwise it is saved but needs a look. */}
+              {step.kind === "done" && isUnreadReceipt(step.receipt) ? (
+                <Ionicons name="alert-circle" size={22} color={themeColors.textMuted} />
+              ) : (
+                <Ionicons name="checkmark-circle" size={22} color={themeColors.success} />
+              )}
               <Text style={[styles.body, styles.resultText]} testID="add-receipt.summary">
                 {result.summary}
               </Text>
@@ -260,22 +283,36 @@ export function AddReceiptScreen() {
             <Text style={styles.error} accessibilityLiveRegion="polite">
               {step.message}
             </Text>
-            {photo.current ? (
+            {step.canRetry && photo.current ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  testID="add-receipt.retry"
+                  style={[styles.primaryButton, { backgroundColor: primaryColor }]}
+                  onPress={() => {
+                    setStep({ kind: "uploading" })
+                    void send()
+                  }}
+                >
+                  <Text style={styles.primaryButtonText}>Try again</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" style={[styles.secondaryButton, { borderColor: primaryColor }]} onPress={() => setStep({ kind: "pick" })}>
+                  <Text style={[styles.secondaryButtonText, { color: primaryColor }]}>Use a different photo</Text>
+                </Pressable>
+              </>
+            ) : (
               <Pressable
                 accessibilityRole="button"
-                testID="add-receipt.retry"
+                testID="add-receipt.start-again"
                 style={[styles.primaryButton, { backgroundColor: primaryColor }]}
                 onPress={() => {
-                  setStep({ kind: uploadedPath.current ? "reading" : "uploading" })
-                  void send()
+                  photo.current = null
+                  setStep({ kind: "pick" })
                 }}
               >
-                <Text style={styles.primaryButtonText}>Try again</Text>
+                <Text style={styles.primaryButtonText}>Start again with a photo</Text>
               </Pressable>
-            ) : null}
-            <Pressable accessibilityRole="button" style={[styles.secondaryButton, { borderColor: primaryColor }]} onPress={() => setStep({ kind: "pick" })}>
-              <Text style={[styles.secondaryButtonText, { color: primaryColor }]}>Use a different photo</Text>
-            </Pressable>
+            )}
           </>
         ) : null}
       </View>

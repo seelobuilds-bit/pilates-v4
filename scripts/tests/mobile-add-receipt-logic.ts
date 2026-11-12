@@ -5,7 +5,11 @@ import {
   RECEIPT_CONNECTION_DROPPED,
   RECEIPT_MAX_BYTES,
   RECEIPT_NOT_READ_SUMMARY,
+  RECEIPT_READABLE_BYTES,
   RECEIPT_TOO_BIG,
+  RECEIPT_TOO_BIG_TO_READ,
+  RECEIPT_UPLOAD_FAILED,
+  ReceiptReadingNotFinishedError,
   type MobileReceipt,
   type ReceiptPhoto,
   type ReceiptUploadSteps,
@@ -15,7 +19,9 @@ import {
   receiptPhotoFileName,
   receiptPhotoMimeType,
   receiptPhotoProblem,
+  receiptResizeTarget,
   receiptResultLines,
+  resizedReceiptProblem,
   receiptStorageHeaders,
   uploadReceiptPhoto,
 } from "../../mobile/src/lib/receipt-upload"
@@ -99,18 +105,44 @@ async function main() {
   const blank = receipt({ readStatus: "NEEDS_CHECK", readSource: "upload", supplier: null, totalMinor: null, needsCheck: true })
   assert.equal(receiptResultLines(blank).summary, RECEIPT_NOT_READ_SUMMARY)
   assert.equal(isUnreadReceipt(receipt({ readSource: "upload" })), false, "a shop and total were read even without a date")
+  // Only a date from the photo: nothing was read off the receipt itself, so no "Filed" line.
+  const photoDateOnly = receipt({
+    readStatus: "NEEDS_CHECK",
+    readSource: "photo",
+    supplier: null,
+    totalMinor: null,
+    needsCheck: true,
+    checkReasons: ["We couldn't read the date, so we used the day the photo was taken. Check the date."],
+  })
+  assert.ok(isUnreadReceipt(photoDateOnly))
+  assert.deepEqual(receiptResultLines(photoDateOnly), { summary: RECEIPT_NOT_READ_SUMMARY, checkNote: null })
+  assert.equal(isUnreadReceipt(receipt({ readSource: "ai", supplier: null, totalMinor: null, readStatus: "NEEDS_CHECK" })), false, "the reader answered (a date)")
+  assert.ok(isUnreadReceipt({ folderMonth: "2026-11" }), "nothing at all came back")
   // Fields the app doesn't know yet, or missing optional ones, don't matter.
-  assert.equal(receiptResultLines({ id: "r", folderMonth: "2026-11", extra: true } as MobileReceipt).summary, "Filed under November 2026")
+  assert.equal(receiptResultLines({ id: "r", folderMonth: "2026-11", readSource: "ai", extra: true } as MobileReceipt).summary, "Filed under November 2026")
   assert.equal(receiptResultLines({ supplier: "Tesco" }).summary, "Filed in Accounting: Tesco")
+
+  // --- Resizing before upload ------------------------------------------------------------------
+  assert.deepEqual(receiptResizeTarget(4000, 3000), { width: 2400 })
+  assert.deepEqual(receiptResizeTarget(3000, 4000), { height: 2400 })
+  assert.equal(receiptResizeTarget(2400, 1800), null, "already small enough")
+  assert.equal(receiptResizeTarget(undefined, 4000), null, "unknown size: re-encoded only, then checked")
+  assert.equal(resizedReceiptProblem(900_000), null)
+  assert.equal(resizedReceiptProblem(RECEIPT_READABLE_BYTES), null)
+  assert.equal(resizedReceiptProblem(RECEIPT_READABLE_BYTES + 1), RECEIPT_TOO_BIG_TO_READ, "said before uploading")
+  assert.equal(resizedReceiptProblem(0), "We couldn't open that photo. Please try another.")
 
   // --- The three steps -------------------------------------------------------------------------
   const calls: string[] = []
   let putStatuses: number[] = []
-  let registerErrors: unknown[] = []
+  let registerError: unknown = null
+  let registerReply: unknown = { receipt: receipt() }
+  let links = 0
   const steps: ReceiptUploadSteps = {
     startUpload: async (body) => {
+      links += 1
       calls.push(`start:${JSON.stringify(body)}`)
-      return { signedUploadUrl: "https://storage.test/upload?token=t", path: "accountancy/s/receipts/incoming/1-receipt.jpg", mimeType: "image/jpeg" }
+      return { signedUploadUrl: `https://storage.test/upload/${links}?token=t`, path: `accountancy/s/receipts/incoming/${links}-receipt.jpg`, mimeType: "image/jpeg" }
     },
     putFile: async (url, file) => {
       calls.push(`put:${url}:${file.mimeType}`)
@@ -120,28 +152,28 @@ async function main() {
     },
     register: async (body) => {
       calls.push(`register:${JSON.stringify(body)}`)
-      const error = registerErrors.shift()
-      if (error) throw error
-      return { receipt: receipt() }
+      if (registerError) throw registerError
+      return registerReply as { receipt: MobileReceipt }
     },
     wait: async () => undefined,
   }
   const reset = () => {
     calls.length = 0
     putStatuses = []
-    registerErrors = []
+    registerError = null
+    registerReply = { receipt: receipt() }
+    links = 0
   }
+  const count = (prefix: string) => calls.filter((call) => call.startsWith(prefix)).length
 
   reset()
   const stages: string[] = []
-  let uploaded: string | null = null
-  const filed = await uploadReceiptPhoto(photo, steps, { onStage: (stage) => stages.push(stage), onUploaded: (path) => (uploaded = path) })
+  const filed = await uploadReceiptPhoto(photo, steps, { onStage: (stage) => stages.push(stage) })
   assert.equal(filed.id, "receipt-1")
   assert.deepEqual(stages, ["uploading", "reading"])
-  assert.equal(uploaded, "accountancy/s/receipts/incoming/1-receipt.jpg")
   assert.deepEqual(calls, [
     `start:${JSON.stringify({ fileName: "receipt.jpg", contentType: "image/jpeg", size: 812_000 })}`,
-    "put:https://storage.test/upload?token=t:image/jpeg",
+    "put:https://storage.test/upload/1?token=t:image/jpeg",
     `register:${JSON.stringify({ path: "accountancy/s/receipts/incoming/1-receipt.jpg", originalFileName: "receipt.jpg" })}`,
   ])
 
@@ -150,53 +182,67 @@ async function main() {
   await assert.rejects(uploadReceiptPhoto({ ...photo, size: RECEIPT_MAX_BYTES + 1 }, steps), { message: RECEIPT_TOO_BIG })
   assert.equal(calls.length, 0)
 
-  // Storage: a dropped connection is tried again; a retry that finds the file already there is fine.
+  // Storage: a dropped connection is tried again. A 400/409 on a retry is NOT taken as landed:
+  // the whole upload starts again with a fresh link, and that upload is the one filed.
   reset()
   putStatuses = [-1, 409]
   await uploadReceiptPhoto(photo, steps)
-  assert.equal(calls.filter((call) => call.startsWith("put:")).length, 2)
-  assert.equal(calls.filter((call) => call.startsWith("register:")).length, 1)
+  assert.equal(count("start:"), 2, "a fresh upload link")
+  assert.equal(count("put:"), 3)
+  assert.deepEqual(calls.filter((call) => call.startsWith("register:")), [
+    `register:${JSON.stringify({ path: "accountancy/s/receipts/incoming/2-receipt.jpg", originalFileName: "receipt.jpg" })}`,
+  ])
+  reset()
+  putStatuses = [-1, 409, -1, 400]
+  await assert.rejects(uploadReceiptPhoto(photo, steps), { message: RECEIPT_UPLOAD_FAILED })
+  assert.equal(count("start:"), 2, "no endless loop")
+  assert.equal(count("register:"), 0, "nothing is filed")
   reset()
   putStatuses = [-1, -1, -1]
   await assert.rejects(uploadReceiptPhoto(photo, steps), { message: RECEIPT_CONNECTION_DROPPED })
-  assert.equal(calls.filter((call) => call.startsWith("register:")).length, 0, "nothing is filed when the upload never landed")
+  assert.equal(count("register:"), 0, "nothing is filed when the upload never landed")
   reset()
   putStatuses = [403]
   await assert.rejects(uploadReceiptPhoto(photo, steps), { message: "The upload failed (storage error 403). Please try again." })
-  assert.equal(calls.filter((call) => call.startsWith("put:")).length, 1, "a refusal isn't tried again")
+  assert.equal(count("put:"), 1, "a refusal isn't tried again")
 
-  // Reading: a lost connection is asked once more (the server never files the same upload twice);
-  // the server's own words are shown as they are.
+  // Reading: ONE request, never resent, whatever went wrong; the owner checks the website first.
+  const notFinished = "We couldn't finish reading that receipt. Check Accounting on the website before trying again, in case it was saved."
+  for (const failure of [new TypeError("Network request failed"), new Error("Request timed out. Check connection and retry."), new Error("Something went wrong. Please try again.")]) {
+    reset()
+    registerError = failure
+    await assert.rejects(uploadReceiptPhoto(photo, steps), (error: unknown) => error instanceof ReceiptReadingNotFinishedError && error.message === notFinished)
+    assert.equal(count("register:"), 1, `${failure.message}: not resent`)
+  }
   reset()
-  registerErrors = [new TypeError("Network request failed")]
-  await uploadReceiptPhoto(photo, steps)
-  assert.equal(calls.filter((call) => call.startsWith("register:")).length, 2)
-  reset()
-  registerErrors = [new Error("Accounting is not switched on for this studio.")]
-  await assert.rejects(uploadReceiptPhoto(photo, steps), { message: "Accounting is not switched on for this studio." })
-  assert.equal(calls.filter((call) => call.startsWith("register:")).length, 1)
+  registerReply = {}
+  await assert.rejects(uploadReceiptPhoto(photo, steps), ReceiptReadingNotFinishedError, "a reply without a receipt is not shown as filed")
+  assert.equal(count("register:"), 1)
 
-  // Try again after a failed reading: no second upload, the same path again.
+  // Before reading, the server's own words are shown and trying again is safe.
   reset()
-  await uploadReceiptPhoto(photo, steps, { uploadedPath: "accountancy/s/receipts/incoming/1-receipt.jpg" })
-  assert.deepEqual(calls, [`register:${JSON.stringify({ path: "accountancy/s/receipts/incoming/1-receipt.jpg", originalFileName: "receipt.jpg" })}`])
-
-  // A reply without a receipt is not shown as filed.
-  reset()
-  await assert.rejects(uploadReceiptPhoto(photo, { ...steps, register: async () => ({}) as { receipt: MobileReceipt } }), {
-    message: "Something went wrong. Please try again.",
-  })
+  await assert.rejects(
+    uploadReceiptPhoto(photo, { ...steps, startUpload: async () => Promise.reject(new Error("Only photos and PDFs can be added as receipts")) }),
+    (error: unknown) => !(error instanceof ReceiptReadingNotFinishedError) && (error as Error).message === "Only photos and PDFs can be added as receipts"
+  )
 
   // --- Wiring ------------------------------------------------------------------------------------
   const api = read("mobile/src/lib/api.ts")
   assert.ok(api.includes('"/api/mobile/accountancy/status"'), "the entry asks the status route")
   assert.ok(api.includes('"/api/mobile/accountancy/receipts/upload"'))
-  assert.ok(api.includes('"/api/mobile/accountancy/receipts", {\n      method: "POST", token, body: JSON.stringify(body), timeoutMs: 60_000'), "reading gets a minute, not 15 seconds")
+  assert.ok(
+    api.includes('"/api/mobile/accountancy/receipts", {\n      method: "POST", token, body: JSON.stringify(body), timeoutMs: RECEIPT_REGISTER_TIMEOUT_MS'),
+    "reading gets its own timeout, not 15 seconds"
+  )
+  assert.ok(read("mobile/src/lib/receipt-upload.ts").includes("export const RECEIPT_REGISTER_TIMEOUT_MS = 70_000"), "one request, 70 seconds")
   const screen = read("mobile/src/components/add-receipt.tsx")
   assert.ok(screen.includes('response?.enabled === true'), "hidden unless the server says enabled")
   assert.ok(screen.includes('user?.role === "OWNER" && !viewingAs'), "owners only, never a View as login")
   assert.ok(screen.includes("Take a photo") && screen.includes("Choose a photo") && screen.includes("Add another"))
   assert.ok(screen.includes("Uploading…") && screen.includes("Reading your receipt…") && screen.includes("This can take up to 20 seconds."))
+  assert.ok(screen.includes("ImageManipulator.manipulate(") && screen.includes("SaveFormat.JPEG"), "photos are resized and re-encoded (no location)")
+  assert.ok(screen.includes("resizedReceiptProblem(resized.size)"), "the real resized size is checked before uploading")
+  assert.ok(screen.includes("Start again with a photo") && screen.includes("instanceof ReceiptReadingNotFinishedError"), "no one-tap resend after a failed reading")
   const config = read("mobile/app.config.ts")
   assert.ok(/"expo-image-picker",\s*\{[^}]*microphonePermission: false/.test(config), "photos only: no microphone permission")
 

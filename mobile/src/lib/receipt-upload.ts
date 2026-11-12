@@ -3,7 +3,8 @@
 //        -> { signedUploadUrl, path, ... }
 //   2. PUT the photo straight to private storage with that signed link
 //   3. POST /api/mobile/accountancy/receipts { path, originalFileName } -> 201 { receipt }
-//      (the server reads it, renames it and files it by month; the same path twice gives the same receipt)
+//      (the server reads it, renames it and files it by month). ONE request, 70 second timeout, never
+//      resent: two posts for one upload while the first is still reading can leave a broken receipt.
 // No React Native imports here, so scripts/tests/mobile-add-receipt-logic.ts can check it.
 
 /** The website's limit (RECEIPT_MAX_BYTES). */
@@ -14,6 +15,42 @@ export const RECEIPT_READABLE_BYTES = Math.floor(3.7 * 1024 * 1024)
 export const RECEIPT_NOT_READ_SUMMARY = "Saved. We couldn't read it, so check it on the website."
 export const RECEIPT_TOO_BIG = "This photo is bigger than 10 MB. Please try another."
 export const RECEIPT_CONNECTION_DROPPED = "The upload stopped because the internet connection dropped. Please try again."
+export const RECEIPT_UPLOAD_FAILED = "The upload failed. Please try again."
+export const RECEIPT_TOO_BIG_TO_READ = "This photo is too big for us to read, even made smaller. Please take it again or choose another."
+export const RECEIPT_READING_NOT_FINISHED =
+  "We couldn't finish reading that receipt. Check Accounting on the website before trying again, in case it was saved."
+
+/** The longest side of the photo the app sends, and its JPEG quality (small, readable, no location). */
+export const RECEIPT_LONGEST_EDGE = 2400
+export const RECEIPT_JPEG_QUALITY = 0.7
+/** The register call's one and only request. */
+export const RECEIPT_REGISTER_TIMEOUT_MS = 70_000
+
+/** The reading step failed or timed out: it may have been saved, so it is never sent again. */
+export class ReceiptReadingNotFinishedError extends Error {
+  constructor() {
+    super(RECEIPT_READING_NOT_FINISHED)
+    this.name = "ReceiptReadingNotFinishedError"
+  }
+}
+
+/** Storage refused a retry of the PUT: start again with a fresh upload link. */
+class ReceiptUploadNeedsFreshLink extends Error {}
+
+/** How to resize a photo so its longest side is at most 2400 px (null when it already is). */
+export function receiptResizeTarget(width: number | null | undefined, height: number | null | undefined) {
+  const w = Number(width) || 0
+  const h = Number(height) || 0
+  if (w <= 0 || h <= 0 || Math.max(w, h) <= RECEIPT_LONGEST_EDGE) return null
+  return w >= h ? { width: RECEIPT_LONGEST_EDGE } : { height: RECEIPT_LONGEST_EDGE }
+}
+
+/** The resized file, checked by its real size before anything is uploaded. */
+export function resizedReceiptProblem(size: number) {
+  if (!Number.isFinite(size) || size <= 0) return "We couldn't open that photo. Please try another."
+  if (size > RECEIPT_READABLE_BYTES) return RECEIPT_TOO_BIG_TO_READ
+  return null
+}
 
 const RECEIPT_IMAGE_TYPES: Record<string, string> = {
   jpg: "image/jpeg",
@@ -96,10 +133,14 @@ export function formatReceiptMoney(minor: number, currency: string) {
   }
 }
 
-/** Nothing was read off the receipt: reading failed, or no date, shop or total came back. */
+/**
+ * Nothing was read off the receipt: reading failed, or no shop and no total came back from the
+ * reader (a date from the photo or the upload day alone doesn't count as read).
+ */
 export function isUnreadReceipt(receipt: MobileReceipt) {
   if (receipt.readStatus === "FAILED" || receipt.readStatus === "PENDING") return true
-  return receipt.readSource === "upload" && !receipt.supplier && (receipt.totalMinor === null || receipt.totalMinor === undefined)
+  const noTotal = receipt.totalMinor === null || receipt.totalMinor === undefined
+  return receipt.readSource !== "ai" && !receipt.supplier?.trim() && noTotal
 }
 
 /**
@@ -138,7 +179,10 @@ export interface ReceiptUploadSteps {
 
 const defaultWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/** Put the photo in storage, retrying a dropped connection or a storage hiccup like the website. */
+/**
+ * Put the photo in storage, retrying a dropped connection or a storage hiccup like the website.
+ * A 400/409 on a retry is not taken as "already there": the whole upload starts again with a new link.
+ */
 async function putWithRetries(steps: ReceiptUploadSteps, url: string, photo: ReceiptPhoto) {
   const wait = steps.wait || defaultWait
   let lastStatus = 0
@@ -150,8 +194,7 @@ async function putWithRetries(steps: ReceiptUploadSteps, url: string, photo: Rec
       status = 0
     }
     if (status >= 200 && status < 300) return
-    // A retry after a dropped connection can find the first try already landed: the server checks the file next.
-    if (attempt > 1 && (status === 400 || status === 409)) return
+    if (attempt > 1 && (status === 400 || status === 409)) throw new ReceiptUploadNeedsFreshLink()
     lastStatus = status
     if (status >= 400 && status < 500) break
     if (attempt < 3) await wait(1000 * attempt)
@@ -160,40 +203,37 @@ async function putWithRetries(steps: ReceiptUploadSteps, url: string, photo: Rec
 }
 
 /**
- * Upload one photo and file it. `uploadedPath` skips the upload when a retry follows a failed
- * reading step (the server gives back the same receipt for the same path, never a second one).
+ * Upload one photo with a fresh link and file it. A failure before reading means nothing was filed
+ * (safe to try again). Any failure while reading throws ReceiptReadingNotFinishedError: the app never
+ * posts the same upload twice, and the owner checks the website before starting again.
  */
 export async function uploadReceiptPhoto(
   photo: ReceiptPhoto,
   steps: ReceiptUploadSteps,
-  options: { onStage?: (stage: ReceiptUploadStage) => void; onUploaded?: (path: string) => void; uploadedPath?: string | null } = {}
+  options: { onStage?: (stage: ReceiptUploadStage) => void } = {}
 ) {
   const problem = receiptPhotoProblem(photo.size)
   if (problem) throw new Error(problem)
-  let path = options.uploadedPath || null
-  if (!path) {
-    options.onStage?.("uploading")
+  options.onStage?.("uploading")
+  let path: string | null = null
+  // At most two uploads: the second, with a fresh link, only after storage refused a retry.
+  for (let flow = 1; flow <= 2 && !path; flow += 1) {
     const link = await steps.startUpload({ fileName: photo.fileName, contentType: photo.mimeType, size: photo.size })
-    await putWithRetries(steps, link.signedUploadUrl, { ...photo, mimeType: link.mimeType || photo.mimeType })
-    path = link.path
-    options.onUploaded?.(path)
+    try {
+      await putWithRetries(steps, link.signedUploadUrl, { ...photo, mimeType: link.mimeType || photo.mimeType })
+      path = link.path
+    } catch (error) {
+      if (!(error instanceof ReceiptUploadNeedsFreshLink)) throw error
+    }
   }
+  if (!path) throw new Error(RECEIPT_UPLOAD_FAILED)
   options.onStage?.("reading")
-  const body = { path, originalFileName: photo.fileName }
   let reply: { receipt: MobileReceipt }
   try {
-    reply = await steps.register(body)
-  } catch (error) {
-    // Only a lost connection is tried again here; the server's own answers are shown as they are.
-    if (!isConnectionError(error)) throw error
-    await (steps.wait || defaultWait)(2000)
-    reply = await steps.register(body)
+    reply = await steps.register({ path, originalFileName: photo.fileName })
+  } catch {
+    throw new ReceiptReadingNotFinishedError()
   }
-  if (!reply?.receipt || typeof reply.receipt !== "object") throw new Error("Something went wrong. Please try again.")
+  if (!reply?.receipt || typeof reply.receipt !== "object") throw new ReceiptReadingNotFinishedError()
   return reply.receipt
-}
-
-/** fetch's "Network request failed" (no reply at all), not an error the server sent back. */
-export function isConnectionError(error: unknown) {
-  return error instanceof TypeError || (error instanceof Error && /network request failed/i.test(error.message))
 }
