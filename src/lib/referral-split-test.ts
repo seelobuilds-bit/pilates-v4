@@ -7,6 +7,7 @@ import {
   describeOfferForSetup,
   describeRewardChoice,
   emptySplitSide,
+  friendPurchaseKind,
   friendPurchaseTier,
   memberRewardSetup,
   referralVersionFor,
@@ -119,6 +120,8 @@ type FriendPaymentRow = {
   amount: number
   amountMinor: number | null
   bookingSettlementPlan: Prisma.JsonValue
+  /** Paid for a special offer link (the friend's "2 weeks unlimited"), not one of the studio's packs. */
+  fromSpecialOffer: boolean
   refunds: Array<{ amountMinor: number }>
 }
 
@@ -129,15 +132,18 @@ function planText(plan: Prisma.JsonValue, key: string) {
 }
 
 /** What a paid Payment was for, the same way customer groups and email sales read it. */
-function purchaseKind(payment: Pick<FriendPaymentRow, "status" | "origin" | "bookingSettlementPlan">) {
-  return classifyCustomerPurchase({
-    status: payment.status,
-    origin: payment.origin,
-    bookingType: planText(payment.bookingSettlementPlan, "bookingType"),
-    kind: planText(payment.bookingSettlementPlan, "kind"),
-    purchaseKind: planText(payment.bookingSettlementPlan, "purchaseKind"),
-    action: planText(payment.bookingSettlementPlan, "action"),
-  })
+function purchaseKind(payment: Pick<FriendPaymentRow, "status" | "origin" | "bookingSettlementPlan" | "fromSpecialOffer">) {
+  return friendPurchaseKind(
+    classifyCustomerPurchase({
+      status: payment.status,
+      origin: payment.origin,
+      bookingType: planText(payment.bookingSettlementPlan, "bookingType"),
+      kind: planText(payment.bookingSettlementPlan, "kind"),
+      purchaseKind: planText(payment.bookingSettlementPlan, "purchaseKind"),
+      action: planText(payment.bookingSettlementPlan, "action"),
+    }),
+    payment.fromSpecialOffer
+  )
 }
 
 async function loadFriendPayments(studioId: string, friendIds: string[]): Promise<FriendPaymentRow[]> {
@@ -152,10 +158,16 @@ async function loadFriendPayments(studioId: string, friendIds: string[]): Promis
       amount: true,
       amountMinor: true,
       bookingSettlementPlan: true,
+      specialOfferRedemption: { select: { id: true } },
       refunds: { where: { status: "SUCCEEDED" }, select: { amountMinor: true } },
     },
   })
-  return rows.map((row) => ({ ...row, status: String(row.status), origin: String(row.origin) }))
+  return rows.map(({ specialOfferRedemption, ...row }) => ({
+    ...row,
+    status: String(row.status),
+    origin: String(row.origin),
+    fromSpecialOffer: Boolean(specialOfferRedemption),
+  }))
 }
 
 /** Each friend's best purchase so far (membership, then pack, then anything else). */
