@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { formatCurrency } from "@/lib/utils"
 import {
-  BiggerRewardSentence,
+  ExtraRewardSentence,
   PURCHASE_TYPES,
   SplitTestCard,
   tiersBody,
@@ -135,7 +135,7 @@ export function ReferFriendSection() {
           ...program,
           rewardPercentOff: next.rewardType === "PERCENT_OFF" ? next.rewardPercentOff : null,
           maxRewardsPerMember: next.maxRewardsPerMember || null,
-          // Bigger rewards and Version B only once the database update has run.
+          // The extra reward and Version B only once the database update has run.
           ...(overview?.rewardOptions.ready ? { rewardOptions: { baseFreeClasses, tiers: tiersBody(tiers), versionB: versionBBody(versionB) } } : {}),
         }),
       })
@@ -204,6 +204,9 @@ export function ReferFriendSection() {
           <h2 className="text-lg font-semibold text-gray-900">Refer a friend</h2>
           <p className="mt-1 max-w-2xl text-sm text-gray-500">
             Members share their own link. When a friend joins through it, the member gets a reward by email.
+          </p>
+          <p className="mt-1 max-w-2xl text-sm text-gray-500">
+            Members means anyone with an account at your studio, not only people with a membership.
           </p>
         </div>
         <Badge variant={overview.program.isActive ? "default" : "outline"} className="w-fit rounded-full">
@@ -358,7 +361,7 @@ export function ReferFriendSection() {
                 <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
                 More options
               </span>
-              <span className="text-xs text-gray-500">When a friend counts, how long rewards last, bigger rewards, wording</span>
+              <span className="text-xs text-gray-500">When a friend counts, how long rewards last, extra reward, wording</span>
             </button>
             {moreOpen ? (
               <div id="referral-more-options" className="mt-4 divide-y divide-gray-100">
@@ -387,10 +390,12 @@ export function ReferFriendSection() {
                   </label>
                 </div>
 
-                {overview.rewardOptions.ready ? (
+                {overview.rewardOptions.ready && (overview.rewardOptions.extraRewardsReady || form.tiers.on) ? (
                   <div className="py-4">
-                    <BiggerRewardSentence id="referral-bigger-reward" value={form.tiers} onChange={(tiers) => set({ tiers })} />
+                    <ExtraRewardSentence id="referral-extra-reward" value={form.tiers} onChange={(tiers) => set({ tiers })} />
                   </div>
+                ) : overview.rewardOptions.ready ? (
+                  <p className="py-4 text-xs text-gray-500">An extra reward when a friend buys a class pack or membership needs a database update first. Please contact CURRENT.</p>
                 ) : null}
 
                 <div className="py-4">

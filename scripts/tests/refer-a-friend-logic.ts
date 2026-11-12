@@ -262,6 +262,36 @@ for (const path of [
   assert.doesNotMatch(read(path), /referral/i, `${path} must not depend on Refer a friend`)
 }
 
+// The extra reward (12 Nov 2026): the first time a counted friend buys a class pack or membership,
+// the member also gets one more reward. Made and emailed exactly like the normal reward.
+{
+  assert.match(server, /if \(input\.extraForReferralId\) \{/, "the extra reward goes through the same reward maker")
+  assert.match(server, /extraForReferralId: extra\.referralId/)
+  assert.match(server, /friendName: friendNames\(names\)/, "{{friendName}} in an extra reward email is that friend")
+  assert.match(server, /clientReferralExtraReward\s*\.findUnique\(\{ where: \{ rewardId: reward\.id \}/)
+  assert.match(server, /Extra rewards don't count toward the studio's most-rewards-per-member cap \(and the cap\s*\/\/ doesn't stop them either\)/)
+  assert.match(server, /totals: \{[\s\S]{0,300}rewards: rewards\.length,/, "Rewards sent counts every reward, extra ones included")
+  assert.match(server, /plus an extra reward \$\{referral\.extraReward\.used \? "used" : "sent"\}/, "the owner sees a friend's extra reward")
+  // The owner's screen: one plain sentence, ready-made choices, and who "members" are.
+  const rewardsUi = read("src/components/studio/offers/refer-friend-rewards.tsx")
+  const sectionUi = read("src/components/studio/offers/refer-friend-section.tsx")
+  assert.match(rewardsUi, /<span>The first time the friend buys a class pack or membership, the member also gets<\/span>/)
+  assert.match(rewardsUi, /<option value="none">nothing extra<\/option>/)
+  const presets = [...rewardsUi.matchAll(/\{ value: "(?:free|percent):\d+", label: "([^"]+)"/g)].map((match) => match[1])
+  assert.deepEqual(presets, ["a free class", "2 free classes", "25% off", "50% off"])
+  assert.match(rewardsUi, /Once per friend\. Special offers don&apos;t count\./)
+  assert.match(rewardsUi, /your own set-up \(kept as it is\)/, "saved choices that match no ready-made one are kept")
+  assert.match(rewardsUi, /If the friend buys a class pack, the member also gets/, "Version B's editor says \"also gets\"")
+  assert.match(rewardsUi, /\["SAME", "Nothing extra"\]/)
+  assert.match(rewardsUi, /tiers: tiersForm\(view\?\.tiers \?\? null\),/, "a new Version B starts with nothing extra")
+  assert.match(sectionUi, /Members means anyone with an account at your studio, not only people with a membership\./)
+  assert.match(sectionUi, /<ExtraRewardSentence id="referral-extra-reward"/)
+  for (const source of [rewardsUi, sectionUi]) {
+    assert.doesNotMatch(source, /\binstead\b|regular class pack|bigger reward/i, "no wording left from when it replaced the normal reward")
+    assert.doesNotMatch(source.replace(/\/\/.*$/gm, ""), /!<\/|!"/, "no exclamation marks")
+  }
+}
+
 // Personal refer a friend links in emails and texts (Nov 2026): one campaign can need ~3,300 links,
 // so they are read in one go and the missing ones made in chunks. A fake store stands in for the table.
 function fakeLinkStore(initial: Record<string, string>, hooks: { beforeCreate?: (rows: Array<{ clientId: string; code: string }>) => void } = {}) {

@@ -2,6 +2,10 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
+## Pending: Refer a friend extra reward (12 November 2026)
+Additive and safe to run twice. Run after `add_refer_a_friend.sql`. Apply to staging, then production with the release.
+- `prisma/sql/add_referral_extra_reward.sql` - new `ClientReferralExtraReward` table (RLS on, anon/authenticated revoked): one row per friend whose first class pack or membership earned the member an extra reward; the unique `referralId` stops a second one. If the code lands first nothing breaks: the timer treats extra rewards as off, members keep getting the normal reward, and the owner's extra-reward choice says a database update is needed.
+
 ## Unlimited-classes offers (10 November 2026)
 Additive and safe to run twice. Apply to staging and production before the code deploys.
 - `prisma/sql/add_unlimited_offers_for_referrals.sql` - new `SpecialOffer.unlimited` column (default false) for "Unlimited classes for N days" offers, and `StudioReferralProgram.friendOfferId` (the offer a friend's link opens). **Apply before the release:** the offer pages read every SpecialOffer column.

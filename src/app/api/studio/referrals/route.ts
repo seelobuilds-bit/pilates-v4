@@ -29,14 +29,14 @@ function extrasPending(error: ReferralExtrasPendingError) {
   return NextResponse.json({ error: error.message, code: "EXTRAS_SCHEMA_PENDING" }, { status: 409, headers: NO_STORE })
 }
 
-/** The owner's view, with bigger rewards, the split test and what members read in each version. */
+/** The owner's view, with the extra reward, the split test and what members read in each version. */
 async function loadOverview(studioId: string) {
   const overview = await loadOwnerReferralOverview(studioId)
   const rewards = await loadReferralRewardOverview(studioId, overview.program)
   return { ...overview, offer: rewards.offerA, rewardOptions: rewards }
 }
 
-/** Bigger rewards and Version B from the form (the older form without them leaves them alone). */
+/** The extra reward and Version B from the form (the older form without them leaves them alone). */
 function parseRewardOptions(body: Record<string, unknown>) {
   const raw = body.rewardOptions
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
@@ -91,7 +91,7 @@ export async function PUT(request: NextRequest) {
       friendOfferIds: friendOffers.map((offer) => offer.id),
     })
     const rewardOptions = parseRewardOptions(body as Record<string, unknown>)
-    // Bigger rewards first: if they can't be saved yet, nothing is saved.
+    // The extra reward and Version B first: if they can't be saved yet, nothing is saved.
     if (rewardOptions) await saveReferralRewardOptions(access.studioId, access.userId || null, rewardOptions)
     await db.studioReferralProgram.upsert({
       where: { studioId: access.studioId },
