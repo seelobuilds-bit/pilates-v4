@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { formatCurrency } from "@/lib/utils"
 
-// Refer a friend: bigger rewards for class packs and memberships, and the A/B split test.
+// Refer a friend: the extra reward when a friend buys a class pack or membership, and the A/B split test.
 // Used by refer-friend-section.tsx.
 
 export type PurchaseType = "SINGLE" | "INTRO" | "PACK" | "MEMBERSHIP"
@@ -34,6 +34,8 @@ type SideResults = {
 }
 export type RewardOptionsView = {
   ready: boolean
+  /** The extra reward's own database update has run (until then it can't be switched on). */
+  extraRewardsReady?: boolean
   baseFreeClasses: number
   tiers: TiersView
   versionB: { base: ChoiceView; tiers: TiersView } | null
@@ -43,7 +45,7 @@ export type RewardOptionsView = {
   results: { A: SideResults; B: SideResults; verdict: { ready: boolean; leader: "A" | "B" | null; text: string } } | null
 }
 
-/** One reward in the form. SAME = "the same as the normal reward" (bigger rewards only). */
+/** One reward in the form. SAME = "nothing extra" (the extra reward only). */
 export type ChoiceForm = { mode: "SAME" | "FREE_CLASS" | "PERCENT_OFF"; freeClasses: string; percentOff: string; appliesTo: PurchaseType[] }
 export type TiersForm = { on: boolean; pack: ChoiceForm; membership: ChoiceForm }
 export type VersionBForm = { on: boolean; base: ChoiceForm; tiers: TiersForm }
@@ -60,7 +62,7 @@ function choiceForm(view: ChoiceView | null, fallback: ChoiceForm = SAME): Choic
   }
 }
 
-// Pre-filled when bigger rewards are first turned on: 25% off for a pack, 2 free classes for a membership.
+// Pre-filled when Version B's extra reward is first turned on: 25% off for a pack, 2 free classes for a membership.
 const SUGGESTED_PACK: ChoiceForm = { mode: "PERCENT_OFF", freeClasses: "1", percentOff: "25", appliesTo: ["SINGLE", "INTRO", "PACK", "MEMBERSHIP"] }
 const SUGGESTED_MEMBERSHIP: ChoiceForm = { mode: "FREE_CLASS", freeClasses: "2", percentOff: "50", appliesTo: ["SINGLE", "INTRO", "PACK", "MEMBERSHIP"] }
 
@@ -73,7 +75,7 @@ export function versionBForm(view: RewardOptionsView["versionB"]): VersionBForm 
   return {
     on: Boolean(view),
     base: choiceForm(view?.base ?? null, { mode: "FREE_CLASS", freeClasses: "1", percentOff: "20", appliesTo: ["SINGLE", "INTRO", "PACK", "MEMBERSHIP"] }),
-    // Version B starts as "bigger reward for packages and memberships".
+    // Version B starts with an extra reward for class packs and memberships.
     tiers: view ? tiersForm(view.tiers) : { ...tiersForm(null), on: true },
   }
 }
@@ -91,10 +93,10 @@ export function versionBBody(form: VersionBForm) {
   return form.on ? { base: choiceBody(form.base), tiers: tiersBody(form.tiers) } : null
 }
 
-/** Free class(es) or a % off, with "same as the normal reward" for bigger rewards. */
+/** Free class(es) or a % off, with "nothing extra" for the extra reward. */
 export function RewardChoiceEditor({ name, value, onChange, allowSame }: { name: string; value: ChoiceForm; onChange: (next: ChoiceForm) => void; allowSame?: boolean }) {
   const modes: Array<[ChoiceForm["mode"], string]> = [
-    ...(allowSame ? ([["SAME", "The normal reward"]] as Array<[ChoiceForm["mode"], string]>) : []),
+    ...(allowSame ? ([["SAME", "Nothing extra"]] as Array<[ChoiceForm["mode"], string]>) : []),
     ["FREE_CLASS", "Free classes"],
     ["PERCENT_OFF", "Money off (%)"],
   ]
@@ -136,11 +138,11 @@ export function RewardChoiceEditor({ name, value, onChange, allowSame }: { name:
 
 const ALL_PURCHASES: PurchaseType[] = ["SINGLE", "INTRO", "PACK", "MEMBERSHIP"]
 
-// The ready-made bigger rewards in the owner's one drop-down. Each gives the same reward for a class
+// The ready-made extra rewards in the owner's one drop-down. Each gives the same reward for a class
 // pack and for a membership.
-const BIGGER_REWARD_PRESETS: ReadonlyArray<{ value: string; label: string; choice: ChoiceForm }> = [
+const EXTRA_REWARD_PRESETS: ReadonlyArray<{ value: string; label: string; choice: ChoiceForm }> = [
+  { value: "free:1", label: "a free class", choice: { mode: "FREE_CLASS", freeClasses: "1", percentOff: "25", appliesTo: ALL_PURCHASES } },
   { value: "free:2", label: "2 free classes", choice: { mode: "FREE_CLASS", freeClasses: "2", percentOff: "25", appliesTo: ALL_PURCHASES } },
-  { value: "free:3", label: "3 free classes", choice: { mode: "FREE_CLASS", freeClasses: "3", percentOff: "25", appliesTo: ALL_PURCHASES } },
   { value: "percent:25", label: "25% off", choice: { mode: "PERCENT_OFF", freeClasses: "1", percentOff: "25", appliesTo: ALL_PURCHASES } },
   { value: "percent:50", label: "50% off", choice: { mode: "PERCENT_OFF", freeClasses: "1", percentOff: "50", appliesTo: ALL_PURCHASES } },
 ]
@@ -154,71 +156,69 @@ function sameChoice(left: ChoiceForm, right: ChoiceForm) {
   return true
 }
 
-/** Which drop-down choice the saved bigger rewards are: "same", a ready-made one, or "custom". */
-export function biggerRewardValue(tiers: TiersForm) {
-  if (!tiers.on) return "same"
-  const preset = BIGGER_REWARD_PRESETS.find((item) => sameChoice(item.choice, tiers.pack) && sameChoice(item.choice, tiers.membership))
+/** Which drop-down choice the saved extra reward is: "none", a ready-made one, or "custom". */
+export function extraRewardValue(tiers: TiersForm) {
+  if (!tiers.on) return "none"
+  const preset = EXTRA_REWARD_PRESETS.find((item) => sameChoice(item.choice, tiers.pack) && sameChoice(item.choice, tiers.membership))
   return preset ? preset.value : "custom"
 }
 
-/** The bigger rewards for a drop-down choice. "custom" keeps what is saved. */
-export function biggerRewardTiers(value: string, current: TiersForm): TiersForm {
-  if (value === "same") return { ...current, on: false }
-  const preset = BIGGER_REWARD_PRESETS.find((item) => item.value === value)
+/** The extra reward for a drop-down choice. "custom" keeps what is saved. */
+export function extraRewardTiers(value: string, current: TiersForm): TiersForm {
+  if (value === "none") return { ...current, on: false }
+  const preset = EXTRA_REWARD_PRESETS.find((item) => item.value === value)
   if (!preset) return current
   const copy = (): ChoiceForm => ({ ...preset.choice, appliesTo: [...preset.choice.appliesTo] })
   return { on: true, pack: copy(), membership: copy() }
 }
 
-/** One sentence: "If the friend buys a class pack or membership, the member gets [the same reward]." */
-export function BiggerRewardSentence({ id, value, onChange }: { id: string; value: TiersForm; onChange: (next: TiersForm) => void }) {
-  const selected = biggerRewardValue(value)
+/** One sentence: "The first time the friend buys a class pack or membership, the member also gets [nothing extra]." */
+export function ExtraRewardSentence({ id, value, onChange }: { id: string; value: TiersForm; onChange: (next: TiersForm) => void }) {
+  const selected = extraRewardValue(value)
   return (
     <div className="space-y-1">
       <label htmlFor={id} className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm text-gray-900">
-        <span>If the friend buys a class pack or membership, the member gets</span>
+        <span>The first time the friend buys a class pack or membership, the member also gets</span>
         <select
           id={id}
           className="h-9 rounded-md border border-gray-200 bg-white px-2 text-sm"
           value={selected}
-          onChange={(event) => onChange(biggerRewardTiers(event.target.value, value))}
+          onChange={(event) => onChange(extraRewardTiers(event.target.value, value))}
         >
-          <option value="same">the same reward</option>
-          {BIGGER_REWARD_PRESETS.map((preset) => (
+          <option value="none">nothing extra</option>
+          {EXTRA_REWARD_PRESETS.map((preset) => (
             <option key={preset.value} value={preset.value}>{preset.label}</option>
           ))}
           {selected === "custom" ? <option value="custom">your own set-up (kept as it is)</option> : null}
         </select>
       </label>
-      <p className="text-xs text-gray-500">Your special offers always earn the normal reward.</p>
+      <p className="text-xs text-gray-500">Once per friend. Special offers don&apos;t count.</p>
     </div>
   )
 }
 
-/** "Give a bigger reward when the friend buys a class pack or membership." */
+/** "Also give an extra reward when a friend buys a class pack or membership" (Version B). */
 export function RewardTiersEditor({ name, value, onChange, disabled }: { name: string; value: TiersForm; onChange: (next: TiersForm) => void; disabled?: boolean }) {
   return (
     <div className="space-y-3 rounded-xl border border-gray-200 p-4">
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" disabled={disabled} checked={value.on} onChange={(event) => onChange({ ...value, on: event.target.checked })} />
         <span>
-          <span className="block font-semibold text-gray-900">Give a bigger reward when a friend spends more</span>
-          <span className="block text-xs text-gray-500">
-            For a friend who buys one of your class packs or a membership. Special offer links always earn the normal reward.
-          </span>
+          <span className="block font-semibold text-gray-900">Also give an extra reward when a friend buys a class pack or membership</span>
+          <span className="block text-xs text-gray-500">Once per friend, on top of the normal reward. Special offers don&apos;t count.</span>
         </span>
       </label>
       {value.on ? (
         <div className="space-y-4 pl-6">
           <div className="space-y-2">
-            <p className="text-sm font-medium text-gray-800">If the friend buys a class pack, the member gets</p>
+            <p className="text-sm font-medium text-gray-800">If the friend buys a class pack, the member also gets</p>
             <RewardChoiceEditor name={`${name}-pack`} allowSame value={value.pack} onChange={(pack) => onChange({ ...value, pack })} />
           </div>
           <div className="space-y-2">
-            <p className="text-sm font-medium text-gray-800">If the friend buys a membership, the member gets</p>
+            <p className="text-sm font-medium text-gray-800">If the friend buys a membership, the member also gets</p>
             <RewardChoiceEditor name={`${name}-membership`} allowSame value={value.membership} onChange={(membership) => onChange({ ...value, membership })} />
           </div>
-          <p className="text-xs text-gray-500">The reward goes by the biggest thing the friend has bought at the moment it is sent.</p>
+          <p className="text-xs text-gray-500">If they have bought both by the time it is sent, the membership one is given.</p>
         </div>
       ) : null}
     </div>
@@ -260,7 +260,7 @@ export function SplitTestCard({
     ["Friends who bought anything", (side) => side.friendsBought],
     ["Friends who bought a pack or membership", (side) => side.friendsBoughtPackOrMembership],
     ["Money friends spent", (side) => money(side.money)],
-    ["Rewards given", (side) => side.rewardsGiven],
+    ["Rewards given (normal and extra)", (side) => side.rewardsGiven],
     ["Rewards used", (side) => side.rewardsUsed],
   ]
   return (
@@ -282,7 +282,7 @@ export function SplitTestCard({
         </div>
 
         {!options.ready ? (
-          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Bigger rewards and split tests need a database update before they can be used. Please contact CURRENT.</p>
+          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Extra rewards and split tests need a database update before they can be used. Please contact CURRENT.</p>
         ) : (
           <>
             <label className="flex items-start gap-2 text-sm">
