@@ -1,6 +1,6 @@
 "use client"
 
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 import { CalendarClock, Download, Plus, Repeat } from "lucide-react"
 import { FREQUENCY_LABELS } from "@/lib/accountancy/money"
 import { Badge } from "@/components/ui/badge"
@@ -59,6 +59,8 @@ function Row({ children }: { children: ReactNode }) {
 
 export function CostsSection({ businesses }: AccountancySectionProps) {
   const { confirm, confirmDialog } = useConfirm()
+  // The delete being sent right now, so a second press on the same row is ignored until it is done.
+  const removing = useRef<string | null>(null)
   const [month, setMonth] = useState<string | null>(null)
   const { data, error, loading, reload } = useJson<CostsData>(month ? `${COSTS_API}?month=${month}` : COSTS_API)
   const [dialog, setDialog] = useState<DialogState>(null)
@@ -78,11 +80,17 @@ export function CostsSection({ businesses }: AccountancySectionProps) {
     reload()
   }
   const remove = async (url: string, question: string, confirmLabel = "Delete") => {
+    if (removing.current === url) return
     if (!(await confirm(question, confirmLabel))) return
+    removing.current = url
     setActionError(null)
-    const problem = await sendJson(url, "DELETE")
-    if (problem) setActionError(problem)
-    else reload()
+    try {
+      const problem = await sendJson(url, "DELETE")
+      if (problem) setActionError(problem)
+      else reload()
+    } finally {
+      removing.current = null
+    }
   }
   const restart = async (cost: RegularCostRow) => {
     setActionError(null)

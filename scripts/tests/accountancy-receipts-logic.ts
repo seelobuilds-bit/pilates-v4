@@ -247,8 +247,11 @@ assert.ok(mismatch.problems.includes("currency_mismatch"))
     assert.match(code, /await confirm\(/, `${file} waits for the answer before deleting`)
   }
   const dialog = readFileSync("src/components/accountancy/confirm-dialog.tsx", "utf8")
-  assert.match(dialog, /onOpenChange=\{\(open\) => !open && answer\(false\)\}/, "closing the box any other way means no")
-  assert.match(dialog, /onClick=\{\(\) => answer\(true\)\}/, "only the red button means yes")
+  assert.match(dialog, /onOpenChange=\{\(next\) => !next && answer\(false\)\}/, "closing the box any other way means no")
+  assert.equal((dialog.match(/answer\(true\)/g) ?? []).length, 1, "only one thing means yes: the red button")
+  assert.ok(dialog.indexOf("Cancel\n") > 0 && dialog.indexOf("Cancel\n") < dialog.indexOf("bg-red-600"), "Cancel comes first, so it has the focus when the box opens")
+  assert.match(dialog, /if \(Date\.now\(\) - openedAt\.current < CONFIRM_ARMING_MS\) return\s*answer\(true\)/, "a double-tap cannot land on the red button as the box opens")
+  assert.match(dialog, /export const CONFIRM_ARMING_MS = 400/)
 }
 
 console.log("accountancy receipts logic: all checks passed")
