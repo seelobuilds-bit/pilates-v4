@@ -5,6 +5,7 @@ import { renderMarketingPreviewVariables } from "@/lib/marketing-message-preview
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
 import { buildCampaignBookingLink, buildCampaignPromotionBookingLink } from "@/lib/marketing/campaign-template"
+import { buildAutomationTestLinkUrl } from "@/lib/marketing/automation-test-send"
 import { getAppBaseUrl } from "@/lib/studio-links"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -65,6 +66,8 @@ export async function POST(request: NextRequest) {
     let promotionVariables: Record<string, string> = {
       studioName: studio.name,
       bookingLink: buildCampaignBookingLink({ baseUrl, subdomain: studio.subdomain }),
+      // A sample page, never a real link: no refer a friend link is made for the person testing.
+      referralLink: buildAutomationTestLinkUrl(baseUrl, "referral"),
       ...(session.user.firstName ? { firstName: session.user.firstName } : {}),
       ...(session.user.lastName ? { lastName: session.user.lastName } : {}),
     }

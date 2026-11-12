@@ -127,6 +127,8 @@ export async function renderCampaignDelivery(params: {
   unsubscribeUrl: string | null
   /** This recipient's credits, when the campaign uses {creditsLeft}, {packName} or {packExpiryDate}. */
   credits?: CampaignTemplateCredits | null
+  /** This recipient's own refer a friend link, when the campaign uses {referralLink}. Missing = refused. */
+  referralLink?: string | null
   /** SMS: the studio's opt-out line ("Reply STOP to opt out"), from loadMarketingTextFooter. */
   smsFooter?: string | null
 }): Promise<{ subject: string | null; body: string; htmlBody: string | null }> {
@@ -146,6 +148,7 @@ export async function renderCampaignDelivery(params: {
     location: campaign.location,
     promotion: campaign.promotion,
     credits: params.credits,
+    referralLink: params.referralLink,
     baseUrl: campaignBaseUrl(),
   })
   const htmlTemplate =
