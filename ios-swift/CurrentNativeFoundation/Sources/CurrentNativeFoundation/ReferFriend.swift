@@ -23,6 +23,8 @@ public struct MobileReferralSummary: Decodable, Equatable, Sendable {
     public let friendsJoined: Int?
     public let friendsCounted: Int?
     public let friendsLabel: String?
+    /// One line under "Your rewards"; older servers don't send it.
+    public let rewardsHint: String?
     public let rewards: [MobileReferralReward]?
 
     public init(
@@ -35,8 +37,10 @@ public struct MobileReferralSummary: Decodable, Equatable, Sendable {
         friendsJoined: Int? = nil,
         friendsCounted: Int? = nil,
         friendsLabel: String? = nil,
+        rewardsHint: String? = nil,
         rewards: [MobileReferralReward]? = nil
     ) {
+        self.rewardsHint = rewardsHint
         self.live = live
         self.code = code
         self.url = url
@@ -69,6 +73,20 @@ public struct MobileReferralSummary: Decodable, Equatable, Sendable {
     }
 
     public var visibleRewards: [MobileReferralReward] { rewards ?? [] }
+
+    /// The line under "Your rewards" (the same words when an older server doesn't send it).
+    public var rewardsHintText: String {
+        let hint = (rewardsHint ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return hint.isEmpty ? "Use a code when you book." : hint
+    }
+}
+
+extension MobileReferralReward {
+    /// "a free class" reads as "A free class" in a row of its own.
+    public var displayDescription: String {
+        guard let first = description.first else { return description }
+        return first.uppercased() + description.dropFirst()
+    }
 }
 
 #if canImport(SwiftUI)
@@ -176,7 +194,7 @@ struct ReferFriendSheet: View {
                     } else if let summary, summary.isShowable {
                         linkCard(summary)
                         if !summary.visibleRewards.isEmpty {
-                            rewardsSection(summary.visibleRewards)
+                            rewardsSection(summary.visibleRewards, hint: summary.rewardsHintText)
                         }
                     } else if summary != nil {
                         Text("Refer a friend isn't available at this studio right now.")
@@ -196,7 +214,12 @@ struct ReferFriendSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .refreshable { await load() }
+            .refreshable {
+                // Its own task: SwiftUI cancels the refresh action's task when this screen's state
+                // changes mid-refresh, which dropped the request. Once the link exists, refresh only reads.
+                let readOnly = summary?.linkURL != nil
+                await Task { await load(readOnly: readOnly) }.value
+            }
         }
         .tint(Color(studioHex: theme.primaryColorHex))
         .task { await load() }
@@ -212,9 +235,13 @@ struct ReferFriendSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if let linkURL = summary.linkURL {
+                // One line: shrinks a little, then shortens in the middle. Share and Copy use the full link.
                 Text(linkURL)
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .truncationMode(.middle)
                     .textSelection(.enabled)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
@@ -291,9 +318,12 @@ struct ReferFriendSheet: View {
     }
 
     @ViewBuilder
-    private func rewardsSection(_ rewards: [MobileReferralReward]) -> some View {
+    private func rewardsSection(_ rewards: [MobileReferralReward], hint: String) -> some View {
         NativeSection(title: "Your rewards", theme: theme) {
-            VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(hint)
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
                 ForEach(rewards) { reward in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline) {
@@ -307,7 +337,7 @@ struct ReferFriendSheet: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Color(studioHex: reward.used ? theme.textMutedHex : theme.primaryColorHex))
                         }
-                        Text(reward.description)
+                        Text(reward.displayDescription)
                             .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                             .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
                         Text(reward.expiresLabel)
@@ -336,12 +366,16 @@ struct ReferFriendSheet: View {
     }
 
     /// Opening this screen is the member asking for their link: made the first time, then the same one.
-    @MainActor private func load() async {
+    /// `readOnly` (pull to refresh once the link exists) only reads.
+    @MainActor private func load(readOnly: Bool = false) async {
         loading = true
         errorMessage = nil
         defer { loading = false }
         do {
-            summary = try await NativeFeatureClient().createReferralLink(baseURL: context.baseURL, bearerToken: context.token)
+            let client = NativeFeatureClient()
+            summary = readOnly
+                ? try await client.fetchReferrals(baseURL: context.baseURL, bearerToken: context.token)
+                : try await client.createReferralLink(baseURL: context.baseURL, bearerToken: context.token)
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

@@ -28,8 +28,12 @@ export type MobileReferralResponse =
       friendsJoined: number
       friendsCounted: number
       friendsLabel: string
+      /** One line under "Your rewards". */
+      rewardsHint: string
       rewards: MobileReferralReward[]
     }
+
+export const MOBILE_REFERRALS_REWARDS_HINT = "Use a code when you book."
 
 export const MOBILE_REFERRALS_NOT_LIVE: MobileReferralResponse = { live: false }
 
@@ -51,7 +55,8 @@ export function toMobileReferralResponse(summary: MemberReferralSummary, studioN
     offerSentence: summary.offer,
     friendsJoined: summary.friendsJoined,
     friendsCounted: summary.friendsCounted,
-    friendsLabel: `Friends joined: ${summary.friendsJoined} · Counted: ${summary.friendsCounted}`,
+    friendsLabel: `Friends joined: ${summary.friendsJoined}`,
+    rewardsHint: MOBILE_REFERRALS_REWARDS_HINT,
     // A code that ran out unused can't be used any more, so it is left out (the website hides it too).
     // A used one stays, marked used, so the member sees what they got.
     rewards: summary.rewards

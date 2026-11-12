@@ -110,6 +110,8 @@ export type MobileReferralResponse =
       friendsJoined: number
       friendsCounted: number
       friendsLabel: string
+      // Older servers don't send it; the app falls back to the same words.
+      rewardsHint?: string
       rewards: MobileReferralReward[]
     }
 

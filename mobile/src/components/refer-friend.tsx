@@ -13,6 +13,11 @@ import type { MobileReferralResponse } from "@/src/types/mobile"
 
 type LiveReferral = Extract<MobileReferralResponse, { live: true }>
 
+/** "a free class" reads as "A free class" in a row of its own. */
+function capitalizeFirst(text: string) {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text
+}
+
 /** The Profile entry. Shows nothing unless the studio's programme is live and the call worked. */
 export function ReferFriendEntry() {
   const router = useRouter()
@@ -77,7 +82,7 @@ export function ReferFriendScreen() {
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isClient = user?.role === "CLIENT"
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (readOnly = false) => {
     if (!token || !isClient) {
       setData({ live: false })
       setLoading(false)
@@ -87,7 +92,8 @@ export function ReferFriendScreen() {
     setError(null)
     try {
       // Opening this screen is the member asking for their link: made the first time, then the same one.
-      setData(await mobileApi.createReferralLink(token))
+      // Pulling to refresh once the link exists only reads.
+      setData(await (readOnly ? mobileApi.referrals(token) : mobileApi.createReferralLink(token)))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Your link could not be made. Please try again.")
     } finally {
@@ -130,7 +136,7 @@ export function ReferFriendScreen() {
   return (
     <ScrollView
       contentContainerStyle={styles.container}
-      refreshControl={<RefreshControl refreshing={loading && data !== null} onRefresh={() => void load()} tintColor={primaryColor} />}
+      refreshControl={<RefreshControl refreshing={loading && data !== null} onRefresh={() => void load(Boolean(url))} tintColor={primaryColor} />}
     >
       {loading && data === null ? <ActivityIndicator color={primaryColor} accessibilityLabel="Getting your link" /> : null}
 
@@ -160,7 +166,15 @@ export function ReferFriendScreen() {
             </View>
             <Text style={styles.body}>{referral.offerSentence}</Text>
             {url ? (
-              <Text selectable style={styles.link} accessibilityLabel={`Your link ${url}`}>
+              <Text
+                selectable
+                numberOfLines={1}
+                ellipsizeMode="middle"
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={styles.link}
+                accessibilityLabel={`Your link ${url}`}
+              >
                 {url}
               </Text>
             ) : loading ? (
@@ -204,6 +218,7 @@ export function ReferFriendScreen() {
           {referral.rewards.length ? (
             <View style={styles.card}>
               <Text style={styles.title}>Your rewards</Text>
+              <Text style={styles.muted}>{referral.rewardsHint || "Use a code when you book."}</Text>
               {referral.rewards.map((reward) => (
                 <View
                   key={reward.id}
@@ -222,7 +237,7 @@ export function ReferFriendScreen() {
                       {reward.used ? "Used" : "Ready to use"}
                     </Text>
                   </View>
-                  <Text style={styles.body}>{reward.description}</Text>
+                  <Text style={styles.body}>{capitalizeFirst(reward.description)}</Text>
                   <Text style={styles.small}>{reward.expiresLabel}</Text>
                 </View>
               ))}

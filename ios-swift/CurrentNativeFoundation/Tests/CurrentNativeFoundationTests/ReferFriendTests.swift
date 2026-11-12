@@ -25,7 +25,7 @@ final class ReferFriendTests: XCTestCase {
          "shareMessage":"I love my classes at Reformed. Join with my link:",
          "shareText":"I love my classes at Reformed. Join with my link: https://www.thecurrent.app/r/MARY7K2Q",
          "offerSentence":"Share your link. When a friend joins and books their first class, you get 20% off.",
-         "friendsJoined":3,"friendsCounted":1,"friendsLabel":"Friends joined: 3 · Counted: 1",
+         "friendsJoined":3,"friendsCounted":1,"friendsLabel":"Friends joined: 3",
          "rewards":[{"id":"r1","code":"THANKS-AAAA","description":"20% off","expiresLabel":"Use by 3 December 2026","used":false},
                     {"id":"r2","code":"THANKS-BBBB","description":"20% off","expiresLabel":"Use by 1 October 2026","used":true}]}
         """#
@@ -38,7 +38,7 @@ final class ReferFriendTests: XCTestCase {
         XCTAssertEqual(captured?.value(forHTTPHeaderField: "Authorization"), "Bearer member-token")
         XCTAssertTrue(summary.isShowable)
         XCTAssertEqual(summary.textToShare, "I love my classes at Reformed. Join with my link: https://www.thecurrent.app/r/MARY7K2Q")
-        XCTAssertEqual(summary.friendsLabel, "Friends joined: 3 · Counted: 1")
+        XCTAssertEqual(summary.friendsLabel, "Friends joined: 3")
         XCTAssertEqual(summary.visibleRewards.map(\.code), ["THANKS-AAAA", "THANKS-BBBB"])
         XCTAssertEqual(summary.visibleRewards.map(\.used), [false, true])
         XCTAssertEqual(summary.visibleRewards.first?.expiresLabel, "Use by 3 December 2026")
@@ -56,7 +56,7 @@ final class ReferFriendTests: XCTestCase {
         let payload = #"""
         {"live":true,"code":null,"url":null,"shareMessage":"I love my classes at Reformed. Join with my link:","shareText":null,
          "offerSentence":"Share your link. When a friend joins and books their first class, you get 20% off.",
-         "friendsJoined":0,"friendsCounted":0,"friendsLabel":"Friends joined: 0 · Counted: 0","rewards":[]}
+         "friendsJoined":0,"friendsCounted":0,"friendsLabel":"Friends joined: 0","rewards":[]}
         """#
         let summary = try await client(payload: payload, capture: { captured = $0 })
             .fetchReferrals(baseURL: URL(string: "https://api.example.test")!, bearerToken: "member-token")
@@ -68,7 +68,7 @@ final class ReferFriendTests: XCTestCase {
 
     func testOpeningTheScreenAsksForTheLinkWithPost() async throws {
         var captured: URLRequest?
-        let payload = #"{"live":true,"code":"MARY7K2Q","url":"https://www.thecurrent.app/r/MARY7K2Q","shareMessage":"","shareText":"https://www.thecurrent.app/r/MARY7K2Q","offerSentence":"Share your link.","friendsJoined":0,"friendsCounted":0,"friendsLabel":"Friends joined: 0 · Counted: 0","rewards":[]}"#
+        let payload = #"{"live":true,"code":"MARY7K2Q","url":"https://www.thecurrent.app/r/MARY7K2Q","shareMessage":"","shareText":"https://www.thecurrent.app/r/MARY7K2Q","offerSentence":"Share your link.","friendsJoined":0,"friendsCounted":0,"friendsLabel":"Friends joined: 0","rewards":[]}"#
         let summary = try await client(payload: payload, capture: { captured = $0 })
             .createReferralLink(baseURL: URL(string: "https://api.example.test")!, bearerToken: "member-token")
         XCTAssertEqual(captured?.httpMethod, "POST")
@@ -86,6 +86,16 @@ final class ReferFriendTests: XCTestCase {
         let bare = MobileReferralSummary(live: true, url: "https://www.thecurrent.app/r/MARY7K2Q", shareText: "  ", offerSentence: "Share your link.")
         XCTAssertEqual(bare.textToShare, "https://www.thecurrent.app/r/MARY7K2Q", "the link alone when the message is missing")
         XCTAssertNil(MobileReferralSummary(live: true, url: "", offerSentence: "Share your link.").linkURL)
+    }
+
+    func testRewardWordingIsTidyAndWorksWithOlderServers() throws {
+        let older = try JSONDecoder().decode(MobileReferralSummary.self, from: Data(#"{"live":true,"offerSentence":"Share your link.","rewards":[{"id":"r1","code":"THANKS-A","description":"a free class","expiresLabel":"No end date","used":false}]}"#.utf8))
+        XCTAssertNil(older.rewardsHint)
+        XCTAssertEqual(older.rewardsHintText, "Use a code when you book.")
+        XCTAssertEqual(older.visibleRewards.first?.displayDescription, "A free class")
+        XCTAssertEqual(MobileReferralSummary(live: true, rewardsHint: "Use a code when you book.").rewardsHintText, "Use a code when you book.")
+        XCTAssertEqual(MobileReferralReward(id: "r2", code: "C", description: "", expiresLabel: "", used: false).displayDescription, "")
+        XCTAssertEqual(MobileReferralReward(id: "r3", code: "C", description: "20% off", expiresLabel: "", used: false).displayDescription, "20% off")
     }
 
     func testFailedLinkIsThrownSoTheScreenOffersRetry() async {

@@ -62,7 +62,8 @@ async function main() {
   assert.equal(shaped.shareText, "I love my classes at Reformed. Join with my link: https://www.thecurrent.app/r/MARY7K2Q")
   assert.equal(shaped.friendsJoined, 3)
   assert.equal(shaped.friendsCounted, 1)
-  assert.equal(shaped.friendsLabel, "Friends joined: 3 · Counted: 1")
+  assert.equal(shaped.friendsLabel, "Friends joined: 3", "counted is confusing for members, so it is sent but not in the label")
+  assert.equal(shaped.rewardsHint, "Use a code when you book.")
   assert.deepEqual(
     shaped.rewards,
     [
