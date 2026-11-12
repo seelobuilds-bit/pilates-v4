@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { readdirSync, readFileSync, statSync } from "node:fs"
+import { join } from "node:path"
 import {
   buildReceiptFileName,
   chooseReceiptCurrency,
@@ -216,5 +218,40 @@ const mismatch = decideReceipt({ ...base, ai: { ...good!, currency: "gbp" }, bus
 assert.equal(mismatch.currency, "eur")
 assert.equal(mismatch.readStatus, "NEEDS_CHECK")
 assert.ok(mismatch.problems.includes("currency_mismatch"))
+
+// --- Delete and remove ask "are you sure?" on the page, never with the browser's own pop-up ------
+// Some in-app browsers never show window.confirm and answer "no" for it, so the button did nothing
+// (12 Nov 2026: a receipt could not be deleted). Accounting uses useConfirm() instead.
+{
+  const files: string[] = []
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name)
+      if (statSync(path).isDirectory()) walk(path)
+      else if (path.endsWith(".tsx")) files.push(path)
+    }
+  }
+  walk("src/components/accountancy")
+  assert.ok(files.length > 10, "found the Accounting screens")
+  for (const file of files) {
+    const code = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("//"))
+      .join("\n")
+    assert.doesNotMatch(code, /window\.(confirm|alert|prompt)\(/, `${file} must not use a browser pop-up`)
+  }
+  for (const file of ["receipts-section.tsx", "costs-section.tsx", "wages-section.tsx"]) {
+    const code = readFileSync(join("src/components/accountancy", file), "utf8")
+    assert.match(code, /const \{ confirm, confirmDialog \} = useConfirm\(\)/, `${file} asks on the page`)
+    assert.match(code, /\{confirmDialog\}/, `${file} shows the question`)
+    assert.match(code, /await confirm\(/, `${file} waits for the answer before deleting`)
+  }
+  const dialog = readFileSync("src/components/accountancy/confirm-dialog.tsx", "utf8")
+  assert.match(dialog, /onOpenChange=\{\(next\) => !next && answer\(false\)\}/, "closing the box any other way means no")
+  assert.equal((dialog.match(/answer\(true\)/g) ?? []).length, 1, "only one thing means yes: the red button")
+  assert.ok(dialog.indexOf("Cancel\n") > 0 && dialog.indexOf("Cancel\n") < dialog.indexOf("bg-red-600"), "Cancel comes first, so it has the focus when the box opens")
+  assert.match(dialog, /if \(Date\.now\(\) - openedAt\.current < CONFIRM_ARMING_MS\) return\s*answer\(true\)/, "a double-tap cannot land on the red button as the box opens")
+  assert.match(dialog, /export const CONFIRM_ARMING_MS = 400/)
+}
 
 console.log("accountancy receipts logic: all checks passed")

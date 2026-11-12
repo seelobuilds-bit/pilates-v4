@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { HOLIDAY_AVERAGE_WEEKS, lastDayOf, profileInMonth, shiftMonth } from "@/lib/accountancy/wages"
 import type { StaffListView, WageEntryView, WagesMonthView } from "@/lib/accountancy/wages-views"
+import { useConfirm } from "./confirm-dialog"
 import type { AccountancySectionProps } from "./types"
 import { WagesMonthPanel } from "./wages/month-view"
 import { StaffDialog } from "./wages/staff-dialog"
@@ -75,6 +76,7 @@ function HowItWorks() {
 }
 
 export function WagesSection({ businesses }: AccountancySectionProps) {
+  const { confirm, confirmDialog } = useConfirm()
   const [month, setMonth] = useState<string | null>(null)
   const [view, setView] = useState<WagesMonthView | null>(null)
   const [staff, setStaff] = useState<StaffListView | null>(null)
@@ -154,17 +156,18 @@ export function WagesSection({ businesses }: AccountancySectionProps) {
     await refresh()
   }
 
-  const deleteEntry = (entry: WageEntryView) => {
-    if (!window.confirm(`Remove ${entry.personName}'s entry for ${entry.date}?`)) return
+  const deleteEntry = async (entry: WageEntryView) => {
+    if (!(await confirm(`Remove ${entry.personName}'s entry for ${entry.date}?`, "Remove"))) return
     void run(entry.id, () => sendJson(`${WAGES_API}/entries/${encodeURIComponent(entry.id)}`, "DELETE"))
   }
 
   const restart = (profile: Profile) =>
     void run(profile.id, () => sendJson(`${WAGES_API}/staff/${encodeURIComponent(profile.id)}`, "PATCH", { action: "restart" }), `${profile.displayName} is back on the wages list.`)
 
-  const remove = (profile: Profile) => {
-    const ok = window.confirm(
-      `Take ${profile.displayName} off the wages list for good? Their hours, holidays and sick days are deleted too, and past months will no longer include them.\n\nIf they've just left, press Cancel and use Stop instead.`
+  const remove = async (profile: Profile) => {
+    const ok = await confirm(
+      `Take ${profile.displayName} off the wages list for good? Their hours, holidays and sick days are deleted too, and past months will no longer include them.\n\nIf they've just left, press Cancel and use Stop instead.`,
+      "Take off the list"
     )
     if (!ok) return
     void run(profile.id, () => sendJson(`${WAGES_API}/staff/${encodeURIComponent(profile.id)}`, "DELETE"), `${profile.displayName} is off the wages list.`)
@@ -296,6 +299,7 @@ export function WagesSection({ businesses }: AccountancySectionProps) {
         onSaved={() => void refresh()}
       />
       <StopDialog person={stopping} today={today} onOpenChange={(open) => !open && setStopping(null)} onSaved={() => void refresh()} />
+      {confirmDialog}
     </div>
   )
 }
