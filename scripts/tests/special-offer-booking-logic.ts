@@ -95,6 +95,8 @@ for (const [locationId, locationName, price] of [["donegal", "Donegal Town", 60]
   assert.equal(plain.packOffers[0].packSize, 4)
   const twenty = flowConfig.parseStudioBookingFlowConfig({ normal: { packOffers: [{ id: "pack-20", label: "20 Class Pack", packSize: 20, discountPercent: 0 }, { id: "autumn", label: "Autumn special", packSize: 15, discountPercent: 0 }] } })
   assert.deepEqual(twenty.normal.packOffers.map((entry) => entry.packSize), [15, 20], "a pack's saved size is kept whatever it is called")
+  const huge = flowConfig.parseStudioBookingFlowConfig({ normal: { packOffers: [{ id: "bulk", label: "Bulk", packSize: 500, discountPercent: 0 }] } })
+  assert.deepEqual(huge.normal.packOffers.map((entry) => entry.packSize), [100], "a pack is never bigger than 100 classes")
 }
 
 // The page's studio data: only priced locations, only the offer's classes, no class-level plans,
