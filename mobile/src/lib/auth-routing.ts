@@ -22,6 +22,7 @@ export type AppRoute =
   | "/(app)/social"
   | "/(app)/leaderboards"
   | "/(app)/refer-a-friend"
+  | "/(app)/add-receipt"
 
 const APP_ROUTE_ALLOWLIST = new Set<AppRoute>([
   "/(app)",
@@ -45,6 +46,7 @@ const APP_ROUTE_ALLOWLIST = new Set<AppRoute>([
   "/(app)/social",
   "/(app)/leaderboards",
   "/(app)/refer-a-friend",
+  "/(app)/add-receipt",
 ])
 
 type RouteVisibilityContext = {
@@ -63,6 +65,8 @@ function featureIsEnabled(features: MobileStudioAppFeatures | null | undefined, 
 
 function routeFeatureKey(route: AppRoute, role?: MobileRole | null): keyof MobileStudioAppFeatures | null {
   if (route === "/(app)/reports") return role === "TEACHER" ? "teacherReportsEnabled" : "reportsEnabled"
+  // Accounting sits under Reports on the website; the screen also checks the Accounting switch itself.
+  if (route === "/(app)/add-receipt") return "reportsEnabled"
   if (route === "/(app)/inbox") return role === "TEACHER" ? "teacherInboxEnabled" : "inboxEnabled"
   if (route === "/(app)/class-flows") return "classFlowsEnabled"
   if (route === "/(app)/invoices") return "invoicesEnabled"
@@ -84,6 +88,7 @@ function routeAllowedRoles(route: AppRoute): MobileRole[] | null {
   if (route === "/(app)/vault" || route === "/(app)/leaderboards") return ["OWNER", "TEACHER", "CLIENT"]
   if (route === "/(app)/plans" || route === "/(app)/refer-a-friend") return ["CLIENT"]
   if (route === "/(app)/classes" || route === "/(app)/teachers" || route === "/(app)/locations" || route === "/(app)/payments" || route === "/(app)/marketing") return ["OWNER"]
+  if (route === "/(app)/add-receipt") return ["OWNER"]
   if (route === "/(app)/store") return ["OWNER", "CLIENT"]
   if (route === "/(app)/community" || route === "/(app)/social") return ["OWNER", "TEACHER"]
   return null

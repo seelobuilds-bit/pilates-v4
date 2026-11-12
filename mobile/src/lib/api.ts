@@ -1,5 +1,6 @@
 import { mobileConfig } from "@/src/lib/config"
 import { withQuery } from "@/src/lib/query-path"
+import type { MobileReceipt, MobileReceiptUploadLink } from "@/src/lib/receipt-upload"
 import type {
   MobileBootstrapResponse,
   MobileClassFlowContentDetailResponse,
@@ -81,6 +82,8 @@ import type {
 
 interface ApiRequestOptions extends RequestInit {
   token?: string | null
+  /** How long to wait for a reply (15 seconds unless a call needs longer). */
+  timeoutMs?: number
 }
 
 export class ApiError extends Error {
@@ -102,9 +105,9 @@ export function setMobileApiUnauthorizedHandler(handler: (() => void) | null) {
 }
 
 async function request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { token, headers, ...rest } = options
+  const { token, headers, timeoutMs, ...rest } = options
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 15_000)
+  const timeout = setTimeout(() => controller.abort(), timeoutMs ?? 15_000)
 
   try {
     const response = await fetch(`${mobileConfig.apiBaseUrl}${path}`, {
@@ -157,6 +160,23 @@ export const mobileApi = {
   // Makes the member's link the first time (Refer a friend screen only), like the website's "Get my link".
   createReferralLink(token: string) {
     return request<MobileReferralResponse>("/api/mobile/referrals", { method: "POST", token })
+  },
+  // Owners only: whether to show "Add a receipt" (studio owner, Reports and Accounting on).
+  // Teachers, members and "View as" get { enabled: false }.
+  accountancyStatus(token: string) {
+    return request<{ enabled?: boolean }>("/api/mobile/accountancy/status", { method: "GET", token })
+  },
+  // A signed link to put one receipt photo straight into the studio's private storage.
+  startReceiptUpload(token: string, body: { fileName: string; contentType: string; size: number }) {
+    return request<MobileReceiptUploadLink>("/api/mobile/accountancy/receipts/upload", {
+      method: "POST", token, body: JSON.stringify(body),
+    })
+  },
+  // Read the uploaded receipt, rename it and file it by month. Reading can take up to 20 seconds.
+  registerReceipt(token: string, body: { path: string; originalFileName: string }) {
+    return request<{ receipt: MobileReceipt }>("/api/mobile/accountancy/receipts", {
+      method: "POST", token, body: JSON.stringify(body), timeoutMs: 60_000,
+    })
   },
   deleteAccount(token: string) {
     return request<{ success: boolean; deletedAt: string; retainedRecords: string }>("/api/mobile/account", { method: "DELETE", token })
