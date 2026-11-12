@@ -75,8 +75,8 @@ export function versionBForm(view: RewardOptionsView["versionB"]): VersionBForm 
   return {
     on: Boolean(view),
     base: choiceForm(view?.base ?? null, { mode: "FREE_CLASS", freeClasses: "1", percentOff: "20", appliesTo: ["SINGLE", "INTRO", "PACK", "MEMBERSHIP"] }),
-    // Version B starts with an extra reward for class packs and memberships.
-    tiers: view ? tiersForm(view.tiers) : { ...tiersForm(null), on: true },
+    // A new Version B starts with nothing extra; the owner ticks the extra reward on if they want it.
+    tiers: tiersForm(view?.tiers ?? null),
   }
 }
 

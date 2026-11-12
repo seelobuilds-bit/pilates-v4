@@ -1234,13 +1234,14 @@ model ClientReferralReward {
 }
 
 // Refer a friend extras (Nov 2026), kept in their own tables so the live programme keeps working
-// before prisma/sql/add_referral_tiers_split_test.sql has run. Bigger rewards when the friend buys a
+// before prisma/sql/add_referral_tiers_split_test.sql has run. The extra reward when the friend buys a
 // class pack or membership, and a split test of two reward set-ups (Version A = the programme above).
 model StudioReferralRewardOptions {
   id                 String    @id @default(cuid())
   // Version A's free classes for the normal reward (1 = today's free class).
   baseFreeClasses    Int       @default(1)
-  // Version A's bigger rewards: { pack, membership }, each null or a reward. null = same for everything.
+  // Version A's extra reward: { pack, membership, since }, each choice null ("nothing extra") or a
+  // reward; since = when it was last set up. null = no extra reward.
   tiers              Json?
   // Version B: { base, tiers }, the same shapes.
   versionB           Json?

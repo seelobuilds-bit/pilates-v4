@@ -135,6 +135,9 @@ assert.equal(extra([bought("pack", "2026-11-05T09:00:00Z"), bought("membership",
 assert.equal(extra([bought("offer", "2026-11-05T09:00:00Z"), bought("membership", "2026-11-20T09:00:00Z")]), "MEMBERSHIP: 2 free classes", "offer first, membership later")
 assert.equal(extra([bought("pack", "2026-11-04T09:59:59Z")]), null, "a pack bought before it was switched on doesn't count")
 assert.equal(extra([bought("pack", "2026-11-04T10:00:00Z")]), "PACK: 25% off", "from the moment it was switched on")
+assert.equal(extra([bought("pack", "2026-11-01T09:00:00Z"), bought("pack", "2026-11-05T09:00:00Z")]), null, "a pack before it was switched on was their first time: the next one earns nothing")
+assert.equal(extra([bought("membership", "2026-11-01T09:00:00Z", 0), bought("pack", "2026-11-05T09:00:00Z")]), "PACK: 25% off", "a membership refunded in full before then doesn't count as a first time")
+assert.equal(extra([bought("offer", "2026-11-01T09:00:00Z"), bought("gift", "2026-11-01T09:00:00Z"), bought("pack", "2026-11-05T09:00:00Z")]), "PACK: 25% off", "an earlier special offer or gift is not a first time")
 assert.equal(extra([bought("pack", "2026-11-05T09:00:00Z", 0)]), null, "a pack refunded in full doesn't count")
 assert.equal(extra([bought("pack", "2026-11-05T09:00:00Z")], null), null, "no switch-on moment: off")
 assert.equal(tiers.extraRewardChoice(null, switchedOn, [bought("membership", "2026-11-05T09:00:00Z")]), null, "off: nothing extra")
@@ -142,11 +145,16 @@ assert.equal(tiers.extraRewardChoice(null, switchedOn, [bought("membership", "20
 const packOnlyTiers = tiers.resolveRewardTiers({ pack: tiers.rewardChoiceJson(tiered.pack!), membership: null, since: switchedOn.toISOString() })
 assert.equal(tiers.extraRewardChoice(packOnlyTiers, switchedOn, [bought("membership", "2026-11-05T09:00:00Z")]), null, "no membership choice: nothing for a membership")
 assert.equal(tiers.extraRewardChoice(packOnlyTiers, switchedOn, [bought("membership", "2026-11-05T09:00:00Z"), bought("pack", "2026-11-06T09:00:00Z")])!.tier, "PACK")
-// When it was switched on: kept while it stays on, set when it goes from off to on, gone when off.
+// When it was last set up: any change moves it to now; saved again unchanged it stays; off = null.
 const later = new Date("2026-11-12T10:00:00Z")
 assert.equal(tiers.keepExtraRewardSince(tiered, null, later)!.since!.toISOString(), later.toISOString(), "switched on now")
-assert.equal(tiers.keepExtraRewardSince({ ...tiered, pack: null }, optionsA.tiers, later)!.since!.toISOString(), switchedOn.toISOString(), "changing the reward keeps the moment")
+assert.equal(tiers.keepExtraRewardSince({ ...tiered, pack: null }, optionsA.tiers, later)!.since!.toISOString(), later.toISOString(), "a different reward starts now")
+assert.equal(tiers.keepExtraRewardSince({ ...tiered, pack: { ...tiered.pack!, rewardAppliesTo: [...tiered.pack!.rewardAppliesTo].reverse() } }, optionsA.tiers, later)!.since!.toISOString(), switchedOn.toISOString(), "unchanged: kept")
 assert.equal(tiers.keepExtraRewardSince(null, optionsA.tiers, later), null, "switched off")
+assert.equal(tiers.describeRewardChoice(tiered.membership!), "2 free classes")
+assert.equal(tiers.extraRewardDescription(tiered.membership!), "Extra reward: 2 free classes", "the member's list tells the two rewards apart")
+assert.equal(tiers.rewardWordsFromDescription("Extra reward: 2 free classes"), "2 free classes")
+assert.equal(tiers.rewardWordsFromDescription("a free class"), "a free class")
 // Rows saved before the moment was kept count from their last save (never earlier).
 const legacy = tiers.resolveReferralRewardOptions({ tiers: { pack: tiers.rewardChoiceJson(tiered.pack!), membership: null }, updatedAt: later })
 assert.equal(legacy.tiers!.since!.toISOString(), later.toISOString())
@@ -271,7 +279,7 @@ assert.match(extraSql, /FOREIGN KEY \("referralId"\) REFERENCES "ClientReferral"
 assert.match(extraSql, /FOREIGN KEY \("rewardId"\) REFERENCES "ClientReferralReward"\("id"\) ON DELETE CASCADE/)
 assert.match(modelBody("ClientReferralExtraReward"), /referralId String\s+@unique/)
 const route = read("src/app/api/studio/referrals/route.ts")
-assert.match(route, /if \(rewardOptions\) await saveReferralRewardOptions/, "the older form without bigger rewards leaves them alone")
+assert.match(route, /if \(rewardOptions\) await saveReferralRewardOptions/, "the older form without the extra reward leaves it alone")
 const memberRoute = read("src/app/api/booking/[subdomain]/referral/route.ts")
 assert.doesNotMatch(memberRoute.split("export async function POST")[0], /recordReferralVersionUse\(/, "reading the member's box never writes")
 for (const path of [
@@ -513,7 +521,7 @@ function world(input: {
     },
   })
   // What each member was given, in order: "member_1: a free class".
-  const given = () => state.rewards.map((reward) => `${reward.clientId}: ${reward.description}${state.extras.some((row) => row.rewardId === reward.id) ? " (extra)" : ""}`)
+  const given = () => state.rewards.map((reward) => `${reward.clientId}: ${reward.description}`)
   return { state, given, run: (at = now) => referrals.processReferrals(at) }
 }
 
@@ -541,7 +549,7 @@ async function extraRewardTimer() {
     assert.equal(summary.extraRewardsGiven, 0)
     w.state.payments.push({ friend: "friend_1", paidAt: "2026-11-20T10:00:00Z", plan: MEMBERSHIP })
     summary = await w.run()
-    assert.deepEqual(w.given(), ["member_1: a free class", "member_1: 2 free classes (extra)"], "the later membership earns one extra reward")
+    assert.deepEqual(w.given(), ["member_1: a free class", "member_1: Extra reward: 2 free classes"], "the later membership earns one extra reward")
     assert.equal(summary.extraRewardsGiven, 1)
     assert.equal(summary.rewardsGiven, 0)
     assert.equal(w.state.promotions[1].maxRedemptions, 2, "made the same way as every reward: one code, 2 uses")
@@ -562,7 +570,7 @@ async function extraRewardTimer() {
       payments: [{ friend: "friend_1", paidAt: "2026-11-11T09:00:00Z", plan: PACK }, { friend: "friend_1", paidAt: "2026-11-12T09:00:00Z", plan: PACK }],
     })
     const summary = await w.run()
-    assert.deepEqual(w.given(), ["member_1: 25% off (extra)"], "a class pack: the pack choice")
+    assert.deepEqual(w.given(), ["member_1: Extra reward: 25% off"], "a class pack: the pack choice")
     assert.equal(summary.extraRewardsGiven, 1)
     await w.run()
     assert.equal(w.state.extras.length, 1)
@@ -574,8 +582,9 @@ async function extraRewardTimer() {
     const summary = await w.run()
     assert.deepEqual(w.given(), [])
     assert.equal(summary.extraRewardsGiven, 0)
-    const asked = calls.find((call) => call === "payment.findMany")
-    assert.ok(asked, "only payments from the switch-on moment are asked for")
+    w.state.payments.push({ friend: "friend_1", paidAt: "2026-11-15T09:00:00Z", plan: PACK })
+    await w.run()
+    assert.deepEqual(w.given(), [], "a pack before switch-on was their first time: the next pack after it earns nothing")
   }
 
   // The friend's very first payment is a membership: the normal reward and the extra one, same run.
@@ -583,16 +592,21 @@ async function extraRewardTimer() {
     const w = world({ options: extraOn(), referrals: [counted({ status: "JOINED", rewardId: null })], payments: [{ friend: "friend_1", paidAt: "2026-11-11T09:00:00Z", plan: MEMBERSHIP }] })
     const summary = await w.run()
     assert.equal(summary.friendsCounted, 1)
-    assert.deepEqual(w.given(), ["member_1: a free class", "member_1: 2 free classes (extra)"])
+    assert.deepEqual(w.given(), ["member_1: a free class", "member_1: Extra reward: 2 free classes"])
     assert.equal(summary.rewardsGiven, 1)
     assert.equal(summary.extraRewardsGiven, 1)
     // Both emails go, with the studio's reward email; the extra one names that friend and the extra reward.
     const sentBefore = sentEmails.length
     assert.equal(summary.emailsSent, 2)
     assert.equal(sentEmails.length, sentBefore)
-    const extraEmail = (sentEmailsAll.at(-1) as [string, { subject: string; idempotencyKey: string }])[1]
-    assert.equal(extraEmail.subject, "Aoife joined Reformed Pilates: here's 2 free classes")
+    const [firstEmail, extraEmail] = (sentEmailsAll.slice(-2) as Array<[string, { subject: string; text: string; html: string; idempotencyKey: string }]>).map((args) => args[1])
+    assert.equal(firstEmail.subject, "Aoife joined Reformed Pilates: here's a free class", "the first reward keeps the studio's own email")
+    assert.equal(extraEmail.subject, "An extra thank you from Reformed Pilates")
+    assert.match(extraEmail.text, /^Hi Mary,\n\nAoife went on to buy a class pack or membership, so here's 2 free classes as an extra thank you\.\n\nUse your code THANKS-[2-9A-HJKMNP-Z]{6} when you book\. It's yours until \d+ February 2027\./)
+    assert.doesNotMatch(extraEmail.text, /Extra reward:/, "the list label isn't in the email")
+    assert.match(extraEmail.html, /THANKS-[2-9A-HJKMNP-Z]{6}/, "the code is still added underneath")
     assert.equal(extraEmail.idempotencyKey, "referral-reward-reward_2")
+    assert.equal(w.state.rewards[1].description, "Extra reward: 2 free classes")
     sentEmailsAll.length = 0
   }
 
@@ -619,7 +633,7 @@ async function extraRewardTimer() {
   {
     const w = world({ options: extraOn(), referrals: [counted()], payments: [{ friend: "friend_1", paidAt: "2026-11-11T09:00:00Z", plan: PACK, status: "PARTIALLY_REFUNDED", refundedMinor: 2000 }] })
     await w.run()
-    assert.deepEqual(w.given(), ["member_1: 2 free classes (extra)"])
+    assert.deepEqual(w.given(), ["member_1: Extra reward: 2 free classes"])
   }
 
   // Two runs at the same moment: the other run records the friend's extra reward first. This one
@@ -685,7 +699,7 @@ async function extraRewardTimer() {
       payments: [{ friend: "friend_1", paidAt: "2026-11-11T09:00:00Z", plan: PACK }],
     })
     await w.run()
-    assert.deepEqual(w.given(), ["member_1: 2 free classes (extra)"], "the first friend's pack: extra now, the normal reward waits for a second friend")
+    assert.deepEqual(w.given(), ["member_1: Extra reward: 2 free classes"], "the first friend's pack: extra now, the normal reward waits for a second friend")
   }
 
   // The most-rewards-per-member cap: extra rewards don't count toward it and aren't stopped by it.
@@ -697,10 +711,10 @@ async function extraRewardTimer() {
       payments: [{ friend: "friend_1", paidAt: "2026-11-11T09:00:00Z", plan: PACK }],
     })
     // The member already has one extra reward from another friend.
-    w.state.rewards.push({ id: "reward_earlier_extra", clientId: "member_1", description: "2 free classes", code: "THANKS-EARLY1", emailedAt: new Date(), emailAttempts: 1, expiresAt: null, studioId: "studio_1" })
+    w.state.rewards.push({ id: "reward_earlier_extra", clientId: "member_1", description: "Extra reward: 2 free classes", code: "THANKS-EARLY1", emailedAt: new Date(), emailAttempts: 1, expiresAt: null, studioId: "studio_1" })
     w.state.extras.push({ referralId: "ref_other", rewardId: "reward_earlier_extra", studioId: "studio_1" })
     await w.run()
-    assert.deepEqual(w.given().slice(1), ["member_1: a free class", "member_1: 2 free classes (extra)"], "the earlier extra didn't use up the cap, and the cap (now reached) didn't stop this extra")
+    assert.deepEqual(w.given().slice(1), ["member_1: a free class", "member_1: Extra reward: 2 free classes"], "the earlier extra didn't use up the cap, and the cap (now reached) didn't stop this extra")
   }
 
   // Split test: a Version B member gets B's extra reward; a Version A member (A has none) doesn't.
@@ -728,14 +742,14 @@ async function extraRewardTimer() {
       ],
     })
     await w.run()
-    assert.deepEqual(w.given(), [`${memberB}: 2 free classes (extra)`])
+    assert.deepEqual(w.given(), [`${memberB}: Extra reward: 2 free classes`])
   }
 }
 
 async function behaviour() {
   // Before the database update: the timer gives today's one free class, exactly as before.
   {
-    const made = timerHandlers(() => { throw missingTable() }, () => { throw new Error("no purchase lookups without bigger rewards") })
+    const made = timerHandlers(() => { throw missingTable() }, () => { throw new Error("no purchase lookups without an extra reward") })
     const summary = await referrals.processReferrals(now)
     assert.equal(summary.rewardsGiven, 1)
     assert.equal(summary.errors, 0)
@@ -827,11 +841,30 @@ async function behaviour() {
       })
     store(null)
     await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: tiered, versionB: null }, saveAt)
+    store(null, false)
+    await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: null, versionB: { base: tiered.membership!, tiers: null } }, saveAt)
+    assert.ok(saved.length >= 2, "a Version B with nothing extra saves before the extra reward's database update")
+    store(null)
+    await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: tiered, versionB: null }, saveAt)
     assert.equal((saved.at(-1)!.update.tiers as { since: string }).since, saveAt.toISOString(), "switched on: from now")
+    // Saved again with nothing changed: the moment stays.
     store({ baseFreeClasses: 1, tiers: { pack: pct25, membership: free2, since: ON_SINCE }, splitTestActive: false, updatedAt: saveAt })
-    await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: { pack: null, membership: tiered.membership }, versionB: null }, saveAt)
-    assert.equal((saved.at(-1)!.update.tiers as { since: string }).since, ON_SINCE, "a different reward keeps the moment")
+    await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: { pack: tiers.resolveRewardChoice(pct25), membership: tiers.resolveRewardChoice(free2) }, versionB: null }, saveAt)
+    assert.equal((saved.at(-1)!.update.tiers as { since: string }).since, ON_SINCE, "nothing changed: kept")
     assert.ok(!calls.includes("clientReferralExtraReward.findFirst"), "already on: no table check")
+    // A purchase kind added to a set-up that is already on: from now, and earlier packs don't count.
+    store({ baseFreeClasses: 1, tiers: { pack: null, membership: free2, since: ON_SINCE }, splitTestActive: false })
+    await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: { pack: tiers.resolveRewardChoice(free2), membership: tiers.resolveRewardChoice(free2) }, versionB: null }, saveAt)
+    const addedPack = saved.at(-1)!.update.tiers as { since: string }
+    assert.equal(addedPack.since, saveAt.toISOString(), "a different set-up starts now")
+    {
+      const w = world({ options: extraOn({ tiers: addedPack }), referrals: [{ id: "ref_1", member: "member_1", friend: "friend_1", status: "REWARDED", rewardId: "reward_old" }], payments: [{ friend: "friend_1", paidAt: "2026-11-11T09:00:00Z", plan: PACK }] })
+      await w.run()
+      assert.deepEqual(w.given(), [], "a pack bought while packs earned nothing extra never pays out")
+      w.state.payments.push({ friend: "friend_1", paidAt: "2026-11-13T09:00:00Z", plan: MEMBERSHIP })
+      await w.run()
+      assert.deepEqual(w.given(), [], "their first time was before the change")
+    }
     store({ baseFreeClasses: 1, tiers: { pack: pct25, membership: free2, since: ON_SINCE }, splitTestActive: false })
     await splitTest.saveReferralRewardOptions("studio_1", null, { baseFreeClasses: 1, tiers: null, versionB: null }, saveAt)
     assert.equal(saved.at(-1)!.update.tiers, Prisma.DbNull, "nothing extra: off")
@@ -848,26 +881,46 @@ async function behaviour() {
     assert.equal(saved.length, before + 1, "nothing extra still saves before the update")
   }
 
-  // Ending a test with B winning: B's extra reward becomes everyone's from now (never backdated for A members).
+  // Ending a test (either winner): everyone moves to the winner's extra reward, which starts now.
+  // Purchases made during or before the test that a member's old version didn't reward never pay out.
   {
     const endAt = new Date("2026-11-20T10:00:00Z")
-    let written: { tiers?: { since: string } } = {}
-    reset({
-      "studioReferralRewardOptions.findUnique": () => ({
-        baseFreeClasses: 1,
-        tiers: null,
-        versionB: { base: { rewardType: "FREE_CLASS", freeClasses: 1 }, tiers: { pack: pct25, membership: free2, since: "2026-11-01T00:00:00Z" } },
-        splitTestActive: true,
-        splitTestStartedAt: new Date("2026-11-05T09:00:00Z"),
-      }),
-      "studioReferralProgram.update": () => ({ id: "program_1" }),
-      "studioReferralRewardOptions.update": (args) => {
-        written = (args as { data: typeof written }).data
-        return {}
-      },
-    })
-    await splitTest.endReferralSplitTest("studio_1", null, "B", endAt)
-    assert.equal(written.tiers!.since, endAt.toISOString())
+    const testStart = new Date("2026-11-05T09:00:00Z")
+    const ids = Array.from({ length: 200 }, (_, index) => `member_${index + 10}`)
+    const memberA = ids.find((id) => tiers.referralVersionFor(id, testStart) === "A")!
+    const memberB = ids.find((id) => tiers.referralVersionFor(id, testStart) === "B")!
+    FIRST_NAMES[memberA] = "Anna"
+    FIRST_NAMES[memberB] = "Brid"
+    const during = { baseFreeClasses: 1, tiers: { pack: null, membership: free2, since: "2026-11-01T00:00:00Z" }, versionB: { base: { rewardType: "FREE_CLASS", freeClasses: 1 }, tiers: { pack: pct25, membership: null, since: "2026-11-01T00:00:00Z" } }, splitTestActive: true, splitTestStartedAt: testStart }
+    for (const winner of ["A", "B"] as const) {
+      let written: { tiers?: { since: string } } = {}
+      reset({
+        "studioReferralRewardOptions.findUnique": () => during,
+        "studioReferralProgram.update": () => ({ id: "program_1" }),
+        "studioReferralRewardOptions.update": (args) => {
+          written = (args as { data: typeof written }).data
+          return {}
+        },
+      })
+      await splitTest.endReferralSplitTest("studio_1", null, winner, endAt)
+      assert.equal(written.tiers!.since, endAt.toISOString(), `winner ${winner}: starts now`)
+      const after = { ...during, tiers: written.tiers, ...(winner === "B" ? { baseFreeClasses: 1 } : {}), splitTestActive: false, splitTestEndedAt: endAt, splitTestWinner: winner }
+      // A's member's friend bought a pack and B's member's friend a membership during the test: neither
+      // was rewarded by their old version. After the test, neither pays out under the winner.
+      const w = world({
+        options: after,
+        referrals: [
+          { id: "ref_1", member: memberA, friend: "friend_1", status: "REWARDED", rewardId: "reward_old" },
+          { id: "ref_2", member: memberB, friend: "friend_2", status: "REWARDED", rewardId: "reward_old2" },
+        ],
+        payments: [
+          { friend: "friend_1", paidAt: "2026-11-10T09:00:00Z", plan: PACK },
+          { friend: "friend_2", paidAt: "2026-11-10T09:00:00Z", plan: MEMBERSHIP },
+        ],
+      })
+      await w.run()
+      assert.deepEqual(w.given(), [], `winner ${winner}: nothing for purchases made during the test`)
+    }
   }
 
   // The member's box with the extra reward on: the normal reward, then the extra one "as well".

@@ -13,13 +13,14 @@ import {
 // Refer a friend, the extra reward and the split test (Nov 2026). Pure rules, no database.
 //
 // Extra reward (`tiers`, agreed with the owner 12 Nov 2026): the member always gets the normal reward
-// when a friend counts. On top of that, the first time that friend buys one of the studio's class
+// when a friend counts. On top of that, the first time ever that friend buys one of the studio's class
 // packs or a membership, the member gets ONE more reward: the pack choice for a pack, the membership
 // choice for a membership (a membership wins when both are there at that moment). Special offer links
-// never count. Once per friend, ever, and only for payments made at or after the moment the studio
-// last switched the extra reward on (`since`), so turning it on is never backdated. A null choice
-// means "nothing extra" for that kind of purchase. (Before 12 Nov `tiers` replaced the normal reward;
-// no live studio had it set.)
+// and gifts never count. Once per friend, ever. Never backdated: `since` is the last time the set-up
+// changed (switched on, or a different reward), and a friend who had already bought a pack or
+// membership before then has had their first time and never earns one. A null choice means
+// "nothing extra" for that kind of purchase. (Before 12 Nov `tiers` replaced the normal reward; no
+// live studio had it set.)
 //
 // Split test: Version A is the studio's normal programme; Version B is a second reward set-up.
 // Each member is put in A or B 50/50 from their id and the test's start time, so it never changes
@@ -44,8 +45,8 @@ export type ReferralRewardChoice = {
 
 /**
  * The extra reward: what the member also gets the first time the friend buys a class pack or a
- * membership (null = nothing extra for that one). `since`: when the studio last switched it on;
- * only payments from then on count.
+ * membership (null = nothing extra for that one). `since`: when this set-up was last changed; only
+ * friends whose first pack or membership is from then on earn it.
  */
 export type ReferralRewardTiers = { pack: ReferralRewardChoice | null; membership: ReferralRewardChoice | null; since?: Date | null }
 
@@ -243,9 +244,11 @@ export type ReferralFriendPurchase = {
 }
 
 /**
- * The extra reward a friend's purchases earn the member, or null. Only class packs and memberships
- * paid at or after `since` and not refunded in full count; a membership wins over a pack. Whether
- * the friend has counted, and whether they already earned an extra reward, is checked by the caller.
+ * The extra reward a friend's purchases earn the member, or null. Pass all the friend's paid
+ * purchases. Only class packs and memberships not refunded in full count (special offers and gifts
+ * have other kinds). A friend who bought one before `since` has already had their first time:
+ * nothing. Otherwise their packs/memberships from `since` on decide it; a membership wins over a
+ * pack. Whether the friend has counted, and whether they already earned one, is checked by the caller.
  */
 export function extraRewardChoice(
   tiers: ReferralRewardTiers | null,
@@ -253,19 +256,56 @@ export function extraRewardChoice(
   purchases: readonly ReferralFriendPurchase[]
 ): { tier: "PACK" | "MEMBERSHIP"; choice: ReferralRewardChoice } | null {
   if (!tiers || !since) return null
-  const kinds = new Set(purchases.filter((purchase) => purchase.netMinor > 0 && purchase.paidAt.getTime() >= since.getTime()).map((purchase) => purchase.kind))
+  const big = purchases.filter((purchase) => purchase.netMinor > 0 && (purchase.kind === "pack" || purchase.kind === "membership"))
+  if (big.some((purchase) => purchase.paidAt.getTime() < since.getTime())) return null
+  const kinds = new Set(big.map((purchase) => purchase.kind))
   if (tiers.membership && kinds.has("membership")) return { tier: "MEMBERSHIP", choice: tiers.membership }
   if (tiers.pack && kinds.has("pack")) return { tier: "PACK", choice: tiers.pack }
   return null
 }
 
+function sameRewardChoice(left: ReferralRewardChoice | null, right: ReferralRewardChoice | null) {
+  const key = (choice: ReferralRewardChoice | null) => (choice ? JSON.stringify({ ...rewardChoiceJson(choice), rewardAppliesTo: [...choice.rewardAppliesTo].sort() }) : null)
+  return key(left) === key(right)
+}
+
 /**
- * The extra reward to save: `since` is kept while it stays on (changing the reward doesn't restart
- * it) and set to now when it is switched on from off. Off = null.
+ * The extra reward to save. Never backdated: any change to it (switched on, or a different reward
+ * for a pack or a membership) moves `since` to now; saved again unchanged, `since` stays. Off = null.
  */
 export function keepExtraRewardSince(next: ReferralRewardTiers | null, previous: ReferralRewardTiers | null, now: Date): ReferralRewardTiers | null {
   if (!next) return null
-  return { pack: next.pack, membership: next.membership, since: previous?.since ?? now }
+  const unchanged = previous?.since && sameRewardChoice(next.pack, previous.pack) && sameRewardChoice(next.membership, previous.membership)
+  return { pack: next.pack, membership: next.membership, since: unchanged ? previous!.since! : now }
+}
+
+/** The extra reward everyone moves to when a test ends: it starts now (never backdated for anyone). */
+export function restartExtraRewardSince(tiers: ReferralRewardTiers | null, now: Date): ReferralRewardTiers | null {
+  return tiers ? { pack: tiers.pack, membership: tiers.membership, since: now } : null
+}
+
+// --- The extra reward's email and label ----------------------------------------------------------
+
+const EXTRA_REWARD_PREFIX = "Extra reward: "
+
+/** How an extra reward is described in the member's list of rewards: "Extra reward: 2 free classes". */
+export function extraRewardDescription(choice: ReferralRewardChoice) {
+  return `${EXTRA_REWARD_PREFIX}${describeRewardChoice(choice)}`
+}
+
+/** The reward words for an email's {{reward}} ("2 free classes"), without the list label. */
+export function rewardWordsFromDescription(description: string) {
+  return description.startsWith(EXTRA_REWARD_PREFIX) ? description.slice(EXTRA_REWARD_PREFIX.length) : description
+}
+
+/** The extra reward's email: built-in wording, so it never reads like a copy of the first reward's. */
+export const REFERRAL_EXTRA_EMAIL = {
+  emailSubject: "An extra thank you from {{studioName}}",
+  emailBody: [
+    "Hi {{firstName}},",
+    "{{friendName}} went on to buy a class pack or membership, so here's {{reward}} as an extra thank you.",
+    "Use your code {{code}} when you book. It's yours until {{expiryDate}}.",
+  ].join("\n\n"),
 }
 
 // --- Words ---------------------------------------------------------------------------------------

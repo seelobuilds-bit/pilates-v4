@@ -20,7 +20,13 @@ import {
   resolveReferralProgram,
   type ReferralProgramSettings,
 } from "./referral-logic"
-import { describeOfferForSetup, describeRewardSetup, type ReferralRewardChoice } from "./referral-tiers"
+import {
+  describeOfferForSetup,
+  describeRewardSetup,
+  REFERRAL_EXTRA_EMAIL,
+  rewardWordsFromDescription,
+  type ReferralRewardChoice,
+} from "./referral-tiers"
 import { loadExtraRewardsDue, loadMemberRewardSetup, loadReferralRewardPlan, recordReferralVersionUse } from "./referral-split-test"
 import { loadStudioEmailBranding } from "./studio-email-branding"
 import { isStudioFeatureOn } from "./studio-features/store"
@@ -367,6 +373,7 @@ async function sendRewardEmail(reward: { id: string; code: string; description: 
   if (!studio || !member) return false
   const names = referrals.map((referral) => referral.referred.firstName)
   // An extra reward is for one friend's class pack or membership; its friend is on the extra row.
+  let isExtra = false
   if (names.length === 0) {
     const extra = await db.clientReferralExtraReward
       .findUnique({ where: { rewardId: reward.id }, select: { referral: { select: { referred: { select: { firstName: true } } } } } })
@@ -374,16 +381,20 @@ async function sendRewardEmail(reward: { id: string; code: string; description: 
         if (isMissingReferralTable(error)) return null
         throw error
       })
-    if (extra) names.push(extra.referral.referred.firstName)
+    if (extra) {
+      names.push(extra.referral.referred.firstName)
+      isExtra = true
+    }
   }
   const bookingUrl = new URL(`/${encodeURIComponent(studio.subdomain)}/book`, getAppBaseUrl())
   bookingUrl.searchParams.set("promo", reward.code)
   const email = buildReferralRewardEmail({
-    program,
+    // The extra reward has its own built-in wording, so it doesn't read like a copy of the first one.
+    program: isExtra ? REFERRAL_EXTRA_EMAIL : program,
     studioName: studio.name,
     firstName: member.firstName,
     friendName: friendNames(names),
-    reward: reward.description,
+    reward: rewardWordsFromDescription(reward.description),
     code: reward.code,
     expiryDate: formatReferralDate(reward.expiresAt, studio.timezone),
     bookingUrl: bookingUrl.toString(),

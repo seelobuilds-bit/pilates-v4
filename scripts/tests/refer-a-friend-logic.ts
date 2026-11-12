@@ -283,6 +283,7 @@ for (const path of [
   assert.match(rewardsUi, /your own set-up \(kept as it is\)/, "saved choices that match no ready-made one are kept")
   assert.match(rewardsUi, /If the friend buys a class pack, the member also gets/, "Version B's editor says \"also gets\"")
   assert.match(rewardsUi, /\["SAME", "Nothing extra"\]/)
+  assert.match(rewardsUi, /tiers: tiersForm\(view\?\.tiers \?\? null\),/, "a new Version B starts with nothing extra")
   assert.match(sectionUi, /Members means anyone with an account at your studio, not only people with a membership\./)
   assert.match(sectionUi, /<ExtraRewardSentence id="referral-extra-reward"/)
   for (const source of [rewardsUi, sectionUi]) {
