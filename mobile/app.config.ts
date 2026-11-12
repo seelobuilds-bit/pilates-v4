@@ -88,6 +88,18 @@ const config: ExpoConfig = {
     "expo-font",
     "expo-web-browser",
     ["@stripe/stripe-react-native", {}],
+    // Owners: "Add a receipt" (Profile) takes a photo or picks one. Adds the CAMERA permission; no
+    // microphone (photos only). Picking a photo uses the system photo picker, which needs no permission.
+    [
+      "expo-image-picker",
+      {
+        cameraPermission: "Take a photo of a receipt for your studio's accounts.",
+        photosPermission: "Choose a photo of a receipt for your studio's accounts.",
+        microphonePermission: false,
+      },
+    ],
+    // ...and the camera is optional, so Google Play still offers the app to devices without one.
+    "./scripts/with-optional-camera.cjs",
     [
       "expo-splash-screen",
       {

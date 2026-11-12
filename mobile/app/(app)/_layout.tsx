@@ -366,6 +366,25 @@ export default function AppLayout() {
         }}
       />
       <Tabs.Screen
+        name="add-receipt"
+        options={{
+          title: "Add a receipt",
+          // Opened from Profile (owners only); the entry is hidden unless Accounting is on.
+          href: null,
+          headerLeft: () => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to profile"
+              hitSlop={12}
+              style={{ paddingHorizontal: 12 }}
+              onPress={() => router.navigate("/(app)/profile" as never)}
+            >
+              <Ionicons name="chevron-back" size={24} color={themeColors.text} />
+            </Pressable>
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="leaderboards"
         options={{
           title: "Leaderboards",

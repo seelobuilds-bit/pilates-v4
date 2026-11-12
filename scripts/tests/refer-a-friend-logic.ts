@@ -392,6 +392,9 @@ async function testBatchedReferralLinks() {
 // the real sign-in check run against a pretend database; nothing touches a real one.
 async function testOwnLinkOpens() {
   process.env.JWT_SECRET = process.env.JWT_SECRET || "test-only-secret"
+  // The redirect is built from the app's own address; pin it so a developer's NEXTAUTH_URL
+  // (http://localhost:3000 in .env.local) can't change what this test expects.
+  process.env.NEXTAUTH_URL = "https://www.thecurrent.app"
   const stub = (relative: string, exports: Record<string, unknown>) => {
     const path = require.resolve(join(root, "src", "lib", relative))
     require.cache[path] = { id: path, filename: path, loaded: true, exports } as unknown as NodeJS.Module
