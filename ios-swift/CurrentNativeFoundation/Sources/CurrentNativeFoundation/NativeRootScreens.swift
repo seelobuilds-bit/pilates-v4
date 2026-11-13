@@ -255,7 +255,7 @@ struct ClientBookingsRootScreen: View {
     }
 
     private func browseCredits(at locationID: String) {
-        let offers = snapshot.availableOffers.filter { $0.locationId == locationID }
+        let offers = Self.visibleOffers(in: snapshot, locationID: locationID)
         guard !offers.isEmpty else { return }
         onBrowseOffers?(offers)
     }
