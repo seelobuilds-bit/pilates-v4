@@ -2,8 +2,8 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
-## Pending: Special offers for new customers only (13 November 2026)
-Additive and safe to run twice. Apply to staging, then production, BEFORE merging.
+## Applied: Special offers for new customers only (13 November 2026)
+Applied to staging, then production, on 13 November 2026 before merging PR #360. Additive and safe to run twice.
 - `prisma/sql/add_special_offer_new_clients_only.sql` - new `SpecialOffer.newClientsOnly` column (default false): Marketing > Offers > Special offer links gets a "New customers only" switch, and only a customer with no earlier booking at the studio (cancelled ones don't count, the same rule as discount codes) can use the offer. **Apply before the release:** the offer pages read every SpecialOffer column.
 
 ## Pending: Refer a friend extra reward (12 November 2026)
