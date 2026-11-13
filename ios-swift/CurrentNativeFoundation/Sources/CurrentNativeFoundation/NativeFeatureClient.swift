@@ -16,6 +16,8 @@ public struct MobileBookingSettings: Decodable, Equatable, Sendable {
     public let defaultPublicView: String?
     public let publicViewToggleEnabled: Bool?
     public let buyCreditsOnlyEnabled: Bool?
+    /// The studio sells gift vouchers (Bookings shows "Gift vouchers"). Missing from older servers.
+    public var giftVouchersEnabled: Bool? = nil
 }
 
 public struct MobileWaitlistStatus: Decodable, Sendable {

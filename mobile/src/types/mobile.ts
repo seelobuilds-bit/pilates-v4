@@ -300,6 +300,8 @@ export interface MobileScheduleResponse {
     defaultPublicView?: "guided" | "schedule"
     publicViewToggleEnabled?: boolean
     buyCreditsOnlyEnabled?: boolean
+    /** The studio sells gift vouchers: Bookings shows "Gift vouchers" (the booking page's ?gift=1). */
+    giftVouchersEnabled?: boolean
     publicAvailabilityDisplay?: string
     lowAvailabilityThreshold?: number
   }

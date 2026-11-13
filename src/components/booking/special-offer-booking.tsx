@@ -36,6 +36,8 @@ type PublicSpecialOffer = {
     classTypeIds: string[]
     creditsOnly?: boolean
     sentToOnly: boolean
+    /** Only customers who have never booked with the studio. */
+    newClientsOnly?: boolean
     state: "LIVE" | "SCHEDULED" | "ENDED" | "FULL"
     stateMessage: string | null
   }
@@ -203,6 +205,7 @@ export function SpecialOfferBanner({
           </p>
           <p className="mt-1 text-sm text-gray-600">
             {describeSpecialOfferTerms(data.offer)}.
+            {data.offer.newClientsOnly ? " For new customers only." : ""}
             {atCheckout ? (data.offer.creditsOnly ? " Book your classes whenever you like after paying." : "") : " Pick your first class below."}
           </p>
           {data.offer.description ? <p className="mt-1 text-sm text-gray-500">{data.offer.description}</p> : null}

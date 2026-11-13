@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useFocusEffect } from "expo-router"
 import { Ionicons } from "@expo/vector-icons"
 import { LinearGradient } from "expo-linear-gradient"
+import * as WebBrowser from "expo-web-browser"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { ClientPlans } from "./client-plans"
 import DateTimePicker from "@react-native-community/datetimepicker"
@@ -17,7 +18,24 @@ import { getStudioPrimaryColor, getStudioThemeColors, withOpacity } from "@/src/
 import { BookingOptions } from "./booking-options"
 import type { MobileBookingCatalogEntry, MobileBookingOption, MobileBookingPaymentSheet, MobileScheduleItem, MobileScheduleResponse } from "@/src/types/mobile"
 
-type Selection = { kind: "booking"; item: MobileScheduleItem } | { kind: "credits"; offers: MobileBookingCatalogEntry[] }
+type Selection = { kind: "booking"; item: MobileScheduleItem } | { kind: "credits"; offers: MobileBookingCatalogEntry[]; locationName: string }
+
+/** Locations that sell credits, in catalog order ("Get class credits" on the Bookings home). */
+export function creditLocationChoices(offers: MobileBookingCatalogEntry[]) {
+  const seen = new Set<string>()
+  return offers.flatMap((entry) => {
+    if (seen.has(entry.location.id)) return []
+    seen.add(entry.location.id)
+    return [{ id: entry.location.id, name: entry.location.name }]
+  })
+}
+
+/** The studio's booking page, opened on "buy credits as a gift". */
+export function giftVoucherPageUrl(baseUrl: string, studioSubdomain: string) {
+  const subdomain = studioSubdomain.trim().toLowerCase()
+  if (!/^[a-z0-9-]+$/.test(subdomain)) return null
+  return `${baseUrl.replace(/\/+$/, "")}/${subdomain}/book?gift=1`
+}
 type Consent = ReturnType<typeof purchaseConsent>
 
 export function ClientBookings() {
@@ -64,7 +82,26 @@ export function ClientBookings() {
   const selectedLocation = locations.find((location) => location.locationId === effectiveLocation)
   const chooseLocation = view === "flow" && !effectiveLocation && locations.length > 1
   const classes = (available?.items || []).filter((item) => !item.bookingId && (!effectiveLocation || item.location.id === effectiveLocation))
-  const offers = bookingSettings?.buyCreditsOnlyEnabled === false ? [] : (catalog?.bookingCatalog || available?.bookingCatalog || []).filter((entry) => entry.location.id === effectiveLocation)
+  // "Get class credits" and "Gift vouchers" sit on the Bookings home (Tommy, Reformed, 13 Nov 2026).
+  const allOffers = bookingSettings?.buyCreditsOnlyEnabled === false ? [] : (catalog?.bookingCatalog || available?.bookingCatalog || [])
+  const creditLocations = creditLocationChoices(allOffers)
+  const giftPage = bookingSettings?.giftVouchersEnabled === true ? giftVoucherPageUrl(mobileConfig.apiBaseUrl, mobileConfig.studioSubdomain) : null
+  const [choosingCreditLocation, setChoosingCreditLocation] = useState(false)
+  const browseCredits = (location: { id: string; name: string }) => {
+    setChoosingCreditLocation(false)
+    const offers = allOffers.filter((entry) => entry.location.id === location.id)
+    if (offers.length) setSelection({ kind: "credits", offers, locationName: location.name })
+  }
+  const getCredits = () => {
+    if (creditLocations.length === 1) browseCredits(creditLocations[0])
+    else if (creditLocations.length > 1) setChoosingCreditLocation(true)
+  }
+  const openGiftVouchers = () => {
+    if (!giftPage) return
+    void WebBrowser.openBrowserAsync(giftPage, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET }).catch(() => {
+      setNotice("The gift voucher page couldn't open. Please try again.")
+    })
+  }
 
   const load = useCallback(async () => {
     if (!token) return
@@ -242,7 +279,10 @@ export function ClientBookings() {
       </LinearGradient>
       {error && <Text accessibilityRole="alert" style={{ color: "#b91c1c" }}>{error}</Text>}
       {notice && <Text accessibilityLiveRegion="polite" style={{ color: primary }}>{notice}</Text>}
-      {!destination && <View style={{ gap: 12 }}>{([{ id: "book", title: "Book a class", icon: "calendar-outline" }, { id: "classes", title: "My Classes", icon: "checkmark-circle-outline" }, { id: "memberships", title: "My memberships", icon: "card-outline" }] as const).map(action => <Pressable key={action.id} accessibilityRole="button" onPress={() => setDestination(action.id)} style={[styles.menuRow, { backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 0.06) }]}><View style={[styles.menuIcon, { backgroundColor: withOpacity(primary, 0.1) }]}><Ionicons name={action.icon} color={primary} size={21} /></View><Text style={[styles.menuTitle, { color: colors.text }]}>{action.title}</Text><Ionicons name="chevron-forward" color={colors.textMuted} size={18} /></Pressable>)}</View>}
+      {!destination && <View style={{ gap: 12 }}>{([{ id: "book", title: "Book a class", icon: "calendar-outline" }, { id: "classes", title: "My Classes", icon: "checkmark-circle-outline" }, { id: "memberships", title: "My memberships", icon: "card-outline" }] as const).map(action => <Pressable key={action.id} accessibilityRole="button" onPress={() => setDestination(action.id)} style={[styles.menuRow, { backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 0.06) }]}><View style={[styles.menuIcon, { backgroundColor: withOpacity(primary, 0.1) }]}><Ionicons name={action.icon} color={primary} size={21} /></View><Text style={[styles.menuTitle, { color: colors.text }]}>{action.title}</Text><Ionicons name="chevron-forward" color={colors.textMuted} size={18} /></Pressable>)}
+        {creditLocations.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Get class credits" accessibilityHint="Class packs and memberships" disabled={busy || loading} onPress={getCredits} style={[styles.menuRow, { backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 0.06) }]}><View style={[styles.menuIcon, { backgroundColor: withOpacity(primary, 0.1) }]}><Ionicons name="ticket-outline" color={primary} size={21} /></View><Text style={[styles.menuTitle, { color: colors.text }]}>Get class credits</Text><Ionicons name="chevron-forward" color={colors.textMuted} size={18} /></Pressable>}
+        {!!giftPage && <Pressable accessibilityRole="button" accessibilityLabel="Gift vouchers" accessibilityHint="Opens the studio's gift voucher page" onPress={openGiftVouchers} style={[styles.menuRow, { backgroundColor: colors.surface, borderColor: withOpacity(colors.text, 0.06) }]}><View style={[styles.menuIcon, { backgroundColor: withOpacity(primary, 0.1) }]}><Ionicons name="gift-outline" color={primary} size={21} /></View><Text style={[styles.menuTitle, { color: colors.text }]}>Gift vouchers</Text><Ionicons name="chevron-forward" color={colors.textMuted} size={18} /></Pressable>}
+      </View>}
       {destination === "classes" && <>{!loading && !upcoming?.items.length && <Text style={{ color: colors.textMuted, lineHeight: 22 }}>You have no upcoming classes. Choose Book a class to find your next session.</Text>}{upcoming?.items.map(item => card(item, true))}</>}
       {destination === "book" && <>{viewToggleEnabled && <View style={[styles.segment, { backgroundColor: colors.border }]}>{(["flow", "schedule"] as const).map((mode) => <Pressable key={mode} accessibilityRole="tab" accessibilityState={{ selected: view === mode }} onPress={() => setView(mode)} style={[styles.segmentButton, view === mode && { backgroundColor: colors.surface }]}><Text style={{ color: colors.text, fontWeight: "600" }}>{mode === "flow" ? "Flow" : "Schedule"}</Text></Pressable>)}</View>}
 
@@ -255,7 +295,6 @@ export function ClientBookings() {
           {[{ locationId: "", locationName: "All locations" }, ...locations].map((location) => <Pressable key={location.locationId} accessibilityRole="button" onPress={() => setLocationId(location.locationId || null)} style={[styles.pill, { backgroundColor: withOpacity(primary, locationId === location.locationId ? 0.16 : 0.06) }]}><Text style={{ color: primary }}>{location.locationName}</Text></Pressable>)}
         </ScrollView>}
         {selectedLocation && <View style={[styles.location, { backgroundColor: colors.surface }]}><View style={{ flex: 1 }}><Text style={[styles.classTitle, { color: colors.text }]}>{selectedLocation.locationName}</Text><Text style={{ color: primary }}>{selectedLocation.usableCredits} credits available</Text></View>{locations.length > 1 && <Pressable accessibilityRole="button" onPress={() => setLocationId(null)}><Text style={{ color: primary }}>Change</Text></Pressable>}</View>}
-        {!!offers.length && <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => setSelection({ kind: "credits", offers })} style={[styles.location, { backgroundColor: colors.surface, borderColor: withOpacity(primary, 0.24), borderWidth: 1 }]}><View style={{ flex: 1, gap: 4 }}><Text style={[styles.classTitle, { color: primary }]}>Get class credits</Text><Text style={{ color: colors.textMuted }}>Single credits, packs and memberships</Text></View><Text style={{ color: primary }}>View ›</Text></Pressable>}
         <View style={styles.dateRow}>
           <Pressable accessibilityRole="button" accessibilityLabel="Previous day" disabled={busy} onPress={() => { const next = new Date(date); next.setDate(next.getDate() - 1); setDate(next) }}><Text style={[styles.arrow, { color: primary }]}>‹</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => setDatePicker(true)}><Text style={[styles.classTitle, { color: colors.text }]}>{date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" })}</Text></Pressable>
@@ -278,9 +317,19 @@ export function ClientBookings() {
         <Pressable accessibilityRole="button" style={{ padding: 14 }} onPress={() => setConfirmation(null)}><Text style={{ color: primary }}>Done</Text></Pressable>
       </View>
     </Modal>
+    <Modal visible={choosingCreditLocation} transparent animationType="fade" onRequestClose={() => setChoosingCreditLocation(false)}>
+      <Pressable accessibilityLabel="Close" style={styles.busy} onPress={() => setChoosingCreditLocation(false)}>
+        <Pressable style={[styles.busyCard, { backgroundColor: colors.surface, alignItems: "stretch", minWidth: 280 }]} onPress={() => undefined}>
+          <Text accessibilityRole="header" style={[styles.classTitle, { color: colors.text }]}>Which location?</Text>
+          <Text style={{ color: colors.textMuted }}>Credits are specific to each studio location.</Text>
+          {creditLocations.map((location) => <Pressable key={location.id} accessibilityRole="button" onPress={() => browseCredits(location)} style={[styles.location, { backgroundColor: withOpacity(primary, 0.06) }]}><Ionicons name="location-outline" size={20} color={primary} /><Text style={[styles.classTitle, { color: colors.text, flex: 1 }]}>{location.name}</Text><Text style={{ color: primary }}>›</Text></Pressable>)}
+          <Pressable accessibilityRole="button" onPress={() => setChoosingCreditLocation(false)} style={{ padding: 10, alignItems: "center" }}><Text style={{ color: primary }}>Cancel</Text></Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
     {datePicker && <DateTimePicker value={date} mode="date" onChange={(_, next) => { setDatePicker(false); if (next) setDate(next) }} />}
     {selection && <BookingOptions title={selection.kind === "booking" ? "Booking options" : "Get class credits"} quantity={selection.kind === "booking" ? quantityFor(selection.item) : 1}
-      subtitle={selection.kind === "booking" ? selection.item.classType.name + " · " + selection.item.location.name : selectedLocation?.locationName || "Choose your credits"}
+      subtitle={selection.kind === "booking" ? selection.item.classType.name + " · " + selection.item.location.name : selection.locationName || "Choose your credits"}
       options={selection.kind === "booking" ? selection.item.bookingOptions || [] : selection.offers.map((entry) => ({ ...entry.bookingOption, id: entry.id, label: entry.bookingOption.label + " · " + entry.classType.name }))}
       onClose={() => setSelection(null)} onContinue={(option, consent) => {
         if (selection.kind === "booking") void book(selection.item, option, consent)

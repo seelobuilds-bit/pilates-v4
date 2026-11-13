@@ -154,8 +154,27 @@ public final class NativeIncomingLinkRouter: ObservableObject {
         self.client = client
     }
 
+    /// The lookup for the latest scan. The router owns it, so nothing in the view can cancel it.
+    private var lookup: Task<Void, Never>?
+
     public func receive(_ link: NativeIncomingLink) {
         pendingLink = link
+    }
+
+    /// Keeps the scanned link and asks the website what it opens, in a task of the router's own.
+    /// This used to run in a view's `.task(id: pendingLink)`: clearing `pendingLink` restarted that
+    /// task and cancelled the lookup before it reached the website, so every scan skipped the
+    /// website's answer and fell back to the bare web page, or showed nothing (13 Nov 2026).
+    public func receive(_ link: NativeIncomingLink, baseURL: URL, studioSubdomain: String, role: AppRole?) {
+        receive(link)
+        lookup = Task { [weak self] in
+            await self?.resolvePending(baseURL: baseURL, studioSubdomain: studioSubdomain, role: role)
+        }
+    }
+
+    /// Waits for the lookup started by receive(_:baseURL:studioSubdomain:role:) (tests).
+    func waitForLookup() async {
+        await lookup?.value
     }
 
     /// Asks the website what this code opens. No sign-in needed. Staff get the web page.

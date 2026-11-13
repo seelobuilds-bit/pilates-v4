@@ -923,6 +923,7 @@ export default function BookingPage() {
   const providerCheckoutStatus = searchParams.get("provider_checkout_status")
   const providerCheckoutPurpose = searchParams.get("provider_checkout_purpose")
   const locationFromUrl = searchParams.get("location")
+  const giftFromUrl = searchParams.get("gift") === "1"
   // Opened from the events box on a studio's website: Back returns to the events list.
   const cameFromEventsBox = searchParams.get("from") === "events"
   const bookingLinkCodeFromUrl = searchParams.get("link")
@@ -1012,6 +1013,7 @@ export default function BookingPage() {
   // "Buy without picking a class" offer links go straight to paying for the offer.
   const offerCreditsOnly = Boolean(specialOffer.active && specialOfferView?.creditsOnly)
   const offerCheckoutStartedRef = useRef(false)
+  const giftCheckoutStartedRef = useRef(false)
 
   useEffect(() => {
     if (purchaseFor !== "gift") return
@@ -2025,6 +2027,23 @@ export default function BookingPage() {
     startCreditPurchase()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offerCreditsOnly, studioData])
+
+  // ?gift=1 (the apps' "Gift vouchers" button, or a studio's own Christmas post) opens the credits
+  // checkout already set to "As a gift", when the studio sells gift vouchers. Otherwise the page
+  // stays as normal.
+  useEffect(() => {
+    if (!giftFromUrl || offerTokenFromUrl || !studioData || giftCheckoutStartedRef.current) return
+    const gifts = studioData.giftCreditConfig
+    if (!gifts?.enabled || !(gifts.allowSingleCredits || gifts.allowClassPacks)) return
+    if (studioData.locations.length === 0) return
+    giftCheckoutStartedRef.current = true
+    startCreditPurchase()
+    setPurchaseFor("gift")
+    if (!gifts.allowSingleCredits) {
+      setBookingType("pack")
+      setSelectedOfferId(null)
+    }
+  }, [giftFromUrl, offerTokenFromUrl, studioData])
 
   // Going Back from a class opened by ?classSessionId= must not reopen it, so the link is dropped.
   function forgetLinkedClassSession() {

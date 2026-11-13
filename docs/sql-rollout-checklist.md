@@ -2,6 +2,10 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
+## Applied: Special offers for new customers only (13 November 2026)
+Applied to staging, then production, on 13 November 2026 before merging PR #360. Additive and safe to run twice.
+- `prisma/sql/add_special_offer_new_clients_only.sql` - new `SpecialOffer.newClientsOnly` column (default false): Marketing > Offers > Special offer links gets a "New customers only" switch, and only a customer with no earlier booking at the studio (cancelled ones don't count, the same rule as discount codes) can use the offer. **Apply before the release:** the offer pages read every SpecialOffer column.
+
 ## Pending: Refer a friend extra reward (12 November 2026)
 Additive and safe to run twice. Run after `add_refer_a_friend.sql`. Apply to staging, then production with the release.
 - `prisma/sql/add_referral_extra_reward.sql` - new `ClientReferralExtraReward` table (RLS on, anon/authenticated revoked): one row per friend whose first class pack or membership earned the member an extra reward; the unique `referralId` stops a second one. If the code lands first nothing breaks: the timer treats extra rewards as off, members keep getting the normal reward, and the owner's extra-reward choice says a database update is needed.

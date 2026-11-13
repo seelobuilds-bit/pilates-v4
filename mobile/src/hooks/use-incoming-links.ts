@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router"
 import * as WebBrowser from "expo-web-browser"
 import { useEffect, useState, useSyncExternalStore } from "react"
+import { Platform } from "react-native"
 import { mobileApi } from "@/src/lib/api"
 import { mobileConfig } from "@/src/lib/config"
 import { peekIncomingLink, subscribeIncomingLinks, takeIncomingLink } from "@/src/lib/incoming-links"
@@ -34,7 +35,7 @@ export function useIncomingLinks(params: { loading: boolean; user: MobileSession
     // Staff see the page their customers see; members get the class or timetable in the app.
     const screens = role && role !== "CLIENT" ? [] : ["class", "schedule"]
     mobileApi
-      .openQrCode(incoming.code, { studioSubdomain: mobileConfig.studioSubdomain, device: "android", screens })
+      .openQrCode(incoming.code, { studioSubdomain: mobileConfig.studioSubdomain, device: Platform.OS === "ios" ? "ios" : "android", screens })
       .then((result) => {
         if (result.open === "web") openWebPage(result.webUrl || fallbackUrl)
         else setReady(result)

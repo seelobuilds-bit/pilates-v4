@@ -423,7 +423,13 @@ public enum NativePreviewDataFactory {
                     actionKind: .book
                 ),
                 .init(id: "available-2", title: "Community Mat", scheduleLabel: "Fri • 07:00", teacherName: "Noah Mitchell", locationId: "enniskillen", locationName: "Enniskillen", tone: .calm, actionLabel: "Book free", bookingActionDescription: "Free class — no credits or card payment needed."),
-            ]
+            ],
+            bookingSettings: MobileBookingSettings(
+                defaultPublicView: nil,
+                publicViewToggleEnabled: nil,
+                buyCreditsOnlyEnabled: true,
+                giftVouchersEnabled: true
+            )
         )
     }
 }

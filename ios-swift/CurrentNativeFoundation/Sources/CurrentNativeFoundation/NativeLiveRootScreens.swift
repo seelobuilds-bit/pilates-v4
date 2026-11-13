@@ -1688,6 +1688,16 @@ struct InboxThreadLiveScreen: View {
 }
 
 struct ClientBookingsLiveScreen: View {
+    /// The studio's booking page, opened on "buy credits as a gift" (`?gift=1`). Gift vouchers are
+    /// bought on the website like a class pack, for classes taken in the studio.
+    static func giftVoucherPageURL(baseURL: URL, studioSubdomain: String) -> URL? {
+        let subdomain = studioSubdomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !subdomain.isEmpty, subdomain.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
+        var components = URLComponents(url: baseURL.appending(path: "/\(subdomain)/book"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "gift", value: "1")]
+        return components?.url
+    }
+
     let context: NativeAuthenticatedContext
     let theme: StudioTheme
     let typography: StudioTypography
@@ -1700,6 +1710,7 @@ struct ClientBookingsLiveScreen: View {
     @Environment(\.scenePhase) private var bookingScenePhase
     @State private var selectedSeatCard: NativeBookingCard?
     @Environment(\.nativeIncomingLinkRouter) private var incomingLinks
+    @Environment(\.openURL) private var openURL
     @State private var selectedSeatQuantity = 1
     @State private var pendingSeatBookingCard: NativeBookingCard?
     @State private var selectedBookingCard: NativeBookingCard?
@@ -1784,6 +1795,11 @@ struct ClientBookingsLiveScreen: View {
                     },
                     onReloadPlans: {
                         Task { await plansStore.load() }
+                    },
+                    onOpenGiftVouchers: {
+                        if let url = Self.giftVoucherPageURL(baseURL: context.baseURL, studioSubdomain: context.studioSubdomain) {
+                            openURL(url)
+                        }
                     }
                 )
             }

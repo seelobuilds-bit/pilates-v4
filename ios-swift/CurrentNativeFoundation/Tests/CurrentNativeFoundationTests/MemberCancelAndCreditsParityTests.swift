@@ -100,5 +100,48 @@ final class MemberCancelAndCreditsParityTests: XCTestCase {
         XCTAssertTrue(ClientBookingsRootScreen.visibleOffers(in: snapshot(buyCreditsOnlyEnabled: true), locationID: nil).isEmpty)
         XCTAssertTrue(ClientBookingsRootScreen.visibleOffers(in: snapshot(buyCreditsOnlyEnabled: true), locationID: "other").isEmpty)
     }
+
+    // Tommy (Reformed, 13 Nov 2026): "Get class credits" and "Gift vouchers" on the Bookings home.
+    func testBookingsHomeOffersCreditsPerLocationAndGiftVouchers() {
+        let option = MobileBookingOption(
+            id: "pack", bookingType: "pack", offerId: "offer", label: "5 classes", description: "",
+            price: 80, currency: "eur", credits: 5, recurring: false, autoRenewAvailable: false, isDefault: true
+        )
+        func offer(_ id: String, _ locationId: String, _ locationName: String) -> NativeBookingOffer {
+            NativeBookingOffer(id: id, option: option, locationId: locationId, locationName: locationName, classTypeId: "class", classTypeName: "Reformer")
+        }
+        func snapshot(_ offers: [NativeBookingOffer], buyCreditsOnly: Bool? = true, gifts: Bool? = nil) -> ClientBookingsSnapshot {
+            ClientBookingsSnapshot(
+                creditSummary: "",
+                availableOffers: offers,
+                upcoming: [],
+                bookNext: [],
+                bookingSettings: MobileBookingSettings(
+                    defaultPublicView: nil,
+                    publicViewToggleEnabled: nil,
+                    buyCreditsOnlyEnabled: buyCreditsOnly,
+                    giftVouchersEnabled: gifts
+                )
+            )
+        }
+
+        let twoLocations = snapshot([offer("a", "donegal", "Donegal Town"), offer("b", "donegal", "Donegal Town"), offer("c", "ennis", "Enniskillen")])
+        XCTAssertEqual(ClientBookingsRootScreen.creditLocations(in: twoLocations).map(\.name), ["Donegal Town", "Enniskillen"])
+        XCTAssertEqual(ClientBookingsRootScreen.creditLocations(in: snapshot([offer("a", "donegal", "Donegal Town")])).count, 1)
+        XCTAssertTrue(ClientBookingsRootScreen.creditLocations(in: snapshot([])).isEmpty)
+        XCTAssertTrue(ClientBookingsRootScreen.creditLocations(in: snapshot([offer("a", "donegal", "Donegal Town")], buyCreditsOnly: false)).isEmpty)
+
+        XCTAssertTrue(ClientBookingsRootScreen.showsGiftVouchers(in: snapshot([], gifts: true)))
+        XCTAssertFalse(ClientBookingsRootScreen.showsGiftVouchers(in: snapshot([], gifts: false)))
+        // Older servers do not send it: no button.
+        XCTAssertFalse(ClientBookingsRootScreen.showsGiftVouchers(in: snapshot([], gifts: nil)))
+
+        let base = URL(string: "https://www.thecurrent.app")!
+        XCTAssertEqual(
+            ClientBookingsLiveScreen.giftVoucherPageURL(baseURL: base, studioSubdomain: " Reformed ")?.absoluteString,
+            "https://www.thecurrent.app/reformed/book?gift=1"
+        )
+        XCTAssertNil(ClientBookingsLiveScreen.giftVoucherPageURL(baseURL: base, studioSubdomain: "../evil"))
+    }
     #endif
 }
