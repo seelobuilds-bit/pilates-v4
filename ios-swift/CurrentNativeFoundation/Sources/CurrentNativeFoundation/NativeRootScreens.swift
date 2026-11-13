@@ -141,6 +141,12 @@ private enum ClientBookingView: String, CaseIterable {
     }
 }
 
+/// One location the member can buy credits at ("Get class credits" on the Bookings home).
+struct NativeCreditLocationChoice: Equatable, Identifiable, Sendable {
+    let id: String
+    let name: String
+}
+
 private enum ClientBookingsSection: String, CaseIterable {
     case bookClass
     case myClasses
@@ -178,8 +184,12 @@ struct ClientBookingsRootScreen: View {
     let onBookingAction: ((NativeBookingCard) -> Void)?
     let onPlanAction: ((NativeBookingCard) -> Void)?
     let onReloadPlans: (() -> Void)?
+    /// "Gift vouchers" on the Bookings home (the studio's gift page). Hidden when nil.
+    var onOpenGiftVouchers: (() -> Void)? = nil
 
     @State private var navigationPath: [ClientBookingsSection] = []
+    /// Several locations sell credits: the member picks one before the credits sheet opens.
+    @State private var choosingCreditLocation = false
     @State private var selectedBookingView: ClientBookingView?
     private var bookingView: ClientBookingView {
         if snapshot.bookingSettings?.publicViewToggleEnabled == false {
@@ -217,15 +227,37 @@ struct ClientBookingsRootScreen: View {
         return snapshot.bookNext.filter { $0.locationId == effectiveLocationID }
     }
 
-    private var visibleOffers: [NativeBookingOffer] {
-        Self.visibleOffers(in: snapshot, locationID: effectiveLocationID)
-    }
-
     /// Offers shown under "Get class credits". A studio that has switched off buying credits on their own
     /// (`buyCreditsOnlyEnabled == false`) shows none, the same as the Android app and the website.
     static func visibleOffers(in snapshot: ClientBookingsSnapshot, locationID: String?) -> [NativeBookingOffer] {
         guard snapshot.bookingSettings?.buyCreditsOnlyEnabled != false, let locationID else { return [] }
         return snapshot.availableOffers.filter { $0.locationId == locationID }
+    }
+
+    /// Locations that sell credits, in the order the studio's catalog lists them. "Get class credits"
+    /// on the Bookings home opens the only one straight away, or asks which one first.
+    static func creditLocations(in snapshot: ClientBookingsSnapshot) -> [NativeCreditLocationChoice] {
+        guard snapshot.bookingSettings?.buyCreditsOnlyEnabled != false else { return [] }
+        var seen = Set<String>()
+        return snapshot.availableOffers.compactMap { offer in
+            guard seen.insert(offer.locationId).inserted else { return nil }
+            return NativeCreditLocationChoice(id: offer.locationId, name: offer.locationName)
+        }
+    }
+
+    /// Whether the Bookings home shows "Gift vouchers".
+    static func showsGiftVouchers(in snapshot: ClientBookingsSnapshot) -> Bool {
+        snapshot.bookingSettings?.giftVouchersEnabled == true
+    }
+
+    private var creditLocations: [NativeCreditLocationChoice] {
+        Self.creditLocations(in: snapshot)
+    }
+
+    private func browseCredits(at locationID: String) {
+        let offers = snapshot.availableOffers.filter { $0.locationId == locationID }
+        guard !offers.isEmpty else { return }
+        onBrowseOffers?(offers)
     }
 
     private func heroTitle(for section: ClientBookingsSection) -> String {
@@ -313,37 +345,75 @@ struct ClientBookingsRootScreen: View {
         VStack(spacing: 12) {
             ForEach(ClientBookingsSection.allCases, id: \.self) { section in
                 NavigationLink(value: section) {
-                    HStack(spacing: 14) {
-                        Image(systemName: section.systemImage)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                            .frame(width: 42, height: 42)
-                            .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                        Text(section.label)
-                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-
-                        Spacer(minLength: 12)
-
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .background(Color(studioHex: theme.surfaceColorHex))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color(studioHex: theme.textPrimaryHex).opacity(0.08), lineWidth: 1)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    bookingMenuRow(title: section.label, systemImage: section.systemImage)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(section.label)
             }
+
+            // Tommy (Reformed, 13 Nov 2026): buying credits and gift vouchers one tap from Bookings.
+            if !creditLocations.isEmpty, onBrowseOffers != nil {
+                Button {
+                    if creditLocations.count == 1, let only = creditLocations.first {
+                        browseCredits(at: only.id)
+                    } else {
+                        choosingCreditLocation = true
+                    }
+                } label: {
+                    bookingMenuRow(title: "Get class credits", systemImage: "ticket")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Get class credits")
+                .accessibilityHint("Class packs and memberships")
+                .confirmationDialog("Which location?", isPresented: $choosingCreditLocation, titleVisibility: .visible) {
+                    ForEach(creditLocations) { location in
+                        Button(location.name) { browseCredits(at: location.id) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Credits are specific to each studio location.")
+                }
+            }
+
+            if Self.showsGiftVouchers(in: snapshot), let onOpenGiftVouchers {
+                Button(action: onOpenGiftVouchers) {
+                    bookingMenuRow(title: "Gift vouchers", systemImage: "gift")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Gift vouchers")
+                .accessibilityHint("Opens the studio's gift voucher page")
+            }
         }
+    }
+
+    private func bookingMenuRow(title: String, systemImage: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: systemImage)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                .frame(width: 42, height: 42)
+                .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            Text(title)
+                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+            Spacer(minLength: 12)
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+        }
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+        .padding(.horizontal, 14)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color(studioHex: theme.textPrimaryHex).opacity(0.08), lineWidth: 1)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func destination(for section: ClientBookingsSection) -> some View {
@@ -401,11 +471,8 @@ struct ClientBookingsRootScreen: View {
                 }
             }
         } else {
+            // "Get class credits" moved to the Bookings home (Tommy, 13 Nov 2026).
             locationControls
-
-            if !visibleOffers.isEmpty {
-                purchaseOptions
-            }
 
             NativeDayNavigator(
                 selectedDate: .constant(selectedDate),
@@ -593,58 +660,6 @@ struct ClientBookingsRootScreen: View {
                 }
             }
         }
-    }
-
-    private var purchaseOptions: some View {
-        Button {
-            onBrowseOffers?(visibleOffers)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "ticket.fill")
-                    .font(.title3)
-                    .frame(width: 38, height: 38)
-                    .background(Color(studioHex: theme.primaryColorHex).opacity(0.14))
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Get class credits")
-                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                    Text(Self.offerSummary(visibleOffers))
-                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                }
-                Spacer(minLength: 8)
-                Text("View")
-                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-            }
-            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Color(studioHex: theme.surfaceColorHex))
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Color(studioHex: theme.primaryColorHex).opacity(0.24), lineWidth: 1)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private static func offerSummary(_ offers: [NativeBookingOffer]) -> String {
-        var labels: [String] = []
-        if offers.contains(where: { $0.option.bookingType == "single" }) {
-            labels.append("single credits")
-        }
-        if offers.contains(where: { $0.option.bookingType == "pack" || $0.option.bookingType == "intro" }) {
-            labels.append("class packs")
-        }
-        if offers.contains(where: { $0.option.bookingType == "recurring" }) {
-            labels.append("memberships")
-        }
-        if labels.isEmpty { return "Credits, packs and memberships" }
-        if labels.count == 1 { return labels[0].capitalized }
-        return labels.dropLast().joined(separator: ", ").capitalized + " and " + labels.last!
     }
 
     private func locationBalanceRow(

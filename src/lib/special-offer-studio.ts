@@ -163,6 +163,7 @@ export function presentSpecialOffer(
     audience: offer.audience,
     segmentIds: offer.segmentIds,
     creditsOnly: Boolean(offer.creditsOnly),
+    newClientsOnly: Boolean(offer.newClientsOnly),
     state: specialOfferState(offer, input.now),
     url: specialOfferPublicUrl(input.subdomain, offer.linkToken),
     createdAt: offer.createdAt.toISOString(),

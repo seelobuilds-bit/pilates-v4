@@ -303,7 +303,8 @@ public struct CurrentRootScreen: View {
                     onBrowseOffers: { _ in },
                     onBookingAction: nil,
                     onPlanAction: nil,
-                    onReloadPlans: nil
+                    onReloadPlans: nil,
+                    onOpenGiftVouchers: {}
                 )
             }
         case (.client, .vault):

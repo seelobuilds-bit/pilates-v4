@@ -27,6 +27,7 @@ import {
   type BookingFlowMode,
 } from "@/lib/booking-flow-config"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { parseGiftCreditConfig } from "@/lib/gift-credit-config"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
 import { applyEventToMobileBookingAction } from "@/lib/mobile-event-booking-action"
@@ -353,9 +354,10 @@ export async function GET(request: NextRequest) {
 
     const clientId = decoded.clientId || decoded.sub
     const settings = await db.studioAppConfig.findUnique({
-      where: { studioId: studio.id }, select: { bookingFlowConfig: true },
+      where: { studioId: studio.id }, select: { bookingFlowConfig: true, giftCreditConfig: true },
     })
     const bookingSettings = parseStudioBookingFlowConfig(settings?.bookingFlowConfig).normal
+    const giftSettings = parseGiftCreditConfig(settings?.giftCreditConfig)
     // Only the client-facing presentation settings travel to the app. Offers
     // and pricing rules stay server-side and are expressed as booking options.
     const bookingFeatures = await loadBookingPageFeatures(studio.id)
@@ -363,6 +365,8 @@ export async function GET(request: NextRequest) {
       defaultPublicView: bookingSettings.defaultPublicView,
       publicViewToggleEnabled: bookingSettings.publicViewToggleEnabled,
       buyCreditsOnlyEnabled: bookingSettings.buyCreditsOnlyEnabled,
+      // The apps show "Gift vouchers" (the booking page's ?gift=1) when the studio sells them.
+      giftVouchersEnabled: giftSettings.enabled && (giftSettings.allowSingleCredits || giftSettings.allowClassPacks),
       publicAvailabilityDisplay: bookingSettings.publicAvailabilityDisplay,
       lowAvailabilityThreshold: bookingSettings.lowAvailabilityThreshold,
       bookingStartDate: bookingSettings.bookingStartDate,

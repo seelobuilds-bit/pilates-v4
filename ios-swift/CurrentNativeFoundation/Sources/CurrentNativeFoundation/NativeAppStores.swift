@@ -239,7 +239,10 @@ public struct NativeAppHostView: View {
     @State private var viewSignIn: AppRole?
     @State private var viewSwitchErrorMessage: String?
     @StateObject private var incomingLinks = NativeIncomingLinkRouter()
+    /// A scanned code's web page (a special offer, a discount code), opened once the app is in front.
+    @State private var incomingWebPage: URL?
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     private let authClient: NativeBootstrapClientProtocol
     private let viewSwitchClient: NativeViewSwitchClientProtocol
     private let lockedStudioAppDisplayName: String?
@@ -403,24 +406,24 @@ public struct NativeAppHostView: View {
                 hosts: NativeIncomingLink.hosts(baseURL: configStore.baseURL),
                 urlScheme: Self.appURLScheme
             ) {
-                incomingLinks.receive(link)
+                incomingLinks.receive(
+                    link,
+                    baseURL: configStore.baseURL,
+                    studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
+                    role: sessionStore.role
+                )
             }
         }
         .environment(\.nativeIncomingLinkRouter, incomingLinks)
-        .task(id: incomingLinks.pendingLink) {
-            await incomingLinks.resolvePending(
-                baseURL: configStore.baseURL,
-                studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
-                role: sessionStore.role
-            )
-        }
         .onChange(of: incomingLinks.waitingToShow) { _, _ in showWaitingIncomingLink() }
         .onChange(of: sessionStore.token) { _, _ in showWaitingIncomingLink() }
         .onChange(of: incomingLinks.webPage) { _, page in
             guard let page else { return }
             incomingLinks.webPage = nil
-            openURL(page)
+            incomingWebPage = page
+            openIncomingWebPage()
         }
+        .onChange(of: scenePhase) { _, _ in openIncomingWebPage() }
         .task {
             if let lockedStudioSubdomain {
                 studioSubdomain = lockedStudioSubdomain
@@ -441,6 +444,21 @@ public struct NativeAppHostView: View {
                     studioSubdomain = candidate
                     await configStore.loadPublicConfig(subdomain: candidate)
                 }
+            }
+        }
+    }
+
+    /// Opens a scanned code's web page once the app is in front: straight after a scan the phone may
+    /// still be handing over from the camera, and a page opened then can be dropped. One more try if
+    /// the phone turns it down.
+    private func openIncomingWebPage() {
+        guard scenePhase == .active, let page = incomingWebPage else { return }
+        incomingWebPage = nil
+        openURL(page) { accepted in
+            guard !accepted else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                openURL(page)
             }
         }
     }
