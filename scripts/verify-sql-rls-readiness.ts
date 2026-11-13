@@ -806,6 +806,10 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_special_offer_new_clients_only.sql",
+    probes: [{ kind: "column", table: "SpecialOffer", column: "newClientsOnly" }],
+  },
+  {
     sqlFile: "prisma/sql/add_referral_tiers_split_test.sql",
     probes: [
       { kind: "table", table: "StudioReferralRewardOptions" },

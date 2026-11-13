@@ -983,6 +983,9 @@ model SpecialOffer {
   unlimited               Boolean              @default(false)
   // With audience RECIPIENTS: customers in these groups may also use the offer.
   segmentIds              String[]             @default([])
+  // True: only a customer with no earlier booking at the studio (cancelled ones don't count) can
+  // use it, the same rule as a discount code's "New clients only".
+  newClientsOnly          Boolean              @default(false)
   endedAt                 DateTime?
   createdById             String?
   createdAt               DateTime             @default(now())

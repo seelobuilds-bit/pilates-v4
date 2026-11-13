@@ -75,6 +75,8 @@ export type SpecialOfferRecord = {
   endedAt: Date | null
   /** Sold on its own, without picking a class (the credits are booked later). */
   creditsOnly?: boolean
+  /** Only for customers with no earlier booking at the studio (the discount code rule). */
+  newClientsOnly?: boolean
 }
 
 export class SpecialOfferError extends Error {
@@ -197,6 +199,42 @@ export async function clientCanUseSpecialOffer(
   return false
 }
 
+export const SPECIAL_OFFER_NEW_CLIENTS_REFUSAL =
+  "This offer is for new customers only, and this account has booked with the studio before. If you think that's wrong, please contact the studio."
+
+/**
+ * "New customers only": the client has never had a booking at this studio that wasn't cancelled.
+ * The same rule as a discount code's "New clients only" (see assertPromotionUsageAvailable).
+ */
+export async function clientIsNewForSpecialOffer(
+  offer: Pick<SpecialOfferRecord, "studioId" | "newClientsOnly">,
+  clientId: string,
+  client: Prisma.TransactionClient | typeof db = db
+) {
+  if (!offer.newClientsOnly) return true
+  if (!clientId) return false
+  const earlier = await client.booking.findFirst({
+    where: { studioId: offer.studioId, clientId, status: { not: "CANCELLED" } },
+    select: { id: true },
+  })
+  return !earlier
+}
+
+/** Who may use the offer (audience, then new customers only), as a refusal or null. */
+export async function specialOfferRefusalForClient(
+  offer: Pick<SpecialOfferRecord, "id" | "studioId" | "audience" | "segmentIds" | "newClientsOnly">,
+  clientId: string,
+  client: Prisma.TransactionClient | typeof db = db
+): Promise<SpecialOfferError | null> {
+  if (!(await clientCanUseSpecialOffer(offer, clientId, client))) {
+    return new SpecialOfferError("NOT_A_RECIPIENT", SPECIAL_OFFER_AUDIENCE_REFUSAL, 403)
+  }
+  if (!(await clientIsNewForSpecialOffer(offer, clientId, client))) {
+    return new SpecialOfferError("NEW_CLIENTS_ONLY", SPECIAL_OFFER_NEW_CLIENTS_REFUSAL, 403)
+  }
+  return null
+}
+
 export function resolveStudioLocationCurrency(
   studio: {
     stripeCurrency: string | null
@@ -255,9 +293,8 @@ export async function prepareSpecialOfferCheckout(input: {
   if (offer.classTypeIds.length > 0 && !offer.classTypeIds.includes(input.classTypeId)) {
     throw new SpecialOfferError("CLASS_NOT_OFFERED", "This offer can't be used for that class. Please choose another class.")
   }
-  if (!(await clientCanUseSpecialOffer(offer, input.clientId))) {
-    throw new SpecialOfferError("NOT_A_RECIPIENT", SPECIAL_OFFER_AUDIENCE_REFUSAL, 403)
-  }
+  const refusal = await specialOfferRefusalForClient(offer, input.clientId)
+  if (refusal) throw refusal
   return { offer, price, packOffer: buildSpecialOfferPackOffer(offer, price) }
 }
 
@@ -343,9 +380,8 @@ export async function prepareSpecialOfferCreditsCheckout(input: {
   if (!price) {
     throw new SpecialOfferError("LOCATION_NOT_OFFERED", `This offer isn't available at ${input.location.name}.`)
   }
-  if (!(await clientCanUseSpecialOffer(offer, input.signedInClientId))) {
-    throw new SpecialOfferError("NOT_A_RECIPIENT", SPECIAL_OFFER_AUDIENCE_REFUSAL, 403)
-  }
+  const refusal = await specialOfferRefusalForClient(offer, input.signedInClientId)
+  if (refusal) throw refusal
   return { offer, price, packOffer: buildSpecialOfferPackOffer(offer, price) }
 }
 

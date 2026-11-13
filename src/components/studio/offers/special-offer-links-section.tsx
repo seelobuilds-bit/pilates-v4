@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { formatCurrency } from "@/lib/utils"
@@ -39,6 +40,7 @@ type Offer = {
   audience: "ANYONE" | "RECIPIENTS"
   segmentIds: string[]
   creditsOnly?: boolean
+  newClientsOnly?: boolean
   state: "SCHEDULED" | "LIVE" | "ENDED"
   url: string
   stats: { used: number; inCheckout: number; recipients: number; money: Record<string, number> }
@@ -70,6 +72,8 @@ const emptyForm = {
   segmentIds: [] as string[],
   // How customers buy it: book their first class and pay, or just pay (classes booked later).
   creditsOnly: false,
+  // Only customers who have never booked with the studio.
+  newClientsOnly: false,
 }
 type OfferForm = typeof emptyForm
 
@@ -105,6 +109,7 @@ function formFromOffer(offer: Offer): OfferForm {
     audience: offer.audience,
     segmentIds: [...offer.segmentIds],
     creditsOnly: Boolean(offer.creditsOnly),
+    newClientsOnly: Boolean(offer.newClientsOnly),
   }
 }
 
@@ -124,6 +129,7 @@ function payload(form: OfferForm) {
     audience: form.audience,
     segmentIds: form.segmentIds,
     creditsOnly: form.creditsOnly,
+    newClientsOnly: form.newClientsOnly,
   }
 }
 
@@ -332,6 +338,20 @@ function OfferFields({
           </div>
         ) : null}
       </div>
+
+      <label className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 p-4">
+        <span>
+          <span className="block text-sm font-medium">New customers only</span>
+          <span className="block text-xs text-gray-500">
+            Only people who have never booked a class with you can use it (cancelled bookings don&apos;t count), the same as a discount code&apos;s &quot;New clients only&quot;.
+          </span>
+        </span>
+        <Switch
+          checked={form.newClientsOnly}
+          onCheckedChange={(newClientsOnly) => setForm({ ...form, newClientsOnly })}
+          data-testid="offer-new-clients-only"
+        />
+      </label>
     </div>
   )
 }
@@ -498,6 +518,7 @@ export function SpecialOfferLinksSection() {
                     {offer.state === "LIVE" ? "Live" : offer.state === "SCHEDULED" ? "Starts later" : "Ended"}
                   </Badge>
                   {offer.creditsOnly ? <Badge variant="outline">No class needed to buy</Badge> : null}
+                  {offer.newClientsOnly ? <Badge variant="outline">New customers only</Badge> : null}
                 </div>
                 <p className="text-sm text-gray-500">
                   {offer.unlimited ? "Unlimited classes" : `${offer.credits} class${offer.credits === 1 ? "" : "es"}`}

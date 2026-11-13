@@ -6,16 +6,15 @@ import { getBookingStartDate, getEffectiveMaxAdvanceBookingDays } from "@/lib/bo
 import { buildPublicRateLimitKey, checkPublicRateLimit } from "@/lib/public-request-security"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import {
-  SPECIAL_OFFER_AUDIENCE_REFUSAL,
   SpecialOfferError,
   assertSpecialOfferOpen,
-  clientCanUseSpecialOffer,
   countSpecialOfferUses,
   formatSpecialOfferPrice,
   isMissingSpecialOfferTable,
   isSpecialOfferLinkToken,
   parseSpecialOfferPrices,
   resolveStudioLocationCurrency,
+  specialOfferRefusalForClient,
   type SpecialOfferRecord,
 } from "@/lib/special-offers"
 
@@ -111,8 +110,9 @@ export async function GET(
     const decoded = await verifyClientTokenFromRequest(request, subdomain)
     if (decoded && decoded.studioId === studio.id) {
       let reason: string | null = null
-      if (!(await clientCanUseSpecialOffer(offer, decoded.clientId))) {
-        reason = SPECIAL_OFFER_AUDIENCE_REFUSAL
+      const refusal = await specialOfferRefusalForClient(offer, decoded.clientId)
+      if (refusal) {
+        reason = refusal.message
       } else {
         const used = await countSpecialOfferUses(db, offer.id, now, decoded.clientId)
         if (used >= Math.max(1, offer.maxRedemptionsPerClient)) {
@@ -138,6 +138,7 @@ export async function GET(
           // Bought without picking a class: the page goes from location straight to payment.
           creditsOnly: Boolean(offer.creditsOnly),
           sentToOnly: offer.audience === "RECIPIENTS",
+          newClientsOnly: Boolean(offer.newClientsOnly),
           state,
           stateMessage,
         },

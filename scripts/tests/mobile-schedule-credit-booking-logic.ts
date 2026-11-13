@@ -238,8 +238,10 @@ function run() {
   assert.match(
     nativeRootScreens,
     // Since #340 the rule lives in a static helper that also hides offers when the studio switched
-    // credit purchases off; no location still means no offers.
-    /private var visibleOffers:[\s\S]*static func visibleOffers\(in snapshot: ClientBookingsSnapshot, locationID: String\?\)[\s\S]*, let locationID else \{ return \[\] \}/,
+    // credit purchases off; no location still means no offers. Since 13 Nov 2026 "Get class credits"
+    // sits on the Bookings home: it lists the locations that sell credits (hidden when buying credits
+    // is off) and opens that location's offers through the same helper.
+    /static func visibleOffers\(in snapshot: ClientBookingsSnapshot, locationID: String\?\)[\s\S]*, let locationID else \{ return \[\] \}[\s\S]*static func creditLocations\(in snapshot: ClientBookingsSnapshot\)[\s\S]*buyCreditsOnlyEnabled != false[\s\S]*Self\.visibleOffers\(in: snapshot, locationID: locationID\)/,
   )
   assert.match(nativeRootScreens, /offer\.option\.recurring \? "Start membership" : "Buy credits"/)
 

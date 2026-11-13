@@ -83,6 +83,33 @@ struct NativeIncomingLinksTests {
     }
 }
 
+extension NativeIncomingLinksTests {
+    // 13 Nov 2026: Tommy's offer QR code opened the app but never the offer. The lookup ran in a
+    // view task that cancelled itself when the scan was cleared, so the website was never asked.
+    @Test @MainActor func theLookupFinishesAndOpensTheOfferPage() async {
+        let base = URL(string: "https://www.thecurrent.app")!
+        let offerPage = "https://www.thecurrent.app/reformed/book?offer=hfMePivz7CYTqrWE9zacAUI6"
+        let router = NativeIncomingLinkRouter(client: SlowQrClient(response: NativeQrCodeOpenResponse(open: "web", webUrl: offerPage)))
+        router.receive(.qrCode("vkfjjfhr"), baseURL: base, studioSubdomain: "reformed", role: .client)
+        await router.waitForLookup()
+        #expect(router.pendingLink == nil)
+        // The website's answer, not the bare fallback page.
+        #expect(router.webPage?.absoluteString == offerPage)
+        #expect(router.waitingToShow == nil)
+    }
+}
+
+/// Answers after a short wait and, like URLSession, gives up if its task was cancelled meanwhile.
+private struct SlowQrClient: NativeQrCodeLinkClientProtocol {
+    let response: NativeQrCodeOpenResponse
+
+    func open(baseURL: URL, code: String, studioSubdomain: String, screens: [String]) async throws -> NativeQrCodeOpenResponse {
+        try await Task.sleep(for: .milliseconds(50))
+        try Task.checkCancellation()
+        return response
+    }
+}
+
 private struct StubQrClient: NativeQrCodeLinkClientProtocol {
     let response: NativeQrCodeOpenResponse?
 
