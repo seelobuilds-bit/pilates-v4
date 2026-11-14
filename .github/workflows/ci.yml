@@ -159,6 +159,9 @@ jobs:
       - name: Cron secret constant-time check regression
         run: pnpm test:cron-auth
 
+      - name: 5-minute crons reach their worker on the public address regression
+        run: pnpm test:internal-worker-call
+
       - name: Special offer links on the booking page regression
         run: pnpm test:offers:booking-page
 

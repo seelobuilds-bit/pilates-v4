@@ -225,7 +225,7 @@ assert.match(
 )
 assert.match(
   automationCronRoute,
-  /membershipPlanId[\s\S]*body: JSON\.stringify\(\{ membershipPlanId \}\)/,
+  /membershipPlanId[\s\S]*body: membershipPlanId \? \{ membershipPlanId \} : undefined/,
   "the authorized cron bridge must forward one exact membership target"
 )
 assert.match(

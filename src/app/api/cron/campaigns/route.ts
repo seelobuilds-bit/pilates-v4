@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
+import { callInternalWorker } from "@/lib/internal-worker-call"
 
 export const maxDuration = 60
 
@@ -23,19 +24,17 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const response = await fetch(`${request.nextUrl.origin}/api/internal/campaigns/run`, {
-      method: "POST",
-      headers: { "x-automation-secret": workerSecret },
-      cache: "no-store",
+    // Same public-address call as the automations cron (see internal-worker-call.ts).
+    const result = await callInternalWorker({
+      requestOrigin: request.nextUrl.origin,
+      path: "/api/internal/campaigns/run",
+      workerSecret,
     })
-    const payload = await response.json().catch(() => null)
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: payload?.error || "Failed to run campaign deliveries" },
-        { status: response.status }
-      )
+    if (!result.ok) {
+      console.error("Campaign delivery cron could not run the worker:", result.error)
+      return NextResponse.json({ error: result.error }, { status: result.status })
     }
-    return NextResponse.json(payload)
+    return NextResponse.json(result.payload)
   } catch (error) {
     console.error("Campaign delivery cron failed:", error)
     return NextResponse.json({ error: "Failed to run campaign deliveries" }, { status: 500 })
