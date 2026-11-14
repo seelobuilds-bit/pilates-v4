@@ -231,6 +231,7 @@
     "seed:app-store:reformed-review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/seed-reformed-apple-review.ts",
     "test:public-request-security": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/public-request-security-logic.ts",
     "test:cron-auth": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/cron-auth-logic.ts",
+    "test:internal-worker-call": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/internal-worker-call-logic.ts",
     "test:clarity-privacy": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/clarity-privacy-logic.ts",
     "test:cron-inventory": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/cron-inventory-logic.ts",
     "test:sql-rollout-coverage": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/sql-rollout-coverage-logic.ts",

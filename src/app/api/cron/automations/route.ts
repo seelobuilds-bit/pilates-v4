@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
+import { callInternalWorker } from "@/lib/internal-worker-call"
 
 function isAuthorizedCronRequest(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET
@@ -30,30 +31,20 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const origin = request.nextUrl.origin
-    const response = await fetch(`${origin}/api/internal/automations/run`, {
-      method: "POST",
-      headers: {
-        "x-automation-secret": workerSecret,
-        ...(membershipPlanId
-          ? { "content-type": "application/json" }
-          : {}),
-      },
-      ...(membershipPlanId
-        ? { body: JSON.stringify({ membershipPlanId }) }
-        : {}),
-      cache: "no-store",
+    // Calls the public address, not this deployment's *.vercel.app one (behind
+    // Vercel sign-in since 11 Nov 2026), and fails loudly if the worker didn't run.
+    const result = await callInternalWorker({
+      requestOrigin: request.nextUrl.origin,
+      path: "/api/internal/automations/run",
+      workerSecret,
+      body: membershipPlanId ? { membershipPlanId } : undefined,
     })
-
-    const payload = await response.json().catch(() => null)
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: payload?.error || "Failed to run automations" },
-        { status: response.status }
-      )
+    if (!result.ok) {
+      console.error("Automation cron could not run the worker:", result.error)
+      return NextResponse.json({ error: result.error }, { status: result.status })
     }
 
-    return NextResponse.json(payload)
+    return NextResponse.json(result.payload)
   } catch (error) {
     console.error("Automation cron failed:", error)
     return NextResponse.json({ error: "Failed to run automations" }, { status: 500 })
