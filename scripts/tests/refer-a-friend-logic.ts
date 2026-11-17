@@ -480,10 +480,34 @@ async function testForwardedInvitePage() {
   assert.match(server, /if \(ref\.ref\) target\.set\("ref", ref\.ref\)/, "and so does the normal booking page")
   assert.match(
     server,
-    /if \(input\.existingAccount && !\(await hasNeverBeenACustomer\(input\.studio\.id, input\.client\.id\)\)\) return null/,
-    "an account that has booked, paid or held a pass is never counted as a friend"
+    /if \(input\.existingAccount && !\(await hasNeverBeenACustomer\(customerHistory\(input\.studio\.id, input\.client\.id\)\)\)\) return null/,
+    "an account that has been a customer is never counted as a friend"
   )
-  assert.match(server, /async function hasNeverBeenACustomer[\s\S]{0,700}db\.booking\.findFirst[\s\S]{0,300}db\.payment\.findFirst[\s\S]{0,300}db\.clientBookingPlan\.findFirst/)
+  assert.match(server, /hasBooking: async \(\) => Boolean\(await db\.booking\.findFirst\(\{ where: \{ studioId, clientId, status: \{ not: "CANCELLED" \} \}/, "a cancelled booking alone doesn't make a customer")
+  assert.match(server, /hasPlan: async \(\) => Boolean\(await db\.clientBookingPlan\.findFirst\(\{ where: \{ studioId, clientId \}/, "any pass or membership does, imported ones included")
+  assert.match(server, /db\.clientCreditGrant\.findFirst\(\{ where: \{ studioId, clientId \}/, "so do credits they were ever given (imported packs, staff, gifts)")
+  assert.match(server, /db\.clientLocationCreditBalance\.findFirst\(\{ where: \{ studioId, clientId, credits: \{ gt: 0 \} \}/)
+  assert.match(server, /db\.client\.findFirst\(\{ where: \{ id: clientId, studioId, credits: \{ gt: 0 \} \}/)
+  assert.match(server, /status: \{ in: \["SUCCEEDED", "PARTIALLY_REFUNDED", "REFUNDED"\] \}/, "and any payment that went through, even if refunded later")
+  // The rule itself, against a pretend history: any one kind of past makes them a customer.
+  type Past = "hasBooking" | "hasPlan" | "hasCredits" | "hasPayment"
+  const history = (past: Partial<Record<Past, boolean>>) => {
+    const asked: string[] = []
+    const answer = (name: Past) => async () => {
+      asked.push(name)
+      return past[name] === true
+    }
+    return { asked, store: { hasBooking: answer("hasBooking"), hasPlan: answer("hasPlan"), hasCredits: answer("hasCredits"), hasPayment: answer("hasPayment") } }
+  }
+  const blank = history({})
+  assert.equal(await referral.hasNeverBeenACustomer(blank.store), true, "no past at all: still a new customer")
+  assert.deepEqual(blank.asked, ["hasBooking", "hasPlan", "hasCredits", "hasPayment"], "every kind of past is checked")
+  for (const kind of ["hasBooking", "hasPlan", "hasCredits", "hasPayment"] as const) {
+    assert.equal(await referral.hasNeverBeenACustomer(history({ [kind]: true }).store), false, `${kind} alone makes them a customer`)
+  }
+  const booked = history({ hasBooking: true })
+  await referral.hasNeverBeenACustomer(booked.store)
+  assert.deepEqual(booked.asked, ["hasBooking"], "it stops at the first yes")
   assert.match(read("src/app/r/[code]/route.ts"), /resolveReferralTarget\(studio, program, link\.code\)/)
   const login = read("src/app/api/booking/[subdomain]/login/route.ts")
   assert.match(login, /await recordReferralSignup\(\{[\s\S]{0,400}existingAccount: true,[\s\S]{0,80}\}\)\s*cookieStore\.delete\(referralCookieName\(studio\.id\)\)/, "signing in uses the invite up, counted or not")
@@ -530,10 +554,10 @@ async function testForwardedInvitePage() {
   /* eslint-enable @typescript-eslint/no-require-imports */
   const cookieName = referral.referralCookieName("studio_1")
   const token = (clientId: string, studioId = "studio_1") => auth.createClientToken({ clientId, studioId, email: `${clientId}@example.test` })
-  const arrive = async (code: unknown, cookie?: string, subdomain = "reformed") => {
+  const arrive = async (code: unknown, cookie?: string, subdomain = "reformed", userAgent = "Mozilla/5.0 (iPhone)") => {
     counted.length = 0
     recorded.length = 0
-    const headers: Record<string, string> = { "content-type": "application/json" }
+    const headers: Record<string, string> = { "content-type": "application/json", "user-agent": userAgent }
     if (cookie) headers.cookie = cookie
     const request = new NextRequest(`https://www.thecurrent.app/api/booking/${subdomain}/referral/friend`, { method: "POST", headers, body: JSON.stringify({ code }) })
     const response = await route.POST(request, { params: Promise.resolve({ subdomain }) })
@@ -561,7 +585,7 @@ async function testForwardedInvitePage() {
   assert.equal(owner.setCookie, "")
 
   const signedInFriend = await arrive("MARY7K2Q", `client_token_reformed=${token("friend_1")}`)
-  assert.equal(signedInFriend.counted, 1)
+  assert.equal(signedInFriend.counted, 0, "a signed-in visit is not an open (the code stays in their address, so it would count every time)")
   assert.equal(signedInFriend.recorded.length, 1, "someone already signed in is checked straight away")
   assert.equal(signedInFriend.recorded[0].clientId, "friend_1")
   assert.equal(signedInFriend.recorded[0].existingAccount, true, "under the never-been-a-customer rule")
@@ -574,6 +598,9 @@ async function testForwardedInvitePage() {
     assert.equal(result.counted, 0, `${label} is not counted`)
     assert.equal(result.setCookie, "", `${label} sets no cookie`)
   }
+  const crawler = await arrive("MARY7K2Q", undefined, "reformed", "Mozilla/5.0 (compatible; Googlebot/2.1)")
+  assert.equal(crawler.counted, 0, "crawlers and link previews are never counted")
+  assert.equal(crawler.setCookie, "")
   const unknownStudio = await arrive("MARY7K2Q", undefined, "nowhere")
   assert.equal(unknownStudio.counted, 0)
   assert.equal(unknownStudio.setCookie, "")
