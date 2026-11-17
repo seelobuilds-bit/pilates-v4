@@ -3437,6 +3437,7 @@ struct LiveProfileScreen: View {
     @State private var referralCheckedToken: String?
     @State private var receiptsAvailable = false
     @State private var receiptsCheckedToken: String?
+    @Environment(\.nativePushRegistrar) private var pushRegistrar
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -3493,6 +3494,12 @@ struct LiveProfileScreen: View {
                 if role == .client, let context {
                     ClientPersonalNotesSection(context: context, theme: theme)
                         .id(user?.id)
+                        .padding(.horizontal, 20)
+                }
+
+                // What this person gets on their phone (hidden while an owner uses Switch view).
+                if let pushRegistrar, context != nil, viewSwitch?.isViewingAs != true {
+                    NativePushSettingsSection(registrar: pushRegistrar, role: role, theme: theme, typography: typography)
                         .padding(.horizontal, 20)
                 }
 

@@ -117,6 +117,10 @@ public final class SessionStore: ObservableObject {
     /// The owner's own login, kept aside while they look at the teacher or member side.
     @Published public private(set) var ownerSession: (token: String, user: MobileSessionUser)?
 
+    /// Runs at the start of every session end, with the login that is ending (the owner's own
+    /// login during "Switch view"). Push notifications use it to stop this phone's pushes.
+    public var onWillEndSession: (@MainActor (_ sessionToken: String?) -> Void)?
+
     private let defaults: UserDefaults
     private let tokenKey = "CurrentNative.session.token"
     private let subdomainKey = "CurrentNative.session.subdomain"
@@ -165,6 +169,7 @@ public final class SessionStore: ObservableObject {
     }
 
     public func endSession() {
+        onWillEndSession?(ownerSession?.token ?? token)
         role = nil
         token = nil
         user = nil
@@ -268,7 +273,13 @@ public struct NativeAppHostView: View {
         let lockedDisplayName = normalizedLockedDisplayName?.isEmpty == false ? normalizedLockedDisplayName : nil
         let lockedSubdomain = lockedDisplayName != nil ? normalizedSubdomain : nil
         _configStore = StateObject(wrappedValue: StudioAppConfigStore(baseURL: baseURL, client: client, fallbackTheme: lockedStudioTheme ?? .currentDefault))
-        _sessionStore = StateObject(wrappedValue: SessionStore(role: sessionRole, token: token, studioSubdomain: lockedSubdomain))
+        _sessionStore = StateObject(wrappedValue: {
+            let store = SessionStore(role: sessionRole, token: token, studioSubdomain: lockedSubdomain)
+            // Every way a session ends (Sign out, account deletion, a saved login that no longer
+            // works) stops this phone's pushes first.
+            pushRegistrar?.attach(to: store)
+            return store
+        }())
         _studioSubdomain = State(initialValue: lockedSubdomain ?? normalizedSubdomain)
         self.authClient = client
         self.viewSwitchClient = viewSwitchClient
@@ -299,8 +310,6 @@ public struct NativeAppHostView: View {
                     appLinks: configStore.authenticatedBootstrap?.links ?? configStore.publicBootstrap?.links,
                     viewSwitch: viewSwitchState,
                     onSignOut: {
-                        // Unregisters this phone with the still-valid login; never waits.
-                        pushRegistrar?.willEndSession()
                         viewCache.removeAll()
                         configStore.resetSession()
                         sessionStore.endSession()
@@ -481,7 +490,8 @@ public struct NativeAppHostView: View {
             baseURL: configStore.baseURL,
             token: sessionStore.token,
             isSignedIn: sessionStore.role != nil && sessionStore.token != nil,
-            isViewingAs: sessionStore.isViewingAs
+            isViewingAs: sessionStore.isViewingAs,
+            accountKey: [sessionStore.studioSubdomain ?? studioSubdomain, sessionStore.user?.id ?? ""].joined(separator: ":")
         )
     }
 

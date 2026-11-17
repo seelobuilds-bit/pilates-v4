@@ -9,11 +9,12 @@ struct CurrentNativeApp: App {
 
     init() {
         configResult = Result { try StudioNativeAppConfig.load() }
-        // Builds run from Xcode use Apple's sandbox push service; App Store builds use production.
+        // Apple's sandbox or production push service, read from this build's signing (App Store
+        // and TestFlight builds use production); the simulator follows Debug/Release.
 #if DEBUG
-        NativePushRegistrar.shared.environment = .sandbox
+        NativePushRegistrar.shared.environment = .detect(debugBuild: true)
 #else
-        NativePushRegistrar.shared.environment = .production
+        NativePushRegistrar.shared.environment = .detect(debugBuild: false)
 #endif
     }
 
