@@ -19,6 +19,8 @@ import { loginAttemptKeys, loginRequestIp } from "@/lib/login-attempt-limits"
 import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
 import { emailCandidatesFilter, normalizeTypedEmail, pickExactEmailMatch } from "@/lib/exact-email-match"
 import { isRetiredDefaultClientPassword } from "@/lib/retired-default-passwords"
+import { referralCookieName } from "@/lib/referral-logic"
+import { recordReferralSignup } from "@/lib/referrals"
 
 async function getActiveMemberships(studioId: string, clientId: string) {
   const memberships = await db.clientBookingPlan.findMany({
@@ -104,7 +106,7 @@ export async function POST(
     
     const studio = await db.studio.findUnique({
       where: { subdomain },
-      select: { id: true, locationScopedCreditsEnabled: true }
+      select: { id: true, name: true, subdomain: true, locationScopedCreditsEnabled: true }
     })
 
     if (!studio) {
@@ -205,6 +207,20 @@ export async function POST(
       sameSite: "lax",
       maxAge: 60 * 60 * 24 * 7
     })
+
+    // A friend who opened a member's invite link and already had an account counts for that
+    // member, but only when they have never booked, paid or held a pass here. It never fails the
+    // sign-in, and the invite is used up either way.
+    const referralCookie = cookieStore.get(referralCookieName(studio.id))?.value
+    if (referralCookie) {
+      await recordReferralSignup({
+        studio: { id: studio.id, name: studio.name, subdomain: studio.subdomain },
+        client: { id: client.id, email: client.email, firstName: client.firstName },
+        cookieValue: referralCookie,
+        existingAccount: true,
+      })
+      cookieStore.delete(referralCookieName(studio.id))
+    }
 
     return privateJson({
       id: client.id,

@@ -95,6 +95,30 @@ export function createReferralRewardCode(bytes?: (size: number) => Buffer) {
   return `THANKS-${randomCode(6, bytes)}`
 }
 
+/** What is known about an account's past at the studio, so the rule below can be tested without a database. */
+export type ReferralCustomerHistoryStore = {
+  /** A booking of their own that wasn't cancelled. */
+  hasBooking(): Promise<boolean>
+  /** A pass, pack or membership, now or in the past (imported ones included). */
+  hasPlan(): Promise<boolean>
+  /** Credits they were ever given: bought, imported, granted by staff or received as a gift. */
+  hasCredits(): Promise<boolean>
+  /** A payment that went through (refunded ones included). */
+  hasPayment(): Promise<boolean>
+}
+
+/**
+ * True only for an account that has never been a customer: no booking, no pass or membership, no
+ * credits and no payment. The cheapest questions are asked first and it stops at the first yes.
+ */
+export async function hasNeverBeenACustomer(history: ReferralCustomerHistoryStore) {
+  if (await history.hasBooking()) return false
+  if (await history.hasPlan()) return false
+  if (await history.hasCredits()) return false
+  if (await history.hasPayment()) return false
+  return true
+}
+
 export function referralCookieName(studioId: string) {
   return `cref_${studioId.replace(/[^A-Za-z0-9_]/g, "")}`
 }
