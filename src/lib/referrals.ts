@@ -135,9 +135,18 @@ export async function loadFriendOfferChoices(studioId: string, now = new Date())
   return offers.map((offer) => ({ id: offer.id, name: offer.name, terms: describeSpecialOfferTerms(offer) }))
 }
 
-/** Where a friend lands from a member's link (the studio's offer, or its friend code filled in, when set). */
-export async function resolveReferralTarget(studio: { id: string; subdomain: string }, program: ReferralProgramSettings | null) {
-  const tracking = { utm_source: "referral", utm_medium: "member", utm_campaign: "refer-a-friend" }
+/**
+ * Where a friend lands from a member's link (the studio's offer, or its friend code filled in, when
+ * set). While the programme is on, the member's code stays in the address ("ref="), so the page
+ * still counts for the member when it is forwarded or opened later in another browser.
+ */
+export async function resolveReferralTarget(
+  studio: { id: string; subdomain: string },
+  program: ReferralProgramSettings | null,
+  linkCode?: string | null
+) {
+  const ref = program && linkCode ? { ref: linkCode } : {}
+  const tracking = { ...ref, utm_source: "referral", utm_medium: "member", utm_campaign: "refer-a-friend" }
   if (program?.friendOfferId) {
     const offer = await db.specialOffer.findFirst({
       where: { id: program.friendOfferId, ...friendOfferWhere(studio.id, new Date()) },
@@ -149,6 +158,7 @@ export async function resolveReferralTarget(studio: { id: string; subdomain: str
   const target = new URLSearchParams()
   const friendCode = program ? await friendPromotionCode(studio.id, program.friendPromotionId) : null
   if (friendCode) target.set("promo", friendCode.code)
+  if (ref.ref) target.set("ref", ref.ref)
   target.set("utm_source", "referral")
   target.set("utm_medium", "member")
   target.set("utm_campaign", "refer-a-friend")
@@ -233,16 +243,33 @@ export async function loadMemberReferralSummary(studio: { id: string; timezone: 
  * link in the last 30 days, the friend is recorded for that member and, when the studio gives
  * friends a code, it is emailed to them. Never throws: sign-up must not fail.
  */
+/** Never booked, paid or held a pass or membership at this studio: still a new customer. */
+async function hasNeverBeenACustomer(studioId: string, clientId: string) {
+  const [booking, payment, plan] = await Promise.all([
+    db.booking.findFirst({ where: { studioId, clientId, status: { not: "CANCELLED" } }, select: { id: true } }),
+    db.payment.findFirst({ where: { studioId, clientId, status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED", "REFUNDED"] } }, select: { id: true } }),
+    db.clientBookingPlan.findFirst({ where: { studioId, clientId }, select: { id: true } }),
+  ])
+  return !booking && !payment && !plan
+}
+
+/**
+ * Counts a friend for the member whose link they opened. A new sign-up always counts. With
+ * `existingAccount`, the friend signed in to an account they already had: that only counts when
+ * they have never booked, paid or held a pass or membership here. It never fails the caller.
+ */
 export async function recordReferralSignup(input: {
   studio: { id: string; name: string; subdomain: string }
   client: { id: string; email: string; firstName: string }
   cookieValue: string | null | undefined
+  existingAccount?: boolean
 }) {
   try {
     const parsed = parseReferralCookie(input.cookieValue)
     if (!parsed) return null
     const program = await loadLiveReferralProgram(input.studio.id)
     if (!program) return null
+    if (input.existingAccount && !(await hasNeverBeenACustomer(input.studio.id, input.client.id))) return null
     const link = await db.clientReferralLink.findUnique({
       where: { code: parsed.code },
       select: { id: true, code: true, studioId: true, clientId: true, client: { select: { isActive: true, firstName: true } } },

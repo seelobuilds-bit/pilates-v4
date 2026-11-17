@@ -8,7 +8,9 @@ import { getAppBaseUrl } from "@/lib/studio-links"
 
 // A member's share link ("thecurrent.app/r/MARY7K2Q"). It remembers the member for 30 days so the
 // friend's sign-up is counted, and opens the studio's booking page (with the friend's code when the
-// studio gives one). When the programme is off it just opens the booking page.
+// studio gives one). The member's code stays in that page's address ("ref="), so a forwarded page
+// still counts (see /api/booking/[subdomain]/referral/friend). When the programme is off it just
+// opens the booking page.
 
 export const dynamic = "force-dynamic"
 
@@ -32,7 +34,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const studio = link.client.studio
   const program = link.client.isActive ? await loadLiveReferralProgram(studio.id).catch(() => null) : null
-  const target = await resolveReferralTarget(studio, program).catch(() => `/${encodeURIComponent(studio.subdomain)}/book`)
+  const target = await resolveReferralTarget(studio, program, link.code).catch(() => `/${encodeURIComponent(studio.subdomain)}/book`)
   const response = NextResponse.redirect(new URL(target, getAppBaseUrl(request.nextUrl.origin)), { status: 302, headers: HEADERS })
   if (!program || LINK_PREVIEW_AGENTS.test(request.headers.get("user-agent") || "")) return response
   // The member opening their own link (signed in on this studio's site) is not a friend's open.
