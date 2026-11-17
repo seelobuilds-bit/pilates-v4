@@ -918,6 +918,8 @@ export default function BookingPage() {
   const waitlistClaimIdFromUrl = offerTokenFromUrl ? null : searchParams.get("claim")
   const queryFontParam = searchParams.get("font")
   const trackingCodeFromUrl = normalizeTrackingCode(searchParams.get("sf_track"))
+  // A member's refer a friend code, kept in the address by their invite link (/r/CODE).
+  const referralCodeFromUrl = (searchParams.get("ref") || "").trim().slice(0, 40)
   const promotionCodeFromUrl = offerTokenFromUrl ? "" : normalizePromotionCodeFromQuery(searchParams.get("promo"))
   const providerCheckoutId = searchParams.get("provider_checkout_id")
   const providerCheckoutStatus = searchParams.get("provider_checkout_status")
@@ -1183,6 +1185,27 @@ export default function BookingPage() {
     }
     setStoredTrackingCode(normalizeTrackingCode(window.sessionStorage.getItem(storageKey)))
   }, [subdomain, trackingCodeFromUrl])
+
+  // Refer a friend: a forwarded page (or one reopened in another browser) has the member's code in
+  // its address but no invite cookie, so the server is asked to remember the member. Once per visit.
+  useEffect(() => {
+    if (!referralCodeFromUrl || typeof window === "undefined") return
+    const dedupeKey = `referral_friend_open:${subdomain}:${referralCodeFromUrl}`
+    try {
+      if (window.sessionStorage.getItem(dedupeKey)) return
+      window.sessionStorage.setItem(dedupeKey, "1")
+    } catch {}
+    void fetch(`/api/booking/${subdomain}/referral/friend`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ code: referralCodeFromUrl }),
+    }).catch(() => {
+      try {
+        window.sessionStorage.removeItem(dedupeKey)
+      } catch {}
+    })
+  }, [subdomain, referralCodeFromUrl])
 
   useEffect(() => {
     if (!trackingCodeFromUrl || typeof window === "undefined") return
