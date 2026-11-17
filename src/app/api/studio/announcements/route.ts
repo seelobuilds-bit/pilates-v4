@@ -69,7 +69,9 @@ export async function POST(request: NextRequest) {
     }
     const result = await sendStudioAnnouncement({ studioId: access.studioId, userId: access.userId, ...form })
     if ("blocked" in result) return NextResponse.json({ error: result.blocked }, { status: 429, headers: NO_STORE })
-    return NextResponse.json({ ...result, announcements: await loadRecentAnnouncements(access.studioId) }, { headers: NO_STORE })
+    // It has gone out by now: a problem re-reading the list must not look like a failed send.
+    const announcements = await loadRecentAnnouncements(access.studioId).catch(() => null)
+    return NextResponse.json({ ...result, announcements }, { headers: NO_STORE })
   } catch (error) {
     if (error instanceof AnnouncementInputError) return NextResponse.json({ error: error.message }, { status: 400, headers: NO_STORE })
     if (isMissingAnnouncementTable(error)) return schemaPending()

@@ -9,6 +9,8 @@ export const ANNOUNCEMENTS_PER_DAY = 3
 export const ANNOUNCEMENT_REPEAT_MINUTES = 10
 
 export const ANNOUNCEMENT_PUSH_TYPE = "studio_announcement"
+/** The choice on the member's phone that announcements obey ("Studio announcements" in the apps). */
+export const ANNOUNCEMENT_PUSH_CATEGORY = "SYSTEM" as const
 export const ANNOUNCEMENTS_SCHEMA_PENDING_MESSAGE = "App notifications need a database update before they can be used. Please contact CURRENT."
 
 export class AnnouncementInputError extends Error {}
@@ -50,6 +52,9 @@ export function announcementSendBlock(input: {
   return null
 }
 
+// Kept in step with parseApnsPushToken in apns.ts (this file stays free of server code).
+const IPHONE_TOKEN_SHAPE = /^apns:(sandbox|production):[A-Za-z0-9][A-Za-z0-9.-]{2,154}:[0-9a-f]{64,200}$/
+
 export type AnnouncementReach = { members: number; phones: number; iphones: number; androidPhones: number; iphonesReady: boolean }
 
 /** Counts who an announcement would reach from the members' registered phones. */
@@ -57,8 +62,10 @@ export function summarizeAnnouncementReach(
   devices: ReadonlyArray<{ clientId: string | null; expoPushToken: string }>,
   iphonesReady: boolean
 ): AnnouncementReach {
-  const reachable = devices.filter((device) => iphonesReady || !device.expoPushToken.startsWith("apns:"))
-  const iphones = reachable.filter((device) => device.expoPushToken.startsWith("apns:")).length
+  const isIphone = (token: string) => token.startsWith("apns:")
+  // A broken iPhone string is never sent to, so it isn't promised either.
+  const reachable = devices.filter((device) => (isIphone(device.expoPushToken) ? iphonesReady && IPHONE_TOKEN_SHAPE.test(device.expoPushToken) : true))
+  const iphones = reachable.filter((device) => isIphone(device.expoPushToken)).length
   return {
     members: new Set(reachable.map((device) => device.clientId).filter(Boolean)).size,
     phones: reachable.length,

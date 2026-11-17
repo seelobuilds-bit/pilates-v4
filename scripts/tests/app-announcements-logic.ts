@@ -58,6 +58,11 @@ const devices = [
 ]
 assert.deepEqual(logic.summarizeAnnouncementReach(devices, true), { members: 3, phones: 4, iphones: 2, androidPhones: 2, iphonesReady: true })
 assert.deepEqual(
+  logic.summarizeAnnouncementReach([...devices, { clientId: "d", expoPushToken: "apns:production:com.reformedpilates.app:nothex" }], true),
+  { members: 3, phones: 4, iphones: 2, androidPhones: 2, iphonesReady: true },
+  "a broken iPhone string is never sent to, so it isn't promised"
+)
+assert.deepEqual(
   logic.summarizeAnnouncementReach(devices, false),
   { members: 2, phones: 2, iphones: 0, androidPhones: 2, iphonesReady: false },
   "with no Apple push key, iPhones are not promised"
@@ -154,6 +159,28 @@ async function testSending() {
   assert.equal(JSON.parse(first.body).aps.alert.title, "Hello")
   assert.equal(new Set(seen.map((request) => request.headers.authorization)).size, 1, "one pass is reused for the whole send")
 
+  // Apple refuses our pass: stop at once, don't hammer Apple with every phone.
+  const many = Array.from({ length: 120 }, (_, index) => token((index + 16).toString(16).padStart(2, "0")))
+  let refusedCalls = 0
+  const refused = await apns.sendApnsNotifications(many, { title: "Hello", body: "x" }, {
+    credentials,
+    now,
+    transport: async () => { refusedCalls += 1; return { status: 403, reason: "InvalidProviderToken" } },
+  })
+  assert.deepEqual({ sent: refused.sent, failed: refused.failed, gone: refused.goneTokens.length }, { sent: 0, failed: 120, gone: 0 }, "nobody is switched off because of our own key")
+  assert.ok(refusedCalls <= 50, "only the first batch is tried")
+
+  // Out of time: the rest are counted as not reached, and the send still ends.
+  let slowCalls = 0
+  const slow = await apns.sendApnsNotifications(many, { title: "Hello", body: "x" }, {
+    credentials,
+    now,
+    deadlineMs: 30,
+    transport: async () => { slowCalls += 1; await new Promise((resolve) => setTimeout(resolve, 40)); return { status: 200, reason: null } },
+  })
+  assert.equal(slow.sent + slow.failed, 120, "every phone is accounted for")
+  assert.ok(slow.sent >= 50 && slow.sent < 120 && slowCalls < 120, "it stops starting new batches once the time is up")
+
   let tried = 0
   const noKey = await apns.sendApnsNotifications(tokens, { title: "Hello", body: "x" }, { credentials: null, transport: async () => { tried += 1; return { status: 200, reason: null } } })
   assert.deepEqual(noKey, { sent: 0, failed: 0, goneTokens: [], skipped: true }, "with no Apple push key nothing is tried and nothing counts as failed")
@@ -165,20 +192,42 @@ async function testSending() {
 const push = read("src/lib/mobile-push.ts")
 assert.match(push, /const \{ expo: tokens, apns: iphoneTokens \} = splitPushTokens\(/, "one sender for both kinds of phone")
 assert.match(push, /if \(!apple\.skipped\) \{[\s\S]{0,260}for \(const gone of apple\.goneTokens\) invalidTokens\.add\(gone\)/, "phones Apple says are gone are switched off like Expo's")
+assert.match(push, /\} else \{[\s\S]{0,700}after\(sendLater\)[\s\S]{0,200}await sendLater\(\)/, "bookings and messages never wait for Apple: iPhones are sent after the reply")
+assert.match(push, /\.\.\.\(target\.activeClientsOnly \? \{ client: \{ isActive: true \} \} : \{\}\)/)
+assert.match(push, /signal: AbortSignal\.timeout\(EXPO_REQUEST_TIMEOUT_MS\)/, "Expo can't hang a request either")
 assert.match(push, /else if \(!token\.startsWith\("apns:"\)\) expo\.push\(token\)/, "a broken iPhone string is never handed to Expo")
 const server = read("src/lib/announcements.ts")
-assert.match(server, /where: \{ studioId, isEnabled: true, role: "CLIENT" \}/, "only members' phones are counted")
-assert.match(server, /roles: \["CLIENT"\]/, "and only members' phones get it")
-assert.match(server, /const blocked = announcementSendBlock\(/)
+assert.match(
+  server,
+  /where: \{ studioId, isEnabled: true, role: "CLIENT", client: \{ isActive: true \}, notificationCategories: \{ has: ANNOUNCEMENT_PUSH_CATEGORY \} \}/,
+  "only active members' phones with Studio announcements on are counted"
+)
+assert.match(server, /roles: \["CLIENT"\],\s*category: ANNOUNCEMENT_PUSH_CATEGORY,\s*activeClientsOnly: true,\s*waitForIphones: true,/, "and only those get it")
+assert.equal(logic.ANNOUNCEMENT_PUSH_CATEGORY, "SYSTEM", "the members' own switch in the apps")
+assert.match(server, /pg_advisory_xact_lock\(hashtext\(\$\{`studio-announcement:\$\{input\.studioId\}`\}\)\)[\s\S]{0,700}announcementSendBlock\([\s\S]{0,300}tx\.studioAnnouncement\.create\(/, "the limit check and the new row happen under one lock")
 assert.match(server, /db\.studioAnnouncement\s*\.update\([\s\S]{0,200}\.catch\(/, "a failed tally never fails the send")
 const route = read("src/app/api/studio/announcements/route.ts")
 assert.match(route, /session\.user\.role !== "OWNER"/, "owners only")
 assert.match(route, /requireStudioFeatureGate\(session\.user\.studioId, "marketingEnabled", "Marketing"\)/)
 assert.match(route, /if \(reach\.phones === 0\)/, "nothing is recorded when there is nobody to send to")
 assert.match(route, /status: 429/)
+assert.match(route, /loadRecentAnnouncements\(access\.studioId\)\.catch\(\(\) => null\)/, "a sent announcement is never reported as failed")
+/* eslint-disable @typescript-eslint/no-require-imports */
+const registration = require("../../src/lib/mobile-push-registration") as typeof import("../../src/lib/mobile-push-registration")
+/* eslint-enable @typescript-eslint/no-require-imports */
+assert.equal(registration.isAcceptablePushToken("ExponentPushToken[abc123]"), true)
+assert.equal(registration.isAcceptablePushToken(`apns:production:com.reformedpilates.app:${hex}`), true)
+assert.equal(registration.isAcceptablePushToken("apns:production:com.reformedpilates.app:zz"), false, "a broken iPhone string is refused at the door")
+assert.equal(registration.isAcceptablePushToken("x".repeat(401)), false)
+assert.equal(registration.isAcceptablePushToken("two\nlines"), false)
+assert.equal(registration.isAcceptablePushToken(""), false)
+const register = read("src/app/api/mobile/push/register/route.ts")
+assert.match(register, /if \(!isAcceptablePushToken\(expoPushToken\)\)/)
+assert.match(register, /skip: MAX_PUSH_DEVICES_PER_PERSON,[\s\S]{0,400}data: \{ isEnabled: false, disabledAt: now \}/, "one person can't keep more than a handful of phones switched on")
 assert.match(route, /isMissingAnnouncementTable\(error\)\) return schemaPending\(\)/, "works before the database update, with a plain message")
 const page = read("src/components/studio/app-announcements.tsx")
 assert.match(page, /It can&apos;t be taken back once it&apos;s sent\./, "sending asks first, on the page")
+assert.doesNotMatch(page, /\boffer\b/i, "the page doesn't suggest using notifications for promotions")
 assert.doesNotMatch(page, /window\.confirm|confirm\(/, "no browser pop-up")
 assert.match(read("src/app/(dashboard)/studio/marketing/page.tsx"), /<TabsContent value="app-notifications">\s*<AppAnnouncements \/>/)
 const sql = read("prisma/sql/add_studio_announcements.sql")

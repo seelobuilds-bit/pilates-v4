@@ -78,11 +78,11 @@ export function AppAnnouncements() {
         setSendError(data?.error || "The announcement could not be sent. Please try again.")
         return
       }
-      setAnnouncements(data.announcements || [])
+      if (Array.isArray(data.announcements)) setAnnouncements(data.announcements)
       setSentNote(
         data.sent > 0
           ? `Sent to ${plural(data.sent, "phone", "phones")}.${data.failed > 0 ? ` ${plural(data.failed, "phone", "phones")} could not be reached.` : ""}`
-          : "The announcement was saved, but no phone could be reached. Please try again later."
+          : "It went out, but no phone could be reached this time."
       )
       setTitle("")
       setBody("")
@@ -125,7 +125,7 @@ export function AppAnnouncements() {
               <h2 className="text-lg font-semibold text-gray-900">Send an announcement to members&apos; phones</h2>
               <p className="mt-1 text-sm text-gray-500">
                 It pops up as a notification for every member who has your app with notifications switched on. Good for a
-                timetable change, a new class or an offer.
+                timetable change, a new class or studio news.
               </p>
             </div>
           </div>

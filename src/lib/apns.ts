@@ -72,6 +72,11 @@ export function createApnsProviderToken(credentials: ApnsCredentials, now = new 
 const PROVIDER_TOKEN_LIFETIME_MS = 40 * 60 * 1000
 let cachedProviderToken: { token: string; keyId: string; madeAt: number } | null = null
 
+/** Apple said the pass is no good: make a fresh one next time instead of failing for 40 minutes. */
+function forgetProviderToken() {
+  cachedProviderToken = null
+}
+
 function providerToken(credentials: ApnsCredentials, now = new Date()) {
   if (cachedProviderToken && cachedProviderToken.keyId === credentials.keyId && now.getTime() - cachedProviderToken.madeAt < PROVIDER_TOKEN_LIFETIME_MS) {
     return cachedProviderToken.token
@@ -108,7 +113,7 @@ export function isApnsTokenGone(delivery: ApnsDelivery) {
   return delivery.status === 400 && (delivery.reason === "BadDeviceToken" || delivery.reason === "DeviceTokenNotForTopic")
 }
 
-const REQUEST_TIMEOUT_MS = 10_000
+const REQUEST_TIMEOUT_MS = 8_000
 
 /** One connection per Apple host for the whole send; closed by the caller when the send is done. */
 function createHttp2Transport(): { transport: ApnsTransport; close: () => void } {
@@ -155,6 +160,8 @@ function createHttp2Transport(): { transport: ApnsTransport; close: () => void }
           finish({ status, reason })
         })
         request.on("error", () => finish({ status: 0, reason: "ConnectionError" }))
+        // A stream Apple resets may close without ever ending: it must still settle.
+        request.on("close", () => finish({ status, reason: status ? null : "ConnectionError" }))
         request.end(body)
       } catch {
         finish({ status: 0, reason: "ConnectionError" })
@@ -180,7 +187,9 @@ export type ApnsSendResult = {
   skipped: boolean
 }
 
-const CONCURRENT_REQUESTS = 20
+const CONCURRENT_REQUESTS = 50
+/** The longest one send may take in all, so a slow Apple can never run a request out of time. */
+export const APNS_DEFAULT_DEADLINE_MS = 25_000
 
 /**
  * Sends one notification to many iPhones. Never throws: a phone that can't be reached is counted
@@ -189,7 +198,7 @@ const CONCURRENT_REQUESTS = 20
 export async function sendApnsNotifications(
   tokens: ApnsPushToken[],
   message: ApnsMessage,
-  options: { credentials?: ApnsCredentials | null; transport?: ApnsTransport; now?: Date } = {}
+  options: { credentials?: ApnsCredentials | null; transport?: ApnsTransport; now?: Date; deadlineMs?: number } = {}
 ): Promise<ApnsSendResult> {
   const credentials = options.credentials === undefined ? loadApnsCredentials() : options.credentials
   if (tokens.length === 0) return { sent: 0, failed: 0, goneTokens: [], skipped: false }
@@ -207,8 +216,16 @@ export async function sendApnsNotifications(
   const own = options.transport ? null : createHttp2Transport()
   const transport = options.transport ?? own!.transport
   const result: ApnsSendResult = { sent: 0, failed: 0, goneTokens: [], skipped: false }
+  const startedAt = Date.now()
+  const deadlineMs = options.deadlineMs ?? APNS_DEFAULT_DEADLINE_MS
+  let passRefused = false
   try {
     for (let start = 0; start < tokens.length; start += CONCURRENT_REQUESTS) {
+      // Out of time, or Apple refused our pass: the phones not yet tried count as not reached.
+      if (passRefused || Date.now() - startedAt >= deadlineMs) {
+        result.failed += tokens.length - start
+        break
+      }
       const batch = tokens.slice(start, start + CONCURRENT_REQUESTS)
       const deliveries = await Promise.all(
         batch.map((token) =>
@@ -234,8 +251,12 @@ export async function sendApnsNotifications(
         }
         result.failed += 1
         if (isApnsTokenGone(delivery)) result.goneTokens.push(batch[index].raw)
-        else if (delivery.status === 403) console.error("Apple refused the push key:", delivery.reason)
+        else if (delivery.status === 403) {
+          if (!passRefused) console.error("Apple refused the push key:", delivery.reason)
+          passRefused = true
+        }
       })
+      if (passRefused) forgetProviderToken()
     }
   } finally {
     own?.close()

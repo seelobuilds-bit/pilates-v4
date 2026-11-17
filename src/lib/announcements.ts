@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client"
 import { isApnsConfigured } from "./apns"
 import {
+  ANNOUNCEMENT_PUSH_CATEGORY,
   ANNOUNCEMENT_PUSH_TYPE,
   announcementSendBlock,
   summarizeAnnouncementReach,
@@ -17,10 +18,13 @@ export function isMissingAnnouncementTable(error: unknown) {
   return error.code === "P2010" && (error.meta as { code?: string } | undefined)?.code === "42P01"
 }
 
-/** Members' phones an announcement would reach right now. */
+/**
+ * Members' phones an announcement would reach right now: active members with the app, who haven't
+ * switched "Studio announcements" off in the app (the SYSTEM choice on the phone).
+ */
 export async function loadAnnouncementReach(studioId: string) {
   const devices = await db.mobilePushDevice.findMany({
-    where: { studioId, isEnabled: true, role: "CLIENT" },
+    where: { studioId, isEnabled: true, role: "CLIENT", client: { isActive: true }, notificationCategories: { has: ANNOUNCEMENT_PUSH_CATEGORY } },
     select: { clientId: true, expoPushToken: true },
   })
   return summarizeAnnouncementReach(devices, isApnsConfigured())
@@ -37,25 +41,35 @@ export async function loadRecentAnnouncements(studioId: string, take = 20) {
 }
 
 /**
- * Sends one announcement to every member's phone that has the studio's app with notifications on.
- * The row is written first, so the daily limit holds even if two sends arrive together.
+ * Sends one announcement to every active member's phone that has the studio's app with
+ * notifications and "Studio announcements" on. The limit check and the new row happen together
+ * under a lock for the studio, so two sends arriving at once can't both get through.
  */
 export async function sendStudioAnnouncement(input: { studioId: string; userId: string | null; title: string; body: string; now?: Date }) {
   const now = input.now ?? new Date()
-  const recent = await db.studioAnnouncement.findMany({
-    where: { studioId: input.studioId, createdAt: { gt: new Date(now.getTime() - 24 * 60 * 60 * 1000) } },
-    select: { title: true, body: true, createdAt: true },
+  const claimed = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`studio-announcement:${input.studioId}`}))`
+    const recent = await tx.studioAnnouncement.findMany({
+      where: { studioId: input.studioId, createdAt: { gt: new Date(now.getTime() - 24 * 60 * 60 * 1000) } },
+      select: { title: true, body: true, createdAt: true },
+    })
+    const blocked = announcementSendBlock({ title: input.title, body: input.body, recent, now })
+    if (blocked) return { blocked }
+    const row = await tx.studioAnnouncement.create({
+      data: { studioId: input.studioId, createdById: input.userId, title: input.title, body: input.body },
+      select: { id: true },
+    })
+    return { id: row.id }
   })
-  const blocked = announcementSendBlock({ title: input.title, body: input.body, recent, now })
-  if (blocked) return { blocked }
+  if ("blocked" in claimed) return { blocked: claimed.blocked }
+  const announcement = { id: claimed.id }
 
-  const announcement = await db.studioAnnouncement.create({
-    data: { studioId: input.studioId, createdById: input.userId, title: input.title, body: input.body },
-    select: { id: true },
-  })
   const result = await sendMobilePushNotification({
     studioId: input.studioId,
     roles: ["CLIENT"],
+    category: ANNOUNCEMENT_PUSH_CATEGORY,
+    activeClientsOnly: true,
+    waitForIphones: true,
     title: input.title,
     body: input.body,
     data: { type: ANNOUNCEMENT_PUSH_TYPE, announcementId: announcement.id },
