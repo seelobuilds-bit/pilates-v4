@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { parseApnsPushToken, sendApnsNotifications, type ApnsPushToken } from "@/lib/apns"
 import { isPrismaMissingColumnError, type MobilePushCategory } from "@/lib/mobile-push-categories"
 
 const EXPO_PUSH_SEND_URL = "https://exp.host/--/api/v2/push/send"
@@ -26,6 +27,21 @@ export interface SendMobilePushResult {
   sent: number
   failed: number
   disabled: number
+}
+
+/**
+ * Splits registered tokens by where they are sent: iPhones register an "apns:..." string and go
+ * straight to Apple (see apns.ts); everything else is an Expo token (the Android apps).
+ */
+export function splitPushTokens(tokens: string[]) {
+  const expo: string[] = []
+  const apns: ApnsPushToken[] = []
+  for (const token of tokens) {
+    const parsed = parseApnsPushToken(token)
+    if (parsed) apns.push(parsed)
+    else if (!token.startsWith("apns:")) expo.push(token)
+  }
+  return { expo, apns }
 }
 
 function uniq(values: (string | null | undefined)[]) {
@@ -115,9 +131,9 @@ async function findTokens(target: PushTarget) {
 
 export async function sendMobilePushNotification(params: SendMobilePushParams): Promise<SendMobilePushResult> {
   const targetDevices = await findTokens(params)
-  const tokens = uniq(targetDevices.map((device) => device.expoPushToken))
+  const { expo: tokens, apns: iphoneTokens } = splitPushTokens(uniq(targetDevices.map((device) => device.expoPushToken)))
 
-  if (tokens.length === 0) {
+  if (tokens.length === 0 && iphoneTokens.length === 0) {
     return { attempted: 0, sent: 0, failed: 0, disabled: 0 }
   }
 
@@ -195,6 +211,18 @@ export async function sendMobilePushNotification(params: SendMobilePushParams): 
     }
   }
 
+  // iPhones: straight to Apple. With no Apple push key they are skipped, not counted as failures.
+  let iphonesTried = 0
+  if (iphoneTokens.length > 0) {
+    const apple = await sendApnsNotifications(iphoneTokens, { title, body, data: params.data })
+    if (!apple.skipped) {
+      iphonesTried = iphoneTokens.length
+      sent += apple.sent
+      failed += apple.failed
+      for (const gone of apple.goneTokens) invalidTokens.add(gone)
+    }
+  }
+
   let disabled = 0
   if (invalidTokens.size > 0) {
     const disabledResult = await db.mobilePushDevice.updateMany({
@@ -211,7 +239,7 @@ export async function sendMobilePushNotification(params: SendMobilePushParams): 
   }
 
   return {
-    attempted: tokens.length,
+    attempted: tokens.length + iphonesTried,
     sent,
     failed,
     disabled,

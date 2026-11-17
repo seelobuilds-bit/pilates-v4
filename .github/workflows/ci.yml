@@ -130,6 +130,8 @@ jobs:
         run: pnpm test:qr-codes
       - name: Refer a friend regression
         run: pnpm test:refer-a-friend
+      - name: App notifications regression
+        run: pnpm test:app-announcements
       - name: Refer a friend in the apps regression
         run: pnpm test:mobile:refer-a-friend
       - name: Add a receipt in the Android app regression

@@ -2689,6 +2689,24 @@ model PaymentReceipt {
   @@index([clientId])
 }
 
+// An announcement a studio owner sent to members' phones as a notification
+// (Marketing > App notifications; prisma/sql/add_studio_announcements.sql).
+model StudioAnnouncement {
+  id          String   @id @default(cuid())
+  title       String
+  body        String   @db.Text
+  // Phones it was sent to, and how many of those the phone makers accepted.
+  attempted   Int      @default(0)
+  sent        Int      @default(0)
+  failed      Int      @default(0)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  studioId String
+
+  @@index([studioId, createdAt])
+}
+
 model MobilePushDevice {
   id                     String               @id @default(cuid())
   actorType              MobilePushActorType
@@ -5188,7 +5206,7 @@ model VaultLesson {
   muxStatus     String? // sent, ready, failed
   muxSourceUrl  String?
   muxCheckedAt  DateTime?
-  textContent   String? @db.Text
+  textContent   String?   @db.Text
   pdfUrl        String?
 
   // Quiz/Assignment content (JSON)

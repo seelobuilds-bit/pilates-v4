@@ -3,10 +3,18 @@ import CurrentNativeFoundation
 
 @main
 struct CurrentNativeApp: App {
+    // Push notifications: Apple's token, foreground banners and taps (NativePushNotifications.swift).
+    @UIApplicationDelegateAdaptor(NativePushAppDelegate.self) private var pushAppDelegate
     private let configResult: Result<StudioNativeAppConfig, Error>
 
     init() {
         configResult = Result { try StudioNativeAppConfig.load() }
+        // Builds run from Xcode use Apple's sandbox push service; App Store builds use production.
+#if DEBUG
+        NativePushRegistrar.shared.environment = .sandbox
+#else
+        NativePushRegistrar.shared.environment = .production
+#endif
     }
 
     var body: some Scene {
@@ -83,7 +91,8 @@ struct CurrentNativeApp: App {
                 logoInverseURL: nil,
                 logoScale: 100
             ),
-            applePayConfiguration: config.applePayConfiguration
+            applePayConfiguration: config.applePayConfiguration,
+            pushRegistrar: NativePushRegistrar.shared
         )
     }
 

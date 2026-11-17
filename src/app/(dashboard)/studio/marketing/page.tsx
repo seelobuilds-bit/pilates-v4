@@ -16,6 +16,7 @@ import { summarizeDeliveryMetrics } from "@/lib/marketing/analytics"
 import { describeSwitchOnAudience } from "@/lib/marketing/automation-status"
 import { AutomationStatusChip, AutomationSwitchOnDialog } from "@/components/studio/automation-status-controls"
 import { OffersHub } from "@/components/studio/offers/offers-hub"
+import { AppAnnouncements } from "@/components/studio/app-announcements"
 import {
   Mail,
   MessageSquare,
@@ -175,7 +176,7 @@ interface SegmentSummary {
 }
 
 // Default automation templates (for new studio)
-const MARKETING_TABS = ["automations", "campaigns", "segments", "templates", "social", "offers"]
+const MARKETING_TABS = ["automations", "campaigns", "segments", "templates", "social", "offers", "app-notifications"]
 
 const defaultAutomationTemplates = [
   {
@@ -634,6 +635,10 @@ export default function MarketingPage() {
           <TabsTrigger value="offers" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
             <Gift className="mr-2 h-4 w-4" />
             Offers
+          </TabsTrigger>
+          <TabsTrigger value="app-notifications" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+            <Bell className="mr-2 h-4 w-4" />
+            App notifications
           </TabsTrigger>
         </TabsList>
 
@@ -1136,6 +1141,9 @@ export default function MarketingPage() {
         </TabsContent>
         <TabsContent value="offers">
           <OffersHub key={offerSection || "welcome"} initialSection={offerSection} />
+        </TabsContent>
+        <TabsContent value="app-notifications">
+          <AppAnnouncements />
         </TabsContent>
       </Tabs>
     </div>

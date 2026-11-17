@@ -248,6 +248,8 @@ public struct NativeAppHostView: View {
     private let lockedStudioAppDisplayName: String?
     private let lockedStudioSubdomain: String?
     private let applePayConfiguration: NativeApplePayConfiguration?
+    /// Push notifications (the app passes the shared registrar; previews and tests leave it off).
+    private let pushRegistrar: NativePushRegistrar?
 
     public init(
         baseURL: URL,
@@ -258,7 +260,8 @@ public struct NativeAppHostView: View {
         viewSwitchClient: NativeViewSwitchClientProtocol = NativeViewSwitchClient(),
         lockedStudioAppDisplayName: String? = nil,
         lockedStudioTheme: StudioTheme? = nil,
-        applePayConfiguration: NativeApplePayConfiguration? = nil
+        applePayConfiguration: NativeApplePayConfiguration? = nil,
+        pushRegistrar: NativePushRegistrar? = nil
     ) {
         let normalizedSubdomain = studioSubdomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedLockedDisplayName = lockedStudioAppDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -272,6 +275,7 @@ public struct NativeAppHostView: View {
         self.lockedStudioAppDisplayName = lockedDisplayName
         self.lockedStudioSubdomain = lockedSubdomain
         self.applePayConfiguration = applePayConfiguration
+        self.pushRegistrar = pushRegistrar
     }
 
     public var body: some View {
@@ -295,6 +299,8 @@ public struct NativeAppHostView: View {
                     appLinks: configStore.authenticatedBootstrap?.links ?? configStore.publicBootstrap?.links,
                     viewSwitch: viewSwitchState,
                     onSignOut: {
+                        // Unregisters this phone with the still-valid login; never waits.
+                        pushRegistrar?.willEndSession()
                         viewCache.removeAll()
                         configStore.resetSession()
                         sessionStore.endSession()
@@ -415,6 +421,11 @@ public struct NativeAppHostView: View {
             }
         }
         .environment(\.nativeIncomingLinkRouter, incomingLinks)
+        .environment(\.nativePushRegistrar, pushRegistrar)
+        // Signed in or restored (not "Switch view"): ask for notifications once and register.
+        .onChange(of: pushSessionState, initial: true) { _, state in
+            pushRegistrar?.sessionChanged(state)
+        }
         .onChange(of: incomingLinks.waitingToShow) { _, _ in showWaitingIncomingLink() }
         .onChange(of: sessionStore.token) { _, _ in showWaitingIncomingLink() }
         .onChange(of: incomingLinks.webPage) { _, page in
@@ -461,6 +472,17 @@ public struct NativeAppHostView: View {
                 openURL(page)
             }
         }
+    }
+
+    /// Someone counts as signed in once their role is known (after sign-in, or once a saved login
+    /// is confirmed by the website), so the sign-in screen never asks about notifications.
+    private var pushSessionState: NativePushSessionState {
+        NativePushSessionState(
+            baseURL: configStore.baseURL,
+            token: sessionStore.token,
+            isSignedIn: sessionStore.role != nil && sessionStore.token != nil,
+            isViewingAs: sessionStore.isViewingAs
+        )
     }
 
     /// A scanned class or timetable waits on the sign-in screen and opens once someone is signed in.
