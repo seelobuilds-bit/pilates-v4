@@ -412,6 +412,7 @@
     "test:studio-features": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-features-logic.ts",
     "test:studio-texts": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-texts-logic.ts",
     "test:qr-codes": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/qr-codes-logic.ts",
+    "test:app-announcements": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/app-announcements-logic.ts",
     "test:refer-a-friend": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/refer-a-friend-logic.ts",
     "test:referral-affiliate-reports": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/referral-affiliate-reports-logic.ts",
     "test:referral-tiers": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/referral-tiers-split-test-logic.ts",

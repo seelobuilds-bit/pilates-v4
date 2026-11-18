@@ -80,6 +80,7 @@ public struct SwiftUIAppShell: View {
     private let onSignOut: (() -> Void)?
     @State private var selectedTab: RootTab
     @Environment(\.nativeIncomingLinkRouter) private var incomingLinks
+    @Environment(\.nativePushRegistrar) private var pushRegistrar
     @StateObject private var clientStores: ClientTabStoreRegistry
 #if canImport(UIKit)
     @StateObject private var keyboardObserver = KeyboardObserver()
@@ -175,6 +176,15 @@ public struct SwiftUIAppShell: View {
         .onReceive(incomingLinks?.$bookingsTabRequest.dropFirst().eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { _ in
             if workspace.tabs.contains(.bookings) {
                 selectedTab = .bookings
+            }
+        }
+        // A tapped notification opens its tab. A tap that launched the app waits in the registrar
+        // until this shell is on screen (the publisher hands over the waiting request at once).
+        .onReceive(pushRegistrar?.$openRequest.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { request in
+            guard let request else { return }
+            pushRegistrar?.consume(request)
+            if let tab = NativePushRouting.tab(forType: request.type, role: role, tabs: workspace.tabs) {
+                selectedTab = tab
             }
         }
 #endif

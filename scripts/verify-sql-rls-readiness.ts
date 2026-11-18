@@ -827,6 +827,13 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_studio_announcements.sql",
+    probes: [
+      { kind: "table", table: "StudioAnnouncement" },
+      { kind: "index", name: "StudioAnnouncement_studioId_createdAt_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_instagram_story_backgrounds.sql",
     probes: [
       { kind: "table", table: "InstagramStoryBackgroundSettings" },
