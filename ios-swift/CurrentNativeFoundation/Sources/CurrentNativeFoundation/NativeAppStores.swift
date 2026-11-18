@@ -117,6 +117,10 @@ public final class SessionStore: ObservableObject {
     /// The owner's own login, kept aside while they look at the teacher or member side.
     @Published public private(set) var ownerSession: (token: String, user: MobileSessionUser)?
 
+    /// Runs at the start of every session end, with the login that is ending (the owner's own
+    /// login during "Switch view"). Push notifications use it to stop this phone's pushes.
+    public var onWillEndSession: (@MainActor (_ sessionToken: String?) -> Void)?
+
     private let defaults: UserDefaults
     private let tokenKey = "CurrentNative.session.token"
     private let subdomainKey = "CurrentNative.session.subdomain"
@@ -165,6 +169,7 @@ public final class SessionStore: ObservableObject {
     }
 
     public func endSession() {
+        onWillEndSession?(ownerSession?.token ?? token)
         role = nil
         token = nil
         user = nil
@@ -248,6 +253,8 @@ public struct NativeAppHostView: View {
     private let lockedStudioAppDisplayName: String?
     private let lockedStudioSubdomain: String?
     private let applePayConfiguration: NativeApplePayConfiguration?
+    /// Push notifications (the app passes the shared registrar; previews and tests leave it off).
+    private let pushRegistrar: NativePushRegistrar?
 
     public init(
         baseURL: URL,
@@ -258,20 +265,28 @@ public struct NativeAppHostView: View {
         viewSwitchClient: NativeViewSwitchClientProtocol = NativeViewSwitchClient(),
         lockedStudioAppDisplayName: String? = nil,
         lockedStudioTheme: StudioTheme? = nil,
-        applePayConfiguration: NativeApplePayConfiguration? = nil
+        applePayConfiguration: NativeApplePayConfiguration? = nil,
+        pushRegistrar: NativePushRegistrar? = nil
     ) {
         let normalizedSubdomain = studioSubdomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedLockedDisplayName = lockedStudioAppDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let lockedDisplayName = normalizedLockedDisplayName?.isEmpty == false ? normalizedLockedDisplayName : nil
         let lockedSubdomain = lockedDisplayName != nil ? normalizedSubdomain : nil
         _configStore = StateObject(wrappedValue: StudioAppConfigStore(baseURL: baseURL, client: client, fallbackTheme: lockedStudioTheme ?? .currentDefault))
-        _sessionStore = StateObject(wrappedValue: SessionStore(role: sessionRole, token: token, studioSubdomain: lockedSubdomain))
+        _sessionStore = StateObject(wrappedValue: {
+            let store = SessionStore(role: sessionRole, token: token, studioSubdomain: lockedSubdomain)
+            // Every way a session ends (Sign out, account deletion, a saved login that no longer
+            // works) stops this phone's pushes first.
+            pushRegistrar?.attach(to: store)
+            return store
+        }())
         _studioSubdomain = State(initialValue: lockedSubdomain ?? normalizedSubdomain)
         self.authClient = client
         self.viewSwitchClient = viewSwitchClient
         self.lockedStudioAppDisplayName = lockedDisplayName
         self.lockedStudioSubdomain = lockedSubdomain
         self.applePayConfiguration = applePayConfiguration
+        self.pushRegistrar = pushRegistrar
     }
 
     public var body: some View {
@@ -415,6 +430,11 @@ public struct NativeAppHostView: View {
             }
         }
         .environment(\.nativeIncomingLinkRouter, incomingLinks)
+        .environment(\.nativePushRegistrar, pushRegistrar)
+        // Signed in or restored (not "Switch view"): ask for notifications once and register.
+        .onChange(of: pushSessionState, initial: true) { _, state in
+            pushRegistrar?.sessionChanged(state)
+        }
         .onChange(of: incomingLinks.waitingToShow) { _, _ in showWaitingIncomingLink() }
         .onChange(of: sessionStore.token) { _, _ in showWaitingIncomingLink() }
         .onChange(of: incomingLinks.webPage) { _, page in
@@ -461,6 +481,18 @@ public struct NativeAppHostView: View {
                 openURL(page)
             }
         }
+    }
+
+    /// Someone counts as signed in once their role is known (after sign-in, or once a saved login
+    /// is confirmed by the website), so the sign-in screen never asks about notifications.
+    private var pushSessionState: NativePushSessionState {
+        NativePushSessionState(
+            baseURL: configStore.baseURL,
+            token: sessionStore.token,
+            isSignedIn: sessionStore.role != nil && sessionStore.token != nil,
+            isViewingAs: sessionStore.isViewingAs,
+            accountKey: [sessionStore.studioSubdomain ?? studioSubdomain, sessionStore.user?.id ?? ""].joined(separator: ":")
+        )
     }
 
     /// A scanned class or timetable waits on the sign-in screen and opens once someone is signed in.

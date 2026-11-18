@@ -7,6 +7,7 @@ import {
   normalizeMobilePushCategories,
 } from "@/lib/mobile-push-categories"
 import { isMobileViewAsSession } from "@/lib/mobile-view-as"
+import { isAcceptablePushToken, MAX_PUSH_DEVICES_PER_PERSON } from "@/lib/mobile-push-registration"
 
 function normalizePlatform(value: unknown): MobilePushPlatform {
   const normalized = String(value || "")
@@ -48,6 +49,9 @@ export async function POST(request: NextRequest) {
 
     if (!expoPushToken) {
       return NextResponse.json({ error: "expoPushToken is required" }, { status: 400 })
+    }
+    if (!isAcceptablePushToken(expoPushToken)) {
+      return NextResponse.json({ error: "expoPushToken is not valid" }, { status: 400 })
     }
 
     const actorType: MobilePushActorType = decoded.actorType === "CLIENT" ? "CLIENT" : "USER"
@@ -146,6 +150,22 @@ export async function POST(request: NextRequest) {
         ...legacyDevice,
         notificationCategories,
       }
+    }
+
+    // One person has a handful of phones at most. Anything beyond the newest few is switched off,
+    // so nobody can make every send slow by registering thousands of made-up phones.
+    const extras = await db.mobilePushDevice.findMany({
+      where: { studioId: auth.studio.id, isEnabled: true, ...(clientId ? { clientId } : { userId }) },
+      orderBy: [{ lastSeenAt: "desc" }, { id: "desc" }],
+      skip: MAX_PUSH_DEVICES_PER_PERSON,
+      take: 500,
+      select: { id: true },
+    })
+    if (extras.length > 0) {
+      await db.mobilePushDevice.updateMany({
+        where: { id: { in: extras.map((extra) => extra.id) } },
+        data: { isEnabled: false, disabledAt: now },
+      })
     }
 
     return NextResponse.json({

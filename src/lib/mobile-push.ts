@@ -1,9 +1,13 @@
+import { after } from "next/server"
 import { db } from "@/lib/db"
+import { parseApnsPushToken, sendApnsNotifications, type ApnsMessage, type ApnsPushToken } from "@/lib/apns"
 import { isPrismaMissingColumnError, type MobilePushCategory } from "@/lib/mobile-push-categories"
 
 const EXPO_PUSH_SEND_URL = "https://exp.host/--/api/v2/push/send"
 const EXPO_PUSH_ACCESS_TOKEN = String(process.env.EXPO_PUSH_ACCESS_TOKEN || "").trim()
 const EXPO_MAX_BATCH = 100
+const EXPO_REQUEST_TIMEOUT_MS = 15_000
+const IPHONE_BACKGROUND_DEADLINE_MS = 10_000
 
 type PushRole = "OWNER" | "TEACHER" | "CLIENT"
 
@@ -13,12 +17,20 @@ type PushTarget = {
   clientIds?: string[]
   roles?: PushRole[]
   category?: MobilePushCategory
+  /** Members only: skip the phones of members whose account has been made inactive. */
+  activeClientsOnly?: boolean
 }
 
 export interface SendMobilePushParams extends PushTarget {
   title: string
   body: string
   data?: Record<string, unknown>
+  /**
+   * True: wait for Apple's answers and count iPhones in the result (announcements need the tally).
+   * Otherwise iPhones are sent after the reply has gone out, so a booking or a message never
+   * waits for Apple; the result then counts the Android phones only.
+   */
+  waitForIphones?: boolean
 }
 
 export interface SendMobilePushResult {
@@ -26,6 +38,21 @@ export interface SendMobilePushResult {
   sent: number
   failed: number
   disabled: number
+}
+
+/**
+ * Splits registered tokens by where they are sent: iPhones register an "apns:..." string and go
+ * straight to Apple (see apns.ts); everything else is an Expo token (the Android apps).
+ */
+export function splitPushTokens(tokens: string[]) {
+  const expo: string[] = []
+  const apns: ApnsPushToken[] = []
+  for (const token of tokens) {
+    const parsed = parseApnsPushToken(token)
+    if (parsed) apns.push(parsed)
+    else if (!token.startsWith("apns:")) expo.push(token)
+  }
+  return { expo, apns }
 }
 
 function uniq(values: (string | null | undefined)[]) {
@@ -73,6 +100,7 @@ async function findTokens(target: PushTarget) {
   const where = {
     studioId: target.studioId,
     isEnabled: true,
+    ...(target.activeClientsOnly ? { client: { isActive: true } } : {}),
     ...(target.roles && target.roles.length > 0 ? { role: { in: target.roles } } : {}),
     ...(
       userIds.length > 0 && clientIds.length > 0
@@ -115,9 +143,9 @@ async function findTokens(target: PushTarget) {
 
 export async function sendMobilePushNotification(params: SendMobilePushParams): Promise<SendMobilePushResult> {
   const targetDevices = await findTokens(params)
-  const tokens = uniq(targetDevices.map((device) => device.expoPushToken))
+  const { expo: tokens, apns: iphoneTokens } = splitPushTokens(uniq(targetDevices.map((device) => device.expoPushToken)))
 
-  if (tokens.length === 0) {
+  if (tokens.length === 0 && iphoneTokens.length === 0) {
     return { attempted: 0, sent: 0, failed: 0, disabled: 0 }
   }
 
@@ -150,6 +178,7 @@ export async function sendMobilePushNotification(params: SendMobilePushParams): 
         method: "POST",
         headers,
         body: JSON.stringify(messages),
+        signal: AbortSignal.timeout(EXPO_REQUEST_TIMEOUT_MS),
       })
 
       if (!response.ok) {
@@ -195,23 +224,50 @@ export async function sendMobilePushNotification(params: SendMobilePushParams): 
     }
   }
 
-  let disabled = 0
-  if (invalidTokens.size > 0) {
-    const disabledResult = await db.mobilePushDevice.updateMany({
-      where: {
-        studioId: params.studioId,
-        expoPushToken: { in: Array.from(invalidTokens) },
-      },
-      data: {
-        isEnabled: false,
-        disabledAt: new Date(),
-      },
+  const disableTokens = async (gone: string[]) => {
+    if (gone.length === 0) return 0
+    const result = await db.mobilePushDevice.updateMany({
+      where: { studioId: params.studioId, expoPushToken: { in: gone } },
+      data: { isEnabled: false, disabledAt: new Date() },
     })
-    disabled = disabledResult.count
+    return result.count
   }
 
+  // iPhones: straight to Apple. With no Apple push key they are skipped, not counted as failures.
+  let iphonesTried = 0
+  if (iphoneTokens.length > 0) {
+    const message: ApnsMessage = { title, body, data: params.data }
+    if (params.waitForIphones) {
+      const apple = await sendApnsNotifications(iphoneTokens, message)
+      if (!apple.skipped) {
+        iphonesTried = iphoneTokens.length
+        sent += apple.sent
+        failed += apple.failed
+        for (const gone of apple.goneTokens) invalidTokens.add(gone)
+      }
+    } else {
+      // A booking or a message must not wait for Apple: send once the reply has gone out.
+      const sendLater = async () => {
+        try {
+          const apple = await sendApnsNotifications(iphoneTokens, message, { deadlineMs: IPHONE_BACKGROUND_DEADLINE_MS })
+          await disableTokens(apple.goneTokens)
+        } catch (error) {
+          console.error("iPhone push send error", { studioId: params.studioId, error })
+        }
+      }
+      try {
+        after(sendLater)
+      } catch {
+        // Not inside a web request (a script or a timer job): nothing is waiting, so send now.
+        await sendLater()
+      }
+    }
+  }
+
+  const disabled = await disableTokens(Array.from(invalidTokens))
+
   return {
-    attempted: tokens.length,
+    attempted: tokens.length + iphonesTried,
     sent,
     failed,
     disabled,

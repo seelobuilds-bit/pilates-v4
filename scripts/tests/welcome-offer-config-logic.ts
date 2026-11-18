@@ -175,7 +175,7 @@ assert.deepEqual(welcome.applyWelcomeOfferEdits(reformed, []), reparsed)
 
 // Marketing: one Offers tab; old tabs and pages land on the matching section.
 const marketing = read("src/app/(dashboard)/studio/marketing/page.tsx")
-assert.match(marketing, /const MARKETING_TABS = \["automations", "campaigns", "segments", "templates", "social", "offers"\]/)
+assert.match(marketing, /const MARKETING_TABS = \["automations", "campaigns", "segments", "templates", "social", "offers", "app-notifications"\]/)
 assert.doesNotMatch(marketing, /TabsTrigger value="promotions"/)
 assert.match(marketing, /if \(requestedTab === "promotions"\) \{\s*setActiveTab\("offers"\)\s*setOfferSection\("codes"\)/)
 assert.match(marketing, /<OffersHub key=\{offerSection \|\| "welcome"\} initialSection=\{offerSection\} \/>/)
