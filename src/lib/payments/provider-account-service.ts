@@ -389,7 +389,8 @@ function cleanPublicConfig(
         (googlePayMerchantName === undefined) ||
       (googlePayMerchantId !== undefined &&
         (typeof googlePayMerchantId !== "string" ||
-          !/^\d{12,32}$/.test(googlePayMerchantId.trim()))) ||
+          // Google's merchant identifier is letters and digits (for example BCR2DN...), not digits only.
+          !/^[A-Za-z0-9]{12,32}$/.test(googlePayMerchantId.trim()))) ||
       (googlePayMerchantName !== undefined &&
         (typeof googlePayMerchantName !== "string" ||
           !googlePayMerchantName.trim() ||
