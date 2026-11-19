@@ -279,3 +279,29 @@ console.log("Security overhaul (11 Nov 2026) regression checks passed.")
   assert.ok(store.includes("teacher: { select: publicTeacherSelect }"), "S16: never a teacher's pay fields")
   assert.ok(!/connections: \{\n\s+orderBy/.test(store) && !/accessToken: true|refreshToken: true/.test(store), "S16: never connection tokens")
 }
+
+// 19 Nov 2026 safety check: a pack or recurring booking prices every class it carries, so a free
+// class listed first cannot take paid classes through without payment.
+{
+  const book = readSource("src/app/api/booking/[subdomain]/book/route.ts")
+  assert.ok(book.includes("orderedClassSessions.slice(1).map((session) =>"), "every further class in the request is priced")
+  assert.ok(book.includes("bookingType: resolvedBookingType,\n                flow: resolveClassBookingFlowForLocation({"), "priced under the requested booking type and the class's own settings")
+  assert.match(
+    book,
+    /if \(furtherClassPrices\.some\(\(price\) => price > 0\)\) \{\s*throw new Error\("Payment required"\)/,
+    "a paid further class stops the no-payment booking"
+  )
+  assert.ok(
+    book.indexOf("furtherClassPrices.some((price) => price > 0)") < book.indexOf("const existingBooking = await tx.booking.findFirst"),
+    "and it stops it before any booking is written"
+  )
+
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const flowConfig = require("../../src/lib/booking-flow-config") as typeof import("../../src/lib/booking-flow-config")
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const flow = flowConfig.resolveClassBookingFlowForLocation({ studioConfig: null, classOverride: null, locationId: "loc", locationName: "Studio" })
+  for (const bookingType of ["pack", "recurring"] as const) {
+    assert.equal(flowConfig.calculateBookingFlowPrice({ basePrice: 0, bookingType, flow }), 0, `a free class is free as a ${bookingType} booking`)
+    assert.ok(flowConfig.calculateBookingFlowPrice({ basePrice: 20, bookingType, flow }) > 0, `a paid class still costs money as a ${bookingType} booking`)
+  }
+}
