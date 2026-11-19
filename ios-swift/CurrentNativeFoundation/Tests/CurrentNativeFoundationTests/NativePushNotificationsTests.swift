@@ -84,7 +84,7 @@ struct NativePushNotificationsTests {
 
         #expect(NativePushRouting.tab(forType: "mobile_inbox_message", role: .client, tabs: member) == .inbox)
         #expect(NativePushRouting.tab(forType: "mobile_inbox_message", role: .client, tabs: [.bookings, .plans, .profile]) == nil)
-        for type in ["mobile_booking_created", "mobile_booking_reactivated", "mobile_booking_cancelled", "studio_announcement"] {
+        for type in ["mobile_booking_created", "mobile_booking_reactivated", "mobile_booking_cancelled", "studio_announcement", "waitlist_place_open"] {
             #expect(NativePushRouting.tab(forType: type, role: .client, tabs: member) == .bookings)
             #expect(NativePushRouting.tab(forType: type, role: .owner, tabs: owner) == .schedule)
             #expect(NativePushRouting.tab(forType: type, role: .teacher, tabs: teacher) == .schedule)

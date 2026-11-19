@@ -182,6 +182,7 @@ type StudioSettings = {
   featureVisibility: StudioFeatureVisibilityConfig
   nonRefundableCancellationHours: number
   eventCancellationHours: number
+  waitlistAppNotifications: boolean
   country: CountryCode
   timezone: string
   typography: {
@@ -375,6 +376,7 @@ export default function SettingsPage() {
           featureVisibility: resolveStudioFeatureVisibilityConfig(data.appConfig?.featureVisibilityConfig),
           nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? 12),
           eventCancellationHours: Number(data.eventCancellationHours ?? 0),
+          waitlistAppNotifications: data.waitlistAppNotifications !== false,
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
           timezone: String(data.timezone || "Europe/Dublin"),
           typography: {
@@ -559,6 +561,7 @@ export default function SettingsPage() {
           teacherReportsEnabled: targetStudio.teacherReportsEnabled,
           nonRefundableCancellationHours: targetStudio.nonRefundableCancellationHours,
           eventCancellationHours: targetStudio.eventCancellationHours,
+          waitlistAppNotifications: targetStudio.waitlistAppNotifications,
           country: targetStudio.country,
           timezone: targetStudio.timezone,
           typography: targetStudio.typography,
@@ -599,6 +602,8 @@ export default function SettingsPage() {
         ),
         nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? prev.nonRefundableCancellationHours),
         eventCancellationHours: Number(data.eventCancellationHours ?? prev.eventCancellationHours),
+        waitlistAppNotifications:
+          typeof data.waitlistAppNotifications === "boolean" ? data.waitlistAppNotifications : prev.waitlistAppNotifications,
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
         timezone: String(data.timezone || prev.timezone || "Europe/Dublin"),
         typography: {
@@ -1749,7 +1754,7 @@ export default function SettingsPage() {
                   <Link href="/studio/settings/emails" className="underline">Message Templates</Link> and links straight to booking the spot.
                 </p>
               </div>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">
                   <div>
                     <p className="text-sm font-medium text-gray-900">Email</p>
@@ -1786,6 +1791,21 @@ export default function SettingsPage() {
                       setStudio((prev) =>
                         prev ? { ...prev, app: { ...prev.app, waitlistChatEnabled: checked } } : prev
                       )
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-900">App notification</p>
+                    <p className="text-xs text-gray-500">
+                      Pops up on the phone of everyone waiting who has your app. Members can switch it off in the app.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={studio?.waitlistAppNotifications ?? true}
+                    disabled={isDemoSession}
+                    onCheckedChange={(checked) =>
+                      setStudio((prev) => (prev ? { ...prev, waitlistAppNotifications: checked } : prev))
                     }
                   />
                 </div>

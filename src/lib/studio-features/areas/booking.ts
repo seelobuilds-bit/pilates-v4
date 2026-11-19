@@ -71,4 +71,12 @@ export const bookingFeatures = [
     description: "Customers who agreed to older waiver wording agree to the new wording at their next booking. Only applies while Terms and waiver is on.",
     refs: ["RRF-012"],
   },
+  {
+    key: "booking.waitlistAppNotifications",
+    area: "booking",
+    type: "boolean",
+    default: true,
+    label: "Waitlist place app notifications",
+    description: "When a place opens in a full class, everyone on its waitlist who has the studio's app is told on their phone, as well as by email. Members can switch it off themselves under Bookings in the app's notification choices. The studio can also change this on its Settings page.",
+  },
 ] as const satisfies readonly StudioFeatureDefinition[]
