@@ -286,9 +286,14 @@ console.log("Security overhaul (11 Nov 2026) regression checks passed.")
   const book = readSource("src/app/api/booking/[subdomain]/book/route.ts")
   assert.ok(book.includes("orderedClassSessions.slice(1).map((session) =>"), "every further class in the request is priced")
   assert.ok(book.includes("bookingType: resolvedBookingType,\n                flow: resolveClassBookingFlowForLocation({"), "priced under the requested booking type and the class's own settings")
-  assert.ok(
-    book.includes("(amount > 0 && !coveredByPromotionCode) || anySelectedClassNeedsPayment || anyFurtherClassNeedsPayment"),
+  assert.match(
+    book,
+    /if \(furtherClassPrices\.some\(\(price\) => price > 0\)\) \{\s*throw new Error\("Payment required"\)/,
     "a paid further class stops the no-payment booking"
+  )
+  assert.ok(
+    book.indexOf("furtherClassPrices.some((price) => price > 0)") < book.indexOf("const existingBooking = await tx.booking.findFirst"),
+    "and it stops it before any booking is written"
   )
 
   /* eslint-disable @typescript-eslint/no-require-imports */

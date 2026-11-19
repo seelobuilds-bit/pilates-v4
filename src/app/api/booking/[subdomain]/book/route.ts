@@ -503,12 +503,17 @@ export async function POST(
           : null
       const coveredByPromotionCode = Boolean(freeClassVoucher)
 
+      // The same for a pack or recurring booking: a paid further class stops it here.
+      // (Credits and free-class codes only apply to single bookings, so nothing can cover it.)
+      if (furtherClassPrices.some((price) => price > 0)) {
+        throw new Error("Payment required")
+      }
+
       // `amount` prices the first class only, so every selected class is checked:
       // a free class listed first must not let a paid class through unpaid.
       const anySelectedClassNeedsPayment =
         !shouldFundWithCredit && !coveredByPromotionCode && selectedSingleBookingPrices.some((price) => price > 0)
-      const anyFurtherClassNeedsPayment = furtherClassPrices.some((price) => price > 0)
-      if ((amount > 0 && !coveredByPromotionCode) || anySelectedClassNeedsPayment || anyFurtherClassNeedsPayment) {
+      if ((amount > 0 && !coveredByPromotionCode) || anySelectedClassNeedsPayment) {
         throw new Error("Payment required")
       }
 
