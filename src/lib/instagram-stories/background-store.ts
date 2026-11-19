@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import sharp from "sharp"
+import sharp, { type OutputInfo } from "sharp"
 import { db } from "@/lib/db"
 import { buildPublicStorageUrl, PUBLIC_STORAGE_BUCKET } from "@/lib/storage"
 import { encodeStoragePath } from "@/lib/upload-scope"
@@ -137,7 +137,7 @@ export async function addStoryBackgroundPhoto(params: { studioId: string; userId
   if (count >= STORY_BACKGROUND_LIMITS.maxPhotos) throw new StoryInputError(`You can keep up to ${STORY_BACKGROUND_LIMITS.maxPhotos} story photos. Remove one first.`)
 
   const input = Buffer.from(await params.file.arrayBuffer())
-  let output: { data: Buffer; info: sharp.OutputInfo }
+  let output: { data: Buffer; info: OutputInfo }
   try {
     const meta = await sharp(input, { limitInputPixels: 80_000_000 }).metadata()
     // The browser's word for the type isn't trusted: only a real JPEG, PNG or WebP is opened.
