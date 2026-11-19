@@ -377,6 +377,25 @@ export async function POST(
               })
             })
           : []
+      // Pack and recurring bookings: `amount` prices the first class only, so every further class
+      // is priced the same way under its own class settings.
+      const furtherClassPrices =
+        resolvedBookingType === "single"
+          ? []
+          : orderedClassSessions.slice(1).map((session) =>
+              calculateBookingFlowPrice({
+                basePrice: session.classType.price,
+                bookingType: resolvedBookingType,
+                flow: resolveClassBookingFlowForLocation({
+                  studioConfig: studio.appConfig?.bookingFlowConfig,
+                  classOverride: session.classType.bookingFlowConfig,
+                  locationId: session.location.id,
+                  locationName: session.location.name,
+                }),
+                packSize: resolvedPackSize,
+                offerId: bookingOffer.id,
+              })
+            )
       const allSelectedClassesArePaid =
         selectedSingleBookingPrices.length > 0 &&
         selectedSingleBookingPrices.every((price) => price > 0)
@@ -488,7 +507,8 @@ export async function POST(
       // a free class listed first must not let a paid class through unpaid.
       const anySelectedClassNeedsPayment =
         !shouldFundWithCredit && !coveredByPromotionCode && selectedSingleBookingPrices.some((price) => price > 0)
-      if ((amount > 0 && !coveredByPromotionCode) || anySelectedClassNeedsPayment) {
+      const anyFurtherClassNeedsPayment = furtherClassPrices.some((price) => price > 0)
+      if ((amount > 0 && !coveredByPromotionCode) || anySelectedClassNeedsPayment || anyFurtherClassNeedsPayment) {
         throw new Error("Payment required")
       }
 
