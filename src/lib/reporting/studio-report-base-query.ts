@@ -91,6 +91,57 @@ export async function fetchStudioReportClassSessionsWindow(args: {
   )
 }
 
+/**
+ * One small row per class (when, how big, how many places taken) for fill-rate
+ * comparisons with an earlier period, without loading every booking.
+ */
+export async function fetchClassFillRows(args: {
+  studioId: string
+  startDate: Date
+  endDate: Date
+  locationFilter: ReturnType<typeof resolveClassSessionLocationFilter>
+}) {
+  const sessions = await db.classSession.findMany({
+    where: {
+      studioId: args.studioId,
+      ...args.locationFilter,
+      startTime: {
+        gte: args.startDate,
+        lt: args.endDate,
+      },
+    },
+    select: {
+      id: true,
+      startTime: true,
+      capacity: true,
+      timezone: true,
+      location: { select: { timezone: true } },
+    },
+  })
+  if (sessions.length === 0) return []
+
+  // Counted for these classes only, on the (classSessionId, status) index. A
+  // relation `_count` here makes Prisma group every booking in the database
+  // before joining, on every report.
+  const counts = await db.booking.groupBy({
+    by: ["classSessionId"],
+    where: {
+      classSessionId: { in: sessions.map((session) => session.id) },
+      status: { in: ["CONFIRMED", "COMPLETED", "NO_SHOW"] },
+    },
+    _count: { _all: true },
+  })
+  const attendedBySession = new Map(counts.map((row) => [row.classSessionId, row._count._all]))
+
+  return sessions.map((session) => ({
+    startTime: session.startTime,
+    capacity: session.capacity,
+    attended: attendedBySession.get(session.id) ?? 0,
+    timezone: session.timezone,
+    locationTimezone: session.location?.timezone ?? null,
+  }))
+}
+
 function flattenStudioReportBookings(
   classSessions: Awaited<ReturnType<typeof fetchStudioReportClassSessionsWindow>>
 ) {
@@ -117,7 +168,7 @@ function flattenStudioReportBookings(
   )
 }
 
-function resolveClassSessionLocationFilter(args: { locationId?: string; currencyLocationIds?: string[] }) {
+export function resolveClassSessionLocationFilter(args: { locationId?: string; currencyLocationIds?: string[] }) {
   const { locationId, currencyLocationIds } = args
   if (locationId && currencyLocationIds && currencyLocationIds.length > 0 && !currencyLocationIds.includes(locationId)) {
     return { locationId: "__no_matching_location__" }
@@ -271,14 +322,48 @@ export async function fetchPaidStoreOrdersWindow(args: {
   })
 }
 
+type PaymentSaleDetailRow = {
+  id: string
+  bookingType: string | null
+  purchaseKind: string | null
+  planKind: string | null
+  name: string | null
+}
+
+/**
+ * The few purchase-plan fields "Revenue by source" needs (intro offer, class
+ * pack or membership, and the offer's name). Read as text so the whole plan,
+ * with its seat list, is never loaded for a report.
+ */
+async function fetchPaymentSaleDetails(paymentIds: string[]) {
+  if (paymentIds.length === 0) return new Map<string, PaymentSaleDetailRow>()
+  const rows = await db.$queryRaw<PaymentSaleDetailRow[]>`
+    SELECT
+      p."id",
+      p."bookingSettlementPlan"->>'bookingType' AS "bookingType",
+      p."bookingSettlementPlan"->>'purchaseKind' AS "purchaseKind",
+      p."bookingSettlementPlan"->>'kind' AS "planKind",
+      COALESCE(
+        p."bookingSettlementPlan"->'benefit'->>'title',
+        p."bookingSettlementPlan"->>'offerLabel'
+      ) AS "name"
+    FROM "Payment" p
+    WHERE p."id" = ANY(${paymentIds})
+      AND p."bookingSettlementPlan" IS NOT NULL
+  `
+  return new Map(rows.map((row) => [row.id, row]))
+}
+
 export async function fetchStandalonePaymentsWindow(args: {
   studioId: string
   startDate: Date
   endDate: Date
   locationId?: string
   currency?: string
+  /** Also load what each payment sold (for "Revenue by source"). */
+  withSaleDetails?: boolean
 }) {
-  const { studioId, startDate, endDate, locationId, currency } = args
+  const { studioId, startDate, endDate, locationId, currency, withSaleDetails = false } = args
   const locations = await db.location.findMany({
     where: { studioId },
     select: { id: true, name: true },
@@ -344,6 +429,7 @@ export async function fetchStandalonePaymentsWindow(args: {
       amount: true,
       currency: true,
       status: true,
+      origin: true,
       refundedAmount: true,
       bookingCashAllocations: true,
       locationId: true,
@@ -375,6 +461,7 @@ export async function fetchStandalonePaymentsWindow(args: {
       creditGrants: {
         select: {
           id: true,
+          kind: true,
           title: true,
           totalCredits: true,
           locationId: true,
@@ -388,15 +475,40 @@ export async function fetchStandalonePaymentsWindow(args: {
     },
   })
 
-  return payments.map((payment) => ({
-    ...payment,
-    reportingLocationFallback:
-      payment.providerLocation ||
-      (payment.bookings.length === 0 &&
-      payment.creditGrants.every((grant) => !grant.locationId)
-        ? resolveDescriptionLinkedPaymentLocation(payment.description, locations)
-        : null),
-  }))
+  // Only sales of a product, or payments without a class, need their plan: a
+  // class paid for on its own is a drop-in whatever its plan says.
+  const saleDetails = withSaleDetails
+    ? await fetchPaymentSaleDetails(
+        payments
+          .filter(
+            (payment) =>
+              payment.bookings.length === 0 ||
+              payment.creditGrants.some((grant) => grant.kind === "PACK" || grant.kind === "MEMBERSHIP")
+          )
+          .map((payment) => payment.id)
+      )
+    : null
+
+  return payments.map((payment) => {
+    const sale = saleDetails?.get(payment.id)
+    return {
+      ...payment,
+      ...(sale
+        ? {
+            saleBookingType: sale.bookingType,
+            salePurchaseKind: sale.purchaseKind,
+            salePlanKind: sale.planKind,
+            saleName: sale.name,
+          }
+        : {}),
+      reportingLocationFallback:
+        payment.providerLocation ||
+        (payment.bookings.length === 0 &&
+        payment.creditGrants.every((grant) => !grant.locationId)
+          ? resolveDescriptionLinkedPaymentLocation(payment.description, locations)
+          : null),
+    }
+  })
 }
 
 async function fetchStudioPaymentCurrencies(studioId: string) {
@@ -626,6 +738,7 @@ export async function fetchStudioReportBaseData(args: {
       endDate: reportEndDate,
       locationId,
       currency,
+      withSaleDetails: true,
     }),
     fetchStandalonePaymentsWindow({
       studioId,
@@ -660,6 +773,7 @@ export async function fetchStudioReportBaseData(args: {
     studioTeachers,
     studioClients,
     cancelledBookingsInPeriod,
+    previousClassFillRows,
   ] = await runDbQueries([
     ...clientCountQueries,
     () =>
@@ -741,6 +855,13 @@ export async function fetchStudioReportBaseData(args: {
           },
         },
       }),
+    () =>
+      fetchClassFillRows({
+        studioId,
+        startDate: previousStartDate,
+        endDate: startDate,
+        locationFilter: classSessionLocationFilter,
+      }),
   ])
 
   const clientCounts = mapClientSummaryCountResults({
@@ -789,5 +910,6 @@ export async function fetchStudioReportBaseData(args: {
     studioTeachers,
     studioClients: visibleStudioClients,
     cancelledBookingsInPeriod,
+    previousClassFillRows,
   }
 }

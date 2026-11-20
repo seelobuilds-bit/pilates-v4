@@ -13,6 +13,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AccountancyReportsLink } from "@/components/accountancy/reports-link"
 import { formatCurrency } from "@/lib/utils"
 import { PromoCodeReport } from "@/components/reporting/promo-code-report"
+import { RevenueBySourceCard, type RevenueSourceGroupView } from "@/components/reporting/revenue-by-source"
+import {
+  FillRateByDayCard,
+  type FillRateDayView,
+  type FillRateOverTimeView,
+} from "@/components/reporting/fill-rate-by-day-card"
 import { WebsiteAnalyticsSection } from "@/components/studio/website-analytics-section"
 import { convertReportCurrency, roundReportCurrency } from "@/lib/reporting/currency-conversion"
 import {
@@ -81,7 +87,7 @@ const defaultData = {
     conversion: { estimated: false, source: "" },
     trend: "neutral",
     percentChange: 0,
-    bySource: [] as { name: string; amount: number; percent: number; trend: string; change: number }[],
+    bySource: [] as RevenueSourceGroupView[],
     monthly: [] as { month: string; amount: number; target: number }[],
     insights: [] as { type: string; message: string }[]
   },
@@ -95,7 +101,10 @@ const defaultData = {
     peakUtilisation: 0,
     lowestUtilisation: 0,
     byTimeSlot: [] as { time: string; fill: number; classes: number }[],
-    byDay: [] as { day: string; fill: number; classes: number }[],
+    byDay: [] as FillRateDayView[],
+    /** The same days in the period of equal length just before; null when not loaded. */
+    byDayPrevious: null as FillRateDayView[] | null,
+    byDayOverTime: null as FillRateOverTimeView | null,
     topClasses: [] as { id: string; name: string; fill: number; waitlist: number }[],
     underperforming: [] as { id: string; name: string; fill: number; avgFill: number }[],
     insights: [] as { type: string; message: string }[]
@@ -103,6 +112,7 @@ const defaultData = {
 
   bookings: {
     total: 0,
+    cancelled: null as number | null,
     uniqueClients: 0,
     newClientBookings: 0,
     averageBookingsPerClient: 0,
@@ -174,16 +184,33 @@ const defaultData = {
 
 type ReportDataState = typeof defaultData
 
+type ProductReportRowState = {
+  kind: "PACK" | "MEMBERSHIP"
+  type?: "membership" | "pack" | "intro" | "single"
+  title: string
+  holderCount: number
+  activeEntitlementCount: number
+  purchaseCount: number
+  purchasesInPeriod?: number
+  remainingCredits: number
+  lastPurchasedAt: string | null
+}
+
+const PRODUCT_TYPE_LABELS: Record<string, string> = {
+  membership: "Membership",
+  pack: "Class pack",
+  intro: "Intro offer",
+  single: "Single class",
+}
+
+function productTypeLabel(product: ProductReportRowState) {
+  return PRODUCT_TYPE_LABELS[product.type || ""] || (product.kind === "PACK" ? "Class pack" : "Membership")
+}
+
 type ProductReportState = {
-  products: Array<{
-    kind: "PACK" | "MEMBERSHIP"
-    title: string
-    holderCount: number
-    activeEntitlementCount: number
-    purchaseCount: number
-    remainingCredits: number
-    lastPurchasedAt: string | null
-  }>
+  products: ProductReportRowState[]
+  importedProducts?: ProductReportRowState[]
+  importedSummary?: { holderCount: number; remainingCredits: number }
   recentPurchases: Array<{
     id: string
     kind: "PACK" | "MEMBERSHIP"
@@ -199,10 +226,10 @@ type ProductReportState = {
 
 const CUSTOM_PERIOD_SEPARATOR = " to "
 const DEFAULT_REPORT_PERIOD_DAYS = 30
-const REPORT_PAGE_CACHE_PREFIX = "current-studio-report-page-cache"
+// "-v2": revenue by source and fill rate by day changed shape (Nov 2026).
+const REPORT_PAGE_CACHE_PREFIX = "current-studio-report-page-cache-v2"
 const REPORT_PAGE_LAST_CACHE_KEY = `${REPORT_PAGE_CACHE_PREFIX}:last`
 const REPORT_PAGE_CACHE_MAX_AGE_MS = 6 * 60 * 60_000
-const WEEKDAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 type CachedReportPageState = {
   data: ReportDataState
@@ -214,14 +241,43 @@ type CachedReportPageState = {
   savedAt: number
 }
 
-function normalizeFillRateByDay(rows: ReportDataState["utilisation"]["byDay"]) {
-  const byShortDay = new Map(rows.map((row) => [row.day.slice(0, 3), row]))
+function readRevenueSources(value: unknown): RevenueSourceGroupView[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((group) => group && typeof group === "object" && typeof group.label === "string")
+    .map((group) => ({
+      category: String(group.category || "other"),
+      label: String(group.label),
+      amount: Number(group.amount) || 0,
+      sales: Number(group.sales) || 0,
+      products: Array.isArray(group.products)
+        ? group.products
+            .filter((product: { name?: unknown }) => product && typeof product.name === "string")
+            .map((product: { name: string; amount?: unknown; sales?: unknown }) => ({
+              name: product.name,
+              amount: Number(product.amount) || 0,
+              sales: Number(product.sales) || 0,
+            }))
+        : [],
+    }))
+}
 
-  return WEEKDAY_ORDER.map((day) => ({
-    day,
-    fill: byShortDay.get(day)?.fill ?? 0,
-    classes: byShortDay.get(day)?.classes ?? 0,
-  }))
+function previousPeriodLabel(period: string) {
+  if (getCustomPeriodRange(period)) return "the same number of days just before"
+  switch (period) {
+    case "today":
+      return "the day before"
+    case "7":
+      return "the 7 days before"
+    case "30":
+      return "the 30 days before"
+    case "90":
+      return "the 90 days before"
+    case "365":
+      return "the year before"
+    default:
+      return "the period before"
+  }
 }
 
 function toLocalDateInputValue(date: Date) {
@@ -341,7 +397,11 @@ function convertReportDataCurrency(data: ReportDataState, fromCurrency: string, 
       grossTotal: convert(data.revenue.grossTotal),
       grossPreviousTotal: convert(data.revenue.grossPreviousTotal),
       displayCurrency: toCurrency,
-      bySource: data.revenue.bySource.map((source) => ({ ...source, amount: convert(source.amount) })),
+      bySource: data.revenue.bySource.map((group) => ({
+        ...group,
+        amount: convert(group.amount),
+        products: group.products.map((product) => ({ ...product, amount: convert(product.amount) })),
+      })),
       monthly: data.revenue.monthly.map((month) => ({
         ...month,
         amount: convert(month.amount),
@@ -403,11 +463,6 @@ export default function ReportsPage() {
       /^\d{4}-\d{2}-\d{2}$/.test(customEndDate) &&
       new Date(customStartDate) <= new Date(customEndDate)
   )
-  const fillRateByDayRows = useMemo(
-    () => normalizeFillRateByDay(reportData.utilisation.byDay),
-    [reportData.utilisation.byDay]
-  )
-  const hasFillRateByDayData = fillRateByDayRows.some((day) => day.classes > 0)
   
   const fetchReportData = useCallback(
     async (
@@ -489,13 +544,7 @@ export default function ReportsPage() {
             ? Math.round((((totalRevenue - previousRevenue) / previousRevenue) * 100) * 10) / 10
             : 0
         const revenueTrend = totalRevenue > previousRevenue ? "up" : totalRevenue < previousRevenue ? "down" : "neutral"
-        const revenueBySource = data.revenue?.byClassType?.map((item: { name: string; amount: number }) => ({
-          name: item.name,
-          amount: item.amount,
-          percent: totalRevenue > 0 ? Math.round((item.amount / totalRevenue) * 100) : 0,
-          trend: "stable",
-          change: 0,
-        })) || []
+        const revenueBySource = readRevenueSources(data.revenue?.bySource)
 
         // Calculate utilisation from classes data
         const totalClasses = data.classes?.total || 0
@@ -504,7 +553,8 @@ export default function ReportsPage() {
         // Map booking status
         const bookingsByStatus = data.bookings?.byStatus || []
         const confirmedBookings = bookingsByStatus.find((b: { status: string; count: number }) => b.status === "CONFIRMED")?.count || 0
-        const cancelledBookings = bookingsByStatus.find((b: { status: string; count: number }) => b.status === "CANCELLED")?.count || 0
+        const totalBookings = Number(data.bookings?.total) || 0
+        const cancelledBookings = typeof data.bookings?.cancelled === "number" ? data.bookings.cancelled : null
         const serverAttendance = data.classes?.totalAttendance ?? 0
         const fallbackAttendance =
           confirmedBookings +
@@ -555,30 +605,42 @@ export default function ReportsPage() {
             monthly: data.revenue?.monthly || [],
             insights: totalRevenue > 0 ? [
               { type: "positive", message: `Revenue is tracking at ${formatCurrency(totalRevenue, reportDisplayCurrency)} this period` },
-              { type: "info", message: `${confirmedBookings} bookings confirmed, ${cancelledBookings} cancelled` },
+              {
+                type: "info",
+                message:
+                  cancelledBookings === null
+                    ? `${totalBookings.toLocaleString()} bookings`
+                    : `${totalBookings.toLocaleString()} bookings, ${cancelledBookings.toLocaleString()} cancelled`,
+              },
             ] : [
               { type: "warning", message: "No revenue recorded yet. Complete some bookings to see revenue data." },
             ],
           },
           utilisation: {
             averageFill: avgFill,
-            previousPeriod: null,
+            previousPeriod: typeof data.classes?.previousAverageFill === "number" ? data.classes.previousAverageFill : null,
             totalClasses,
             totalAttendance,
             peakUtilisation: peakSlot?.fill ?? avgFill,
             lowestUtilisation: lowestSlot?.fill ?? avgFill,
             byTimeSlot: timeSlotRows,
             byDay: data.classes?.byDay || [],
+            byDayPrevious: Array.isArray(data.classes?.byDayPrevious) ? data.classes.byDayPrevious : null,
+            byDayOverTime:
+              data.classes?.byDayOverTime && Array.isArray(data.classes.byDayOverTime.rows)
+                ? data.classes.byDayOverTime
+                : null,
             topClasses: data.classes?.topClasses || [],
             underperforming: data.classes?.underperforming || [],
             insights: totalClasses > 0 ? [
-              { type: "positive", message: `${totalClasses} classes scheduled with ${totalAttendance} attended bookings` },
+              { type: "positive", message: `${totalClasses.toLocaleString()} classes, ${avgFill}% full on average` },
             ] : [
               { type: "warning", message: "No classes scheduled yet. Add classes to see utilisation data." },
             ],
           },
           bookings: {
             total: data.bookings?.total || 0,
+            cancelled: cancelledBookings,
             uniqueClients: data.bookings?.uniqueClients || 0,
             newClientBookings: data.bookings?.newClientBookings || 0,
             averageBookingsPerClient: data.bookings?.averageBookingsPerClient || 0,
@@ -733,9 +795,8 @@ export default function ReportsPage() {
       setProductsLoading(true)
       setProductsError(null)
       try {
-        const params = new URLSearchParams()
-        if (locationId !== "all") params.set("locationId", locationId)
-        const response = await fetch(`/api/studio/reports/products${params.size ? `?${params}` : ""}`, {
+        const query = buildReportsQuery(period, locationId)
+        const response = await fetch(`/api/studio/reports/products${query ? `?${query}` : ""}`, {
           cache: "no-store",
           signal: controller.signal,
         })
@@ -751,7 +812,7 @@ export default function ReportsPage() {
     }
     void fetchProductReport()
     return () => controller.abort()
-  }, [locationId])
+  }, [locationId, period])
 
   useEffect(() => {
     // Warm the other periods and locations only after the report on screen has arrived, and only
@@ -1466,54 +1527,14 @@ export default function ReportsPage() {
             </Card>
 
             {/* Utilisation by Day */}
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-semibold text-gray-900">Class Fill Rate by Day</h3>
-                  <Link href="/studio/schedule">
-                    <Button variant="ghost" size="sm" className="text-violet-600">
-                      View Schedule
-                      <ExternalLink className="h-3 w-3 ml-1" />
-                    </Button>
-                  </Link>
-                </div>
-                <div className="h-48">
-                  {hasFillRateByDayData ? (
-                    <div className="grid h-full grid-cols-7 items-end gap-2">
-                      {fillRateByDayRows.map((day) => {
-                        const fill = Math.max(0, Math.min(100, day.fill))
-                        const isAboveAvg = fill >= reportData.utilisation.averageFill
-                        return (
-                          <div key={day.day} className="flex h-full min-w-0 flex-col items-center justify-end gap-2">
-                            <span className="text-xs font-semibold text-gray-900">{fill}%</span>
-                            <div className="flex h-28 w-full items-end rounded-md bg-gray-100">
-                              <div
-                                className={`w-full rounded-md transition-all ${
-                                  isAboveAvg ? "bg-emerald-500" : "bg-amber-500"
-                                }`}
-                                style={{ height: `${Math.max(fill, 3)}%` }}
-                                aria-label={`${day.day} fill rate ${fill}% across ${day.classes} classes`}
-                                title={`${day.day}: ${fill}% fill across ${day.classes} classes`}
-                              />
-                            </div>
-                            <div className="text-center leading-tight">
-                              <p className="text-xs font-medium text-gray-700">{day.day}</p>
-                              <p className="text-[11px] text-gray-400">{day.classes} cls</p>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  ) : (
-                    <div className="flex h-full flex-col items-center justify-center rounded-lg border border-dashed border-gray-200 bg-gray-50 text-center">
-                      <BarChart3 className="mb-2 h-5 w-5 text-gray-400" />
-                      <p className="text-sm font-medium text-gray-700">No class fill data yet</p>
-                      <p className="mt-1 text-xs text-gray-500">Classes with attendance will appear here.</p>
-                    </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
+            <FillRateByDayCard
+              byDay={reportData.utilisation.byDay}
+              byDayPrevious={reportData.utilisation.byDayPrevious}
+              overTime={reportData.utilisation.byDayOverTime}
+              averageFill={reportData.utilisation.averageFill}
+              previousLabel={previousPeriodLabel(period)}
+              scheduleHref="/studio/schedule"
+            />
           </div>
 
           {/* Alerts & At-Risk */}
@@ -1654,37 +1675,7 @@ export default function ReportsPage() {
                 </div>
 
           {/* Revenue by Source */}
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <h3 className="font-semibold text-gray-900 mb-4">Revenue by Source</h3>
-              <p className="text-sm text-gray-500 mb-6">Where is your revenue coming from?</p>
-              
-              <div className="space-y-4">
-                {reportData.revenue.bySource.map((source, i) => (
-                  <div key={i}>
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-3">
-                        <span className="font-medium text-gray-900">{source.name}</span>
-                        <Badge variant="secondary" className="bg-gray-100 text-gray-700">
-                          {source.percent}% share
-                        </Badge>
-                </div>
-                      <span className="font-bold text-gray-900">{formatCurrency(source.amount, moneyCurrency)}</span>
-                </div>
-                    <div className="w-full bg-gray-100 rounded-full h-3">
-                      <div 
-                        className={`h-3 rounded-full ${
-                          i === 0 ? 'bg-violet-500' : i === 1 ? 'bg-blue-500' : 'bg-amber-500'
-                        }`}
-                        style={{ width: `${source.percent}%` }}
-                      />
-                    </div>
-                    <p className="text-sm text-gray-500 mt-1">{source.percent}% of total revenue</p>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+          <RevenueBySourceCard groups={reportData.revenue.bySource} currency={moneyCurrency} />
 
           {reportData.revenue.byCurrency.length > 1 ? (
             <Card className="border-0 shadow-sm">
@@ -1739,7 +1730,10 @@ export default function ReportsPage() {
                 <p className="text-sm text-gray-500 mb-1">Average Fill Rate</p>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.averageFill}%</p>
                 {utilisationChangeLabel ? (
-                  <Badge variant="secondary" className="mt-2 bg-emerald-50 text-emerald-700">
+                  <Badge
+                    variant="secondary"
+                    className={`mt-2 ${utilisationChange !== null && utilisationChange < 0 ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}
+                  >
                     {utilisationChangeLabel} vs last period
                   </Badge>
                 ) : (
@@ -1796,6 +1790,15 @@ export default function ReportsPage() {
               </CardContent>
             </Card>
           </div>
+
+          <FillRateByDayCard
+            byDay={reportData.utilisation.byDay}
+            byDayPrevious={reportData.utilisation.byDayPrevious}
+            overTime={reportData.utilisation.byDayOverTime}
+            averageFill={reportData.utilisation.averageFill}
+            previousLabel={previousPeriodLabel(period)}
+            scheduleHref="/studio/schedule"
+          />
 
           {/* Time Slot Analysis */}
           <Card className="border-0 shadow-sm">
@@ -2454,9 +2457,9 @@ export default function ReportsPage() {
           <Card className="border-0 shadow-sm">
             <CardContent className="p-6">
               <div className="mb-5">
-                <h3 className="font-semibold text-gray-900">Active packages and memberships</h3>
+                <h3 className="font-semibold text-gray-900">Packs and memberships</h3>
                 <p className="mt-1 text-sm text-gray-500">
-                  Unique current holders and purchase popularity{locationId === "all" ? " across all locations" : ` at ${selectedLocationName}`}.
+                  How many people hold each product now{locationId === "all" ? " across all locations" : ` at ${selectedLocationName}`}, and how many were sold.
                 </p>
               </div>
               {productsLoading ? (
@@ -2464,35 +2467,75 @@ export default function ReportsPage() {
               ) : productsError ? (
                 <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{productsError}</div>
               ) : productReport && productReport.products.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[720px] text-sm">
-                    <thead>
-                      <tr className="border-b text-left text-xs uppercase tracking-wide text-gray-500">
-                        <th className="px-2 py-3">Product</th>
-                        <th className="px-2 py-3">Type</th>
-                        <th className="px-2 py-3 text-right">Current holders</th>
-                        <th className="px-2 py-3 text-right">Active grants</th>
-                        <th className="px-2 py-3 text-right">Purchases</th>
-                        <th className="px-2 py-3 text-right">Credits left</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {productReport.products.map((product) => (
-                        <tr key={`${product.kind}-${product.title}`} className="border-b last:border-0">
-                          <td className="px-2 py-4 font-medium text-gray-900">{product.title}</td>
-                          <td className="px-2 py-4"><Badge variant="outline">{product.kind === "PACK" ? "Package" : "Membership"}</Badge></td>
-                          <td className="px-2 py-4 text-right font-semibold text-violet-700">{product.holderCount}</td>
-                          <td className="px-2 py-4 text-right text-gray-700">{product.activeEntitlementCount}</td>
-                          <td className="px-2 py-4 text-right text-gray-700">{product.purchaseCount}</td>
-                          <td className="px-2 py-4 text-right text-gray-700">{product.remainingCredits}</td>
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] text-sm">
+                      <thead>
+                        <tr className="border-b text-left text-xs uppercase tracking-wide text-gray-500">
+                          <th className="px-2 py-3">Product</th>
+                          <th className="px-2 py-3">Type</th>
+                          <th className="px-2 py-3 text-right">People with it now</th>
+                          <th className="px-2 py-3 text-right">Credits left</th>
+                          <th className="px-2 py-3 text-right">Sold in this period</th>
+                          <th className="px-2 py-3 text-right">Sold in total</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="tabular-nums">
+                        {productReport.products.map((product) => (
+                          <tr key={`${product.kind}-${product.title}`} className="border-b last:border-0">
+                            <td className="px-2 py-4 font-medium text-gray-900">{product.title}</td>
+                            <td className="px-2 py-4"><Badge variant="outline">{productTypeLabel(product)}</Badge></td>
+                            <td className="px-2 py-4 text-right font-semibold text-violet-700">{product.holderCount}</td>
+                            <td className="px-2 py-4 text-right text-gray-700">{product.kind === "PACK" ? product.remainingCredits : "–"}</td>
+                            <td className="px-2 py-4 text-right text-gray-700">{product.purchasesInPeriod ?? "–"}</td>
+                            <td className="px-2 py-4 text-right text-gray-700">{product.purchaseCount}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="mt-3 text-xs text-gray-500">
+                    A membership counts as sold each time it renews. Products nobody holds now and nobody bought in this period are left out.
+                  </p>
+                </>
               ) : (
                 <div className="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-8 text-center text-sm text-gray-500">No package or membership purchases found.</div>
               )}
+
+              {!productsLoading && !productsError && productReport?.importedProducts && productReport.importedProducts.length > 0 ? (
+                <details className="group mt-6 rounded-lg border border-gray-200 bg-gray-50">
+                  <summary className="flex cursor-pointer list-none items-start justify-between gap-3 p-4 text-sm">
+                    <span>
+                      <span className="font-medium text-gray-900">From your old booking system (LegitFit)</span>
+                      <span className="mt-0.5 block text-gray-500">
+                        {(productReport.importedSummary?.holderCount ?? 0).toLocaleString()} people still have{" "}
+                        {(productReport.importedSummary?.remainingCredits ?? 0).toLocaleString()} unused credits carried over when you moved. They can still book with them.
+                      </span>
+                    </span>
+                    <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-gray-400 transition-transform group-open:rotate-90" />
+                  </summary>
+                  <div className="overflow-x-auto border-t border-gray-200 px-4 pb-4">
+                    <table className="w-full min-w-[480px] text-sm">
+                      <thead>
+                        <tr className="border-b text-left text-xs uppercase tracking-wide text-gray-500">
+                          <th className="px-2 py-3">Old product name</th>
+                          <th className="px-2 py-3 text-right">People with it now</th>
+                          <th className="px-2 py-3 text-right">Credits left</th>
+                        </tr>
+                      </thead>
+                      <tbody className="tabular-nums">
+                        {productReport.importedProducts.map((product) => (
+                          <tr key={`imported-${product.kind}-${product.title}`} className="border-b last:border-0">
+                            <td className="px-2 py-3 text-gray-700">{product.title}</td>
+                            <td className="px-2 py-3 text-right text-gray-700">{product.holderCount}</td>
+                            <td className="px-2 py-3 text-right text-gray-700">{product.kind === "PACK" ? product.remainingCredits : "–"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              ) : null}
             </CardContent>
           </Card>
 
@@ -2500,7 +2543,7 @@ export default function ReportsPage() {
             <CardContent className="p-6">
               <div className="mb-5">
                 <h3 className="font-semibold text-gray-900">Recent purchasers</h3>
-                <p className="mt-1 text-sm text-gray-500">The client name and exact purchase date for packages and memberships.</p>
+                <p className="mt-1 text-sm text-gray-500">The latest pack and membership purchases, renewals included.</p>
               </div>
               {productReport && productReport.recentPurchases.length > 0 ? (
                 <div className="space-y-2">
@@ -2510,7 +2553,7 @@ export default function ReportsPage() {
                         <Link href={`/studio/clients/${purchase.client.id}`} className="font-medium text-violet-700 hover:underline">
                           {purchase.client.firstName} {purchase.client.lastName}
                         </Link>
-                        <p className="text-sm text-gray-600">{purchase.title} · {purchase.kind === "PACK" ? "Package" : "Membership"}</p>
+                        <p className="text-sm text-gray-600">{purchase.title} · {purchase.kind === "PACK" ? "Pack" : "Membership"}</p>
                         <p className="text-xs text-gray-500">{purchase.location?.name || "All locations"}</p>
                       </div>
                       <div className="sm:text-right">
