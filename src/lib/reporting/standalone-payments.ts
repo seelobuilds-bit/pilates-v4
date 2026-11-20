@@ -1,6 +1,12 @@
 import { toMajorCurrencyAmount } from "../currency-minor-units"
 import { parseBookingCashAllocations } from "../booking-cash-allocation"
 import type { RevenueRefundMode } from "./store-revenue"
+import {
+  classifyRevenueSale,
+  otherPaymentName,
+  type RevenueSale,
+  type RevenueSourceCategory,
+} from "./revenue-sources"
 
 export type StandalonePaymentBookingAttribution = {
   id: string
@@ -17,6 +23,8 @@ export type StandalonePaymentBookingAttribution = {
 
 export type StandalonePaymentCreditGrantAttribution = {
   id: string
+  /** PACK, MEMBERSHIP, REFUND …: tells a pack sale from a cancellation credit. */
+  kind?: string | null
   title: string
   totalCredits: number
   locationId: string | null
@@ -41,12 +49,21 @@ export type StandaloneReportPayment = {
   bookings?: StandalonePaymentBookingAttribution[]
   creditGrants?: StandalonePaymentCreditGrantAttribution[]
   reportingLocationFallback?: { id: string; name: string } | null
+  /** What was sold, for "Revenue by source". Loaded for the report window only. */
+  origin?: string | null
+  saleBookingType?: string | null
+  salePurchaseKind?: string | null
+  salePlanKind?: string | null
+  saleName?: string | null
 }
 
 export type StandalonePaymentRevenueSlice = {
   classTypeName: string
   locationId: string | null
   locationName: string
+  /** The kind of sale (membership, class pack, drop-in …) and the product sold. */
+  sourceCategory: RevenueSourceCategory
+  sourceName: string
   amount: number
 }
 
@@ -152,6 +169,7 @@ type PaymentAttribution = {
   weighted: WeightedAttribution[]
   bookingKeyById: Map<string, string>
   identityByKey: Map<string, AttributionIdentity>
+  refundSource: Pick<AttributionIdentity, "sourceCategory" | "sourceName">
 }
 
 type InternalRevenueSlice = StandalonePaymentRevenueSlice & {
@@ -160,7 +178,26 @@ type InternalRevenueSlice = StandalonePaymentRevenueSlice & {
 }
 
 function attributionKey(input: AttributionIdentity) {
-  return `${input.classTypeName}\u0000${input.locationId || ""}\u0000${input.locationName}`
+  return [
+    input.classTypeName,
+    input.locationId || "",
+    input.locationName,
+    input.sourceCategory,
+    input.sourceName,
+  ].join("\u0000")
+}
+
+export function standalonePaymentSale(payment: StandaloneReportPayment): RevenueSale {
+  return classifyRevenueSale({
+    origin: payment.origin,
+    description: payment.description,
+    saleBookingType: payment.saleBookingType,
+    salePurchaseKind: payment.salePurchaseKind,
+    salePlanKind: payment.salePlanKind,
+    saleName: payment.saleName,
+    creditGrants: payment.creditGrants,
+    hasBookings: (payment.bookings || []).length > 0,
+  })
 }
 
 function addWeightedAttribution(
@@ -179,17 +216,24 @@ function addWeightedAttribution(
 
 function bookingAttribution(
   booking: StandalonePaymentBookingAttribution,
-  weight: number
+  weight: number,
+  sale: RevenueSale
 ): AttributionIdentity & { weight: number } {
+  const classTypeName = booking.classSession.classType.name || "Class payment"
   return {
-    classTypeName: booking.classSession.classType.name || "Class payment",
+    classTypeName,
     locationId: booking.classSession.location.id,
     locationName: booking.classSession.location.name || "Unknown location",
+    // A pack bought with its first class is a pack sale; only a class paid for
+    // on its own is named after the class.
+    sourceCategory: sale.category,
+    sourceName: sale.product || classTypeName,
     weight,
   }
 }
 
 function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
+  const sale = standalonePaymentSale(payment)
   const weighted = new Map<string, WeightedAttribution>()
   const bookings = payment.bookings || []
   const bookingsBySeat = new Map<string, StandalonePaymentBookingAttribution>()
@@ -198,7 +242,7 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
   const identityByKey = new Map<string, AttributionIdentity>()
 
   for (const booking of bookings) {
-    const identity = bookingAttribution(booking, 1)
+    const identity = bookingAttribution(booking, 1, sale)
     const key = attributionKey(identity)
     bookingKeyById.set(booking.id, key)
     identityByKey.set(key, identity)
@@ -236,7 +280,7 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
       }
       addWeightedAttribution(
         weighted,
-        bookingAttribution(booking, allocation.amountMinor)
+        bookingAttribution(booking, allocation.amountMinor, sale)
       )
     }
     if (unknownAllocationMinor > 0) {
@@ -244,6 +288,8 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
         classTypeName: "Unattributed payment",
         locationId: null,
         locationName: "Unattributed payments",
+        sourceCategory: sale.category,
+        sourceName: sale.product || "Unattributed payment",
         weight: unknownAllocationMinor,
       })
     }
@@ -259,7 +305,7 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
       for (const booking of exactSeatCash) {
         addWeightedAttribution(
           weighted,
-          bookingAttribution(booking, Number(booking.cashPaidAmountMinor))
+          bookingAttribution(booking, Number(booking.cashPaidAmountMinor), sale)
         )
       }
     } else {
@@ -279,7 +325,8 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
           weighted,
           bookingAttribution(
             booking,
-            paidWeightTotal > 0 ? weight : 1
+            paidWeightTotal > 0 ? weight : 1,
+            sale
           )
         )
       }
@@ -295,6 +342,8 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
           grant.location?.name ||
           payment.reportingLocationFallback?.name ||
           "Unattributed payments",
+        sourceCategory: sale.category,
+        sourceName: sale.product || grant.title || otherPaymentName(payment.origin),
         weight: Math.max(1, grant.totalCredits || 0),
       })
     }
@@ -306,6 +355,9 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
       locationId: payment.reportingLocationFallback?.id || null,
       locationName:
         payment.reportingLocationFallback?.name || "Imported payments",
+      sourceCategory: sale.category,
+      // Never the free-text description: staff may have typed a name into it.
+      sourceName: sale.product || otherPaymentName(payment.origin),
       weight: 1,
     })
   }
@@ -314,10 +366,22 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
     identityByKey.set(entry.key, entry)
   }
 
+  // A refund that cannot be matched to one of the payment's classes still
+  // belongs to what the payment bought.
+  const firstBooking = bookings[0]
+  const refundSource = {
+    sourceCategory: sale.category,
+    sourceName:
+      sale.product ||
+      (firstBooking ? firstBooking.classSession.classType.name || "Class payment" : null) ||
+      otherPaymentName(payment.origin),
+  }
+
   return {
     weighted: Array.from(weighted.values()),
     bookingKeyById,
     identityByKey,
+    refundSource,
   } satisfies PaymentAttribution
 }
 
@@ -340,6 +404,8 @@ function allocateGrossRevenue(
       classTypeName: entry.classTypeName,
       locationId: entry.locationId,
       locationName: entry.locationName,
+      sourceCategory: entry.sourceCategory,
+      sourceName: entry.sourceName,
       grossAmount: amount,
       amount,
     }
@@ -356,12 +422,15 @@ function succeededRefundRows(payment: StandaloneReportPayment) {
     }))
 }
 
+const UNATTRIBUTED_REFUND_KEY = "Unattributed refund\u0000\u0000Unattributed refunds"
+
 function addUnattributedRefund(
   slices: InternalRevenueSlice[],
-  amount: number
+  amount: number,
+  source: PaymentAttribution["refundSource"]
 ) {
   if (amount <= 0) return
-  const key = "Unattributed refund\u0000\u0000Unattributed refunds"
+  const key = UNATTRIBUTED_REFUND_KEY
   const existing = slices.find((slice) => slice.key === key)
   if (existing) {
     existing.amount -= amount
@@ -372,9 +441,52 @@ function addUnattributedRefund(
     classTypeName: "Unattributed refund",
     locationId: null,
     locationName: "Unattributed refunds",
+    sourceCategory: source.sourceCategory,
+    sourceName: source.sourceName,
     grossAmount: 0,
     amount: -amount,
   })
+}
+
+/**
+ * "Revenue by source" only: a refund that could not be matched to one of the
+ * payment's classes comes off what is left of the payment, shared across what
+ * it bought in proportion, so no single class or product goes below zero. The
+ * piece keeps its "Unattributed refund" class and location, so the class-type
+ * and location splits are exactly as before.
+ */
+function shareUnattributedRefundAcrossSources(slices: InternalRevenueSlice[]) {
+  const index = slices.findIndex((slice) => slice.key === UNATTRIBUTED_REFUND_KEY)
+  if (index < 0) return slices
+  const refund = slices[index]
+  const shares = new Map<string, { sourceCategory: RevenueSourceCategory; sourceName: string; amount: number }>()
+  slices.forEach((slice, sliceIndex) => {
+    if (sliceIndex === index || slice.amount <= 0) return
+    const key = `${slice.sourceCategory}\u0000${slice.sourceName}`
+    const share = shares.get(key) || { sourceCategory: slice.sourceCategory, sourceName: slice.sourceName, amount: 0 }
+    share.amount += slice.amount
+    shares.set(key, share)
+  })
+  const entries = Array.from(shares.values())
+  const positiveTotal = entries.reduce((sum, entry) => sum + entry.amount, 0)
+  if (entries.length === 0 || positiveTotal <= 0) return slices
+
+  let allocated = 0
+  const pieces = entries.map((entry, entryIndex) => {
+    const amount =
+      entryIndex === entries.length - 1
+        ? refund.amount - allocated
+        : (refund.amount * entry.amount) / positiveTotal
+    allocated += amount
+    return {
+      ...refund,
+      key: `${refund.key}\u0000${entry.sourceCategory}\u0000${entry.sourceName}`,
+      sourceCategory: entry.sourceCategory,
+      sourceName: entry.sourceName,
+      amount,
+    }
+  })
+  return [...slices.slice(0, index), ...pieces, ...slices.slice(index + 1)]
 }
 
 /**
@@ -412,7 +524,7 @@ export function standalonePaymentRevenueSlices(
 
       const bookingKey = attribution.bookingKeyById.get(refund.bookingId)
       if (!bookingKey) {
-        addUnattributedRefund(allSlices, appliedAmount)
+        addUnattributedRefund(allSlices, appliedAmount, attribution.refundSource)
         continue
       }
 
@@ -435,9 +547,9 @@ export function standalonePaymentRevenueSlices(
           Math.max(0, target.amount)
         )
         target.amount -= targetedAmount
-        addUnattributedRefund(allSlices, appliedAmount - targetedAmount)
+        addUnattributedRefund(allSlices, appliedAmount - targetedAmount, attribution.refundSource)
       } else {
-        addUnattributedRefund(allSlices, appliedAmount)
+        addUnattributedRefund(allSlices, appliedAmount, attribution.refundSource)
       }
     }
 
@@ -464,7 +576,7 @@ export function standalonePaymentRevenueSlices(
           slice.amount -= refundAmount
         })
       } else {
-        addUnattributedRefund(allSlices, unscopedRefund)
+        addUnattributedRefund(allSlices, unscopedRefund, attribution.refundSource)
       }
     }
 
@@ -475,12 +587,14 @@ export function standalonePaymentRevenueSlices(
     }
   }
 
-  const output = allSlices
+  const output = shareUnattributedRefundAcrossSources(allSlices)
     .filter((slice) => Math.abs(slice.amount) > Number.EPSILON)
-    .map(({ classTypeName, locationId, locationName, amount }) => ({
+    .map(({ classTypeName, locationId, locationName, sourceCategory, sourceName, amount }) => ({
       classTypeName,
       locationId,
       locationName,
+      sourceCategory,
+      sourceName,
       amount,
     }))
 

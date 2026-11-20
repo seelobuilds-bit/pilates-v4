@@ -17,6 +17,7 @@ import {
   type StandaloneReportPayment,
 } from "./standalone-payments"
 import { SALE_PERIOD_REVENUE_BASIS } from "./revenue-basis"
+import { createRevenueSourceAccumulator, type RevenueSourceGroup } from "./revenue-sources"
 import {
   convertReportCurrency,
   type RevenueCurrencyBreakdown,
@@ -57,6 +58,8 @@ type RevenueSummary = {
   }
   byLocation: Array<{ name: string; amount: number }>
   byClassType: Array<{ name: string; amount: number }>
+  /** What customers paid for: memberships, class packs, intro offers, drop-ins … with their products. */
+  bySource: RevenueSourceGroup[]
   monthly: Array<{ month: string; amount: number; target: number }>
 }
 
@@ -104,6 +107,7 @@ export function buildRevenueSummary({
 }): RevenueSummary {
   const revenueByLocation: Record<string, number> = {}
   const revenueByClassType: Record<string, number> = {}
+  const revenueBySource = createRevenueSourceAccumulator()
   const revenueByCurrency: Record<string, number> = {}
   let totalRevenue = 0
   const resolvedDisplayCurrency = displayCurrency.toLowerCase()
@@ -137,18 +141,20 @@ export function buildRevenueSummary({
     addRevenueToMonthlyBuckets(monthlyRevenueLookup, date, convertedAmount)
   }
 
-  for (const booking of bookings) {
-    if (booking.status === "CANCELLED") continue
+  bookings.forEach((booking, bookingIndex) => {
+    if (booking.status === "CANCELLED") return
     const amount = resolveReportedBookingRevenue(booking, refundMode)
     const convertedAmount = addRevenue(amount, booking.payment?.currency || booking.currency)
-    if (convertedAmount <= 0) continue
+    if (convertedAmount <= 0) return
 
     const locationName = booking.classSession.location?.name || "Unattributed payments"
     revenueByLocation[locationName] = (revenueByLocation[locationName] || 0) + convertedAmount
 
     const className = booking.classSession.classType.name || "Class payment"
     revenueByClassType[className] = (revenueByClassType[className] || 0) + convertedAmount
-  }
+    // Older bookings paid without a Payment row: a class paid for on its own.
+    revenueBySource.add("dropin", className, convertedAmount, `booking:${bookingIndex}`)
+  })
 
   for (const order of storeOrders) {
     const amount = resolveStoreOrderRevenue(order, { refundMode })
@@ -158,6 +164,7 @@ export function buildRevenueSummary({
     const sourceName = storeSourceName(order)
     revenueByClassType[sourceName] = (revenueByClassType[sourceName] || 0) + convertedAmount
     revenueByLocation["Online store"] = (revenueByLocation["Online store"] || 0) + convertedAmount
+    revenueBySource.add("store", sourceName, convertedAmount, `store:${order.id}`)
   }
 
   for (const payment of standalonePayments) {
@@ -176,6 +183,7 @@ export function buildRevenueSummary({
         (revenueByClassType[slice.classTypeName] || 0) + convertedAmount
       revenueByLocation[slice.locationName] =
         (revenueByLocation[slice.locationName] || 0) + convertedAmount
+      revenueBySource.add(slice.sourceCategory, slice.sourceName, convertedAmount, `payment:${payment.id}`)
     }
   }
 
@@ -254,6 +262,7 @@ export function buildRevenueSummary({
       name,
       amount: roundedClassTypeAmounts[index],
     })),
+    bySource: revenueBySource.build(roundReportCurrencyBucketsToAggregate),
     monthly: monthlyRevenueBuckets.map((bucket) => ({
       month: bucket.month,
       amount: roundReportCurrency(bucket.revenue),

@@ -68,16 +68,22 @@ assert.match(
 )
 assert.match(
   reportsPageSource,
-  /normalizeFillRateByDay/,
-  "reports page should normalize fill-rate-by-day chart rows into a stable weekday graphic"
+  /<FillRateByDayCard[\s\S]*byDayPrevious={reportData\.utilisation\.byDayPrevious}[\s\S]*overTime={reportData\.utilisation\.byDayOverTime}/,
+  "reports page should draw class fill rate by day with the earlier period and the week-by-week view"
+)
+const fillRateCardSource = fs.readFileSync("src/components/reporting/fill-rate-by-day-card.tsx", "utf8")
+assert.match(
+  fillRateCardSource,
+  /export function normalizeFillRateDays/,
+  "fill-rate-by-day rows should be normalized into a stable Monday-to-Sunday graphic"
 )
 assert.match(
-  reportsPageSource,
-  /grid h-full grid-cols-7 items-end gap-2/,
+  fillRateCardSource,
+  /grid grid-cols-7 items-end/,
   "class fill rate by day should render a seven-day bar chart graphic"
 )
 assert.match(
-  reportsPageSource,
+  fillRateCardSource,
   /No class fill data yet/,
   "class fill rate by day should show a clear empty state instead of a blank chart"
 )
@@ -87,6 +93,11 @@ const classLocationFilters = baseQuerySource.match(/\.\.\.classSessionLocationFi
 assert.ok(
   classLocationFilters.length >= 4,
   `expected locationId filters across report class, booking, and cancellation queries; saw ${classLocationFilters.length}`
+)
+assert.match(
+  baseQuerySource,
+  /fetchClassFillRows\({\s*studioId,\s*startDate: previousStartDate,\s*endDate: startDate,\s*locationFilter: classSessionLocationFilter,/,
+  "the earlier period's class fill should use the same location and currency filter as this period"
 )
 assert.match(
   baseQuerySource,
