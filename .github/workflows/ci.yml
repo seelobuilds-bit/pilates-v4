@@ -292,6 +292,15 @@ jobs:
       - name: Reporting revenue summary regression
         run: pnpm test:reporting:revenue-summary
 
+      - name: Reporting revenue by source regression
+        run: pnpm test:reporting:revenue-sources
+
+      - name: Reporting fill rate by day regression
+        run: pnpm test:reporting:fill-rate-by-day
+
+      - name: Reporting packs and memberships regression
+        run: pnpm test:reporting:products
+
       - name: Accountant export regression
         run: pnpm test:reporting:accountant-export
 

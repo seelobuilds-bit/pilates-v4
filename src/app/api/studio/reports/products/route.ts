@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
-import { buildProductReport } from "@/lib/reporting/products"
+import { loadStudioProductReport } from "@/lib/reporting/products-loader"
 
 export async function GET(request: NextRequest) {
   const session = await getSession()
@@ -16,50 +16,7 @@ export async function GET(request: NextRequest) {
     if (!location) return NextResponse.json({ error: "Location not found" }, { status: 404 })
   }
 
-  const [grants, membershipPlans] = await Promise.all([
-    db.clientCreditGrant.findMany({
-      where: {
-        studioId,
-        kind: { in: ["PACK", "MEMBERSHIP"] },
-        ...(locationId ? { locationId } : {}),
-      },
-      select: {
-        id: true,
-        kind: true,
-        status: true,
-        title: true,
-        totalCredits: true,
-        remainingCredits: true,
-        startsAt: true,
-        expiresAt: true,
-        grantedAt: true,
-        amountPaid: true,
-        currency: true,
-        client: { select: { id: true, firstName: true, lastName: true, email: true } },
-        location: { select: { id: true, name: true } },
-      },
-      orderBy: { grantedAt: "desc" },
-    }),
-    db.clientBookingPlan.findMany({
-      where: {
-        studioId,
-        kind: "MEMBERSHIP",
-        ...(locationId ? { locationId } : {}),
-      },
-      select: {
-        id: true,
-        kind: true,
-        status: true,
-        title: true,
-        startDate: true,
-        endDate: true,
-        client: { select: { id: true } },
-      },
-    }),
-  ])
-
-  return NextResponse.json({
-    ...buildProductReport({ grants, membershipPlans }),
-    generatedAt: new Date().toISOString(),
-  })
+  return NextResponse.json(
+    await loadStudioProductReport({ studioId, locationId, searchParams: request.nextUrl.searchParams })
+  )
 }

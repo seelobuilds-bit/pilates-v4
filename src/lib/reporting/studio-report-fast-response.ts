@@ -17,9 +17,12 @@ import {
   standalonePaymentRevenueSlices,
 } from "./standalone-payments"
 import {
+  fetchClassFillRows,
   fetchPaidStoreOrdersWindow,
   fetchStandalonePaymentsWindow,
+  resolveClassSessionLocationFilter,
 } from "./studio-report-base-query"
+import { buildFillRateByDayReport } from "./fill-rate-by-day"
 import {
   resolveStoreOrderRevenue,
   storeRevenueDate,
@@ -30,7 +33,6 @@ type CountRow = { count: bigint | number | null }
 type BookingStatusRow = { status: string; count: bigint | number | null }
 type ClassSummaryRow = { total: bigint | number | null; capacity: number | null; attendance: bigint | number | null }
 type NamedCountRow = { name: string | null; count: bigint | number | null }
-type DayFillRow = { day: string | null; classes: bigint | number | null; capacity: number | null; attendance: bigint | number | null }
 type TimeFillRow = { time: string | null; classes: bigint | number | null; capacity: number | null; attendance: bigint | number | null }
 type TopClassRow = { id: string | null; name: string | null; classes: bigint | number | null; capacity: number | null; attendance: bigint | number | null }
 type InstructorRow = {
@@ -258,6 +260,7 @@ export async function buildFastStudioReportResponse(args: {
       endDate: reportEndDate,
       locationId,
       currency,
+      withSaleDetails: true,
     }),
     fetchStandalonePaymentsWindow({
       studioId,
@@ -326,7 +329,6 @@ export async function buildFastStudioReportResponse(args: {
     classSummaryRows,
     classByLocationRows,
     classByTeacherRows,
-    classByDayRows,
     classByTimeRows,
     topClassRows,
     totalClientRows,
@@ -413,31 +415,6 @@ export async function buildFastStudioReportResponse(args: {
       GROUP BY name
       ORDER BY count DESC
     `,
-	    db.$queryRaw<DayFillRow[]>`
-	      WITH class_rollups AS (
-	        SELECT
-	          cs."id",
-	          TO_CHAR(cs."startTime", 'Dy') AS day,
-	          EXTRACT(ISODOW FROM cs."startTime") AS sort_day,
-	          cs."capacity",
-	          COUNT(b."id") FILTER (WHERE b."status" IN ('CONFIRMED', 'COMPLETED', 'NO_SHOW')) AS attendance
-	        FROM "ClassSession" cs
-	        LEFT JOIN "Booking" b ON b."classSessionId" = cs."id"
-	        WHERE cs."studioId" = ${studioId}
-	          AND cs."startTime" >= ${startDate}
-	          AND cs."startTime" < ${reportEndDate}
-	          ${locationClause}
-	        GROUP BY cs."id", cs."startTime", cs."capacity"
-	      )
-	      SELECT
-	        day,
-	        COUNT(*) AS classes,
-	        COALESCE(SUM("capacity"), 0)::float AS capacity,
-	        COALESCE(SUM(attendance), 0) AS attendance
-	      FROM class_rollups
-	      GROUP BY day, sort_day
-	      ORDER BY sort_day
-	    `,
 	    db.$queryRaw<TimeFillRow[]>`
 	      WITH class_rollups AS (
 	        SELECT
@@ -639,6 +616,40 @@ export async function buildFastStudioReportResponse(args: {
       ORDER BY date ASC
     `,
   ])
+  // Started only once the queries above have all worked, so a failed fast
+  // report (which falls back to the full builder) leaves nothing running.
+  const classLocationFilter = resolveClassSessionLocationFilter({ locationId })
+  const [classFillRows, previousClassFillRows, cancelledBookingRows] = await Promise.all([
+    // One row per class, so days follow each class's own time zone (not UTC).
+    fetchClassFillRows({
+      studioId,
+      startDate,
+      endDate: reportEndDate,
+      locationFilter: classLocationFilter,
+    }),
+    fetchClassFillRows({
+      studioId,
+      startDate: previousStartDate,
+      endDate: startDate,
+      locationFilter: classLocationFilter,
+    }),
+    db.$queryRaw<CountRow[]>`
+      SELECT COUNT(*) AS count
+      FROM "Booking" b
+      JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
+      WHERE b."studioId" = ${studioId}
+        AND b."status" = 'CANCELLED'
+        AND cs."startTime" >= ${startDate}
+        AND cs."startTime" < ${reportEndDate}
+        ${locationClause}
+    `,
+  ])
+  const fillRateByDay = buildFillRateByDayReport({
+    sessions: classFillRows,
+    previousSessions: previousClassFillRows,
+    reportTimeZone: timeZone,
+    periodDays: days,
+  })
 
   // Payment rows are the one canonical cash source, so a multi-seat Payment
   // cannot be multiplied by its Booking rows.
@@ -723,6 +734,7 @@ export async function buildFastStudioReportResponse(args: {
         conversion: canonicalRevenue.conversion,
         byLocation: canonicalRevenue.byLocation,
         byClassType: canonicalRevenue.byClassType,
+        bySource: canonicalRevenue.bySource,
         monthly: seriesPoints.map((point) => ({
           month: point.date,
           amount: point.revenue,
@@ -761,11 +773,10 @@ export async function buildFastStudioReportResponse(args: {
           fill: ratioPercentage(toNumber(row.attendance), toNumber(row.capacity), 0),
           classes: toNumber(row.classes),
         })),
-        byDay: classByDayRows.map((row) => ({
-          day: row.day?.trim() || "Day",
-          fill: ratioPercentage(toNumber(row.attendance), toNumber(row.capacity), 0),
-          classes: toNumber(row.classes),
-        })),
+        byDay: fillRateByDay.byDay,
+        byDayPrevious: fillRateByDay.byDayPrevious,
+        byDayOverTime: fillRateByDay.byDayOverTime,
+        previousAverageFill: fillRateByDay.previousAverageFill,
 	      topClasses: topClassRows.map((row) => ({
 	        id: row.id || row.name || "class",
 	        name: row.name || "Class",
@@ -776,6 +787,7 @@ export async function buildFastStudioReportResponse(args: {
       },
       bookings: {
         total: totalBookings,
+        cancelled: toNumber(cancelledBookingRows[0]?.count),
         uniqueClients,
         newClientBookings,
         averageBookingsPerClient: uniqueClients > 0 ? Math.round((totalBookings / uniqueClients) * 100) / 100 : 0,

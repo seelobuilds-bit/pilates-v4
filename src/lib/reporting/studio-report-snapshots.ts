@@ -4,6 +4,10 @@ import { isPartialReportPayload } from "@/lib/reporting/studio-report-partial-pa
 const REPORT_SNAPSHOT_FRESH_MS = 15 * 60_000
 const REPORT_SNAPSHOT_STALE_MS = 24 * 60 * 60_000
 const IGNORED_REPORT_CACHE_PARAMS = new Set(["attempt", "rid"])
+// Raise when the saved report changes shape, so a snapshot saved by older code
+// (up to a day old) is never shown by a page that expects the new fields.
+// 2: revenue by source grouped by what was sold, fill rate by day compared over time.
+const REPORT_SNAPSHOT_FORMAT = "2"
 
 export type StudioReportSnapshot = {
   payload: unknown
@@ -18,7 +22,7 @@ export function studioReportSnapshotCacheKey(studioId: string, searchParams: URL
     params.delete(param)
   }
   params.sort()
-  return `${studioId}:${params.toString()}`
+  return `${studioId}:f${REPORT_SNAPSHOT_FORMAT}:${params.toString()}`
 }
 
 export function studioReportSnapshotExpiry(now = new Date()) {
