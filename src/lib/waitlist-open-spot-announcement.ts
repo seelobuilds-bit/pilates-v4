@@ -44,6 +44,7 @@ export async function announceOpenSpotToWaitlist(args: {
             requestOrigin: args.requestOrigin,
           }),
           expiresAt: entry.expiresAt,
+          classSessionId: entry.classSession.id,
         })
       )
     )

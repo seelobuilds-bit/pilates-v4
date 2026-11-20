@@ -1005,6 +1005,7 @@ export async function DELETE(
           requestOrigin: request.nextUrl.origin,
         }),
         expiresAt: entry.expiresAt,
+        classSessionId: entry.classSession.id,
           })
         )
       ).catch(err => console.error('Failed to send waitlist notification:', err))

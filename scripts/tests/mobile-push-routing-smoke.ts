@@ -44,6 +44,7 @@ assertEqual(
 assertEqual("booking created route", routeFromPushPayload({ type: "mobile_booking_created" }), "/(app)/schedule")
 assertEqual("booking reactivated route", routeFromPushPayload({ type: "mobile_booking_reactivated" }), "/(app)/schedule")
 assertEqual("booking cancelled route", routeFromPushPayload({ type: "mobile_booking_cancelled" }), "/(app)/schedule")
+assertEqual("waitlist place route", routeFromPushPayload({ type: "waitlist_place_open" }), "/(app)/schedule")
 assertEqual("push test route", routeFromPushPayload({ type: "mobile_push_test" }), "/(app)/profile")
 assertEqual("unknown type route", routeFromPushPayload({ type: "other" }), null)
 assertEqual("empty payload route", routeFromPushPayload(null), null)

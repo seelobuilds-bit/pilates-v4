@@ -83,6 +83,7 @@ export async function GET(
           requestOrigin: request.nextUrl.origin,
         }),
         expiresAt: entry.expiresAt,
+        classSessionId: entry.classSession.id,
           })
         )
       ).catch((emailError) => {
