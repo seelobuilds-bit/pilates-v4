@@ -2,6 +2,7 @@ import { Resend } from "resend"
 import { db } from "@/lib/db"
 import { SystemEmailType } from "@prisma/client"
 import { isWaitlistTextReady, sendWaitlistPlaceText } from "@/lib/texts/automatic"
+import { sendWaitlistPlacePush } from "@/lib/waitlist-place-push"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { formatDateInTimeZone, formatTimeInTimeZone } from "@/lib/timezone"
 import {
@@ -881,6 +882,8 @@ export async function sendWaitlistNotificationEmail(params: {
   position: number
   claimUrl: string
   expiresAt?: Date | null
+  /** The class, so the phone notification can say which one it is about. */
+  classSessionId?: string | null
 }): Promise<SendEmailResult> {
   const {
     studioId,
@@ -896,6 +899,17 @@ export async function sendWaitlistNotificationEmail(params: {
     position,
     claimUrl,
   } = params
+
+  // Members with the studio's app are also told on their phone. It starts now and runs beside the
+  // email and text below; it never throws, and it never changes what this function reports.
+  const appNotification = sendWaitlistPlacePush({
+    studioId,
+    clientId,
+    className,
+    startTime,
+    timeZone: params.timeZone || "UTC",
+    classSessionId: params.classSessionId,
+  })
 
   const studio = await db.studio.findUnique({
     where: { id: studioId },
@@ -971,6 +985,7 @@ export async function sendWaitlistNotificationEmail(params: {
   })
 
   if (!shouldSendEmail && !shouldSendSms && !shouldSendChat) {
+    await appNotification
     return { success: false, error: "No enabled waitlist notification channel is reachable" }
   }
 
@@ -1046,6 +1061,8 @@ export async function sendWaitlistNotificationEmail(params: {
       console.error("Failed to create waitlist chat notification:", error)
     })
   }
+
+  await appNotification
 
   if (!shouldSendEmail && (shouldSendSms || shouldSendChat)) {
     return { success: true }

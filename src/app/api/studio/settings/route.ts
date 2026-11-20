@@ -23,6 +23,7 @@ import { normalizeTimeZone } from "@/lib/timezone"
 import { sanitizeGiftCreditConfig } from "@/lib/gift-credit-config"
 import { MAX_EVENT_CANCELLATION_HOURS } from "@/lib/cancellation-policy"
 import { getStudioFeatureValue, saveStudioFeatureSettings } from "@/lib/studio-features/store"
+import { WAITLIST_PLACE_PUSH_FEATURE } from "@/lib/waitlist-place-push-logic"
 
 const ALLOWED_CURRENCIES = ["usd", "eur", "gbp", "cad", "aud", "nzd"]
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
@@ -153,9 +154,10 @@ export async function GET() {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const [policy, eventCancellationHours] = await Promise.all([
+    const [policy, eventCancellationHours, waitlistAppNotifications] = await Promise.all([
       getEffectiveTimeOffPolicy(auth.studioId),
       getStudioFeatureValue(auth.studioId, "booking.eventCancellationHours"),
+      getStudioFeatureValue(auth.studioId, WAITLIST_PLACE_PUSH_FEATURE),
     ])
     const foundation = buildStudioBrandingFoundation({
       id: studio.id,
@@ -173,6 +175,7 @@ export async function GET() {
     return NextResponse.json({
       ...studio,
       eventCancellationHours,
+      waitlistAppNotifications,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,
       bookingFlowConfigVersion: bookingFlowConfigVersion(studio.appConfig?.bookingFlowConfig),
@@ -223,6 +226,7 @@ export async function PATCH(request: NextRequest) {
       teacherReportsEnabled,
       nonRefundableCancellationHours,
       eventCancellationHours,
+      waitlistAppNotifications,
       country,
       timezone,
       timeOffPolicy,
@@ -658,6 +662,17 @@ export async function PATCH(request: NextRequest) {
       )
     }
 
+    // The phone notification for waiting lists: also kept with Features & rules, saved only when it changes.
+    const nextWaitlistAppNotifications = typeof waitlistAppNotifications === "boolean" ? waitlistAppNotifications : undefined
+    const currentWaitlistAppNotifications = await getStudioFeatureValue(auth.studioId, WAITLIST_PLACE_PUSH_FEATURE)
+    if (nextWaitlistAppNotifications !== undefined && nextWaitlistAppNotifications !== currentWaitlistAppNotifications) {
+      await saveStudioFeatureSettings(
+        auth.studioId,
+        [{ key: WAITLIST_PLACE_PUSH_FEATURE, value: nextWaitlistAppNotifications }],
+        auth.userId
+      )
+    }
+
     const effectivePolicy = await getEffectiveTimeOffPolicy(auth.studioId)
     const mergedTypographyConfig = {
       displayFontKey: nextDisplayFontKey ?? studio.typographyConfig?.displayFontKey ?? null,
@@ -720,6 +735,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({
       ...studio,
       eventCancellationHours: normalizedEventCancellationHours ?? currentEventCancellationHours,
+      waitlistAppNotifications: nextWaitlistAppNotifications ?? currentWaitlistAppNotifications,
       appConfig: mergedAppConfig,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,

@@ -38,6 +38,7 @@ async function notifyPromotedWaitlistClient(args: {
       firstName: string
     }
     classSession: {
+      id: string
       startTime: Date
       timezone?: string | null
       classType: {
@@ -75,6 +76,7 @@ async function notifyPromotedWaitlistClient(args: {
       requestOrigin: args.requestOrigin,
     }),
     expiresAt: args.promoted.expiresAt,
+    classSessionId: args.promoted.classSession.id,
   })
 }
 

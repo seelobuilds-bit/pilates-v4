@@ -24,6 +24,11 @@ export function routeFromPushPayload(data: unknown, context?: PushRouteContext):
     return visiblePushRoute("/(app)/schedule", context)
   }
 
+  // A place opened in a class this member is on the waiting list for: straight to booking.
+  if (type === "waitlist_place_open") {
+    return visiblePushRoute("/(app)/schedule", context)
+  }
+
   if (type === "mobile_push_test") {
     return visiblePushRoute("/(app)/profile", context)
   }

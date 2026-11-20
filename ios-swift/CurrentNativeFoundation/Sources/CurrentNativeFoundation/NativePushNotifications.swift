@@ -192,12 +192,13 @@ public enum NativePushRouting {
         "mobile_booking_created",
         "mobile_booking_reactivated",
         "mobile_booking_cancelled",
-        "studio_announcement"
+        "studio_announcement",
+        "waitlist_place_open"
     ]
 
-    /// Inbox messages open the Inbox (when this person has one). Booking news and studio
-    /// announcements open a member's Bookings tab, or the first tab for staff. Anything else
-    /// (including the test notification) leaves the app where it is.
+    /// Inbox messages open the Inbox (when this person has one). Booking news, studio
+    /// announcements and a place opening on a waiting list open a member's Bookings tab, or the
+    /// first tab for staff. Anything else (including the test notification) leaves the app where it is.
     public static func tab(forType rawType: String?, role: AppRole, tabs: [RootTab]) -> RootTab? {
         let type = (rawType ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if type == inboxMessage {
