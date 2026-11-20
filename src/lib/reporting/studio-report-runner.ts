@@ -13,6 +13,8 @@ import { loadStudioReportData } from "@/lib/reporting/studio-report-loader"
 import { buildStudioReportPayload } from "./studio-report-payload"
 import { buildNonRefundableCancellationReportMetrics } from "./non-refundable-cancellations"
 import { buildStudioReportSeries } from "./studio-report-series"
+import { buildFillRateByDayReport } from "./fill-rate-by-day"
+import { countAttendedBookings } from "./attendance"
 import type { RevenueRefundMode } from "./store-revenue"
 
 type StudioReportLoadedData = Awaited<ReturnType<typeof loadStudioReportData>>
@@ -62,6 +64,7 @@ export async function runStudioReport(args: {
     monthlyStandalonePayments,
     paymentCurrencies,
     studioCurrency,
+    previousClassFillRows,
   } = data
   const reportDisplayCurrency = displayCurrency || studioCurrency || paymentCurrencies[0] || "usd"
 
@@ -97,6 +100,18 @@ export async function runStudioReport(args: {
     })
 
   const classesSummary = buildClassesSummary(classSessions)
+  const fillRateByDay = buildFillRateByDayReport({
+    sessions: classSessions.map((session) => ({
+      startTime: session.startTime,
+      capacity: session.capacity,
+      attended: countAttendedBookings(session.bookings),
+      timezone: session.timezone,
+      locationTimezone: session.location.timezone,
+    })),
+    previousSessions: previousClassFillRows,
+    reportTimeZone: timeZone,
+    periodDays: days,
+  })
 
   const clientCreatedAtById = new Map(studioClients.map((client) => [client.id, client.createdAt]))
   const bookingSummary = buildBookingSummary({
@@ -206,9 +221,16 @@ export async function runStudioReport(args: {
       clients,
       instructors: instructorRows,
       retention,
-      classes: classesSummary,
+      classes: {
+        ...classesSummary,
+        byDay: fillRateByDay.byDay,
+        byDayPrevious: fillRateByDay.byDayPrevious,
+        byDayOverTime: fillRateByDay.byDayOverTime,
+        previousAverageFill: fillRateByDay.previousAverageFill,
+      },
       bookings: {
         ...bookingSummary,
+        cancelled: cancelledBookingsInPeriod.length,
         lateCancellationCount: lateCancellationMetrics.count,
         lateCancellationRevenueKept: lateCancellationMetrics.revenueKept,
         cancellationFillRate: lateCancellationMetrics.cancellationFillRate,
