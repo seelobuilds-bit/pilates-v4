@@ -546,6 +546,20 @@ async function runStudioReportConsistencyChecks(ownerCookie) {
   if (!approxEqual(revenueTotal, revenueByClassTypeTotal, 0.01)) {
     errors.push(`revenue total mismatch (${revenueTotal} vs byClassType ${revenueByClassTypeTotal})`)
   }
+  if (Array.isArray(payload?.revenue?.bySource)) {
+    const revenueBySourceTotal = payload.revenue.bySource.reduce((sum, group) => sum + toNumber(group?.amount), 0)
+    if (!approxEqual(revenueTotal, revenueBySourceTotal, 0.01)) {
+      errors.push(`revenue total mismatch (${revenueTotal} vs bySource ${revenueBySourceTotal})`)
+    }
+    for (const group of payload.revenue.bySource) {
+      const productTotal = Array.isArray(group?.products)
+        ? group.products.reduce((sum, product) => sum + toNumber(product?.amount), 0)
+        : 0
+      if (!approxEqual(toNumber(group?.amount), productTotal, 0.01)) {
+        errors.push(`revenue source ${group?.label} mismatch (${group?.amount} vs products ${productTotal})`)
+      }
+    }
+  }
 
   const averageFill = toNumber(payload?.classes?.averageFill)
   if (averageFill < 0 || averageFill > 100) {

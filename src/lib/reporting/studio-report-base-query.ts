@@ -111,21 +111,32 @@ export async function fetchClassFillRows(args: {
       },
     },
     select: {
+      id: true,
       startTime: true,
       capacity: true,
       timezone: true,
       location: { select: { timezone: true } },
-      _count: {
-        select: {
-          bookings: { where: { status: { in: ["CONFIRMED", "COMPLETED", "NO_SHOW"] } } },
-        },
-      },
     },
   })
+  if (sessions.length === 0) return []
+
+  // Counted for these classes only, on the (classSessionId, status) index. A
+  // relation `_count` here makes Prisma group every booking in the database
+  // before joining, on every report.
+  const counts = await db.booking.groupBy({
+    by: ["classSessionId"],
+    where: {
+      classSessionId: { in: sessions.map((session) => session.id) },
+      status: { in: ["CONFIRMED", "COMPLETED", "NO_SHOW"] },
+    },
+    _count: { _all: true },
+  })
+  const attendedBySession = new Map(counts.map((row) => [row.classSessionId, row._count._all]))
+
   return sessions.map((session) => ({
     startTime: session.startTime,
     capacity: session.capacity,
-    attended: session._count.bookings,
+    attended: attendedBySession.get(session.id) ?? 0,
     timezone: session.timezone,
     locationTimezone: session.location?.timezone ?? null,
   }))
