@@ -66,10 +66,48 @@ assert.deepEqual(
   classifyRevenueSale({ origin: "CREDIT_PURCHASE", creditGrants: [{ kind: "PACK", title: "Intro offer- 4 Class Pass", totalCredits: 4 }], hasBookings: false }),
   { category: "intro", product: "Intro offer- 4 Class Pass" }
 )
-// Payments with nothing to go on are grouped by kind, never by free text.
+// Payments with nothing to go on are grouped by kind, never by free text: staff type these
+// descriptions and they can hold a customer's name (independent review, 20 Nov 2026).
 assert.deepEqual(
   classifyRevenueSale({ origin: "INSTRUCTOR_CHARGE", description: "Private session for Jane", hasBookings: false }),
   { category: "other", product: "Charged by an instructor" }
+)
+assert.deepEqual(
+  classifyRevenueSale({ origin: "INSTRUCTOR_CHARGE", description: "Drop-in - Mary Murphy", hasBookings: false }),
+  { category: "other", product: "Charged by an instructor" }
+)
+assert.deepEqual(
+  classifyRevenueSale({ origin: "TAP_TO_PAY", description: "Single class - John Smith", hasBookings: false }),
+  { category: "other", product: "Card payments at the desk" }
+)
+assert.deepEqual(
+  classifyRevenueSale({ origin: "MANUAL", description: "10 Class Pack - paid cash, Ann Byrne", hasBookings: false }),
+  { category: "other", product: "Payments added by hand" }
+)
+assert.deepEqual(classifyRevenueSale({ origin: "STORE", description: "Grip socks for Ann", hasBookings: false }), {
+  category: "store",
+  product: "Shop sales",
+})
+// The video library's checkouts are recorded as in-app purchases.
+assert.deepEqual(classifyRevenueSale({ origin: "IN_APP_PURCHASE", description: "Online Membership - monthly", hasBookings: false }), {
+  category: "vault",
+  product: "Online Membership",
+})
+assert.deepEqual(classifyRevenueSale({ origin: "IN_APP_PURCHASE", description: "Studio At Home Pass - yearly", hasBookings: false }), {
+  category: "vault",
+  product: "Studio At Home Pass",
+})
+assert.deepEqual(classifyRevenueSale({ origin: "IN_APP_PURCHASE", description: "Intro to Reformer - Online course", hasBookings: false }), {
+  category: "vault",
+  product: "Intro to Reformer - Online course",
+})
+assert.deepEqual(classifyRevenueSale({ origin: "IN_APP_PURCHASE", description: "Vault subscription renewal", hasBookings: false }), {
+  category: "vault",
+  product: "Video subscription renewals",
+})
+assert.deepEqual(
+  classifyRevenueSale({ origin: "BOOKING", salePlanKind: "provider_vault_course", description: "Mat basics", hasBookings: false }),
+  { category: "vault", product: "Mat basics" }
 )
 assert.deepEqual(classifyRevenueSale({ origin: "VAULT", description: "Pilates at home", hasBookings: false }), {
   category: "vault",
@@ -159,6 +197,41 @@ const refundedPack: StandaloneReportPayment = {
 const refundedSlices = standalonePaymentRevenueSlices(refundedPack, "net")
 assert.equal(Number(refundedSlices.reduce((sum, slice) => sum + slice.amount, 0).toFixed(2)), 50)
 assert.ok(refundedSlices.every((slice) => slice.sourceCategory === "pack" && slice.sourceName === "5 Class Pack"))
+
+// A refund bigger than its class's share comes off the rest of the payment, never leaving a class
+// below zero (independent review, 20 Nov 2026): EUR 40 for Reformer (30) and Mat (10), EUR 35 refunded
+// against the Reformer booking.
+const mat = { classType: { name: "Mat" }, location: { id: "loc-enn", name: "Enniskillen" } }
+const twoClasses: StandaloneReportPayment = {
+  id: "pay-two",
+  amount: 4000,
+  currency: "eur",
+  status: "PARTIALLY_REFUNDED",
+  refundedAmount: 35,
+  refunds: [{ amountMinor: 3500, status: "SUCCEEDED", bookingId: "b-reformer" }],
+  description: "Two classes",
+  createdAt: new Date("2026-11-10T09:00:00.000Z"),
+  origin: "BOOKING",
+  bookings: [
+    { id: "b-reformer", status: "CONFIRMED", paidAmount: 30, cashPaidAmountMinor: 3000, classSessionId: "s-a", seatNumber: 1, classSession: beginner },
+    { id: "b-mat", status: "CONFIRMED", paidAmount: 10, cashPaidAmountMinor: 1000, classSessionId: "s-b", seatNumber: 1, classSession: mat },
+  ],
+  creditGrants: [],
+}
+const twoClassSlices = standalonePaymentRevenueSlices(twoClasses, "net")
+const bySourceName = new Map<string, number>()
+for (const slice of twoClassSlices) {
+  bySourceName.set(slice.sourceName, Number(((bySourceName.get(slice.sourceName) || 0) + slice.amount).toFixed(2)))
+}
+assert.equal(Number(twoClassSlices.reduce((sum, slice) => sum + slice.amount, 0).toFixed(2)), 5)
+assert.equal(bySourceName.get("Mat"), 5)
+assert.ok(!bySourceName.get("Reformer Beginner"), "the refunded class is at zero, not below it")
+assert.ok(Array.from(bySourceName.values()).every((amount) => amount >= 0))
+// The class-type and location splits keep their "Unattributed refund" line, exactly as before.
+assert.equal(
+  Number(twoClassSlices.filter((slice) => slice.classTypeName === "Unattributed refund").reduce((sum, slice) => sum + slice.amount, 0).toFixed(2)),
+  -5
+)
 
 // --- The summary --------------------------------------------------------------------------------
 

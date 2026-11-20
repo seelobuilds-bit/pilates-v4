@@ -91,7 +91,8 @@ function sessionFill(session: FillRateSessionRow) {
   return ratioPercentage(Math.max(0, session.attended), session.capacity, 0)
 }
 
-function averageFill(sessions: FillRateSessionRow[]) {
+/** The headline "average fill": every class counts once, however big it is. */
+export function averageClassFill(sessions: FillRateSessionRow[]) {
   if (sessions.length === 0) return 0
   const total = sessions.reduce(
     (sum, session) => sum + ratioPercentage(Math.max(0, session.attended), session.capacity, 4),
@@ -156,7 +157,7 @@ export function buildFillRateByDayReport(args: {
   return {
     byDay: byWeekday(sessions, reportTimeZone),
     byDayPrevious: previousSessions ? byWeekday(previousSessions, reportTimeZone) : null,
-    previousAverageFill: previousSessions && previousSessions.length > 0 ? averageFill(previousSessions) : null,
+    previousAverageFill: previousSessions && previousSessions.length > 0 ? averageClassFill(previousSessions) : null,
     byDayOverTime: overTime(sessions, reportTimeZone, unit),
   }
 }

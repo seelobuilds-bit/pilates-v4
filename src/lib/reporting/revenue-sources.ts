@@ -133,6 +133,31 @@ function benefitGrant(grants: RevenueSaleInput["creditGrants"]) {
   )
 }
 
+// Payment kinds whose description the app writes itself ("Reformer Beginner -
+// Intro Offer", "Gift: 8 Class Pack - Riverflow", "4 Class Membership -
+// Enniskillen"), plus LegitFit imports. Staff type the description of an
+// instructor charge or a desk payment, and it can hold a customer's name, so
+// it is never shown as a product.
+const APP_DESCRIBED_ORIGINS = new Set(["", "BOOKING", "CREDIT_PURCHASE", "GIFT", "MEMBERSHIP"])
+
+function isOnDemandVideoSale(input: RevenueSaleInput, origin: string) {
+  // The video library's checkouts are recorded as in-app purchases.
+  return (
+    origin === "VAULT" ||
+    origin === "IN_APP_PURCHASE" ||
+    /^provider_vault_/i.test(input.salePlanKind || "") ||
+    /^vault_/i.test(input.salePurchaseKind || "")
+  )
+}
+
+/** "Online Membership - monthly" → "Online Membership"; a course keeps its title. */
+function onDemandVideoName(description: string | null | undefined) {
+  const name = cleanName(description)
+  if (!name) return "On-demand videos"
+  if (/^vault subscription renewal$/i.test(name)) return "Video subscription renewals"
+  return name.replace(/\s+-\s+(week|weekly|month|monthly|year|yearly|annual|annually)$/i, "").trim() || "On-demand videos"
+}
+
 /** What one payment paid for. */
 export function classifyRevenueSale(input: RevenueSaleInput): RevenueSale {
   const origin = (input.origin || "").toUpperCase()
@@ -140,7 +165,8 @@ export function classifyRevenueSale(input: RevenueSaleInput): RevenueSale {
   const planName = cleanName(input.saleName)
   const benefit = benefitGrant(input.creditGrants)
   const benefitName = cleanName(benefit?.title)
-  const described = revenueSaleFromDescription(input.description)
+  const describable = APP_DESCRIBED_ORIGINS.has(origin) || /^LegitFit\b/i.test((input.description || "").trim())
+  const described = describable ? revenueSaleFromDescription(input.description) : null
 
   if (origin === "GIFT" || input.salePurchaseKind === "gift_credits") {
     return {
@@ -153,11 +179,11 @@ export function classifyRevenueSale(input: RevenueSaleInput): RevenueSale {
         "Gift voucher",
     }
   }
-  if (origin === "VAULT") {
-    return { category: "vault", product: cleanName(input.description) || "On-demand videos" }
+  if (isOnDemandVideoSale(input, origin)) {
+    return { category: "vault", product: onDemandVideoName(input.description) }
   }
   if (origin === "STORE") {
-    return { category: "store", product: cleanName(input.description) || "Shop" }
+    return { category: "store", product: "Shop sales" }
   }
   if (input.salePlanKind === "membership_arrangement") {
     return { category: "membership", product: benefitName || planName || "Membership" }
@@ -205,8 +231,6 @@ export function otherPaymentName(origin: string | null | undefined) {
       return "Charged by an instructor"
     case "TAP_TO_PAY":
       return "Card payments at the desk"
-    case "IN_APP_PURCHASE":
-      return "App purchases"
     case "MANUAL":
       return "Payments added by hand"
     default:

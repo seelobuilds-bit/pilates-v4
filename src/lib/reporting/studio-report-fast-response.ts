@@ -22,7 +22,7 @@ import {
   fetchStandalonePaymentsWindow,
   resolveClassSessionLocationFilter,
 } from "./studio-report-base-query"
-import { buildFillRateByDayReport } from "./fill-rate-by-day"
+import { averageClassFill, buildFillRateByDayReport } from "./fill-rate-by-day"
 import {
   resolveStoreOrderRevenue,
   storeRevenueDate,
@@ -765,7 +765,8 @@ export async function buildFastStudioReportResponse(args: {
         total: totalClasses,
         totalCapacity,
         totalAttendance,
-        averageFill: ratioPercentage(totalAttendance, totalCapacity, 0),
+        // Same rule as the full report and the "vs last period" figure: each class counts once.
+        averageFill: averageClassFill(classFillRows),
         byLocation: classByLocationRows.map((row) => ({ name: row.name || "Location", count: toNumber(row.count) })),
         byTeacher: classByTeacherRows.map((row) => ({ name: row.name || "Instructor", count: toNumber(row.count) })),
         byTimeSlot: classByTimeRows.map((row) => ({

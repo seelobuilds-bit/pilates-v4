@@ -3,6 +3,7 @@ import { parseBookingCashAllocations } from "../booking-cash-allocation"
 import type { RevenueRefundMode } from "./store-revenue"
 import {
   classifyRevenueSale,
+  otherPaymentName,
   type RevenueSale,
   type RevenueSourceCategory,
 } from "./revenue-sources"
@@ -342,7 +343,7 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
           payment.reportingLocationFallback?.name ||
           "Unattributed payments",
         sourceCategory: sale.category,
-        sourceName: sale.product || grant.title || standalonePaymentLabel(payment),
+        sourceName: sale.product || grant.title || otherPaymentName(payment.origin),
         weight: Math.max(1, grant.totalCredits || 0),
       })
     }
@@ -355,7 +356,8 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
       locationName:
         payment.reportingLocationFallback?.name || "Imported payments",
       sourceCategory: sale.category,
-      sourceName: sale.product || standalonePaymentLabel(payment),
+      // Never the free-text description: staff may have typed a name into it.
+      sourceName: sale.product || otherPaymentName(payment.origin),
       weight: 1,
     })
   }
@@ -372,7 +374,7 @@ function buildWeightedPaymentAttribution(payment: StandaloneReportPayment) {
     sourceName:
       sale.product ||
       (firstBooking ? firstBooking.classSession.classType.name || "Class payment" : null) ||
-      standalonePaymentLabel(payment),
+      otherPaymentName(payment.origin),
   }
 
   return {
@@ -420,13 +422,15 @@ function succeededRefundRows(payment: StandaloneReportPayment) {
     }))
 }
 
+const UNATTRIBUTED_REFUND_KEY = "Unattributed refund\u0000\u0000Unattributed refunds"
+
 function addUnattributedRefund(
   slices: InternalRevenueSlice[],
   amount: number,
   source: PaymentAttribution["refundSource"]
 ) {
   if (amount <= 0) return
-  const key = "Unattributed refund\u0000\u0000Unattributed refunds"
+  const key = UNATTRIBUTED_REFUND_KEY
   const existing = slices.find((slice) => slice.key === key)
   if (existing) {
     existing.amount -= amount
@@ -442,6 +446,47 @@ function addUnattributedRefund(
     grossAmount: 0,
     amount: -amount,
   })
+}
+
+/**
+ * "Revenue by source" only: a refund that could not be matched to one of the
+ * payment's classes comes off what is left of the payment, shared across what
+ * it bought in proportion, so no single class or product goes below zero. The
+ * piece keeps its "Unattributed refund" class and location, so the class-type
+ * and location splits are exactly as before.
+ */
+function shareUnattributedRefundAcrossSources(slices: InternalRevenueSlice[]) {
+  const index = slices.findIndex((slice) => slice.key === UNATTRIBUTED_REFUND_KEY)
+  if (index < 0) return slices
+  const refund = slices[index]
+  const shares = new Map<string, { sourceCategory: RevenueSourceCategory; sourceName: string; amount: number }>()
+  slices.forEach((slice, sliceIndex) => {
+    if (sliceIndex === index || slice.amount <= 0) return
+    const key = `${slice.sourceCategory}\u0000${slice.sourceName}`
+    const share = shares.get(key) || { sourceCategory: slice.sourceCategory, sourceName: slice.sourceName, amount: 0 }
+    share.amount += slice.amount
+    shares.set(key, share)
+  })
+  const entries = Array.from(shares.values())
+  const positiveTotal = entries.reduce((sum, entry) => sum + entry.amount, 0)
+  if (entries.length === 0 || positiveTotal <= 0) return slices
+
+  let allocated = 0
+  const pieces = entries.map((entry, entryIndex) => {
+    const amount =
+      entryIndex === entries.length - 1
+        ? refund.amount - allocated
+        : (refund.amount * entry.amount) / positiveTotal
+    allocated += amount
+    return {
+      ...refund,
+      key: `${refund.key}\u0000${entry.sourceCategory}\u0000${entry.sourceName}`,
+      sourceCategory: entry.sourceCategory,
+      sourceName: entry.sourceName,
+      amount,
+    }
+  })
+  return [...slices.slice(0, index), ...pieces, ...slices.slice(index + 1)]
 }
 
 /**
@@ -542,7 +587,7 @@ export function standalonePaymentRevenueSlices(
     }
   }
 
-  const output = allSlices
+  const output = shareUnattributedRefundAcrossSources(allSlices)
     .filter((slice) => Math.abs(slice.amount) > Number.EPSILON)
     .map(({ classTypeName, locationId, locationName, sourceCategory, sourceName, amount }) => ({
       classTypeName,

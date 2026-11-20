@@ -61,6 +61,11 @@ const grants: ProductGrantLike[] = [
   grant({ title: "Reformed 1 Class Pass", clientId: "c13", totalCredits: 1, remainingCredits: 1, source: "legitfit", payment: { ...paid, status: "REFUNDED" }, grantedAt: new Date("2025-02-01T00:00:00.000Z") }),
   grant({ title: "1 Class Pass", clientId: "c11", totalCredits: 1, remainingCredits: 1, source: "legitfit", payment: null, grantedAt: new Date("2026-03-01T00:00:00.000Z") }),
   grant({ title: "Reformed 10 Class Pass", clientId: "c14", remainingCredits: 0, source: "legitfit", payment: null, grantedAt: new Date("2026-03-01T00:00:00.000Z") }),
+  // A LegitFit credit sold under the same name as a product sold today joins that product's row,
+  // so it is neither listed nor counted in the LegitFit fold-out.
+  grant({ title: "10 Class Pack", clientId: "c20", remainingCredits: 5, source: "legitfit", payment: null, grantedAt: new Date("2026-02-01T00:00:00.000Z") }),
+  // A LegitFit membership still running: listed with its holder; its credits are not class-pack credits.
+  grant({ kind: "MEMBERSHIP", title: "Reformed Membership- 8 Classes", clientId: "c21", totalCredits: 8, remainingCredits: 6, source: "legitfit_dashboard", payment: null, expiresAt: new Date("2026-12-01T00:00:00.000Z") }),
 ]
 
 const membershipPlans: MembershipPlanLike[] = [
@@ -93,10 +98,10 @@ assert.deepEqual(
 
 // Spelling differences are one product; refunded, used-up and expired credits are not held.
 const pack = byTitle.get("10 Class Pack")!
-assert.equal(pack.holderCount, 2)
-assert.equal(pack.remainingCredits, 6)
-assert.equal(pack.purchaseCount, 5) // all but the refunded one
-assert.equal(pack.purchasesInPeriod, 4) // ...and not the September one
+assert.equal(pack.holderCount, 3) // c1, c2 and the LegitFit holder c20
+assert.equal(pack.remainingCredits, 11)
+assert.equal(pack.purchaseCount, 6) // all but the refunded one
+assert.equal(pack.purchasesInPeriod, 4) // ...and not the September or LegitFit ones
 assert.equal(pack.type, "pack")
 
 // Memberships: people paying now (active or ending), not those waiting for a first payment or under review.
@@ -113,11 +118,13 @@ assert.deepEqual(
   report.importedProducts.map((row) => [row.title, row.holderCount, row.remainingCredits]),
   [
     ["Reformed 1 Class Pass", 2, 2],
+    ["Reformed Membership- 8 Classes", 1, 6],
     ["1 Class Pass", 1, 1],
   ]
 )
 assert.equal(report.importedProducts[0].type, "single")
-assert.deepEqual(report.importedSummary, { holderCount: 2, remainingCredits: 3 })
+// The summary counts the listed rows only: c11, c12 and c21; pack credits 2 + 1 (not the membership's 6).
+assert.deepEqual(report.importedSummary, { holderCount: 3, remainingCredits: 3 })
 assert.ok(!report.products.some((row) => row.title.startsWith("Reformed")))
 
 // Recent purchases: newest first, without imports or refunded payments.

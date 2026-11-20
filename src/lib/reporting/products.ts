@@ -188,7 +188,7 @@ export function buildProductReport(args: {
     ensureRow("MEMBERSHIP", plan.title, isImportedProductSource(plan.source)).holderIds.add(plan.client.id)
   }
 
-  const toOutput = (row: Row): { row: ProductReportRow; imported: boolean } => {
+  const toOutput = (row: Row): { row: ProductReportRow; imported: boolean; holderIds: Set<string> } => {
     const title = pickDisplayName(row.names)
     const usualCredits = Array.from(row.credits.entries()).sort((left, right) => right[1] - left[1])[0]?.[0] ?? null
     return {
@@ -204,6 +204,7 @@ export function buildProductReport(args: {
         lastPurchasedAt: row.lastPurchasedAt,
       },
       imported: row.imported,
+      holderIds: row.holderIds,
     }
   }
 
@@ -220,26 +221,16 @@ export function buildProductReport(args: {
     .filter(({ row, imported }) => !imported && (row.holderCount > 0 || row.purchasesInPeriod > 0))
     .map(({ row }) => row)
     .sort(sortRows)
-  const importedProducts = all
-    .filter(({ row, imported }) => imported && row.holderCount > 0)
-    .map(({ row }) => row)
-    .sort(sortRows)
+  const importedRows = all.filter(({ row, imported }) => imported && row.holderCount > 0)
+  const importedProducts = importedRows.map(({ row }) => row).sort(sortRows)
 
+  // The fold-out's summary line counts exactly the rows it lists: people across
+  // them (each once), and the class credits left on their packs.
   const importedHolderIds = new Set<string>()
-  for (const grant of args.grants) {
-    const kind = grant.kind.toUpperCase()
-    if ((kind !== "PACK" && kind !== "MEMBERSHIP") || !isImportedProductSource(grant.source)) continue
-    const paymentEligible = grant.payment === undefined || isCreditPaymentSnapshotEligible(grant.payment)
-    if (
-      paymentEligible &&
-      grant.status === "ACTIVE" &&
-      grant.startsAt <= now &&
-      (!grant.expiresAt || grant.expiresAt > now) &&
-      (kind === "MEMBERSHIP" || grant.remainingCredits > 0)
-    ) {
-      importedHolderIds.add(grant.client.id)
-    }
-  }
+  for (const { holderIds } of importedRows) holderIds.forEach((id) => importedHolderIds.add(id))
+  const importedPackCredits = importedProducts
+    .filter((row) => row.kind === "PACK")
+    .reduce((sum, row) => sum + row.remainingCredits, 0)
 
   const recentPurchases = args.grants
     .filter((grant) => ["PACK", "MEMBERSHIP"].includes(grant.kind.toUpperCase()))
@@ -263,7 +254,7 @@ export function buildProductReport(args: {
     importedProducts,
     importedSummary: {
       holderCount: importedHolderIds.size,
-      remainingCredits: importedProducts.reduce((sum, row) => sum + row.remainingCredits, 0),
+      remainingCredits: importedPackCredits,
     },
     recentPurchases,
   }
