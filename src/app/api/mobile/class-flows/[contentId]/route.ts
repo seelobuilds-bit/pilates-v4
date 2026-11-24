@@ -104,11 +104,13 @@ export async function GET(
         select: {
           id: true,
           title: true,
+          description: true,
           type: true,
           difficulty: true,
           duration: true,
           thumbnailUrl: true,
           isFeatured: true,
+          tags: true,
         },
         orderBy: [{ isFeatured: "desc" }, { order: "asc" }, { updatedAt: "desc" }],
         take: 8,

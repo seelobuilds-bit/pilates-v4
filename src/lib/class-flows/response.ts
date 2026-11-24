@@ -54,11 +54,13 @@ type TrainingRequestSummaryRow = {
 type RelatedContentRow = {
   id: string
   title: string
+  description: string | null
   type: string
   difficulty: string
   duration: number | null
   thumbnailUrl: string | null
   isFeatured: boolean
+  tags: string[] | null
 }
 
 type DetailContentRow = ClassFlowContentRow & {
@@ -226,14 +228,18 @@ export function buildMobileClassFlowDetailResponse(args: {
       },
     },
     progress: toProgressSnapshot(currentProgress),
+    // The iPhone app reads related items with the same model as catalog items, so every one needs
+    // tags (and description) or the whole screen fails to open.
     relatedContent: args.relatedRows.map((row) => ({
       id: row.id,
       title: row.title,
+      description: row.description,
       type: row.type,
       difficulty: row.difficulty,
       duration: row.duration,
       thumbnailUrl: row.thumbnailUrl,
       isFeatured: row.isFeatured,
+      tags: row.tags || [],
       progress: toProgressSnapshot(progressByContentId.get(row.id)),
     })),
     recentRequests: mapTrainingRequestSummaries(args.recentRequests),
