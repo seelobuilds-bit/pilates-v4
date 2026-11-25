@@ -19,6 +19,11 @@ await runChecks([
     expectedStatus: 200,
   },
   {
+    name: "Studios landing page loads",
+    path: "/studios",
+    expectedStatus: 200,
+  },
+  {
     name: "Demo store page loads",
     path: "/demo/store",
     expectedStatus: 200,

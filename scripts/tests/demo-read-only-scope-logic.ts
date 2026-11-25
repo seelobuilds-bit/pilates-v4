@@ -234,6 +234,7 @@ const MEMBER_AND_PUBLIC_SOURCES = [
   "src/app/receipts",
   "src/app/book-demo",
   "src/app/price-comparison",
+  "src/app/studios",
   "src/app/data-deletion",
   "src/app/page.tsx",
   "src/app/homepage-live",
