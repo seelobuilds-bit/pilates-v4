@@ -345,34 +345,22 @@ function StoryVideo() {
   )
 }
 
-const APP_SCREENS = [
-  { src: "/studios/app-member.webp", label: "Members", alt: "The member app playing a class video", height: 861 },
-  { src: "/studios/app-teacher.webp", label: "Teachers", alt: "The teacher view of today's classes", height: 713 },
-  { src: "/studios/app-owner.webp", label: "You", alt: "The owner's profile with Switch view", height: 666 },
-]
-
-// Phones show one picture at a time with a three-way switch above it; wider screens show all three side by side.
 function AppScreens() {
-  const [shown, setShown] = useState(0)
+  const screens = [
+    { src: "/studios/app-member-bookings.webp", label: "Members", alt: "The member app: credits left and the classes coming up" },
+    { src: "/studios/app-teacher.webp", label: "Teachers", alt: "The teacher view of today's classes" },
+    { src: "/studios/app-owner.webp", label: "You", alt: "The owner's profile with Switch view" },
+  ]
   return (
-    <div>
-      <div className="sl-screen-tabs" role="group" aria-label="Choose a view">
-        {APP_SCREENS.map((screen, index) => (
-          <button key={screen.src} type="button" aria-pressed={shown === index} onClick={() => setShown(index)}>
-            {screen.label}
-          </button>
-        ))}
-      </div>
-      <div className="sl-screens">
-        {APP_SCREENS.map((screen, index) => (
-          <figure key={screen.src} className={`sl-screen${shown === index ? " is-shown" : ""}`}>
-            <figcaption className="sl-screen-label">{screen.label}</figcaption>
-            <div className="sl-screen-frame">
-              <img src={screen.src} alt={screen.alt} width={560} height={screen.height} loading="lazy" decoding="async" />
-            </div>
-          </figure>
-        ))}
-      </div>
+    <div className="sl-screens">
+      {screens.map((screen) => (
+        <figure key={screen.src} className="sl-screen">
+          <figcaption className="sl-screen-label">{screen.label}</figcaption>
+          <div className="sl-screen-frame">
+            <img src={screen.src} alt={screen.alt} width={560} height={666} loading="lazy" decoding="async" />
+          </div>
+        </figure>
+      ))}
     </div>
   )
 }
@@ -1055,21 +1043,15 @@ const STYLES = `
 .sl-video { width: 100%; height: auto; background: var(--off); }
 .sl-video-wide { aspect-ratio: 16 / 9; }
 .sl-video-tall { aspect-ratio: 9 / 16; }
-.sl-screen-tabs { display: flex; width: min(100%, 320px); margin: 0 auto 16px; border: 1px solid var(--line); }
-.sl-screen-tabs button { flex: 1 1 0; min-height: 44px; padding: 0 8px; border: 0; border-radius: 0; background: var(--paper); color: var(--muted); font: 600 .7rem/1 var(--sans); letter-spacing: .16em; text-transform: uppercase; cursor: pointer; transition: background-color .15s, color .15s; }
-.sl-screen-tabs button + button { border-left: 1px solid var(--line); }
-.sl-screen-tabs button[aria-pressed="true"] { background: var(--ink); color: #fff; }
-.sl-screen { display: none; width: min(100%, 320px); margin: 0 auto; }
-.sl-screen.is-shown { display: block; }
-.sl-screen-label { display: none; margin-bottom: 10px; font: 600 .66rem/1 var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
-.sl-screen-frame { position: relative; aspect-ratio: 560 / 700; overflow: hidden; background: #F8F8F8; border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 24px 48px -30px rgba(12,12,12,.45); }
-.sl-screen-frame img { display: block; width: 100%; height: auto; }
-.sl-screen-frame::after { content: ""; position: absolute; right: 0; bottom: 0; left: 0; height: 26%; background: linear-gradient(rgba(248,248,248,0), #F8F8F8 80%); pointer-events: none; }
+.sl-screens { display: flex; gap: 14px; margin: 0 -20px; padding: 18px 20px 8px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.sl-screens::-webkit-scrollbar { display: none; }
+.sl-screen { flex: 0 0 64%; scroll-snap-align: center; }
+.sl-screen-label { margin-bottom: 10px; font: 600 .66rem/1 var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+.sl-screen-frame { aspect-ratio: 560 / 666; overflow: hidden; background: #fff; border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 24px 48px -30px rgba(12,12,12,.45); }
+.sl-screen-frame img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
 @media (min-width: 640px) {
-  .sl-screen-tabs { display: none; }
-  .sl-screens { display: flex; gap: 14px; padding-top: 24px; }
-  .sl-screen, .sl-screen.is-shown { display: block; flex: 1 1 0; width: auto; margin: 0; }
-  .sl-screen-label { display: block; }
+  .sl-screens { margin: 0; padding: 24px 0 0; overflow: visible; }
+  .sl-screen { flex: 1 1 0; }
   .sl-screen:nth-child(2) { transform: translateY(-20px); }
 }
 @media (min-width: 900px) {
