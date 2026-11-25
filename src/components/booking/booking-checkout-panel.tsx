@@ -341,9 +341,11 @@ export function BookingCheckoutPanel({
               {creditsOnly
                 ? `All ${selectedPackOffer.packSize} credit${selectedPackOffer.packSize === 1 ? "" : "s"} will be added to your account for future bookings.`
                 : `${bookedCreditCount} class${bookedCreditCount === 1 ? " will" : "es will"} be booked now, and the remaining ${remainingPackCredits} credit${remainingPackCredits === 1 ? "" : "s"} will be added to your account for future bookings.`}
-              {selectedPackOffer.expiresAfterDays
-                ? ` Pack credits expire after ${selectedPackOffer.expiresAfterDays} day${selectedPackOffer.expiresAfterDays === 1 ? "" : "s"}.`
-                : ""}
+              {selectedPackOffer.daysFromFirstClass
+                ? ` Your ${selectedPackOffer.daysFromFirstClass} days start with your first class, one class a day.`
+                : selectedPackOffer.expiresAfterDays
+                  ? ` Pack credits expire after ${selectedPackOffer.expiresAfterDays} day${selectedPackOffer.expiresAfterDays === 1 ? "" : "s"}.`
+                  : ""}
               {" "}Book as normal after this and your credits will apply automatically when you choose to use one.
             </p>
           </div>

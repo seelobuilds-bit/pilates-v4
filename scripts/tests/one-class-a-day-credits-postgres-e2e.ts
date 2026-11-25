@@ -10,8 +10,16 @@ import {
   decrementClientCredits,
   getClientCreditBalance,
   grantClientCredits,
+  listSpendableClientCreditGrants,
 } from "../../src/lib/location-scoped-credits"
-import { findOneClassADayConflict, ONE_CLASS_A_DAY_CODE } from "../../src/lib/one-class-a-day-credits"
+import {
+  arrangeCreditChoicesForClass,
+  findFinishedUnlimitedPasses,
+  findOneClassADayConflict,
+  ONE_CLASS_A_DAY_CODE,
+  passTermsForOffer,
+} from "../../src/lib/one-class-a-day-credits"
+import { expireFinishedUnlimitedPasses } from "../../src/lib/unlimited-pass-expiry"
 import { addStaffClassBooking } from "../../src/lib/staff-class-booking"
 import { cancelStaffClassBooking } from "../../src/lib/staff-booking-cancellation"
 import { POST as webBookRoute } from "../../src/app/api/booking/[subdomain]/book/route"
@@ -57,6 +65,8 @@ async function setUp(locationScoped: boolean) {
   })
   // "Add a person" is a booking page switch (Features & rules), on at Reformed.
   await db.studioFeatureSetting.create({ data: { studioId: studio.id, key: "booking.addPersonLater", value: true } })
+  // Members can book 60 days ahead here, so a pass's 14 days can start well after it is bought.
+  await db.studioAppConfig.create({ data: { studioId: studio.id, bookingFlowConfig: { normal: { maxAdvanceBookingDays: 60 } } } })
   const location = await db.location.create({
     data: { studioId: studio.id, name: "Donegal Town", address: "1 Main St", city: "Donegal", state: "", zipCode: "", timezone: "Europe/Dublin" },
   })
@@ -104,7 +114,7 @@ async function setUp(locationScoped: boolean) {
   const makeClient = (name: string) =>
     db.client.create({ data: { studioId: studio.id, email: `${name}-${tag}@ocad.test`, firstName: name, lastName: "Member" } })
 
-  const payForOffer = async (clientId: string, offer: { id: string; name: string; credits: number }) => {
+  const payForOffer = async (clientId: string, offer: { id: string; name: string; credits: number; unlimited: boolean; validityDays: number | null }, legacy = false) => {
     const payment = await db.payment.create({
       data: { studioId: studio.id, clientId, amount: 4900, amountMinor: 4900, currency: "eur", status: "SUCCEEDED", description: offer.name },
     })
@@ -123,21 +133,24 @@ async function setUp(locationScoped: boolean) {
         reservationExpiresAt: new Date(Date.now() + DAY),
         redeemedAt: new Date(),
         paymentId: payment.id,
+        // As reserveSpecialOfferForCheckout writes it; a sale from before 25 Nov 2026 has no terms.
+        metadata: legacy ? { checkout: "credits" } : { checkout: "credits", passTerms: passTermsForOffer(offer) },
       },
     })
     return payment
   }
-  const passGrant = (offerName: string) => ({
+  // As the checkouts now settle them: an unlimited pass has no end date until its first class.
+  const passGrant = (offer: { name: string; unlimited: boolean }) => ({
     kind: ClientCreditGrantKind.PACK,
-    title: offerName,
+    title: offer.name,
     startsAt: new Date(Date.now() - 60 * 1000),
-    expiresAt: new Date(Date.now() + 14 * DAY),
+    expiresAt: offer.unlimited ? null : new Date(Date.now() + 35 * DAY),
     amountPaid: 49,
     currency: "eur",
   })
   /** A paid offer purchase, as the credits checkout settles it: payment, redemption, grant. */
-  const buyOffer = async (clientId: string, offer: { id: string; name: string; credits: number }) => {
-    const payment = await payForOffer(clientId, offer)
+  const buyOffer = async (clientId: string, offer: { id: string; name: string; credits: number; unlimited: boolean; validityDays: number | null }, legacy = false) => {
+    const payment = await payForOffer(clientId, offer, legacy)
     const granted = await db.$transaction((tx) =>
       grantClientCredits(tx, {
         studio: studioMode,
@@ -146,7 +159,7 @@ async function setUp(locationScoped: boolean) {
         locationId: location.id,
         amount: offer.credits,
         ledger: { reason: "credit_purchase", source: "stripe", paymentId: payment.id },
-        grant: passGrant(offer.name),
+        grant: passGrant(offer),
       })
     )
     assert.ok(granted.grantId)
@@ -156,7 +169,7 @@ async function setUp(locationScoped: boolean) {
    * An offer bought together with its first class, as the booking checkout settles it: the
    * purchase (+14) is written against that booking, then the class spends one credit (no rule).
    */
-  const buyOfferWithClass = async (clientId: string, offer: { id: string; name: string; credits: number }, classSessionId: string) => {
+  const buyOfferWithClass = async (clientId: string, offer: { id: string; name: string; credits: number; unlimited: boolean; validityDays: number | null }, classSessionId: string) => {
     const payment = await payForOffer(clientId, offer)
     return db.$transaction(async (tx) => {
       const booking = await tx.booking.create({
@@ -169,7 +182,7 @@ async function setUp(locationScoped: boolean) {
         locationId: location.id,
         amount: offer.credits,
         ledger: { reason: "pack_purchase", source: "stripe", bookingId: booking.id, paymentId: payment.id },
-        grant: passGrant(offer.name),
+        grant: passGrant(offer),
       })
       assert.ok(granted.grantId)
       const spent = await decrementClientCredits(tx, {
@@ -185,7 +198,7 @@ async function setUp(locationScoped: boolean) {
     })
   }
   /** A studio's ordinary credit (no payment), for example one added by hand. */
-  const giveManualCredit = async (clientId: string, amount: number) => {
+  const giveManualCredit = async (clientId: string, amount: number, expiresInDays = 60) => {
     const granted = await db.$transaction((tx) =>
       grantClientCredits(tx, {
         studio: studioMode,
@@ -194,7 +207,7 @@ async function setUp(locationScoped: boolean) {
         locationId: location.id,
         amount,
         ledger: { reason: "manual_adjustment", source: "studio_manual_credit_adjustment" },
-        grant: { kind: ClientCreditGrantKind.MANUAL, title: "Added by the studio", expiresAt: new Date(Date.now() + 60 * DAY) },
+        grant: { kind: ClientCreditGrantKind.MANUAL, title: "Added by the studio", expiresAt: new Date(Date.now() + expiresInDays * DAY) },
       })
     )
     assert.ok(granted.grantId)
@@ -249,8 +262,10 @@ async function setUp(locationScoped: boolean) {
     return { status: response.status, body: (await response.json()) as Record<string, unknown> }
   }
 
+  const classOn = (days: number, hour: number) => makeClass(at(days, hour))
+
   return {
-    studio, owner, location, classes, studioMode, referAFriend, welcomeBack,
+    studio, owner, location, classes, studioMode, referAFriend, welcomeBack, classOn, makeOffer,
     makeClient, buyOffer, buyOfferWithClass, giveManualCredit, balance, activeBookings, debitsFrom, webBook, appBook,
   }
 }
@@ -336,6 +351,88 @@ async function passBoughtWithAClassCountsThatDay(s: Setup) {
   const sunday = await s.webBook(member.id, member.email, { classSessionId: s.classes.sunday.id })
   assert.equal(sunday.status, 200, JSON.stringify(sunday.body))
   assert.equal(await s.debitsFrom(pass), 2)
+}
+
+/** A pass bought with no end date is still spent before credits that end later, after ones that end sooner. */
+async function passIsSpentInTheRightOrder(s: Setup) {
+  const member = await s.makeClient("spend-order")
+  const pass = await s.buyOffer(member.id, s.referAFriend)
+  const later = await s.giveManualCredit(member.id, 2, 60)
+  const web = await s.webBook(member.id, member.email, { classSessionId: s.classes.sunday.id })
+  assert.equal(web.status, 200, JSON.stringify(web.body))
+  assert.equal(await s.debitsFrom(pass), 1, "the pass ends 14 days after Sunday, before a credit with 60 days left")
+  const app = await s.appBook(member, s.classes.monday.id)
+  assert.equal(app.status, 200, JSON.stringify(app.body))
+  assert.equal(await s.debitsFrom(pass), 2, "the app spends in the same order")
+  assert.equal(await s.debitsFrom(later), 0)
+  const soon = await s.giveManualCredit(member.id, 1, 2)
+  const tuesday = await s.webBook(member.id, member.email, { classSessionId: s.classes.tuesday.id })
+  assert.equal(tuesday.status, 200, JSON.stringify(tuesday.body))
+  assert.equal(await s.debitsFrom(soon), 1, "a credit ending in 2 days goes before the pass")
+  assert.equal(await s.debitsFrom(pass), 2)
+}
+
+/** Editing the offer later never changes passes already sold; sales from before keep following it. */
+async function soldPassesKeepTheirTerms(s: Setup) {
+  const offer = await s.makeOffer("Edited pass", true, 14)
+  const sold = await s.makeClient("sold-terms")
+  const soldPass = await s.buyOffer(sold.id, offer)
+  const older = await s.makeClient("older-sale")
+  const olderPass = await s.buyOffer(older.id, offer, true)
+  const morning = await s.classOn(12, 9)
+  const evening = await s.classOn(12, 18)
+  const tenDaysOn = await s.classOn(22, 9)
+  for (const member of [sold, older]) {
+    const first = await s.webBook(member.id, member.email, { classSessionId: morning.id })
+    assert.equal(first.status, 200, JSON.stringify(first.body))
+  }
+  // The owner unticks Unlimited and shortens it to 7 days.
+  await db.specialOffer.update({ where: { id: offer.id }, data: { unlimited: false, validityDays: 7, credits: 7 } })
+  const soldEvening = await s.webBook(sold.id, sold.email, { classSessionId: evening.id })
+  assert.equal(soldEvening.status, 400, "sold as one class a day, still one class a day")
+  const soldLater = await s.webBook(sold.id, sold.email, { classSessionId: tenDaysOn.id })
+  assert.equal(soldLater.status, 200, "sold as 14 days, still 14 days")
+  const olderEvening = await s.webBook(older.id, older.email, { classSessionId: evening.id })
+  assert.equal(olderEvening.status, 200, "a sale from before follows the offer as it is now")
+  assert.equal(await s.debitsFrom(soldPass), 2)
+  assert.equal(await s.debitsFrom(olderPass), 2)
+}
+
+/** A late cancellation keeps the credit, so its day still counts; one that gives the credit back frees it. */
+async function lateCancelStillCountsTheDay(s: Setup) {
+  const member = await s.makeClient("late-cancel")
+  await s.buyOffer(member.id, s.referAFriend)
+  const morning = await s.classOn(13, 9)
+  const evening = await s.classOn(13, 18)
+  const first = await s.webBook(member.id, member.email, { classSessionId: morning.id })
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  const booking = (await s.activeBookings(member.id))[0]
+  // Cancelled inside the studio's cancellation window: the booking ends, the credit isn't given back.
+  await db.booking.update({ where: { id: booking.id }, data: { status: "CANCELLED", cancelledAt: new Date() } })
+  const second = await s.webBook(member.id, member.email, { classSessionId: evening.id })
+  assert.equal(second.status, 400, "the late-cancelled class used that day's credit")
+  assert.match(String(second.body.error), /one class a day/)
+}
+
+/** The booking page's credit chooser offers the pass in spend order, and not for a day it can't pay for. */
+async function chooserListsThePassInOrder(s: Setup) {
+  const member = await s.makeClient("chooser")
+  const pass = await s.buyOffer(member.id, s.referAFriend)
+  const pack = await s.giveManualCredit(member.id, 3, 60)
+  const morning = await s.classOn(14, 9)
+  const evening = await s.classOn(14, 18)
+  const choices = async (classSessionId: string) =>
+    (
+      await arrangeCreditChoicesForClass(
+        db,
+        await listSpendableClientCreditGrants(db, { studio: s.studioMode, studioId: s.studio.id, clientId: member.id, locationId: s.location.id }),
+        classSessionId
+      )
+    ).map((grant) => grant.id)
+  assert.deepEqual(await choices(morning.id), [pass, pack], "the pass would end in 14 days, before the pack")
+  const booked = await s.webBook(member.id, member.email, { classSessionId: morning.id, creditGrantId: pass })
+  assert.equal(booked.status, 200, JSON.stringify(booked.body))
+  assert.deepEqual(await choices(evening.id), [pack], "the pass already pays for that day")
 }
 
 /** A member with other credits too: the second place that day comes from them, not refused. */
@@ -597,6 +694,74 @@ async function aBookingThatCommitsWhileWaitingIsSeen(s: Setup, withOtherCredit: 
   }
 }
 
+/**
+ * The 14 days start with the first booked class (Charlie, 25 Nov 2026), every class paid with the
+ * pass must fall inside them, and the nightly job expires what's left the day after the last one.
+ */
+async function daysStartWithTheFirstClass(s: Setup) {
+  const member = await s.makeClient("first-class-days")
+  const pass = await s.buyOffer(member.id, s.referAFriend)
+  const idle = await s.buyOffer((await s.makeClient("never-booked")).id, s.referAFriend)
+  const first = await s.classOn(20, 10)
+  const inside = await s.classOn(25, 10)
+  const lastDay = await s.classOn(33, 10)
+  const dayAfter = await s.classOn(34, 10)
+  const dayBefore = await s.classOn(19, 10)
+
+  const booked = await s.webBook(member.id, member.email, { classSessionId: first.id })
+  assert.equal(booked.status, 200, JSON.stringify(booked.body))
+  const { expiresAt } = await db.clientCreditGrant.findUniqueOrThrow({ where: { id: pass }, select: { expiresAt: true } })
+  assert.equal(expiresAt, null, "the end date is never written: the days are worked out from the first class")
+  assert.equal((await s.webBook(member.id, member.email, { classSessionId: inside.id })).status, 200)
+  const fourteenth = await s.webBook(member.id, member.email, { classSessionId: lastDay.id })
+  assert.equal(fourteenth.status, 200, JSON.stringify(fourteenth.body))
+
+  const tooLate = await s.webBook(member.id, member.email, { classSessionId: dayAfter.id })
+  assert.equal(tooLate.status, 400, JSON.stringify(tooLate.body))
+  assert.match(
+    String(tooLate.body.error),
+    /^Your Refer a friend pass covers 14 days from your first class \(\d{1,2} \w+ to \d{1,2} \w+\), so it can't pay for a class on \w+ \d{1,2} \w+\. You can still pay for this place by card\.$/
+  )
+  const tooEarly = await s.webBook(member.id, member.email, { classSessionId: dayBefore.id })
+  assert.equal(tooEarly.status, 400, "a class the day before would make it 15 days")
+  const app = await s.appBook(member, dayAfter.id)
+  assert.equal(app.status, 400, JSON.stringify(app.body))
+  assert.equal(app.body.code, ONE_CLASS_A_DAY_CODE)
+  assert.match(String(app.body.error), /covers 14 days from your first class/)
+  assert.equal((await findOneClassADayConflict(db, [{ classSessionId: dayAfter.id, grantId: pass }]))?.reason, "OUTSIDE_DAYS")
+  assert.equal(await s.debitsFrom(pass), 3)
+
+  // Another credit pays for a class after the 14 days.
+  const manual = await s.giveManualCredit(member.id, 1)
+  const fromOther = await s.webBook(member.id, member.email, { classSessionId: dayAfter.id })
+  assert.equal(fromOther.status, 200, JSON.stringify(fromOther.body))
+  assert.equal(await s.debitsFrom(manual), 1)
+  assert.equal(await s.debitsFrom(pass), 3)
+
+  // Nightly: nothing goes while the days run (the job may expire other finished passes here).
+  await expireFinishedUnlimitedPasses(at(33, 12))
+  assert.deepEqual(
+    await db.clientCreditGrant.findUniqueOrThrow({ where: { id: pass }, select: { status: true, remainingCredits: true } }),
+    { status: "ACTIVE", remainingCredits: 11 }
+  )
+  assert.equal((await findFinishedUnlimitedPasses(db, at(34, 1), [pass])).length, 1, "over the day after the 14th")
+  await expireFinishedUnlimitedPasses(at(34, 1))
+  assert.deepEqual(
+    await db.clientCreditGrant.findUniqueOrThrow({ where: { id: pass }, select: { status: true, remainingCredits: true, expiresAt: true } }),
+    { status: "EXPIRED", remainingCredits: 0, expiresAt: null }
+  )
+  const expiry = await db.clientCreditLedger.findFirstOrThrow({ where: { clientCreditGrantId: pass, reason: "credit_expiry" } })
+  assert.equal(expiry.delta, -11)
+  assert.equal(await s.balance(member.id), 0)
+  assert.equal((await findFinishedUnlimitedPasses(db, at(40, 1), [pass])).length, 0, "an expired pass is not picked up again")
+  // A pass with no class booked hasn't started: it never runs down.
+  await expireFinishedUnlimitedPasses(at(200, 1))
+  assert.deepEqual(
+    await db.clientCreditGrant.findUniqueOrThrow({ where: { id: idle }, select: { status: true, remainingCredits: true } }),
+    { status: "ACTIVE", remainingCredits: 14 }
+  )
+}
+
 async function main() {
   requireLocalDatabase()
   for (const locationScoped of [false, true]) {
@@ -604,6 +769,10 @@ async function main() {
     const { pass } = await websiteKeepsThePassToOnePlaceADay(s)
     await passBoughtWithAClassCountsThatDay(s)
     await otherCreditsPayForTheSecondPlace(s)
+    await passIsSpentInTheRightOrder(s)
+    await soldPassesKeepTheirTerms(s)
+    await lateCancelStillCountsTheDay(s)
+    await chooserListsThePassInOrder(s)
     await ordinaryPacksAreUnchanged(s)
     await appKeepsThePassToOnePlaceADay(s)
     await staffSeeTheReason(s)
@@ -612,6 +781,8 @@ async function main() {
     await racingBookingsCannotBothUseTheDay(s)
     await aBookingThatCommitsWhileWaitingIsSeen(s, false, 10)
     await aBookingThatCommitsWhileWaitingIsSeen(s, true, 11)
+    // Last: its nightly job runs as if weeks had passed.
+    await daysStartWithTheFirstClass(s)
     console.log(`one class a day (${locationScoped ? "location credits" : "shared credits"}): ok`)
   }
 }

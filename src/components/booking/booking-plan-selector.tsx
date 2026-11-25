@@ -684,7 +684,7 @@ export function BookingPlanSelector({
                         style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                       >
                         <p className="font-bold text-gray-900">{offer.termsLabel ? "Unlimited" : offer.packSize}</p>
-                        <p className="text-xs text-gray-500">{offer.termsLabel && offer.expiresAfterDays ? `for ${offer.expiresAfterDays} days` : "classes"}</p>
+                        <p className="text-xs text-gray-500">{offer.termsLabel && (offer.daysFromFirstClass || offer.expiresAfterDays) ? `for ${offer.daysFromFirstClass || offer.expiresAfterDays} days` : "classes"}</p>
                         <p className="text-xs text-emerald-600">
                           {offer.termsLabel ? null : formatSavingLabel(
                             calculatePackSavingPercent({

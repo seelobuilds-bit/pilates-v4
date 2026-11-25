@@ -202,7 +202,7 @@ export async function moveStaffClassBooking(
   }
 
   // Step 2: the studio's own staff booking with the client's credit.
-  const bookCredit = (classSessionId: string, putBack = false) =>
+  const bookCredit = (classSessionId: string, skipPassRules = false) =>
     deps.add({
       studioId: input.studioId,
       actorUserId: input.actorUserId,
@@ -212,8 +212,7 @@ export async function moveStaffClassBooking(
       body: { mode: "existing_credit", quantity: 1 },
       allowedModes: ["existing_credit"],
       source: input.source,
-      // Putting them back restores what was there, even past a one-class-a-day pass's limit.
-      ...(putBack ? { skipOneClassADay: true } : {}),
+      ...(skipPassRules ? { skipOneClassADay: true } : {}),
     })
 
   const moved = await bookCredit(target.id)
@@ -227,7 +226,10 @@ export async function moveStaffClassBooking(
   // The pass message is a full sentence for the booking dialog; here it sits inside a sentence.
   const reason =
     moved.kind === "ONE_CLASS_A_DAY" ? moveFailureReason(moved.kind) : moved.message || moveFailureReason(moved.kind)
-  const putBack = await bookCredit(booking.classSession.id, true)
+  // Back into the original class, under the usual rules so an unlimited pass is spent in the
+  // usual order. A place booked before those rules (two on one day) can only go back past them.
+  let putBack = await bookCredit(booking.classSession.id)
+  if (putBack.kind === "ONE_CLASS_A_DAY") putBack = await bookCredit(booking.classSession.id, true)
   if (putBack.kind === "BOOKED") {
     return {
       kind: "PUT_BACK",
@@ -249,7 +251,7 @@ function moveFailureReason(kind: string) {
     case "NO_CREDITS":
       return "no class credit was available"
     case "ONE_CLASS_A_DAY":
-      return "their pass covers one class a day and already pays for a class that day"
+      return "their unlimited pass can't pay for a class that day"
     case "DUPLICATE":
       return "they are already booked into it"
     case "EVENT_NO_CREDITS":

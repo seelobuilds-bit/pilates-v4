@@ -167,7 +167,7 @@ assert.equal(admin.parseSpecialOfferAdminFields({ name: "4 classes", credits: 4,
 assert.equal(offers.unlimitedOfferCredits(100), 100)
 invalid({ unlimited: true, validityDays: "" }, /how many days the unlimited classes last/)
 invalid({ unlimited: true, validityDays: "101" }, /Days of unlimited classes must be a whole number from 1 to 100/)
-assert.equal(offerFlowLib.describeSpecialOfferTerms({ credits: 14, validityDays: 14, unlimited: true }), "Unlimited classes for 14 days (one class a day)")
+assert.equal(offerFlowLib.describeSpecialOfferTerms({ credits: 14, validityDays: 14, unlimited: true }), "Unlimited classes for 14 days from your first class (one class a day)")
 assert.equal(offerFlowLib.describeSpecialOfferTerms({ credits: 4, validityDays: 35 }), "4 classes to use within 35 days")
 {
   const pack = offerFlowLib.buildSpecialOfferPackOffer(
@@ -175,8 +175,10 @@ assert.equal(offerFlowLib.describeSpecialOfferTerms({ credits: 4, validityDays: 
     { locationId: "donegal", amountMinor: 3000, currency: "eur" }
   )
   assert.equal(pack.packSize, 14, "the checkout grants the worked-out classes")
-  assert.equal(pack.expiresAfterDays, 14)
-  assert.equal(pack.termsLabel, "Unlimited classes for 14 days (one class a day)", "customers read 'unlimited', not '14 credits'")
+  // The 14 days start with the first booked class (Charlie, 25 Nov 2026), so no end date at purchase.
+  assert.equal(pack.expiresAfterDays, null)
+  assert.equal(pack.daysFromFirstClass, 14)
+  assert.equal(pack.termsLabel, "Unlimited classes for 14 days from your first class (one class a day)", "customers read 'unlimited', not '14 credits'")
 }
 const unlimitedSql = read("prisma/sql/add_unlimited_offers_for_referrals.sql")
 assert.match(unlimitedSql, /ADD COLUMN IF NOT EXISTS "unlimited" BOOLEAN NOT NULL DEFAULT false/)

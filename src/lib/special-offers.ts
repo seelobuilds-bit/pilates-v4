@@ -8,6 +8,7 @@ import { evaluateStoredSegment } from "./segments"
 import { formatCurrency } from "./utils"
 import { isStudioFeatureOn } from "./studio-features/store"
 import { cancelStripePaymentIntent, type StripeCardPayment } from "./promotions"
+import { passTermsForOffer } from "./one-class-a-day-credits"
 import {
   SPECIAL_OFFER_PACK_ID_PREFIX,
   applySpecialOfferToBookingFlow,
@@ -593,7 +594,12 @@ export async function reserveSpecialOfferForCheckout(input: {
         currency,
         locationId: input.locationId,
         reservationExpiresAt: new Date(now.getTime() + SPECIAL_OFFER_RESERVATION_MINUTES * 60_000),
-        metadata: input.metadata,
+        // The terms as sold, read from the locked offer: an unlimited pass keeps its rules
+        // (one-class-a-day-credits.ts) even if the offer is edited after it is bought.
+        metadata: {
+          ...(input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata) ? input.metadata : {}),
+          passTerms: passTermsForOffer(offer),
+        },
       },
     })
     return { redemptionId: redemption.id, reused: false }
