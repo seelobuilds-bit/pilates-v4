@@ -1,12 +1,12 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 // Landing page for studio owners reached by outreach (cold email): the features studios like most,
 // shown the way the "What's new" guides show them, plus a two-question saving calculator.
 // Offer agreed with Charlie (25 Nov 2026): CURRENT costs 30% less than what a studio pays its
-// current booking software each month.
+// current booking software each month. Every call to action leads to Cody's Calendly booking page.
 
 export type LandingCurrency = "EUR" | "GBP"
 
@@ -213,10 +213,6 @@ const EVERYDAY = [
 
 const FAQS = [
   {
-    q: "Is it really 30% less?",
-    a: "Yes. Tell us what you pay your booking system each month and your CURRENT price is 30% lower. We confirm it on a short call before you sign anything.",
-  },
-  {
     q: "Is there a contract?",
     a: "No lock-in contracts and no hidden fees.",
   },
@@ -234,7 +230,7 @@ const FAQS = [
   },
   {
     q: "Can I see it first?",
-    a: "Yes. Have a look around our demo studio right now, or book a demo and we'll walk you through it.",
+    a: "Yes. Have a look around our demo studio right now, or book a call and Cody will walk you through it.",
   },
 ]
 
@@ -505,8 +501,8 @@ function Calculator({
           </p>
         </div>
 
-        <a className="sl-btn sl-btn-block" href="#demo">
-          <span>{quote ? "Lock in this price" : "Book a demo"}</span>
+        <a className="sl-btn sl-btn-block" href="#book">
+          <span>{quote ? "Lock in this price" : "Book a call"}</span>
           <ArrowIcon />
         </a>
         <p className="sl-fine">
@@ -518,114 +514,94 @@ function Calculator({
   )
 }
 
-function DemoForm({ quote, source }: { quote: Quote | null; source: string }) {
-  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle")
-  const [firstName, setFirstName] = useState("")
+const CALENDLY_URL = "https://calendly.com/cody-thecurrent/30min"
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const value = (key: string) => String(form.get(key) ?? "").trim()
+type Tracking = { source: string; medium: string; campaign: string }
 
-    // Hidden field only bots fill in: pretend it worked and send nothing.
-    if (value("website")) {
-      setStatus("sent")
-      return
-    }
+const DEFAULT_TRACKING: Tracking = { source: "thecurrent.app", medium: "studios-page", campaign: "" }
 
-    const name = value("name")
-    const message = value("message")
-    const calculator = quote
-      ? `Price calculator: pays ${quote.system || "their current system"} ${formatMoney(quote.theirs, quote.currency)} a month; shown CURRENT at ${formatMoney(quote.ours, quote.currency)} a month (30% less, saves ${formatMoney(quote.saveYear, quote.currency)} a year).`
-      : "Price calculator not used."
-
-    setStatus("sending")
-    try {
-      const response = await fetch("/api/demo-booking", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contactName: name,
-          studioName: value("studio"),
-          contactEmail: value("email"),
-          contactPhone: value("phone") || undefined,
-          currentSoftware: quote?.system || undefined,
-          interests: [calculator, message ? `Message: ${message}` : ""].filter(Boolean).join("\n"),
-          referralSource: source,
-        }),
-      })
-      if (!response.ok) throw new Error(`Demo request failed (${response.status})`)
-      setFirstName(name.split(/\s+/)[0] ?? "")
-      setStatus("sent")
-    } catch {
-      setStatus("error")
-    }
+// Cody's booking page, tagged so Calendly records where each booking came from and what the
+// price box showed.
+function calendlyUrl(tracking: Tracking, quote: Quote | null, embedHost?: string) {
+  const url = new URL(CALENDLY_URL)
+  if (embedHost) {
+    url.searchParams.set("embed_domain", embedHost)
+    url.searchParams.set("embed_type", "Inline")
   }
-
-  if (status === "sent") {
-    return (
-      <div className="sl-form sl-sent" role="status">
-        <p className="sl-tag">Request sent</p>
-        <h3>Thanks{firstName ? `, ${firstName}` : ""}.</h3>
-        <p>We&apos;ll be in touch shortly to find a time that suits you.</p>
-        {quote ? (
-          <p className="sl-sent-price">
-            Your price: <b>{formatMoney(quote.ours, quote.currency)} a month</b>, saving{" "}
-            {formatMoney(quote.saveYear, quote.currency)} a year.
-          </p>
-        ) : null}
-      </div>
+  url.searchParams.set("utm_source", tracking.source)
+  url.searchParams.set("utm_medium", tracking.medium)
+  if (tracking.campaign) url.searchParams.set("utm_campaign", tracking.campaign)
+  if (quote) {
+    url.searchParams.set(
+      "utm_content",
+      `${quote.system || "Current system"} ${formatMoney(quote.theirs, quote.currency)} a month, CURRENT ${formatMoney(quote.ours, quote.currency)}`,
     )
   }
+  return url.toString()
+}
+
+// Cody's calendar inside the page. It loads only when someone gets near it, and keeps the same
+// address once loaded so changing the price box never resets a half-finished booking.
+function BookCall({ tracking, quote }: { tracking: Tracking; quote: Quote | null }) {
+  const holderRef = useRef<HTMLDivElement>(null)
+  const quoteRef = useRef(quote)
+  const [src, setSrc] = useState<string | null>(null)
+  const [height, setHeight] = useState<number | null>(null)
+
+  useEffect(() => {
+    quoteRef.current = quote
+  }, [quote])
+
+  useEffect(() => {
+    const holder = holderRef.current
+    if (!holder || src) return
+    const load = () => setSrc(calendlyUrl(tracking, quoteRef.current, window.location.host))
+    if (typeof IntersectionObserver === "undefined") {
+      load()
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect()
+          load()
+        }
+      },
+      { rootMargin: "800px 0px" },
+    )
+    observer.observe(holder)
+    return () => observer.disconnect()
+  }, [src, tracking])
+
+  // Calendly reports the height of its page, so the calendar never needs its own scroll bar.
+  useEffect(() => {
+    function onMessage(event: MessageEvent) {
+      if (event.origin !== "https://calendly.com") return
+      const data = event.data as { event?: string; payload?: { height?: string | number } } | null
+      if (!data || data.event !== "calendly.page_height") return
+      const next = Number.parseInt(String(data.payload?.height ?? ""), 10)
+      if (Number.isFinite(next) && next >= 400) setHeight(Math.min(next, 2400))
+    }
+    window.addEventListener("message", onMessage)
+    return () => window.removeEventListener("message", onMessage)
+  }, [])
 
   return (
-    <form className="sl-form" onSubmit={(event) => void handleSubmit(event)}>
-      <h3>Book your demo</h3>
-      <div className="sl-fields">
-        <div className="sl-field-row">
-          <div className="sl-field">
-            <label htmlFor="sl-name">Your name</label>
-            <input id="sl-name" name="name" type="text" autoComplete="name" required />
-          </div>
-          <div className="sl-field">
-            <label htmlFor="sl-studio">Studio name</label>
-            <input id="sl-studio" name="studio" type="text" autoComplete="organization" required />
-          </div>
-        </div>
-        <div className="sl-field-row">
-          <div className="sl-field">
-            <label htmlFor="sl-email">Email</label>
-            <input id="sl-email" name="email" type="email" autoComplete="email" required />
-          </div>
-          <div className="sl-field">
-            <label htmlFor="sl-phone">
-              Phone <span className="sl-optional">(optional)</span>
-            </label>
-            <input id="sl-phone" name="phone" type="tel" autoComplete="tel" />
-          </div>
-        </div>
-        <div className="sl-field">
-          <label htmlFor="sl-message">
-            Anything we should know? <span className="sl-optional">(optional)</span>
-          </label>
-          <textarea id="sl-message" name="message" rows={3} />
-        </div>
-        <div className="sl-hp" aria-hidden="true">
-          <label htmlFor="sl-website">Website</label>
-          <input id="sl-website" name="website" type="text" tabIndex={-1} autoComplete="off" />
-        </div>
+    <div className="sl-book">
+      <div className="sl-book-frame" ref={holderRef} style={height ? { height } : undefined}>
+        {src ? (
+          <iframe src={src} title="Book a 30-minute call with Cody" />
+        ) : (
+          <p className="sl-book-wait">Loading Cody&apos;s calendar…</p>
+        )}
       </div>
-      <button className="sl-btn sl-btn-block" type="submit" disabled={status === "sending"}>
-        <span>{status === "sending" ? "Sending…" : "Book my demo"}</span>
-        {status === "sending" ? null : <ArrowIcon />}
-      </button>
-      {status === "error" ? (
-        <p className="sl-form-error" role="alert">
-          That didn&apos;t send. Please try again in a moment.
-        </p>
-      ) : null}
-      <p className="sl-form-note">A short video call. No pressure, no contract.</p>
-    </form>
+      <p className="sl-book-alt">
+        Calendar not showing?{" "}
+        <a href={calendlyUrl(tracking, quote)} target="_blank" rel="noopener noreferrer">
+          Open it in a new tab
+        </a>
+      </p>
+    </div>
   )
 }
 
@@ -633,17 +609,20 @@ export default function StudioLandingPage({ initialCurrency = "EUR" }: { initial
   const [systemId, setSystemId] = useState<SystemId | "">("")
   const [monthly, setMonthly] = useState("")
   const [currency, setCurrency] = useState<LandingCurrency>(initialCurrency)
-  const [source, setSource] = useState("studios-page")
+  const [tracking, setTracking] = useState<Tracking>(DEFAULT_TRACKING)
 
+  // Pass the cold email's own tags (utm_source, utm_medium, utm_campaign) on to Calendly.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    const parts = ["studios-page", params.get("utm_source"), params.get("utm_campaign")]
-      .filter((part): part is string => Boolean(part && part.trim()))
-      .map((part) => part.trim().slice(0, 60))
-    setSource(parts.join(" / "))
+    const read = (key: string) => (params.get(key) ?? "").trim().slice(0, 80)
+    setTracking({
+      source: read("utm_source") || DEFAULT_TRACKING.source,
+      medium: read("utm_medium") || DEFAULT_TRACKING.medium,
+      campaign: read("utm_campaign"),
+    })
   }, [])
 
-  const quote = buildQuote(systemId, monthly, currency)
+  const quote = useMemo(() => buildQuote(systemId, monthly, currency), [systemId, monthly, currency])
 
   return (
     <div className="sl">
@@ -661,8 +640,8 @@ export default function StudioLandingPage({ initialCurrency = "EUR" }: { initial
             <Link className="sl-nav-link" href="/demo/access?next=/studio">
               See it live
             </Link>
-            <a className="sl-btn sl-btn-sm" href="#demo">
-              <span>Book a demo</span>
+            <a className="sl-btn sl-btn-sm" href="#book">
+              <span>Book a call</span>
             </a>
           </nav>
         </div>
@@ -861,16 +840,19 @@ export default function StudioLandingPage({ initialCurrency = "EUR" }: { initial
           </div>
         </section>
 
-        <section className="sl-demo" id="demo" aria-labelledby="sl-demo-title">
-          <div className="sl-wrap sl-demo-grid">
-            <div className="sl-demo-copy">
-              <p className="sl-tag">Book a demo</p>
-              <h2 className="sl-h2" id="sl-demo-title">
-                Let&apos;s look at <em>your studio.</em>
-              </h2>
-              <p className="sl-sub">
-                A short call: we show you CURRENT, confirm your price and answer anything you want to ask.
-              </p>
+        <section className="sl-demo" id="book" aria-labelledby="sl-demo-title">
+          <div className="sl-wrap">
+            <div className="sl-demo-head">
+              <div className="sl-demo-copy">
+                <p className="sl-tag">Book a call</p>
+                <h2 className="sl-h2" id="sl-demo-title">
+                  Let&apos;s look at <em>your studio.</em>
+                </h2>
+                <p className="sl-sub">
+                  A 30-minute call with Cody: see CURRENT, get your price confirmed and ask anything you like. Pick a
+                  time that suits you.
+                </p>
+              </div>
               {quote ? (
                 <p className="sl-chip">
                   <span>Your price</span>
@@ -887,7 +869,7 @@ export default function StudioLandingPage({ initialCurrency = "EUR" }: { initial
                 </p>
               )}
             </div>
-            <DemoForm quote={quote} source={source} />
+            <BookCall tracking={tracking} quote={quote} />
           </div>
         </section>
       </main>
@@ -1124,31 +1106,24 @@ const STYLES = `
 @media (min-width: 900px) { .sl-faq { padding: 112px 0; } .sl-faq-grid { grid-template-columns: 360px minmax(0, 1fr); gap: 72px; } }
 
 .sl-demo { padding: 72px 0; background: var(--red); color: #fff; }
-.sl-demo-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; }
+.sl-demo-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: end; }
 .sl-demo .sl-tag { color: #fff; }
 .sl-demo .sl-h2 em { color: var(--ink); }
 .sl-demo .sl-sub { color: rgba(255,255,255,.88); }
 .sl-chip { margin-top: 26px; display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 14px 16px; background: rgba(12,12,12,.16); font-size: .98rem; }
 .sl-chip strong { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 1.7rem; line-height: 1; }
 .sl-chip a { font-weight: 600; text-underline-offset: 4px; }
-.sl-form { position: relative; padding: 26px 22px; background: #fff; color: var(--ink); box-shadow: 0 40px 80px -40px rgba(0,0,0,.5); }
-.sl-form h3 { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 2.2rem; line-height: 1; letter-spacing: -.02em; }
-.sl-fields { margin: 18px 0 16px; display: grid; gap: 12px; }
-.sl-field-row { display: grid; gap: 12px; }
-.sl-field label { display: block; margin-bottom: 6px; font: 600 .7rem/1.2 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-.sl-optional { letter-spacing: .04em; text-transform: none; font-weight: 500; }
-.sl-field input, .sl-field textarea { width: 100%; min-height: 50px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 0; background: var(--paper); color: var(--ink); font: 500 1rem/1.4 var(--sans); outline: none; transition: border-color .15s, background-color .15s; }
-.sl-field textarea { min-height: 96px; resize: vertical; }
-.sl-field input:focus, .sl-field textarea:focus { border-color: var(--ink); background: #fff; }
-.sl-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
-.sl-form-error { margin-top: 12px; padding: 10px 12px; background: var(--soft); color: var(--red-dark); font-size: .92rem; }
-.sl-form-note { margin-top: 12px; font-size: .84rem; color: var(--muted); }
-.sl-sent .sl-tag { color: var(--green); }
-.sl-sent h3 { margin-top: 14px; }
-.sl-sent p { margin-top: 12px; color: var(--muted); font-size: 1.05rem; }
-.sl-sent .sl-sent-price { color: var(--ink); }
-@media (min-width: 560px) { .sl-field-row { grid-template-columns: 1fr 1fr; } .sl-form { padding: 32px 30px; } }
-@media (min-width: 900px) { .sl-demo { padding: 112px 0; } .sl-demo-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 520px); gap: 72px; align-items: start; } }
+.sl-book { margin-top: 36px; }
+.sl-book-frame { position: relative; height: 1080px; background: #fff; box-shadow: 0 40px 80px -40px rgba(0,0,0,.5); overflow: hidden; }
+.sl-book-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
+.sl-book-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 1rem; }
+.sl-book-alt { margin-top: 14px; font-size: .92rem; color: rgba(255,255,255,.85); }
+.sl-book-alt a { color: #fff; font-weight: 600; text-underline-offset: 4px; }
+@media (min-width: 900px) {
+  .sl-demo { padding: 112px 0; }
+  .sl-demo-head { grid-template-columns: minmax(0, 1fr) auto; gap: 48px; }
+  .sl-book-frame { height: 760px; }
+}
 
 .sl-footer { padding: 40px 0; background: var(--ink); color: rgba(255,255,255,.66); font-size: .88rem; }
 .sl-footer-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 28px; }
