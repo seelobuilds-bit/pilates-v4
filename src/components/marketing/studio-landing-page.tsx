@@ -923,7 +923,7 @@ const STYLES = `
 .sl *, .sl *::before, .sl *::after { box-sizing: border-box; }
 .sl :where(h1, h2, h3, p, ul, ol, li, figure, blockquote, fieldset, legend) { margin: 0; padding: 0; }
 .sl :where(ul, ol) { list-style: none; }
-.sl a { color: inherit; }
+.sl :where(a) { color: inherit; }
 .sl :where(h1, h2, h3, h4) { font-family: var(--sans); color: inherit; letter-spacing: normal; line-height: 1.2; }
 .sl img, .sl video { display: block; max-width: 100%; }
 .sl ::selection { background: var(--red); color: #fff; }
