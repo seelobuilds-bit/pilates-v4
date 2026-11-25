@@ -40,8 +40,9 @@ export const SPECIAL_OFFER_MAX_CREDITS = 100
 export const SPECIAL_OFFER_MAX_VALIDITY_DAYS = 730
 /**
  * An unlimited offer gives one class per day it lasts ("unlimited for 14 days" = 14 classes to use
- * within 14 days). It is an ordinary class pack underneath, so booking and payments work as for any
- * pack; nothing stops two classes on one day, it just uses up two days' worth.
+ * within 14 days). It is an ordinary class pack underneath, so payments work as for any pack, and
+ * since 25 Nov 2026 its credits pay for one place per class day (one-class-a-day-credits.ts): no
+ * second class or friend's place on the same day.
  */
 export const SPECIAL_OFFER_UNLIMITED_CLASSES_PER_DAY = 1
 export const SPECIAL_OFFER_UNLIMITED_MAX_DAYS = Math.floor(SPECIAL_OFFER_MAX_CREDITS / SPECIAL_OFFER_UNLIMITED_CLASSES_PER_DAY)

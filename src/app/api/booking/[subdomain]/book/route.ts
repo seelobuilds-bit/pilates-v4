@@ -36,6 +36,7 @@ import {
   getClientCreditBalance,
   listSpendableClientCreditGrants,
 } from "@/lib/location-scoped-credits"
+import { oneClassADayMessage } from "@/lib/one-class-a-day-credits"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { classBookingLinkOpensWindow } from "@/lib/class-booking-link"
 import {
@@ -675,9 +676,12 @@ export async function POST(
               },
               grantId: pinnedGrantIds?.[index] || null,
             })),
+            enforceOneClassADay: true,
           })
 
           if (!creditDebit.ok) {
+            // A one-class-a-day pass (an "unlimited for N days" offer) already pays for that day.
+            if (creditDebit.oneClassADay) throw new BookingRuleError(oneClassADayMessage(creditDebit.oneClassADay))
             if (chosenCreditGrantId) throw new BookingRuleError(CREDIT_CHOICE_UNAVAILABLE_MESSAGE)
             throw new Error("No class credits available")
           }

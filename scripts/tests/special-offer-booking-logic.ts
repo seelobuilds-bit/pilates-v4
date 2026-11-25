@@ -85,7 +85,7 @@ for (const [locationId, locationName, price] of [["donegal", "Donegal Town", 60]
   const resolved = flowConfig.resolveClassBookingFlowForLocation({ studioConfig: unlimitedConfig, locationId: "donegal", locationName: "Donegal Town" })
   assert.deepEqual(resolved.packOffers.map((entry) => entry.id), ["special-offer:offer_unlimited"])
   assert.equal(resolved.packOffers[0].packSize, 14, "the card shows the offer's real size, not 12")
-  assert.equal(resolved.packOffers[0].termsLabel, "Unlimited classes for 14 days (up to 14 classes)")
+  assert.equal(resolved.packOffers[0].termsLabel, "Unlimited classes for 14 days (one class a day)")
   assert.equal(resolved.packOffers[0].termsLabel, flow.describeSpecialOfferTerms(unlimitedOffer), "the card and the banner say the same thing")
   assert.deepEqual(resolved.packSizes, [14])
   assert.equal(flowConfig.calculateBookingFlowPrice({ basePrice: 25, bookingType: "pack", flow: resolved, offerId: "special-offer:offer_unlimited" }), 60)

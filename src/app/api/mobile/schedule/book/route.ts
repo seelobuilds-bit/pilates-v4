@@ -16,6 +16,7 @@ import {
 } from "@/lib/client-booking-plans"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { lockClassSession } from "@/lib/db-locks"
+import { OneClassADayError } from "@/lib/one-class-a-day-credits"
 import { PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
@@ -2682,9 +2683,12 @@ export async function POST(request: NextRequest) {
             source: "mobile_client_booking",
             bookingId: booking.id,
           },
+          enforceOneClassADay: true,
         })
 
         if (!creditUpdate.ok) {
+          // A one-class-a-day pass (an "unlimited for N days" offer) already pays for that day.
+          if (creditUpdate.oneClassADay) throw new OneClassADayError(creditUpdate.oneClassADay)
           throw new Error(MOBILE_CREDIT_UNAVAILABLE_ERROR)
         }
       }
@@ -2744,6 +2748,9 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     console.error("Mobile schedule book error:", error)
+    if (error instanceof OneClassADayError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 400 })
+    }
     const message = error instanceof Error ? error.message : "Failed to book class"
     if (
       message === "No future membership credits available" ||

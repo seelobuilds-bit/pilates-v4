@@ -76,9 +76,16 @@ function run() {
     scheduleBookRoute,
     /const currentCredits = await getClientCreditBalance[\s\S]*futureMembershipPlanId && currentCredits > 0[\s\S]*MOBILE_CURRENT_CREDIT_FIRST_ERROR[\s\S]*futureMembershipPlanId && currentCredits <= 0[\s\S]*resolveFutureMembershipBookingReservation/,
   )
+  // A failed credit spend throws (rolling the booking back): the one-class-a-day pass reason
+  // first, otherwise the plain no-credit message.
   assert.match(
     scheduleBookRoute,
-    /if \(!creditUpdate\.ok\) \{\s*throw new Error\(MOBILE_CREDIT_UNAVAILABLE_ERROR\)/,
+    /if \(!creditUpdate\.ok\) \{[^}]*if \(creditUpdate\.oneClassADay\) throw new OneClassADayError\(creditUpdate\.oneClassADay\)\s*throw new Error\(MOBILE_CREDIT_UNAVAILABLE_ERROR\)/,
+  )
+  assert.match(scheduleBookRoute, /enforceOneClassADay: true/)
+  assert.match(
+    scheduleBookRoute,
+    /error instanceof OneClassADayError\) \{\s*return NextResponse\.json\(\{ error: error\.message, code: error\.code \}, \{ status: 400 \}\)/,
   )
   assert.doesNotMatch(
     scheduleBookRoute,

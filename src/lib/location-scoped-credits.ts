@@ -1,4 +1,10 @@
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
+import {
+  checkOneClassADayForBooking,
+  loadUsedClassDays,
+  prepareOneClassADayRule,
+  type OneClassADayBlock,
+} from "./one-class-a-day-credits"
 
 type CreditTx = Pick<
   Prisma.TransactionClient,
@@ -1575,6 +1581,14 @@ export type ClientCreditBatchDebit = {
   grantId?: string | null
 }
 
+/**
+ * `oneClassADay` says why a spend failed when the only credits left are a one-class-a-day pass
+ * already used on that class day (see one-class-a-day-credits.ts).
+ */
+export type ClientCreditDebitResult =
+  | { ok: true; balanceAfter: number }
+  | { ok: false; balanceAfter: number; oneClassADay?: OneClassADayBlock }
+
 function creditGrantIsCurrentlySpendable(
   grant: CreditGrantEligibilitySnapshot | undefined,
   input: {
@@ -1696,8 +1710,15 @@ export async function decrementClientCredits(
     debits: ClientCreditBatchDebit[]
     excludedGrantIds?: string[]
     reconcileFastBalanceWithGrants?: boolean
+    /**
+     * Keep one-class-a-day passes to one place per class day (debits that name a booking).
+     * Booking paths ask for it before any payment; settlements after a payment never do.
+     */
+    enforceOneClassADay?: boolean
+    /** Internal: this spend is already the one re-plan after losing a race for a pass's day. */
+    oneClassADayReplanned?: boolean
   }
-) {
+): Promise<ClientCreditDebitResult> {
   const debits = input.debits.filter((debit) => Boolean(debit?.ledger?.reason))
   if (debits.length !== input.debits.length) {
     throw new Error("Every credit debit requires a ledger reason")
@@ -1750,6 +1771,11 @@ export async function decrementClientCredits(
     select: { id: true },
   })
   const candidateIds = candidateGrants.map((grant) => grant.id)
+  let oneClassADayBlock: OneClassADayBlock | null = null
+  const failed = () =>
+    oneClassADayBlock
+      ? { ok: false as const, balanceAfter: 0, oneClassADay: oneClassADayBlock }
+      : { ok: false as const, balanceAfter: 0 }
 
   if (candidateIds.length > 0) {
     const initialEvidenceByGrantId = await getCreditGrantEligibilitySnapshotMap(
@@ -1796,6 +1822,31 @@ export async function decrementClientCredits(
       exactFundingAvailable = false
     }
 
+    // One-class-a-day passes pay for one place per class day, counting the
+    // days they already pay for. Planned here, checked again once locked.
+    const oneClassADay =
+      input.enforceOneClassADay && exactFundingAvailable
+        ? await prepareOneClassADayRule(tx, {
+            grantIds: spendableCandidates,
+            bookingIds: debits.map((debit) => debit.ledger.bookingId),
+          })
+        : null
+    const classDayOfDebit = (index: number) =>
+      oneClassADay ? oneClassADay.dayOfBooking(debits[index].ledger.bookingId) : null
+    if (oneClassADay) {
+      for (let index = 0; index < debits.length; index += 1) {
+        const grantId = debits[index].grantId
+        if (!grantId) continue
+        const day = classDayOfDebit(index)
+        if (day && !oneClassADay.tracker.allows(grantId, day)) {
+          exactFundingAvailable = false
+          oneClassADayBlock = oneClassADay.tracker.block(grantId, day)
+          break
+        }
+        oneClassADay.tracker.take(grantId, day)
+      }
+    }
+
     const grantIdsByDebitIndex: Array<string | null> = debits.map(
       (debit) => debit.grantId || null
     )
@@ -1803,13 +1854,24 @@ export async function decrementClientCredits(
     if (exactFundingAvailable) {
       for (let index = 0; index < debits.length; index += 1) {
         if (debits[index].grantId) continue
-        const grantId = spendableCandidates.find(
-          (candidateId) =>
-            !excludedGrantIds.includes(candidateId) &&
-            (availableForGenericByGrantId.get(candidateId) || 0) > 0
-        )
+        const day = classDayOfDebit(index)
+        let grantId: string | null = null
+        let dayLimitedGrantId: string | null = null
+        for (const candidateId of spendableCandidates) {
+          if (excludedGrantIds.includes(candidateId)) continue
+          if ((availableForGenericByGrantId.get(candidateId) || 0) <= 0) continue
+          if (oneClassADay && !oneClassADay.tracker.allows(candidateId, day)) {
+            dayLimitedGrantId = dayLimitedGrantId || candidateId
+            continue
+          }
+          grantId = candidateId
+          break
+        }
         if (!grantId) {
           genericFundingAvailable = false
+          if (oneClassADay && dayLimitedGrantId && day) {
+            oneClassADayBlock = oneClassADay.tracker.block(dayLimitedGrantId, day)
+          }
           break
         }
         grantIdsByDebitIndex[index] = grantId
@@ -1817,6 +1879,7 @@ export async function decrementClientCredits(
           grantId,
           (availableForGenericByGrantId.get(grantId) || 0) - 1
         )
+        oneClassADay?.tracker.take(grantId, day)
       }
     }
 
@@ -1834,7 +1897,7 @@ export async function decrementClientCredits(
         selectedGrantIds,
         selectedEvidenceByGrantId
       )
-      const lockedSelectionIsSpendable = selectedGrantIds.every((grantId) =>
+      let lockedSelectionIsSpendable = selectedGrantIds.every((grantId) =>
         creditGrantIsCurrentlySpendable(
           lockedEvidenceByGrantId.get(grantId),
           {
@@ -1847,6 +1910,32 @@ export async function decrementClientCredits(
           lockedEvidenceByGrantId
         )
       )
+
+      // A booking committed while this one waited for the grant lock may
+      // have used the same pass on the same day.
+      const lockedLimitedGrantIds = oneClassADay
+        ? selectedGrantIds.filter((grantId) => oneClassADay.tracker.limits(grantId))
+        : []
+      if (oneClassADay && lockedSelectionIsSpendable && lockedLimitedGrantIds.length > 0) {
+        const usedNow = await loadUsedClassDays(
+          tx,
+          lockedLimitedGrantIds,
+          debits.map((debit) => debit.ledger.bookingId)
+        )
+        for (let index = 0; index < debits.length; index += 1) {
+          const grantId = grantIdsByDebitIndex[index]
+          const day = classDayOfDebit(index)
+          if (!grantId || !day || !usedNow.get(grantId)?.has(day.dayKey)) continue
+          lockedSelectionIsSpendable = false
+          oneClassADayBlock = oneClassADay.tracker.block(grantId, day)
+          break
+        }
+        if (!lockedSelectionIsSpendable && !input.oneClassADayReplanned) {
+          // Nothing is written yet. Plan once more: it now sees the other
+          // booking's day, so the client's other credits can pay instead.
+          return decrementClientCredits(tx, { ...input, oneClassADayReplanned: true })
+        }
+      }
 
       if (lockedSelectionIsSpendable) {
         const debitCountByGrantId = new Map<string, number>()
@@ -1926,7 +2015,7 @@ export async function decrementClientCredits(
   }
 
   if (exactGrantIds.length > 0) {
-    return { ok: false as const, balanceAfter: 0 }
+    return failed()
   }
 
   const grantHistoryBeforeTransitionLock = await tx.clientCreditGrant.count({
@@ -1937,7 +2026,7 @@ export async function decrementClientCredits(
     },
   })
   if (grantHistoryBeforeTransitionLock > 0) {
-    return { ok: false as const, balanceAfter: 0 }
+    return failed()
   }
 
   // A first grant can appear after candidate selection but before a legacy
@@ -2021,9 +2110,11 @@ export async function decrementClientCredit(
     locationId?: string | null
     ledger: CreditLedgerInput
     reconcileFastBalanceWithGrants?: boolean
+    /** As for decrementClientCredits: one place per class day from a one-class-a-day pass. */
+    enforceOneClassADay?: boolean
   },
   excludedGrantIds: string[] = []
-) {
+): Promise<ClientCreditDebitResult> {
   const locationScoped = usesLocationScopedCredits(input.studio)
   if (locationScoped && !input.locationId) return { ok: false as const, balanceAfter: 0 }
 
@@ -2048,10 +2139,27 @@ export async function decrementClientCredit(
   })
 
   if (grant) {
+    // A one-class-a-day pass that already pays for this class day leaves the
+    // place to the client's other credits. Asked before locking (so a used
+    // pass is skipped without taking its locks) and again once locked.
+    const bookingIdForDayRule = input.enforceOneClassADay ? input.ledger.bookingId || null : null
+    const skipPassForDay = async (block: OneClassADayBlock) => {
+      const result = await decrementClientCredit(tx, input, [...excludedGrantIds, grant.id])
+      return result.ok || result.oneClassADay ? result : { ...result, oneClassADay: block }
+    }
+    const dayRule = bookingIdForDayRule
+      ? await checkOneClassADayForBooking(tx, grant.id, bookingIdForDayRule)
+      : null
+    if (dayRule?.block) return skipPassForDay(dayRule.block)
     if (!(await lockAndVerifyCreditGrantEvidenceForSpend(tx, grant.id))) {
       // The eligibility query excludes in-progress refunds. Re-selecting lets
       // another valid/manual grant fund the booking if one exists.
       return decrementClientCredit(tx, input, [...excludedGrantIds, grant.id])
+    }
+    if (dayRule && bookingIdForDayRule) {
+      // A booking that committed while this one waited for the lock.
+      const lockedDayRule = await checkOneClassADayForBooking(tx, grant.id, bookingIdForDayRule)
+      if (lockedDayRule?.block) return skipPassForDay(lockedDayRule.block)
     }
     const claimedGrant = await tx.clientCreditGrant.updateMany({
       where: {
