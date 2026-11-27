@@ -498,7 +498,9 @@ export async function GET(request: NextRequest) {
           introEligible,
           customerSavedMethodAvailable:
             customerSavedMethodAvailableForLocation(session.location.id),
-        }).filter((option) => option.bookingType !== "single")
+        })
+        // Single class credits are sold here too, like "Buy credits only" on the
+        // website (Riverflow, 27 Nov 2026). The purchase buys one credit.
 
         for (const option of options) {
           const key = JSON.stringify({
