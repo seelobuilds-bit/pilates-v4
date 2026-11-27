@@ -1485,7 +1485,15 @@ function browserMayOfferApplePay() {
   const session = (window as unknown as {
     ApplePaySession?: { canMakePayments?(): boolean }
   }).ApplePaySession
-  if (!session) return false
+  if (!session) {
+    // Inside a studio website's frame Safari can hide ApplePaySession (for
+    // example when the website wraps our booking box in its own frame). The
+    // button only opens SumUp's payment page, which checks Apple Pay itself, so
+    // offering it on an Apple device is safe: at worst that page shows the card form.
+    let framed = false
+    try { framed = window.self !== window.top } catch { framed = true }
+    return framed && /iPhone|iPad|Macintosh/.test(navigator.userAgent) && /AppleWebKit/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|Chrome|Chromium|Edg\/|Firefox|Android/.test(navigator.userAgent)
+  }
   try {
     return session.canMakePayments?.() === true
   } catch {
@@ -1529,6 +1537,7 @@ function SumUpWalletsBesideSavedCard(props: CheckoutFormProps & {
         id,
         checkoutId: props.presentation.sessionId,
         showSubmitButton: false,
+        showFooter: false,
         amount: props.checkout.amount
           ? decimalAmount(props.checkout.amount.minor, props.checkout.amount.currency)
           : undefined,
@@ -1641,6 +1650,7 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
         id,
         checkoutId: props.presentation.clientSecret,
         showSubmitButton: false,
+        showFooter: false,
         amount: props.checkout.amount
           ? customerCardSetupId ? "1.00" : decimalAmount(props.checkout.amount.minor, props.checkout.amount.currency)
           : undefined,
@@ -1740,6 +1750,9 @@ export function ProviderEmbeddedCheckout({
   }, [abandoning, onBusyChange, processing])
   const [error, setError] = useState("")
   const [restartRequired, setRestartRequired] = useState(false)
+  // A member with a saved card pays with it in one tap; the card form only
+  // opens when they choose a different card.
+  const [useDifferentCard, setUseDifferentCard] = useState(false)
   const onError = useCallback((message: string) => setError(message), [])
   const abandon = useCallback(async () => {
     setAbandoning(true)
@@ -1787,20 +1800,19 @@ export function ProviderEmbeddedCheckout({
             ? <PayPalCardCheckout {...formProps} />
             : <SumUpCardCheckout {...formProps} />
   const savedPaymentMethods = checkout.savedPaymentMethods || []
+  const payWithSaved = (methodId: string) => {
+    setProcessing(true)
+    setError("")
+    void confirmSavedPaymentMethod(checkout, methodId).catch((savedError) => {
+      setProcessing(false)
+      setError(errorMessage(savedError, "The saved card could not be used. Choose a different card."))
+    })
+  }
+  const showForm = !savedPaymentMethods.length || useDifferentCard
 
   return <div className="space-y-4">
-    <div className="rounded-lg border border-gray-200 bg-white p-4">
-      <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-gray-900">
-        <Lock className="h-4 w-4" />
-        Secure payment
-      </div>
-      <p className="text-xs text-gray-500">
-        Your payment details go directly to {providerDisplayName(presentation.sdk)} and never pass through Current&apos;s servers.
-      </p>
-    </div>
     {savedPaymentMethods.length ? (
-      <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-4">
-        <p className="text-sm font-semibold text-gray-900">Saved payment methods</p>
+      <div className="space-y-2">
         {savedPaymentMethods.map((method) => {
           const brand = method.brand
             ? `${method.brand.charAt(0).toUpperCase()}${method.brand.slice(1).toLowerCase()}`
@@ -1809,38 +1821,28 @@ export function ProviderEmbeddedCheckout({
             <Button
               key={method.id}
               type="button"
-              variant="outline"
-              className="w-full justify-start"
+              className="h-12 w-full text-base"
               disabled={processing || abandoning}
-              onClick={() => {
-                setProcessing(true)
-                setError("")
-                void confirmSavedPaymentMethod(checkout, method.id).catch(
-                  (savedError) => {
-                    setProcessing(false)
-                    setError(
-                      errorMessage(
-                        savedError,
-                        "The saved card could not be used. Choose a different card."
-                      )
-                    )
-                  }
-                )
-              }}
+              onClick={() => payWithSaved(method.id)}
             >
-              {processing ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : null}
-              Pay with {brand}{method.last4 ? ` ending ${method.last4}` : ""}
+              {processing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Pay {formattedAmount(checkout)} with {brand}{method.last4 ? ` ending ${method.last4}` : ""}
             </Button>
           )
         })}
-        <p className="pt-1 text-center text-xs text-gray-500">
-          Or use a different card below
-        </p>
+        {!useDifferentCard ? (
+          <button
+            type="button"
+            className="w-full py-1 text-center text-sm text-gray-600 underline underline-offset-2"
+            disabled={processing || abandoning}
+            onClick={() => setUseDifferentCard(true)}
+          >
+            Use a different card
+          </button>
+        ) : null}
       </div>
     ) : null}
-    {form}
+    {showForm ? form : null}
     {error ? <div className="flex gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
       <span>{error}</span>
@@ -1857,9 +1859,13 @@ export function ProviderEmbeddedCheckout({
         {abandoning && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         Cancel
       </Button> : null}
-      {presentation.fallback ? <Button type="button" variant="outline" className="flex-1" disabled={processing} onClick={() => window.location.assign(presentation.fallback!.url)}>
-        Open secure payment page instead
-      </Button> : null}
     </div>
+    <p className="flex items-center justify-center gap-1.5 text-center text-xs text-gray-500">
+      <Lock className="h-3 w-3" />
+      Card details go straight to {providerDisplayName(presentation.sdk)}, never through Current.
+      {presentation.fallback && showForm ? <button type="button" className="underline underline-offset-2" disabled={processing} onClick={() => window.location.assign(presentation.fallback!.url)}>
+        Form not loading?
+      </button> : null}
+    </p>
   </div>
 }
