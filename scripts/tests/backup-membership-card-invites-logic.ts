@@ -33,19 +33,26 @@ assert.equal(matchBackupPlanToCatalogue(plan({ locationId: "other" }), catalogue
 assert.equal(matchBackupPlanToCatalogue(plan({}), [...catalogue, item({ key: "dup" })]), null)
 
 const first = buildBackupMembershipCardInviteEmail({
-  firstName: "Grace", studioName: "Riverflow", membershipName: "4 Class Membership", priceLabel: "€80.00",
+  firstName: "Grace", studioName: "Riverflow", membershipName: "4 Class Membership", priceLabel: "€80.00", intervalLabel: "month",
   dueDateLabel: "28 November", url: "https://www.thecurrent.app/membership/arrangement/abc", reminder: false, branding: null,
 })
 assert.equal(first.subject, "Your Riverflow membership is due: please add your card")
-assert.match(first.text, /is due today/)
+assert.match(first.text, /\(€80\.00 a month\) is due today/)
+assert.match(first.text, /renews automatically each month/)
 assert.match(first.text, /https:\/\/www\.thecurrent\.app\/membership\/arrangement\/abc/)
 assert.match(first.html, /Add my card/)
 assert.match(first.html, /href="https:\/\/www\.thecurrent\.app\/membership\/arrangement\/abc"/)
 assert.doesNotMatch(first.html + first.text + first.subject, /\{\{|undefined|null/)
 const reminder = buildBackupMembershipCardInviteEmail({
-  firstName: "Grace", studioName: "Riverflow", membershipName: "4 Class Membership", priceLabel: "€80.00",
+  firstName: "Grace", studioName: "Riverflow", membershipName: "4 Class Membership", priceLabel: "€80.00", intervalLabel: "month",
   dueDateLabel: "28 November", url: "https://x.test/l", reminder: true, branding: null,
 })
 assert.match(reminder.subject, /^Reminder:/)
 assert.match(reminder.text, /was due on 28 November/)
+const weekly = buildBackupMembershipCardInviteEmail({
+  firstName: "Test", studioName: "Riverflow", membershipName: "Weekly", priceLabel: "€2.00", intervalLabel: "week",
+  dueDateLabel: "27 November", url: "https://x.test/l", reminder: false, branding: null,
+})
+assert.match(weekly.text, /\(€2\.00 a week\)/)
+assert.match(weekly.text, /renews automatically each week/)
 console.log("Backup membership card invite logic passed")
