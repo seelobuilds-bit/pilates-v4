@@ -213,7 +213,7 @@ for (const secureProviderField of [
   assert.match(embeddedCheckout, secureProviderField)
 }
 assert.doesNotMatch(embeddedCheckout, /name=["'](?:card|cardNumber|cvv|cvc|expiry)/i)
-assert.match(embeddedCheckout, /never pass through Current&apos;s servers/)
+assert.match(embeddedCheckout, /never through Current\./)
 assert.match(embeddedCheckout, /payments\.applePay/)
 assert.match(embeddedCheckout, /payments\.googlePay/)
 assert.match(embeddedCheckout, /verifyBuyer/)
