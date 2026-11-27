@@ -15,6 +15,7 @@ import {
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { lockClassSession } from "@/lib/db-locks"
+import { findOneClassADayConflict, OneClassADayError } from "@/lib/one-class-a-day-credits"
 import { inferLocationCurrency, locationPaymentAccountCurrency } from "@/lib/location-currency"
 import {
   expireWaitlistHolds,
@@ -156,6 +157,23 @@ function normalizeClassSessionQuantities(
       classSessionId,
       quantity: quantities.get(classSessionId) || fallbackQuantity,
     }))
+}
+
+/**
+ * One-class-a-day passes ("unlimited for N days" offers) pay for one place per class day. The
+ * existing credits a checkout would use are checked here, before any payment starts, so the
+ * settlement after a payment never has to refuse a place.
+ */
+async function refuseOneClassADayConflict(
+  seats: ReadonlyArray<{ classSessionId: string; creditFunding: string; existingCreditGrantId?: string | null }>
+) {
+  const block = await findOneClassADayConflict(
+    db,
+    seats
+      .filter((seat) => seat.creditFunding === "EXISTING")
+      .map((seat) => ({ classSessionId: seat.classSessionId, grantId: seat.existingCreditGrantId }))
+  )
+  if (block) throw new OneClassADayError(block)
 }
 
 // POST - Create payment setup for booking flow.
@@ -964,6 +982,7 @@ export async function POST(
         },
       })
       const bookingSettlementPlanHash = hashBookingSettlementPlan(bookingSettlementPlan)
+      await refuseOneClassADayConflict(bookingSettlementPlan.seats)
       if (genericRouteConfigured) {
         if (!paymentAttemptId) {
           return NextResponse.json(
@@ -1383,6 +1402,7 @@ export async function POST(
           : null,
     })
     const bookingSettlementPlanHash = hashBookingSettlementPlan(bookingSettlementPlan)
+    await refuseOneClassADayConflict(bookingSettlementPlan.seats)
 
     if (genericRouteConfigured) {
       if (!paymentAttemptId) {
@@ -1763,6 +1783,9 @@ export async function POST(
       console.error("Failed to release special offer reservation:", releaseError)
     })
     console.error("Error creating payment intent:", error)
+    if (error instanceof OneClassADayError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 400 })
+    }
     const specialOfferError = specialOfferErrorResponse(error)
     if (specialOfferError) {
       return NextResponse.json(

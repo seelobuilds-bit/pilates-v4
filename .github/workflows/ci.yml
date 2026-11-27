@@ -155,6 +155,9 @@ jobs:
       - name: Special offer links regression
         run: pnpm test:offers:special-links
 
+      - name: Unlimited offer passes one class a day regression
+        run: pnpm test:offers:one-class-a-day
+
       - name: Clarity kept off private link pages regression
         run: pnpm test:clarity-privacy
 

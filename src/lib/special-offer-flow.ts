@@ -59,6 +59,10 @@ export function buildSpecialOfferBookingPath(
 }
 
 export function buildSpecialOfferPackOffer(offer: SpecialOfferFlowOffer, price: SpecialOfferPrice): BookingFlowPackOffer {
+  // An unlimited pass's days start with the first class, not the purchase, so its credits are
+  // bought with no end date; the booking rules and the nightly expiry use daysFromFirstClass
+  // (one-class-a-day-credits.ts).
+  const startsWithFirstClass = Boolean(offer.unlimited && offer.validityDays)
   return {
     id: specialOfferPackId(offer.id),
     label: offer.name,
@@ -67,7 +71,8 @@ export function buildSpecialOfferPackOffer(offer: SpecialOfferFlowOffer, price: 
     discountPercent: 0,
     autoRenewEnabled: false,
     fixedPrice: toMajorCurrencyAmount(price.amountMinor, price.currency),
-    expiresAfterDays: offer.validityDays ?? null,
+    expiresAfterDays: startsWithFirstClass ? null : offer.validityDays ?? null,
+    ...(startsWithFirstClass ? { daysFromFirstClass: offer.validityDays } : {}),
     termsLabel: offer.unlimited ? describeSpecialOfferTerms(offer) : null,
   }
 }
@@ -241,10 +246,14 @@ export function specialOfferPriceSummary(
   return locations.map((location) => `${location.price.label} at ${location.name}`).join(" or ")
 }
 
-/** "4 classes to use within 35 days", or "Unlimited classes for 14 days (up to 14 classes)" */
+/**
+ * "4 classes to use within 35 days", or "Unlimited classes for 14 days from your first class (one
+ * class a day)": an unlimited offer's credits pay for one place per class day, within the days that
+ * start with the first booked class (one-class-a-day-credits.ts).
+ */
 export function describeSpecialOfferTerms(offer: Pick<SpecialOfferFlowOffer, "credits" | "validityDays" | "unlimited">) {
   if (offer.unlimited && offer.validityDays) {
-    return `Unlimited classes for ${offer.validityDays} day${offer.validityDays === 1 ? "" : "s"} (up to ${offer.credits} class${offer.credits === 1 ? "" : "es"})`
+    return `Unlimited classes for ${offer.validityDays} day${offer.validityDays === 1 ? "" : "s"} from your first class (one class a day)`
   }
   const classes = `${offer.credits} class${offer.credits === 1 ? "" : "es"}`
   return offer.validityDays ? `${classes} to use within ${offer.validityDays} days` : classes

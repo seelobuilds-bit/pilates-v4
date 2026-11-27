@@ -200,7 +200,7 @@ function OfferFields({
             />
             <span>
               Unlimited classes
-              <span className="block text-xs text-gray-500">One class a day for the days you set, e.g. 14 days = 14 classes to use within 14 days.</span>
+              <span className="block text-xs text-gray-500">One class a day for the days you set, counted from the customer&apos;s first booked class, e.g. 14 days = up to 14 classes.</span>
             </span>
           </label>
         </div>

@@ -37,6 +37,8 @@ export type BookingFlowPackOffer = {
   expiresAfterDays?: number | null
   /** Shown instead of "Buy N credits" when the count isn't the point ("Unlimited classes for 14 days"). */
   termsLabel?: string | null
+  /** An unlimited pass: its days start with the first booked class (it has no expiresAfterDays). */
+  daysFromFirstClass?: number | null
 }
 
 export type BookingFlowIntroOffer = {
@@ -532,6 +534,7 @@ function normalizePackOffers(value: unknown, fallbackSource: Record<string, unkn
         normalizePackSize(source.packSize, index + 1)
       )
       const termsLabel = normalizeOptionalText(source.termsLabel)
+      const daysFromFirstClass = normalizeOptionalPositiveInt(source.daysFromFirstClass, null)
       return {
         id: normalizeId(source.id, `pack-${packSize}`),
         label: normalizeOptionalText(source.label) || `${packSize} Class Pack`,
@@ -545,6 +548,7 @@ function normalizePackOffers(value: unknown, fallbackSource: Record<string, unkn
         fixedPrice: clampMoney(source.fixedPrice, null),
         expiresAfterDays: normalizeOptionalPositiveInt(source.expiresAfterDays, null),
         ...(termsLabel ? { termsLabel } : {}),
+        ...(daysFromFirstClass ? { daysFromFirstClass } : {}),
       } satisfies BookingFlowPackOffer
     })
     .filter((offer) => offer.packSize >= 1)
