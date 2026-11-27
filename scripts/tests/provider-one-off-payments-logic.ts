@@ -71,7 +71,8 @@ for (const path of [
   "src/app/(booking)/[subdomain]/embed/page.tsx",
 ]) {
   const page = source(path)
-  assert.match(page, /const shouldSaveNewCard = !paidOnce && /, path)
+  // Cards are always kept except on a one-off-only processor (no save choice since 27 Nov 2026).
+  assert.match(page, /const shouldSaveNewCard = !paidOnce\n/, path)
   assert.match(page, /recurringConsent:\n\s+!paidOnce &&/, path)
   assert.match(page, /paidOnce=\{paidOnce\}/, path)
 }

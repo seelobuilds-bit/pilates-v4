@@ -8,6 +8,7 @@ import {
   type ProviderPaymentMethodSetupState,
 } from "@/components/payments/provider-payment-method-setup"
 import { Button } from "@/components/ui/button"
+import { buildStudioBrandCssVariables } from "@/lib/brand-color"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import {
   PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_TEXT,
@@ -402,7 +403,8 @@ export default function MembershipArrangementClient({ token }: { token: string }
 
   const payable = arrangement.pageState === "ready" || arrangement.pageState === "resume"
 
-  return <main className="min-h-screen bg-stone-50 px-4 py-8 sm:py-14">
+  // Buttons wear the studio's colour, not Current's default red.
+  return <main className="studio-brand-scope min-h-screen bg-stone-50 px-4 py-8 sm:py-14" style={buildStudioBrandCssVariables(arrangement.studio.primaryColor) as React.CSSProperties}>
     <div className="mx-auto max-w-xl space-y-5">
       <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="mb-7 flex items-center gap-3">

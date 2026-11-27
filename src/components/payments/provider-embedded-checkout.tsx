@@ -1485,12 +1485,30 @@ function browserMayOfferApplePay() {
   const session = (window as unknown as {
     ApplePaySession?: { canMakePayments?(): boolean }
   }).ApplePaySession
-  if (!session) return false
+  if (!session) {
+    // Inside a studio website's frame Safari can hide ApplePaySession (for
+    // example when the website wraps our booking box in its own frame). The
+    // button only opens SumUp's payment page, which checks Apple Pay itself, so
+    // offering it on an Apple device is safe: at worst that page shows the card form.
+    let framed = false
+    try { framed = window.self !== window.top } catch { framed = true }
+    return framed && /iPhone|iPad|Macintosh/.test(navigator.userAgent) && /AppleWebKit/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|Chrome|Chromium|Edg\/|Firefox|Android/.test(navigator.userAgent)
+  }
   try {
     return session.canMakePayments?.() === true
   } catch {
     return true
   }
+}
+
+// Opens SumUp's wallet step on the payment address (Apple Pay only works there).
+const SUMUP_WALLETS_HASH = "sumup-wallets"
+
+function sumupWalletOffer(methods: unknown): string[] {
+  if (!Array.isArray(methods)) return []
+  return methods
+    .map((method) => (typeof method === "string" ? method : (method as { id?: unknown })?.id))
+    .filter((id): id is string => id === "apple_pay" || id === "google_pay")
 }
 
 function SumUpCardCheckout(props: CheckoutFormProps) {
@@ -1499,6 +1517,17 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
   const [ready, setReady] = useState(false)
   const customerCardSetupId = typeof props.presentation.providerConfig?.customerCardSetupId === "string"
     ? props.presentation.providerConfig.customerCardSetupId : undefined
+  const recurringSetup = props.presentation.providerConfig?.cardSetupUsage === "RECURRING"
+  // A one-off purchase that keeps the typed card runs SumUp's card form on a
+  // separate card-saving checkout, which can only take a card. Apple Pay and
+  // Google Pay are offered one tap away on the purchase itself: paying with a
+  // wallet completes the purchase and keeps no card (SumUp can't keep wallets).
+  // Only one SumUp form is ever on the page; two at once break SumUp's wording.
+  const walletsOneTapAway =
+    Boolean(customerCardSetupId) && !recurringSetup &&
+    props.checkout.purpose !== "MEMBERSHIP_PAYMENT_METHOD_UPDATE"
+  const [walletMode, setWalletMode] = useState(false)
+  const [walletChoice, setWalletChoice] = useState<string[] | null>(null)
   const temporaryAuthorisation = new Intl.NumberFormat(undefined, {
     style: "currency", currency: props.checkout.amount?.currency || "EUR",
   }).format(1)
@@ -1511,22 +1540,44 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
   const googlePayMerchantName = String(
     props.presentation.providerConfig?.googlePayMerchantName || ""
   )
+  const settingUpCard = Boolean(customerCardSetupId) && !walletMode
   const allowedPaymentMethods = useMemo(
-    () => props.checkout.purpose === "MEMBERSHIP_PAYMENT_METHOD_UPDATE" || customerCardSetupId
+    () => props.checkout.purpose === "MEMBERSHIP_PAYMENT_METHOD_UPDATE" || settingUpCard
       ? ["card"]
-      : ["card", "apple_pay", "google_pay"],
-    [customerCardSetupId, props.checkout.purpose]
+      : walletMode
+        ? ["apple_pay", "google_pay"]
+        : ["card", "apple_pay", "google_pay"],
+    [settingUpCard, walletMode, props.checkout.purpose]
   )
   const walletHandoffUrl = props.checkout.walletHandoffUrl
   const [applePayHandoffUrl, setApplePayHandoffUrl] = useState<string | null>(null)
+  const [applePayElsewhere, setApplePayElsewhere] = useState(false)
+
+  // Arriving on the payment address from the main site's Apple Pay button.
+  useEffect(() => {
+    if (walletsOneTapAway && window.location.hash === `#${SUMUP_WALLETS_HASH}`) setWalletMode(true)
+  }, [walletsOneTapAway])
+
+  // Which wallets SumUp offers for this exact purchase, so the link only shows
+  // when there is something behind it.
+  useEffect(() => {
+    if (!walletsOneTapAway) return
+    let active = true
+    fetch(`https://api.sumup.com/v0.2/checkouts/${encodeURIComponent(props.presentation.sessionId)}/payment-methods`)
+      .then((response) => (response.ok ? response.json() : []))
+      .then((methods) => { if (active) setWalletChoice(sumupWalletOffer(methods)) })
+      .catch(() => { if (active) setWalletChoice([]) })
+    return () => { active = false }
+  }, [props.presentation.sessionId, walletsOneTapAway])
 
   useEffect(() => {
     let active = true
+    setReady(false)
     // Apple Pay only works where SumUp's Apple Pay file is served. On the main
     // site (Stripe's file) SumUp's box leaves Apple Pay out and a button opens
     // the same payment on SumUp's payment address instead.
     const applePayHandoff =
-      allowedPaymentMethods.includes("apple_pay") &&
+      (allowedPaymentMethods.includes("apple_pay") || walletsOneTapAway) &&
       sumupApplePayPlacement({
         walletHandoffUrl,
         pageHost: window.location.hostname,
@@ -1534,11 +1585,13 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
     const methodsHere = applePayHandoff
       ? allowedPaymentMethods.filter((method) => method !== "apple_pay")
       : allowedPaymentMethods
+    setApplePayElsewhere(applePayHandoff)
     setApplePayHandoffUrl(
       applePayHandoff && walletHandoffUrl && browserMayOfferApplePay()
-        ? walletHandoffUrl
+        ? walletsOneTapAway ? `${walletHandoffUrl.split("#")[0]}#${SUMUP_WALLETS_HASH}` : walletHandoffUrl
         : null
     )
+    if (walletMode && !methodsHere.length) return () => { active = false }
     void loadExternalScript({
       source: "https://gateway.sumup.com/gateway/ecom/card/v2/sdk.js",
       marker: "sumup-card-v2",
@@ -1550,10 +1603,11 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
       if (!sumup) throw new Error("SumUp's Payment Widget is unavailable.")
       cardRef.current = sumup.mount({
         id,
-        checkoutId: props.presentation.clientSecret,
+        checkoutId: settingUpCard ? customerCardSetupId : walletMode ? props.presentation.sessionId : props.presentation.clientSecret,
         showSubmitButton: false,
+        showFooter: false,
         amount: props.checkout.amount
-          ? customerCardSetupId ? "1.00" : decimalAmount(props.checkout.amount.minor, props.checkout.amount.currency)
+          ? settingUpCard ? "1.00" : decimalAmount(props.checkout.amount.minor, props.checkout.amount.currency)
           : undefined,
         currency: props.checkout.amount?.currency.toUpperCase(),
         locale: merchantCountry === "IE" ? "en-IE" : "en-GB",
@@ -1570,12 +1624,15 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
         onLoad: () => active && setReady(true),
         onResponse: (type: unknown) => {
           if (type === "success") {
-            void confirmCheckout(props.checkout, customerCardSetupId).catch((error) => {
+            props.setProcessing(true)
+            void confirmCheckout(props.checkout, settingUpCard ? customerCardSetupId : undefined).catch((error) => {
               reportFormError(props, error, "SumUp could not confirm this payment.")
             })
           } else if (type === "error" || type === "fail" || type === "invalid") {
             props.setProcessing(false)
-            props.onError("SumUp could not process this card. Check the details and try again.")
+            props.onError(walletMode
+              ? "The wallet payment didn't go through. Try again or pay by card."
+              : "SumUp could not process this card. Check the details and try again.")
           }
         },
       })
@@ -1589,15 +1646,15 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
       cardRef.current?.unmount?.()
       cardRef.current = null
     }
-  }, [allowedPaymentMethods, customerCardSetupId, googlePayMerchantId, googlePayMerchantName, id, merchantCountry, props.checkout, props.onError, props.presentation.clientSecret, props.setProcessing, walletHandoffUrl])
+  }, [allowedPaymentMethods, customerCardSetupId, googlePayMerchantId, googlePayMerchantName, id, merchantCountry, props.checkout, props.onError, props.presentation.clientSecret, props.presentation.sessionId, props.setProcessing, settingUpCard, walletHandoffUrl, walletMode, walletsOneTapAway])
+
+  // On the main site Apple Pay has its own button above, so the link offers the rest.
+  const walletsHere = (walletChoice || []).filter((method) => !(method === "apple_pay" && applePayElsewhere))
+  const walletsOffered = walletsOneTapAway && walletsHere.length > 0
+  const walletNames = walletsHere.map((method) => (method === "apple_pay" ? "Apple Pay" : "Google Pay"))
 
   return <div className="space-y-4">
-    {customerCardSetupId ? <p className="text-sm text-gray-600">
-      {props.presentation.providerConfig?.cardSetupUsage === "RECURRING"
-        ? <>Your bank checks your card first. SumUp makes a temporary {temporaryAuthorisation} authorisation and reverses it straight away. Then we take your {formattedAmount(props.checkout)} payment and keep this card for your renewals.</>
-        : <>First verify your card with your bank. SumUp makes a temporary {temporaryAuthorisation} authorisation and immediately reverses it, then we take your {formattedAmount(props.checkout)} purchase payment. Saving this card does not enable automatic renewals.</>}
-    </p> : null}
-    {applePayHandoffUrl ? <a
+    {applePayHandoffUrl && !walletMode ? <a
       href={applePayHandoffUrl}
       // Leaves a studio website's frame too: Apple Pay needs the whole window.
       target="_top"
@@ -1606,15 +1663,35 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
     >
       Pay with Apple Pay
     </a> : null}
+    {walletsOffered && !walletMode ? <button
+      type="button"
+      className="w-full py-1 text-center text-sm text-gray-700 underline underline-offset-2"
+      disabled={props.processing}
+      onClick={() => { props.onError(""); setWalletMode(true) }}
+    >
+      Pay with {walletNames.join(" or ")} instead
+    </button> : null}
+    {settingUpCard ? <p className="text-sm text-gray-600">
+      {recurringSetup
+        ? <>Turn on <strong>Save for future payments</strong> in the card form so your membership can renew. Your bank checks your card first: SumUp makes a temporary {temporaryAuthorisation} authorisation and reverses it straight away, then we take your {formattedAmount(props.checkout)} payment.</>
+        : <>Turn on <strong>Save for future payments</strong> in the card form. Your bank checks your card first: SumUp makes a temporary {temporaryAuthorisation} authorisation and reverses it straight away, then we take your {formattedAmount(props.checkout)} payment. Saving the card doesn&apos;t start any automatic payments.</>}
+    </p> : null}
     <div id={id} className="min-h-40" />
-    <Button type="button" className="w-full" disabled={!ready || props.processing} onClick={() => {
+    {walletMode ? <button
+      type="button"
+      className="w-full py-1 text-center text-sm text-gray-700 underline underline-offset-2"
+      disabled={props.processing}
+      onClick={() => { props.onError(""); setWalletMode(false) }}
+    >
+      Pay by card instead
+    </button> : <Button type="button" className="w-full" disabled={!ready || props.processing} onClick={() => {
       props.setProcessing(true)
       props.onError("")
       cardRef.current?.submit?.()
     }}>
       {props.processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-      {customerCardSetupId ? "Verify card and pay" : "Pay"} {formattedAmount(props.checkout)}
-    </Button>
+      {settingUpCard ? "Verify card and pay" : "Pay"} {formattedAmount(props.checkout)}
+    </Button>}
   </div>
 }
 
@@ -1640,6 +1717,9 @@ export function ProviderEmbeddedCheckout({
   }, [abandoning, onBusyChange, processing])
   const [error, setError] = useState("")
   const [restartRequired, setRestartRequired] = useState(false)
+  // A member with a saved card pays with it in one tap; the card form only
+  // opens when they choose a different card.
+  const [useDifferentCard, setUseDifferentCard] = useState(false)
   const onError = useCallback((message: string) => setError(message), [])
   const abandon = useCallback(async () => {
     setAbandoning(true)
@@ -1687,20 +1767,19 @@ export function ProviderEmbeddedCheckout({
             ? <PayPalCardCheckout {...formProps} />
             : <SumUpCardCheckout {...formProps} />
   const savedPaymentMethods = checkout.savedPaymentMethods || []
+  const payWithSaved = (methodId: string) => {
+    setProcessing(true)
+    setError("")
+    void confirmSavedPaymentMethod(checkout, methodId).catch((savedError) => {
+      setProcessing(false)
+      setError(errorMessage(savedError, "The saved card could not be used. Choose a different card."))
+    })
+  }
+  const showForm = !savedPaymentMethods.length || useDifferentCard
 
   return <div className="space-y-4">
-    <div className="rounded-lg border border-gray-200 bg-white p-4">
-      <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-gray-900">
-        <Lock className="h-4 w-4" />
-        Secure payment
-      </div>
-      <p className="text-xs text-gray-500">
-        Your payment details go directly to {providerDisplayName(presentation.sdk)} and never pass through Current&apos;s servers.
-      </p>
-    </div>
     {savedPaymentMethods.length ? (
-      <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-4">
-        <p className="text-sm font-semibold text-gray-900">Saved payment methods</p>
+      <div className="space-y-2">
         {savedPaymentMethods.map((method) => {
           const brand = method.brand
             ? `${method.brand.charAt(0).toUpperCase()}${method.brand.slice(1).toLowerCase()}`
@@ -1709,38 +1788,28 @@ export function ProviderEmbeddedCheckout({
             <Button
               key={method.id}
               type="button"
-              variant="outline"
-              className="w-full justify-start"
+              className="h-12 w-full text-base"
               disabled={processing || abandoning}
-              onClick={() => {
-                setProcessing(true)
-                setError("")
-                void confirmSavedPaymentMethod(checkout, method.id).catch(
-                  (savedError) => {
-                    setProcessing(false)
-                    setError(
-                      errorMessage(
-                        savedError,
-                        "The saved card could not be used. Choose a different card."
-                      )
-                    )
-                  }
-                )
-              }}
+              onClick={() => payWithSaved(method.id)}
             >
-              {processing ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : null}
-              Pay with {brand}{method.last4 ? ` ending ${method.last4}` : ""}
+              {processing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Pay {formattedAmount(checkout)} with {brand}{method.last4 ? ` ending ${method.last4}` : ""}
             </Button>
           )
         })}
-        <p className="pt-1 text-center text-xs text-gray-500">
-          Or use a different card below
-        </p>
+        {!useDifferentCard ? (
+          <button
+            type="button"
+            className="w-full py-1 text-center text-sm text-gray-600 underline underline-offset-2"
+            disabled={processing || abandoning}
+            onClick={() => setUseDifferentCard(true)}
+          >
+            Use a different card
+          </button>
+        ) : null}
       </div>
     ) : null}
-    {form}
+    {showForm ? form : null}
     {error ? <div className="flex gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
       <span>{error}</span>
@@ -1757,9 +1826,13 @@ export function ProviderEmbeddedCheckout({
         {abandoning && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         Cancel
       </Button> : null}
-      {presentation.fallback ? <Button type="button" variant="outline" className="flex-1" disabled={processing} onClick={() => window.location.assign(presentation.fallback!.url)}>
-        Open secure payment page instead
-      </Button> : null}
     </div>
+    <p className="flex items-center justify-center gap-1.5 text-center text-xs text-gray-500">
+      <Lock className="h-3 w-3" />
+      Card details go straight to {providerDisplayName(presentation.sdk)}, never through Current.
+      {presentation.fallback && showForm ? <button type="button" className="underline underline-offset-2" disabled={processing} onClick={() => window.location.assign(presentation.fallback!.url)}>
+        Form not loading?
+      </button> : null}
+    </p>
   </div>
 }
