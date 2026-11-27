@@ -1016,7 +1016,6 @@ export default function BookingPage() {
   const [changingCheckoutOption, setChangingCheckoutOption] = useState(false)
   const [changeCheckoutOptionError, setChangeCheckoutOptionError] = useState<string | null>(null)
   const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
-  const [saveNewCard, setSaveNewCard] = useState(true)
   const [paymentIntentRetryKey, setPaymentIntentRetryKey] = useState(0)
   const [promotionCode, setPromotionCode] = useState(promotionCodeFromUrl)
   const [appliedPromotion, setAppliedPromotion] = useState<AppliedPromotion | null>(null)
@@ -1034,14 +1033,17 @@ export default function BookingPage() {
   const activeTrackingCode = trackingCodeFromUrl || storedTrackingCode
   const selectedPaymentLocationId = selectedSlot?.location.id || selectedLocation?.id || null
   const selectedDisplayCurrency = resolveDisplayCurrency(studioData, selectedPaymentLocationId)
-  const canChooseCardSaving = customerSavedMethodCheckoutAvailable(
-    studioData, selectedPaymentLocationId, selectedDisplayCurrency, "SUMUP"
-  )
+  // SumUp can only keep a card that was typed in, never an Apple Pay or Google Pay
+  // payment. There is no "save my card" choice: a typed card is always kept (the
+  // consent line says so) and the secure form still offers the wallets.
+  const walletsNotSaved =
+    selectedPaymentRouteProvider(studioData, selectedPaymentLocationId, selectedDisplayCurrency)
+      ?.provider === "SUMUP"
   // One-off-only processor: no card saving, no renewals, memberships paid once.
   const paidOnce =
     selectedPaymentRouteProvider(studioData, selectedPaymentLocationId, selectedDisplayCurrency)
       ?.renewals === false
-  const shouldSaveNewCard = !paidOnce && (!canChooseCardSaving || saveNewCard)
+  const shouldSaveNewCard = !paidOnce
   const paymentConfigurationLocked =
     paymentIntentRequested && !paymentError
 
@@ -4333,8 +4335,7 @@ export default function BookingPage() {
                       <div className="mb-4">
                         <CustomerSavedMethodConsent
                           accentColor={primaryColor}
-                          checked={saveNewCard}
-                          onCheckedChange={canChooseCardSaving ? setSaveNewCard : undefined}
+                          walletsNotSaved={walletsNotSaved}
                           disabled={paymentConfigurationLocked}
                         />
                       </div>

@@ -1493,6 +1493,95 @@ function browserMayOfferApplePay() {
   }
 }
 
+// A purchase that keeps the customer's card runs SumUp's card form on a separate
+// card-saving checkout, which can only take a typed card. Apple Pay and Google Pay
+// are offered beside it on the purchase itself: paying with a wallet completes the
+// purchase straight away and simply keeps no card (SumUp can't keep wallets).
+function SumUpWalletsBesideSavedCard(props: CheckoutFormProps & {
+  merchantCountry: string
+  googlePayMerchantId: string
+  googlePayMerchantName: string
+}) {
+  const id = useMemo(() => `sumup-wallets-${props.presentation.sessionId.replace(/[^A-Za-z0-9_-]/g, "")}`, [props.presentation.sessionId])
+  const walletRef = useRef<{ unmount?(): void } | null>(null)
+  const [walletsShown, setWalletsShown] = useState(false)
+  const [applePayHandoffUrl, setApplePayHandoffUrl] = useState<string | null>(null)
+  const { merchantCountry, googlePayMerchantId, googlePayMerchantName } = props
+  const walletHandoffUrl = props.checkout.walletHandoffUrl
+
+  useEffect(() => {
+    let active = true
+    const applePayHandoff =
+      sumupApplePayPlacement({ walletHandoffUrl, pageHost: window.location.hostname }) === "HANDOFF"
+    const wanted = applePayHandoff ? ["google_pay"] : ["apple_pay", "google_pay"]
+    setApplePayHandoffUrl(
+      applePayHandoff && walletHandoffUrl && browserMayOfferApplePay() ? walletHandoffUrl : null
+    )
+    void loadExternalScript({
+      source: "https://gateway.sumup.com/gateway/ecom/card/v2/sdk.js",
+      marker: "sumup-card-v2",
+    }).then(() => {
+      const sumup = (window as unknown as { SumUpCard?: {
+        mount(options: Record<string, unknown>): { unmount?(): void }
+      } }).SumUpCard
+      if (!active || !sumup) return
+      walletRef.current = sumup.mount({
+        id,
+        checkoutId: props.presentation.sessionId,
+        showSubmitButton: false,
+        amount: props.checkout.amount
+          ? decimalAmount(props.checkout.amount.minor, props.checkout.amount.currency)
+          : undefined,
+        currency: props.checkout.amount?.currency.toUpperCase(),
+        locale: merchantCountry === "IE" ? "en-IE" : "en-GB",
+        ...(merchantCountry ? { country: merchantCountry } : {}),
+        ...(googlePayMerchantId && googlePayMerchantName
+          ? { googlePay: { merchantId: googlePayMerchantId, merchantName: googlePayMerchantName } }
+          : {}),
+        // Wallets only: the typed card goes through the card-saving form below.
+        onPaymentMethodsLoad: (offered: unknown) => {
+          const methods = Array.isArray(offered)
+            ? wanted.filter((method) => offered.includes(method))
+            : wanted
+          if (active) setWalletsShown(methods.length > 0)
+          return methods
+        },
+        onResponse: (type: unknown) => {
+          if (type === "success") {
+            props.setProcessing(true)
+            void confirmCheckout(props.checkout).catch((error) => {
+              reportFormError(props, error, "SumUp could not confirm this payment.")
+            })
+          } else if (type === "error" || type === "fail") {
+            props.setProcessing(false)
+            props.onError("The wallet payment didn't go through. Try again or pay by card.")
+          }
+        },
+      })
+    }).catch(() => {
+      // The card form below stays available; wallets are an extra.
+    })
+    return () => {
+      active = false
+      walletRef.current?.unmount?.()
+      walletRef.current = null
+    }
+  }, [googlePayMerchantId, googlePayMerchantName, id, merchantCountry, props.checkout, props.onError, props.presentation.sessionId, props.setProcessing, walletHandoffUrl])
+
+  return <div className="space-y-3">
+    {applePayHandoffUrl ? <a
+      href={applePayHandoffUrl}
+      target="_top"
+      aria-disabled={props.processing}
+      className={`flex min-h-11 w-full items-center justify-center rounded-md bg-black px-4 text-sm font-semibold text-white ${props.processing ? "pointer-events-none opacity-50" : ""}`}
+    >
+      Pay with Apple Pay
+    </a> : null}
+    <div id={id} className={walletsShown ? "" : "hidden"} />
+    {walletsShown || applePayHandoffUrl ? <p className="text-center text-xs text-gray-500">or pay by card</p> : null}
+  </div>
+}
+
 function SumUpCardCheckout(props: CheckoutFormProps) {
   const id = useMemo(() => `sumup-checkout-${props.presentation.sessionId.replace(/[^A-Za-z0-9_-]/g, "")}`, [props.presentation.sessionId])
   const cardRef = useRef<{ submit?(): void; unmount?(): void } | null>(null)
@@ -1591,7 +1680,18 @@ function SumUpCardCheckout(props: CheckoutFormProps) {
     }
   }, [allowedPaymentMethods, customerCardSetupId, googlePayMerchantId, googlePayMerchantName, id, merchantCountry, props.checkout, props.onError, props.presentation.clientSecret, props.setProcessing, walletHandoffUrl])
 
+  const walletsBesideSavedCard =
+    Boolean(customerCardSetupId) &&
+    props.presentation.providerConfig?.cardSetupUsage !== "RECURRING" &&
+    props.checkout.purpose !== "MEMBERSHIP_PAYMENT_METHOD_UPDATE"
+
   return <div className="space-y-4">
+    {walletsBesideSavedCard ? <SumUpWalletsBesideSavedCard
+      {...props}
+      merchantCountry={merchantCountry}
+      googlePayMerchantId={googlePayMerchantId}
+      googlePayMerchantName={googlePayMerchantName}
+    /> : null}
     {customerCardSetupId ? <p className="text-sm text-gray-600">
       {props.presentation.providerConfig?.cardSetupUsage === "RECURRING"
         ? <>Your bank checks your card first. SumUp makes a temporary {temporaryAuthorisation} authorisation and reverses it straight away. Then we take your {formattedAmount(props.checkout)} payment and keep this card for your renewals.</>
