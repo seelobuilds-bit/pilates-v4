@@ -134,6 +134,8 @@ jobs:
         run: pnpm test:app-announcements
       - name: SumUp payment address regression
         run: pnpm test:payments:sumup-payment-host
+      - name: Backup membership card invites regression
+        run: pnpm test:memberships:backup-card-invites
       - name: Refer a friend in the apps regression
         run: pnpm test:mobile:refer-a-friend
       - name: Add a receipt in the Android app regression

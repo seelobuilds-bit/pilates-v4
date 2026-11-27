@@ -19,6 +19,7 @@ import {
   processDueProviderSetupAuthorityRecovery,
 } from "@/lib/payments/provider-setup-authority-recovery-worker"
 import { processAutomaticPaymentReceipts } from "@/lib/payment-receipts/automatic-receipts"
+import { processBackupMembershipCardInvites } from "@/lib/memberships/backup-membership-card-invites"
 
 // Receipt emails for studios with "Email a receipt after every payment" on.
 // Local only (it reads payments and sends email), so it runs whatever the
@@ -26,6 +27,16 @@ import { processAutomaticPaymentReceipts } from "@/lib/payment-receipts/automati
 function runAutomaticPaymentReceipts(ranAt: Date) {
   return processAutomaticPaymentReceipts({ now: ranAt }).catch((error) => {
     console.error("Automatic payment receipts failed:", error)
+    return null
+  })
+}
+
+// "Add your card" emails for memberships that were paid once on the backup
+// account and are now due (studios with the switch on). Local plus email only,
+// and a failure never stops the other work.
+function runBackupMembershipCardInvites(ranAt: Date) {
+  return processBackupMembershipCardInvites({ now: ranAt }).catch((error) => {
+    console.error("Backup membership card invites failed:", error)
     return null
   })
 }
@@ -75,10 +86,12 @@ export async function POST(request: NextRequest) {
       }
       const result = await processDueAutomationJobs(limit)
       const paymentReceipts = await runAutomaticPaymentReceipts(ranAt)
+      const backupMembershipCardInvites = await runBackupMembershipCardInvites(ranAt)
       return NextResponse.json({
         ok: true,
         ranAt: ranAt.toISOString(),
         paymentReceipts,
+        backupMembershipCardInvites,
         providerPaymentInfrastructure: {
           enabled: false,
           reason: "PAYMENT_PROVIDER_INFRASTRUCTURE_DISABLED",
@@ -249,6 +262,7 @@ export async function POST(request: NextRequest) {
       ? recurringBillingRun.value.renewalSetupRepair
       : null
     const paymentReceipts = await runAutomaticPaymentReceipts(ranAt)
+      const backupMembershipCardInvites = await runBackupMembershipCardInvites(ranAt)
     const providerCallsStarted =
       (membershipRebilling?.providerCallsStarted || 0) +
       (providerNeutralMembershipRebilling?.providerCallsStarted || 0) +
@@ -282,6 +296,7 @@ export async function POST(request: NextRequest) {
       renewalSetupRepair,
       lapsedMembershipClosure,
       paymentReceipts,
+      backupMembershipCardInvites,
       ...result,
     })
   } catch (error) {
