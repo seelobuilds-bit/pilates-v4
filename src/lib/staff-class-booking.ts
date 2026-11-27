@@ -10,6 +10,7 @@ import { lockClassSession } from "@/lib/db-locks"
 import { scheduleAutomationJobsForBookingsCreated } from "@/lib/automation-jobs"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { decrementClientCredits } from "@/lib/location-scoped-credits"
+import { OneClassADayError, oneClassADayStaffMessage } from "@/lib/one-class-a-day-credits"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { classPlacePriceForDisplay } from "@/lib/booking-flow-config"
 import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
@@ -106,6 +107,8 @@ type AddStaffClassBookingInput = {
   allowedTeacherId?: string
   fixedClientId?: string
   source: "teacher_schedule" | "studio_schedule" | "studio_client_profile"
+  /** Putting a refused move back into its own class: restores a place, so the one-class-a-day rule is skipped. */
+  skipOneClassADay?: boolean
 }
 
 type StaffBookingResult =
@@ -124,6 +127,7 @@ type StaffBookingResult =
         | "CLIENT_EXISTS"
         | "DUPLICATE"
         | "NO_CREDITS"
+        | "ONE_CLASS_A_DAY"
         | "PAYMENT_FAILED"
         | "CLASS_CANCELLED_DURING_PAYMENT"
         | "EVENT_NO_CREDITS"
@@ -450,9 +454,14 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             bookingId: creditBooking.id,
           },
         })),
+        enforceOneClassADay: !input.skipOneClassADay,
       })
 
       if (!creditDebit.ok) {
+        // A one-class-a-day pass (an "unlimited for N days" offer) already pays for that day.
+        if (creditDebit.oneClassADay) {
+          throw new OneClassADayError(creditDebit.oneClassADay, oneClassADayStaffMessage(creditDebit.oneClassADay))
+        }
         throw new Error("NO_CREDITS")
       }
     }
@@ -468,6 +477,9 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
   }).catch((error) => {
     if (error instanceof Error && error.message === "NO_CREDITS") {
       return { kind: "NO_CREDITS" as const }
+    }
+    if (error instanceof OneClassADayError) {
+      return { kind: "ONE_CLASS_A_DAY" as const, message: error.message }
     }
     throw error
   })
@@ -683,6 +695,7 @@ export function staffBookingErrorResponse(result: Exclude<StaffBookingResult, { 
     CLIENT_EXISTS: 409,
     DUPLICATE: 409,
     NO_CREDITS: 400,
+    ONE_CLASS_A_DAY: 400,
     EVENT_NO_CREDITS: 400,
     PAYMENT_FAILED: 400,
     CLASS_CANCELLED_DURING_PAYMENT: 409,

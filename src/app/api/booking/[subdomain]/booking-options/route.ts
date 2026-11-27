@@ -5,6 +5,7 @@ import { privateJson } from "@/lib/private-api-response"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { listSpendableClientCreditGrants } from "@/lib/location-scoped-credits"
 import { buildCreditChoiceOptions } from "@/lib/booking-credit-choice"
+import { arrangeCreditChoicesForClass } from "@/lib/one-class-a-day-credits"
 import { loadClientPlacesInClass, MAX_PLACES_PER_CUSTOMER_PER_CLASS } from "@/lib/booking-extra-place"
 import { getClassAvailabilityWithWaitlist } from "@/lib/waitlist"
 import { loadClientWaiverState, publicWaiverPayload } from "@/lib/studio-waiver"
@@ -70,7 +71,7 @@ export async function GET(
 
     return privateJson({
       creditChoice: features.chooseCredits && classSession
-        ? { options: buildCreditChoiceOptions(grants) }
+        ? { options: buildCreditChoiceOptions(await arrangeCreditChoicesForClass(db, grants, classSession.id)) }
         : null,
       extraPlace: features.addPersonLater && classSession
         ? {

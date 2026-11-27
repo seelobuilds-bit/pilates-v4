@@ -1,4 +1,14 @@
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
+import {
+  checkOneClassADayForBooking,
+  loadClassDaysForBookings,
+  loadOneClassADayGrants,
+  loadUsedClassDays,
+  OneClassADayTracker,
+  orderForSpend,
+  prepareOneClassADayRule,
+  type OneClassADayBlock,
+} from "./one-class-a-day-credits"
 
 type CreditTx = Pick<
   Prisma.TransactionClient,
@@ -1575,6 +1585,14 @@ export type ClientCreditBatchDebit = {
   grantId?: string | null
 }
 
+/**
+ * `oneClassADay` says why a spend failed when the only credits left are a one-class-a-day pass
+ * already used on that class day (see one-class-a-day-credits.ts).
+ */
+export type ClientCreditDebitResult =
+  | { ok: true; balanceAfter: number }
+  | { ok: false; balanceAfter: number; oneClassADay?: OneClassADayBlock }
+
 function creditGrantIsCurrentlySpendable(
   grant: CreditGrantEligibilitySnapshot | undefined,
   input: {
@@ -1696,8 +1714,15 @@ export async function decrementClientCredits(
     debits: ClientCreditBatchDebit[]
     excludedGrantIds?: string[]
     reconcileFastBalanceWithGrants?: boolean
+    /**
+     * Keep one-class-a-day passes to one place per class day (debits that name a booking).
+     * Booking paths ask for it before any payment; settlements after a payment never do.
+     */
+    enforceOneClassADay?: boolean
+    /** Internal: this spend is already the one re-plan after losing a race for a pass's day. */
+    oneClassADayReplanned?: boolean
   }
-) {
+): Promise<ClientCreditDebitResult> {
   const debits = input.debits.filter((debit) => Boolean(debit?.ledger?.reason))
   if (debits.length !== input.debits.length) {
     throw new Error("Every credit debit requires a ledger reason")
@@ -1750,6 +1775,11 @@ export async function decrementClientCredits(
     select: { id: true },
   })
   const candidateIds = candidateGrants.map((grant) => grant.id)
+  let oneClassADayBlock: OneClassADayBlock | null = null
+  const failed = () =>
+    oneClassADayBlock
+      ? { ok: false as const, balanceAfter: 0, oneClassADay: oneClassADayBlock }
+      : { ok: false as const, balanceAfter: 0 }
 
   if (candidateIds.length > 0) {
     const initialEvidenceByGrantId = await getCreditGrantEligibilitySnapshotMap(
@@ -1796,6 +1826,33 @@ export async function decrementClientCredits(
       exactFundingAvailable = false
     }
 
+    // Unlimited passes pay for one place per class day, within the N days
+    // from their first class, counting the days they already pay for.
+    // Planned here, checked again once locked.
+    const oneClassADay =
+      input.enforceOneClassADay && exactFundingAvailable
+        ? await prepareOneClassADayRule(tx, {
+            grantIds: spendableCandidates,
+            bookingIds: debits.map((debit) => debit.ledger.bookingId),
+          })
+        : null
+    const classDayOfDebit = (index: number) =>
+      oneClassADay ? oneClassADay.dayOfBooking(debits[index].ledger.bookingId) : null
+    if (oneClassADay) {
+      for (let index = 0; index < debits.length; index += 1) {
+        const grantId = debits[index].grantId
+        if (!grantId) continue
+        const day = classDayOfDebit(index)
+        const block = oneClassADay.tracker.check(grantId, day)
+        if (block) {
+          exactFundingAvailable = false
+          oneClassADayBlock = block
+          break
+        }
+        oneClassADay.tracker.take(grantId, day)
+      }
+    }
+
     const grantIdsByDebitIndex: Array<string | null> = debits.map(
       (debit) => debit.grantId || null
     )
@@ -1803,13 +1860,35 @@ export async function decrementClientCredits(
     if (exactFundingAvailable) {
       for (let index = 0; index < debits.length; index += 1) {
         if (debits[index].grantId) continue
-        const grantId = spendableCandidates.find(
-          (candidateId) =>
-            !excludedGrantIds.includes(candidateId) &&
-            (availableForGenericByGrantId.get(candidateId) || 0) > 0
-        )
+        const day = classDayOfDebit(index)
+        let grantId: string | null = null
+        let passBlock: OneClassADayBlock | null = null
+        // A pass bought with no end date is spent as if it ended N days
+        // after its first class, not after every dated credit.
+        const searchOrder = oneClassADay
+          ? orderForSpend(
+              spendableCandidates.map((id) => ({
+                id,
+                expiresAt: initialEvidenceByGrantId.get(id)?.expiresAt ?? null,
+              })),
+              oneClassADay.tracker,
+              day
+            ).map((candidate) => candidate.id)
+          : spendableCandidates
+        for (const candidateId of searchOrder) {
+          if (excludedGrantIds.includes(candidateId)) continue
+          if ((availableForGenericByGrantId.get(candidateId) || 0) <= 0) continue
+          const block = oneClassADay ? oneClassADay.tracker.check(candidateId, day) : null
+          if (block) {
+            passBlock = passBlock || block
+            continue
+          }
+          grantId = candidateId
+          break
+        }
         if (!grantId) {
           genericFundingAvailable = false
+          if (passBlock) oneClassADayBlock = passBlock
           break
         }
         grantIdsByDebitIndex[index] = grantId
@@ -1817,6 +1896,7 @@ export async function decrementClientCredits(
           grantId,
           (availableForGenericByGrantId.get(grantId) || 0) - 1
         )
+        oneClassADay?.tracker.take(grantId, day)
       }
     }
 
@@ -1834,7 +1914,7 @@ export async function decrementClientCredits(
         selectedGrantIds,
         selectedEvidenceByGrantId
       )
-      const lockedSelectionIsSpendable = selectedGrantIds.every((grantId) =>
+      let lockedSelectionIsSpendable = selectedGrantIds.every((grantId) =>
         creditGrantIsCurrentlySpendable(
           lockedEvidenceByGrantId.get(grantId),
           {
@@ -1847,6 +1927,38 @@ export async function decrementClientCredits(
           lockedEvidenceByGrantId
         )
       )
+
+      // A booking committed while this one waited for the grant lock may
+      // have used the same pass on the same day, or started its N days.
+      const lockedLimitedGrantIds = oneClassADay
+        ? selectedGrantIds.filter((grantId) => oneClassADay.tracker.limits(grantId))
+        : []
+      if (oneClassADay && lockedSelectionIsSpendable && lockedLimitedGrantIds.length > 0) {
+        const lockedTracker = oneClassADay.tracker.withUsedDays(
+          await loadUsedClassDays(
+            tx,
+            lockedLimitedGrantIds,
+            debits.map((debit) => debit.ledger.bookingId)
+          )
+        )
+        for (let index = 0; index < debits.length; index += 1) {
+          const grantId = grantIdsByDebitIndex[index]
+          if (!grantId) continue
+          const day = classDayOfDebit(index)
+          const block = lockedTracker.check(grantId, day)
+          if (block) {
+            lockedSelectionIsSpendable = false
+            oneClassADayBlock = block
+            break
+          }
+          lockedTracker.take(grantId, day)
+        }
+        if (!lockedSelectionIsSpendable && !input.oneClassADayReplanned) {
+          // Nothing is written yet. Plan once more: it now sees the other
+          // booking's day, so the client's other credits can pay instead.
+          return decrementClientCredits(tx, { ...input, oneClassADayReplanned: true })
+        }
+      }
 
       if (lockedSelectionIsSpendable) {
         const debitCountByGrantId = new Map<string, number>()
@@ -1926,7 +2038,7 @@ export async function decrementClientCredits(
   }
 
   if (exactGrantIds.length > 0) {
-    return { ok: false as const, balanceAfter: 0 }
+    return failed()
   }
 
   const grantHistoryBeforeTransitionLock = await tx.clientCreditGrant.count({
@@ -1937,7 +2049,7 @@ export async function decrementClientCredits(
     },
   })
   if (grantHistoryBeforeTransitionLock > 0) {
-    return { ok: false as const, balanceAfter: 0 }
+    return failed()
   }
 
   // A first grant can appear after candidate selection but before a legacy
@@ -2012,6 +2124,31 @@ export async function decrementClientCredits(
   return { ok: true as const, balanceAfter: client.credits }
 }
 
+/**
+ * For one place with the unlimited-pass rules on: the grant to try first when the client holds an
+ * unlimited pass (by when each would really end, see orderForSpend), or null for the usual order.
+ */
+async function preferredGrantForBooking(
+  tx: CreditSpendTx,
+  candidateWhere: Prisma.ClientCreditGrantWhereInput,
+  bookingId: string
+) {
+  const candidates = await tx.clientCreditGrant.findMany({
+    where: candidateWhere,
+    orderBy: [{ expiresAt: "asc" }, { grantedAt: "asc" }],
+    select: { id: true, expiresAt: true },
+  })
+  if (candidates.length < 2) return null
+  const passes = await loadOneClassADayGrants(tx, candidates.map((candidate) => candidate.id))
+  if (passes.size === 0) return null
+  const day = (await loadClassDaysForBookings(tx, [bookingId])).get(bookingId)
+  if (!day) return null
+  const tracker = new OneClassADayTracker(passes, await loadUsedClassDays(tx, [...passes.keys()], [bookingId]))
+  // A pass that can't pay for this day is left to the usual order, whose checks then say why.
+  const usable = candidates.filter((candidate) => !tracker.check(candidate.id, day))
+  return orderForSpend(usable, tracker, day)[0]?.id ?? null
+}
+
 export async function decrementClientCredit(
   tx: CreditSpendTx,
   input: {
@@ -2021,37 +2158,69 @@ export async function decrementClientCredit(
     locationId?: string | null
     ledger: CreditLedgerInput
     reconcileFastBalanceWithGrants?: boolean
+    /** As for decrementClientCredits: one place per class day from a one-class-a-day pass. */
+    enforceOneClassADay?: boolean
   },
   excludedGrantIds: string[] = []
-) {
+): Promise<ClientCreditDebitResult> {
   const locationScoped = usesLocationScopedCredits(input.studio)
   if (locationScoped && !input.locationId) return { ok: false as const, balanceAfter: 0 }
 
-  const grant = await tx.clientCreditGrant.findFirst({
-    where: {
-      ...activeGrantWhere({
-        studioId: input.studioId,
-        clientId: input.clientId,
-        locationId: input.locationId,
-        locationScoped,
-      }),
-      ...(excludedGrantIds.length > 0 ? { id: { notIn: excludedGrantIds } } : {}),
-    },
-    orderBy: [{ expiresAt: "asc" }, { grantedAt: "asc" }],
-    select: {
-      id: true,
-      remainingCredits: true,
-      clientBookingPlanId: true,
-      paymentId: true,
-      metadata: true,
-    },
-  })
+  const candidateWhere: Prisma.ClientCreditGrantWhereInput = {
+    ...activeGrantWhere({
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: input.locationId,
+      locationScoped,
+    }),
+    ...(excludedGrantIds.length > 0 ? { id: { notIn: excludedGrantIds } } : {}),
+  }
+  // With the unlimited-pass rules on, a pass bought with no end date is
+  // tried as if it ended N days after its first class (see orderForSpend).
+  const preferredGrantId =
+    input.enforceOneClassADay && input.ledger.bookingId
+      ? await preferredGrantForBooking(tx, candidateWhere, input.ledger.bookingId)
+      : null
+  const findGrant = (where: Prisma.ClientCreditGrantWhereInput) =>
+    tx.clientCreditGrant.findFirst({
+      where,
+      orderBy: [{ expiresAt: "asc" }, { grantedAt: "asc" }],
+      select: {
+        id: true,
+        remainingCredits: true,
+        clientBookingPlanId: true,
+        paymentId: true,
+        metadata: true,
+      },
+    })
+  const grant =
+    // Nested, never spread: candidateWhere's own AND holds the expiry and payment checks.
+    (preferredGrantId ? await findGrant({ AND: [candidateWhere, { id: preferredGrantId }] }) : null) ??
+    // No preference, or it was used up a moment ago: the usual order.
+    (await findGrant(candidateWhere))
 
   if (grant) {
+    // A one-class-a-day pass that already pays for this class day leaves the
+    // place to the client's other credits. Asked before locking (so a used
+    // pass is skipped without taking its locks) and again once locked.
+    const bookingIdForDayRule = input.enforceOneClassADay ? input.ledger.bookingId || null : null
+    const skipPassForDay = async (block: OneClassADayBlock) => {
+      const result = await decrementClientCredit(tx, input, [...excludedGrantIds, grant.id])
+      return result.ok || result.oneClassADay ? result : { ...result, oneClassADay: block }
+    }
+    const dayRule = bookingIdForDayRule
+      ? await checkOneClassADayForBooking(tx, grant.id, bookingIdForDayRule)
+      : null
+    if (dayRule?.block) return skipPassForDay(dayRule.block)
     if (!(await lockAndVerifyCreditGrantEvidenceForSpend(tx, grant.id))) {
       // The eligibility query excludes in-progress refunds. Re-selecting lets
       // another valid/manual grant fund the booking if one exists.
       return decrementClientCredit(tx, input, [...excludedGrantIds, grant.id])
+    }
+    if (dayRule && bookingIdForDayRule) {
+      // A booking that committed while this one waited for the lock.
+      const lockedDayRule = await checkOneClassADayForBooking(tx, grant.id, bookingIdForDayRule)
+      if (lockedDayRule?.block) return skipPassForDay(lockedDayRule.block)
     }
     const claimedGrant = await tx.clientCreditGrant.updateMany({
       where: {
@@ -2944,6 +3113,57 @@ export async function expireClientCreditGrants(
   }
 
   return { expired: grants.length }
+}
+
+/**
+ * Expire one grant's remaining credits now, the same way as above: an unlimited pass whose days
+ * (counted from its first class) are over. Only the grant's status and balance change, never its
+ * end date, which payment settlement re-checks. Returns how many credits expired (0 if none left).
+ */
+export async function expireClientCreditGrantNow(
+  tx: CreditTx,
+  input: {
+    studio: StudioCreditMode
+    studioId: string
+    grantId: string
+    metadata?: Prisma.InputJsonValue
+  }
+) {
+  const grant = await tx.clientCreditGrant.findFirst({
+    where: { id: input.grantId, studioId: input.studioId, status: "ACTIVE", remainingCredits: { gt: 0 } },
+    select: { id: true, clientId: true, locationId: true, remainingCredits: true, clientBookingPlanId: true },
+  })
+  if (!grant) return { expired: 0 }
+  const claimed = await tx.clientCreditGrant.updateMany({
+    where: { id: grant.id, status: "ACTIVE", remainingCredits: grant.remainingCredits },
+    data: { status: "EXPIRED", remainingCredits: 0 },
+  })
+  if (claimed.count !== 1) return { expired: 0 }
+
+  const balanceAfter = await updateFastBalance(tx, {
+    studio: input.studio,
+    studioId: input.studioId,
+    clientId: grant.clientId,
+    locationId: grant.locationId,
+    delta: -grant.remainingCredits,
+  })
+
+  await tx.clientCreditLedger.create({
+    data: {
+      studioId: input.studioId,
+      clientId: grant.clientId,
+      locationId: grant.locationId,
+      delta: -grant.remainingCredits,
+      balanceAfter,
+      reason: "credit_expiry",
+      source: "system",
+      clientBookingPlanId: grant.clientBookingPlanId,
+      clientCreditGrantId: grant.id,
+      metadata: input.metadata ?? undefined,
+    },
+  })
+
+  return { expired: grant.remainingCredits }
 }
 
 export async function findAutoRenewPackPlanForCreditBalance(
