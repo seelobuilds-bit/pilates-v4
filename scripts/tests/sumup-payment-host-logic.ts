@@ -316,7 +316,13 @@ function main() {
     "current-sumup-stagingxvercelxapp",
   ]
   const off = realConfigRoutes({ PAYMENT_CHECKOUT_BASE_URL: "https://www.thecurrent.app" })
-  assert.equal(off.redirects.length, 0, "no redirects while the setting is unset")
+  // The site has redirects of its own (Accounting moved, 12 Nov 2026). None of them is tied to
+  // a web address, and no address-specific redirect may exist while the setting is unset.
+  assert.equal(
+    off.redirects.filter((route) => (route.has || []).length > 0).length,
+    0,
+    "no payment-address redirects while the setting is unset"
+  )
   assert.equal(off.beforeFiles.length, 1)
   for (const host of [...hostsThatMustKeepStripe, "pay.thecurrent.app"]) {
     assert.equal(fileServedFor(off, host), APPLE_PATH, `setting off: ${host} keeps Stripe's file`)

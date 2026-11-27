@@ -132,6 +132,8 @@ jobs:
         run: pnpm test:refer-a-friend
       - name: App notifications regression
         run: pnpm test:app-announcements
+      - name: SumUp payment address regression
+        run: pnpm test:payments:sumup-payment-host
       - name: Refer a friend in the apps regression
         run: pnpm test:mobile:refer-a-friend
       - name: Add a receipt in the Android app regression

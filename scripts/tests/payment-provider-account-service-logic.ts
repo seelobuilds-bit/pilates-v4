@@ -520,6 +520,26 @@ async function main() {
     googlePayMerchantId: "123456789012345678",
     googlePayMerchantName: "Test Pilates Studio",
   })
+  // Google issues merchant identifiers with letters as well as digits.
+  assert.deepEqual(
+    parseCreateProviderAccountInput({
+      provider: "SUMUP",
+      environment: "SANDBOX",
+      externalMerchantAccountId: "SUMUPMERCHANT",
+      label: "SumUp sandbox",
+      credential: { authScheme: "API_KEY", secrets: { apiKey: "sumup-key" } },
+      publicConfig: {
+        recurringPaymentsCertified: false,
+        googlePayMerchantId: "BCR2DN6DWKR3HLAJ",
+        googlePayMerchantName: "Test Pilates Studio",
+      },
+    }).publicConfig,
+    {
+      recurringPaymentsCertified: false,
+      googlePayMerchantId: "BCR2DN6DWKR3HLAJ",
+      googlePayMerchantName: "Test Pilates Studio",
+    }
+  )
   for (const publicConfig of [
     { recurringPaymentsCertified: "true" },
     { recurringPaymentsCertified: true, untrustedExtraFlag: true },
@@ -534,8 +554,13 @@ async function main() {
     },
     {
       recurringPaymentsCertified: false,
-      googlePayMerchantId: "not-numeric",
+      googlePayMerchantId: "not-an-identifier",
       googlePayMerchantName: "Test Studio",
+    },
+    {
+      recurringPaymentsCertified: false,
+      googlePayMerchantId: "BCR2DN6D",
+      googlePayMerchantName: "Too short",
     },
   ]) {
     assert.throws(
