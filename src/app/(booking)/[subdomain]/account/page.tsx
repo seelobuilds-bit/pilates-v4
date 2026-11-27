@@ -3958,6 +3958,11 @@ export default function AccountPage() {
                           <Badge className="bg-amber-100 text-amber-800 border-0">Payment Action Required</Badge>
                         ) : memberCanEndPauseEarly && plan.membershipPauseStatus?.state === "in_progress" ? (
                           <Badge className="bg-teal-100 text-teal-800 border-0">Paused</Badge>
+                        ) : (plan.status === "cancelled" || plan.status === "ending") &&
+                          (plan.nextChargeAt || plan.currentIntervalEnd) &&
+                          new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).getTime() <= Date.now() ? (
+                          // Its paid time is over (for example replaced by a new membership).
+                          <Badge className="bg-gray-100 text-gray-600 border-0">Ended</Badge>
                         ) : plan.status === "cancelled" || plan.status === "ending" ? (
                           <Badge className="bg-amber-100 text-amber-800 border-0">Cancels Soon</Badge>
                         ) : (
@@ -4005,7 +4010,7 @@ export default function AccountPage() {
                           </span>
                         ) : null}
                         {plan.kind !== "PACK" && (plan.status === "cancelled" || plan.status === "ending") && (plan.nextChargeAt || plan.currentIntervalEnd) ? (
-                          <span><span className="font-medium">Ends:</span> {new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).toLocaleDateString()}</span>
+                          <span><span className="font-medium">{new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).getTime() <= Date.now() ? "Ended:" : "Ends:"}</span> {new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).toLocaleDateString()}</span>
                         ) : plan.kind !== "PACK" && plan.nextChargeAt ? (
                           <span><span className="font-medium">Renews:</span> {new Date(plan.nextChargeAt).toLocaleDateString()}</span>
                         ) : null}
