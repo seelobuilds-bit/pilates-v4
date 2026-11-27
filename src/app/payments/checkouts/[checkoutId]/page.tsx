@@ -14,6 +14,8 @@ import {
   sumupPaymentHostOrigin,
 } from "@/lib/payments/sumup-payment-host"
 import { MobileProviderCheckoutClient } from "./mobile-provider-checkout-client"
+import { db } from "@/lib/db"
+import { buildStudioBrandCssVariables } from "@/lib/brand-color"
 
 export const dynamic = "force-dynamic"
 export const metadata: Metadata = {
@@ -108,10 +110,16 @@ export default async function MobileProviderCheckoutPage({
         return <UnavailableCheckout />
       }
 
+      // The page wears the studio's colour, not Current's default red.
+      const studio = await db.studio.findUnique({
+        where: { id: state.studioId },
+        select: { primaryColor: true },
+      }).catch(() => null)
       return (
         <MobileProviderCheckoutClient
           checkout={{ ...checkout, presentation: checkout.presentation }}
           mode={onSumupPaymentHost && handoff === "web" ? "WEB" : "APP"}
+          brandStyle={buildStudioBrandCssVariables(studio?.primaryColor)}
         />
       )
     }
