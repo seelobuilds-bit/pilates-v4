@@ -12,6 +12,7 @@ import {
 import { loadStudioEmailBranding } from "@/lib/studio-email-branding"
 import { getAppBaseUrl } from "@/lib/studio-links"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
+import { recurringBillingRunLeaseReadiness } from "@/lib/payments/recurring-billing-run-lease"
 import {
   createMembershipArrangement,
   loadStudioMembershipCatalogue,
@@ -113,11 +114,25 @@ export function matchBackupPlanToCatalogue(
   return matches.length === 1 ? matches[0] : null
 }
 
+function perInterval(intervalLabel: string) {
+  return /^\d/.test(intervalLabel) ? `every ${intervalLabel}` : `a ${intervalLabel}`
+}
+
+function eachInterval(intervalLabel: string) {
+  return /^\d/.test(intervalLabel) ? `every ${intervalLabel}` : `each ${intervalLabel}`
+}
+
+export function membershipIntervalLabel(billingInterval: string, count: number) {
+  return count > 1 ? `${count} ${billingInterval}s` : billingInterval
+}
+
 export function buildBackupMembershipCardInviteEmail(input: {
   firstName: string
   studioName: string
   membershipName: string
   priceLabel: string
+  // "month", "week", "2 months" …
+  intervalLabel: string
   dueDateLabel: string
   url: string
   reminder: boolean
@@ -128,8 +143,8 @@ export function buildBackupMembershipCardInviteEmail(input: {
     ? `Reminder: add your card to keep your ${input.studioName} membership`
     : `Your ${input.studioName} membership is due: please add your card`
   const opening = input.reminder
-    ? `Your ${input.membershipName} (${input.priceLabel} a month) was due on ${input.dueDateLabel}, and we still need your card.`
-    : `Your ${input.membershipName} (${input.priceLabel} a month) is due today.`
+    ? `Your ${input.membershipName} (${input.priceLabel} ${perInterval(input.intervalLabel)}) was due on ${input.dueDateLabel}, and we still need your card.`
+    : `Your ${input.membershipName} (${input.priceLabel} ${perInterval(input.intervalLabel)}) is due today.`
   const text = [
     `Hi ${input.firstName},`,
     "",
@@ -139,7 +154,7 @@ export function buildBackupMembershipCardInviteEmail(input: {
     "",
     `Add my card: ${input.url}`,
     "",
-    `Your membership continues from ${input.dueDateLabel}, and after this it renews automatically each month. You can cancel any time from your account.`,
+    `Your membership continues from ${input.dueDateLabel}, and after this it renews automatically ${eachInterval(input.intervalLabel)}. You can cancel any time from your account.`,
     "",
     input.studioName,
   ].join("\n")
@@ -151,7 +166,7 @@ export function buildBackupMembershipCardInviteEmail(input: {
       emailParagraph("We need you to add your card once so your membership can carry on. It only takes a minute.", theme),
       emailButton("Add my card", input.url, theme),
       emailMuted(
-        `Your membership continues from ${input.dueDateLabel}, and after this it renews automatically each month. You can cancel any time from your account.`,
+        `Your membership continues from ${input.dueDateLabel}, and after this it renews automatically ${eachInterval(input.intervalLabel)}. You can cancel any time from your account.`,
         theme
       ),
       emailParagraph(input.studioName, theme),
@@ -163,6 +178,9 @@ export function buildBackupMembershipCardInviteEmail(input: {
 }
 
 async function withRunLock<T>(run: () => Promise<T>) {
+  // The lock holds one database connection open while the work uses others; a
+  // pool of one would wait on itself, so the job does not run there at all.
+  if (!recurringBillingRunLeaseReadiness().ready) return { acquired: false as const }
   return db.$transaction(
     async (tx) => {
       const rows = await tx.$queryRaw<Array<{ acquired: boolean }>>(
@@ -300,6 +318,7 @@ export async function processBackupMembershipCardInvites(
             studioName: studio.name,
             membershipName: offer.offerLabel,
             priceLabel: formatMoney(offer.amountMinor, offer.currency),
+            intervalLabel: membershipIntervalLabel(offer.billingInterval, offer.billingIntervalCount),
             dueDateLabel: formatLongDate(dueAt, timeZone),
             url: created.publicUrl,
             reminder,
