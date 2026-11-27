@@ -230,7 +230,7 @@ const FAQS = [
   },
   {
     q: "Can I see it first?",
-    a: "Yes. Have a look around our demo studio right now, or book a call and Cody will walk you through it.",
+    a: "Yes. Cody will walk you through it on a 30-minute call.",
   },
 ]
 
@@ -347,7 +347,7 @@ function StoryVideo() {
 
 function AppScreens() {
   const screens = [
-    { src: "/studios/app-member.webp", label: "Members", alt: "The member app playing a class video" },
+    { src: "/studios/app-member-bookings.webp", label: "Members", alt: "The member app: credits left and the classes coming up" },
     { src: "/studios/app-teacher.webp", label: "Teachers", alt: "The teacher view of today's classes" },
     { src: "/studios/app-owner.webp", label: "You", alt: "The owner's profile with Switch view" },
   ]
@@ -637,9 +637,6 @@ export default function StudioLandingPage({ initialCurrency = "EUR" }: { initial
             <a className="sl-nav-link" href="#features">
               Features
             </a>
-            <Link className="sl-nav-link" href="/demo/access?next=/studio">
-              See it live
-            </Link>
             <a className="sl-btn sl-btn-sm" href="#book">
               <span>Book a call</span>
             </a>
@@ -671,11 +668,6 @@ export default function StudioLandingPage({ initialCurrency = "EUR" }: { initial
                   <TickIcon /> Real people, day and night
                 </li>
               </ul>
-              <p className="sl-hero-alt">
-                <Link href="/demo/access?next=/studio">
-                  Or look around our demo studio <ArrowIcon />
-                </Link>
-              </p>
             </div>
             <Calculator
               systemId={systemId}
@@ -830,7 +822,7 @@ export default function StudioLandingPage({ initialCurrency = "EUR" }: { initial
                     {faq.q === "Can I see it first?" ? (
                       <>
                         {" "}
-                        <Link href="/demo/access?next=/studio">Open the demo studio</Link>.
+                        <a href="#book">Pick a time</a>.
                       </>
                     ) : null}
                   </p>
@@ -881,7 +873,6 @@ export default function StudioLandingPage({ initialCurrency = "EUR" }: { initial
           </Link>
           <nav aria-label="Footer">
             <Link href="/login">Sign in</Link>
-            <Link href="/demo/access?next=/studio">See it live</Link>
             <Link href="/privacy-policy">Privacy</Link>
             <Link href="/terms-of-service">Terms</Link>
           </nav>
@@ -948,9 +939,6 @@ const STYLES = `
 .sl-proofs { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 10px 22px; }
 .sl-proofs li { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: .95rem; }
 .sl-proofs svg { color: var(--red); flex: none; }
-.sl-hero-alt { margin-top: 26px; font-size: .95rem; }
-.sl-hero-alt a { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
-.sl-hero-alt a:hover { color: var(--red); }
 @media (min-width: 980px) {
   .sl-hero { padding: 72px 0 96px; }
   .sl-hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 470px); gap: 64px; align-items: center; }
