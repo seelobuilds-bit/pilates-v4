@@ -55,6 +55,8 @@ import {
   type TimelineCardSize,
 } from "@/components/schedule/schedule-class-card"
 import { DayTimeline } from "@/components/schedule/day-timeline"
+import { ScheduleTimeOffCard, ScheduleWeekGrid, locationDotColors } from "@/components/schedule/schedule-week-grid"
+import { getScheduleWeekDates, groupClassesByWeekday, groupTimeOffByWeekday, mondayFirstDayIndex } from "@/lib/schedule-week"
 import { ScheduleDatePickerButton, ScheduleLocationPicker } from "@/components/schedule/schedule-toolbar"
 import { PageToolbar, ToolbarDateNav, ToolbarGroup } from "@/components/ui/page-toolbar"
 import { SegmentedControl } from "@/components/ui/segmented-control"
@@ -141,11 +143,6 @@ interface ClassSwapRequest {
 
 type ScheduleView = "week" | "day" | "list"
 
-const dayNames = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
-
-// One colour per location, used for the small dot on cards, columns and the location picker.
-// Fixed colours (not the studio's), so a dot reads the same inside drop-down lists.
-const locationDotColors = ["bg-indigo-500", "bg-blue-500", "bg-emerald-500", "bg-amber-500", "bg-pink-500", "bg-teal-500"]
 
 // Per-viewer conveniences only: which view and which location the owner last looked at.
 const VIEW_STORAGE_KEY = "current.schedule.view"
@@ -168,49 +165,14 @@ function writeStored(key: string, value: string | null) {
   }
 }
 
-function getWeekDates(offset: number = 0) {
-  const today = new Date()
-  const daysSinceMonday = (today.getDay() + 6) % 7
-  const startOfWeek = new Date(today)
-  startOfWeek.setDate(today.getDate() - daysSinceMonday + (offset * 7))
-  startOfWeek.setHours(0, 0, 0, 0)
-
-  const dates = []
-  for (let i = 0; i < 7; i++) {
-    const date = new Date(startOfWeek)
-    date.setDate(startOfWeek.getDate() + i)
-    dates.push(date)
-  }
-  return dates
-}
-
-const WEEKDAY_TO_INDEX: Record<string, number> = {
-  Mon: 0,
-  Tue: 1,
-  Wed: 2,
-  Thu: 3,
-  Fri: 4,
-  Sat: 5,
-  Sun: 6,
-}
-
-function getMondayFirstDayIndex(day: number) {
-  return (day + 6) % 7
-}
+const getWeekDates = getScheduleWeekDates
+const getMondayFirstDayIndex = mondayFirstDayIndex
 
 function getSessionTimeZone(cls: { startTime: string; timezone?: string | null; location?: { timezone?: string | null } | null }) {
   return resolveClassSessionTimeZone({
     classSessionTimeZone: cls.timezone,
     locationTimeZone: cls.location?.timezone,
   })
-}
-
-function getSessionWeekdayIndex(cls: ClassSession) {
-  const weekday = formatLocalDate(new Date(cls.startTime), {
-    timeZone: getSessionTimeZone(cls),
-    weekday: "short",
-  })
-  return WEEKDAY_TO_INDEX[weekday] ?? getMondayFirstDayIndex(new Date(cls.startTime).getDay())
 }
 
 function formatSessionDateLabel(cls: ClassSession) {
@@ -614,10 +576,7 @@ export default function SchedulePage() {
   }
 
   // One dot colour per location, in the studio's location order.
-  const locationDotMap: Record<string, string> = {}
-  locations.forEach((loc, index) => {
-    locationDotMap[loc.id] = locationDotColors[index % locationDotColors.length]
-  })
+  const locationDotMap = locationDotColors(locations.map((loc) => loc.id))
 
   // Fetch schedule classes only (for refresh)
   const fetchSchedule = async () => {
@@ -729,41 +688,11 @@ export default function SchedulePage() {
       .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
   }, [filteredClasses, searchQuery, timeScope, showBookedNames])
 
-  // Group classes by day
-  const classesByDay: Record<number, ClassSession[]> = {}
-  for (let i = 0; i < 7; i++) {
-    classesByDay[i] = []
-  }
-
-  filteredClasses.forEach(cls => {
-    const day = getSessionWeekdayIndex(cls)
-    classesByDay[day].push(cls)
-  })
-
-  // Sort classes by time within each day
-  Object.keys(classesByDay).forEach(day => {
-    classesByDay[parseInt(day)].sort((a, b) =>
-      new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
-    )
-  })
-
-  // Filter and group blocked times by day
-  const filteredBlockedTimes = blockedTimes.filter(bt => {
-    if (filterTeacher !== "all" && bt.teacherId !== filterTeacher) return false
-    return true
-  })
-
-  const blockedByDay: Record<number, BlockedTime[]> = {}
-  for (let i = 0; i < 7; i++) {
-    blockedByDay[i] = []
-  }
-
-  if (showBlockedTimes) {
-    filteredBlockedTimes.forEach(bt => {
-      const day = getMondayFirstDayIndex(new Date(bt.startTime).getDay())
-      blockedByDay[day].push(bt)
-    })
-  }
+  // Group classes and time off by day (Monday first)
+  const classesByDay = groupClassesByWeekday(filteredClasses)
+  const blockedByDay = groupTimeOffByWeekday(
+    showBlockedTimes ? blockedTimes.filter((bt) => filterTeacher === "all" || bt.teacherId === filterTeacher) : []
+  )
 
   const activeLocations = locations.filter((location) => location.isActive !== false || classes.some((cls) => cls.locationId === location.id))
   const hasMultipleLocations = activeLocations.length > 1
@@ -917,15 +846,14 @@ export default function SchedulePage() {
   }
 
   const renderBlockedTime = (bt: BlockedTime, compact: boolean) => (
-    <div key={bt.id} className={`rounded-lg border border-red-100 border-l-[3px] border-l-red-400 bg-red-50/70 ${compact ? "px-2.5 py-2" : "p-3"}`}>
-      <p className="flex items-center gap-1 text-[11px] font-semibold text-red-700">
-        <Ban className="h-3 w-3" />
-        Blocked · {formatBlockedRange(bt)}
-      </p>
-      <p className="mt-0.5 truncate text-[11px] text-red-600">
-        {bt.teacher.user.firstName} {bt.teacher.user.lastName[0]}.{bt.reason ? ` · ${bt.reason}` : ""}
-      </p>
-    </div>
+    <ScheduleTimeOffCard
+      key={bt.id}
+      startTime={bt.startTime}
+      endTime={bt.endTime}
+      reason={bt.reason}
+      who={`${bt.teacher.user.firstName} ${bt.teacher.user.lastName[0] ?? ""}.`}
+      compact={compact}
+    />
   )
 
   // Get selected teacher name for header
@@ -1557,88 +1485,18 @@ export default function SchedulePage() {
           ) : (
             <>
               {viewMode === "week" && (
-                <>
-                  {/* Phone: one day under another */}
-                  <div className="space-y-3 md:hidden">
-                    {weekDates.map((date, index) => {
-                      const isToday = new Date().toDateString() === date.toDateString()
-                      const dayList = classesByDay[index] || []
-                      const dayBlocked = blockedByDay[index] || []
-
-                      return (
-                        <div key={index} className={`rounded-xl border p-3 ${isToday ? "border-violet-200 bg-violet-50/60" : "border-gray-100 bg-white"}`}>
-                          <div className="mb-2 flex items-center justify-between gap-3">
-                            <div className="flex items-baseline gap-2">
-                              <p className={`text-xs font-semibold ${isToday ? "text-violet-700" : "text-gray-500"}`}>{dayNames[index]}</p>
-                              <p className={`text-lg font-bold ${isToday ? "text-violet-700" : "text-gray-900"}`}>
-                                {formatLocalDate(date, { month: "short", day: "numeric" })}
-                              </p>
-                              <p className="text-xs text-gray-400">
-                                {dayList.length} class{dayList.length !== 1 ? "es" : ""}
-                              </p>
-                            </div>
-                            {renderDayAction(date)}
-                          </div>
-                          <div className="space-y-2">
-                            {dayBlocked.map((bt) => renderBlockedTime(bt, false))}
-                            {dayList.length > 0
-                              ? dayList.map((cls) => renderClassCard(cls, "roomy"))
-                              : dayBlocked.length === 0 && <p className="py-2 text-center text-xs text-gray-400">No classes</p>}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-
-                  {/* Computer: seven columns */}
-                  <div className="app-scrollbar hidden overflow-x-auto pb-1 md:block">
-                    <div className="grid min-w-[980px] grid-cols-7 gap-3">
-                      {weekDates.map((date, index) => {
-                        const isToday = new Date().toDateString() === date.toDateString()
-                        const dayList = classesByDay[index] || []
-                        const dayBlocked = blockedByDay[index] || []
-                        return (
-                          <div
-                            key={`head-${index}`}
-                            className={`flex items-center justify-between rounded-lg px-2.5 py-2 ${isToday ? "bg-violet-100" : "bg-gray-50"}`}
-                          >
-                            <button
-                              type="button"
-                              className="min-w-0 text-left"
-                              title="Open this day"
-                              onClick={() => {
-                                setDayIndex(index)
-                                changeView("day")
-                              }}
-                            >
-                              <p className={`text-[11px] font-semibold tracking-wide ${isToday ? "text-violet-700" : "text-gray-500"}`}>
-                                {dayNames[index]} <span className={`text-base font-bold ${isToday ? "text-violet-700" : "text-gray-900"}`}>{date.getDate()}</span>
-                              </p>
-                              <p className="text-[11px] text-gray-400">
-                                {dayList.length} class{dayList.length !== 1 ? "es" : ""}
-                                {dayBlocked.length > 0 ? <span className="text-red-500"> · {dayBlocked.length} blocked</span> : null}
-                              </p>
-                            </button>
-                            {renderDayAction(date)}
-                          </div>
-                        )
-                      })}
-
-                      {weekDates.map((_, index) => {
-                        const dayList = classesByDay[index] || []
-                        const dayBlocked = blockedByDay[index] || []
-                        return (
-                          <div key={`day-${index}`} className="min-h-[360px] space-y-2">
-                            {dayBlocked.map((bt) => renderBlockedTime(bt, true))}
-                            {dayList.length > 0
-                              ? dayList.map((cls) => renderClassCard(cls, "compact"))
-                              : dayBlocked.length === 0 && <p className="pt-4 text-center text-xs text-gray-400">No classes</p>}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </>
+                <ScheduleWeekGrid
+                  weekDates={weekDates}
+                  classesByDay={classesByDay}
+                  blockedByDay={blockedByDay}
+                  renderClass={(cls, density) => renderClassCard(cls, density)}
+                  renderBlocked={renderBlockedTime}
+                  renderDayAction={renderDayAction}
+                  onOpenDay={(index) => {
+                    setDayIndex(index)
+                    changeView("day")
+                  }}
+                />
               )}
 
               {viewMode === "day" && (

@@ -266,7 +266,7 @@ assert.match(read("src/app/(dashboard)/studio/teachers/page.tsx"), /<TeachersOve
 const profileSource = read("src/app/(dashboard)/studio/teachers/[teacherId]/page.tsx")
 assert.doesNotMatch(profileSource, /<Tabs\b/, "teacher profile sections use the shared switch, not tabs")
 assert.match(profileSource, /<SegmentedControl\s+label="Teacher page sections"/)
-assert.match(profileSource, /Schedule slot: owned by the schedule session/, "the schedule tab stays a slot for the schedule session")
+assert.match(profileSource, /tab === "schedule" \? \(\s*<TeacherWeekSchedule /, "the Schedule section shows the schedule session's week")
 assert.match(profileSource, /formatCurrency\(safeExtendedStats\.revenue, teacher\.currency\)/, "revenue in the studio's currency, not always $")
 assert.match(read("src/app/api/studio/teachers/[teacherId]/route.ts"), /currency: \(studio\?\.stripeCurrency \|\| "usd"\)\.toLowerCase\(\)/)
 

@@ -20,17 +20,15 @@ import {
   Calendar, 
   Save, 
   Loader2,
-  Clock,
   MapPin,
   Users,
   Star,
   TrendingUp,
   BarChart3,
+  ChevronLeft,
   DollarSign,
   BookOpen,
   Award,
-  ChevronLeft,
-  ChevronRight,
   Ban,
   FileText,
   Send,
@@ -42,6 +40,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { humanizeCode } from "@/lib/plain-words"
 import { formatLocalDate } from "@/lib/date-locale"
+import { TeacherWeekSchedule } from "@/components/schedule/teacher-week-schedule"
 
 interface Teacher {
   id: string
@@ -115,13 +114,6 @@ const emptyTeacherStats: TeacherStats = {
   topClients: []
 }
 
-interface BlockedTime {
-  id: string
-  startTime: string
-  endTime: string
-  reason: string | null
-}
-
 interface PayRate {
   type: "PER_CLASS" | "PER_HOUR" | "PER_STUDENT" | "PERCENTAGE"
   rate: number
@@ -158,8 +150,6 @@ export default function TeacherDetailPage({
   const [specialtiesInput, setSpecialtiesInput] = useState("")
   const [extendedStats, setExtendedStats] = useState<TeacherStats | null>(null)
   const [teacherReviews, setTeacherReviews] = useState<TeacherReviewRecord[]>([])
-  const [scheduleWeekOffset, setScheduleWeekOffset] = useState(0)
-  const [blockedTimes, setBlockedTimes] = useState<BlockedTime[]>([])
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -220,34 +210,6 @@ export default function TeacherDetailPage({
 
     fetchTeacherReviews()
   }, [resolvedParams.teacherId])
-
-  // Fetch blocked times when week offset changes
-  useEffect(() => {
-    async function fetchBlockedTimes() {
-      try {
-        const today = new Date()
-        const currentDay = today.getDay()
-        const startOfWeek = new Date(today)
-        startOfWeek.setDate(today.getDate() - currentDay + (scheduleWeekOffset * 7))
-        startOfWeek.setHours(0, 0, 0, 0)
-        
-        const endOfWeek = new Date(startOfWeek)
-        endOfWeek.setDate(startOfWeek.getDate() + 6)
-        endOfWeek.setHours(23, 59, 59, 999)
-
-        const res = await fetch(
-          `/api/demo/teachers/${resolvedParams.teacherId}/blocked-times?start=${startOfWeek.toISOString()}&end=${endOfWeek.toISOString()}`
-        )
-        if (res.ok) {
-          const data = await res.json()
-          setBlockedTimes(data)
-        }
-      } catch (error) {
-        console.error("Failed to fetch blocked times:", error)
-      }
-    }
-    fetchBlockedTimes()
-  }, [resolvedParams.teacherId, scheduleWeekOffset])
 
   // Fetch pay rate and invoices
   useEffect(() => {
@@ -401,24 +363,6 @@ export default function TeacherDetailPage({
   }
 
   const safeExtendedStats = extendedStats || emptyTeacherStats
-  const scheduleClasses = teacher.scheduleClasses || teacher.upcomingClasses
-  const displayedWeekClasses = (() => {
-    const today = new Date()
-    const currentDay = today.getDay()
-    const startOfWeek = new Date(today)
-    startOfWeek.setDate(today.getDate() - currentDay + (scheduleWeekOffset * 7))
-    startOfWeek.setHours(0, 0, 0, 0)
-
-    const endOfWeek = new Date(startOfWeek)
-    endOfWeek.setDate(startOfWeek.getDate() + 6)
-    endOfWeek.setHours(23, 59, 59, 999)
-
-    return scheduleClasses.filter((cls) => {
-      const classDate = new Date(cls.startTime)
-      return classDate >= startOfWeek && classDate <= endOfWeek
-    })
-  })()
-
   const hasTeacherReportData =
     safeExtendedStats.revenue > 0 ||
     safeExtendedStats.classBreakdown.length > 0 ||
@@ -877,305 +821,9 @@ export default function TeacherDetailPage({
         </div>
         ) : null}
 
-        {/* Schedule Tab */}
-        {/* Schedule slot: owned by the schedule session (its content is theirs to replace) */}
+        {/* Schedule: the schedule session's component (same week, cards and toolbar as the Schedule page) */}
         {tab === "schedule" ? (
-        <div className="space-y-6">
-          {/* Schedule Stats */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4 text-center">
-                <p className="text-2xl font-bold text-gray-900">{displayedWeekClasses.length}</p>
-                <p className="text-sm text-gray-500">Classes This Week</p>
-              </CardContent>
-            </Card>
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4 text-center">
-                <p className="text-2xl font-bold text-emerald-600">
-                  {displayedWeekClasses.reduce((sum, c) => sum + c._count.bookings, 0)}
-                </p>
-                <p className="text-sm text-gray-500">Total Bookings</p>
-              </CardContent>
-            </Card>
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4 text-center">
-                <p className="text-2xl font-bold text-violet-600">
-                  {displayedWeekClasses.length > 0 
-                    ? Math.round(displayedWeekClasses.reduce((sum, c) => sum + (c._count.bookings / c.capacity) * 100, 0) / displayedWeekClasses.length)
-                    : 0}%
-                </p>
-                <p className="text-sm text-gray-500">Avg. Fill Rate</p>
-              </CardContent>
-            </Card>
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4 text-center">
-                <p className="text-2xl font-bold text-blue-600">
-                  {displayedWeekClasses.reduce((sum, c) => sum + c.capacity, 0)}
-                </p>
-                <p className="text-sm text-gray-500">Total Capacity</p>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Weekly Calendar View */}
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2 className="text-lg font-semibold text-gray-900">{teacher.user.firstName}&apos;s Weekly Schedule</h2>
-                  <p className="text-sm text-gray-500">
-                    {scheduleWeekOffset === 0 ? "This week" : scheduleWeekOffset > 0 ? `${scheduleWeekOffset} week${scheduleWeekOffset > 1 ? 's' : ''} ahead` : `${Math.abs(scheduleWeekOffset)} week${Math.abs(scheduleWeekOffset) > 1 ? 's' : ''} ago`}
-                  </p>
-                </div>
-                <Link href={`/demo/schedule?teacher=${resolvedParams.teacherId}`}>
-                  <Button variant="outline" size="sm" className="w-full sm:w-auto">
-                    <Calendar className="h-4 w-4 mr-2" />
-                    View Full Schedule
-                  </Button>
-                </Link>
-              </div>
-
-              {/* Week Navigation */}
-              <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 bg-gray-50 rounded-lg">
-                <Button 
-                  variant="ghost" 
-                  size="sm"
-                  onClick={() => setScheduleWeekOffset(prev => prev - 1)}
-                >
-                  <ChevronLeft className="h-4 w-4 mr-1" />
-                  Previous
-                </Button>
-                <div className="flex items-center gap-2">
-                  {scheduleWeekOffset !== 0 && (
-                    <Button 
-                      variant="outline" 
-                      size="sm"
-                      onClick={() => setScheduleWeekOffset(0)}
-                    >
-                      Today
-                    </Button>
-                  )}
-                </div>
-                <Button 
-                  variant="ghost" 
-                  size="sm"
-                  onClick={() => setScheduleWeekOffset(prev => prev + 1)}
-                >
-                  Next
-                  <ChevronRight className="h-4 w-4 ml-1" />
-                </Button>
-              </div>
-
-              {/* Calendar Grid */}
-              {(() => {
-                // Get week dates based on offset
-                const today = new Date()
-                const currentDay = today.getDay()
-                const startOfWeek = new Date(today)
-                startOfWeek.setDate(today.getDate() - currentDay + (scheduleWeekOffset * 7))
-                
-                const weekDates: Date[] = []
-                for (let i = 0; i < 7; i++) {
-                  const date = new Date(startOfWeek)
-                  date.setDate(startOfWeek.getDate() + i)
-                  weekDates.push(date)
-                }
-
-                // Filter classes for this week and group by day
-                const weekStart = weekDates[0]
-                const weekEnd = new Date(weekDates[6])
-                weekEnd.setHours(23, 59, 59, 999)
-                
-                const classesByDay: Record<number, ClassSession[]> = {
-                  0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []
-                }
-                scheduleClasses.forEach(cls => {
-                  const classDate = new Date(cls.startTime)
-                  // Only include classes within the displayed week
-                  if (classDate >= weekStart && classDate <= weekEnd) {
-                    const day = classDate.getDay()
-                    classesByDay[day].push(cls)
-                  }
-                })
-
-                // Group blocked times by day
-                const blockedByDay: Record<number, BlockedTime[]> = {
-                  0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []
-                }
-                blockedTimes.forEach(bt => {
-                  const btDate = new Date(bt.startTime)
-                  if (btDate >= weekStart && btDate <= weekEnd) {
-                    const day = btDate.getDay()
-                    blockedByDay[day].push(bt)
-                  }
-                })
-
-                // Sort classes by time within each day
-                Object.keys(classesByDay).forEach(day => {
-                  classesByDay[parseInt(day)].sort((a, b) => 
-                    new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
-                  )
-                })
-
-                const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-
-                // Format date range for display
-                const formatDateRange = () => {
-                  const start = weekDates[0]
-                  const end = weekDates[6]
-                  const startMonth = formatLocalDate(start, { month: 'short' })
-                  const endMonth = formatLocalDate(end, { month: 'short' })
-                  if (startMonth === endMonth) {
-                    return `${startMonth} ${start.getDate()} - ${end.getDate()}`
-                  }
-                  return `${startMonth} ${start.getDate()} - ${endMonth} ${end.getDate()}`
-                }
-
-                return (
-                  <>
-                    <p className="text-center text-sm font-medium text-gray-700 mb-4">{formatDateRange()}</p>
-                    <div className="space-y-3 md:hidden">
-                      {weekDates.map((date, dayIndex) => {
-                        const isToday = today.toDateString() === date.toDateString()
-                        return (
-                          <div key={dayIndex} className="rounded-xl border bg-white p-3 space-y-2">
-                            <div className="flex items-center justify-between">
-                              <p className={`text-sm font-semibold ${isToday ? "text-violet-700" : "text-gray-900"}`}>
-                                {dayNames[dayIndex]} {date.getDate()}
-                              </p>
-                              {blockedByDay[dayIndex].length > 0 && (
-                                <Badge variant="secondary" className="text-xs bg-red-100 text-red-700">
-                                  <Ban className="h-2.5 w-2.5 mr-1" />
-                                  Blocked
-                                </Badge>
-                              )}
-                            </div>
-
-                            {blockedByDay[dayIndex].map((bt) => (
-                              <div key={bt.id} className="p-2 bg-red-50 rounded-lg border-l-4 border-l-red-500">
-                                <p className="text-xs text-red-700 flex items-center gap-1">
-                                  <Clock className="h-3 w-3" />
-                                  {new Date(bt.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })} -
-                                  {new Date(bt.endTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}
-                                </p>
-                              </div>
-                            ))}
-
-                            {classesByDay[dayIndex].length > 0 ? (
-                              <div className="space-y-2">
-                                {classesByDay[dayIndex].map((cls) => (
-                                  <Link key={cls.id} href={`/demo/schedule/${cls.id}`}>
-                                    <div className="p-2 bg-violet-50 rounded-lg border-l-4 border-l-violet-500 hover:bg-violet-100 transition-colors">
-                                      <p className="font-medium text-xs text-gray-900 truncate">{cls.classType.name}</p>
-                                      <p className="text-xs text-gray-500 mt-1">
-                                        {new Date(cls.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}
-                                      </p>
-                                    </div>
-                                  </Link>
-                                ))}
-                              </div>
-                            ) : blockedByDay[dayIndex].length === 0 ? (
-                              <p className="text-xs text-gray-400">No classes</p>
-                            ) : null}
-                          </div>
-                        )
-                      })}
-                    </div>
-
-                    <div className="hidden md:grid grid-cols-7 gap-3">
-                      {/* Day Headers */}
-                      {weekDates.map((date, i) => {
-                        const isToday = today.toDateString() === date.toDateString()
-                        const hasBlockedTime = blockedByDay[i].length > 0
-                        return (
-                          <div 
-                            key={i}
-                            className={`text-center p-3 rounded-xl ${
-                              isToday ? 'bg-violet-100' : hasBlockedTime ? 'bg-red-50' : 'bg-gray-50'
-                            }`}
-                          >
-                            <p className={`text-xs font-medium ${
-                              isToday ? 'text-violet-600' : hasBlockedTime ? 'text-red-600' : 'text-gray-500'
-                            }`}>
-                              {dayNames[i]}
-                            </p>
-                            <p className={`text-lg font-bold ${
-                              isToday ? 'text-violet-600' : hasBlockedTime ? 'text-red-600' : 'text-gray-900'
-                            }`}>
-                              {date.getDate()}
-                            </p>
-                            {hasBlockedTime && (
-                              <Badge variant="secondary" className="text-xs bg-red-100 text-red-700 mt-1">
-                                <Ban className="h-2.5 w-2.5 mr-1" />
-                                Blocked
-                              </Badge>
-                            )}
-                          </div>
-                        )
-                      })}
-
-                      {/* Classes and Blocked Times for each day */}
-                      {weekDates.map((_, dayIndex) => (
-                        <div key={dayIndex} className="space-y-2 min-h-[200px]">
-                          {/* Blocked Times */}
-                          {blockedByDay[dayIndex].map((bt) => (
-                            <div key={bt.id} className="p-2 bg-red-50 rounded-lg border-l-4 border-l-red-500">
-                              <div className="flex items-center gap-1 text-red-600">
-                                <Ban className="h-3 w-3" />
-                                <span className="text-xs font-medium">Blocked</span>
-                              </div>
-                              <p className="text-xs text-red-700 flex items-center gap-1 mt-1">
-                                <Clock className="h-3 w-3" />
-                                {new Date(bt.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })} - 
-                                {new Date(bt.endTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}
-                              </p>
-                              {bt.reason && (
-                                <p className="text-xs text-red-500 mt-1 truncate">{bt.reason}</p>
-                              )}
-                            </div>
-                          ))}
-                          
-                          {/* Classes */}
-                          {classesByDay[dayIndex].length > 0 ? (
-                            classesByDay[dayIndex].map((cls) => (
-                              <Link
-                                key={cls.id}
-                                href={`/demo/schedule/${cls.id}`}
-                              >
-                                <div
-                                  className="p-2 bg-violet-50 rounded-lg border-l-4 border-l-violet-500 hover:bg-violet-100 transition-colors cursor-pointer"
-                                >
-                                  <p className="font-medium text-xs text-gray-900 truncate">{cls.classType.name}</p>
-                                  <p className="text-xs text-gray-500 flex items-center gap-1 mt-1">
-                                    <Clock className="h-3 w-3" />
-                                    {new Date(cls.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}
-                                  </p>
-                                  <p className="text-xs text-gray-400 truncate mt-1">
-                                    <MapPin className="h-3 w-3 inline mr-1" />
-                                    {cls.location.name}
-                                  </p>
-                                  <p className={`text-xs mt-1 font-medium ${
-                                    cls._count.bookings >= cls.capacity ? 'text-red-500' : 'text-emerald-500'
-                                  }`}>
-                                    {cls._count.bookings}/{cls.capacity} booked
-                                  </p>
-                                </div>
-                              </Link>
-                            ))
-                          ) : blockedByDay[dayIndex].length === 0 ? (
-                            <div className="h-full flex items-center justify-center">
-                              <p className="text-xs text-gray-400">No classes</p>
-                            </div>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )
-              })()}
-            </CardContent>
-          </Card>
-        </div>
+          <TeacherWeekSchedule teacherId={resolvedParams.teacherId} teacherFirstName={teacher.user.firstName} />
         ) : null}
 
         {/* Profile Tab */}
