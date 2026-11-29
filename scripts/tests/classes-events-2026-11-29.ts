@@ -252,4 +252,22 @@ assert.match(overviewSource, /<EventCard key=\{row\.id\}/, "one card per event")
 const ticksSource = read("src/components/studio/class-event-settings-fields.tsx")
 assert.match(ticksSource, /<Switch id=\{id\}/, "event options are switches, not browser checkboxes")
 
+// 7. Polish round 2 (Charlie, 29 Nov): Locations and Teachers like the Classes page, a cleaner teacher profile.
+{
+  const { matchesWords, shortNamesLabel, locationAddressLine } = require("../../src/lib/studio-list-labels") as typeof import("../../src/lib/studio-list-labels")
+  assert.equal(matchesWords(["Clane", "Unit 4a, Kildare"], "kil clane"), true, "every word typed must match somewhere")
+  assert.equal(matchesWords(["Clane"], "bray"), false)
+  assert.equal(shortNamesLabel(["Tracey Shiels", "Rachel Loughlin", "Amy Madden"], "None", { firstNames: true }), "Tracey, Rachel +1")
+  assert.equal(shortNamesLabel([], "No one scheduled"), "No one scheduled")
+  assert.equal(locationAddressLine({ address: "Unit 3", city: "Kildare", state: "Kildare", zipCode: "R51 E772" }), "Unit 3, Kildare, R51 E772", "county not repeated when it is the town")
+}
+assert.match(read("src/app/(dashboard)/studio/locations/page.tsx"), /<LocationsOverviewView rows=\{rows\} \/>/, "Locations uses the list view")
+assert.match(read("src/app/(dashboard)/studio/teachers/page.tsx"), /<TeachersOverviewView rows=\{rows\} \/>/, "Teachers uses the list view")
+const profileSource = read("src/app/(dashboard)/studio/teachers/[teacherId]/page.tsx")
+assert.doesNotMatch(profileSource, /<Tabs\b/, "teacher profile sections use the shared switch, not tabs")
+assert.match(profileSource, /<SegmentedControl\s+label="Teacher page sections"/)
+assert.match(profileSource, /Schedule slot: owned by the schedule session/, "the schedule tab stays a slot for the schedule session")
+assert.match(profileSource, /formatCurrency\(safeExtendedStats\.revenue, teacher\.currency\)/, "revenue in the studio's currency, not always $")
+assert.match(read("src/app/api/studio/teachers/[teacherId]/route.ts"), /currency: \(studio\?\.stripeCurrency \|\| "usd"\)\.toLowerCase\(\)/)
+
 console.log("PASS: classes and events (Classes page split, description tick, event card, event links, password return)")
