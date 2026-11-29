@@ -16,9 +16,17 @@ import { cn } from "@/lib/utils"
  *     options={[{ value: "week", label: "Week", icon: <CalendarDays /> }, { value: "day", label: "Day" }]}
  *   />
  *
- * look="segmented" (default) is a joined track for 2-5 views; look="chips" is separate pills that
- * wrap, for filters and longer lists (locations). Both keep their size whichever option is picked,
- * so the toolbar around them does not jump. Arrow keys move between options.
+ * Three looks, one behaviour:
+ *   look="segmented" (default)  a joined track for 2-5 views of the same thing (Week / Day / List)
+ *   look="tabs"                 underlined tabs for the sections of a page (Overview / Welcome offers)
+ *   look="chips"                separate filter chips that wrap (categories, tags, locations)
+ *
+ * The rule for all three (Charlie, 29 Nov): readable in every studio's colours, the chosen one
+ * obvious at a glance, and never looking like radio buttons. So the words are always near-black
+ * on white or grey, and the studio colour is only ever used solid and deepened (a chosen chip,
+ * the line under a chosen tab), never as a pale tint or as the colour of small text. All three
+ * keep their size whichever option is picked, so the toolbar around them does not jump. Arrow
+ * keys move between options.
  */
 
 export type SegmentedOption<T extends string> = {
@@ -37,7 +45,7 @@ export interface SegmentedControlProps<T extends string> {
   options: readonly SegmentedOption<T>[]
   /** What is being switched, for screen readers ("Schedule view"). */
   label: string
-  look?: "segmented" | "chips"
+  look?: "segmented" | "tabs" | "chips"
   size?: "sm" | "md"
   /** Stretch across the space given, each option the same width (phones). */
   fullWidth?: boolean
@@ -56,6 +64,7 @@ function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   const refs = React.useRef<Array<HTMLButtonElement | null>>([])
   const chips = look === "chips"
+  const tabs = look === "tabs"
 
   const move = (from: number, step: number) => {
     for (let hop = 1; hop <= options.length; hop += 1) {
@@ -73,8 +82,12 @@ function SegmentedControl<T extends string>({
       role="radiogroup"
       aria-label={label}
       className={cn(
-        chips ? "flex flex-wrap items-center gap-2" : "inline-flex items-center gap-1 rounded-lg bg-gray-100 p-1",
-        fullWidth && (chips ? "w-full" : "flex w-full"),
+        chips
+          ? "flex flex-wrap items-center gap-2"
+          : tabs
+            ? "scrollbar-none flex items-stretch gap-1 overflow-x-auto border-b border-gray-200"
+            : "inline-flex items-center gap-0.5 rounded-lg bg-gray-200/70 p-1",
+        fullWidth && (chips || tabs ? "w-full" : "flex w-full"),
         className
       )}
     >
@@ -103,22 +116,31 @@ function SegmentedControl<T extends string>({
             }}
             className={cn(
               "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:h-4 [&_svg]:w-4",
-              size === "sm" ? "h-8 px-2.5" : "h-9 px-3.5",
+              tabs ? (size === "sm" ? "h-9 px-2.5" : "h-11 px-3") : size === "sm" ? "h-8 px-2.5" : "h-9 px-3.5",
               fullWidth && !chips && "flex-1",
               chips
                 ? cn(
-                    "rounded-full border",
+                    // A soft block, not an outlined pill: an outlined pill reads as a radio button.
+                    "rounded-lg",
                     selected
-                      ? "border-studio-deep bg-studio-tint text-studio-deep"
-                      : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                      ? "bg-studio-deep text-white shadow-sm"
+                      : // White with a hairline, so it shows on a white card and on the grey page alike.
+                        "bg-white text-gray-700 ring-1 ring-inset ring-gray-200 hover:bg-gray-50 hover:text-gray-900"
                   )
-                : cn(
-                    "rounded-md",
-                    // The border keeps both states the same size, so nothing shifts when you switch.
-                    selected
-                      ? "border border-gray-200 bg-white text-studio-deep shadow-sm"
-                      : "border border-transparent text-gray-600 hover:text-gray-900"
-                  )
+                : tabs
+                  ? cn(
+                      // The line under the chosen tab sits on the track's own line (-mb-px).
+                      "-mb-px rounded-t-md border-b-[3px]",
+                      selected
+                        ? "border-studio-deep text-gray-900"
+                        : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-900"
+                    )
+                  : cn(
+                      "rounded-md",
+                      selected
+                        ? "bg-white text-gray-900 shadow-sm ring-1 ring-gray-900/10"
+                        : "text-gray-600 hover:text-gray-900"
+                    )
             )}
           >
             {option.icon}
@@ -127,7 +149,13 @@ function SegmentedControl<T extends string>({
               <span
                 className={cn(
                   "min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums",
-                  selected ? "bg-studio-deep text-white" : "bg-gray-200 text-gray-700"
+                  chips
+                    ? selected
+                      ? "bg-black/20 text-white"
+                      : "bg-gray-100 text-gray-700"
+                    : selected
+                      ? "bg-studio-deep text-white"
+                      : "bg-gray-200 text-gray-700"
                 )}
               >
                 {option.count}
