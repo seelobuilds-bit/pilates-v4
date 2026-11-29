@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState } from "react"
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
+import { formatLocalDate } from "@/lib/date-locale"
 
 type PersonWatching = {
   clientId: string
@@ -30,7 +31,7 @@ export function WatchShareBar({ percent }: { percent: number }) {
 
 function formatWhen(iso: string | null) {
   if (!iso) return "–"
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" })
+  return formatLocalDate(new Date(iso), { day: "numeric", month: "short" })
 }
 
 /** The owner's Watching tab: who watched which videos and how much of each. */

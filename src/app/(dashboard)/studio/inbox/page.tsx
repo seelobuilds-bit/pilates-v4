@@ -47,6 +47,7 @@ import { getBrowserLocalStorage, readStorageValue, writeStorageValue } from "@/l
 import { LinkifiedText, shortLinksText } from "@/components/ui/linkified-text"
 import { InboxWaitingBoardPanel } from "@/components/inbox/inbox-waiting-board"
 import type { InboxWaitingBoardItem } from "@/lib/inbox-waiting-board"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 const FOLLOW_UP_FILTER_STORAGE_KEY = "current:studio-inbox:follow-up-filter"
 
@@ -768,8 +769,8 @@ export default function InboxPage() {
                       </p>
                       <span className="hidden text-xs text-gray-500 flex-shrink-0 sm:inline">
                         {conv.lastMessage.sentAt 
-                          ? new Date(conv.lastMessage.sentAt).toLocaleDateString() 
-                          : new Date(conv.lastMessage.createdAt).toLocaleDateString()}
+                          ? formatLocalDate(new Date(conv.lastMessage.sentAt)) 
+                          : formatLocalDate(new Date(conv.lastMessage.createdAt))}
                       </span>
                     </div>
                     <p className={`text-sm truncate mt-0.5 ${conv.unreadCount > 0 ? 'text-gray-900 font-medium' : 'text-gray-500'}`}>
@@ -1021,7 +1022,7 @@ export default function InboxPage() {
                         msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'
                       }`}>
                         {msg.channel === 'EMAIL' ? <Mail className="h-3 w-3" /> : <MessageSquare className="h-3 w-3" />}
-                        <span>{new Date(msg.sentAt || msg.createdAt).toLocaleString()}</span>
+                        <span>{formatLocalDateTime(new Date(msg.sentAt || msg.createdAt))}</span>
                         {/* Owner and instructors share one conversation, so show who wrote each reply. */}
                         {msg.direction === 'OUTBOUND' && msg.fromName ? <span>• {msg.fromName}</span> : null}
                         {msg.direction === 'OUTBOUND' && msg.status === 'SENT' && <Check className="h-3 w-3" />}
@@ -1251,7 +1252,7 @@ export default function InboxPage() {
                             {conv.platformUsername ? `@${conv.platformUsername}` : "Instagram user"}
                           </p>
                           <span className="hidden text-xs text-gray-500 flex-shrink-0 sm:inline">
-                            {conv.lastMessage?.createdAt && new Date(conv.lastMessage.createdAt).toLocaleDateString()}
+                            {conv.lastMessage?.createdAt && formatLocalDate(new Date(conv.lastMessage.createdAt))}
                           </span>
                         </div>
                         <p className={`text-sm truncate mt-0.5 ${conv.unreadCount > 0 ? 'text-gray-900 font-medium' : 'text-gray-500'}`}>
@@ -1466,7 +1467,7 @@ export default function InboxPage() {
                         />
                       </p>
                       <p className={`text-xs mt-1 ${msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'}`}>
-                        {new Date(msg.createdAt).toLocaleString()}
+                        {formatLocalDateTime(new Date(msg.createdAt))}
                       </p>
                     </div>
                   </div>

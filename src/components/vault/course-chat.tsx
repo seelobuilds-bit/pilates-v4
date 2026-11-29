@@ -18,6 +18,7 @@ import {
   X,
   ChevronDown
 } from "lucide-react"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface ChatMessage {
   id: string
@@ -195,7 +196,7 @@ export function CourseChat({ courseId, courseName }: CourseChatProps) {
     if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`
     if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`
     
-    return date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    return formatLocalDate(date, { month: "short", day: "numeric" })
   }
 
   if (loading) {

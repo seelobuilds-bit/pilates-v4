@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { CalendarClock, Loader2, MapPin, Radio } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 export function TrainingModuleRegistration({
   moduleId,
@@ -94,7 +95,7 @@ export function TrainingModuleRegistration({
         {liveDate ? (
           <div className="flex items-center gap-2">
             <CalendarClock className="h-4 w-4 text-gray-400" />
-            <span>{new Date(liveDate).toLocaleString()}</span>
+            <span>{formatLocalDateTime(new Date(liveDate))}</span>
           </div>
         ) : null}
         {eventLocation ? (

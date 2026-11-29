@@ -19,6 +19,7 @@
     "test:authz": "node scripts/tests/authz-boundaries.mjs",
     "test:security-audit": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/security-audit-2026-10-logic.ts && npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/security-audit-2026-11-logic.ts",
     "test:plain-words": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/plain-words-logic.ts",
+    "test:date-locale": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/date-locale-logic.ts",
     "test:currency": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/currency-minor-units-logic.ts",
     "test:stripe:backup-processor": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/backup-stripe-processor-logic.ts",
     "test:stripe:redirect-return": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-redirect-payment-return-logic.ts",

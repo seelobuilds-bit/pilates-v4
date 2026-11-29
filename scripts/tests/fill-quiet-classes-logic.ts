@@ -6,6 +6,7 @@ import { join } from "node:path"
 // regular of a class (same class type, weekday, start time and location), who is left out, the cap,
 // sending hours, the one-email-per-member-per-class guard, the ready-made email and the switch.
 import {
+  FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS,
   FILL_QUIET_CLASSES_DEFAULTS,
   FILL_QUIET_CLASSES_SWITCH,
   buildFillQuietClassVars,
@@ -34,7 +35,11 @@ import {
 } from "../../src/lib/marketing/automation-variables"
 import { describeSwitchOnAudience } from "../../src/lib/marketing/automation-status"
 import { buildAutomationTestVars } from "../../src/lib/marketing/automation-test-send"
-import { buildPlainTextFromMarketingEmailBuilder } from "../../src/lib/marketing-message-preview"
+import {
+  MARKETING_PREVIEW_VARIABLES,
+  buildMarketingEmailHtml,
+  buildPlainTextFromMarketingEmailBuilder,
+} from "../../src/lib/marketing-message-preview"
 import { marketingFeatures } from "../../src/lib/studio-features/areas/marketing"
 
 const DUBLIN = "Europe/Dublin"
@@ -302,6 +307,55 @@ function visit(clientId: string, startTime: Date, overrides: Partial<PastClassVi
   assert.ok(audience.includes("Nobody is emailed about past classes"))
   assert.ok(audience.includes("between 9am and 9pm"))
   assert.ok(describeFillQuietClassesRule(FILL_QUIET_CLASSES_DEFAULTS).includes("24 to 36 hours"))
+}
+
+// --- Every placeholder fills in: builder preview, test send and the real send -------------------
+// (Staging, 29 Nov: the builder preview showed "{classWeekday}s" and "{classDay}'s" unfilled.)
+{
+  const email = buildFillQuietClassesEmail()
+  const plain = buildPlainTextFromMarketingEmailBuilder(email)
+  const { subject, preheader } = FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS
+  const tokensIn = (text: string) => [...text.matchAll(/\{\{?([a-zA-Z][a-zA-Z0-9]*)\}\}?/g)].map((match) => match[1])
+  const button = email.blocks.find((block) => block.type === "button")
+  const emailKeys = new Set([...tokensIn(plain), ...tokensIn(subject), ...tokensIn(preheader), ...tokensIn((button && "url" in button ? button.url : "") ?? "")])
+  assert.ok(emailKeys.has("classWeekday") && emailKeys.has("classDay") && emailKeys.has("classBookingLink"))
+  // Everything the email uses, plus every chip the builder offers for this trigger.
+  const keys = new Set([...emailKeys, ...getAutomationVariableKeys("FILL_QUIET_CLASSES"), "classDate", "classTime"])
+
+  // 1. The builder preview (sample words).
+  for (const key of keys) assert.ok(MARKETING_PREVIEW_VARIABLES[key], `the builder preview has a sample for {${key}}`)
+  const previewHtml = buildMarketingEmailHtml({ subject, preheader, body: plain, builder: email, renderMode: "preview" })
+  assert.deepEqual(tokensIn(previewHtml), [], "nothing is left unfilled in the builder preview")
+  assert.ok(previewHtml.includes("on Thursdays at 9:30 AM"), "the preview reads naturally")
+
+  // 2. A test send.
+  const testVars = buildAutomationTestVars({ studioName: "balance", bookingLink: "https://example.test/balance/book", baseUrl: "https://example.test" })
+  for (const key of keys) assert.ok(testVars[key], `a test send fills in {${key}}`)
+  const testText = renderAutomationTemplate([subject, preheader, plain].join("\n"), testVars)
+  assert.deepEqual(tokensIn(testText), [], "nothing is left unfilled in a test send")
+
+  // 3. The real send: the worker's own names plus the class's details.
+  const realVars: Record<string, string> = {
+    firstName: "Aoife",
+    lastName: "Byrne",
+    studioName: "balance",
+    bookingLink: "https://example.test/balance/book",
+    ...buildFillQuietClassVars({
+      className: "Reformer Flow",
+      startTime: new Date("2026-12-01T18:30:00Z"),
+      timeZone: DUBLIN,
+      now: new Date("2026-11-30T09:00:00Z"),
+      locationName: "Clane",
+      teacherName: "Kelly",
+      spotsLeft: 4,
+      visits: 6,
+      classBookingLink: "https://example.test/balance/book?class=abc",
+    }),
+  }
+  for (const key of keys) assert.ok(realVars[key], `a real send fills in {${key}}`)
+  const realText = renderAutomationTemplate([subject, preheader, plain].join("\n"), realVars)
+  assert.ok(realText.includes("A spot is free in tomorrow's Reformer Flow"), realText)
+  assert.ok(realText.includes("on Tuesdays at 6:30 PM. There's a spot free in tomorrow's class at Clane"), realText)
 }
 
 // --- Off by default, and wired the safe way -----------------------------------------------------

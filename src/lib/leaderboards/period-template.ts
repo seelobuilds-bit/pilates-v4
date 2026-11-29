@@ -1,4 +1,5 @@
 import { LeaderboardTimeframe } from "@prisma/client"
+import { formatLocalDate } from "../date-locale"
 
 export type PeriodTemplate = {
   startDate: Date
@@ -28,7 +29,7 @@ export function buildPeriodTemplate(timeframe: LeaderboardTimeframe, now: Date):
     return {
       startDate,
       endDate,
-      name: `Week of ${startDate.toLocaleDateString("en-US", {
+      name: `Week of ${formatLocalDate(startDate, {
         month: "short",
         day: "numeric",
         year: "numeric",

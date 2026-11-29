@@ -14,6 +14,7 @@ import {
   type ClientFormSchema,
 } from "@/components/clients/client-forms-shared"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 type FormRequestResponse = {
   request: ClientFormRequestRecord & {
@@ -253,7 +254,7 @@ export default function PublicFormPage({
                 <p className="font-medium">This form has already been submitted and attached to the client profile.</p>
                 <div className="mt-2 space-y-1 text-xs" style={{ color: brandShades[700] }}>
                   {request.submission?.signedAt ? (
-                    <p>Signed: {new Date(request.submission.signedAt).toLocaleString()}</p>
+                    <p>Signed: {formatLocalDateTime(new Date(request.submission.signedAt))}</p>
                   ) : null}
                   {request.evidence?.hash ? (
                     <p className="break-all">Evidence ID: {request.evidence.hash}</p>

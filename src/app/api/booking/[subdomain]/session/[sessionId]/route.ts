@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
+import { formatLocalDate } from "@/lib/date-locale"
 
 // GET - Get booking details from a checkout session
 export async function GET(
@@ -45,7 +46,7 @@ export async function GET(
       // Payment might still be processing, return generic success
       return NextResponse.json({
         className: "Your Class",
-        date: new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
+        date: formatLocalDate(new Date(), { weekday: "long", month: "long", day: "numeric" }),
         time: "Check your email for details",
         location: "See confirmation email",
         teacher: "Assigned instructor",
@@ -57,7 +58,7 @@ export async function GET(
     if (!booking) {
       return NextResponse.json({
         className: "Your Class",
-        date: new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
+        date: formatLocalDate(new Date(), { weekday: "long", month: "long", day: "numeric" }),
         time: "Check your email for details",
         location: "See confirmation email", 
         teacher: "Assigned instructor",
@@ -69,7 +70,7 @@ export async function GET(
 
     return NextResponse.json({
       className: session.classType.name,
-      date: new Date(session.startTime).toLocaleDateString("en-US", { 
+      date: formatLocalDate(new Date(session.startTime), { 
         weekday: "long", 
         month: "long", 
         day: "numeric",

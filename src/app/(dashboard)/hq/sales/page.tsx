@@ -42,6 +42,7 @@ import {
   UserPlus,
 } from "lucide-react"
 import { PipelineBoard } from "@/components/sales/pipeline-board"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Lead {
   id: string
@@ -398,7 +399,7 @@ export default function HQSalesCRMPage() {
 
   const formatDate = (date: string | null) => {
     if (!date) return "-"
-    return new Date(date).toLocaleDateString()
+    return formatLocalDate(new Date(date))
   }
 
   const formatCurrency = (value: number | null) => {

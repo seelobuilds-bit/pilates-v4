@@ -42,6 +42,7 @@ import {
   Users,
   HeartHandshake,
 } from "lucide-react"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 interface Automation {
   id: string
@@ -891,7 +892,7 @@ export default function MarketingPage() {
                             ) : campaign.status === "SCHEDULED" && campaign.scheduledAt ? (
                               <span className="text-xs text-gray-500 flex items-center gap-1">
                                 <Clock className="h-3 w-3" />
-                                {new Date(campaign.scheduledAt).toLocaleString()}
+                                {formatLocalDateTime(new Date(campaign.scheduledAt))}
                               </span>
                             ) : campaign.status === "SENT" || (campaign.status === "SENDING" && campaign.sentCount > 0) ? (
                               <CampaignRowStats campaign={campaign} />

@@ -1,6 +1,7 @@
 import { ratioPercentage } from "./metrics"
 import { cancellationReasonGroup } from "../plain-words"
 import { buildChurnMeta } from "./retention-churn"
+import { formatLocalDate } from "../date-locale"
 
 type ActiveClientLike = {
   id: string
@@ -87,7 +88,7 @@ export function buildRetentionSummary({
     name: atRiskClientDetailsById.get(client.id)?.name || "Client",
     email: atRiskClientDetailsById.get(client.id)?.email || "",
     lastVisit: client.lastVisit
-      ? client.lastVisit.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+      ? formatLocalDate(client.lastVisit, { month: "short", day: "numeric", year: "numeric" })
       : "Never",
     visits: client.visits,
     status: client.status,

@@ -30,6 +30,7 @@ import {
   Clock,
   Target,
 } from "lucide-react"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Prize {
   id: string
@@ -484,7 +485,7 @@ export default function HQLeaderboardsPage() {
                           <span>•</span>
                           <span>
                             {lb.periods[0]
-                              ? `${lb.periods[0].status.toLowerCase()} period ${new Date(lb.periods[0].startDate).toLocaleDateString()} - ${new Date(lb.periods[0].endDate).toLocaleDateString()}`
+                              ? `${lb.periods[0].status.toLowerCase()} period ${formatLocalDate(new Date(lb.periods[0].startDate))} - ${formatLocalDate(new Date(lb.periods[0].endDate))}`
                               : "no active period"}
                           </span>
                           <span>•</span>
@@ -556,7 +557,7 @@ export default function HQLeaderboardsPage() {
                             {getStatusBadge(period.status)}
                             <span className="text-sm">{period.name}</span>
                             <span className="text-xs text-gray-500">
-                              {new Date(period.startDate).toLocaleDateString()} - {new Date(period.endDate).toLocaleDateString()}
+                              {formatLocalDate(new Date(period.startDate))} - {formatLocalDate(new Date(period.endDate))}
                             </span>
                             <span className="text-xs text-gray-400">
                               ({period._count.entries} entries)
