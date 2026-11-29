@@ -54,14 +54,15 @@ interface DashboardHomeProps {
   linkPrefix?: string
 }
 
-// Today first, then how the studio is doing, then the lists. The old shortcut cards are gone:
-// each one was a copy of a menu link.
+// Today first, then straight under it how the studio is doing (Charlie, 29 Nov: the figures were
+// too far down the page), then the lists. The old shortcut cards are gone: each one was a copy of
+// a menu link.
 const HOME_WIDGET_ORDER: WidgetId[] = [
   "overview",
+  "stats",
   "todaySchedule",
   "atRisk",
   "comingUp",
-  "stats",
   "recentActivity",
   "studioStats",
 ]
@@ -166,7 +167,8 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
   } = useDashboardControls({
     data: initialData,
     linkPrefix,
-    storageKeyPrefix: "studio-home-layout-v1",
+    // v2: the figures moved up; a remembered v1 order would hide that.
+    storageKeyPrefix: "studio-home-layout-v2",
     defaultWidgetOrder: HOME_WIDGET_ORDER,
     defaultVisibleStatCards: HOME_DEFAULT_STAT_CARDS,
   })

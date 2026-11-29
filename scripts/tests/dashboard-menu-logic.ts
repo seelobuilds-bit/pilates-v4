@@ -146,7 +146,9 @@ assert.doesNotMatch(newHome, /\b(?:bg|text|border|from|to)-(?:emerald|green|blue
 const iconTile = readFileSync("src/components/ui/icon-tile.tsx", "utf8")
 assert.match(iconTile, /bg-studio-tint text-studio-deep/, "one tile colour, set in one place")
 // The two looks keep their own saved layouts, so switching a studio over (or back) loses nothing.
-assert.match(newHome, /storageKeyPrefix: "studio-home-layout-v1"/)
+assert.match(newHome, /storageKeyPrefix: "studio-home-layout-v2"/)
+// Polish round 2: the figures sit straight under the Today bar.
+assert.match(newHome, /"overview",\n  "stats",\n  "todaySchedule",/, "Today, then how the studio is doing, then the lists")
 assert.match(readFileSync("src/components/studio/use-dashboard-controls.ts", "utf8"), /const STORAGE_KEY_PREFIX = "studio-dashboard-layout-v1"/)
 
 console.log(`PASS: new menu behind dashboard.simpleMenu (off by default); ${newHrefs.length} links, none lost, every address exists; home icons one colour`)
