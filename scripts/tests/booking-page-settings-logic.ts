@@ -104,6 +104,9 @@ for (const value of ['value: "exact"', 'value: "low_only"', 'value: "hidden"', '
 // Members can never be given fewer days than everyone.
 assert.match(editor, /minValue=\{value\.normal\.maxAdvanceBookingDays\}/)
 assert.doesNotMatch(editor, /type="radio"/, "choices are pills or picture cards, never radio buttons")
+// Dates on the bar are written the studio's way round (day first for Ireland and the UK).
+assert.match(editor, /formatLocalDate\(date, \{ weekday: "short", day: "numeric", month: "short" \}\)/)
+assert.doesNotMatch(editor, /Intl\.DateTimeFormat|toLocaleDateString/)
 
 const page = read("src/app/(dashboard)/studio/booking-flow/page.tsx")
 // One tab at a time, and the tab the editor doesn't draw is the website one.
