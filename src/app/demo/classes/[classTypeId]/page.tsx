@@ -33,14 +33,20 @@ import { BookingPhotoField } from "@/components/demo/booking-photo-field"
 import { NOT_AN_EVENT, classEventSettingsFromConfig, serializeClassEventSettings, type ClassEventSettings } from "@/lib/class-event-settings"
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { classTypeAvailableLocationIds } from "@/lib/class-type-locations"
+import {
+  ClassTypeFormColumns,
+  ClassTypeFormFooter,
+  ClassTypeFormHeader,
+  ClassTypeFormPage,
+  ClassTypeFormSection,
+} from "@/components/demo/class-type-form-shell"
+import { ClassTypeLocationPicker } from "@/components/demo/class-type-location-picker"
 import { 
-  ArrowLeft, 
   Clock, 
   Users, 
   Loader2, 
   MapPin, 
   GraduationCap, 
-  Check, 
   Save,
   BarChart3,
   Calendar,
@@ -133,6 +139,7 @@ export default function EditClassTypePage({
   const [bookingFlowOverride, setBookingFlowOverride] = useState<ClassBookingFlowOverride | null>(null)
   const [eventSettings, setEventSettings] = useState<ClassEventSettings>(NOT_AN_EVENT)
   const [accessRules, setAccessRules] = useState<ClassAccessRules>(NO_CLASS_ACCESS_RULES)
+  const [tab, setTab] = useState<"settings" | "reports">("settings")
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -404,36 +411,205 @@ export default function EditClassTypePage({
   const backHref = eventSettings.isEvent ? "/demo/classes?view=events" : "/demo/classes"
   const backLabel = "Back to Classes"
 
-  return (
-    <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
-      {/* Header */}
-      <div className="mb-5">
-        <Link href={backHref} className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-3">
-          <ArrowLeft className="h-4 w-4" />
-          {backLabel}
-        </Link>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-gray-900">{classType.name}</h1>
-            <p className="text-gray-500 mt-1">
-              {formData.duration} min • {formatCurrency(Number(formData.price || 0), currency)}{eventSettings.isEvent ? " per place" : ""} • {formData.capacity} places
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {eventSettings.isEvent ? (
-              <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-700">
-                <Sparkles className="mr-1 h-3 w-3" />
-                Event or pop-up
-              </Badge>
-            ) : null}
-            <Badge variant={formData.isActive ? "success" : "secondary"} className="text-sm">
-              {formData.isActive ? "Active" : "Archived"}
-            </Badge>
-          </div>
-        </div>
-      </div>
+  const tabButton = (value: "settings" | "reports", label: string, icon: React.ReactNode) => (
+    <TabsTrigger
+      value={value}
+      className="flex-1 rounded-lg px-4 py-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 data-[state=active]:bg-white data-[state=active]:text-gray-900 data-[state=active]:shadow-sm sm:flex-none"
+    >
+      {icon}
+      {label}
+    </TabsTrigger>
+  )
 
-      {/* Stats Row */}
+  return (
+    <ClassTypeFormPage>
+      <Tabs value={tab} onValueChange={(value) => setTab(value === "reports" ? "reports" : "settings")} className="flex flex-1 flex-col">
+        <ClassTypeFormHeader
+          backHref={backHref}
+          backLabel={backLabel}
+          title={classType.name}
+          subtitle={`${formData.duration} min · ${formatCurrency(Number(formData.price || 0), currency)}${eventSettings.isEvent ? " a place" : ""} · ${formData.capacity} places`}
+          aside={
+            <>
+              {eventSettings.isEvent ? (
+                <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-800">
+                  <Sparkles className="mr-1 h-3 w-3" />
+                  Event or pop-up
+                </Badge>
+              ) : null}
+              <Badge variant={formData.isActive ? "success" : "secondary"} className="text-sm">
+                {formData.isActive ? "Active" : "Archived"}
+              </Badge>
+            </>
+          }
+        >
+          <TabsList className="inline-flex h-auto w-full gap-1 rounded-xl bg-gray-200/70 p-1 sm:w-auto">
+            {tabButton("settings", "Settings", <Settings className="mr-2 h-4 w-4" />)}
+            {tabButton("reports", "Reports", <BarChart3 className="mr-2 h-4 w-4" />)}
+          </TabsList>
+        </ClassTypeFormHeader>
+
+        {/* Settings Tab */}
+        <TabsContent value="settings" className="mt-0 flex flex-1 flex-col data-[state=inactive]:hidden">
+          <ClassTypeFormColumns
+            left={
+              <>
+                <form onSubmit={handleSubmit}>
+                  {/* Details: name, description, length, places, price, event */}
+                  <ClassTypeFormSection
+                    title="Details"
+                    description={eventSettings.isEvent ? "What customers see when they book it." : "What customers see on your booking page."}
+                  >
+                    <div className="space-y-5">
+                      <ClassTypeBasicsFields
+                        value={formData}
+                        onChange={(next) => setFormData({ ...formData, ...next })}
+                        currencySymbol={currencySymbol}
+                        eventSettings={eventSettings}
+                        onEventSettingsChange={setEventSettings}
+                      />
+
+                      <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
+
+                      {classType ? <BookingPhotoField kind="classType" id={classType.id} initialUrl={classType.imageUrl} /> : null}
+                    </div>
+                  </ClassTypeFormSection>
+                </form>
+
+                {/* Active Status */}
+                <ClassTypeFormSection
+                  title="Active"
+                  description={
+                    formData.isActive
+                      ? "Shown when you add classes to the schedule."
+                      : "Archived: hidden when you add classes to the schedule. Dates already scheduled stay bookable."
+                  }
+                  action={
+                    <Switch
+                      checked={formData.isActive}
+                      onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
+                      aria-label="Active"
+                    />
+                  }
+                >
+                  {lifecycleCounts ? (
+                    <p className="text-sm text-gray-500">
+                      {lifecycleCounts.totalSessions === 0
+                        ? "Nothing is scheduled with this yet, so deleting it removes it for good."
+                        : `${lifecycleCounts.totalSessions} date${lifecycleCounts.totalSessions === 1 ? "" : "s"} use this (${lifecycleCounts.upcomingSessions} upcoming, ${lifecycleCounts.activeBookings} active booking${lifecycleCounts.activeBookings === 1 ? "" : "s"}). Archiving keeps them; it only hides this when you schedule.`}
+                    </p>
+                  ) : null}
+                </ClassTypeFormSection>
+              </>
+            }
+            right={
+              <>
+                {/* Location Assignment */}
+                <ClassTypeFormSection
+                  title="Available locations"
+                  icon={<MapPin className="h-4 w-4" />}
+                  description="Customers who pick a location on your booking page only see this class there. Classes already on the schedule stay as they are."
+                  action={
+                    activeLocations.length > 0 && !allLocationsSelected ? (
+                      <Button variant="outline" size="sm" onClick={selectAllLocations}>
+                        Select all
+                      </Button>
+                    ) : null
+                  }
+                >
+                  {activeLocations.length === 0 ? (
+                    <div className="rounded-xl bg-gray-50 py-6 text-center">
+                      <p className="mb-2 text-sm text-gray-500">No locations found</p>
+                      <Link href="/demo/locations/new">
+                        <Button variant="outline" size="sm">Add a Location</Button>
+                      </Link>
+                    </div>
+                  ) : (
+                    <ClassTypeLocationPicker
+                      locations={activeLocations}
+                      selected={selectedLocations}
+                      allSelected={allLocationsSelected}
+                      onToggle={toggleLocation}
+                    />
+                  )}
+                </ClassTypeFormSection>
+
+                {/* "Who can book and how" (offers' panel); the class's own prices sit under its "More options". */}
+                <section data-slot="who-can-book" aria-label="Who can book and how">
+                  <Card className="rounded-2xl border border-gray-200 shadow-sm">
+                    <CardContent className="p-4 sm:p-6">
+                      <ClassWhoCanBookPanel
+                        access={accessRules}
+                        onAccessChange={setAccessRules}
+                        event={eventSettings}
+                        studioFlow={studioBookingFlow}
+                        classTypeId={resolvedParams.classTypeId}
+                        disabled={saving}
+                        ownPricesOn={useBookingFlowOverride}
+                      >
+                        <ClassBookingFlowOverrideEditor
+                          studioFlow={studioBookingFlow}
+                          useOverride={useBookingFlowOverride}
+                          value={bookingFlowOverride}
+                          locations={activeLocations}
+                          basePrice={Number(formData.price || 0)}
+                          defaultCurrency={currency}
+                          disabled={saving}
+                          onUseOverrideChange={(enabled, nextValue) => {
+                            setUseBookingFlowOverride(enabled)
+                            setBookingFlowOverride(nextValue)
+                          }}
+                          onChange={setBookingFlowOverride}
+                        />
+                      </ClassWhoCanBookPanel>
+                    </CardContent>
+                  </Card>
+                </section>
+              </>
+            }
+          />
+
+          {/* Actions: always at the bottom of the screen */}
+          <ClassTypeFormFooter
+            start={
+              <Button
+                type="button"
+                variant="outline"
+                className="border-red-200 text-red-600 hover:bg-red-50"
+                onClick={handleDelete}
+                disabled={saving || deleting}
+              >
+                {deleting ? (
+                  <Loader2 className="h-4 w-4 sm:mr-2 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4 sm:mr-2" />
+                )}
+                <span className="hidden sm:inline">{lifecycleCounts && lifecycleCounts.totalSessions > 0 ? "Archive" : "Delete"}</span>
+                <span className="sr-only sm:hidden">{lifecycleCounts && lifecycleCounts.totalSessions > 0 ? "Archive" : "Delete"}</span>
+              </Button>
+            }
+          >
+            <Link href={backHref}>
+              <Button type="button" variant="outline">Cancel</Button>
+            </Link>
+            <Button
+              onClick={() => handleSubmit()}
+              className="bg-violet-600 hover:bg-violet-700"
+              disabled={saving}
+            >
+              {saving ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4 mr-2" />
+              )}
+              {saving ? "Saving..." : "Save changes"}
+            </Button>
+          </ClassTypeFormFooter>
+        </TabsContent>
+
+        {/* Reports Tab */}
+        <TabsContent value="reports" className="mt-0 space-y-6 px-3 py-4 sm:px-4 sm:py-5 lg:px-8">
+          {/* The class's numbers for the chosen period */}
       {stats && hasClassReportData && (
         <div className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-gray-200 bg-gray-200 lg:grid-cols-4">
           {[
@@ -457,191 +633,7 @@ export default function EditClassTypePage({
         </div>
       )}
 
-      {/* Tabs */}
-      <Tabs defaultValue="settings" className="space-y-5">
-        <TabsList className="h-auto w-fit max-w-full justify-start gap-1 rounded-xl border border-violet-100 bg-violet-50/60 p-1">
-          <TabsTrigger value="settings" className="rounded-lg px-4 py-2 data-[state=active]:bg-white data-[state=active]:text-violet-700 data-[state=active]:shadow-sm">
-            <Settings className="h-4 w-4 mr-2" />
-            Settings
-          </TabsTrigger>
-          <TabsTrigger value="reports" className="rounded-lg px-4 py-2 data-[state=active]:bg-white data-[state=active]:text-violet-700 data-[state=active]:shadow-sm">
-            <BarChart3 className="h-4 w-4 mr-2" />
-            Reports
-          </TabsTrigger>
-        </TabsList>
 
-        {/* Settings Tab */}
-        <TabsContent value="settings" className="space-y-4">
-          <div className="max-w-3xl space-y-4">
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Details: name, description, length, places, price, event, active */}
-              <Card className="border-0 shadow-sm">
-                <CardContent className="space-y-4 p-4 sm:p-6">
-                  <ClassTypeBasicsFields
-                    value={formData}
-                    onChange={(next) => setFormData({ ...formData, ...next })}
-                    currencySymbol={currencySymbol}
-                    eventSettings={eventSettings}
-                    onEventSettingsChange={setEventSettings}
-                  />
-
-                  <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
-
-                  {classType ? <BookingPhotoField kind="classType" id={classType.id} initialUrl={classType.imageUrl} /> : null}
-
-                  {/* Active Status */}
-                  <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-3 py-2.5 sm:px-4">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-900">Active</p>
-                      <p className="text-xs text-gray-500">
-                        {formData.isActive
-                          ? "Shown when you add classes to the schedule."
-                          : "Archived: hidden when you add classes to the schedule. Dates already scheduled stay bookable."}
-                      </p>
-                    </div>
-                    <Switch
-                      checked={formData.isActive}
-                      onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
-                      aria-label="Active"
-                    />
-                  </div>
-                  {lifecycleCounts ? (
-                    <p className="text-xs text-gray-500">
-                      {lifecycleCounts.totalSessions === 0
-                        ? "Nothing is scheduled with this yet, so deleting it removes it for good."
-                        : `${lifecycleCounts.totalSessions} date${lifecycleCounts.totalSessions === 1 ? "" : "s"} use this (${lifecycleCounts.upcomingSessions} upcoming, ${lifecycleCounts.activeBookings} active booking${lifecycleCounts.activeBookings === 1 ? "" : "s"}). Archiving keeps them; it only hides this when you schedule.`}
-                    </p>
-                  ) : null}
-                </CardContent>
-              </Card>
-            </form>
-
-            {/* Location Assignment */}
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4 sm:p-6">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="h-4 w-4 text-violet-500" />
-                    <h2 className="text-base font-semibold text-gray-900">Available locations</h2>
-                  </div>
-                  {activeLocations.length > 0 && !allLocationsSelected && (
-                    <Button variant="outline" size="sm" onClick={selectAllLocations}>
-                      Select all
-                    </Button>
-                  )}
-                </div>
-                <p className="mb-3 text-xs text-gray-500">
-                  Choose which locations offer this class. When customers pick a location on your booking page, they only see this class there. Classes already on the schedule stay as they are.
-                </p>
-
-                {activeLocations.length === 0 ? (
-                  <div className="rounded-lg bg-gray-50 py-6 text-center">
-                    <p className="mb-2 text-sm text-gray-500">No locations found</p>
-                    <Link href="/demo/locations/new">
-                      <Button variant="outline" size="sm">Add a Location</Button>
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {activeLocations.map((location) => {
-                      const selected = selectedLocations.includes(location.id)
-                      return (
-                        <button
-                          key={location.id}
-                          type="button"
-                          onClick={() => toggleLocation(location.id)}
-                          aria-pressed={selected}
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors ${
-                            selected
-                              ? "border-violet-500 bg-violet-50 font-medium text-violet-700"
-                              : "border-gray-200 text-gray-600 hover:border-gray-300"
-                          }`}
-                        >
-                          {selected ? <Check className="h-3.5 w-3.5" /> : <MapPin className="h-3.5 w-3.5 text-gray-400" />}
-                          {location.name}
-                        </button>
-                      )
-                    })}
-                    {allLocationsSelected ? <span className="self-center text-xs text-violet-700">All locations</span> : null}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* "Who can book and how" (offers' panel); the class's own prices sit under its "More options". */}
-            <section data-slot="who-can-book" aria-label="Who can book and how">
-              <Card className="border-0 shadow-sm">
-                <CardContent className="p-4 sm:p-6">
-                  <ClassWhoCanBookPanel
-                    access={accessRules}
-                    onAccessChange={setAccessRules}
-                    event={eventSettings}
-                    studioFlow={studioBookingFlow}
-                    classTypeId={resolvedParams.classTypeId}
-                    disabled={saving}
-                    ownPricesOn={useBookingFlowOverride}
-                  >
-                    <ClassBookingFlowOverrideEditor
-                      studioFlow={studioBookingFlow}
-                      useOverride={useBookingFlowOverride}
-                      value={bookingFlowOverride}
-                      locations={activeLocations}
-                      basePrice={Number(formData.price || 0)}
-                      defaultCurrency={currency}
-                      disabled={saving}
-                      onUseOverrideChange={(enabled, nextValue) => {
-                        setUseBookingFlowOverride(enabled)
-                        setBookingFlowOverride(nextValue)
-                      }}
-                      onChange={setBookingFlowOverride}
-                    />
-                  </ClassWhoCanBookPanel>
-                </CardContent>
-              </Card>
-            </section>
-          </div>
-
-          {/* Actions: always in reach at the bottom of the screen */}
-          <div className="sticky bottom-3 z-20 max-w-3xl rounded-xl border border-gray-200 bg-white/95 px-3 py-2.5 shadow-lg backdrop-blur sm:px-4">
-            <div className="flex items-center justify-between gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="border-red-200 text-red-600 hover:bg-red-50"
-                onClick={handleDelete}
-                disabled={saving || deleting}
-              >
-                {deleting ? (
-                  <Loader2 className="h-4 w-4 sm:mr-2 animate-spin" />
-                ) : (
-                  <Trash2 className="h-4 w-4 sm:mr-2" />
-                )}
-                <span className="hidden sm:inline">{lifecycleCounts && lifecycleCounts.totalSessions > 0 ? "Archive" : "Delete"}</span>
-                <span className="sr-only sm:hidden">{lifecycleCounts && lifecycleCounts.totalSessions > 0 ? "Archive" : "Delete"}</span>
-              </Button>
-              <div className="flex items-center gap-2">
-                <Link href={backHref}>
-                  <Button type="button" variant="outline">Cancel</Button>
-                </Link>
-                <Button
-                  onClick={() => handleSubmit()}
-                  className="bg-violet-600 hover:bg-violet-700"
-                  disabled={saving}
-                >
-                  {saving ? (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4 mr-2" />
-                  )}
-                  {saving ? "Saving..." : "Save changes"}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </TabsContent>
-
-        {/* Reports Tab */}
-        <TabsContent value="reports" className="space-y-6">
           <Card className="border-0 shadow-sm">
             <CardContent className="p-4 space-y-4">
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -830,6 +822,6 @@ export default function EditClassTypePage({
           )}
         </TabsContent>
       </Tabs>
-    </div>
+    </ClassTypeFormPage>
   )
 }

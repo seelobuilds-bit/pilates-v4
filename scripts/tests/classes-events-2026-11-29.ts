@@ -229,4 +229,29 @@ for (const [name, source] of [["book", bookPage], ["embed", embedPage]] as const
 assert.equal(colors.classTypeColor("ct_1"), colors.classTypeColor("ct_1"))
 assert.ok(colors.CLASS_TYPE_COLORS.includes(colors.classTypeColor("anything")))
 
+// ---------------------------------------------------------------------------------------------
+// 6. Polish round 1 (Charlie, 29 Nov): full-screen class form, tidy Events & pop-ups list.
+for (const page of ["src/app/(dashboard)/studio/classes/new/page.tsx", "src/app/(dashboard)/studio/classes/[classTypeId]/page.tsx"]) {
+  const source = read(page)
+  for (const piece of ["<ClassTypeFormPage>", "<ClassTypeFormHeader", "<ClassTypeFormColumns", "<ClassTypeFormFooter"]) {
+    assert.ok(source.includes(piece), `${page}: ${piece}`)
+  }
+  assert.doesNotMatch(source, /max-w-3xl/, `${page}: no narrow column in the middle of a wide screen`)
+}
+const shell = read("src/components/studio/class-type-form-shell.tsx")
+assert.match(shell, /xl:grid-cols-2/, "two columns on desktop, one on phones and upright iPads")
+assert.match(shell, /sticky bottom-0/, "the save bar stays at the bottom of the screen")
+for (const name of ["class-type-form-shell", "class-type-location-picker"]) {
+  assert.ok(read(`src/components/demo/${name}.tsx`).includes(`@/components/studio/${name}`), `demo copy of ${name}`)
+}
+const editSource = read("src/app/(dashboard)/studio/classes/[classTypeId]/page.tsx")
+assert.match(editSource, /<ClassTypeLocationPicker/, "locations as a tick list")
+assert.ok(editSource.indexOf("{/* The class's numbers for the chosen period */}") > editSource.indexOf('<TabsContent value="reports"'), "report numbers sit in the Reports tab")
+const overviewSource = read("src/components/studio/classes-overview.tsx")
+assert.match(overviewSource, /function groupEventDates\(/, "event dates grouped by start time")
+assert.match(overviewSource, /const DATE_GROUPS_SHOWN = 2/, "first two dates show, the rest fold away")
+assert.match(overviewSource, /<EventCard key=\{row\.id\}/, "one card per event")
+const ticksSource = read("src/components/studio/class-event-settings-fields.tsx")
+assert.match(ticksSource, /<Switch id=\{id\}/, "event options are switches, not browser checkboxes")
+
 console.log("PASS: classes and events (Classes page split, description tick, event card, event links, password return)")
