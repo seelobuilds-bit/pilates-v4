@@ -57,8 +57,8 @@ const PAY_TYPES = [
 const SHORT_LIST = 10
 
 function money(amount: number, currency: string) {
-  // Whole pounds/euro from 100 up (and for nothing at all), cents below: "€652", "€9.81", "€0".
-  const digits = Math.abs(amount) >= 100 || amount === 0 ? 0 : 2
+  // Whole pounds/euro from 100 up and for round amounts, cents otherwise: "€652", "€75", "€9.81".
+  const digits = Math.abs(amount) >= 100 || Math.round(amount * 100) % 100 === 0 ? 0 : 2
   try {
     return new Intl.NumberFormat("en-IE", {
       style: "currency",
