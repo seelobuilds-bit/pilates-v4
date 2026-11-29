@@ -27,7 +27,7 @@ export function usesReferralLinkVariable(...texts: Array<string | null | undefin
 
 /** Shown in the email and text editors when a message has a personal link but refer a friend is off. */
 export const REFERRAL_LINK_OFF_WARNING =
-  "This message has a personal refer a friend link, but refer a friend is switched off. It won't send until you switch it on in Marketing > Offers > Refer a friend."
+  "This message has a personal refer a friend link, but refer a friend is switched off. It won't send until you switch it on in Offers & codes > Refer a friend."
 
 /**
  * Warn only once we know refer a friend is off for members (live === false). While still checking
