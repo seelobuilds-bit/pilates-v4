@@ -307,6 +307,8 @@ jobs:
 
       - name: Reporting fill rate by day regression
         run: pnpm test:reporting:fill-rate-by-day
+      - name: Reporting profit per class logic
+        run: pnpm test:reporting:profit-per-class
 
       - name: Reporting packs and memberships regression
         run: pnpm test:reporting:products
