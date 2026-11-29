@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
@@ -16,7 +17,8 @@ import {
 import { summarizeDeliveryMetrics } from "@/lib/marketing/analytics"
 import { describeSwitchOnAudience } from "@/lib/marketing/automation-status"
 import { AutomationStatusChip, AutomationSwitchOnDialog } from "@/components/studio/automation-status-controls"
-import { OffersHub } from "@/components/studio/offers/offers-hub"
+import { OffersInMarketing } from "@/components/studio/offers/offers-hub"
+import { offersPathForOldMarketingLink } from "@/lib/offers-overview"
 import { AppAnnouncements } from "@/components/studio/app-announcements"
 import { useFillQuietClassesAvailable } from "@/components/studio/fill-quiet-classes-settings"
 import {
@@ -270,6 +272,7 @@ const defaultAutomationTemplates = [
 ]
 
 export default function MarketingPage() {
+  const router = useRouter()
   // "Fill quiet classes" is only suggested once CURRENT has switched it on for the studio.
   const fillQuietClassesAvailable = useFillQuietClassesAvailable()
   const [automations, setAutomations] = useState<Automation[]>([])
@@ -277,7 +280,6 @@ export default function MarketingPage() {
   const [segments, setSegments] = useState<SegmentSummary[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
   const [activeTab, setActiveTab] = useState("automations")
-  const [offerSection, setOfferSection] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [segmentsLoading, setSegmentsLoading] = useState(true)
   const [toggling, setToggling] = useState<string | null>(null)
@@ -298,15 +300,15 @@ export default function MarketingPage() {
   useEffect(() => {
     const search = new URLSearchParams(window.location.search)
     const requestedTab = search.get("tab")
-    // Promotions and Offers are one "Offers" tab now; old links open the matching section.
-    if (requestedTab === "promotions") {
-      setActiveTab("offers")
-      setOfferSection("codes")
+    // Offers & codes has its own page now (/studio/offers). Old links and bookmarks to the Offers
+    // or Promotions tab are sent on to it, on the matching section.
+    const offersAddress = offersPathForOldMarketingLink(window.location.search)
+    if (offersAddress) {
+      router.replace(offersAddress)
     } else if (requestedTab && MARKETING_TABS.includes(requestedTab)) {
       setActiveTab(requestedTab)
-      if (requestedTab === "offers") setOfferSection(search.get("section"))
     }
-  }, [])
+  }, [router])
 
   const refreshDraftAudienceCounts = useCallback(async (drafts: Campaign[]) => {
     const requestId = draftAudienceRequestRef.current + 1
@@ -1171,7 +1173,7 @@ export default function MarketingPage() {
           </Card>
         </TabsContent>
         <TabsContent value="offers">
-          <OffersHub key={offerSection || "overview"} initialSection={offerSection} />
+          <OffersInMarketing onOpen={(href) => router.push(href)} />
         </TabsContent>
         <TabsContent value="app-notifications">
           <AppAnnouncements />

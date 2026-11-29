@@ -1418,12 +1418,10 @@ export default function SettingsPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="subdomain">Subdomain</Label>
-              <div className="flex items-center gap-2">
-                <Input id="subdomain" value={studio?.subdomain || ""} disabled />
-                <span className="text-sm text-gray-500 whitespace-nowrap">.current.studio</span>
-              </div>
+              <Input id="subdomain" value={studio?.subdomain || ""} disabled />
               <p className="text-xs text-gray-500">
-                Your booking page: {studio?.subdomain}.current.studio
+                {/* The real address, the same one the Booking Page card gives to copy. */}
+                Your booking page: {baseUrl.replace(/^https?:\/\//, "")}/{studio?.subdomain}
               </p>
             </div>
             <div className="space-y-2">
@@ -1617,7 +1615,7 @@ export default function SettingsPage() {
           </CardHeader>
           <CardContent>
             <Button asChild variant="outline">
-              <Link href="/studio/marketing?tab=offers&section=gifts">Open gift vouchers</Link>
+              <Link href="/studio/offers?section=gifts">Open gift vouchers</Link>
             </Button>
           </CardContent>
         </Card>

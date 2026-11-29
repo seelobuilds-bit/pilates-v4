@@ -20,7 +20,7 @@ import {
 } from "@/lib/booking-flow-config"
 import { NOT_AN_EVENT, serializeClassEventSettings, type ClassEventSettings } from "@/lib/class-event-settings"
 import { inferLocationCurrency } from "@/lib/location-currency"
-import { ArrowLeft } from "lucide-react"
+import { FormColumns, FormSection, FormShell } from "@/components/ui/form-shell"
 import { getCurrencySymbol } from "@/lib/utils"
 
 type LocationOption = {
@@ -155,39 +155,45 @@ export default function NewClassTypePage() {
   const backHref = eventSettings.isEvent ? "/studio/classes?view=events" : "/studio/classes"
 
   return (
-    <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:px-8 lg:py-8">
-      {/* Header */}
-      <div className="mb-5">
-        <Link href={backHref} className="mb-3 inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900">
-          <ArrowLeft className="h-4 w-4" />
-          Back to Classes
-        </Link>
-        <h1 className="text-2xl font-bold text-gray-900">{eventSettings.isEvent ? "Add event or pop-up" : "Add class"}</h1>
-        <p className="text-gray-500 mt-1">
-          {eventSettings.isEvent
-            ? "Describe it and set its price, then add its date on the schedule to get its booking link."
-            : "Create a new class for your studio, then add it to the schedule."}
-        </p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="max-w-3xl space-y-4">
-        <Card className="border-0 shadow-sm">
-          <CardContent className="space-y-4 p-4 sm:p-6">
-            <ClassTypeBasicsFields
-              value={formData}
-              onChange={setFormData}
-              currencySymbol={currencySymbol}
-              eventSettings={eventSettings}
-              onEventSettingsChange={setEventSettings}
-            />
-            <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
-          </CardContent>
-        </Card>
+    <FormShell
+      onSubmit={handleSubmit}
+      title={eventSettings.isEvent ? "Add event or pop-up" : "Add class"}
+      description={
+        eventSettings.isEvent
+          ? "Set it up here, then add its dates on the schedule to get booking links."
+          : "Set it up here, then add it to the schedule."
+      }
+      back={{ href: backHref, label: "Classes" }}
+      footer={
+        <>
+          <Button variant="outline" asChild>
+            <Link href={backHref}>Cancel</Link>
+          </Button>
+          <Button type="submit" className="bg-violet-600 hover:bg-violet-700" disabled={loading}>
+            {loading ? "Creating..." : eventSettings.isEvent ? "Create event" : "Create class"}
+          </Button>
+        </>
+      }
+    >
+      <FormColumns>
+        <FormSection
+          title="Details"
+          description={eventSettings.isEvent ? "What customers see when they book it." : "What customers see on your booking page."}
+        >
+          <ClassTypeBasicsFields
+            value={formData}
+            onChange={setFormData}
+            currencySymbol={currencySymbol}
+            eventSettings={eventSettings}
+            onEventSettingsChange={setEventSettings}
+          />
+          <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
+        </FormSection>
 
         {/* "Who can book and how" (offers' panel); the class's own prices sit under its "More options". */}
         <section data-slot="who-can-book" aria-label="Who can book and how">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4 sm:p-6">
+          <Card className="rounded-lg border border-[#d7d2ca] shadow-sm">
+            <CardContent className="p-5 sm:p-6">
               <ClassWhoCanBookPanel
                 access={accessRules}
                 onAccessChange={setAccessRules}
@@ -214,17 +220,7 @@ export default function NewClassTypePage() {
             </CardContent>
           </Card>
         </section>
-
-        {/* Actions */}
-        <div className="sticky bottom-3 z-20 flex items-center justify-end gap-2 rounded-xl border border-gray-200 bg-white/95 px-3 py-2.5 shadow-lg backdrop-blur sm:px-4">
-          <Link href={backHref}>
-            <Button type="button" variant="outline">Cancel</Button>
-          </Link>
-          <Button type="submit" className="bg-violet-600 hover:bg-violet-700" disabled={loading}>
-            {loading ? "Creating..." : eventSettings.isEvent ? "Create event" : "Create class"}
-          </Button>
-        </div>
-      </form>
-    </div>
+      </FormColumns>
+    </FormShell>
   )
 }

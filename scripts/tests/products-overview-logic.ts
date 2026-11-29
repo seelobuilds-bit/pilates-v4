@@ -206,16 +206,9 @@ for (const helper of ["toggleMode", "addSubscriptionOffer", "addPackOffer", "add
   assert.ok(board.includes(`editing.${helper}(`), `Products uses editing.${helper}`)
 }
 assert.match(read("src/app/(dashboard)/studio/products/page.tsx"), /<ProductsBoard \/>/)
-// The Booking page keeps how booking works, and points to where the rest went.
-const bookingSettings = read("src/components/studio/studio-booking-flow-editor.tsx")
-for (const group of ["First screen", "How far ahead people can book", "What customers see", "Video library box"]) {
-  assert.ok(bookingSettings.includes(`<CardTitle>${group}</CardTitle>`), `Booking page group: ${group}`)
-}
-for (const setting of ["defaultPublicView", "publicViewToggleEnabled", "buyCreditsOnlyEnabled", "bookingStartDate", "maxAdvanceBookingDays", "memberMaxAdvanceBookingDays", "nextPeriodMembershipCredits", "failedPaymentGraceDays", "publicAvailabilityDisplay", "lowAvailabilityThreshold", "hideClassTypeNames", "hideTeacherNames", "toggleHiddenClassType", "toggleHiddenTeacher", "showSubscriptionPlans", "showBundles", "showCourses", "headline", "subheadline"]) {
-  assert.ok(bookingSettings.includes(setting), `Booking page still sets ${setting}`)
-}
+// The Booking page points to where "what you sell" went. (Its own settings: booking-page-settings-logic.)
 const bookingPageSettings = read("src/app/(dashboard)/studio/booking-flow/page.tsx")
 assert.match(bookingPageSettings, /href="\/studio\/products"/)
-assert.match(bookingPageSettings, /href="\/studio\/marketing\?tab=offers&section=welcome"/)
+assert.match(bookingPageSettings, /href="\/studio\/offers\?section=welcome"/)
 
 console.log("products overview logic passed")
