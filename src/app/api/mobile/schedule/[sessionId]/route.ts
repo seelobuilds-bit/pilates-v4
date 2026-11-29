@@ -1,5 +1,5 @@
 import { BookingStatus } from "@prisma/client"
-import { classPlacePriceForDisplay, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
+import { bookingClassPhoto, classPlacePriceForDisplay, DEFAULT_BOOKING_PHOTO_DISPLAY, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import { formatPublicAvailability } from "@/lib/public-booking-availability"
 import { NextRequest, NextResponse } from "next/server"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
@@ -363,6 +363,8 @@ export async function GET(
 
       // Class and studio photos for members while the studio's own look (booking.studioBranding) is on.
       const showStudioPhotos = await isStudioFeatureOn(studio.id, "booking.studioBranding")
+      // The studio may choose no photos for events, studios or classes (Booking page settings).
+      const photoDisplay = bookingSettings.photoDisplay ?? DEFAULT_BOOKING_PHOTO_DISPLAY
       return NextResponse.json({
         ...basePayload,
         session: {
@@ -370,11 +372,11 @@ export async function GET(
           classType: {
             ...basePayload.session.classType,
             name: bookingSettings.hideClassTypeNames ? "Class" : basePayload.session.classType.name,
-            ...(showStudioPhotos ? { imageUrl: session.classType.imageUrl ?? null } : {}),
+            ...(showStudioPhotos ? { imageUrl: bookingClassPhoto(session.classType.imageUrl, photoDisplay, event.isEvent) } : {}),
           },
           location: {
             ...basePayload.session.location,
-            ...(showStudioPhotos ? { imageUrl: session.location.imageUrl ?? null } : {}),
+            ...(showStudioPhotos ? { imageUrl: photoDisplay.locations ? session.location.imageUrl ?? null : null } : {}),
           },
           teacher: {
             ...basePayload.session.teacher,

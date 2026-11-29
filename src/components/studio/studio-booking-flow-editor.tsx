@@ -6,11 +6,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Switch } from "@/components/ui/switch"
-import { type StudioBookingFlowConfig, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
+import { type StudioBookingFlowConfig, normalizeBookingPhotoDisplay, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import * as editing from "@/lib/booking-flow-editing"
 import { availabilityExamples, bookingWindowPreview, previewNames } from "@/lib/booking-settings-preview"
 import { formatLocalDate } from "@/lib/date-locale"
 import { MoreOptions } from "@/components/studio/offers/more-options"
+import { useStudioBookingLookEnabled } from "@/components/studio/booking-photo-field"
 
 type VisibilityOption = {
   id: string
@@ -301,7 +302,7 @@ function CustomerViewPreview({
 
 // Booking page settings ("how booking works"), shown one tab at a time by the Booking page:
 //   view="booking"   what people land on, and how far ahead they can book
-//   view="customers" what customers see (spaces left, names, hidden classes and teachers)
+//   view="customers" what customers see (spaces left, names, photos, hidden classes and teachers)
 // The video library box settings are their own small form (VideoBoxSettings), shown beside its code.
 // What a studio SELLS lives on Products; the welcome offer in Offers. Same saved settings.
 export function StudioBookingFlowEditor(props: {
@@ -313,6 +314,10 @@ export function StudioBookingFlowEditor(props: {
   onChange: (value: StudioBookingFlowConfig) => void
 }) {
   const { value, view, disabled, classTypes = [], teachers = [], onChange } = props
+  // Photo choices only matter while the studio's own look (booking.studioBranding) is on: photos
+  // show nowhere without it, so the switches stay out of the way until then.
+  const photosAvailable = useStudioBookingLookEnabled()
+  const photoDisplay = normalizeBookingPhotoDisplay(value.normal.photoDisplay)
 
   const setNormal = (updater: (normal: StudioBookingFlowConfig["normal"]) => StudioBookingFlowConfig["normal"]) => {
     commitFlow({ ...value, normal: updater(value.normal) }, onChange)
@@ -565,6 +570,38 @@ export function StudioBookingFlowEditor(props: {
             testId="booking-settings-teacher-names"
           />
         </div>
+
+        {photosAvailable ? (
+          <div className="space-y-4 border-t border-gray-100 pt-5" data-testid="booking-settings-photos">
+            <div>
+              <p className="text-sm font-medium text-gray-900">Photos</p>
+              <p className="mt-0.5 text-sm text-gray-500">
+                Off: no photos for that part of your booking page and app. You add photos on each class and studio.
+              </p>
+            </div>
+            <SwitchRow
+              title="Show photos on upcoming events"
+              checked={photoDisplay.events}
+              disabled={disabled}
+              onCheckedChange={(events) => setNormal((normal) => ({ ...normal, photoDisplay: { ...photoDisplay, events } }))}
+              testId="booking-settings-photos-events"
+            />
+            <SwitchRow
+              title="Show photos of your studios"
+              checked={photoDisplay.locations}
+              disabled={disabled}
+              onCheckedChange={(locations) => setNormal((normal) => ({ ...normal, photoDisplay: { ...photoDisplay, locations } }))}
+              testId="booking-settings-photos-locations"
+            />
+            <SwitchRow
+              title="Show photos on classes"
+              checked={photoDisplay.classTypes}
+              disabled={disabled}
+              onCheckedChange={(classTypes) => setNormal((normal) => ({ ...normal, photoDisplay: { ...photoDisplay, classTypes } }))}
+              testId="booking-settings-photos-classes"
+            />
+          </div>
+        ) : null}
 
         <MoreOptions
           label="Leave a class or a teacher off"
