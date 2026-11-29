@@ -30,7 +30,6 @@ function classTypesLabel(names: readonly string[]) {
 function LocationPicture({ row }: { row: LocationsOverviewRow }) {
   if (row.imageUrl) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element -- photos can live on the studio's own site
       <img src={row.imageUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" />
     )
   }

@@ -1,5 +1,6 @@
 import { db } from "@/lib/db"
 import { NOT_CANCELLED_BY_STUDIO } from "@/lib/class-capacity"
+import { locationAddressLine } from "@/lib/studio-list-labels"
 
 // The Locations list: what runs at each studio, who teaches there and how busy the next week is.
 // Teachers and classes come from what is on the schedule from a month ago to three months ahead,
@@ -22,15 +23,6 @@ export type LocationsOverviewRow = {
   /** Most classes first. */
   teachers: string[]
   classTypes: string[]
-}
-
-export function locationAddressLine(location: { address?: string | null; city?: string | null; state?: string | null; zipCode?: string | null }) {
-  const city = (location.city || "").trim()
-  const state = (location.state || "").trim()
-  return [location.address, city, state && state.toLowerCase() !== city.toLowerCase() ? state : "", location.zipCode]
-    .map((part) => (part || "").trim())
-    .filter(Boolean)
-    .join(", ")
 }
 
 /** Names ordered by how many classes they have, most first. */
