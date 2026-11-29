@@ -93,7 +93,8 @@ for (const [file, href] of [
   ["src/components/studio/classes-overview.tsx", "/studio/classes/booking-rules"],
   ["src/components/studio/classes-legacy-grid.tsx", "/studio/classes/booking-rules"],
   ["src/app/(dashboard)/studio/schedule/page.tsx", "/studio/schedule/settings"],
-  ["src/app/(dashboard)/studio/teachers/page.tsx", "/studio/teachers/team-settings"],
+  // The Teachers list moved into its own piece (laid out like Classes); the shortcut moved with it.
+  ["src/components/studio/teachers-overview.tsx", "/studio/teachers/team-settings"],
   ["src/app/(dashboard)/studio/clients/page.tsx", "/studio/clients/account-access"],
   ["src/app/(dashboard)/studio/clients/page.tsx", "/studio/settings/forms"],
   ["src/app/(dashboard)/studio/employees/time-off/page.tsx", "/studio/teachers/team-settings"],
