@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Gift, Loader2, Mail } from "lucide-react"
+import { Check, Copy, Gift, Loader2, Mail } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -9,6 +9,18 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { DEFAULT_GIFT_CREDIT_CONFIG, type GiftCreditConfig } from "@/lib/gift-credit-config"
+import { MoreOptions } from "@/components/studio/offers/more-options"
+
+// Marketing > Offers > Gift vouchers (moved here from Settings on 29 Nov 2026): the gift switches,
+// the link that opens "buy as a gift", and the gifts sold. Saved through /api/studio/gifts as before.
+
+const GIFT_SWITCHES: ReadonlyArray<[keyof GiftCreditConfig, string, string]> = [
+  ["enabled", "Sell gift vouchers", "Customers buying credits can choose \"As a gift\" and send them to someone else."],
+  ["allowSingleCredits", "Single classes can be gifted", "One or more class credits."],
+  ["allowClassPacks", "Class packs can be gifted", "Any one-off class pack you sell."],
+  ["allowPersonalMessage", "Buyers can add a message", "It goes in the email to the person receiving the gift."],
+  ["notifyPurchaserOnClaim", "Tell the buyer when it's claimed", "An email to the buyer once the gift is picked up."],
+]
 
 type GiftRow = {
   id: string
@@ -39,6 +51,8 @@ export function GiftCreditSettings() {
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [resendingId, setResendingId] = useState<string | null>(null)
+  const [giftLink, setGiftLink] = useState("")
+  const [copied, setCopied] = useState(false)
 
   async function load() {
     const response = await fetch("/api/studio/gifts", { cache: "no-store" })
@@ -52,7 +66,24 @@ export function GiftCreditSettings() {
     load()
       .catch((error) => setMessage(error instanceof Error ? error.message : "Could not load gifts"))
       .finally(() => setLoading(false))
+    // The link a studio can post anywhere: it opens buying credits already set to "As a gift".
+    fetch("/api/studio/settings", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((settings) => {
+        if (settings?.subdomain) setGiftLink(`${window.location.origin}/${encodeURIComponent(settings.subdomain)}/book?gift=1`)
+      })
+      .catch(() => undefined)
   }, [])
+
+  async function copyGiftLink() {
+    try {
+      await navigator.clipboard.writeText(giftLink)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
+    } catch {
+      window.prompt("Copy this link", giftLink)
+    }
+  }
 
   async function save() {
     setSaving(true)
@@ -110,70 +141,84 @@ export function GiftCreditSettings() {
         <CardHeader className="pb-4">
           <CardTitle className="flex items-center gap-2 text-lg">
             <Gift className="h-5 w-5 text-gray-400" />
-            Gift Credits
+            Gift settings
           </CardTitle>
           <CardDescription>
-            Let clients purchase one-time credits and class packs for somebody else. Recurring memberships,
-            introductory offers and auto-renew packs are always excluded.
+            Single classes and one-off class packs can be given as a gift. Memberships, welcome offers and
+            auto-refill packs can never be gifted.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           {message ? <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{message}</p> : null}
 
-          {[
-            ["enabled", "Enable gift credits", "Show the gifting option in credit-only checkout."],
-            ["allowSingleCredits", "Allow single credits", "Customers can gift one or more class credits."],
-            ["allowClassPacks", "Allow class packs", "Customers can gift any available one-time class pack."],
-            ["allowPersonalMessage", "Allow personal messages", "Include an optional message in the recipient email."],
-            ["notifyPurchaserOnClaim", "Claim notifications", "Email the purchaser when the recipient claims the gift."],
-          ].map(([key, title, description]) => (
-            <div key={key} className="flex items-center justify-between gap-4">
+          {GIFT_SWITCHES.map(([key, title, description]) => (
+            <div key={key} className={`flex items-center justify-between gap-4 ${key !== "enabled" && !config.enabled ? "opacity-60" : ""}`}>
               <div>
                 <p className="font-medium">{title}</p>
                 <p className="text-sm text-gray-500">{description}</p>
               </div>
               <Switch
-                checked={Boolean(config[key as keyof GiftCreditConfig])}
+                checked={Boolean(config[key])}
+                data-testid={`gift-switch-${key}`}
                 onCheckedChange={(checked) => setConfig({ ...config, [key]: checked })}
               />
             </div>
           ))}
 
-          <div className="max-w-xs">
-            <Label htmlFor="gift-claim-deadline">Claim deadline in days</Label>
-            <Input
-              id="gift-claim-deadline"
-              type="number"
-              min={1}
-              max={3650}
-              placeholder="No deadline"
-              value={config.claimExpiresAfterDays ?? ""}
-              onChange={(event) =>
-                setConfig({
-                  ...config,
-                  claimExpiresAfterDays: event.target.value ? Number(event.target.value) : null,
-                })
-              }
-            />
-            <p className="mt-1 text-xs text-gray-500">Credit expiry starts only after the recipient claims.</p>
-          </div>
+          <MoreOptions hint="A deadline for claiming a gift" startOpen={config.claimExpiresAfterDays !== null}>
+            <div className="max-w-xs">
+              <Label htmlFor="gift-claim-deadline">Days to claim a gift</Label>
+              <Input
+                id="gift-claim-deadline"
+                type="number"
+                min={1}
+                max={3650}
+                placeholder="No deadline"
+                value={config.claimExpiresAfterDays ?? ""}
+                onChange={(event) =>
+                  setConfig({
+                    ...config,
+                    claimExpiresAfterDays: event.target.value ? Number(event.target.value) : null,
+                  })
+                }
+              />
+              <p className="mt-1 text-xs text-gray-500">The credits&apos; own use-by time only starts once the gift is claimed.</p>
+            </div>
+          </MoreOptions>
 
           <Button onClick={save} disabled={saving}>
             {saving ? "Saving…" : "Save gift settings"}
           </Button>
+
+          {giftLink ? (
+            <div className="space-y-2 border-t border-gray-100 pt-5">
+              <Label htmlFor="gift-link">Your gift link</Label>
+              <p className="text-sm text-gray-500">
+                Post it on Instagram or in an email. It opens buying credits already set to &quot;As a gift&quot;
+                {config.enabled ? "." : " once gift vouchers are switched on and saved."}
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input id="gift-link" readOnly value={giftLink} className="bg-gray-50" />
+                <Button type="button" variant="outline" onClick={() => void copyGiftLink()}>
+                  {copied ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
+                  {copied ? "Copied" : "Copy link"}
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
       <Card className="border-0 shadow-sm">
         <CardHeader>
-          <CardTitle className="text-lg">Gift Purchases</CardTitle>
+          <CardTitle className="text-lg">Gifts sold</CardTitle>
           <CardDescription>
             {gifts.length} recent gift{gifts.length === 1 ? "" : "s"}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {gifts.length === 0 ? (
-            <div className="py-10 text-center text-sm text-gray-500">No gift credits have been purchased yet.</div>
+            <div className="py-10 text-center text-sm text-gray-500">No gifts have been bought yet.</div>
           ) : (
             <div className="divide-y divide-gray-100">
               {gifts.map((gift) => (

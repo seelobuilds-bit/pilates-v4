@@ -1,4 +1,5 @@
 import { parseClassEventSettings, serializeClassEventSettings, type StoredClassEventSettings } from "./class-event-settings"
+import { classAccessRulesFromConfig, parseClassAccessRules, serializeClassAccessRules, type StoredClassAccessRules } from "./class-access-rules"
 
 export const BOOKING_FLOW_MODES = ["intro", "single", "recurring", "pack"] as const
 
@@ -145,6 +146,8 @@ export type ClassBookingFlowOverride = {
   locationOverrides?: BookingFlowLocationOverride[] | null
   /** Event ticks (see class-event-settings.ts). Not a pricing override. */
   event?: StoredClassEventSettings | null
+  /** "Who can book and how" switches (see class-access-rules.ts). Not a pricing override. */
+  access?: StoredClassAccessRules | null
 }
 
 export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
@@ -1031,6 +1034,7 @@ export function parseClassBookingFlowOverride(value: unknown): ClassBookingFlowO
       ? normalizeLocationOverrides(parsed.locationOverrides)
       : null,
     event: serializeClassEventSettings(parseClassEventSettings(parsed.event)),
+    access: serializeClassAccessRules(parseClassAccessRules(parsed.access)),
   }
 }
 
@@ -1038,14 +1042,32 @@ export function parseClassBookingFlowOverride(value: unknown): ClassBookingFlowO
 export function classBookingFlowOverrideHasPricing(override: ClassBookingFlowOverride | null) {
   if (!override) return false
   return Object.entries(override).some(([key, entry]) => {
-    if (key === "event") return false
+    if (key === "event" || key === "access") return false
     if (Array.isArray(entry)) return entry.length > 0
     if (entry && typeof entry === "object") return Object.keys(entry).length > 0
     return entry !== null && entry !== undefined
   })
 }
 
+/**
+ * A class's "welcome offer can't be bought with this class" switch (class-access-rules.ts), applied
+ * last so no studio, class or location setting can put the offer back. It takes the offer away the
+ * same way it is taken away for a customer who can't have it. A class without the switch (every
+ * class until a studio turns it on) gets its flow back untouched.
+ */
+function applyClassAccessRules(flow: StudioNormalBookingFlow, classOverride: unknown): StudioNormalBookingFlow {
+  if (!classAccessRulesFromConfig(classOverride).noIntroOffer) return flow
+  return applyClientBookingEligibility(flow, { introEligible: false })
+}
+
 export function resolveClassBookingFlow(args: {
+  studioConfig: unknown
+  classOverride?: unknown
+}): StudioNormalBookingFlow {
+  return applyClassAccessRules(resolveClassBookingFlowBeforeAccessRules(args), args.classOverride)
+}
+
+function resolveClassBookingFlowBeforeAccessRules(args: {
   studioConfig: unknown
   classOverride?: unknown
 }): StudioNormalBookingFlow {
@@ -1289,9 +1311,11 @@ export function resolveClassBookingFlowForLocation(args: {
   if (parseClassBookingFlowOverride(args.classOverride)?.event?.isEvent) {
     return resolveEventBookingFlow(args)
   }
-  const base = resolveClassBookingFlow(args)
+  // The location's prices are merged first: a location's own copy of the intro offer would
+  // otherwise put it back after the class's switch had taken it away.
+  const base = resolveClassBookingFlowBeforeAccessRules(args)
   const override = findLocationOverride(base.locationOverrides, args)
-  return override ? mergeLocationOverride(base, override) : base
+  return applyClassAccessRules(override ? mergeLocationOverride(base, override) : base, args.classOverride)
 }
 
 export function applyClientBookingEligibility(

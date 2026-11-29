@@ -3,12 +3,15 @@
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
-import { Loader2, Sparkles } from "lucide-react"
+import { Loader2, Plus, Sparkles, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
+import { createOfferId } from "@/lib/booking-flow-editing"
+import { MoreOptions } from "./more-options"
 import {
   normalizeIntroOfferEligibility,
   parseStudioBookingFlowConfig,
@@ -29,11 +32,14 @@ import {
   type WelcomeOfferLocation,
 } from "@/lib/welcome-offer-config"
 
-// Marketing > Offers > Welcome offer: the intro offer first-time customers see at checkout, per
-// location, editable here. It is the same setting as Booking flow > Intro offers.
+// Marketing > Offers > Welcome offer: the intro offer first-time customers see at checkout. All of
+// its set-up is here (29 Nov 2026): on or off, what's in it, the price at each location, who can buy
+// it, adding another. The on/off switch, "add" and "% off" used to be on the Booking flow page.
 
 function sameTarget(left: WelcomeOfferEdit, right: WelcomeOfferEdit) {
   if (left.kind === "eligibility" && right.kind === "eligibility") return true
+  if (left.kind === "onSale" && right.kind === "onSale") return true
+  if (left.kind === "pickedFirst" && right.kind === "pickedFirst") return true
   if (left.kind === "offer" && right.kind === "offer") {
     return left.offerId === right.offerId && Object.keys(left.patch).join() === Object.keys(right.patch).join()
   }
@@ -141,7 +147,7 @@ export function WelcomeOfferSection() {
         if (lost.length > 0) {
           setSaved(parseStudioBookingFlowConfig(latest.appConfig?.bookingFlowConfig))
           setEdits((current) => current.filter((edit) => !(lost as WelcomeOfferEdit[]).includes(edit)))
-          throw new Error("That welcome offer was removed on the Booking flow page, so your changes to it weren't saved. The latest settings are shown now.")
+          throw new Error("That welcome offer was removed in another window, so your changes to it weren't saved. The latest settings are shown now.")
         }
         next = applyWelcomeOfferEdits(latest.appConfig?.bookingFlowConfig, edits)
         response = await fetch("/api/studio/settings", {
@@ -169,6 +175,9 @@ export function WelcomeOfferSection() {
   const disabled = readOnly || saving
   // The settings always hold at least one intro offer, so "switched off" is the real empty state.
   const onSaleAnywhere = current ? welcomeOfferOnSaleAnywhere(current, locations) : true
+  // "On" means a first-timer can buy it somewhere. Switching it on puts it on sale at every location.
+  const switchedOn = current ? onSaleAnywhere : false
+  const pickedFirstId = current?.normal.defaultSelection.mode === "intro" ? current.normal.defaultSelection.offerId : null
 
   return (
     <div className="space-y-6">
@@ -176,7 +185,7 @@ export function WelcomeOfferSection() {
         <div>
           <h2 className="text-lg font-semibold text-gray-900">Welcome offer</h2>
           <p className="mt-1 max-w-2xl text-sm text-gray-500">
-            Your intro offer, bought at checkout. It&apos;s the same setting as the intro offer on the Booking flow page, so a change here shows there too.
+            A starter deal for first-timers, bought at checkout on your booking page, website and app. Everything about it is set here.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -194,24 +203,39 @@ export function WelcomeOfferSection() {
         <div className="py-8 text-center text-gray-500"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading…</div>
       ) : !current ? null : offers.length === 0 ? (
         <Card className="border-0 shadow-sm">
-          <CardContent className="p-6 text-sm text-gray-500">
-            You don&apos;t have a welcome offer yet. Add one on the{" "}
-            <Link href="/studio/booking-flow" className="font-medium text-gray-900 underline">Booking flow</Link> page.
+          <CardContent className="flex flex-col gap-4 p-6 text-sm text-gray-500 sm:flex-row sm:items-center sm:justify-between">
+            <span>You don&apos;t have a welcome offer yet.</span>
+            <Button type="button" variant="outline" disabled={disabled} onClick={() => edit({ kind: "add", offerId: createOfferId("intro") })}>
+              <Plus className="mr-2 h-4 w-4" />Add a welcome offer
+            </Button>
           </CardContent>
         </Card>
       ) : (
         <>
-        {!onSaleAnywhere ? (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="welcome-offer-off">
-            The welcome offer is switched off, so first-timers don&apos;t see it at checkout. Switch it on in{" "}
-            <Link href="/studio/booking-flow" className="font-medium underline">Booking flow</Link> (Intro offer).
-          </div>
-        ) : null}
+        <Card className="border-0 shadow-sm" data-testid="welcome-offer-switch">
+          <CardContent className="flex items-start justify-between gap-4 p-5 sm:p-6">
+            <div>
+              <p className="font-semibold text-gray-900">{switchedOn ? "The welcome offer is on" : "The welcome offer is off"}</p>
+              <p className="text-sm text-gray-500">
+                {switchedOn
+                  ? "First-timers see it at checkout."
+                  : "The welcome offer is switched off, so first-timers don\u2019t see it at checkout. Everything below is kept for when you switch it back on."}
+              </p>
+            </div>
+            <Switch
+              checked={switchedOn}
+              disabled={disabled}
+              aria-label="Welcome offer on or off"
+              data-testid="welcome-offer-on"
+              onCheckedChange={(value) => edit({ kind: "onSale", value })}
+            />
+          </CardContent>
+        </Card>
         <Card className="border-0 shadow-sm" data-testid="welcome-offer-eligibility">
           <CardContent className="space-y-3 p-5 sm:p-6">
             <div>
               <p className="font-semibold text-gray-900">Who can buy it</p>
-              <p className="text-sm text-gray-500">Checked everywhere the intro offer is sold: your booking page, website and app.</p>
+              <p className="text-sm text-gray-500">Checked everywhere the welcome offer is sold: your booking page, website and app.</p>
             </div>
             <div className="grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="Who can buy the welcome offer">
               {INTRO_OFFER_ELIGIBILITY_OPTIONS.map((option) => {
@@ -252,8 +276,11 @@ export function WelcomeOfferSection() {
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-100">
                   <Sparkles className="h-5 w-5 text-violet-700" />
                 </div>
-                <div>
-                  <p className="font-semibold text-gray-900">{offer.label}</p>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-gray-900">{offer.label}</p>
+                    {pickedFirstId === offer.id ? <Badge variant="outline">Picked first at checkout</Badge> : null}
+                  </div>
                   <p className="text-sm text-gray-500">Who can buy it: {whoCanBuy}.</p>
                 </div>
               </div>
@@ -373,15 +400,66 @@ export function WelcomeOfferSection() {
                   </div>
                 </div>
               ) : null}
+
+              <MoreOptions
+                hint="A % off instead of a fixed price, picked first at checkout, remove"
+                startOpen={offer.fixedPrice === null && offer.discountPercent > 0}
+                testId={`welcome-more-${offer.id}`}
+              >
+                <div className="max-w-xs space-y-2">
+                  <Label htmlFor={`welcome-discount-${offer.id}`}>% off the class price</Label>
+                  <Input
+                    id={`welcome-discount-${offer.id}`}
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={offer.discountPercent}
+                    disabled={disabled}
+                    onChange={(event) => edit({ kind: "offer", offerId: offer.id, patch: { discountPercent: Number(event.target.value || 0) } })}
+                  />
+                  <p className="text-xs text-gray-500">
+                    Only used where no price is typed above: the offer then costs the class price × the classes included, less this.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={disabled || pickedFirstId === offer.id}
+                    onClick={() => edit({ kind: "pickedFirst", offerId: offer.id })}
+                  >
+                    {pickedFirstId === offer.id ? "Picked first at checkout" : "Pick this first at checkout"}
+                  </Button>
+                  {offers.length > 1 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-red-600 hover:text-red-700"
+                      disabled={disabled}
+                      onClick={() => edit({ kind: "remove", offerId: offer.id })}
+                    >
+                      <Trash2 className="mr-2 h-4 w-4" />Remove this offer
+                    </Button>
+                  ) : null}
+                </div>
+                <p className="text-xs text-gray-500">
+                  &quot;Picked first&quot; makes this the option already selected when a first-timer reaches checkout.
+                  {offers.length > 1 ? " People who already bought a removed offer keep their classes." : ""}
+                </p>
+              </MoreOptions>
             </CardContent>
           </Card>
         ))}
+        <Button type="button" variant="outline" disabled={disabled} onClick={() => edit({ kind: "add", offerId: createOfferId("intro") })}>
+          <Plus className="mr-2 h-4 w-4" />Add another welcome offer
+        </Button>
         </>
       )}
 
       <p className="text-sm text-gray-500">
-        To switch the welcome offer on or off, or add another, use the{" "}
-        <Link href="/studio/booking-flow" className="font-medium text-gray-900 underline">Booking flow</Link> page.
+        Want it left out of one class? Open the class in{" "}
+        <Link href="/studio/classes" className="font-medium text-gray-900 underline">Classes</Link> and use &quot;Who can book and how&quot;.
       </p>
     </div>
   )

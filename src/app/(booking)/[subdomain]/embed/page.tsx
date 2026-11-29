@@ -28,6 +28,7 @@ import {
 } from "@/components/booking/booking-waiver-panel"
 import { glideElementIntoView } from "@/lib/booking-glide"
 import { BookingEventsList } from "@/components/booking/booking-events-list"
+import { NEW_CUSTOMERS_ONLY_NOTICE, classAccessRulesFromConfig } from "@/lib/class-access-rules"
 import { classEventSettingsFromConfig, creditsMayPayFor, publicClassTypeDescription } from "@/lib/class-event-settings"
 import { EventCheckoutSummary, eventAddressLine, eventPlacesLabel } from "@/components/booking/event-checkout-summary"
 import { buildClassLinkReturnTo, withClientAuthReturnTo } from "@/lib/gift-claim-return"
@@ -4029,6 +4030,11 @@ export default function BookingPage() {
               primaryColor={primaryColor}
               hasUsableBookingCredits={canUseAnyMembershipCredit}
               eventName={eventCheckout ? selectedClass?.name : null}
+              notice={
+                checkoutIntent === "booking" && classAccessRulesFromConfig(selectedSlot?.classType.bookingFlowConfig).newCustomersOnly
+                  ? NEW_CUSTOMERS_ONLY_NOTICE
+                  : null
+              }
               accentTextStyle={accentTextStyle}
               onChoose={({ mode, offerId, packSize: nextPackSize }) => {
                 setBookingType(mode)

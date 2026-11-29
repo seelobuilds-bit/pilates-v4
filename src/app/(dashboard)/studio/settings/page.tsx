@@ -30,6 +30,7 @@ import {
   Globe, 
   Palette, 
   FileSignature,
+  Gift,
   CreditCard, 
   Loader2,
   Mail,
@@ -41,7 +42,6 @@ import {
   CalendarDays,
 } from "lucide-react"
 import Link from "next/link"
-import { GiftCreditSettings } from "@/components/studio/gift-credit-settings"
 
 type ClientAccountSetupOption = {
   id: string
@@ -1517,31 +1517,51 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Gift Credits */}
-        <GiftCreditSettings />
+        {/* Gift vouchers moved to Marketing > Offers (29 Nov 2026). Old links to #gift-credits land here. */}
+        <Card id="gift-credits" className="scroll-mt-6 border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Gift className="h-5 w-5 text-gray-400" />
+              Gift vouchers
+            </CardTitle>
+            <CardDescription>
+              Gift settings and the gifts you&apos;ve sold are now with your other offers.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild variant="outline">
+              <Link href="/studio/marketing?tab=offers&section=gifts">Open gift vouchers</Link>
+            </Button>
+          </CardContent>
+        </Card>
 
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Settings className="h-5 w-5 text-gray-400" />
-              Booking Flow
+              Booking page and products
             </CardTitle>
             <CardDescription>
-              Manage checkout offers, plan structure, and vault/course embeds from the dedicated booking-flow section.
+              How booking works for your customers, and everything you sell.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="rounded-2xl border border-gray-200 bg-gray-50 p-5">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="space-y-2">
-                  <p className="text-sm font-semibold text-gray-900">Open the full booking-flow workspace</p>
+                  <p className="text-sm font-semibold text-gray-900">Two pages, by what you want to change</p>
                   <p className="max-w-2xl text-sm text-gray-600">
-                    We moved booking flow into its own section so studios can manage multiple offers, recurring plans, packs, and vault embed settings without digging through general studio settings.
+                    Booking page: what people see first, how far ahead they can book, and your website links and codes. Products: memberships, class packs, single classes and their prices.
                   </p>
                 </div>
-                <Button asChild className="bg-red-600 hover:bg-red-700">
-                  <Link href="/studio/booking-flow">Open Booking Flow</Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild className="bg-red-600 hover:bg-red-700">
+                    <Link href="/studio/booking-flow">Open Booking page</Link>
+                  </Button>
+                  <Button asChild variant="outline">
+                    <Link href="/studio/products">Open Products</Link>
+                  </Button>
+                </div>
               </div>
             </div>
           </CardContent>

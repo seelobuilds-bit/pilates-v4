@@ -23,6 +23,9 @@ import {
   resolveEventPricesByLocation,
 } from "@/lib/booking-flow-config"
 import { ClassEventSettingsFields } from "@/components/studio/class-event-settings-fields"
+import { ClassWhoCanBookPanel } from "@/components/studio/class-who-can-book-panel"
+import { NO_CLASS_ACCESS_RULES, classAccessRulesFromConfig, type ClassAccessRules } from "@/lib/class-access-rules"
+import { buildClassBookingFlowConfigForSave } from "@/lib/class-who-can-book"
 import { ClassTypeBasicsFields } from "@/components/studio/class-type-basics-fields"
 import { NOT_AN_EVENT, classEventSettingsFromConfig, serializeClassEventSettings, type ClassEventSettings } from "@/lib/class-event-settings"
 import { inferLocationCurrency } from "@/lib/location-currency"
@@ -125,6 +128,7 @@ export default function EditClassTypePage({
   const [useBookingFlowOverride, setUseBookingFlowOverride] = useState(false)
   const [bookingFlowOverride, setBookingFlowOverride] = useState<ClassBookingFlowOverride | null>(null)
   const [eventSettings, setEventSettings] = useState<ClassEventSettings>(NOT_AN_EVENT)
+  const [accessRules, setAccessRules] = useState<ClassAccessRules>(NO_CLASS_ACCESS_RULES)
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -186,6 +190,7 @@ export default function EditClassTypePage({
         setUseBookingFlowOverride(classBookingFlowOverrideHasPricing(parsedClassBookingFlow))
         setBookingFlowOverride(parsedClassBookingFlow)
         setEventSettings(classEventSettingsFromConfig(data.bookingFlowConfig))
+        setAccessRules(classAccessRulesFromConfig(data.bookingFlowConfig))
         
         const paymentRoutesData = paymentRoutesRes.ok ? await paymentRoutesRes.json() : null
         const currencyByLocationId = new Map<string, string>()
@@ -267,12 +272,11 @@ export default function EditClassTypePage({
           ...(locationsTouched
             ? { availableLocationIds: selectedLocations.length === locations.filter(l => l.isActive).length ? [] : selectedLocations }
             : {}),
-          bookingFlowConfig:
-            useBookingFlowOverride
-              ? { ...bookingFlowOverride, event: serializeClassEventSettings(eventSettings) }
-              : eventSettings.isEvent
-                ? { event: serializeClassEventSettings(eventSettings) }
-                : null,
+          bookingFlowConfig: buildClassBookingFlowConfigForSave({
+            override: useBookingFlowOverride ? { ...bookingFlowOverride } : null,
+            event: serializeClassEventSettings(eventSettings),
+            access: accessRules,
+          }),
         })
       })
 
@@ -558,26 +562,34 @@ export default function EditClassTypePage({
               </CardContent>
             </Card>
 
-            {/* ── SLOT: "Who can book and how" (offers session, balance push 29 Nov 2026) ─────────
-                The offers session puts its own panel component here, in place of (or around) the
-                booking options editor below. Keep this one section; the add form has the same slot. */}
+            {/* "Who can book and how" (offers' panel); the class's own prices sit under its "More options". */}
             <section data-slot="who-can-book" aria-label="Who can book and how">
               <Card className="border-0 shadow-sm">
                 <CardContent className="p-4 sm:p-6">
-                  <ClassBookingFlowOverrideEditor
+                  <ClassWhoCanBookPanel
+                    access={accessRules}
+                    onAccessChange={setAccessRules}
+                    event={eventSettings}
                     studioFlow={studioBookingFlow}
-                    useOverride={useBookingFlowOverride}
-                    value={bookingFlowOverride}
-                    locations={activeLocations}
-                    basePrice={Number(formData.price || 0)}
-                    defaultCurrency={currency}
+                    classTypeId={resolvedParams.classTypeId}
                     disabled={saving}
-                    onUseOverrideChange={(enabled, nextValue) => {
-                      setUseBookingFlowOverride(enabled)
-                      setBookingFlowOverride(nextValue)
-                    }}
-                    onChange={setBookingFlowOverride}
-                  />
+                    ownPricesOn={useBookingFlowOverride}
+                  >
+                    <ClassBookingFlowOverrideEditor
+                      studioFlow={studioBookingFlow}
+                      useOverride={useBookingFlowOverride}
+                      value={bookingFlowOverride}
+                      locations={activeLocations}
+                      basePrice={Number(formData.price || 0)}
+                      defaultCurrency={currency}
+                      disabled={saving}
+                      onUseOverrideChange={(enabled, nextValue) => {
+                        setUseBookingFlowOverride(enabled)
+                        setBookingFlowOverride(nextValue)
+                      }}
+                      onChange={setBookingFlowOverride}
+                    />
+                  </ClassWhoCanBookPanel>
                 </CardContent>
               </Card>
             </section>

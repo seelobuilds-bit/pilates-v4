@@ -8,6 +8,9 @@ import { Button } from "@/components/ui/button"
 import { ClassBookingFlowOverrideEditor } from "@/components/studio/class-booking-flow-override-editor"
 import { ClassEventSettingsFields } from "@/components/studio/class-event-settings-fields"
 import { ClassTypeBasicsFields } from "@/components/studio/class-type-basics-fields"
+import { ClassWhoCanBookPanel } from "@/components/studio/class-who-can-book-panel"
+import { NO_CLASS_ACCESS_RULES, type ClassAccessRules } from "@/lib/class-access-rules"
+import { buildClassBookingFlowConfigForSave } from "@/lib/class-who-can-book"
 import {
   type ClassBookingFlowOverride,
   type StudioBookingFlowConfig,
@@ -47,6 +50,7 @@ export default function NewClassTypePage() {
   const [locations, setLocations] = useState<LocationOption[]>([])
   const [useBookingFlowOverride, setUseBookingFlowOverride] = useState(false)
   const [bookingFlowOverride, setBookingFlowOverride] = useState<ClassBookingFlowOverride | null>(null)
+  const [accessRules, setAccessRules] = useState<ClassAccessRules>(NO_CLASS_ACCESS_RULES)
   const [formData, setFormData] = useState({
     name: "",
     description: "",
@@ -117,12 +121,11 @@ export default function NewClassTypePage() {
           duration: parseInt(formData.duration),
           capacity: parseInt(formData.capacity),
           price: parseFloat(formData.price),
-          bookingFlowConfig:
-            useBookingFlowOverride
-              ? { ...bookingFlowOverride, event: serializeClassEventSettings(eventSettings) }
-              : eventSettings.isEvent
-                ? { event: serializeClassEventSettings(eventSettings) }
-                : null,
+          bookingFlowConfig: buildClassBookingFlowConfigForSave({
+            override: useBookingFlowOverride ? { ...bookingFlowOverride } : null,
+            event: serializeClassEventSettings(eventSettings),
+            access: accessRules,
+          }),
         })
       })
 
@@ -181,26 +184,33 @@ export default function NewClassTypePage() {
           </CardContent>
         </Card>
 
-        {/* ── SLOT: "Who can book and how" (offers session, balance push 29 Nov 2026) ─────────
-            The offers session puts its own panel component here, in place of (or around) the
-            booking options editor below. The edit form has the same slot. */}
+        {/* "Who can book and how" (offers' panel); the class's own prices sit under its "More options". */}
         <section data-slot="who-can-book" aria-label="Who can book and how">
           <Card className="border-0 shadow-sm">
             <CardContent className="p-4 sm:p-6">
-              <ClassBookingFlowOverrideEditor
+              <ClassWhoCanBookPanel
+                access={accessRules}
+                onAccessChange={setAccessRules}
+                event={eventSettings}
                 studioFlow={studioBookingFlow}
-                useOverride={useBookingFlowOverride}
-                value={bookingFlowOverride}
-                locations={locations}
-                basePrice={Number(formData.price || 0)}
-                defaultCurrency={currency}
                 disabled={loading}
-                onUseOverrideChange={(enabled, nextValue) => {
-                  setUseBookingFlowOverride(enabled)
-                  setBookingFlowOverride(nextValue)
-                }}
-                onChange={setBookingFlowOverride}
-              />
+                ownPricesOn={useBookingFlowOverride}
+              >
+                <ClassBookingFlowOverrideEditor
+                  studioFlow={studioBookingFlow}
+                  useOverride={useBookingFlowOverride}
+                  value={bookingFlowOverride}
+                  locations={locations}
+                  basePrice={Number(formData.price || 0)}
+                  defaultCurrency={currency}
+                  disabled={loading}
+                  onUseOverrideChange={(enabled, nextValue) => {
+                    setUseBookingFlowOverride(enabled)
+                    setBookingFlowOverride(nextValue)
+                  }}
+                  onChange={setBookingFlowOverride}
+                />
+              </ClassWhoCanBookPanel>
             </CardContent>
           </Card>
         </section>

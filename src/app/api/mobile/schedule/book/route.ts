@@ -46,6 +46,8 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
+import { newCustomersOnlyRuleError } from "@/lib/class-access-check"
+import { CLASS_NEW_CUSTOMERS_ONLY_CODE } from "@/lib/class-access-rules"
 import {
   buildBookingSettlementPlan,
   hashBookingSettlementPlan,
@@ -2189,6 +2191,16 @@ export async function POST(request: NextRequest) {
 
     if (classSession.startTime < new Date()) {
       return NextResponse.json({ error: "Cannot book a class in the past" }, { status: 400 })
+    }
+
+    // A class switched to "new customers only" (off for every class unless a studio turns it on).
+    const newCustomersOnlyError = await newCustomersOnlyRuleError(db, {
+      studioId: studio.id,
+      clientId: client.id,
+      classes: [{ classSessionId: classSession.id, classType: classSession.classType }],
+    })
+    if (newCustomersOnlyError) {
+      return NextResponse.json({ error: newCustomersOnlyError, code: CLASS_NEW_CUSTOMERS_ONLY_CODE }, { status: 400 })
     }
 
     const introEligible = await isClientIntroEligible(db, {

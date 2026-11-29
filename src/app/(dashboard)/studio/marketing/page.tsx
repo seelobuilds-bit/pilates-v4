@@ -1162,7 +1162,7 @@ export default function MarketingPage() {
           </Card>
         </TabsContent>
         <TabsContent value="offers">
-          <OffersHub key={offerSection || "welcome"} initialSection={offerSection} />
+          <OffersHub key={offerSection || "overview"} initialSection={offerSection} />
         </TabsContent>
         <TabsContent value="app-notifications">
           <AppAnnouncements />
