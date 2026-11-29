@@ -13,6 +13,13 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import type { BookingCancellationRefundStatus } from "@/lib/booking-cancellation-summary"
 import { useScheduleReturnHref } from "@/lib/use-schedule-return-href"
 import { ClassCancelDialog } from "@/components/schedule/class-cancel-dialog"
@@ -45,7 +52,8 @@ import {
   RotateCcw,
   UserX,
   Link2,
-  Code2
+  Code2,
+  MoreHorizontal
 } from "lucide-react"
 import { buildEventsEmbedCode } from "@/lib/events-embed-code"
 import {
@@ -161,6 +169,8 @@ interface ClassSession {
   clientAlertCount: number
 }
 
+type PeopleTab = "booked" | "waiting" | "cancelled"
+
 function getBookingStatusLabel(status: BookingStatus) {
   if (status === "PENDING") return "Payment pending"
   if (status === "COMPLETED") return "Checked in"
@@ -220,6 +230,7 @@ export default function ClassSessionDetailPage({
   const [studioSubdomain, setStudioSubdomain] = useState<string | null>(null)
   const [bookingLinkNotice, setBookingLinkNotice] = useState<string | null>(null)
   const [showCancelDialog, setShowCancelDialog] = useState(false)
+  const [peopleTab, setPeopleTab] = useState<PeopleTab>("booked")
   
   // Form state
   const [startTime, setStartTime] = useState("")
@@ -559,31 +570,6 @@ export default function ClassSessionDetailPage({
     setSaving(false)
   }
 
-  const handleQuickReassign = async (newTeacherId: string) => {
-    setSaving(true)
-    try {
-      const res = await fetch(`/api/demo/schedule/${resolvedParams.classId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ teacherId: newTeacherId })
-      })
-      
-      if (res.ok) {
-        setSelectedTeacher(newTeacherId)
-        await fetchData()
-        alert("Teacher reassigned successfully!")
-      } else {
-        const errorData = await res.json()
-        alert(errorData.error || "Failed to reassign teacher")
-      }
-    } catch (error) {
-      console.error("Failed to reassign:", error)
-      alert("Failed to reassign teacher")
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const resetAddBookingForm = () => {
     setAddBookingMode("existing_external")
     setClientSearch("")
@@ -806,6 +792,12 @@ export default function ClassSessionDetailPage({
       </div>
     )
   }
+
+  const isFull = capacity > 0 && classSession._count.bookings >= capacity
+  const fillPercent = capacity > 0 ? Math.min(100, Math.round((classSession._count.bookings / capacity) * 100)) : 0
+  const checkedInCount = classSession.bookings.filter((booking) => booking.status === "COMPLETED").length
+  const waitingCount = (classSession.waitlists || []).length
+  const cancelledCount = (classSession.cancelledBookings || []).length
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -1261,56 +1253,47 @@ export default function ClassSessionDetailPage({
       )}
 
       {/* Header */}
-      <div className="mb-8">
+      <div className="mb-5">
         <Link href={scheduleHref} className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
           <ArrowLeft className="h-4 w-4" />
           Back to Schedule
         </Link>
         <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">{classSession.classType.name}</h1>
-            <p className="text-gray-500 mt-1 flex items-center gap-2">
-              <Calendar className="h-4 w-4" />
-              {formatDateInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession), { 
-                weekday: "long",
-                month: "long", 
-                day: "numeric",
-                year: "numeric"
-              })}
-            </p>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold text-gray-900">{classSession.classType.name}</h1>
+              {classSession.isEvent ? (
+                <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Event</span>
+              ) : null}
+              {isFull ? (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">Full</span>
+              ) : null}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600">
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="h-4 w-4 text-gray-400" />
+                {formatDateInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession), { 
+                  weekday: "long",
+                  month: "long", 
+                  day: "numeric",
+                  year: "numeric"
+                })}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-4 w-4 text-gray-400" />
+                {formatClassSessionTimeRange(classSession)}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <User className="h-4 w-4 text-gray-400" />
+                {classSession.teacher.user.firstName} {classSession.teacher.user.lastName}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="h-4 w-4 text-gray-400" />
+                {classSession.location.name}
+              </span>
+            </div>
           </div>
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-            {/* Quick Reassign Dropdown */}
-            <Select
-              value={selectedTeacher}
-              onValueChange={(value) => {
-                if (value !== selectedTeacher) {
-                  if (confirm(`Reassign this class to ${teachers.find(t => t.id === value)?.user.firstName} ${teachers.find(t => t.id === value)?.user.lastName}?`)) {
-                    handleQuickReassign(value)
-                  }
-                }
-              }}
-            >
-              <SelectTrigger className="w-full sm:w-[180px]">
-                <Users className="h-4 w-4 mr-2 text-gray-500" />
-                <SelectValue placeholder="Reassign..." />
-              </SelectTrigger>
-              <SelectContent>
-                {teachers.map((teacher) => (
-                  <SelectItem key={teacher.id} value={teacher.id}>
-                    {teacher.user.firstName} {teacher.user.lastName}
-                    {teacher.id === selectedTeacher && " (current)"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            
-            <Link href={`/demo/schedule/new?copyFrom=${classSession.id}`} className="w-full sm:w-auto">
-              <Button variant="outline" className="w-full sm:w-auto" title="Make another class like this one on a different date">
-                <Copy className="h-4 w-4 mr-2" />
-                Duplicate
-              </Button>
-            </Link>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center xl:justify-end">
             <Button
               variant="outline"
               className="w-full sm:w-auto"
@@ -1331,22 +1314,20 @@ export default function ClassSessionDetailPage({
                 Copy website code
               </Button>
             ) : null}
+            <Link href={`/demo/schedule/new?copyFrom=${classSession.id}`} className="w-full sm:w-auto">
+              <Button variant="outline" className="w-full sm:w-auto" title="Make another class like this one on a different date">
+                <Copy className="h-4 w-4 mr-2" />
+                Duplicate
+              </Button>
+            </Link>
             <Button 
               variant="outline" 
               className="w-full sm:w-auto text-red-600 border-red-200 hover:bg-red-50"
               onClick={() => setShowCancelDialog(true)}
               disabled={saving}
             >
-              {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Trash2 className="h-4 w-4 mr-2" />}
+              <Trash2 className="h-4 w-4 mr-2" />
               Cancel class
-            </Button>
-            <Button 
-              className="w-full sm:w-auto bg-violet-600 hover:bg-violet-700"
-              onClick={handleSave}
-              disabled={saving}
-            >
-              {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
-              Save Changes
             </Button>
           </div>
         </div>
@@ -1357,14 +1338,300 @@ export default function ClassSessionDetailPage({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Edit Form */}
-        <div className="lg:col-span-2 space-y-6">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <h2 className="font-semibold text-gray-900 mb-4">Class Details</h2>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* The numbers at a glance */}
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-xl bg-white p-4 shadow-sm">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Booked</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">
+            {classSession._count.bookings}
+            <span className="text-base font-medium text-gray-400">/{capacity}</span>
+          </p>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
+            <div
+              className={`h-full rounded-full ${isFull ? "bg-emerald-500" : fillPercent >= 40 ? "bg-amber-400" : "bg-rose-400"}`}
+              style={{ width: `${fillPercent}%` }}
+            />
+          </div>
+        </div>
+        <div className="rounded-xl bg-white p-4 shadow-sm">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Checked in</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">{checkedInCount}</p>
+          <p className="mt-1 text-xs text-gray-500">{Math.max(0, capacity - classSession._count.bookings)} place{Math.max(0, capacity - classSession._count.bookings) === 1 ? "" : "s"} left</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setPeopleTab("waiting")}
+          className="rounded-xl bg-white p-4 text-left shadow-sm transition hover:ring-2 hover:ring-amber-200"
+        >
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Waiting</p>
+          <p className={`mt-1 text-2xl font-bold tabular-nums ${waitingCount > 0 ? "text-amber-700" : "text-gray-900"}`}>{waitingCount}</p>
+          <p className="mt-1 text-xs text-gray-500">On the waiting list</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => setPeopleTab("cancelled")}
+          className="rounded-xl bg-white p-4 text-left shadow-sm transition hover:ring-2 hover:ring-gray-200"
+        >
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Cancelled</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">{cancelledCount}</p>
+          <p className="mt-1 text-xs text-gray-500">Bookings cancelled</p>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* People: booked, waiting list and cancelled bookings */}
+        <Card className="border-0 shadow-sm lg:col-span-2">
+          <CardContent className="p-4 sm:p-6">
+            <Tabs value={peopleTab} onValueChange={(value) => setPeopleTab(value as PeopleTab)}>
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <TabsList>
+                  <TabsTrigger value="booked">Booked ({classSession.bookings.length})</TabsTrigger>
+                  <TabsTrigger value="waiting">Waiting list ({waitingCount})</TabsTrigger>
+                  <TabsTrigger value="cancelled">Cancelled ({cancelledCount})</TabsTrigger>
+                </TabsList>
+                <div className="flex flex-wrap items-center gap-2">
+                  {classSession.clientAlertCount > 0 && (
+                    <Badge variant="outline" className="gap-1 border-red-200 bg-red-50 text-red-700">
+                      <AlertTriangle className="h-3 w-3" />
+                      {classSession.clientAlertCount} client alert{classSession.clientAlertCount === 1 ? "" : "s"}
+                    </Badge>
+                  )}
+                  {classSession.bookings.length > 0 && (
+                    <Button 
+                      size="sm" 
+                      variant="outline"
+                      onClick={openMessageModal}
+                      className="text-violet-600 border-violet-200 hover:bg-violet-50"
+                    >
+                      <Send className="h-4 w-4 mr-1" />
+                      Message All
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="bg-violet-600 hover:bg-violet-700"
+                    onClick={openAddBookingModal}
+                  >
+                    <UserPlus className="mr-1 h-4 w-4" />
+                    Add client
+                  </Button>
+                </div>
+              </div>
+
+              <TabsContent value="booked" className="mt-0">
+                <h2 className="sr-only">Booked Clients</h2>
+                {classSession.bookings && classSession.bookings.length > 0 ? (
+                  <ul className="divide-y divide-gray-100 rounded-lg border border-gray-100">
+                    {classSession.bookings.map((booking) => {
+                      const healthIssues = booking.client.healthIssues?.trim()
+                      const classNotes = booking.client.classNotes?.trim()
+                      const hasClientAlerts = Boolean(healthIssues || classNotes)
+                      const attendeeName = booking.attendeeName?.trim()
+                      const accountHolderName = `${booking.client.firstName} ${booking.client.lastName}`
+                      const isUpdating = updatingBookingId === booking.id
+
+                      return (
+                        <li key={booking.id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-start sm:justify-between">
+                          <Link href={`/demo/clients/${booking.client.id}`} className="flex min-w-0 flex-1 items-start gap-3">
+                            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-100 text-sm font-semibold text-violet-700">
+                              {(attendeeName || booking.client.firstName)[0]}{attendeeName ? "" : booking.client.lastName[0]}
+                            </span>
+                            <span className="min-w-0">
+                              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span className="truncate font-medium text-gray-900 hover:underline">{attendeeName || accountHolderName}</span>
+                                {(booking.priorClassesAttended || 0) === 0 ? (
+                                  <span className="rounded-full bg-violet-50 px-2 py-px text-[11px] font-medium text-violet-700">First class</span>
+                                ) : (
+                                  <span className="text-xs text-gray-400">
+                                    {booking.priorClassesAttended} prior class{booking.priorClassesAttended === 1 ? "" : "es"}
+                                  </span>
+                                )}
+                              </span>
+                              {attendeeName ? (
+                                <span className="block text-xs text-gray-500">Booked by {accountHolderName}</span>
+                              ) : null}
+                              <span className="block truncate text-xs text-gray-500">
+                                {booking.client.email}{booking.client.phone ? ` · ${booking.client.phone}` : ""}
+                              </span>
+                              {hasClientAlerts && (
+                                <span className="mt-1.5 block space-y-1">
+                                  {healthIssues && (
+                                    <span className="flex items-start gap-1 rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
+                                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                                      <span><span className="font-semibold">Health:</span> {healthIssues}</span>
+                                    </span>
+                                  )}
+                                  {classNotes && (
+                                    <span className="flex items-start gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">
+                                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                                      <span><span className="font-semibold">Notes:</span> {classNotes}</span>
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+                            </span>
+                          </Link>
+                          <div className="flex shrink-0 items-center gap-2 pl-12 sm:pl-0">
+                            <Badge variant="outline" className={`w-fit ${getBookingStatusBadgeClass(booking.status)}`}>
+                              {getBookingStatusLabel(booking.status)}
+                            </Badge>
+                            {booking.status !== "COMPLETED" ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="bg-emerald-600 hover:bg-emerald-700"
+                                disabled={isUpdating}
+                                onClick={() => handleBookingStatusChange(booking.id, "COMPLETED")}
+                              >
+                                {isUpdating ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4 mr-1" />}
+                                Check in
+                              </Button>
+                            ) : null}
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8"
+                                  disabled={isUpdating}
+                                  aria-label={`More for ${attendeeName || accountHolderName}`}
+                                >
+                                  {isUpdating && booking.status === "COMPLETED" ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                {booking.status !== "NO_SHOW" ? (
+                                  <DropdownMenuItem onClick={() => handleBookingStatusChange(booking.id, "NO_SHOW")}>
+                                    <UserX className="h-4 w-4 mr-2" />
+                                    No show
+                                  </DropdownMenuItem>
+                                ) : null}
+                                {booking.status !== "CONFIRMED" ? (
+                                  <DropdownMenuItem onClick={() => handleBookingStatusChange(booking.id, "CONFIRMED")}>
+                                    <RotateCcw className="h-4 w-4 mr-2" />
+                                    Reset
+                                  </DropdownMenuItem>
+                                ) : null}
+                                <DropdownMenuItem
+                                  className="text-red-600 focus:text-red-600"
+                                  onClick={() => handleCancelBooking(booking.id, `${booking.client.firstName} ${booking.client.lastName}`)}
+                                >
+                                  <Trash2 className="h-4 w-4 mr-2" />
+                                  Cancel booking
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                ) : (
+                  <div className="rounded-lg border border-dashed border-gray-200 bg-gray-50 py-10 text-center text-gray-500">
+                    <Users className="mx-auto mb-2 h-10 w-10 opacity-30" />
+                    <p>No bookings yet</p>
+                  </div>
+                )}
+              </TabsContent>
+
+              <TabsContent value="waiting" className="mt-0">
+                <h2 className="sr-only">Waiting list</h2>
+                <p className="mb-3 text-sm text-gray-500">Clients currently waiting for this class, in order.</p>
+                {(classSession.waitlists || []).length > 0 ? (
+                  <ul className="divide-y divide-gray-100 rounded-lg border border-gray-100">
+                    {(classSession.waitlists || []).map((entry) => (
+                      <li key={entry.id}>
+                        <Link
+                          href={`/demo/clients/${entry.client.id}`}
+                          className="flex flex-col gap-2 p-3 hover:bg-gray-50 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <span className="flex min-w-0 items-start gap-3">
+                            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-50 text-sm font-semibold tabular-nums text-amber-700">
+                              {entry.position}
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block font-medium text-gray-900">{entry.client.firstName} {entry.client.lastName}</span>
+                              <span className="block truncate text-xs text-gray-500">{entry.client.email}{entry.client.phone ? ` · ${entry.client.phone}` : ""}</span>
+                              <span className="block text-xs text-gray-400">
+                                Joined {formatClassDateTime(entry.createdAt, getClassSessionTimeZone(classSession))}
+                              </span>
+                            </span>
+                          </span>
+                          <Badge variant="outline" className={`ml-12 w-fit sm:ml-0 ${entry.status === "NOTIFIED" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
+                            {entry.status === "NOTIFIED" ? "Spot offered" : "Waiting"}
+                          </Badge>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-5 text-center text-sm text-gray-500">No clients are waiting.</p>
+                )}
+              </TabsContent>
+
+              <TabsContent value="cancelled" className="mt-0">
+                <h2 className="sr-only">Cancelled bookings</h2>
+                <p className="mb-3 text-sm text-gray-500">When each booking was cancelled, and what the client got back.</p>
+                {(classSession.cancelledBookings || []).length > 0 ? (
+                  <ul className="divide-y divide-gray-100 rounded-lg border border-gray-100">
+                    {(classSession.cancelledBookings || []).map((booking) => {
+                      const clientName = `${booking.client.firstName} ${booking.client.lastName}`
+                      return (
+                        <li key={booking.id}>
+                          <Link
+                            href={`/demo/clients/${booking.client.id}`}
+                            className="flex flex-col gap-2 p-3 hover:bg-gray-50 sm:flex-row sm:items-start sm:justify-between"
+                          >
+                            <span className="min-w-0">
+                              <span className="block font-medium text-gray-900">{booking.attendeeName || clientName}</span>
+                              {booking.attendeeName ? <span className="block text-xs text-gray-500">Booked by {clientName}</span> : null}
+                              <span className="block text-xs text-gray-500">
+                                Cancelled {formatClassDateTime(booking.cancelledAt, getClassSessionTimeZone(classSession))}
+                                {booking.cancellationReason ? ` · ${booking.cancellationReason}` : ""}
+                              </span>
+                            </span>
+                            <span className="shrink-0 sm:text-right">
+                              <Badge
+                                variant="outline"
+                                className={
+                                  booking.refund.status === "CASH_REFUNDED" || booking.refund.status === "CREDIT_AND_CASH"
+                                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                    : booking.refund.status === "CREDIT_RESTORED"
+                                      ? "border-blue-200 bg-blue-50 text-blue-700"
+                                      : booking.refund.status === "PENDING"
+                                        ? "border-amber-200 bg-amber-50 text-amber-700"
+                                        : "border-gray-200 bg-white text-gray-700"
+                                }
+                              >
+                                {booking.refund.label}
+                              </Badge>
+                              {booking.refund.details.length > 0 ? (
+                                <span className="mt-1 block text-xs text-gray-500">{booking.refund.details.join(" · ")}</span>
+                              ) : null}
+                            </span>
+                          </Link>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                ) : (
+                  <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-5 text-center text-sm text-gray-500">No cancelled bookings for this class.</p>
+                )}
+              </TabsContent>
+            </Tabs>
+          </CardContent>
+        </Card>
+
+        {/* Change this class: time, instructor, location, places */}
+        <Card className="border-0 shadow-sm lg:col-start-3 lg:row-span-3 lg:row-start-1 lg:self-start">
+          <CardContent className="p-4 sm:p-6">
+            <h2 className="font-semibold text-gray-900">Class Details</h2>
+            <p className="mb-4 text-sm text-gray-500">Change the time, instructor, location or places, then save.</p>
+
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1">
                 <div>
                   <Label>Start Time</Label>
                   <Input
@@ -1383,9 +1650,6 @@ export default function ClassSessionDetailPage({
                     className="mt-1"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
                 <div>
                   <Label>Instructor</Label>
                   <Select value={selectedTeacher} onValueChange={setSelectedTeacher}>
@@ -1418,7 +1682,7 @@ export default function ClassSessionDetailPage({
                 </div>
               </div>
 
-              <div className="mt-4">
+              <div>
                 <Label>Capacity</Label>
                 <Input
                   type="number"
@@ -1431,494 +1695,196 @@ export default function ClassSessionDetailPage({
                   Minimum: {classSession._count.bookings} (current bookings)
                 </p>
               </div>
-            </CardContent>
-          </Card>
 
-          {/* Make Recurring */}
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              {/* Success Message */}
-              {recurringCreatedCount !== null && (
-                <div className="mb-4">
-                  <RecurringResultNotice
-                    created={recurringCreatedCount}
-                    skipped={recurringSkipped}
-                    timeZone={recurringTimeZone || studioTimeZone}
-                    scheduleHref={scheduleHref}
-                  />
-                </div>
-              )}
+              <Button 
+                className="w-full bg-violet-600 hover:bg-violet-700"
+                onClick={handleSave}
+                disabled={saving}
+              >
+                {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
+                Save Changes
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
 
-              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
-                    <Repeat className="h-5 w-5 text-violet-600" />
-                  </div>
-                  <div>
-                    <h2 className="font-semibold text-gray-900">Make Recurring</h2>
-                    <p className="text-sm text-gray-500">Create copies of this class on other days</p>
-                  </div>
-                </div>
-                <Switch
-                  checked={showRecurring}
-                  onCheckedChange={(checked) => {
-                    setShowRecurring(checked)
-                    if (!checked) {
-                      setRecurringDays([])
-                      setRecurringEndDate("")
-                      setRecurringCreatedCount(null)
-                    }
-                  }}
-                />
-              </div>
-
-              {showRecurring && (
-                <div className="space-y-4 p-4 bg-gray-50 rounded-xl border border-gray-100">
-                  {/* Days of Week */}
-                  <div className="space-y-2">
-                    <Label>Repeat on</Label>
-                    <div className="flex flex-wrap gap-2">
-                      {DAYS_OF_WEEK.map((day) => (
-                        <button
-                          key={day.id}
-                          type="button"
-                          onClick={() => toggleRecurringDay(day.id)}
-                          className={`w-10 h-10 rounded-lg text-sm font-medium transition-all ${
-                            recurringDays.includes(day.id)
-                              ? "bg-violet-600 text-white"
-                              : "bg-white border border-gray-200 text-gray-600 hover:border-violet-300"
-                          }`}
-                          title={day.fullName}
-                        >
-                          {day.name}
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-xs text-gray-500">Select which days to create this class</p>
-                  </div>
-
-                  {/* End Date */}
-                  <div className="space-y-2">
-                    <Label htmlFor="recurringEndDate">Repeat until</Label>
-                    <div className="relative">
-                      <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                      <Input
-                        id="recurringEndDate"
-                        type="date"
-                        value={recurringEndDate}
-                        onChange={(e) => setRecurringEndDate(e.target.value)}
-                        min={classSession ? new Date(classSession.startTime).toISOString().split("T")[0] : ""}
-                        className="pl-10"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Preview */}
-                  {expectedRecurringCount > 0 && classSession && (
-                    <div className="flex items-start gap-2 p-3 bg-blue-50 rounded-lg">
-                      <Info className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
-                      <div className="text-sm">
-                        <p className="text-blue-800 font-medium">
-                          This will create {expectedRecurringCount} additional class{expectedRecurringCount > 1 ? "es" : ""}
-                        </p>
-                        <p className="text-blue-600">
-                          Every {recurringDays.map(d => DAYS_OF_WEEK.find(day => day.id === d)?.fullName).join(", ")}
-                          {" "}at {formatTimeInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession))}
-                          {" "}until {new Date(recurringEndDate + "T00:00:00").toLocaleDateString("en-IE", { month: "short", day: "numeric", year: "numeric" })}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Create Button */}
+        {/* How this class repeats: series info, Extend and Reassign all */}
+        {showReassignSeriesModal && classSession.recurringGroupId && (
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
+            <Card className="w-[92vw] max-w-md shadow-xl">
+              <CardContent className="p-6">
+                <h2 className="font-semibold text-lg text-gray-900 mb-4">
+                  Reassign Recurring Series
+                </h2>
+                <p className="text-gray-500 mb-4">
+                  Select a new teacher for all {recurringClassCount || 0} future classes in this series:
+                </p>
+                <Select value={reassignSeriesTeacherId} onValueChange={setReassignSeriesTeacherId}>
+                  <SelectTrigger className="mb-4">
+                    <SelectValue placeholder="Select teacher..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {teachers.map(teacher => (
+                      <SelectItem key={teacher.id} value={teacher.id}>
+                        {teacher.user.firstName} {teacher.user.lastName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <div className="flex gap-2">
                   <Button
-                    onClick={handleCreateRecurring}
-                    disabled={creatingRecurring || recurringDays.length === 0 || !recurringEndDate || expectedRecurringCount === 0}
-                    className="w-full bg-violet-600 hover:bg-violet-700"
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => {
+                      setShowReassignSeriesModal(false)
+                      setReassignSeriesTeacherId("")
+                    }}
                   >
-                    {creatingRecurring ? (
-                      <>
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        Creating...
-                      </>
+                    Cancel
+                  </Button>
+                  <Button
+                    className="flex-1 bg-violet-600 hover:bg-violet-700"
+                    onClick={handleReassignRecurringSeries}
+                    disabled={!reassignSeriesTeacherId || recurringActionLoading}
+                  >
+                    {recurringActionLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      <>
-                        <Copy className="h-4 w-4 mr-2" />
-                        Create {expectedRecurringCount} Classes
-                      </>
+                      "Reassign All"
                     )}
                   </Button>
                 </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* How this class repeats: series info, Extend and Reassign all */}
-          {showReassignSeriesModal && classSession.recurringGroupId && (
-            <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
-              <Card className="w-[92vw] max-w-md shadow-xl">
-                <CardContent className="p-6">
-                  <h2 className="font-semibold text-lg text-gray-900 mb-4">
-                    Reassign Recurring Series
-                  </h2>
-                  <p className="text-gray-500 mb-4">
-                    Select a new teacher for all {recurringClassCount || 0} future classes in this series:
-                  </p>
-                  <Select value={reassignSeriesTeacherId} onValueChange={setReassignSeriesTeacherId}>
-                    <SelectTrigger className="mb-4">
-                      <SelectValue placeholder="Select teacher..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {teachers.map(teacher => (
-                        <SelectItem key={teacher.id} value={teacher.id}>
-                          {teacher.user.firstName} {teacher.user.lastName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      className="flex-1"
-                      onClick={() => {
-                        setShowReassignSeriesModal(false)
-                        setReassignSeriesTeacherId("")
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      className="flex-1 bg-violet-600 hover:bg-violet-700"
-                      onClick={handleReassignRecurringSeries}
-                      disabled={!reassignSeriesTeacherId || recurringActionLoading}
-                    >
-                      {recurringActionLoading ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        "Reassign All"
-                      )}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+        <div className="lg:col-span-2">
           <ClassSeriesCard
             seriesApiPath={`/api/demo/schedule/${classSession.id}/series`}
             extendApiPath={`/api/demo/schedule/${classSession.id}/series/extend`}
             onLoaded={(series) => setRecurringClassCount(series?.repeat?.linked ? series.repeat.upcomingCount : null)}
             onReassign={classSession.recurringGroupId ? () => setShowReassignSeriesModal(true) : undefined}
           />
-
-          {/* Booked Clients */}
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <h2 className="font-semibold text-gray-900">Booked Clients</h2>
-                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
-                    onClick={openAddBookingModal}
-                  >
-                    <UserPlus className="mr-1 h-4 w-4" />
-                    Add client
-                  </Button>
-                  {classSession.bookings.length > 0 && (
-                    <Button 
-                      size="sm" 
-                      variant="outline"
-                      onClick={openMessageModal}
-                      className="w-full sm:w-auto text-violet-600 border-violet-200 hover:bg-violet-50"
-                    >
-                      <Send className="h-4 w-4 mr-1" />
-                      Message All
-                    </Button>
-                  )}
-                  {classSession.clientAlertCount > 0 && (
-                    <Badge variant="destructive" className="w-full gap-1 sm:w-fit">
-                      <AlertTriangle className="h-3 w-3" />
-                      {classSession.clientAlertCount} client alert{classSession.clientAlertCount === 1 ? "" : "s"}
-                    </Badge>
-                  )}
-                  <Badge variant={classSession._count.bookings >= capacity ? "destructive" : "secondary"}>
-                    {classSession._count.bookings}/{capacity} spots
-                  </Badge>
-                </div>
-              </div>
-              
-              {classSession.bookings && classSession.bookings.length > 0 ? (
-                <div className="space-y-2">
-                  {classSession.bookings.map((booking) => {
-                    const healthIssues = booking.client.healthIssues?.trim()
-                    const classNotes = booking.client.classNotes?.trim()
-                    const hasClientAlerts = Boolean(healthIssues || classNotes)
-                    const attendeeName = booking.attendeeName?.trim()
-                    const accountHolderName = `${booking.client.firstName} ${booking.client.lastName}`
-
-                    return (
-                    <div key={booking.id} className="flex flex-col gap-3 rounded-lg bg-gray-50 p-3 transition-colors hover:bg-gray-100 sm:flex-row sm:items-center sm:justify-between">
-                      <Link href={`/demo/clients/${booking.client.id}`} className="min-w-0 flex-1">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 text-sm font-medium">
-                            {(attendeeName || booking.client.firstName)[0]}{attendeeName ? "" : booking.client.lastName[0]}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="font-medium text-gray-900 truncate">{attendeeName || accountHolderName}</p>
-                              <Badge
-                                variant="outline"
-                                className={(booking.priorClassesAttended || 0) === 0 ? "border-violet-200 bg-violet-50 text-violet-700" : "border-gray-200 bg-white text-gray-600"}
-                              >
-                                {(booking.priorClassesAttended || 0) === 0
-                                  ? "First class"
-                                  : `${booking.priorClassesAttended} prior class${booking.priorClassesAttended === 1 ? "" : "es"}`}
-                              </Badge>
-                            </div>
-                            {attendeeName ? (
-                              <p className="text-xs text-gray-500">Booked by {accountHolderName}</p>
-                            ) : null}
-                            <p className="text-sm text-gray-500 truncate">{booking.client.email}</p>
-                            {hasClientAlerts && (
-                              <div className="mt-2 space-y-1">
-                                {healthIssues && (
-                                  <p className="flex items-start gap-1 rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
-                                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                                    <span className="font-semibold">Health:</span> {healthIssues}
-                                  </p>
-                                )}
-                                {classNotes && (
-                                  <p className="flex items-start gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">
-                                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                                    <span className="font-semibold">Notes:</span> {classNotes}
-                                  </p>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </Link>
-                      <div className="flex flex-col gap-2 sm:items-end">
-                        <Badge variant="outline" className={`w-fit ${getBookingStatusBadgeClass(booking.status)}`}>
-                          {getBookingStatusLabel(booking.status)}
-                        </Badge>
-                        <div className="flex flex-wrap gap-2">
-                          {booking.status !== "COMPLETED" ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              className="bg-emerald-600 hover:bg-emerald-700"
-                              disabled={updatingBookingId === booking.id}
-                              onClick={() => handleBookingStatusChange(booking.id, "COMPLETED")}
-                            >
-                              {updatingBookingId === booking.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4 mr-1" />}
-                              Check in
-                            </Button>
-                          ) : null}
-                          {booking.status !== "NO_SHOW" ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="border-red-200 text-red-600 hover:bg-red-50"
-                              disabled={updatingBookingId === booking.id}
-                              onClick={() => handleBookingStatusChange(booking.id, "NO_SHOW")}
-                            >
-                              <UserX className="h-4 w-4 mr-1" />
-                              No show
-                            </Button>
-                          ) : null}
-                          {booking.status !== "CONFIRMED" ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              disabled={updatingBookingId === booking.id}
-                              onClick={() => handleBookingStatusChange(booking.id, "CONFIRMED")}
-                            >
-                              <RotateCcw className="h-4 w-4 mr-1" />
-                              Reset
-                            </Button>
-                          ) : null}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="border-red-200 text-red-600 hover:bg-red-50"
-                            disabled={updatingBookingId === booking.id}
-                            onClick={() => handleCancelBooking(booking.id, `${booking.client.firstName} ${booking.client.lastName}`)}
-                          >
-                            <Trash2 className="h-4 w-4 mr-1" />
-                            Cancel
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  )})}
-                </div>
-              ) : (
-                <div className="text-center py-8 text-gray-500">
-                  <Users className="h-12 w-12 mx-auto mb-3 opacity-30" />
-                  <p>No bookings yet</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-semibold text-gray-900">Waiting list</h2>
-                  <p className="text-sm text-gray-500">Clients currently waiting for this class.</p>
-                </div>
-                <Badge variant="secondary">{(classSession.waitlists || []).length} waiting</Badge>
-              </div>
-              {(classSession.waitlists || []).length > 0 ? (
-                <div className="space-y-2">
-                  {(classSession.waitlists || []).map((entry) => (
-                    <div key={entry.id} className="flex flex-col gap-2 rounded-lg border border-gray-100 bg-gray-50 p-3 sm:flex-row sm:items-center sm:justify-between">
-                      <Link href={`/demo/clients/${entry.client.id}`} className="min-w-0">
-                        <p className="font-medium text-gray-900">#{entry.position} {entry.client.firstName} {entry.client.lastName}</p>
-                        <p className="truncate text-sm text-gray-500">{entry.client.email}{entry.client.phone ? ` · ${entry.client.phone}` : ""}</p>
-                        <p className="text-xs text-gray-400">
-                          Joined {formatClassDateTime(entry.createdAt, getClassSessionTimeZone(classSession))}
-                        </p>
-                      </Link>
-                      <Badge variant="outline" className={entry.status === "NOTIFIED" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}>
-                        {entry.status === "NOTIFIED" ? "Spot offered" : "Waiting"}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-5 text-center text-sm text-gray-500">No clients are waiting.</p>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-semibold text-gray-900">Cancelled bookings</h2>
-                  <p className="text-sm text-gray-500">Cancellation time and refund outcome for this class.</p>
-                </div>
-                <Badge variant="secondary">{(classSession.cancelledBookings || []).length} cancelled</Badge>
-              </div>
-              {(classSession.cancelledBookings || []).length > 0 ? (
-                <div className="space-y-2">
-                  {(classSession.cancelledBookings || []).map((booking) => {
-                    const clientName = `${booking.client.firstName} ${booking.client.lastName}`
-                    return (
-                      <div key={booking.id} className="flex flex-col gap-2 rounded-lg border border-red-100 bg-red-50/50 p-3 sm:flex-row sm:items-center sm:justify-between">
-                        <Link href={`/demo/clients/${booking.client.id}`} className="min-w-0">
-                          <p className="font-medium text-gray-900">{booking.attendeeName || clientName}</p>
-                          {booking.attendeeName ? <p className="text-xs text-gray-500">Booked by {clientName}</p> : null}
-                          <p className="text-sm text-gray-600">
-                            Cancelled {formatClassDateTime(booking.cancelledAt, getClassSessionTimeZone(classSession))}
-                          </p>
-                          {booking.cancellationReason ? <p className="mt-1 text-xs text-gray-500">{booking.cancellationReason}</p> : null}
-                        </Link>
-                        <div className="sm:text-right">
-                          <Badge
-                            variant="outline"
-                            className={
-                              booking.refund.status === "CASH_REFUNDED" || booking.refund.status === "CREDIT_AND_CASH"
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                : booking.refund.status === "CREDIT_RESTORED"
-                                  ? "border-blue-200 bg-blue-50 text-blue-700"
-                                  : booking.refund.status === "PENDING"
-                                    ? "border-amber-200 bg-amber-50 text-amber-700"
-                                    : "border-red-200 bg-white text-red-700"
-                            }
-                          >
-                            {booking.refund.label}
-                          </Badge>
-                          {booking.refund.details.length > 0 ? (
-                            <p className="mt-1 text-xs text-gray-500">{booking.refund.details.join(" · ")}</p>
-                          ) : null}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              ) : (
-                <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-5 text-center text-sm text-gray-500">No cancelled bookings for this class.</p>
-              )}
-            </CardContent>
-          </Card>
         </div>
 
-        {/* Summary Sidebar */}
-        <div className="space-y-6">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <h3 className="font-semibold text-gray-900 mb-4">Class Summary</h3>
-              <div className="space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
-                    <Calendar className="h-5 w-5 text-violet-600" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Class Type</p>
-                    <p className="font-medium text-gray-900">{classSession.classType.name}</p>
-                  </div>
-                </div>
-                
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
-                    <Clock className="h-5 w-5 text-blue-600" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Time</p>
-                    <p className="font-medium text-gray-900">
-                      {formatClassSessionTimeRange(classSession)}
-                    </p>
-                  </div>
-                </div>
+        {/* Make Recurring */}
+        <Card className="border-0 shadow-sm lg:col-span-2">
+          <CardContent className="p-4 sm:p-6">
+            {/* Success Message */}
+            {recurringCreatedCount !== null && (
+              <div className="mb-4">
+                <RecurringResultNotice
+                  created={recurringCreatedCount}
+                  skipped={recurringSkipped}
+                  timeZone={recurringTimeZone || studioTimeZone}
+                  scheduleHref={scheduleHref}
+                />
+              </div>
+            )}
 
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
-                    <User className="h-5 w-5 text-emerald-600" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Instructor</p>
-                    <p className="font-medium text-gray-900">
-                      {classSession.teacher.user.firstName} {classSession.teacher.user.lastName}
-                    </p>
-                  </div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
+                  <Repeat className="h-5 w-5 text-violet-600" />
                 </div>
-
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
-                    <MapPin className="h-5 w-5 text-amber-600" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Location</p>
-                    <p className="font-medium text-gray-900">{classSession.location.name}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-pink-100 flex items-center justify-center">
-                    <Users className="h-5 w-5 text-pink-600" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Bookings</p>
-                    <p className={`font-medium ${
-                      classSession._count.bookings >= capacity ? 'text-red-600' : 'text-gray-900'
-                    }`}>
-                      {classSession._count.bookings} / {capacity}
-                      {classSession._count.bookings >= capacity && " (Full)"}
-                    </p>
-                  </div>
+                <div>
+                  <h2 className="font-semibold text-gray-900">Make Recurring</h2>
+                  <p className="text-sm text-gray-500">Create copies of this class on other days</p>
                 </div>
               </div>
-            </CardContent>
-          </Card>
-        </div>
+              <Switch
+                checked={showRecurring}
+                onCheckedChange={(checked) => {
+                  setShowRecurring(checked)
+                  if (!checked) {
+                    setRecurringDays([])
+                    setRecurringEndDate("")
+                    setRecurringCreatedCount(null)
+                  }
+                }}
+              />
+            </div>
+
+            {showRecurring && (
+              <div className="mt-4 space-y-4 p-4 bg-gray-50 rounded-xl border border-gray-100">
+                {/* Days of Week */}
+                <div className="space-y-2">
+                  <Label>Repeat on</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {DAYS_OF_WEEK.map((day) => (
+                      <button
+                        key={day.id}
+                        type="button"
+                        onClick={() => toggleRecurringDay(day.id)}
+                        className={`w-10 h-10 rounded-lg text-sm font-medium transition-all ${
+                          recurringDays.includes(day.id)
+                            ? "bg-violet-600 text-white"
+                            : "bg-white border border-gray-200 text-gray-600 hover:border-violet-300"
+                        }`}
+                        title={day.fullName}
+                      >
+                        {day.name}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-gray-500">Select which days to create this class</p>
+                </div>
+
+                {/* End Date */}
+                <div className="space-y-2">
+                  <Label htmlFor="recurringEndDate">Repeat until</Label>
+                  <div className="relative">
+                    <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                    <Input
+                      id="recurringEndDate"
+                      type="date"
+                      value={recurringEndDate}
+                      onChange={(e) => setRecurringEndDate(e.target.value)}
+                      min={classSession ? new Date(classSession.startTime).toISOString().split("T")[0] : ""}
+                      className="pl-10"
+                    />
+                  </div>
+                </div>
+
+                {/* Preview */}
+                {expectedRecurringCount > 0 && classSession && (
+                  <div className="flex items-start gap-2 p-3 bg-blue-50 rounded-lg">
+                    <Info className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
+                    <div className="text-sm">
+                      <p className="text-blue-800 font-medium">
+                        This will create {expectedRecurringCount} additional class{expectedRecurringCount > 1 ? "es" : ""}
+                      </p>
+                      <p className="text-blue-600">
+                        Every {recurringDays.map(d => DAYS_OF_WEEK.find(day => day.id === d)?.fullName).join(", ")}
+                        {" "}at {formatTimeInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession))}
+                        {" "}until {new Date(recurringEndDate + "T00:00:00").toLocaleDateString("en-IE", { month: "short", day: "numeric", year: "numeric" })}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Create Button */}
+                <Button
+                  onClick={handleCreateRecurring}
+                  disabled={creatingRecurring || recurringDays.length === 0 || !recurringEndDate || expectedRecurringCount === 0}
+                  className="w-full bg-violet-600 hover:bg-violet-700"
+                >
+                  {creatingRecurring ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Creating...
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4 mr-2" />
+                      Create {expectedRecurringCount} Classes
+                    </>
+                  )}
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
     </div>
   )
