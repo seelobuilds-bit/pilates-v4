@@ -431,6 +431,7 @@
     "test:studio-features": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-features-logic.ts",
     "test:dashboard-menu": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/dashboard-menu-logic.ts",
     "test:dashboard-settings": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/dashboard-settings-sections-logic.ts",
+    "test:dashboard-polish": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/dashboard-polish-logic.ts",
     "test:studio-texts": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-texts-logic.ts",
     "test:qr-codes": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/qr-codes-logic.ts",
     "test:app-announcements": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/app-announcements-logic.ts",

@@ -17,6 +17,15 @@ import {
   studioMenuGroups,
 } from "@/components/layout/nav-config"
 import { prefetchDashboardApi } from "@/components/dashboard-api-cache"
+import { StudioLogo } from "@/components/layout/studio-logo"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   LayoutDashboard,
   ClipboardList,
@@ -27,6 +36,7 @@ import {
   UserCircle,
   ChevronDown,
   ChevronLeft,
+  ChevronsUpDown,
   BarChart3,
   Inbox,
   PlayCircle,
@@ -808,7 +818,10 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
       {/* Header */}
       <div className={cn("flex items-center justify-between", isCompact ? "p-3" : "p-4")}>
         <div className={cn("min-w-0 flex-1", isCompact && "hidden")}>
-          {headerLogoUrl ? (
+          {headerLogoUrl && useNewMenu ? (
+            // New look: sized to the picture itself, so no logo sits in a box of empty space.
+            <StudioLogo src={headerLogoUrl} alt={`${headerTitle} logo`} maxHeight={Math.min(headerLogoHeight, 56)} className="pr-2" />
+          ) : headerLogoUrl ? (
             <div className="min-w-0">
               <img
                 src={headerLogoUrl}
@@ -979,14 +992,66 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
         )}
       </nav>
 
-      {/* New menu: Task tracker and Settings stay in view at the foot. */}
-      {footerLinks.length > 0 && (
-        <div className={cn("flex-shrink-0 space-y-1 border-t border-gray-100", isCompact ? "p-2" : "px-3 py-2")}>
-          {footerLinks.map(renderLink)}
+      {/* New menu: nothing is pinned at the foot but your own name. Click it for Settings, the
+          Task tracker and Sign out. */}
+      {useNewMenu ? (
+        <div className={cn("flex-shrink-0 border-t border-gray-100", isCompact ? "p-2" : "p-3")}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`${sidebarDisplayName}: settings, task tracker and sign out`}
+                title={isCompact ? sidebarDisplayName : undefined}
+                className={cn(
+                  "flex w-full items-center rounded-lg text-left transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-gray-100",
+                  isCompact ? "justify-center p-1.5" : "gap-3 px-3 py-2",
+                  footerLinks.some((link) => link.href === activeHref) && "bg-violet-50"
+                )}
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-100 text-sm font-medium text-violet-700">
+                  {sidebarInitials}
+                </span>
+                {!isCompact && (
+                  <>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-gray-900">{sidebarDisplayName}</span>
+                      <span className="block truncate text-xs text-gray-500">{sidebarEmail}</span>
+                    </span>
+                    <ChevronsUpDown className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+                  </>
+                )}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" sideOffset={8} className="z-[90] w-60">
+              <DropdownMenuLabel className="font-normal">
+                <span className="block truncate text-sm font-medium text-gray-900">{sidebarDisplayName}</span>
+                <span className="block truncate text-xs text-gray-500">{sidebarEmail}</span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {footerLinks.map((link) => {
+                const Icon = link.icon
+                return (
+                  <DropdownMenuItem key={link.href} asChild>
+                    <Link
+                      href={previewPath ? "#" : link.href}
+                      aria-current={activeHref === link.href ? "page" : undefined}
+                      className="flex cursor-pointer items-center gap-3"
+                    >
+                      <Icon className="h-4 w-4 text-gray-400" />
+                      {link.label}
+                    </Link>
+                  </DropdownMenuItem>
+                )
+              })}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void handleSignOut()} className="flex cursor-pointer items-center gap-3">
+                <LogOut className="h-4 w-4 text-gray-400" />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      )}
-
-      {/* User Profile */}
+      ) : (
       <div className={cn("flex-shrink-0 border-t border-gray-100", isCompact ? "p-2" : "p-3")}>
         <div className={cn("flex items-center px-3 py-2", isCompact ? "justify-center" : "gap-3")}>
           <div className="w-9 h-9 rounded-full bg-violet-100 flex items-center justify-center text-sm font-medium text-violet-700">
@@ -1014,6 +1079,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           {!isCompact && "Sign out"}
         </button>
       </div>
+      )}
       </div>
     </>
   )
