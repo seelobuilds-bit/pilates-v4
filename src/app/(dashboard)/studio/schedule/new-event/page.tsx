@@ -9,13 +9,12 @@
 import { useEffect, useMemo, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
-import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { ArrowLeft, CalendarDays, CheckCircle2, Clock, ExternalLink, Loader2, MapPin, Repeat, Sparkles, User, Users } from "lucide-react"
+import { CalendarDays, CheckCircle2, ChevronLeft, Clock, ExternalLink, Loader2, MapPin, Repeat, Sparkles, User, Users } from "lucide-react"
 import { classEventSettingsFromConfig, type ClassEventSettings } from "@/lib/class-event-settings"
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { parseDateKey } from "@/lib/schedule-view-memory"
@@ -23,7 +22,8 @@ import { formatDateInTimeZone, formatTimeRangeInTimeZone, zonedDateTimeToUtc } f
 import { useScheduleReturnHref } from "@/lib/use-schedule-return-href"
 import { formatCurrency, getCurrencySymbol } from "@/lib/utils"
 import { CopyEventLinkButtons } from "@/components/schedule/copy-event-link"
-import { ScheduleSegmented } from "@/components/schedule/schedule-toolbar"
+import { FormColumns, FormSection, FormShell, FormShellStatus } from "@/components/ui/form-shell"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 
 interface ClassTypeOption {
   id: string
@@ -362,11 +362,11 @@ export default function NewPopUpEventPage() {
 
   if (scheduled) {
     return (
-      <div className="flex min-h-full flex-col">
-        <div className="border-b border-gray-200 bg-white px-4 py-4 sm:px-6 lg:px-8">
-          <Link href={scheduleHref} className="mb-3 inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900">
-            <ArrowLeft className="h-4 w-4" />
-            Back to Schedule
+      <div className="min-h-full bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:px-8 lg:py-8">
+        <div className="mx-auto w-full max-w-6xl">
+          <Link href={scheduleHref} className="mb-2 inline-flex items-center gap-1 text-sm font-medium text-gray-500 hover:text-gray-900">
+            <ChevronLeft className="h-4 w-4" />
+            Schedule
           </Link>
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100">
@@ -374,31 +374,23 @@ export default function NewPopUpEventPage() {
             </div>
             <div className="min-w-0">
               <h1 className="text-2xl font-bold text-gray-900">{scheduled.name} is on the schedule</h1>
-              <p className="mt-1 text-sm text-gray-600">
+              <p className="mt-1 text-gray-500">
                 {scheduled.whenLabel}
                 {scheduled.locationName ? ` · ${scheduled.locationName}` : ""}
               </p>
             </div>
           </div>
-        </div>
-        <div className="grid gap-5 px-4 py-5 sm:px-6 lg:grid-cols-2 lg:items-start lg:px-8">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4 sm:p-6">
-              <h2 className="text-base font-semibold text-gray-900">Share it</h2>
-              <p className="mt-1 text-sm text-gray-500">The booking link opens straight on this event, ready to book and pay. Put it in emails, Instagram or WhatsApp.</p>
+          <FormColumns className="mt-6">
+            <FormSection title="Share it" description="The link opens straight on this event, ready to book and pay.">
               <CopyEventLinkButtons
-                className="mt-4"
                 bookingLinkPath={scheduled.bookingLinkPath}
                 subdomain={studioSubdomain}
                 classSessionId={scheduled.classSessionId}
                 isEvent={scheduled.isEvent}
               />
-            </CardContent>
-          </Card>
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4 sm:p-6">
-              <h2 className="text-base font-semibold text-gray-900">What next?</h2>
-              <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            </FormSection>
+            <FormSection title="What next?">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 <Link href={`/studio/schedule/${scheduled.classSessionId}`} className="w-full sm:w-auto">
                   <Button variant="outline" className="w-full sm:w-auto">
                     <ExternalLink className="mr-2 h-4 w-4" />
@@ -413,8 +405,8 @@ export default function NewPopUpEventPage() {
                   Back to Schedule
                 </Button>
               </div>
-            </CardContent>
-          </Card>
+            </FormSection>
+          </FormColumns>
         </div>
       </div>
     )
@@ -433,284 +425,255 @@ export default function NewPopUpEventPage() {
   const previewTeacher = teachers.find((teacher) => teacher.id === teacherId)
   const previewPlaces = Number(capacity)
 
-  return (
-    <div className="flex min-h-full flex-col">
-      {/* Header */}
-      <div className="border-b border-gray-200 bg-white px-4 py-4 sm:px-6 lg:px-8">
-        <Link href={scheduleHref} className="mb-3 inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900">
-          <ArrowLeft className="h-4 w-4" />
-          Back to Schedule
-        </Link>
-        <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-          <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900">
-              <Sparkles className="h-6 w-6 shrink-0 text-violet-600" />
-              Add pop-up / event
-            </h1>
-            <p className="mt-1 text-sm text-gray-500">A one-off pop-up, workshop or retreat, put on the schedule in one go.</p>
-          </div>
-          {!loadingSetup && existingEvents.length > 0 ? (
-            <ScheduleSegmented
-              label="New or existing event"
-              value={mode}
-              onChange={(next) => {
-                setMode(next)
-                setError(null)
-                if (next === "existing" && !existingId && existingEvents[0]) chooseExisting(existingEvents[0].id)
-              }}
-              className="w-full md:w-auto"
-              options={[
-                { value: "new", label: "New event" },
-                { value: "existing", label: `Use an existing one (${existingEvents.length})` },
-              ]}
-            />
-          ) : null}
-        </div>
+  if (loadingSetup) {
+    return (
+      <div className="flex items-center gap-2 px-3 py-12 text-gray-500 sm:px-4 lg:px-8">
+        <Loader2 className="h-5 w-5 animate-spin" />
+        Loading…
       </div>
+    )
+  }
 
-      {loadingSetup ? (
-        <div className="flex items-center gap-2 px-4 py-12 text-gray-500 sm:px-6 lg:px-8">
-          <Loader2 className="h-5 w-5 animate-spin" />
-          Loading…
+  return (
+    <FormShell
+      title="Add pop-up / event"
+      description="A one-off pop-up, workshop or retreat, put on the schedule in one go."
+      back={{ href: scheduleHref, label: "Schedule" }}
+      onSubmit={handleSubmit}
+      noValidate
+      footer={
+        <>
+          <FormShellStatus className="hidden sm:block">
+            {error ? null : previewName && whenPreview ? `${previewName} · ${whenPreview}` : "Fill in the event and when it runs."}
+          </FormShellStatus>
+          <Link href={scheduleHref} className="flex-1 sm:flex-none">
+            <Button type="button" variant="outline" className="w-full sm:w-auto">
+              Cancel
+            </Button>
+          </Link>
+          <Button type="submit" className="flex-[2] bg-violet-600 hover:bg-violet-700 sm:flex-none" disabled={saving}>
+            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+            {mode === "new" ? "Create and schedule" : "Schedule it"}
+          </Button>
+        </>
+      }
+    >
+      {existingEvents.length > 0 ? (
+        <SegmentedControl
+          label="New or existing event"
+          value={mode}
+          onChange={(next) => {
+            setMode(next)
+            setError(null)
+            if (next === "existing" && !existingId && existingEvents[0]) chooseExisting(existingEvents[0].id)
+          }}
+          fullWidth
+          className="sm:inline-flex sm:w-auto"
+          options={[
+            { value: "new", label: "New event" },
+            { value: "existing", label: "Use an existing one", count: existingEvents.length },
+          ]}
+        />
+      ) : null}
+
+      {notice ? <p className="rounded-lg bg-studio-tint px-3 py-2 text-sm text-studio-deep">{notice}</p> : null}
+      {error ? (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {error}
+        </p>
+      ) : null}
+
+      <FormColumns>
+        <FormSection title="What is it?">
+          {mode === "existing" ? (
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <Label htmlFor="existing-event">Event</Label>
+                <Select value={existingId} onValueChange={chooseExisting}>
+                  <SelectTrigger id="existing-event">
+                    <SelectValue placeholder="Choose an event" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {existingEvents.map((classType) => (
+                      <SelectItem key={classType.id} value={classType.id}>
+                        {classType.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {existingEvent && existingTicks ? (
+                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm">
+                  <p className="font-medium text-gray-900">{formatCurrency(existingEvent.price, currency)} per place</p>
+                  {existingEvent.description?.trim() ? (
+                    <p className="mt-1 line-clamp-3 whitespace-pre-line text-gray-600">{existingEvent.description}</p>
+                  ) : null}
+                  <p className="mt-2 text-xs text-gray-500">
+                    {existingTicks.showOnBookingPage ? "Also on your booking page" : "Events box and its own link only"} ·{" "}
+                    {existingTicks.creditsCanPay ? "class credits can pay" : "paid at the event price"}
+                  </p>
+                  <Link href={`/studio/classes/${existingEvent.id}`} className="mt-2 inline-block text-xs font-medium text-violet-700 hover:underline">
+                    Change its name, description, price or booking rules
+                  </Link>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="event-name">Name</Label>
+                <Input
+                  id="event-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Christmas Reformer & Brunch"
+                  maxLength={120}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="event-description">Description</Label>
+                <Textarea
+                  id="event-description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="What's included, who it's for, what to bring…"
+                  rows={5}
+                />
+                <label htmlFor="event-show-description" className="flex cursor-pointer items-start gap-2 pt-1">
+                  <input
+                    id="event-show-description"
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-violet-600"
+                    checked={showDescription}
+                    onChange={(e) => setShowDescription(e.target.checked)}
+                  />
+                  <span className="text-sm text-gray-700">Show the description on the booking page</span>
+                </label>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="event-price">Price per place ({currencySymbol})</Label>
+                <div className="relative sm:max-w-[220px]">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-400">{currencySymbol}</span>
+                  <Input
+                    id="event-price"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    className="pl-8"
+                    placeholder="0.00"
+                  />
+                </div>
+                <p className="text-xs text-gray-500">Booked at this price only: no intro offers, packs or memberships.</p>
+              </div>
+              <div className="space-y-3 border-t border-gray-100 pt-4">
+                <p className="text-sm font-medium text-gray-900">Booking rules</p>
+                {EVENT_TICKS.map((tick) => (
+                  <label key={tick.key} htmlFor={`event-${tick.key}`} className="flex cursor-pointer items-start gap-3">
+                    <input
+                      id={`event-${tick.key}`}
+                      type="checkbox"
+                      className="mt-1 h-4 w-4 shrink-0 accent-violet-600"
+                      checked={ticks[tick.key]}
+                      onChange={(e) => setTicks((current) => ({ ...current, [tick.key]: e.target.checked }))}
+                    />
+                    <span>
+                      <span className="block text-sm font-medium text-gray-900">{tick.label}</span>
+                      <span className="block text-sm text-gray-500">{tick.help}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+        </FormSection>
+
+        <div className="space-y-6">
+          <FormSection title="When and where?">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="event-date">Date</Label>
+              <div className="relative">
+                <CalendarDays className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <Input id="event-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="pl-9" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="event-time">Start time</Label>
+              <div className="relative">
+                <Clock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <Input id="event-time" type="time" step="300" value={time} onChange={(e) => setTime(e.target.value)} className="pl-9" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="event-duration">Length (minutes)</Label>
+              <div className="relative">
+                <Clock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <Input id="event-duration" type="number" min="15" step="5" inputMode="numeric" value={duration} onChange={(e) => setDuration(e.target.value)} className="pl-9" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="event-capacity">Places</Label>
+              <div className="relative">
+                <Users className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <Input id="event-capacity" type="number" min="1" inputMode="numeric" value={capacity} onChange={(e) => setCapacity(e.target.value)} className="pl-9" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="event-location">Location</Label>
+              <Select value={locationId} onValueChange={setLocationId}>
+                <SelectTrigger id="event-location">
+                  <MapPin className="mr-2 h-4 w-4 text-gray-400" />
+                  <SelectValue placeholder="Choose a location" />
+                </SelectTrigger>
+                <SelectContent>
+                  {locations.map((location) => (
+                    <SelectItem key={location.id} value={location.id}>
+                      {location.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="event-teacher">Led by</Label>
+              <Select value={teacherId} onValueChange={setTeacherId}>
+                <SelectTrigger id="event-teacher">
+                  <User className="mr-2 h-4 w-4 text-gray-400" />
+                  <SelectValue placeholder="Choose an instructor" />
+                </SelectTrigger>
+                <SelectContent>
+                  {teachers.map((teacher) => (
+                    <SelectItem key={teacher.id} value={teacher.id}>
+                      {teacher.user.firstName} {teacher.user.lastName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          </FormSection>
+
+          <FormSection title="How it will read" description="On the schedule and its booking link.">
+          <div className="rounded-lg border border-gray-200 border-l-[3px] border-l-violet-500 bg-white p-3">
+            <div className="flex items-start justify-between gap-2">
+              <p className={`min-w-0 truncate font-semibold ${previewName ? "text-gray-900" : "text-gray-400"}`}>{previewName || "Your event's name"}</p>
+              <span className="shrink-0 rounded-full bg-violet-100 px-1.5 py-px text-[10px] font-semibold text-violet-700">Event</span>
+            </div>
+            <p className={`mt-1 text-sm ${whenPreview ? "text-gray-700" : "text-gray-400"}`}>{whenPreview || "Date and time"}</p>
+            <p className="mt-0.5 text-sm text-gray-500">
+              {[selectedLocation?.name, previewTeacher ? `with ${previewTeacher.user.firstName} ${previewTeacher.user.lastName}` : null].filter(Boolean).join(" · ") || "Location and instructor"}
+            </p>
+            <p className="mt-2 text-sm font-medium text-gray-900">
+              {previewPrice !== null && Number.isFinite(previewPrice) ? `${formatCurrency(previewPrice, currency)} a place` : "Price"}
+              {Number.isInteger(previewPlaces) && previewPlaces > 0 ? <span className="font-normal text-gray-500"> · {previewPlaces} places</span> : null}
+            </p>
+          </div>
+          </FormSection>
         </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col" noValidate>
-          <div className="flex-1 space-y-4 px-4 py-5 sm:px-6 lg:px-8">
-            {notice ? <p className="rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-800">{notice}</p> : null}
-
-            <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-              {/* Left: what it is */}
-              <Card className="border-0 shadow-sm">
-                <CardContent className="space-y-5 p-4 sm:p-6">
-                  <h2 className="text-base font-semibold text-gray-900">What is it?</h2>
-
-                  {mode === "existing" ? (
-                    <div className="space-y-3">
-                      <div className="space-y-2">
-                        <Label htmlFor="existing-event">Event</Label>
-                        <Select value={existingId} onValueChange={chooseExisting}>
-                          <SelectTrigger id="existing-event">
-                            <SelectValue placeholder="Choose an event" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {existingEvents.map((classType) => (
-                              <SelectItem key={classType.id} value={classType.id}>
-                                {classType.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      {existingEvent && existingTicks ? (
-                        <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm">
-                          <p className="font-medium text-gray-900">{formatCurrency(existingEvent.price, currency)} per place</p>
-                          {existingEvent.description?.trim() ? (
-                            <p className="mt-1 line-clamp-3 whitespace-pre-line text-gray-600">{existingEvent.description}</p>
-                          ) : null}
-                          <p className="mt-2 text-xs text-gray-500">
-                            {existingTicks.showOnBookingPage ? "Also on your booking page" : "Events box and its own link only"} ·{" "}
-                            {existingTicks.creditsCanPay ? "class credits can pay" : "paid at the event price"}
-                          </p>
-                          <Link href={`/studio/classes/${existingEvent.id}`} className="mt-2 inline-block text-xs font-medium text-violet-700 hover:underline">
-                            Change its name, description, price or booking rules
-                          </Link>
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <>
-                      <div className="space-y-2">
-                        <Label htmlFor="event-name">Name</Label>
-                        <Input
-                          id="event-name"
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                          placeholder="e.g. Christmas Reformer & Brunch"
-                          maxLength={120}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="event-description">Description</Label>
-                        <Textarea
-                          id="event-description"
-                          value={description}
-                          onChange={(e) => setDescription(e.target.value)}
-                          placeholder="What's included, who it's for, what to bring…"
-                          rows={5}
-                        />
-                        <label htmlFor="event-show-description" className="flex cursor-pointer items-start gap-2 pt-1">
-                          <input
-                            id="event-show-description"
-                            type="checkbox"
-                            className="mt-0.5 h-4 w-4 shrink-0 accent-violet-600"
-                            checked={showDescription}
-                            onChange={(e) => setShowDescription(e.target.checked)}
-                          />
-                          <span className="text-sm text-gray-700">Show the description on the booking page</span>
-                        </label>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="event-price">Price per place ({currencySymbol})</Label>
-                        <div className="relative sm:max-w-[220px]">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-400">{currencySymbol}</span>
-                          <Input
-                            id="event-price"
-                            type="number"
-                            inputMode="decimal"
-                            step="0.01"
-                            min="0"
-                            value={price}
-                            onChange={(e) => setPrice(e.target.value)}
-                            className="pl-8"
-                            placeholder="0.00"
-                          />
-                        </div>
-                        <p className="text-xs text-gray-500">Booked at this price only: no intro offers, packs or memberships.</p>
-                      </div>
-                      <div className="space-y-3 border-t border-gray-100 pt-4">
-                        <p className="text-sm font-medium text-gray-900">Booking rules</p>
-                        {EVENT_TICKS.map((tick) => (
-                          <label key={tick.key} htmlFor={`event-${tick.key}`} className="flex cursor-pointer items-start gap-3">
-                            <input
-                              id={`event-${tick.key}`}
-                              type="checkbox"
-                              className="mt-1 h-4 w-4 shrink-0 accent-violet-600"
-                              checked={ticks[tick.key]}
-                              onChange={(e) => setTicks((current) => ({ ...current, [tick.key]: e.target.checked }))}
-                            />
-                            <span>
-                              <span className="block text-sm font-medium text-gray-900">{tick.label}</span>
-                              <span className="block text-sm text-gray-500">{tick.help}</span>
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Right: when and where, then how it will read */}
-              <div className="space-y-5">
-                <Card className="border-0 shadow-sm">
-                  <CardContent className="space-y-5 p-4 sm:p-6">
-                    <h2 className="text-base font-semibold text-gray-900">When and where?</h2>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <Label htmlFor="event-date">Date</Label>
-                        <div className="relative">
-                          <CalendarDays className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                          <Input id="event-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="pl-9" />
-                        </div>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="event-time">Start time</Label>
-                        <div className="relative">
-                          <Clock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                          <Input id="event-time" type="time" step="300" value={time} onChange={(e) => setTime(e.target.value)} className="pl-9" />
-                        </div>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="event-duration">Length (minutes)</Label>
-                        <div className="relative">
-                          <Clock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                          <Input id="event-duration" type="number" min="15" step="5" inputMode="numeric" value={duration} onChange={(e) => setDuration(e.target.value)} className="pl-9" />
-                        </div>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="event-capacity">Places</Label>
-                        <div className="relative">
-                          <Users className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                          <Input id="event-capacity" type="number" min="1" inputMode="numeric" value={capacity} onChange={(e) => setCapacity(e.target.value)} className="pl-9" />
-                        </div>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="event-location">Location</Label>
-                        <Select value={locationId} onValueChange={setLocationId}>
-                          <SelectTrigger id="event-location">
-                            <MapPin className="mr-2 h-4 w-4 text-gray-400" />
-                            <SelectValue placeholder="Choose a location" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {locations.map((location) => (
-                              <SelectItem key={location.id} value={location.id}>
-                                {location.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="event-teacher">Led by</Label>
-                        <Select value={teacherId} onValueChange={setTeacherId}>
-                          <SelectTrigger id="event-teacher">
-                            <User className="mr-2 h-4 w-4 text-gray-400" />
-                            <SelectValue placeholder="Choose an instructor" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {teachers.map((teacher) => (
-                              <SelectItem key={teacher.id} value={teacher.id}>
-                                {teacher.user.firstName} {teacher.user.lastName}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* How it will read on the schedule and the booking link */}
-                <Card className="border-0 shadow-sm">
-                  <CardContent className="p-4 sm:p-6">
-                    <p className="text-xs font-medium uppercase tracking-wide text-gray-400">How it will read</p>
-                    <div className="mt-3 rounded-lg border border-gray-200 border-l-[3px] border-l-violet-500 bg-white p-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className={`min-w-0 truncate font-semibold ${previewName ? "text-gray-900" : "text-gray-400"}`}>{previewName || "Your event's name"}</p>
-                        <span className="shrink-0 rounded-full bg-violet-100 px-1.5 py-px text-[10px] font-semibold text-violet-700">Event</span>
-                      </div>
-                      <p className={`mt-1 text-sm ${whenPreview ? "text-gray-700" : "text-gray-400"}`}>{whenPreview || "Date and time"}</p>
-                      <p className="mt-0.5 text-sm text-gray-500">
-                        {[selectedLocation?.name, previewTeacher ? `with ${previewTeacher.user.firstName} ${previewTeacher.user.lastName}` : null].filter(Boolean).join(" · ") || "Location and instructor"}
-                      </p>
-                      <p className="mt-2 text-sm font-medium text-gray-900">
-                        {previewPrice !== null && Number.isFinite(previewPrice) ? `${formatCurrency(previewPrice, currency)} a place` : "Price"}
-                        {Number.isInteger(previewPlaces) && previewPlaces > 0 ? <span className="font-normal text-gray-500"> · {previewPlaces} places</span> : null}
-                      </p>
-                    </div>
-                    <p className="mt-3 text-xs text-gray-500">After saving you get its booking link to share. It&apos;s also kept under Classes &gt; Events &amp; pop-ups to run again.</p>
-                  </CardContent>
-                </Card>
-              </div>
-            </div>
-          </div>
-
-          {/* Sticky footer with the main button */}
-          <div className="sticky bottom-0 z-10 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur sm:px-6 sm:pr-24 lg:pl-8">
-            {error ? (
-              <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {error}
-              </p>
-            ) : null}
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <p className="hidden min-w-0 truncate text-sm text-gray-500 sm:block">
-                {previewName && whenPreview ? `${previewName} · ${whenPreview}` : "Fill in the event and when it runs."}
-              </p>
-              <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                <Link href={scheduleHref} className="w-full sm:w-auto">
-                  <Button type="button" variant="outline" className="w-full sm:w-auto">
-                    Cancel
-                  </Button>
-                </Link>
-                <Button type="submit" className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto" disabled={saving}>
-                  {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                  {mode === "new" ? "Create and schedule" : "Schedule it"}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </form>
-      )}
-    </div>
+      </FormColumns>
+    </FormShell>
   )
 }

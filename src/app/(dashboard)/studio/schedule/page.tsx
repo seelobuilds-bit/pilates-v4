@@ -55,7 +55,9 @@ import {
   type TimelineCardSize,
 } from "@/components/schedule/schedule-class-card"
 import { DayTimeline } from "@/components/schedule/day-timeline"
-import { ScheduleDateStepper, ScheduleLocationPicker, ScheduleSegmented } from "@/components/schedule/schedule-toolbar"
+import { ScheduleDatePickerButton, ScheduleLocationPicker } from "@/components/schedule/schedule-toolbar"
+import { PageToolbar, ToolbarDateNav, ToolbarGroup } from "@/components/ui/page-toolbar"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { dateLocaleFor, formatLocalDate } from "@/lib/date-locale"
 
 interface Location {
@@ -945,12 +947,27 @@ export default function SchedulePage() {
   const dayTimeGroups = groupByStartTime(dayClasses)
   const todayIndex = getMondayFirstDayIndex(new Date().getDay())
   const isDayToday = weekOffset === 0 && dayIndex === todayIndex
-  const isShowingToday = viewMode === "day" ? isDayToday : weekOffset === 0
   const dayTimeZone = dayClasses[0]
     ? getSessionTimeZone(dayClasses[0])
     : resolveClassSessionTimeZone({ locationTimeZone: activeLocations[0]?.timezone })
   // Same box and the same style in every view; only the words change.
   const periodLabel = viewMode === "day" ? formatDayLabel(dayDate) : formatWeekLabel(weekDates[0], weekDates[6])
+  const periodHint =
+    viewMode === "day"
+      ? isDayToday
+        ? "Today"
+        : weekOffset === 0 && dayIndex === todayIndex + 1
+          ? "Tomorrow"
+          : weekOffset === 0 && dayIndex === todayIndex - 1
+            ? "Yesterday"
+            : ""
+      : weekOffset === 0
+        ? "This week"
+        : weekOffset === 1
+          ? "Next week"
+          : weekOffset === -1
+            ? "Last week"
+            : ""
   const headerSummary = viewMode === "day" ? { count: dayClasses.length, ...getFillSummary(dayClasses) } : { count: filteredClasses.length, ...weeklyFillSummary }
 
   const renderTimelineCard = (cls: ClassSession, size: TimelineCardSize, wide: boolean) => {
@@ -1330,69 +1347,69 @@ export default function SchedulePage() {
         </Card>
       )}
 
-      {/* Toolbar: the top row keeps the same place and size in every view */}
-      <Card className="mb-4 border-0 shadow-sm">
-        <CardContent className="p-3 sm:p-4">
-          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-            <ScheduleDateStepper
-              label={periodLabel}
-              dateValue={viewMode === "day" ? toDateKey(dayDate) : weekStartKey}
-              onPrevious={() => (viewMode === "day" ? moveDay(-1) : setWeekOffset((prev) => prev - 1))}
-              onNext={() => (viewMode === "day" ? moveDay(1) : setWeekOffset((prev) => prev + 1))}
-              onToday={goToToday}
-              onPickDate={jumpToDate}
-              previousLabel={viewMode === "day" ? "Previous day" : "Previous week"}
-              nextLabel={viewMode === "day" ? "Next day" : "Next week"}
-              isToday={isShowingToday}
+      {/* Toolbar: the date, arrows, location and view keep the same place and size in every view */}
+      <PageToolbar className="mb-4 lg:flex-wrap">
+        <div className="flex items-center gap-2">
+          <ToolbarDateNav
+            label={periodLabel}
+            hint={periodHint}
+            onPrevious={() => (viewMode === "day" ? moveDay(-1) : setWeekOffset((prev) => prev - 1))}
+            onNext={() => (viewMode === "day" ? moveDay(1) : setWeekOffset((prev) => prev + 1))}
+            onToday={goToToday}
+            previousLabel={viewMode === "day" ? "Previous day" : "Previous week"}
+            nextLabel={viewMode === "day" ? "Next day" : "Next week"}
+            className="min-w-0 flex-1 lg:flex-none"
+          />
+          <ScheduleDatePickerButton value={viewMode === "day" ? toDateKey(dayDate) : weekStartKey} onPick={jumpToDate} />
+        </div>
+        <ToolbarGroup align="end" className="flex-nowrap">
+          {hasMultipleLocations ? (
+            <ScheduleLocationPicker
+              value={filterLocation}
+              onChange={changeLocation}
+              className="min-w-0 flex-1 sm:w-56 sm:flex-none"
+              choices={[
+                { id: "all", name: "All locations", dot: null, count: classes.length },
+                ...activeLocations.map((location) => ({
+                  id: location.id,
+                  name: location.name,
+                  dot: locationDotMap[location.id] || null,
+                  count: classes.filter((cls) => cls.locationId === location.id).length,
+                })),
+              ]}
             />
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <div className="flex gap-2">
-              {hasMultipleLocations ? (
-                <ScheduleLocationPicker
-                  value={filterLocation}
-                  onChange={changeLocation}
-                  className="min-w-0 flex-1 sm:w-56 sm:flex-none"
-                  choices={[
-                    { id: "all", name: "All locations", dot: null, count: classes.length },
-                    ...activeLocations.map((location) => ({
-                      id: location.id,
-                      name: location.name,
-                      dot: locationDotMap[location.id] || null,
-                      count: classes.filter((cls) => cls.locationId === location.id).length,
-                    })),
-                  ]}
-                />
-              ) : null}
-              {/* Phone: filters and tools fold away under one button */}
-              <button
-                type="button"
-                onClick={() => setShowTools((current) => !current)}
-                aria-expanded={showTools}
-                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors sm:hidden ${
-                  hasMultipleLocations ? "" : "flex-1"
-                } ${showTools ? "border-gray-300 bg-gray-100 text-gray-900" : "border-gray-200 bg-white text-gray-700"}`}
-              >
-                <SlidersHorizontal className="h-4 w-4" />
-                Filters
-                {filterTeacher !== "all" || filterClassType !== "all" ? <span className="h-1.5 w-1.5 rounded-full bg-violet-600" aria-label="(on)" /> : null}
-              </button>
-              </div>
-              <ScheduleSegmented
-                label="Schedule view"
-                value={viewMode}
-                onChange={changeView}
-                className="w-full sm:w-auto"
-                options={[
-                  { value: "week", label: "Week", icon: Calendar },
-                  { value: "day", label: "Day", icon: CalendarDays },
-                  { value: "list", label: "List", icon: List },
-                ]}
-              />
-            </div>
-          </div>
+          ) : null}
+          {/* Phone: filters and tools fold away under one button */}
+          <button
+            type="button"
+            onClick={() => setShowTools((current) => !current)}
+            aria-expanded={showTools}
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors sm:hidden ${
+              hasMultipleLocations ? "" : "flex-1"
+            } ${showTools ? "border-gray-300 bg-gray-100 text-gray-900" : "border-gray-300 bg-white text-gray-700"}`}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            Filters
+            {filterTeacher !== "all" || filterClassType !== "all" ? <span className="h-1.5 w-1.5 rounded-full bg-studio-deep" aria-label="(on)" /> : null}
+          </button>
+        </ToolbarGroup>
+        <ToolbarGroup>
+          <SegmentedControl
+            label="Schedule view"
+            value={viewMode}
+            onChange={changeView}
+            fullWidth
+            className="sm:w-auto"
+            options={[
+              { value: "week", label: "Week", icon: <Calendar /> },
+              { value: "day", label: "Day", icon: <CalendarDays /> },
+              { value: "list", label: "List", icon: <List /> },
+            ]}
+          />
+        </ToolbarGroup>
 
           {/* Filters and tools */}
-          <div className={`mt-3 flex-col gap-2 border-t border-gray-100 pt-3 sm:flex lg:flex-row lg:items-center lg:justify-between ${showTools ? "flex" : "hidden"}`}>
+          <div className={`basis-full flex-col gap-2 border-t border-gray-100 pt-3 sm:flex lg:flex-row lg:items-center lg:justify-between ${showTools ? "flex" : "hidden"}`}>
             <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
               <Select value={filterTeacher} onValueChange={setFilterTeacher}>
                 <SelectTrigger className="h-9 w-full sm:w-44" aria-label="Instructor">
@@ -1486,8 +1503,7 @@ export default function SchedulePage() {
               </Button>
             </div>
           </div>
-        </CardContent>
-      </Card>
+      </PageToolbar>
 
       {/* Schedule */}
       <Card className="border-0 shadow-sm">
@@ -1504,10 +1520,11 @@ export default function SchedulePage() {
                   className="h-9 pl-9"
                 />
               </div>
-              <ScheduleSegmented
+              <SegmentedControl
                 label="Upcoming or past classes"
                 value={timeScope}
                 onChange={setTimeScope}
+                size="sm"
                 className="self-start md:self-auto"
                 options={[
                   { value: "upcoming", label: "Upcoming" },
