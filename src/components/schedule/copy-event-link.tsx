@@ -6,8 +6,9 @@
 // events pages may swap in their own shared button later.
 
 import { useState } from "react"
-import { Code2, Link2 } from "lucide-react"
+import { Code2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { CopyEventLinkButton } from "@/components/studio/copy-event-link-button"
 import { buildEventsEmbedCode } from "@/lib/events-embed-code"
 
 export function CopyEventLinkButtons({
@@ -25,12 +26,10 @@ export function CopyEventLinkButtons({
 }) {
   const [notice, setNotice] = useState<string | null>(null)
 
-  const bookingUrl = () => {
-    const path =
-      bookingLinkPath ||
-      (subdomain ? `/${encodeURIComponent(subdomain)}/book?classSessionId=${encodeURIComponent(classSessionId)}` : null)
-    return path ? `${window.location.origin}${path}` : null
-  }
+  // The signed link when the server gave one; else the plain link to this date.
+  const bookingPath =
+    bookingLinkPath ||
+    (subdomain ? `/${encodeURIComponent(subdomain)}/book?classSessionId=${encodeURIComponent(classSessionId)}` : null)
 
   const copy = async (text: string, done: string, fallback: string) => {
     try {
@@ -44,21 +43,17 @@ export function CopyEventLinkButtons({
   return (
     <div className={className}>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <Button
-          type="button"
+        {/* The same "Copy booking link" button as the Classes page (one shared button). */}
+        <CopyEventLinkButton
+          path={bookingPath}
+          variant="default"
+          size="default"
           className="bg-violet-600 hover:bg-violet-700"
-          onClick={() => {
-            const url = bookingUrl()
-            if (!url) {
-              setNotice("The booking link isn't available right now. Open the event and copy it from there.")
-              return
-            }
-            void copy(url, `Booking link copied: ${url}`, `Copy this booking link: ${url}`)
-          }}
-        >
-          <Link2 className="mr-2 h-4 w-4" />
-          Copy booking link
-        </Button>
+          onCopied={(url) => setNotice(`Booking link copied: ${url}`)}
+        />
+        {!bookingPath ? (
+          <p className="text-sm text-gray-600">The booking link isn't available right now. Open the event and copy it from there.</p>
+        ) : null}
         {isEvent && subdomain ? (
           <Button
             type="button"

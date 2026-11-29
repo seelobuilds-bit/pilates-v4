@@ -95,7 +95,7 @@ function EventDates({ row }: { row: ClassesOverviewRow }) {
         <div className="flex flex-col gap-2 px-3 py-2.5 text-sm text-gray-500 sm:flex-row sm:items-center sm:justify-between">
           <span>No dates on the schedule yet. Add one to get its booking link.</span>
           {row.isActive ? (
-            <Link href={`/studio/schedule/new?classTypeId=${encodeURIComponent(row.id)}`} className="text-sm font-medium text-violet-700 hover:underline">
+            <Link href={`/studio/schedule/new-event?classTypeId=${encodeURIComponent(row.id)}`} className="text-sm font-medium text-violet-700 hover:underline">
               Add a date
             </Link>
           ) : null}
@@ -184,7 +184,7 @@ function ClassRow({ row, currency }: { row: ClassesOverviewRow; currency: string
         <div className="flex shrink-0 items-center justify-end gap-1 md:w-[120px] md:gap-1.5 lg:w-[190px]">
           {row.isActive ? (
             <Link
-              href={`/studio/schedule/new?classTypeId=${encodeURIComponent(row.id)}`}
+              href={`/studio/schedule/${row.kind === "event" ? "new-event" : "new"}?classTypeId=${encodeURIComponent(row.id)}`}
               title={row.kind === "event" ? `Add a date for ${row.name}` : `Add ${row.name} to the schedule`}
               aria-label={row.kind === "event" ? `Add a date for ${row.name}` : `Add ${row.name} to the schedule`}
             >
