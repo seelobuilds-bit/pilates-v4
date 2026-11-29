@@ -91,6 +91,7 @@ export function BookingCheckoutPanel({
   pricingBreakdown,
   promotion,
   eventName = null,
+  notice = null,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -134,6 +135,8 @@ export function BookingCheckoutPanel({
   pricingBreakdown?: PricingBreakdownItem[]
   promotion?: PromotionCheckout
   eventName?: string | null
+  /** A short line above the plan options, for example "New customers only". */
+  notice?: string | null
 }) {
   const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow })
   const selectedSubscriptionSaving = selectedSubscriptionOffer
@@ -199,6 +202,7 @@ export function BookingCheckoutPanel({
           reservedClassCount={reservedClassCount}
           getTotalPrice={getTotalPrice}
           eventName={eventName}
+          notice={notice}
         />
 
         {creditsOnly && bookingType === "single" ? (

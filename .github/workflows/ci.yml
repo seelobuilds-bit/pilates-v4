@@ -180,6 +180,9 @@ jobs:
       - name: Booking flow editing rules (Products, Offers, Booking page)
         run: pnpm test:offers:booking-flow-editing
 
+      - name: Class "who can book and how" switches
+        run: pnpm test:classes:who-can-book
+
       - name: Free-class voucher codes regression
         run: pnpm test:offers:free-class-vouchers
 

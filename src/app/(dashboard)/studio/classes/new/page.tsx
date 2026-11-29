@@ -9,6 +9,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { ClassBookingFlowOverrideEditor } from "@/components/studio/class-booking-flow-override-editor"
+import { ClassWhoCanBookPanel } from "@/components/studio/class-who-can-book-panel"
+import { NO_CLASS_ACCESS_RULES, type ClassAccessRules } from "@/lib/class-access-rules"
+import { NOT_AN_EVENT } from "@/lib/class-event-settings"
+import { buildClassBookingFlowConfigForSave } from "@/lib/class-who-can-book"
 import {
   type ClassBookingFlowOverride,
   type StudioBookingFlowConfig,
@@ -39,6 +43,7 @@ export default function NewClassTypePage() {
   )
   const [locations, setLocations] = useState<LocationOption[]>([])
   const [useBookingFlowOverride, setUseBookingFlowOverride] = useState(false)
+  const [accessRules, setAccessRules] = useState<ClassAccessRules>(NO_CLASS_ACCESS_RULES)
   const [bookingFlowOverride, setBookingFlowOverride] = useState<ClassBookingFlowOverride | null>(null)
   const [formData, setFormData] = useState({
     name: "",
@@ -110,7 +115,11 @@ export default function NewClassTypePage() {
           duration: parseInt(formData.duration),
           capacity: parseInt(formData.capacity),
           price: parseFloat(formData.price),
-          bookingFlowConfig: useBookingFlowOverride ? bookingFlowOverride : null,
+          bookingFlowConfig: buildClassBookingFlowConfigForSave({
+            override: useBookingFlowOverride && bookingFlowOverride ? { ...bookingFlowOverride } : null,
+            event: null,
+            access: accessRules,
+          }),
         })
       })
 
@@ -220,20 +229,31 @@ export default function NewClassTypePage() {
             </div>
 
             {/* Actions */}
-            <ClassBookingFlowOverrideEditor
-              studioFlow={studioBookingFlow}
-              useOverride={useBookingFlowOverride}
-              value={bookingFlowOverride}
-              locations={locations}
-              basePrice={Number(formData.price || 0)}
-              defaultCurrency={currency}
-              disabled={loading}
-              onUseOverrideChange={(enabled, nextValue) => {
-                setUseBookingFlowOverride(enabled)
-                setBookingFlowOverride(nextValue)
-              }}
-              onChange={setBookingFlowOverride}
-            />
+            <section data-slot="who-can-book">
+              <ClassWhoCanBookPanel
+                access={accessRules}
+                onAccessChange={setAccessRules}
+                event={NOT_AN_EVENT}
+                studioFlow={studioBookingFlow}
+                disabled={loading}
+                ownPricesOn={useBookingFlowOverride}
+              >
+                <ClassBookingFlowOverrideEditor
+                  studioFlow={studioBookingFlow}
+                  useOverride={useBookingFlowOverride}
+                  value={bookingFlowOverride}
+                  locations={locations}
+                  basePrice={Number(formData.price || 0)}
+                  defaultCurrency={currency}
+                  disabled={loading}
+                  onUseOverrideChange={(enabled, nextValue) => {
+                    setUseBookingFlowOverride(enabled)
+                    setBookingFlowOverride(nextValue)
+                  }}
+                  onChange={setBookingFlowOverride}
+                />
+              </ClassWhoCanBookPanel>
+            </section>
 
             <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end sm:pt-4">
               <Link href="/studio/classes" className="w-full sm:w-auto">
