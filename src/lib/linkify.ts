@@ -96,10 +96,35 @@ export function describeLink(href: string): string {
     .split("/")
     .map((part) => safeDecode(part).trim())
     .filter(Boolean)
+  const ownLabel = describeOwnLink(host, parts)
+  if (ownLabel) return ownLabel
   // Only the first part is used: later parts are usually ids, tokens or tracking codes.
   const readable = parts[0] && !looksLikeCode(parts[0]) ? parts[0] : null
   const label = readable ? `${host} › ${readable.replace(/\.(html?|php|aspx?)$/i, "")}` : host
   return shorten(label, MAX_LABEL_LENGTH)
+}
+
+// Links to CURRENT's own pages (booking site, account, payment links) get plain names, since
+// the address itself says little to a studio or a customer. Any other site keeps its name, so
+// nobody can disguise where a link really goes.
+const OWN_HOST = /(^|\.)thecurrent\.app$/
+const OWN_LINK_NAMES: Array<[RegExp, string]> = [
+  [/^(reset-password|reset)$/i, "Password reset link"],
+  [/^(setup|set-up|activate|welcome)$/i, "Account set-up link"],
+  [/^(checkout|pay|payment|payment-link|membership-link)$/i, "Payment link"],
+  [/^(book|booking|class|classes|schedule|timetable|events?)$/i, "Booking link"],
+  [/^(vault|videos?|courses?)$/i, "Video link"],
+  [/^(gift|gifts|voucher|offer|offers|refer|referral)$/i, "Offer link"],
+  [/^q$/i, "QR code link"],
+  [/^(account|profile|portal)$/i, "Your account"],
+]
+
+function describeOwnLink(host: string, parts: string[]) {
+  if (!OWN_HOST.test(host)) return null
+  for (const [pattern, name] of OWN_LINK_NAMES) {
+    if (parts.some((part) => pattern.test(part))) return name
+  }
+  return null
 }
 
 function shorten(text: string, max: number) {

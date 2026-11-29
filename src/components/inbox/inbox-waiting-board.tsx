@@ -214,7 +214,7 @@ export function InboxWaitingBoardPanel({
               {total === 0 ? "Nobody is waiting for a reply." : "Nobody here. Try another tag or location."}
             </p>
           ) : board ? (
-            <ul className={`mt-2 max-h-56 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-100 ${loading ? "opacity-60" : ""}`}>
+            <ul className={`mt-2 max-h-[min(14rem,20vh)] divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-100 ${loading ? "opacity-60" : ""}`}>
               {board.items.map((item) => (
                 <li key={item.clientId}>
                   <WaitingRow item={item} now={now} selected={item.clientId === selectedClientId} onOpen={onOpen} />

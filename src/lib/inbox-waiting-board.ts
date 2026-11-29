@@ -108,11 +108,11 @@ function waitingQuery(studioId: string, withFollowUpTables: boolean) {
     LEFT JOIN LATERAL (
       SELECT
         MIN(u."createdAt") AS "waitingSince",
-        STRING_AGG(u."text", ' ') FILTER (WHERE u.position <= ${TAG_TEXT_MESSAGES}) AS "text"
+        STRING_AGG(u."text", ' ') FILTER (WHERE u.position <= ${Prisma.raw(String(TAG_TEXT_MESSAGES))}) AS "text"
       FROM (
         SELECT
           m."createdAt",
-          COALESCE(m."subject", '') || ' ' || LEFT(m."body", ${TAG_TEXT_LENGTH}) AS "text",
+          COALESCE(m."subject", '') || ' ' || LEFT(m."body", ${Prisma.raw(String(TAG_TEXT_LENGTH))}) AS "text",
           ROW_NUMBER() OVER (ORDER BY m."createdAt" DESC) AS position
         FROM "Message" m
         WHERE m."studioId" = ${studioId}
@@ -161,7 +161,7 @@ async function loadPreviews(studioId: string, clientIds: string[]) {
       latest."createdAt"
     FROM "Client" c
     INNER JOIN LATERAL (
-      SELECT m.id, m."channel", m."subject", LEFT(m."body", ${PREVIEW_LENGTH}) AS "body", m."createdAt"
+      SELECT m.id, m."channel", m."subject", LEFT(m."body", ${Prisma.raw(String(PREVIEW_LENGTH))}) AS "body", m."createdAt"
       FROM "Message" m
       WHERE m."studioId" = ${studioId}
         AND m."clientId" = c.id

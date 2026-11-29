@@ -29,11 +29,16 @@ assert.deepEqual(linkifyText(undefined), [])
 // --- Friendly labels -------------------------------------------------------------------------
 assert.equal(describeLink("https://www.balancestudios.ie/book?utm_source=x"), "balancestudios.ie › book")
 assert.equal(describeLink("https://balancestudios.ie/"), "balancestudios.ie")
-assert.equal(
-  describeLink("https://www.thecurrent.app/reformed/account/setup?token=abc123def456ghi789"),
-  "thecurrent.app › reformed",
-  "the first readable part of the path"
-)
+assert.equal(describeLink("https://balancestudios.ie/classes/reformer-beginners"), "balancestudios.ie › classes", "the first part of the path")
+// CURRENT's own pages get plain names.
+assert.equal(describeLink("https://www.thecurrent.app/reformed/account/setup?token=abc123def456ghi789"), "Account set-up link")
+assert.equal(describeLink("https://www.thecurrent.app/balance/book/class/cmhz3k9v40000abcdxyz12345?link=x"), "Booking link")
+assert.equal(describeLink("https://www.thecurrent.app/balance/reset-password?token=x"), "Password reset link")
+assert.equal(describeLink("https://pay.thecurrent.app/balance/checkout/abc"), "Payment link")
+assert.equal(describeLink("https://www.thecurrent.app/balance/q/abc123"), "QR code link")
+assert.equal(describeLink("https://www.thecurrent.app/balance/account"), "Your account")
+assert.equal(describeLink("https://www.thecurrent.app/balance"), "thecurrent.app › balance")
+assert.equal(describeLink("https://thecurrent.app.evil.example/book"), "thecurrent.app.evil.example › book", "look-alike sites keep their real name")
 assert.equal(describeLink("https://links.notify.thecurrent.app/CL0/https:%2F%2Fwww.thecurrent.app%2Freformed/1/0102019a2b3c4d5e/abc="), "links.notify.thecurrent.app", "tracking links show the host only")
 assert.equal(describeLink("https://example.com/cmhz3k9v40000abcdxyz12345"), "example.com", "ids are left out")
 assert.equal(describeLink("https://example.com/terms.html"), "example.com › terms")
@@ -78,7 +83,7 @@ assert.equal(links("[Click](javascript:alert(1))").length, 0, "a markdown link m
 // --- One-line previews -----------------------------------------------------------------------
 assert.equal(
   shortenLinksInText("Set up your account: https://www.thecurrent.app/reformed/account/setup?token=abc123def456ghi789 thanks"),
-  "Set up your account: thecurrent.app › reformed thanks"
+  "Set up your account: Account set-up link thanks"
 )
 assert.equal(shortenLinksInText("Plain text"), "Plain text")
 
