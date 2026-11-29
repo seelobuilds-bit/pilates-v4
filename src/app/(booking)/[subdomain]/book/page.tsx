@@ -64,9 +64,12 @@ import {
   type StudioBookingFlowConfig,
   applyClientBookingEligibility,
   calculateBookingFlowPrice,
+  getBookingFlowOffers,
+  parseStudioBookingFlowConfig,
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
+import { parseProductBuyParam } from "@/lib/product-links"
 import { formatCurrency } from "@/lib/utils"
 import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
@@ -927,6 +930,8 @@ export default function BookingPage() {
   const providerCheckoutPurpose = searchParams.get("provider_checkout_purpose")
   const locationFromUrl = searchParams.get("location")
   const giftFromUrl = searchParams.get("gift") === "1"
+  // ?buy=pack:pack-10 (a product's own link from the Products page): see src/lib/product-links.ts.
+  const buyFromUrl = offerTokenFromUrl || classSessionIdFromUrl || giftFromUrl ? null : parseProductBuyParam(searchParams.get("buy"))
   // Opened from the events box on a studio's website: Back returns to the events list.
   const cameFromEventsBox = searchParams.get("from") === "events"
   const bookingLinkCodeFromUrl = searchParams.get("link")
@@ -1017,6 +1022,7 @@ export default function BookingPage() {
   const offerCreditsOnly = Boolean(specialOffer.active && specialOfferView?.creditsOnly)
   const offerCheckoutStartedRef = useRef(false)
   const giftCheckoutStartedRef = useRef(false)
+  const buyCheckoutStartedRef = useRef(false)
 
   useEffect(() => {
     if (purchaseFor !== "gift") return
@@ -1550,7 +1556,9 @@ export default function BookingPage() {
 
   function applyCreditPurchaseDefaultsForClass(
     classType: ClassType,
-    locationOverride: Location
+    locationOverride: Location,
+    // A product link's choice: used when that product is on sale here, otherwise the usual default.
+    preferred?: { mode: BookingFlowMode; offerId: string } | null
   ) {
     const flow = resolveClassBookingFlowForLocation({
       studioConfig: studioData?.bookingFlowConfig,
@@ -1558,12 +1566,18 @@ export default function BookingPage() {
       locationId: locationOverride.id,
       locationName: locationOverride.name,
     })
-    const selectedMode = flow.enabledModes.includes(flow.defaultSelection.mode)
-      ? flow.defaultSelection.mode
-      : flow.enabledModes[0]
+    const preferredOffer =
+      preferred && flow.enabledModes.includes(preferred.mode)
+        ? getBookingFlowOffers(flow, preferred.mode).find((offer) => offer.id === preferred.offerId) || null
+        : null
+    const selectedMode = preferredOffer && preferred
+      ? preferred.mode
+      : flow.enabledModes.includes(flow.defaultSelection.mode)
+        ? flow.defaultSelection.mode
+        : flow.enabledModes[0]
     if (!selectedMode) return false
 
-    const selectedOffer = resolveBookingFlowOffer(
+    const selectedOffer = preferredOffer || resolveBookingFlowOffer(
       flow,
       selectedMode,
       selectedMode === flow.defaultSelection.mode
@@ -2008,8 +2022,9 @@ export default function BookingPage() {
     setStep("checkout")
   }
 
-  function startCreditPurchase() {
+  function startCreditPurchase(link?: { product: { mode: BookingFlowMode; offerId: string }; locationId: string | null }) {
     const nextLocation =
+      (link?.locationId ? studioData?.locations.find((location) => location.id === link.locationId) : null) ||
       selectedLocation ||
       (scheduleLocationId !== "all" ? studioData?.locations.find((location) => location.id === scheduleLocationId) : null) ||
       studioData?.locations[0] ||
@@ -2026,7 +2041,7 @@ export default function BookingPage() {
 
     if (!nextLocation || !nextClass) return
 
-    if (!applyCreditPurchaseDefaultsForClass(nextClass, nextLocation)) return
+    if (!applyCreditPurchaseDefaultsForClass(nextClass, nextLocation, link?.product)) return
 
     setCheckoutIntent("credits")
     clearScheduleSelection()
@@ -2070,6 +2085,18 @@ export default function BookingPage() {
       setSelectedOfferId(null)
     }
   }, [giftFromUrl, offerTokenFromUrl, studioData])
+
+  // ?buy=pack:pack-10 (a product's own link from the Products page) opens the same credits checkout
+  // with that product picked, when the studio lets people buy without picking a class. If the
+  // product isn't on sale (or was removed), the checkout opens on the studio's usual first choice.
+  useEffect(() => {
+    if (!buyFromUrl || !studioData || buyCheckoutStartedRef.current) return
+    if (parseStudioBookingFlowConfig(studioData.bookingFlowConfig).normal.buyCreditsOnlyEnabled === false) return
+    if (studioData.locations.length === 0) return
+    buyCheckoutStartedRef.current = true
+    startCreditPurchase({ product: buyFromUrl, locationId: locationFromUrl })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buyFromUrl?.mode, buyFromUrl?.offerId, studioData])
 
   // Going Back from a class opened by ?classSessionId= must not reopen it, so the link is dropped.
   function forgetLinkedClassSession() {
@@ -3692,7 +3719,7 @@ export default function BookingPage() {
       {step === "location" && buyCreditsOnlyEnabled ? (
         <button
           type="button"
-          onClick={startCreditPurchase}
+          onClick={() => startCreditPurchase()}
           className="flex w-full items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3 text-left transition hover:border-gray-300"
         >
           <span className="flex items-center gap-3">

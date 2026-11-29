@@ -1,54 +1,19 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import {
-  BOOKING_FLOW_MODES,
-  type BookingFlowIntroOffer,
-  type BookingFlowMode,
-  type BookingFlowPackOffer,
-  type BookingFlowSingleOffer,
-  type BookingFlowSubscriptionOffer,
-  type StudioBookingFlowConfig,
-  parseStudioBookingFlowConfig,
-} from "@/lib/booking-flow-config"
+import { type StudioBookingFlowConfig, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import * as editing from "@/lib/booking-flow-editing"
-import { Plus, Trash2 } from "lucide-react"
-
-type LocationPriceOption = {
-  id: string
-  name: string
-  currency?: string | null
-}
+import { MoreOptions } from "@/components/studio/offers/more-options"
 
 type VisibilityOption = {
   id: string
   name: string
   isActive?: boolean
-}
-
-function modeLabel(mode: BookingFlowMode) {
-  if (mode === "intro") return "Intro offer"
-  if (mode === "single") return "Single session"
-  if (mode === "recurring") return "Membership"
-  return "Class pack"
-}
-
-function moneyInputValue(value: number | null | undefined) {
-  return typeof value === "number" && Number.isFinite(value) ? String(value) : ""
-}
-
-function parseMoneyInput(value: string) {
-  const trimmed = value.trim()
-  if (!trimmed) return null
-  const parsed = Number(trimmed)
-  if (!Number.isFinite(parsed) || parsed < 0) return undefined
-  return Math.round(parsed * 100) / 100
 }
 
 function optionalPositiveIntInput(value: string) {
@@ -123,118 +88,28 @@ function commitFlow(next: StudioBookingFlowConfig, onChange: (value: StudioBooki
   onChange(parseStudioBookingFlowConfig(next))
 }
 
+// Booking page settings ("how booking works"): what people see first, how far ahead they can book,
+// what customers see, and the video library box. What a studio SELLS used to be edited here too; it
+// now lives on Products (memberships, packs, single classes, prices per location, what's picked
+// first) and in Marketing > Offers (the welcome offer). Same saved settings, fewer things per page.
 export function StudioBookingFlowEditor(props: {
   value: StudioBookingFlowConfig
   disabled?: boolean
-  accentColor?: string
-  locations?: LocationPriceOption[]
   classTypes?: VisibilityOption[]
   teachers?: VisibilityOption[]
-  defaultCurrency?: string
   onChange: (value: StudioBookingFlowConfig) => void
 }) {
-  const {
-    value,
-    disabled,
-    accentColor = "#e3120b",
-    locations = [],
-    classTypes = [],
-    teachers = [],
-    defaultCurrency = "usd",
-    onChange,
-  } = props
+  const { value, disabled, classTypes = [], teachers = [], onChange } = props
 
   const setNormal = (updater: (normal: StudioBookingFlowConfig["normal"]) => StudioBookingFlowConfig["normal"]) => {
-    commitFlow(
-      {
-        ...value,
-        normal: updater(value.normal),
-      },
-      onChange
-    )
+    commitFlow({ ...value, normal: updater(value.normal) }, onChange)
   }
 
   const setVault = (updater: (vault: StudioBookingFlowConfig["vault"]) => StudioBookingFlowConfig["vault"]) => {
-    commitFlow(
-      {
-        ...value,
-        vault: updater(value.vault),
-      },
-      onChange
-    )
+    commitFlow({ ...value, vault: updater(value.vault) }, onChange)
   }
 
   // Every change below is made by src/lib/booking-flow-editing.ts, shared with Products and Offers.
-  const setDefaultSelection = (mode: BookingFlowMode, offerId: string | null) => {
-    setNormal((normal) => editing.setDefaultSelection(normal, mode, offerId))
-  }
-
-  const toggleMode = (mode: BookingFlowMode, checked: boolean) => {
-    setNormal((normal) => editing.toggleMode(normal, mode, checked))
-  }
-
-  const updateSingleOffer = (offerId: string, patch: Partial<BookingFlowSingleOffer>) => {
-    setNormal((normal) => editing.updateSingleOffer(normal, offerId, patch))
-  }
-
-  const updateIntroOffer = (offerId: string, patch: Partial<BookingFlowIntroOffer>) => {
-    setNormal((normal) => editing.updateIntroOffer(normal, offerId, patch))
-  }
-
-  const updateSubscriptionOffer = (offerId: string, patch: Partial<BookingFlowSubscriptionOffer>) => {
-    setNormal((normal) => editing.updateSubscriptionOffer(normal, offerId, patch))
-  }
-
-  const updatePackOffer = (offerId: string, patch: Partial<BookingFlowPackOffer>) => {
-    setNormal((normal) => editing.updatePackOffer(normal, offerId, patch))
-  }
-
-  const getLocationOverride = (location: LocationPriceOption) => editing.getLocationOverride(value.normal, location)
-
-  const updateLocationSinglePrice = (location: LocationPriceOption, offer: BookingFlowSingleOffer, rawValue: string) => {
-    const fixedPrice = parseMoneyInput(rawValue)
-    if (fixedPrice === undefined) return
-    setNormal((normal) => editing.setLocationSinglePrice(normal, location, offer.id, fixedPrice))
-  }
-
-  const updateLocationIntroPrice = (location: LocationPriceOption, offer: BookingFlowIntroOffer, rawValue: string) => {
-    const fixedPrice = parseMoneyInput(rawValue)
-    if (fixedPrice === undefined) return
-    setNormal((normal) => editing.setLocationIntroPrice(normal, location, offer.id, fixedPrice))
-  }
-
-  const updateLocationSubscriptionPrice = (location: LocationPriceOption, offer: BookingFlowSubscriptionOffer, rawValue: string) => {
-    const fixedPrice = parseMoneyInput(rawValue)
-    if (fixedPrice === undefined) return
-    setNormal((normal) => editing.setLocationSubscriptionPrice(normal, location, offer.id, fixedPrice))
-  }
-
-  const updateLocationPackPrice = (location: LocationPriceOption, offer: BookingFlowPackOffer, rawValue: string) => {
-    const fixedPrice = parseMoneyInput(rawValue)
-    if (fixedPrice === undefined) return
-    setNormal((normal) => editing.setLocationPackPrice(normal, location, offer.id, fixedPrice))
-  }
-
-  const removeOffer = (mode: BookingFlowMode, offerId: string) => {
-    setNormal((normal) => editing.removeOffer(normal, mode, offerId))
-  }
-
-  const addSingleOffer = () => {
-    setNormal((normal) => editing.addSingleOffer(normal, editing.createOfferId("single")))
-  }
-
-  const addIntroOffer = () => {
-    setNormal((normal) => editing.addIntroOffer(normal, editing.createOfferId("intro")))
-  }
-
-  const addSubscriptionOffer = () => {
-    setNormal((normal) => editing.addSubscriptionOffer(normal, editing.createOfferId("subscription")))
-  }
-
-  const addPackOffer = () => {
-    setNormal((normal) => editing.addPackOffer(normal, editing.createOfferId("pack")))
-  }
-
   const toggleHiddenClassType = (classTypeId: string, hidden: boolean) => {
     setNormal((normal) => editing.setClassTypeHidden(normal, classTypeId, hidden))
   }
@@ -243,48 +118,18 @@ export function StudioBookingFlowEditor(props: {
     setNormal((normal) => editing.setTeacherHidden(normal, teacherId, hidden))
   }
 
+  const somethingHidden = value.normal.hiddenClassTypeIds.length > 0 || value.normal.hiddenTeacherIds.length > 0
+
   return (
     <div className="space-y-6">
-      <Card className="border-0 shadow-sm">
+      <Card className="border-0 shadow-sm" data-testid="booking-settings-first-screen">
         <CardHeader>
-          <CardTitle>Checkout Visibility</CardTitle>
-          <CardDescription>Choose which offer groups appear in the live booking flow.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-3">
-          {BOOKING_FLOW_MODES.map((mode) => (
-            <div key={mode} className="rounded-xl border border-gray-200 bg-white p-4">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">{modeLabel(mode)}</p>
-                  <p className="mt-1 text-xs text-gray-500">
-                    {mode === "intro"
-                      ? "First-booking starter credit offers."
-                      : mode === "single"
-                        ? "Drop-ins and one-off passes."
-                        : mode === "recurring"
-                        ? "Recurring credit memberships."
-                        : "Credit bundles and auto-renew packs."}
-                  </p>
-                </div>
-                <Switch
-                  checked={value.normal.enabledModes.includes(mode)}
-                  disabled={disabled}
-                  onCheckedChange={(checked) => toggleMode(mode, checked)}
-                />
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card className="border-0 shadow-sm">
-        <CardHeader>
-          <CardTitle>Booking Availability</CardTitle>
-          <CardDescription>Set how clients first enter the live booking flow and how far ahead they can book.</CardDescription>
+          <CardTitle>First screen</CardTitle>
+          <CardDescription>What people land on when they open your booking page.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label>Default public view</Label>
+            <Label>What people see first</Label>
             <Select
               value={value.normal.defaultPublicView || "guided"}
               onValueChange={(defaultPublicView) => {
@@ -300,22 +145,22 @@ export function StudioBookingFlowEditor(props: {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="guided">Guided Flow</SelectItem>
-                <SelectItem value="schedule">Schedule</SelectItem>
+                <SelectItem value="guided">Step by step (location, class, time)</SelectItem>
+                <SelectItem value="schedule">The timetable</SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-gray-500">
               {value.normal.publicViewToggleEnabled
-                ? "Clients can toggle between both views while booking."
-                : "Clients will only see this selected view."}
+                ? "People can switch between the two while booking."
+                : "People only see the one you picked."}
             </p>
           </div>
           <div className="rounded-xl border border-gray-200 bg-white p-4">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-sm font-semibold text-gray-900">Show guided/schedule toggle</p>
+                <p className="text-sm font-semibold text-gray-900">Let people switch between the two</p>
                 <p className="mt-1 text-xs text-gray-500">
-                  Turn this off to force clients into the default public view above.
+                  Off: everyone books the way you picked above.
                 </p>
               </div>
               <Switch
@@ -333,9 +178,9 @@ export function StudioBookingFlowEditor(props: {
           <div className="rounded-xl border border-gray-200 bg-white p-4">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-sm font-semibold text-gray-900">Show Buy Credits Only</p>
+                <p className="text-sm font-semibold text-gray-900">Buy without picking a class</p>
                 <p className="mt-1 text-xs text-gray-500">
-                  Let clients purchase credits, packs, or memberships without selecting a class.
+                  A button for buying credits, a pack or a membership without choosing a class first. Product links need this on.
                 </p>
               </div>
               <Switch
@@ -350,70 +195,21 @@ export function StudioBookingFlowEditor(props: {
               />
             </div>
           </div>
-          <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-4 md:col-span-2">
-            <Label>Public availability count</Label>
-            <Select
-              value={value.normal.publicAvailabilityDisplay}
-              onValueChange={(publicAvailabilityDisplay) => {
-                if (
-                  publicAvailabilityDisplay !== "exact" &&
-                  publicAvailabilityDisplay !== "low_only" &&
-                  publicAvailabilityDisplay !== "hidden"
-                ) return
-                setNormal((normal) => ({
-                  ...normal,
-                  publicAvailabilityDisplay,
-                }))
-              }}
-              disabled={disabled}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="exact">Show exact spots (current behavior)</SelectItem>
-                <SelectItem value="low_only">Only show when nearly full</SelectItem>
-                <SelectItem value="hidden">Hide spot counts</SelectItem>
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-gray-500">
-              {value.normal.publicAvailabilityDisplay === "exact"
-                ? "Clients see the remaining and total capacity, for example 6/10 spots left."
-                : value.normal.publicAvailabilityDisplay === "low_only"
-                  ? "Clients see Available until the class reaches the low-availability threshold."
-                  : "Clients only see Available or Waitlist, never the remaining capacity."}
-            </p>
-            {value.normal.publicAvailabilityDisplay === "low_only" ? (
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Label htmlFor="lowAvailabilityThreshold">Show exact availability at</Label>
-                <Input
-                  id="lowAvailabilityThreshold"
-                  type="number"
-                  min={1}
-                  max={99}
-                  step={1}
-                  value={value.normal.lowAvailabilityThreshold}
-                  disabled={disabled}
-                  onChange={(event) => {
-                    const parsed = Number(event.target.value)
-                    if (!Number.isFinite(parsed)) return
-                    setNormal((normal) => ({
-                      ...normal,
-                      lowAvailabilityThreshold: Math.max(1, Math.min(99, Math.round(parsed))),
-                    }))
-                  }}
-                  className="w-24"
-                />
-                <span className="text-sm text-gray-600">spots remaining or fewer</span>
-              </div>
-            ) : null}
-          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-0 shadow-sm" data-testid="booking-settings-how-far-ahead">
+        <CardHeader>
+          <CardTitle>How far ahead people can book</CardTitle>
+          <CardDescription>Events are different: they can always be booked as far ahead as they&apos;re scheduled.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="maxAdvanceBookingDays">Book ahead window</Label>
+            <Label htmlFor="maxAdvanceBookingDays">How far ahead</Label>
             <div className="grid gap-3 md:grid-cols-3">
               <div className="rounded-xl border border-gray-200 bg-white p-4">
                 <Label htmlFor="bookingStartDate" className="text-sm font-semibold text-gray-900">
-                  First bookable class date
+                  Nothing bookable before
                 </Label>
                 <Input
                   id="bookingStartDate"
@@ -429,12 +225,12 @@ export function StudioBookingFlowEditor(props: {
                   className="mt-2"
                 />
                 <p className="mt-2 text-xs text-gray-500">
-                  Leave blank to start from today. The booking window runs from the later of today or this date.
+                  Leave empty unless you&apos;re opening on a set date: classes before it can&apos;t be booked.
                 </p>
               </div>
               <div className="rounded-xl border border-gray-200 bg-white p-4">
                 <Label htmlFor="maxAdvanceBookingDays" className="text-sm font-semibold text-gray-900">
-                  Standard clients
+                  Everyone
                 </Label>
                 <div className="mt-2 flex items-center gap-3">
                   <BookingWindowInput
@@ -456,12 +252,12 @@ export function StudioBookingFlowEditor(props: {
                   <span className="text-sm text-gray-600">days</span>
                 </div>
                 <p className="mt-2 text-xs text-gray-500">
-                  The default public booking window for clients without an active membership.
+                  How many days ahead anyone can book.
                 </p>
               </div>
               <div className="rounded-xl border border-gray-200 bg-white p-4">
                 <Label htmlFor="memberMaxAdvanceBookingDays" className="text-sm font-semibold text-gray-900">
-                  Membership clients
+                  Members
                 </Label>
                 <div className="mt-2 flex items-center gap-3">
                   <BookingWindowInput
@@ -482,13 +278,18 @@ export function StudioBookingFlowEditor(props: {
                   <span className="text-sm text-gray-600">days</span>
                 </div>
                 <p className="mt-2 text-xs text-gray-500">
-                  Active members can see and book this far ahead as a membership perk.
+                  People on a membership can book this far ahead, as a perk.
                 </p>
               </div>
             </div>
           </div>
+          <MoreOptions
+            hint="Members booking against next month's classes"
+            startOpen={!value.normal.nextPeriodMembershipCredits.enabled || value.normal.nextPeriodMembershipCredits.failedPaymentGraceDays > 0}
+            testId="booking-settings-next-period"
+          >
           <div className="space-y-2">
-            <Label>Next-period membership credits</Label>
+            <Label>Booking against next month&apos;s classes</Label>
             <div className="rounded-xl border border-gray-200 bg-white p-4">
               <div className="flex items-start justify-between gap-4">
                 <div>
@@ -546,20 +347,79 @@ export function StudioBookingFlowEditor(props: {
               ) : null}
             </div>
           </div>
+          </MoreOptions>
         </CardContent>
       </Card>
 
-      <Card className="border-0 shadow-sm">
+      <Card className="border-0 shadow-sm" data-testid="booking-settings-what-customers-see">
         <CardHeader>
-          <CardTitle>Customer Display</CardTitle>
-          <CardDescription>Hide operational names in public booking while keeping reports and internal schedules unchanged.</CardDescription>
+          <CardTitle>What customers see</CardTitle>
+          <CardDescription>Only your booking page, website and app change. Your own schedule and reports always show everything.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-4 md:col-span-2">
+            <Label>Spaces left</Label>
+            <Select
+              value={value.normal.publicAvailabilityDisplay}
+              onValueChange={(publicAvailabilityDisplay) => {
+                if (
+                  publicAvailabilityDisplay !== "exact" &&
+                  publicAvailabilityDisplay !== "low_only" &&
+                  publicAvailabilityDisplay !== "hidden"
+                ) return
+                setNormal((normal) => ({
+                  ...normal,
+                  publicAvailabilityDisplay,
+                }))
+              }}
+              disabled={disabled}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="exact">Show exactly how many spaces are left</SelectItem>
+                <SelectItem value="low_only">Only show the number when a class is nearly full</SelectItem>
+                <SelectItem value="hidden">Never show the number</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-gray-500">
+              {value.normal.publicAvailabilityDisplay === "exact"
+                ? "People see how many are left out of the total, for example 6/10 spots left."
+                : value.normal.publicAvailabilityDisplay === "low_only"
+                  ? "People see Available until only a few spaces are left."
+                  : "People only ever see Available or Waitlist."}
+            </p>
+            {value.normal.publicAvailabilityDisplay === "low_only" ? (
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Label htmlFor="lowAvailabilityThreshold">Show the number at</Label>
+                <Input
+                  id="lowAvailabilityThreshold"
+                  type="number"
+                  min={1}
+                  max={99}
+                  step={1}
+                  value={value.normal.lowAvailabilityThreshold}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    const parsed = Number(event.target.value)
+                    if (!Number.isFinite(parsed)) return
+                    setNormal((normal) => ({
+                      ...normal,
+                      lowAvailabilityThreshold: Math.max(1, Math.min(99, Math.round(parsed))),
+                    }))
+                  }}
+                  className="w-24"
+                />
+                <span className="text-sm text-gray-600">spots remaining or fewer</span>
+              </div>
+            ) : null}
+          </div>
           <div className="grid gap-3 md:grid-cols-2">
           <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4">
             <div>
-              <p className="text-sm font-semibold text-gray-900">Hide class type names</p>
-              <p className="mt-1 text-xs text-gray-500">Clients see a generic class label in booking screens and public slot data.</p>
+              <p className="text-sm font-semibold text-gray-900">Hide class names</p>
+              <p className="mt-1 text-xs text-gray-500">Customers see just &quot;Class&quot; on the booking page and app.</p>
             </div>
             <Switch
               checked={value.normal.hideClassTypeNames}
@@ -570,7 +430,7 @@ export function StudioBookingFlowEditor(props: {
           <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4">
             <div>
               <p className="text-sm font-semibold text-gray-900">Hide teacher names</p>
-              <p className="mt-1 text-xs text-gray-500">Clients see Instructor instead of individual teacher names.</p>
+              <p className="mt-1 text-xs text-gray-500">Customers see &quot;Instructor&quot; instead of each name.</p>
             </div>
             <Switch
               checked={value.normal.hideTeacherNames}
@@ -580,11 +440,12 @@ export function StudioBookingFlowEditor(props: {
           </div>
           </div>
 
+          <MoreOptions hint="Leave some classes or teachers off your booking page" startOpen={somethingHidden} testId="booking-settings-hidden">
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="rounded-xl border border-gray-200 bg-white p-4">
               <div>
-                <p className="text-sm font-semibold text-gray-900">Visible class types</p>
-                <p className="mt-1 text-xs text-gray-500">Switch off class types that should not appear in the public booking flow.</p>
+                <p className="text-sm font-semibold text-gray-900">Classes customers can see</p>
+                <p className="mt-1 text-xs text-gray-500">Switch one off to leave it off your booking page and app.</p>
               </div>
               <div className="mt-4 space-y-3">
                 {classTypes.length > 0 ? classTypes.map((classType) => {
@@ -593,7 +454,7 @@ export function StudioBookingFlowEditor(props: {
                     <label key={classType.id} className="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-3 py-2">
                       <span>
                         <span className="block text-sm font-medium text-gray-900">{classType.name}</span>
-                        {classType.isActive === false ? <span className="text-xs text-gray-400">Inactive internally</span> : null}
+                        {classType.isActive === false ? <span className="text-xs text-gray-400">Archived</span> : null}
                       </span>
                       <Switch
                         checked={!hidden}
@@ -603,15 +464,15 @@ export function StudioBookingFlowEditor(props: {
                     </label>
                   )
                 }) : (
-                  <p className="rounded-lg border border-dashed border-gray-200 p-3 text-sm text-gray-500">No class types found.</p>
+                  <p className="rounded-lg border border-dashed border-gray-200 p-3 text-sm text-gray-500">No classes yet.</p>
                 )}
               </div>
             </div>
 
             <div className="rounded-xl border border-gray-200 bg-white p-4">
               <div>
-                <p className="text-sm font-semibold text-gray-900">Visible teachers</p>
-                <p className="mt-1 text-xs text-gray-500">Switch off teachers to hide them from public selection and show their slots as Instructor.</p>
+                <p className="text-sm font-semibold text-gray-900">Teachers customers can see</p>
+                <p className="mt-1 text-xs text-gray-500">Switch one off to show their classes as &quot;Instructor&quot;.</p>
               </div>
               <div className="mt-4 space-y-3">
                 {teachers.length > 0 ? teachers.map((teacher) => {
@@ -620,7 +481,7 @@ export function StudioBookingFlowEditor(props: {
                     <label key={teacher.id} className="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-3 py-2">
                       <span>
                         <span className="block text-sm font-medium text-gray-900">{teacher.name}</span>
-                        {teacher.isActive === false ? <span className="text-xs text-gray-400">Inactive internally</span> : null}
+                        {teacher.isActive === false ? <span className="text-xs text-gray-400">Archived</span> : null}
                       </span>
                       <Switch
                         checked={!hidden}
@@ -635,579 +496,20 @@ export function StudioBookingFlowEditor(props: {
               </div>
             </div>
           </div>
+          </MoreOptions>
         </CardContent>
       </Card>
 
-      <Card className="border-0 shadow-sm">
+      <Card className="border-0 shadow-sm" data-testid="booking-settings-video-box">
         <CardHeader>
-          <CardTitle>Default Checkout Selection</CardTitle>
-          <CardDescription>Pick which offer is preselected when clients reach checkout.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2">
-            <Label>Default mode</Label>
-            <Select
-              value={value.normal.defaultSelection.mode}
-              onValueChange={(nextMode) => {
-                const mode = nextMode as BookingFlowMode
-                const defaultOfferId =
-                  mode === "intro"
-                    ? value.normal.introOffers[0]?.id ?? null
-                  : mode === "single"
-                    ? value.normal.singleOffers[0]?.id ?? null
-                    : mode === "recurring"
-                      ? value.normal.subscriptionOffers[0]?.id ?? null
-                      : value.normal.packOffers[0]?.id ?? null
-                setDefaultSelection(mode, defaultOfferId)
-              }}
-              disabled={disabled}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {value.normal.enabledModes.map((mode) => (
-                  <SelectItem key={mode} value={mode}>{modeLabel(mode)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>Default offer</Label>
-            <Select
-              value={value.normal.defaultSelection.offerId ?? undefined}
-              onValueChange={(offerId) => setDefaultSelection(value.normal.defaultSelection.mode, offerId)}
-              disabled={disabled}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Choose an offer" />
-              </SelectTrigger>
-              <SelectContent>
-                {(
-                  value.normal.defaultSelection.mode === "single"
-                    ? value.normal.singleOffers
-                    : value.normal.defaultSelection.mode === "intro"
-                      ? value.normal.introOffers
-                    : value.normal.defaultSelection.mode === "recurring"
-                      ? value.normal.subscriptionOffers
-                      : value.normal.packOffers
-                ).map((offer) => (
-                  <SelectItem key={offer.id} value={offer.id}>{offer.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="border-0 shadow-sm">
-        <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <div>
-            <CardTitle>Intro Offers</CardTitle>
-            <CardDescription>First-booking starter credits. One credit is used on the selected class and the rest go onto the client account.</CardDescription>
-          </div>
-          <Button type="button" variant="outline" onClick={addIntroOffer} disabled={disabled}>
-            <Plus className="mr-2 h-4 w-4" />Add Intro
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {value.normal.introOffers.map((offer) => (
-            <div key={offer.id} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-              <div className="mb-4 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">{offer.label}</p>
-                  <p className="mt-1 text-xs text-gray-500">Only available when the client has no previous bookings at this studio.</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant={value.normal.defaultSelection.mode === "intro" && value.normal.defaultSelection.offerId === offer.id ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setDefaultSelection("intro", offer.id)}
-                    disabled={disabled}
-                    className={value.normal.defaultSelection.mode === "intro" && value.normal.defaultSelection.offerId === offer.id ? "border-transparent text-white" : undefined}
-                    style={value.normal.defaultSelection.mode === "intro" && value.normal.defaultSelection.offerId === offer.id ? { backgroundColor: accentColor } : undefined}
-                  >
-                    Default
-                  </Button>
-                  <Button type="button" variant="ghost" size="icon" onClick={() => removeOffer("intro", offer.id)} disabled={disabled || value.normal.introOffers.length === 1}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <div className="space-y-2 xl:col-span-2">
-                  <Label>Label</Label>
-                  <Input value={offer.label} disabled={disabled} onChange={(e) => updateIntroOffer(offer.id, { label: e.target.value })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Credits included</Label>
-                  <Input type="number" min={1} max={100} step="1" value={offer.packSize} disabled={disabled} onChange={(e) => updateIntroOffer(offer.id, { packSize: Number(e.target.value || 1) })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Discount (%)</Label>
-                  <Input type="number" min={0} max={100} step="0.5" value={offer.discountPercent} disabled={disabled} onChange={(e) => updateIntroOffer(offer.id, { discountPercent: Number(e.target.value || 0) })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Fixed price ({defaultCurrency.toUpperCase()})</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={moneyInputValue(offer.fixedPrice)}
-                    disabled={disabled}
-                    placeholder="Use discount"
-                    onChange={(e) => {
-                      const fixedPrice = parseMoneyInput(e.target.value)
-                      if (fixedPrice !== undefined) updateIntroOffer(offer.id, { fixedPrice })
-                    }}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Expires after days</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    step="1"
-                    value={offer.expiresAfterDays ? String(offer.expiresAfterDays) : ""}
-                    disabled={disabled}
-                    placeholder="No expiry"
-                    onChange={(e) => {
-                      const expiresAfterDays = optionalPositiveIntInput(e.target.value)
-                      if (expiresAfterDays !== undefined) updateIntroOffer(offer.id, { expiresAfterDays })
-                    }}
-                  />
-                </div>
-                <div className="space-y-2 md:col-span-2 xl:col-span-3">
-                  <Label>Description</Label>
-                  <Input value={offer.description} disabled={disabled} onChange={(e) => updateIntroOffer(offer.id, { description: e.target.value })} />
-                </div>
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card className="border-0 shadow-sm">
-        <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <div>
-            <CardTitle>Single Session Offers</CardTitle>
-            <CardDescription>Add one-off checkout options like drop-ins.</CardDescription>
-          </div>
-          <Button type="button" variant="outline" onClick={addSingleOffer} disabled={disabled}>
-            <Plus className="mr-2 h-4 w-4" />Add Offer
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {value.normal.singleOffers.map((offer) => (
-            <div key={offer.id} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-              <div className="mb-4 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">{offer.label}</p>
-                  <p className="mt-1 text-xs text-gray-500">Visible as a selectable one-off checkout option.</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant={value.normal.defaultSelection.mode === "single" && value.normal.defaultSelection.offerId === offer.id ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setDefaultSelection("single", offer.id)}
-                    disabled={disabled}
-                    className={value.normal.defaultSelection.mode === "single" && value.normal.defaultSelection.offerId === offer.id ? "border-transparent text-white" : undefined}
-                    style={value.normal.defaultSelection.mode === "single" && value.normal.defaultSelection.offerId === offer.id ? { backgroundColor: accentColor } : undefined}
-                  >
-                    Default
-                  </Button>
-                  <Button type="button" variant="ghost" size="icon" onClick={() => removeOffer("single", offer.id)} disabled={disabled || value.normal.singleOffers.length === 1}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label>Label</Label>
-                  <Input value={offer.label} disabled={disabled} onChange={(e) => updateSingleOffer(offer.id, { label: e.target.value })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Pricing</Label>
-                  <Select value={offer.pricingMode} onValueChange={(pricingMode) => updateSingleOffer(offer.id, { pricingMode: pricingMode as BookingFlowSingleOffer["pricingMode"] })} disabled={disabled}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="classPrice">Use class price</SelectItem>
-                      <SelectItem value="fixedPrice">Fixed price</SelectItem>
-                      <SelectItem value="discountPercent">Discount off class price</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2 md:col-span-2">
-                  <Label>Description</Label>
-                  <Input value={offer.description} disabled={disabled} onChange={(e) => updateSingleOffer(offer.id, { description: e.target.value })} />
-                </div>
-                {offer.pricingMode === "fixedPrice" ? (
-                  <div className="space-y-2">
-                    <Label>Fixed price</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={moneyInputValue(offer.fixedPrice)}
-                      disabled={disabled}
-                      onChange={(e) => {
-                        const fixedPrice = parseMoneyInput(e.target.value)
-                        if (fixedPrice !== undefined) updateSingleOffer(offer.id, { fixedPrice })
-                      }}
-                    />
-                  </div>
-                ) : null}
-                {offer.pricingMode === "discountPercent" ? (
-                  <div className="space-y-2">
-                    <Label>Discount (%)</Label>
-                    <Input type="number" min={0} max={100} step="0.5" value={offer.discountPercent ?? 0} disabled={disabled} onChange={(e) => updateSingleOffer(offer.id, { discountPercent: Number(e.target.value || 0) })} />
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card className="border-0 shadow-sm">
-        <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <div>
-            <CardTitle>Membership Plans</CardTitle>
-            <CardDescription>Add recurring credit allowances. Credits expire at the end of each billing period.</CardDescription>
-          </div>
-          <Button type="button" variant="outline" onClick={addSubscriptionOffer} disabled={disabled}>
-            <Plus className="mr-2 h-4 w-4" />Add Plan
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {value.normal.subscriptionOffers.map((offer) => (
-            <div key={offer.id} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-              <div className="mb-4 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">{offer.label}</p>
-                  <p className="mt-1 text-xs text-gray-500">Recurring credit membership shown in class checkout.</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant={value.normal.defaultSelection.mode === "recurring" && value.normal.defaultSelection.offerId === offer.id ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setDefaultSelection("recurring", offer.id)}
-                    disabled={disabled}
-                    className={value.normal.defaultSelection.mode === "recurring" && value.normal.defaultSelection.offerId === offer.id ? "border-transparent text-white" : undefined}
-                    style={value.normal.defaultSelection.mode === "recurring" && value.normal.defaultSelection.offerId === offer.id ? { backgroundColor: accentColor } : undefined}
-                  >
-                    Default
-                  </Button>
-                  <Button type="button" variant="ghost" size="icon" onClick={() => removeOffer("recurring", offer.id)} disabled={disabled || value.normal.subscriptionOffers.length === 1}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <div className="space-y-2 xl:col-span-2">
-                  <Label>Label</Label>
-                  <Input value={offer.label} disabled={disabled} onChange={(e) => updateSubscriptionOffer(offer.id, { label: e.target.value })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Billing interval</Label>
-                  <Select value={offer.billingInterval} onValueChange={(billingInterval) => updateSubscriptionOffer(offer.id, { billingInterval: billingInterval as BookingFlowSubscriptionOffer["billingInterval"] })} disabled={disabled}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="week">Weekly</SelectItem>
-                      <SelectItem value="month">Monthly</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Every</Label>
-                  <Input type="number" min={1} max={12} step="1" value={offer.intervalCount} disabled={disabled} onChange={(e) => updateSubscriptionOffer(offer.id, { intervalCount: Number(e.target.value || 1) })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Credits per period</Label>
-                  <Input type="number" min={1} max={1000} step="1" value={offer.creditsPerInterval} disabled={disabled} onChange={(e) => updateSubscriptionOffer(offer.id, { creditsPerInterval: Number(e.target.value || 1) })} />
-                </div>
-                <div className="space-y-2 md:col-span-2 xl:col-span-3">
-                  <Label>Description</Label>
-                  <Input value={offer.description} disabled={disabled} onChange={(e) => updateSubscriptionOffer(offer.id, { description: e.target.value })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Discount (%)</Label>
-                  <Input type="number" min={0} max={100} step="0.5" value={offer.discountPercent} disabled={disabled} onChange={(e) => updateSubscriptionOffer(offer.id, { discountPercent: Number(e.target.value || 0) })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Fixed price</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={moneyInputValue(offer.fixedPrice)}
-                    disabled={disabled}
-                    placeholder="Use discount"
-                    onChange={(e) => {
-                      const fixedPrice = parseMoneyInput(e.target.value)
-                      if (fixedPrice !== undefined) updateSubscriptionOffer(offer.id, { fixedPrice })
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card className="border-0 shadow-sm">
-        <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <div>
-            <CardTitle>Class Pack Offers</CardTitle>
-            <CardDescription>Set up as many credit bundles as the studio wants.</CardDescription>
-          </div>
-          <Button type="button" variant="outline" onClick={addPackOffer} disabled={disabled}>
-            <Plus className="mr-2 h-4 w-4" />Add Pack
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {value.normal.packOffers.map((offer) => (
-            <div key={offer.id} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-              <div className="mb-4 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">{offer.label}</p>
-                  <p className="mt-1 text-xs text-gray-500">Credit bundle shown as its own selectable plan card.</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant={value.normal.defaultSelection.mode === "pack" && value.normal.defaultSelection.offerId === offer.id ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setDefaultSelection("pack", offer.id)}
-                    disabled={disabled}
-                    className={value.normal.defaultSelection.mode === "pack" && value.normal.defaultSelection.offerId === offer.id ? "border-transparent text-white" : undefined}
-                    style={value.normal.defaultSelection.mode === "pack" && value.normal.defaultSelection.offerId === offer.id ? { backgroundColor: accentColor } : undefined}
-                  >
-                    Default
-                  </Button>
-                  <Button type="button" variant="ghost" size="icon" onClick={() => removeOffer("pack", offer.id)} disabled={disabled || value.normal.packOffers.length === 1}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <div className="space-y-2 xl:col-span-2">
-                  <Label>Label</Label>
-                  <Input value={offer.label} disabled={disabled} onChange={(e) => updatePackOffer(offer.id, { label: e.target.value })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Classes included</Label>
-                  <Input type="number" min={1} max={100} step="1" value={offer.packSize} disabled={disabled} onChange={(e) => updatePackOffer(offer.id, { packSize: Number(e.target.value || 1) })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Discount (%)</Label>
-                  <Input type="number" min={0} max={100} step="0.5" value={offer.discountPercent} disabled={disabled} onChange={(e) => updatePackOffer(offer.id, { discountPercent: Number(e.target.value || 0) })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Fixed price</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={moneyInputValue(offer.fixedPrice)}
-                    disabled={disabled}
-                    placeholder="Use discount"
-                    onChange={(e) => {
-                      const fixedPrice = parseMoneyInput(e.target.value)
-                      if (fixedPrice !== undefined) updatePackOffer(offer.id, { fixedPrice })
-                    }}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Expires after days</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    step="1"
-                    value={offer.expiresAfterDays ? String(offer.expiresAfterDays) : ""}
-                    disabled={disabled}
-                    placeholder="No expiry"
-                    onChange={(e) => {
-                      const expiresAfterDays = optionalPositiveIntInput(e.target.value)
-                      if (expiresAfterDays !== undefined) updatePackOffer(offer.id, { expiresAfterDays })
-                    }}
-                  />
-                </div>
-                <div className="space-y-2 md:col-span-2 xl:col-span-3">
-                  <Label>Description</Label>
-                  <Input value={offer.description} disabled={disabled} onChange={(e) => updatePackOffer(offer.id, { description: e.target.value })} />
-                </div>
-                <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3">
-                  <div>
-                    <p className="text-sm font-medium text-gray-900">Allow auto-renew</p>
-                    <p className="text-xs text-gray-500">Let clients refill this pack automatically when it empties.</p>
-                  </div>
-                  <Switch checked={offer.autoRenewEnabled} disabled={disabled} onCheckedChange={(checked) => updatePackOffer(offer.id, { autoRenewEnabled: checked })} />
-                </div>
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      {locations.length > 0 ? (
-        <Card className="border-0 shadow-sm">
-          <CardHeader>
-            <CardTitle>Location Pricing</CardTitle>
-            <CardDescription>
-              Set exact prices per location and currency. Leave a field blank to inherit the studio default price above.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {locations.map((location) => {
-              const override = getLocationOverride(location)
-              const currency = (location.currency || defaultCurrency).toUpperCase()
-              const introOffers = override?.introOffers && override.introOffers.length > 0
-                ? override.introOffers
-                : value.normal.introOffers
-              const singleOffers = override?.singleOffers && override.singleOffers.length > 0
-                ? override.singleOffers
-                : value.normal.singleOffers
-              const subscriptionOffers = override?.subscriptionOffers && override.subscriptionOffers.length > 0
-                ? override.subscriptionOffers
-                : value.normal.subscriptionOffers
-              const packOffers = override?.packOffers && override.packOffers.length > 0
-                ? override.packOffers
-                : value.normal.packOffers
-
-              return (
-                <div key={location.id} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-                  <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="text-sm font-semibold text-gray-900">{location.name}</p>
-                      <p className="text-xs text-gray-500">Prices shown to clients who choose this location.</p>
-                    </div>
-                    <span className="w-fit rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-semibold text-gray-700">
-                      {currency}
-                    </span>
-                  </div>
-
-                  <div className="space-y-5">
-                    {value.normal.introOffers.length > 0 ? (
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase text-gray-500">Intro offers</p>
-                        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                          {value.normal.introOffers.map((offer) => {
-                            const locationOffer = introOffers.find((entry) => entry.id === offer.id) || offer
-                            return (
-                              <div key={offer.id} className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
-                                <Label>{offer.label} ({currency})</Label>
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  step="0.01"
-                                  value={moneyInputValue(locationOffer.fixedPrice)}
-                                  disabled={disabled}
-                                  placeholder="Use normal price"
-                                  onChange={(event) => updateLocationIntroPrice(location, offer, event.target.value)}
-                                />
-                              </div>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {value.normal.singleOffers.length > 0 ? (
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase text-gray-500">Single sessions</p>
-                        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                          {value.normal.singleOffers.map((offer) => {
-                            const locationOffer = singleOffers.find((entry) => entry.id === offer.id) || offer
-                            return (
-                              <div key={offer.id} className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
-                                <Label>{offer.label}</Label>
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  step="0.01"
-                                  value={moneyInputValue(locationOffer.fixedPrice)}
-                                  disabled={disabled}
-                                  placeholder="Use class price"
-                                  onChange={(event) => updateLocationSinglePrice(location, offer, event.target.value)}
-                                />
-                              </div>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {value.normal.subscriptionOffers.length > 0 ? (
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase text-gray-500">Memberships</p>
-                        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                          {value.normal.subscriptionOffers.map((offer) => {
-                            const locationOffer = subscriptionOffers.find((entry) => entry.id === offer.id) || offer
-                            return (
-                              <div key={offer.id} className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
-                                <Label>{offer.label}</Label>
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  step="0.01"
-                                  value={moneyInputValue(locationOffer.fixedPrice)}
-                                  disabled={disabled}
-                                  placeholder="Use normal price"
-                                  onChange={(event) => updateLocationSubscriptionPrice(location, offer, event.target.value)}
-                                />
-                              </div>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {value.normal.packOffers.length > 0 ? (
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase text-gray-500">Class packs</p>
-                        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                          {value.normal.packOffers.map((offer) => {
-                            const locationOffer = packOffers.find((entry) => entry.id === offer.id) || offer
-                            return (
-                              <div key={offer.id} className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
-                                <Label>{offer.label}</Label>
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  step="0.01"
-                                  value={moneyInputValue(locationOffer.fixedPrice)}
-                                  disabled={disabled}
-                                  placeholder="Use normal price"
-                                  onChange={(event) => updateLocationPackPrice(location, offer, event.target.value)}
-                                />
-                              </div>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              )
-            })}
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <Card className="border-0 shadow-sm">
-        <CardHeader>
-          <CardTitle>Vault / Course Embed</CardTitle>
-          <CardDescription>Separate controls for the vault-style subscription and course embed.</CardDescription>
+          <CardTitle>Video library box</CardTitle>
+          <CardDescription>What the video library box on your own website shows. Its code is with the other website codes below.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-start justify-between rounded-xl border border-gray-200 bg-gray-50 px-4 py-4">
             <div>
-              <p className="text-sm font-semibold text-gray-900">Enable vault embed</p>
-              <p className="mt-1 text-xs text-gray-500">When disabled, the vault embed stays available but prompts the studio to enable it before sharing.</p>
+              <p className="text-sm font-semibold text-gray-900">Show the video library box</p>
+              <p className="mt-1 text-xs text-gray-500">Off: the box on your website says the video library isn&apos;t available yet.</p>
             </div>
             <Switch checked={value.vault.enabled} disabled={disabled} onCheckedChange={(checked) => setVault((vault) => ({ ...vault, enabled: checked }))} />
           </div>
@@ -1223,9 +525,9 @@ export function StudioBookingFlowEditor(props: {
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             {([
-              ["showSubscriptionPlans", "Subscription plans", "Surface vault memberships in the embed."],
-              ["showBundles", "Bundles", "Let clients buy bundles directly from the vault embed."],
-              ["showCourses", "Courses", "Expose course products alongside memberships."],
+              ["showSubscriptionPlans", "Video subscriptions", "Show your monthly and yearly video plans."],
+              ["showBundles", "Bundles", "Show bundles people can buy."],
+              ["showCourses", "Courses", "Show courses alongside the plans."],
             ] as const).map(([key, title, subtitle]) => (
               <div key={key} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
                 <div className="flex items-start justify-between gap-4">
