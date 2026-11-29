@@ -67,9 +67,9 @@ export function ClassEventSettingsFields({
 }) {
   const priceSummary = value.isEvent ? describeEventPrices(prices, formatCurrency) : null
   return (
-    <div className={cn("rounded-lg border p-3 sm:p-4", value.isEvent ? "border-violet-200 bg-violet-50/40" : "border-gray-200 bg-white")}>
+    <div className={cn("rounded-lg border p-3 sm:p-4", value.isEvent ? "border-studio-line bg-studio-tint" : "border-gray-200 bg-white")}>
       <div className="flex items-start gap-2">
-        <Sparkles className={cn("mt-0.5 h-4 w-4 shrink-0", value.isEvent ? "text-violet-800" : "text-gray-400")} aria-hidden />
+        <Sparkles className={cn("mt-0.5 h-4 w-4 shrink-0", value.isEvent ? "text-studio-deep" : "text-gray-400")} aria-hidden />
         <div className="min-w-0 flex-1">
           <TickRow
             tick={EVENT_TICK}
@@ -83,7 +83,7 @@ export function ClassEventSettingsFields({
             }
           />
           {value.isEvent ? (
-            <div className="mt-3 space-y-3 border-t border-violet-100 pt-3">
+            <div className="mt-3 space-y-3 border-t border-studio-line pt-3">
               {SUB_TICKS.map((tick) => (
                 <TickRow
                   key={tick.key}

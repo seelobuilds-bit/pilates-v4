@@ -31,13 +31,13 @@ export function ClassTypeLocationPicker({
                 aria-pressed={isSelected}
                 className={cn(
                   "flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
-                  isSelected ? "border-violet-300 bg-violet-50" : "border-gray-200 bg-white hover:border-gray-300"
+                  isSelected ? "border-studio-line bg-studio-tint" : "border-gray-200 bg-white hover:border-gray-300"
                 )}
               >
                 <span
                   className={cn(
                     "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border",
-                    isSelected ? "border-violet-700 bg-violet-700 text-white" : "border-gray-300 bg-white"
+                    isSelected ? "border-studio-deep bg-studio-deep text-white" : "border-gray-300 bg-white"
                   )}
                   aria-hidden
                 >

@@ -20,13 +20,7 @@ import {
 } from "@/lib/booking-flow-config"
 import { NOT_AN_EVENT, serializeClassEventSettings, type ClassEventSettings } from "@/lib/class-event-settings"
 import { inferLocationCurrency } from "@/lib/location-currency"
-import {
-  ClassTypeFormColumns,
-  ClassTypeFormFooter,
-  ClassTypeFormHeader,
-  ClassTypeFormPage,
-  ClassTypeFormSection,
-} from "@/components/studio/class-type-form-shell"
+import { FormColumns, FormSection, FormShell } from "@/components/ui/form-shell"
 import { getCurrencySymbol } from "@/lib/utils"
 
 type LocationOption = {
@@ -161,80 +155,72 @@ export default function NewClassTypePage() {
   const backHref = eventSettings.isEvent ? "/studio/classes?view=events" : "/studio/classes"
 
   return (
-    <ClassTypeFormPage>
-      <form onSubmit={handleSubmit} className="flex flex-1 flex-col">
-        <ClassTypeFormHeader
-          backHref={backHref}
-          backLabel="Back to Classes"
-          title={eventSettings.isEvent ? "Add event or pop-up" : "Add class"}
-          subtitle={
-            eventSettings.isEvent
-              ? "Set it up here, then add its dates on the schedule to get booking links."
-              : "Set it up here, then add it to the schedule."
-          }
-        />
-
-        <ClassTypeFormColumns
-          left={
-            <ClassTypeFormSection
-              title="Details"
-              description={eventSettings.isEvent ? "What customers see when they book it." : "What customers see on your booking page."}
-            >
-              <div className="space-y-5">
-                <ClassTypeBasicsFields
-                  value={formData}
-                  onChange={setFormData}
-                  currencySymbol={currencySymbol}
-                  eventSettings={eventSettings}
-                  onEventSettingsChange={setEventSettings}
-                />
-                <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
-              </div>
-            </ClassTypeFormSection>
-          }
-          right={
-            /* "Who can book and how" (offers' panel); the class's own prices sit under its "More options". */
-            <section data-slot="who-can-book" aria-label="Who can book and how">
-              <Card className="rounded-2xl border border-gray-200 shadow-sm">
-                <CardContent className="p-4 sm:p-6">
-                  <ClassWhoCanBookPanel
-                    access={accessRules}
-                    onAccessChange={setAccessRules}
-                    event={eventSettings}
-                    studioFlow={studioBookingFlow}
-                    disabled={loading}
-                    ownPricesOn={useBookingFlowOverride}
-                  >
-                    <ClassBookingFlowOverrideEditor
-                      studioFlow={studioBookingFlow}
-                      useOverride={useBookingFlowOverride}
-                      value={bookingFlowOverride}
-                      locations={locations}
-                      basePrice={Number(formData.price || 0)}
-                      defaultCurrency={currency}
-                      disabled={loading}
-                      onUseOverrideChange={(enabled, nextValue) => {
-                        setUseBookingFlowOverride(enabled)
-                        setBookingFlowOverride(nextValue)
-                      }}
-                      onChange={setBookingFlowOverride}
-                    />
-                  </ClassWhoCanBookPanel>
-                </CardContent>
-              </Card>
-            </section>
-          }
-        />
-
-        <ClassTypeFormFooter>
-          <Link href={backHref}>
-            <Button type="button" variant="outline">Cancel</Button>
-          </Link>
+    <FormShell
+      onSubmit={handleSubmit}
+      title={eventSettings.isEvent ? "Add event or pop-up" : "Add class"}
+      description={
+        eventSettings.isEvent
+          ? "Set it up here, then add its dates on the schedule to get booking links."
+          : "Set it up here, then add it to the schedule."
+      }
+      back={{ href: backHref, label: "Classes" }}
+      footer={
+        <>
+          <Button variant="outline" asChild>
+            <Link href={backHref}>Cancel</Link>
+          </Button>
           <Button type="submit" className="bg-violet-600 hover:bg-violet-700" disabled={loading}>
             {loading ? "Creating..." : eventSettings.isEvent ? "Create event" : "Create class"}
           </Button>
-        </ClassTypeFormFooter>
-      </form>
-    </ClassTypeFormPage>
+        </>
+      }
+    >
+      <FormColumns>
+        <FormSection
+          title="Details"
+          description={eventSettings.isEvent ? "What customers see when they book it." : "What customers see on your booking page."}
+        >
+          <ClassTypeBasicsFields
+            value={formData}
+            onChange={setFormData}
+            currencySymbol={currencySymbol}
+            eventSettings={eventSettings}
+            onEventSettingsChange={setEventSettings}
+          />
+          <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
+        </FormSection>
+
+        {/* "Who can book and how" (offers' panel); the class's own prices sit under its "More options". */}
+        <section data-slot="who-can-book" aria-label="Who can book and how">
+          <Card className="rounded-lg border border-[#d7d2ca] shadow-sm">
+            <CardContent className="p-5 sm:p-6">
+              <ClassWhoCanBookPanel
+                access={accessRules}
+                onAccessChange={setAccessRules}
+                event={eventSettings}
+                studioFlow={studioBookingFlow}
+                disabled={loading}
+                ownPricesOn={useBookingFlowOverride}
+              >
+                <ClassBookingFlowOverrideEditor
+                  studioFlow={studioBookingFlow}
+                  useOverride={useBookingFlowOverride}
+                  value={bookingFlowOverride}
+                  locations={locations}
+                  basePrice={Number(formData.price || 0)}
+                  defaultCurrency={currency}
+                  disabled={loading}
+                  onUseOverrideChange={(enabled, nextValue) => {
+                    setUseBookingFlowOverride(enabled)
+                    setBookingFlowOverride(nextValue)
+                  }}
+                  onChange={setBookingFlowOverride}
+                />
+              </ClassWhoCanBookPanel>
+            </CardContent>
+          </Card>
+        </section>
+      </FormColumns>
+    </FormShell>
   )
 }

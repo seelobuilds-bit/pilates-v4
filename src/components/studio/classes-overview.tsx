@@ -8,6 +8,8 @@ import { CalendarPlus, ChevronDown, ChevronRight, Plus, Search, Sparkles, X } fr
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { EmptyState } from "@/components/ui/empty-state"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { DASH_CARD_CLASS, DASH_ENTER_CLASS, dashEnterStyle } from "@/components/ui/dash-card"
 import { CopyEventLinkButton } from "@/components/studio/copy-event-link-button"
 import { formatCurrency, cn } from "@/lib/utils"
 import { formatDateInTimeZone, formatTimeInTimeZone } from "@/lib/timezone"
@@ -32,8 +34,10 @@ function matchesSearch(row: ClassesOverviewRow, query: string) {
 
 function teachersLabel(teachers: string[]) {
   if (teachers.length === 0) return "No one scheduled"
-  if (teachers.length <= 2) return teachers.join(", ")
-  return `${teachers.slice(0, 2).join(", ")} +${teachers.length - 2}`
+  if (teachers.length === 1) return teachers[0]
+  // Several: first names, so the column isn't cut off ("Laoise, Jenny +3").
+  const firstNames = teachers.slice(0, 2).map((name) => name.split(/\s+/)[0] || name)
+  return `${firstNames.join(", ")}${teachers.length > 2 ? ` +${teachers.length - 2}` : ""}`
 }
 
 function upcomingLabel(row: ClassesOverviewRow) {
@@ -52,7 +56,7 @@ function Chip({ children, tone = "gray", title }: { children: React.ReactNode; t
     gray: "bg-gray-100 text-gray-600",
     amber: "bg-amber-100 text-amber-800",
     emerald: "bg-emerald-100 text-emerald-700",
-    violet: "bg-violet-100 text-violet-700",
+    violet: "bg-studio-tint text-studio-deep",
   }
   return (
     <span title={title} className={cn("inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium", tones[tone])}>
@@ -112,7 +116,7 @@ function datesLabel(dateCount: number, moreSessions: number) {
 function DateTile({ startTime, timeZone }: { startTime: string; timeZone: string }) {
   return (
     <span className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border border-gray-200 bg-white leading-none" aria-hidden>
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-violet-800">
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-studio-deep">
         {formatDateInTimeZone(startTime, timeZone, { month: "short" })}
       </span>
       <span className="mt-0.5 text-lg font-bold text-gray-900">{formatDateInTimeZone(startTime, timeZone, { day: "numeric" })}</span>
@@ -124,8 +128,8 @@ function EventDateGroupView({ group }: { group: EventDateGroup }) {
   const placesLeft = group.dates.reduce((sum, date) => sum + (date.isFull ? 0 : date.spotsLeft), 0)
   const places = group.dates.reduce((sum, date) => sum + date.capacity, 0)
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
-      <div className="flex items-center gap-3 sm:w-56 sm:shrink-0 sm:items-start">
+    <div className="flex flex-col gap-3 xl:flex-row xl:gap-4">
+      <div className="flex items-center gap-3 xl:w-56 xl:shrink-0 xl:items-start">
         <DateTile startTime={group.startTime} timeZone={group.timeZone} />
         <div className="min-w-0">
           <p className="text-sm font-semibold text-gray-900">
@@ -144,13 +148,12 @@ function EventDateGroupView({ group }: { group: EventDateGroup }) {
           <li key={date.id} className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2">
             <Link
               href={`/studio/schedule/${encodeURIComponent(date.id)}`}
-              className="min-w-0 flex-1 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+              className="min-w-0 flex-1 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-studio-deep"
               title="Open this date on the schedule"
             >
               <span className="block truncate text-sm font-medium text-gray-900 hover:underline">{date.locationName}</span>
               <span className="block truncate text-xs text-gray-500">
-                {date.teacherName} ·{" "}
-                <span className={date.isFull ? "font-medium text-amber-700" : "text-emerald-700"}>{placesLeftLabel(date)}</span>
+                <span className={date.isFull ? "font-medium text-amber-700" : "text-emerald-700"}>{placesLeftLabel(date)}</span> · {date.teacherName}
               </span>
             </Link>
             <CopyEventLinkButton path={date.bookingLinkPath} label="Copy link" copiedLabel="Copied" className="h-8 bg-white px-2.5" />
@@ -163,7 +166,7 @@ function EventDateGroupView({ group }: { group: EventDateGroup }) {
 
 // Events & pop-ups: one calm card per event, its dates grouped by start time, each studio's own
 // "Copy booking link". The first two dates show; the rest fold away.
-function EventCard({ row, currency }: { row: ClassesOverviewRow; currency: string }) {
+function EventCard({ row, currency, index }: { row: ClassesOverviewRow; currency: string; index: number }) {
   const [showAllDates, setShowAllDates] = useState(false)
   const editHref = `/studio/classes/${encodeURIComponent(row.id)}`
   const addDateHref = `/studio/schedule/new-event?classTypeId=${encodeURIComponent(row.id)}`
@@ -177,14 +180,7 @@ function EventCard({ row, currency }: { row: ClassesOverviewRow; currency: strin
     datesLabel(groups.length, row.moreEventDates),
   ]
   return (
-    <li
-      className={cn(
-        "rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5",
-        "motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-md",
-        "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300",
-        !row.isActive && "opacity-75"
-      )}
-    >
+    <li className={cn(DASH_CARD_CLASS, DASH_ENTER_CLASS, "p-4 sm:p-5", !row.isActive && "opacity-75")} style={dashEnterStyle(index)}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -219,7 +215,7 @@ function EventCard({ row, currency }: { row: ClassesOverviewRow; currency: strin
         row.isActive ? (
           <div className="mt-4 flex flex-col gap-2 rounded-xl border border-dashed border-gray-200 px-4 py-3 text-sm text-gray-500 sm:flex-row sm:items-center sm:justify-between">
             <span>No dates yet. Add one to get its booking link.</span>
-            <Link href={addDateHref} className="font-medium text-violet-800 hover:underline">
+            <Link href={addDateHref} className="font-medium text-studio-deep hover:underline">
               Add a date
             </Link>
           </div>
@@ -232,7 +228,7 @@ function EventCard({ row, currency }: { row: ClassesOverviewRow; currency: strin
           {hiddenGroups > 0 || row.moreEventDates > 0 ? (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
               {hiddenGroups > 0 ? (
-                <button type="button" onClick={() => setShowAllDates(true)} className="inline-flex items-center gap-1 font-medium text-violet-800 hover:underline">
+                <button type="button" onClick={() => setShowAllDates(true)} className="inline-flex items-center gap-1 font-medium text-studio-deep hover:underline">
                   <ChevronDown className="h-4 w-4" />
                   Show {hiddenGroups} more date{hiddenGroups === 1 ? "" : "s"}
                 </button>
@@ -245,7 +241,7 @@ function EventCard({ row, currency }: { row: ClassesOverviewRow; currency: strin
               {row.moreEventDates > 0 && (showAllDates || hiddenGroups === 0) ? (
                 <span className="text-gray-500">
                   More on the{" "}
-                  <Link href="/studio/schedule" className="font-medium text-violet-800 hover:underline">schedule</Link>
+                  <Link href="/studio/schedule" className="font-medium text-studio-deep hover:underline">schedule</Link>
                 </span>
               ) : null}
             </div>
@@ -457,26 +453,14 @@ export function ClassesOverviewView({ overview, initialView }: { overview: Class
 
       {/* Toolbar: same place and size on both tabs */}
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div role="tablist" aria-label="Classes or events" className="inline-flex w-full rounded-xl bg-gray-200/70 p-1 sm:w-auto">
-          {(["classes", "events"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              role="tab"
-              aria-selected={view === option}
-              onClick={() => changeView(option)}
-              className={cn(
-                "flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors sm:flex-none sm:px-4",
-                view === option ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900"
-              )}
-            >
-              {VIEW_LABELS[option]}
-              <span className={cn("rounded-full px-1.5 text-xs tabular-nums", view === option ? "bg-gray-900 text-white" : "bg-gray-300/70 text-gray-700")}>
-                {counts[option]}
-              </span>
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Classes or events"
+          value={view}
+          onChange={changeView}
+          options={(["classes", "events"] as const).map((option) => ({ value: option, label: VIEW_LABELS[option], count: counts[option] }))}
+          fullWidth
+          className="sm:inline-flex sm:w-auto"
+        />
         {searchBox}
       </div>
 
@@ -497,20 +481,20 @@ export function ClassesOverviewView({ overview, initialView }: { overview: Class
           <p className="text-sm text-gray-500">Each date has its own booking link to share on Instagram or by email.</p>
           {active.length > 0 ? (
             <ul className="space-y-4">
-              {active.map((row) => (
-                <EventCard key={row.id} row={row} currency={overview.currency} />
+              {active.map((row, index) => (
+                <EventCard key={row.id} row={row} currency={overview.currency} index={index} />
               ))}
             </ul>
           ) : (
-            <div className="rounded-2xl border border-gray-200 bg-white">{nothingActive}</div>
+            <div className={DASH_CARD_CLASS}>{nothingActive}</div>
           )}
           {archivedToggle ? (
-            <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
+            <div className={cn(DASH_CARD_CLASS, "overflow-hidden")}>
               {archivedToggle}
               {archivedOpen ? (
                 <ul className="space-y-3 border-t border-gray-100 p-3">
-                  {archived.map((row) => (
-                    <EventCard key={row.id} row={row} currency={overview.currency} />
+                  {archived.map((row, index) => (
+                    <EventCard key={row.id} row={row} currency={overview.currency} index={index} />
                   ))}
                 </ul>
               ) : null}
@@ -518,7 +502,7 @@ export function ClassesOverviewView({ overview, initialView }: { overview: Class
           ) : null}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className={cn(DASH_CARD_CLASS, DASH_ENTER_CLASS, "overflow-hidden")}>
           <ColumnHeadings />
           {active.length > 0 ? (
             <ul className="divide-y divide-gray-100">
