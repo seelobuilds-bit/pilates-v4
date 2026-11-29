@@ -42,7 +42,7 @@ import {
   weekStartKeyFromOffset,
   type CopiedScheduleClass,
 } from "@/lib/schedule-view-memory"
-import { Calendar, CalendarDays, Check, Plus, SlidersHorizontal, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle, Copy, ClipboardPaste, CopyPlus, Sparkles } from "lucide-react"
+import { Calendar, CalendarDays, Check, LayoutGrid, Plus, SlidersHorizontal, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle, Copy, ClipboardPaste, CopyPlus, Sparkles } from "lucide-react"
 import { BulkClassCancelDialog, ClassCancelDialog } from "@/components/schedule/class-cancel-dialog"
 import { TimetableEndingBanner } from "@/components/schedule/timetable-ending-banner"
 import {
@@ -141,7 +141,11 @@ interface ClassSwapRequest {
   }
 }
 
-type ScheduleView = "week" | "day" | "list"
+// "timetable" is the view Charlie liked before round 1: one day at a time as rows by start time, one
+// column per location, with the week's days to pick from above it. "day" is the hour-by-hour timeline.
+type ScheduleView = "week" | "timetable" | "day" | "list"
+
+const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 // Per-viewer conveniences only: which view and which location the owner last looked at.
@@ -293,7 +297,7 @@ export default function SchedulePage() {
   useEffect(() => {
     setCopiedClass(readCopiedScheduleClass())
     const rememberedView = readStored(VIEW_STORAGE_KEY)
-    if (rememberedView === "week" || rememberedView === "day" || rememberedView === "list") {
+    if (rememberedView === "week" || rememberedView === "timetable" || rememberedView === "day" || rememberedView === "list") {
       setViewMode(rememberedView)
     }
     let cancelled = false
@@ -701,7 +705,8 @@ export default function SchedulePage() {
   const weeklyFillSummary = getFillSummary(filteredClasses)
   const dayClasses = classesByDay[dayIndex] || []
   const dayDate = weekDates[dayIndex]
-  const visibleClasses = viewMode === "list" ? listFilteredClasses : viewMode === "day" ? dayClasses : filteredClasses
+  const showsOneDay = viewMode === "day" || viewMode === "timetable"
+  const visibleClasses = viewMode === "list" ? listFilteredClasses : showsOneDay ? dayClasses : filteredClasses
 
   const clearFilters = () => {
     changeLocation("all")
@@ -873,9 +878,9 @@ export default function SchedulePage() {
     ? getSessionTimeZone(dayClasses[0])
     : resolveClassSessionTimeZone({ locationTimeZone: activeLocations[0]?.timezone })
   // Same box and the same style in every view; only the words change.
-  const periodLabel = viewMode === "day" ? formatScheduleDayLabel(dayDate) : formatScheduleWeekLabel(weekDates[0], weekDates[6])
+  const periodLabel = showsOneDay ? formatScheduleDayLabel(dayDate) : formatScheduleWeekLabel(weekDates[0], weekDates[6])
   const periodHint =
-    viewMode === "day"
+    showsOneDay
       ? isDayToday
         ? "Today"
         : weekOffset === 0 && dayIndex === todayIndex + 1
@@ -890,7 +895,7 @@ export default function SchedulePage() {
           : weekOffset === -1
             ? "Last week"
             : ""
-  const headerSummary = viewMode === "day" ? { count: dayClasses.length, ...getFillSummary(dayClasses) } : { count: filteredClasses.length, ...weeklyFillSummary }
+  const headerSummary = showsOneDay ? { count: dayClasses.length, ...getFillSummary(dayClasses) } : { count: filteredClasses.length, ...weeklyFillSummary }
 
   const renderTimelineCard = (cls: ClassSession, size: TimelineCardSize, wide: boolean) => {
     const isSelected = selectedClasses.has(cls.id)
@@ -1275,14 +1280,14 @@ export default function SchedulePage() {
           <ToolbarDateNav
             label={inBrowser ? periodLabel : "\u00a0"}
             hint={inBrowser ? periodHint : ""}
-            onPrevious={() => (viewMode === "day" ? moveDay(-1) : setWeekOffset((prev) => prev - 1))}
-            onNext={() => (viewMode === "day" ? moveDay(1) : setWeekOffset((prev) => prev + 1))}
+            onPrevious={() => (showsOneDay ? moveDay(-1) : setWeekOffset((prev) => prev - 1))}
+            onNext={() => (showsOneDay ? moveDay(1) : setWeekOffset((prev) => prev + 1))}
             onToday={goToToday}
-            previousLabel={viewMode === "day" ? "Previous day" : "Previous week"}
-            nextLabel={viewMode === "day" ? "Next day" : "Next week"}
+            previousLabel={showsOneDay ? "Previous day" : "Previous week"}
+            nextLabel={showsOneDay ? "Next day" : "Next week"}
             className="min-w-0 flex-1 lg:flex-none"
           />
-          <ScheduleDatePickerButton value={inBrowser ? (viewMode === "day" ? toDateKey(dayDate) : weekStartKey) : ""} onPick={jumpToDate} />
+          <ScheduleDatePickerButton value={inBrowser ? (showsOneDay ? toDateKey(dayDate) : weekStartKey) : ""} onPick={jumpToDate} />
         </div>
         <ToolbarGroup align="end" className="flex-nowrap">
           {hasMultipleLocations ? (
@@ -1321,9 +1326,10 @@ export default function SchedulePage() {
             value={viewMode}
             onChange={changeView}
             fullWidth
-            className="sm:w-auto"
+            className="sm:w-auto max-sm:[&_svg]:hidden"
             options={[
               { value: "week", label: "Week", icon: <Calendar /> },
+              { value: "timetable", label: "Timetable", icon: <LayoutGrid /> },
               { value: "day", label: "Day", icon: <CalendarDays /> },
               { value: "list", label: "List", icon: <List /> },
             ]}
@@ -1457,7 +1463,7 @@ export default function SchedulePage() {
           ) : (
             <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-gray-500">
-                {viewMode === "day" ? (
+                {showsOneDay ? (
                   <span className="font-medium text-gray-900">{formatLocalDate(dayDate, { weekday: "long", day: "numeric", month: "long" })} · </span>
                 ) : null}
                 <strong className="font-semibold text-gray-900">{headerSummary.count}</strong> {headerSummary.count === 1 ? "class" : "classes"}
@@ -1475,7 +1481,7 @@ export default function SchedulePage() {
                   <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" />Filling</span>
                   <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-400" />Quiet</span>
                 </span>
-                {viewMode === "day" ? renderDayAction(dayDate) : null}
+                {showsOneDay ? renderDayAction(dayDate) : null}
               </div>
             </div>
           )}
@@ -1499,6 +1505,100 @@ export default function SchedulePage() {
                     changeView("day")
                   }}
                 />
+              )}
+
+              {viewMode === "timetable" && (
+                <div className="space-y-3">
+                  {/* The week's days, so another day is one tap away */}
+                  <div className="grid grid-cols-7 gap-1" role="tablist" aria-label="Day of the week">
+                    {weekDates.map((date, index) => {
+                      const active = index === dayIndex
+                      const isToday = new Date().toDateString() === date.toDateString()
+                      const count = (classesByDay[index] || []).length
+                      return (
+                        <button
+                          key={index}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setDayIndex(index)}
+                          className={`rounded-lg px-1 py-1.5 text-center transition ${
+                            active ? "bg-violet-600 text-white" : isToday ? "bg-violet-50 text-violet-700 hover:bg-violet-100" : "text-gray-600 hover:bg-gray-50"
+                          }`}
+                        >
+                          <span className="block text-[10px] font-semibold uppercase tracking-wide">{WEEKDAY_SHORT[index]}</span>
+                          <span className="block text-base font-bold leading-tight">{date.getDate()}</span>
+                          <span className={`block text-[10px] ${active ? "text-white/80" : "text-gray-400"}`}>{count}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {(blockedByDay[dayIndex] || []).length > 0 && (
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {(blockedByDay[dayIndex] || []).map((bt) => renderBlockedTime(bt, true))}
+                    </div>
+                  )}
+
+                  {dayClasses.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-gray-200 py-12 text-center">
+                      <p className="font-medium text-gray-700">No classes on this day</p>
+                      <p className="mt-1 text-sm text-gray-500">Use Add to put a class or an event on it.</p>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Phone, or one location: a list by start time */}
+                      <div className={`space-y-4 ${showLocationOnCards ? "md:hidden" : ""}`}>
+                        {dayTimeGroups.map((group) => (
+                          <div key={group.key} className="grid grid-cols-[56px_1fr] gap-3 sm:grid-cols-[72px_1fr]">
+                            <p className="pt-2 text-right text-xs font-semibold tabular-nums text-gray-500">{group.label}</p>
+                            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                              {group.classes.map((cls) => renderClassCard(cls, "roomy"))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Computer, whole studio: one column per location, rows by start time */}
+                      {showLocationOnCards && (
+                        <div className="app-scrollbar hidden overflow-x-auto pb-1 md:block">
+                          <div
+                            className="grid gap-x-3 gap-y-2"
+                            style={{ gridTemplateColumns: `64px repeat(${dayColumns.length}, minmax(200px, 1fr))`, minWidth: `${64 + dayColumns.length * 212}px` }}
+                          >
+                            <div />
+                            {dayColumns.map((column) => {
+                              const count = dayClasses.filter((cls) => cls.locationId === column.id).length
+                              return (
+                                <button
+                                  key={column.id}
+                                  type="button"
+                                  onClick={() => changeLocation(column.id)}
+                                  title={`Show only ${column.name}`}
+                                  className="sticky top-0 flex items-center gap-1.5 rounded-lg bg-gray-50 px-3 py-2 text-left text-sm font-semibold text-gray-800 hover:bg-violet-50"
+                                >
+                                  <span className={`h-2 w-2 shrink-0 rounded-full ${column.dot || "bg-gray-300"}`} aria-hidden="true" />
+                                  <span className="truncate">{column.name}</span>
+                                  <span className="ml-auto text-xs font-normal text-gray-400">{count}</span>
+                                </button>
+                              )
+                            })}
+                            {dayTimeGroups.map((group) => (
+                              <div key={group.key} className="contents">
+                                <p className="pt-2 text-right text-xs font-semibold tabular-nums text-gray-500">{group.label}</p>
+                                {dayColumns.map((column) => (
+                                  <div key={`${group.key}-${column.id}`} className="space-y-2">
+                                    {group.classes.filter((cls) => cls.locationId === column.id).map((cls) => renderClassCard(cls, "roomy", true))}
+                                  </div>
+                                ))}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               )}
 
               {viewMode === "day" && (
