@@ -63,6 +63,7 @@ import {
   writeCachedCampaignAudiencePreview,
 } from "@/lib/marketing/campaign-audience-cache"
 import { friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 type CampaignDetail = {
   id: string
@@ -169,13 +170,13 @@ const CAMPAIGN_STATUS_LABELS: Record<CampaignDetail["status"], string> = {
 function campaignTimingLabel(campaign: CampaignDetail) {
   if (campaign.status === "SCHEDULED") {
     return campaign.scheduledAt
-      ? `Scheduled for ${new Date(campaign.scheduledAt).toLocaleString()}`
+      ? `Scheduled for ${formatLocalDateTime(new Date(campaign.scheduledAt))}`
       : "Scheduled"
   }
   if (campaign.status === "SENDING") return "Sending to recipients now"
   if (campaign.status === "SENT") {
     return campaign.sentAt
-      ? `Completed ${new Date(campaign.sentAt).toLocaleString()}`
+      ? `Completed ${formatLocalDateTime(new Date(campaign.sentAt))}`
       : "Delivery complete"
   }
   if (campaign.status === "CANCELLED") return "Remaining sends stopped"
@@ -526,7 +527,7 @@ export default function CampaignDetailPage() {
     if (!campaign || campaign.status !== "DRAFT" || launching || launchUncertain) return
 
     const actionLabel = campaign.scheduledAt
-      ? `schedule this campaign for ${new Date(campaign.scheduledAt).toLocaleString()}`
+      ? `schedule this campaign for ${formatLocalDateTime(new Date(campaign.scheduledAt))}`
       : "send this campaign to the opted-in audience now"
     if (!window.confirm(`Are you sure you want to ${actionLabel}? Content and audience cannot be changed once delivery is queued.`)) {
       return
@@ -1240,7 +1241,7 @@ export default function CampaignDetailPage() {
                   </div>
                   {audiencePreview ? (
                     <p className="text-xs text-violet-700">
-                      Checked automatically {new Date(audiencePreview.checkedAt).toLocaleString()}. Sending checks eligibility again.
+                      Checked automatically {formatLocalDateTime(new Date(audiencePreview.checkedAt))}. Sending checks eligibility again.
                     </p>
                   ) : (
                     <p className="text-xs text-violet-700">
@@ -1261,7 +1262,7 @@ export default function CampaignDetailPage() {
                 <p className="font-medium text-gray-900">
                   {editing
                     ? form.scheduleType === "scheduled" && form.scheduledAt
-                      ? new Date(form.scheduledAt).toLocaleString()
+                      ? formatLocalDateTime(new Date(form.scheduledAt))
                       : "Draft / manual send later"
                     : campaignTimingLabel(campaign)}
                 </p>

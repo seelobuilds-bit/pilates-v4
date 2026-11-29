@@ -14,7 +14,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const TEACHER_LOOKBACK_DAYS = 30
 const TEACHER_LOOKAHEAD_DAYS = 90
 // Upcoming dates listed under each event; the rest are counted ("+3 more dates").
-const EVENT_DATES_SHOWN = 6
+const EVENT_DATES_SHOWN = 30
 const EVENT_SESSIONS_LIMIT = 300
 
 export type ClassesOverviewEventDate = {

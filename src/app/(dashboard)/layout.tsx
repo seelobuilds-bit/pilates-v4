@@ -4,9 +4,10 @@ import { getSession } from "@/lib/session"
 import { Sidebar } from "@/components/layout/sidebar"
 import { DashboardLookFlag } from "@/components/layout/dashboard-look-flag"
 import { DemoEntryScrollReset } from "@/components/layout/demo-entry-scroll-reset"
+import { StudioDateLocale } from "@/components/layout/studio-date-locale"
 import { SupportWidget } from "@/components/support/support-widget"
 import { StudioSupportAccessBanner } from "@/components/layout/studio-support-access-banner"
-import { buildDashboardBrandCssVariables } from "@/lib/dashboard-brand"
+import { buildDashboardBrandCssVariables, resolveDashboardDeepColor } from "@/lib/dashboard-brand"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
 import { getStudioShellContext } from "@/lib/studio-shell-context"
 import type { CSSProperties } from "react"
@@ -54,6 +55,7 @@ export default async function DashboardLayout({
       >
         Skip to content
       </a>
+      <StudioDateLocale country={studioShellContext?.studioCountry} />
       <Sidebar initialModuleAccess={studioShellContext ?? undefined} />
       {/* className stays the first attribute: scripts/tests/support-widget-layout-logic.ts reads it. */}
       <main className="app-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-gray-50 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] focus:outline-none lg:pb-8" id="main-content" tabIndex={-1}>
@@ -68,7 +70,8 @@ export default async function DashboardLayout({
         ) : null}
         <DashboardLookFlag look={studioShellContext?.simpleMenuEnabled ? "simple" : null}>{children}</DashboardLookFlag>
       </main>
-      <SupportWidget brandColor={studioPrimaryColor || undefined} />
+      {/* The help button is a solid circle with a white icon, so it uses the deepened colour too. */}
+      <SupportWidget brandColor={isStudioScopedRole ? resolveDashboardDeepColor(studioPrimaryColor) : studioPrimaryColor || undefined} />
     </div>
   )
 }

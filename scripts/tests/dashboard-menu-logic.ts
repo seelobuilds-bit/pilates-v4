@@ -132,7 +132,7 @@ assert.match(home, /return <DashboardView data=\{dashboardData\} linkPrefix="\/s
 const newHome = readFileSync("src/components/studio/DashboardHome.tsx", "utf8")
 assert.doesNotMatch(newHome, /\b(?:bg|text|border|from|to)-(?:emerald|green|blue|sky|teal|amber|yellow|orange|purple|pink|indigo)-\d/, "no rainbow icons")
 const iconTile = readFileSync("src/components/ui/icon-tile.tsx", "utf8")
-assert.match(iconTile, /bg-violet-50 text-violet-600/, "one tile colour, set in one place")
+assert.match(iconTile, /bg-studio-tint text-studio-deep/, "one tile colour, set in one place")
 // The two looks keep their own saved layouts, so switching a studio over (or back) loses nothing.
 assert.match(newHome, /storageKeyPrefix: "studio-home-layout-v1"/)
 assert.match(readFileSync("src/components/studio/use-dashboard-controls.ts", "utf8"), /const STORAGE_KEY_PREFIX = "studio-dashboard-layout-v1"/)

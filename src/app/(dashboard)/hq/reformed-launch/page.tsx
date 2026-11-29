@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 type Audience = "CLIENT" | "TEACHER"
 
@@ -440,7 +441,7 @@ function RecipientTable({
               {recipient.setupCompletedAt ? (
                 <span>Completed</span>
               ) : recipient.setupTokenExpiry ? (
-                <span>Expires {new Date(recipient.setupTokenExpiry).toLocaleString()}</span>
+                <span>Expires {formatLocalDateTime(new Date(recipient.setupTokenExpiry))}</span>
               ) : (
                 <span>Not issued</span>
               )}

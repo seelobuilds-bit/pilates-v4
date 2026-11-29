@@ -39,6 +39,7 @@ import {
   Video,
   X,
 } from "lucide-react"
+import { dateLocaleFor, formatLocalDate } from "@/lib/date-locale"
 
 interface Category {
   id: string
@@ -549,7 +550,7 @@ export default function TeacherClassFlowsPage() {
   }))
   const formatRequestDate = (value: string | null | undefined) => {
     if (!value) return null
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(dateLocaleFor(), {
       year: "numeric",
       month: "short",
       day: "numeric",
@@ -969,7 +970,7 @@ export default function TeacherClassFlowsPage() {
                           </span>
                         </div>
                         <p className="mt-0.5 text-xs text-gray-500">
-                          {getUnifiedRequestKindLabel(request)} · Sent {new Date(request.createdAt).toLocaleDateString()}
+                          {getUnifiedRequestKindLabel(request)} · Sent {formatLocalDate(new Date(request.createdAt))}
                         </p>
                         <p className="mt-2 line-clamp-3 text-sm text-gray-600">{request.description}</p>
                         <div className="mt-2 space-y-0.5 text-xs text-gray-500">

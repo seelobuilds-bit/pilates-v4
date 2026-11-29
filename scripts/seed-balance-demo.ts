@@ -184,9 +184,11 @@ function qrShortCode() {
 // ---------------------------------------------------------------------------
 
 const BRAND = {
-  // Her own files, linked from her website (the platform has no upload for demo builds).
-  logoUrl: `${SITE}/assets/balance-removebg-preview-CXrHYRuV.png`,
-  logoScale: 200,
+  // Her logo from her website with its see-through border cropped off, stored in the studio's own
+  // logo setting as image data. The file sits beside this script (never served by the app), so her
+  // logo isn't published anywhere before she signs. Demo builds can't upload files.
+  logoUrl: `data:image/png;base64,${readFileSync(join(__dirname, "fixtures", "balance-demo", "balance-logo.png")).toString("base64")}`,
+  logoScale: 110,
   iconUrl: `${SITE}/apple-touch-icon.png`,
   // Colours from her site's style sheet and web app manifest.
   sage: "#A3C1AD", // buttons ("Buy Now" gradient centre), manifest theme colour
@@ -795,6 +797,7 @@ async function main() {
   )
   const locationByKey = new Map<LocationKey, (typeof locationRows)[number]>(LOCATIONS.map((l, i) => [l.key, locationRows[i]]))
 
+  const mbyLocationIds = (["Kildare Town", "Limerick"] as const).map((key) => locationByKey.get(key)!.id)
   const classTypeRows = await Promise.all(
     CLASS_TYPES.map((classType) =>
       prisma.classType.create({
@@ -805,7 +808,11 @@ async function main() {
           duration: classType.duration,
           capacity: classType.capacity,
           price: classType.price,
-          bookingFlowConfig: MBY_KEYS.has(classType.key) ? (mbyClassBookingFlowConfig() as Prisma.InputJsonValue) : Prisma.JsonNull,
+          // Mat, Barre & Yoga are only offered where they run (her site: Limerick and Kildare Town), using the
+          // class's "Available locations" (availableLocationIds; ignored by code that doesn't know it).
+          bookingFlowConfig: MBY_KEYS.has(classType.key)
+            ? ({ ...mbyClassBookingFlowConfig(), availableLocationIds: mbyLocationIds } as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
         },
       })
     )
@@ -821,7 +828,11 @@ async function main() {
         duration: 60,
         capacity: 10,
         price: event.price,
-        bookingFlowConfig: eventBookingFlowConfig(event) as Prisma.InputJsonValue,
+        bookingFlowConfig: {
+          ...eventBookingFlowConfig(event),
+          // A pop-up is only offered at the studios that run it, unless it runs at all six.
+          ...(event.locations.length < LOCATIONS.length ? { availableLocationIds: event.locations.map((key) => locationByKey.get(key)!.id) } : {}),
+        } as Prisma.InputJsonValue,
       },
     })
     classTypeByKey.set(`event:${event.key}`, row)

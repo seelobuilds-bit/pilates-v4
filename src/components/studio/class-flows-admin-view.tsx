@@ -50,6 +50,7 @@ import {
   Trash2,
   Video,
 } from "lucide-react"
+import { dateLocaleFor, formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Category {
   id: string
@@ -207,7 +208,7 @@ function createEmptyTrainingForm() {
 
 function formatCalendarDate(value: string | null | undefined) {
   if (!value) return ""
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(dateLocaleFor(), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -820,7 +821,7 @@ export default function ClassFlowsAdminView({
       .map(([label, value]) => [label, formatCalendarDate(value)])
   const scheduledText = (request: TrainingRequest) =>
     request.scheduledDate
-      ? `${new Date(request.scheduledDate).toLocaleString()}${request.scheduledTime ? ` (${request.scheduledTime})` : ""}`
+      ? `${formatLocalDateTime(new Date(request.scheduledDate))}${request.scheduledTime ? ` (${request.scheduledTime})` : ""}`
       : null
   const moduleText = (request: TrainingRequest) =>
     request.moduleContent
@@ -961,7 +962,7 @@ export default function ClassFlowsAdminView({
                   key={request.id}
                   request={request}
                   kindLabel={requestKindLabel(requestKind)}
-                  subtitle={`From ${personName(request)} · ${new Date(request.createdAt).toLocaleDateString()}`}
+                  subtitle={`From ${personName(request)} · ${formatLocalDate(new Date(request.createdAt))}`}
                   expanded={expandedRequestId === request.id}
                   onToggle={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
                   actions={
@@ -1049,7 +1050,7 @@ export default function ClassFlowsAdminView({
                     ["Type", requestKindLabel(requestKind)],
                     ...(requestKind !== "CLASS_FLOW" ? ([["Subtype", trainingTypeLabel(getTrainingSubtype(request))]] as [string, ReactNode][]) : []),
                     ["Description", request.description],
-                    ["Submitted", new Date(request.createdAt).toLocaleString()],
+                    ["Submitted", formatLocalDateTime(new Date(request.createdAt))],
                     ["Requested by", personName(request)],
                     ["Contact", `${request.contactName} (${request.contactEmail})`],
                     ["Phone", request.contactPhone],
@@ -1154,7 +1155,7 @@ export default function ClassFlowsAdminView({
                 details={[
                   ["Description", request.description],
                   ["Training type", trainingTypeLabel(getTrainingSubtype(request))],
-                  ["Submitted", new Date(request.createdAt).toLocaleString()],
+                  ["Submitted", formatLocalDateTime(new Date(request.createdAt))],
                   ["Requested by", personName(request)],
                   ["Contact", `${request.contactName} (${request.contactEmail})`],
                   ["Phone", request.contactPhone],

@@ -9,7 +9,7 @@ Nothing came from Momence and no real customer appears anywhere.
 
 | What | Value | Where on her site |
 | --- | --- | --- |
-| Logo | `/assets/balance-removebg-preview-CXrHYRuV.png` (black ring, line and small-b "balance") | header of every page |
+| Logo | `/assets/balance-removebg-preview-CXrHYRuV.png` (black ring, line and small-b "balance"). The demo uses a copy with the see-through border cropped off (500x500 to 298x246), kept beside the script (`balance-logo.png` in this folder, never served) and stored in the studio's logo setting as image data, at 110% | header of every page |
 | Light logo | none published (her site only uses the black logo on cream) | - |
 | App icon | `/apple-touch-icon.png` (1024 px, logo on cream) | page head |
 | Sage (buttons, brand colour) | `#A3C1AD` | manifest theme colour, "Buy Now" button gradient |
@@ -40,7 +40,7 @@ classes and events work may add one, then round 2 can use these):
 - Other: studio interior hero `/assets/balance-studio-interior-hero-8fENvNoc.jpg`, intro offer `/assets/intro-offer-hero-CJ1Wm9w5.jpeg`,
   grip socks `/assets/grip-socks-CmoRafU4.jpg`, tote bag `/assets/balance-tote-bag-BhNEHIrq.jpg`
 
-All files are linked from her site (prefix `https://balancestudios.ie`), not copied: demo builds can't upload
+Apart from the cropped logo, all pictures are linked from her site (prefix `https://balancestudios.ie`), not copied: demo builds can't upload
 files, because previews and local copies write uploads to the live storage. If she renames a file, the
 picture breaks until the script is updated.
 

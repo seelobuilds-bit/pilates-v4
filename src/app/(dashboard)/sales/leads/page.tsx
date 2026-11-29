@@ -23,6 +23,7 @@ import {
   Target,
   Clock
 } from "lucide-react"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Lead {
   id: string
@@ -99,7 +100,7 @@ export default function SalesLeadsPage() {
 
   const formatDate = (date: string | null) => {
     if (!date) return "-"
-    return new Date(date).toLocaleDateString()
+    return formatLocalDate(new Date(date))
   }
 
   const formatCurrency = (value: number | null) => {

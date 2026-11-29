@@ -99,7 +99,7 @@ export function ClassWhoCanBookPanel({
       {event.isEvent ? (
         <p className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700">
           This class is ticked as an event, so it&apos;s sold on its own at its own price. To let credits pay for it, or to make it a
-          normal class again, use the event ticks above.
+          normal class again, use the event switches in Details.
         </p>
       ) : null}
 

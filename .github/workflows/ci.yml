@@ -122,6 +122,9 @@ jobs:
       - name: Dashboard settings sections and search regression
         run: pnpm test:dashboard-settings
 
+      - name: Dashboard polish (studio colour, shared pieces, profile menu) regression
+        run: pnpm test:dashboard-polish
+
       - name: Studio text messages regression
         run: pnpm test:studio-texts
       - name: Instagram auto stories regression
@@ -208,6 +211,9 @@ jobs:
 
       - name: Plain words logic
         run: pnpm test:plain-words
+
+      - name: Date locale logic
+        run: pnpm test:date-locale
 
       - name: Currency minor-unit regression
         run: pnpm test:currency

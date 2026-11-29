@@ -38,6 +38,7 @@ import {
 } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { humanizeCode } from "@/lib/plain-words"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Teacher {
   id: string
@@ -1037,8 +1038,8 @@ export default function TeacherDetailPage({
                 const formatDateRange = () => {
                   const start = weekDates[0]
                   const end = weekDates[6]
-                  const startMonth = start.toLocaleDateString('en-US', { month: 'short' })
-                  const endMonth = end.toLocaleDateString('en-US', { month: 'short' })
+                  const startMonth = formatLocalDate(start, { month: 'short' })
+                  const endMonth = formatLocalDate(end, { month: 'short' })
                   if (startMonth === endMonth) {
                     return `${startMonth} ${start.getDate()} - ${end.getDate()}`
                   }
@@ -1408,7 +1409,7 @@ export default function TeacherDetailPage({
                             </Badge>
                           </div>
                           <p className="text-sm text-gray-500">
-                            {new Date(invoice.periodStart).toLocaleDateString()} - {new Date(invoice.periodEnd).toLocaleDateString()}
+                            {formatLocalDate(new Date(invoice.periodStart))} - {formatLocalDate(new Date(invoice.periodEnd))}
                           </p>
                         </div>
                       </div>
@@ -1435,7 +1436,7 @@ export default function TeacherDetailPage({
                           )}
                           {invoice.status === "PAID" && invoice.paidAt && (
                             <span className="text-xs text-emerald-600">
-                              Paid {new Date(invoice.paidAt).toLocaleDateString()}
+                              Paid {formatLocalDate(new Date(invoice.paidAt))}
                             </span>
                           )}
                           <Button
@@ -1470,8 +1471,8 @@ export default function TeacherDetailPage({
               <div>
                 <h3 className="text-lg font-semibold text-gray-900">{selectedInvoice.invoiceNumber}</h3>
                 <p className="text-sm text-gray-500">
-                  {new Date(selectedInvoice.periodStart).toLocaleDateString()} -{" "}
-                  {new Date(selectedInvoice.periodEnd).toLocaleDateString()}
+                  {formatLocalDate(new Date(selectedInvoice.periodStart))} -{" "}
+                  {formatLocalDate(new Date(selectedInvoice.periodEnd))}
                 </p>
               </div>
               <Button variant="ghost" size="sm" onClick={() => setSelectedInvoice(null)}>
