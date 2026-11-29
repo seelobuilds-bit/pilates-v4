@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { CheckCircle2, CornerUpLeft, Loader2, Mail, MapPin, MessageSquare, Phone } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { dashEnterStyle } from "@/components/ui/dash-card"
 import { shortLinksText } from "@/components/ui/linkified-text"
 import {
   INBOX_WAITING_TAGS,
@@ -232,21 +234,18 @@ export function InboxWaitingBoardPanel({
         {/* What about: one row of chips with counts. */}
         {board && (total > 0 || tag || locationId) ? (
           <div className={`app-scrollbar -mx-1 overflow-x-auto px-1 ${wide ? "mt-4 pb-1" : "mt-2 pb-2"}`}>
-            <div className="flex min-w-max gap-1.5" role="group" aria-label="Show only">
-              <FilterChip active={tag === null} label="Everyone" count={board.totalInLocation} onClick={() => setTag(null)} small={!wide} />
-              {visibleTags.map((value) => (
-                <FilterChip
-                  key={value}
-                  active={tag === value}
-                  label={FILTER_LABELS[value]}
-                  hint={INBOX_WAITING_TAG_HINTS[value]}
-                  count={board.tagCounts[value]}
-                  urgent={value === "over_a_day"}
-                  small={!wide}
-                  onClick={() => setTag(tag === value ? null : value)}
-                />
-              ))}
-            </div>
+            <SegmentedControl
+              label="Show only"
+              look="chips"
+              size="sm"
+              className="flex-nowrap"
+              value={tag ?? "everyone"}
+              onChange={(value) => setTag(value === "everyone" ? null : value)}
+              options={[
+                { value: "everyone", label: "Everyone", count: board.totalInLocation },
+                ...visibleTags.map((value) => ({ value, label: FILTER_LABELS[value], count: board.tagCounts[value] })),
+              ]}
+            />
           </div>
         ) : null}
         {wide && tag ? <p className="mt-1 text-xs text-gray-500">{INBOX_WAITING_TAG_HINTS[tag]}</p> : null}
@@ -269,10 +268,10 @@ export function InboxWaitingBoardPanel({
           <ul
             className={`${wide ? "grid gap-2" : "divide-y divide-gray-100 bg-white"} transition-opacity ${loading ? "opacity-60" : ""}`}
           >
-            {board.items.map((item) => (
+            {board.items.map((item, index) => (
               <li key={item.clientId}>
                 {wide ? (
-                  <WaitingCard item={item} now={now} onOpen={onOpen} />
+                  <WaitingCard item={item} index={index} now={now} onOpen={onOpen} />
                 ) : (
                   <WaitingCompactRow item={item} now={now} selected={item.clientId === selectedClientId} onOpen={onOpen} />
                 )}
@@ -300,49 +299,6 @@ export function InboxWaitingBoardPanel({
   )
 }
 
-function FilterChip({
-  active,
-  label,
-  count,
-  hint,
-  urgent,
-  small,
-  onClick,
-}: {
-  active: boolean
-  label: string
-  count: number
-  hint?: string
-  urgent?: boolean
-  small?: boolean
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      title={hint}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${
-        small ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm"
-      } ${
-        active
-          ? "border-gray-900 bg-gray-900 text-white"
-          : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50"
-      }`}
-    >
-      {label}
-      <span
-        className={`tabular-nums ${
-          active ? "text-white/80" : urgent && count > 0 ? "font-semibold text-red-600" : "text-gray-400"
-        }`}
-      >
-        {count}
-      </span>
-    </button>
-  )
-}
-
 function RowTags({ item, small }: { item: InboxWaitingBoardItem; small?: boolean }) {
   const tags = item.tags.filter((tag) => ROW_TAGS.includes(tag))
   if (tags.length === 0) return null
@@ -362,10 +318,12 @@ function RowTags({ item, small }: { item: InboxWaitingBoardItem; small?: boolean
 
 function WaitingCard({
   item,
+  index,
   now,
   onOpen,
 }: {
   item: InboxWaitingBoardItem
+  index: number
   now: Date
   onOpen: (item: InboxWaitingBoardItem) => void
 }) {
@@ -379,7 +337,8 @@ function WaitingCard({
       type="button"
       data-testid="waiting-row"
       onClick={() => onOpen(item)}
-      className="group flex w-full items-stretch gap-3 rounded-xl border border-gray-200 bg-white p-3 text-left sm:px-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all duration-150 hover:border-gray-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 motion-reduce:transition-none sm:gap-4"
+      style={dashEnterStyle(index)}
+      className="dash-card dash-card-hover dash-enter group flex w-full items-stretch gap-3 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 sm:gap-4 sm:px-4"
     >
       {/* How long: the first thing the eye lands on. */}
       <span

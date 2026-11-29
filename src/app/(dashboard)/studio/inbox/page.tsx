@@ -44,7 +44,7 @@ import {
 import { getBrowserLocalStorage, readStorageValue, writeStorageValue } from "@/lib/browser-storage"
 import { LinkifiedText, shortLinksText } from "@/components/ui/linkified-text"
 import { InboxWaitingBoardPanel } from "@/components/inbox/inbox-waiting-board"
-import { InboxSegmented, type InboxSegmentOption } from "@/components/inbox/inbox-segmented"
+import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control"
 import type { InboxWaitingBoardItem } from "@/lib/inbox-waiting-board"
 import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
@@ -636,12 +636,12 @@ export default function InboxPage() {
     !searchQuery.trim() &&
     filterType === "all"
 
-  const followUpFilterOptions: InboxSegmentOption<InboxFollowUpFilter>[] = [
-    { value: "needs_reply", label: "Waiting for a reply", count: followUpCounts.needs_reply, urgent: true, hint: "Customers who wrote in and have not had an answer" },
-    { value: "mine", label: "Mine", count: followUpCounts.mine, hint: "Conversations you are following up" },
-    { value: "open", label: "Open", count: followUpCounts.open, hint: "Marked as open" },
-    { value: "waiting", label: "Waiting on customer", count: followUpCounts.waiting, hint: "You answered and are waiting to hear back" },
-    { value: "done", label: "Done", count: followUpCounts.done, hint: "Marked as done" },
+  const followUpFilterOptions: SegmentedOption<InboxFollowUpFilter>[] = [
+    { value: "needs_reply", label: "Waiting for a reply", count: followUpCounts.needs_reply },
+    { value: "mine", label: "Mine", count: followUpCounts.mine },
+    { value: "open", label: "Open", count: followUpCounts.open },
+    { value: "waiting", label: "Waiting on customer", count: followUpCounts.waiting },
+    { value: "done", label: "Done", count: followUpCounts.done },
     { value: "all", label: "All" },
   ]
 
@@ -679,9 +679,9 @@ export default function InboxPage() {
                     .join(" · ") || "Chats, emails and texts with your customers"}
             </p>
           </div>
-          <InboxSegmented
-            ariaLabel="Inbox"
-            className={`order-last w-full sm:order-none sm:w-auto ${inboxTab === "messages" && selectedConversation ? "hidden sm:block" : ""}`}
+          <SegmentedControl
+            label="Inbox"
+            className={`order-last sm:order-none ${inboxTab === "messages" && selectedConversation ? "hidden sm:inline-flex" : ""}`}
             value={inboxTab}
             onChange={(value) => setInboxTab(value)}
             options={[
@@ -705,13 +705,14 @@ export default function InboxPage() {
         {inboxTab === "messages" ? (
           <div className={`mt-3 flex-col gap-2 lg:flex-row lg:items-center ${selectedConversation ? "hidden md:flex" : "flex"}`}>
             {followUpSettings ? (
-              <InboxSegmented
-                ariaLabel="Show conversations"
-                className="lg:mr-auto"
-                value={followUpFilter}
-                onChange={handleFollowUpFilterChange}
-                options={followUpFilterOptions}
-              />
+              <div className="app-scrollbar -mx-1 max-w-full overflow-x-auto px-1 lg:mr-auto">
+                <SegmentedControl
+                  label="Show conversations"
+                  value={followUpFilter}
+                  onChange={handleFollowUpFilterChange}
+                  options={followUpFilterOptions}
+                />
+              </div>
             ) : (
               <div className="lg:mr-auto" />
             )}
@@ -1125,7 +1126,7 @@ export default function InboxPage() {
                 {composeType === "chat"
                   ? "Chat stays inside the shared inbox thread."
                   : composeType === "email"
-                    ? "Email sends to the client and is mirrored into this thread."
+                    ? "The email goes to the customer and is kept in this thread."
                     : "The text goes to the customer's phone and is kept in this thread."}
               </p>
               
